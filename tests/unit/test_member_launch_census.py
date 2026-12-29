@@ -148,13 +148,13 @@ def _context(events: list, *, await_error: Exception | None = None, base_url: st
         backend=SimpleNamespace(gid=10001, base_env=lambda: {}),
         reap_member_processes=lambda spec, **kwargs: None,
         exec_capture=lambda spec, argv, **kwargs: subprocess.CompletedProcess(argv, 0, b"", b""),
-        ensure_mcp_helpers=lambda spec, runtime: None,
         spawn=lambda spec, argv, **kwargs: (
             events.append(("spawn", kwargs["process_pidfile"])) or process
         ),
         await_member_launch=wait_for_launch,
         exact=HELPER_IN_PLACE,
     )
+    manager.commands = manager
     spec = ChatSandboxSpec(
         thread_id="athr_meter",
         sandbox_id="asbx_meter",

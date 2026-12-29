@@ -145,7 +145,7 @@ export function ChangedFilesStack({
           ))}
         </div>
       </nav>
-      <div ref={stack} className="agent-git-files min-w-0 bg-white dark:bg-gray-900">
+      <div ref={stack} className="agent-git-files min-w-0 bg-surface">
         <div className="agent-git-file-picker items-center gap-3 border-b border-border bg-surface-muted px-3 text-xs text-secondary">
           <span className="shrink-0 whitespace-nowrap">{label}</span>
           <Select

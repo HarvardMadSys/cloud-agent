@@ -54,6 +54,7 @@ from cloud_agent_host.protocol_translator import (
     closed_while_idle,
     early_answer,
     emit_record,
+    flush_records,
     request_key,
     seconds_to_wait,
     watch_client,
@@ -614,19 +615,31 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
         elif not bodiless:
             self.send_header("Content-Length", str(len(start) + (response.length or 0)))
+        if bodiless or (response.length == 0 and not start):
+            # The head is the whole answer.
+            self._end("completed")
         try:
             self.end_headers()
         except OSError as exc:
             raise _ClientGone from exc
         if bodiless:
-            self._end("completed")
             return True
         return self._relay_body(response, start, chunked=chunked)
+
+    def _end_if_whole(self, response: http.client.HTTPResponse) -> None:
+        """Record the request before the CLI gets what completes its answer.
+
+        Its turn may be over at once, and the record has to be in that turn: either all of a
+        declared length has been read, or a stream has said its last word.
+        """
+        if response.length == 0 or (self._request is not None and self._request.answer_over):
+            self._end("completed")
 
     def _relay_body(
         self, response: http.client.HTTPResponse, start: bytes, *, chunked: bool
     ) -> bool:
         if start:
+            self._end_if_whole(response)
             self._write(b"%x\r\n%s\r\n" % (len(start), start) if chunked else start)
         while True:
             try:
@@ -638,13 +651,14 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
             if not data:
                 break
             self._received(data)
+            self._end_if_whole(response)
             self._write(b"%x\r\n%s\r\n" % (len(data), data) if chunked else data)
         if response.length:
             # ``read1`` reports a close before the declared length as an end, not an error.
             _log("the provider's answer broke off")
             self.close_connection = True
             return False
-        # Before the CLI reads the end, after which its turn may be over at once. An answer that
+        # Here too before the CLI reads the end. An answer that
         # its connection ends looks whole when the CLI's leaving closed that connection.
         by_length = response.length is not None or response.chunked
         self._end("completed" if by_length or not self._client_left() else "cancelled")
@@ -661,7 +675,9 @@ class _PassthroughServer(LoopbackServer):
         self.codex_waits = CodexWaits()
         self.binding = binding
         self.meter = PrefixMeter(mode="passthrough")
-        self.requests = RequestLog(mode="passthrough", emit=lambda line: emit_record(line))
+        self.requests = RequestLog(
+            mode="passthrough", emit=lambda line: emit_record(line), flush=flush_records
+        )
         self.tls = ssl.create_default_context()
 
 

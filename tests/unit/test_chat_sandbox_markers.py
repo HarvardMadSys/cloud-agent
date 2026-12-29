@@ -215,7 +215,7 @@ def test_the_manager_runs_each_program_as_guest_root_trusting_only_root(
         calls.append((list(argv), options))
         return SimpleNamespace(returncode=0, stdout=PAYLOAD, stderr=b"")
 
-    monkeypatch.setattr(manager, "exec_capture", exec_capture)
+    monkeypatch.setattr(manager.commands, "exec_capture", exec_capture)
     payload = (PAYLOAD,) if sends_payload else ()
 
     getattr(manager, method)(spec, *payload, expected_container_id=CONTAINER)
@@ -257,7 +257,7 @@ class _FullContainer:
             [], 128, stdout=b"OCI runtime exec failed", stderr=b""
         )
         monkeypatch.setattr(manager.exact, "require", lambda _spec: current)
-        monkeypatch.setattr(manager, "exec_capture", lambda *_args, **_options: refused)
+        monkeypatch.setattr(manager.commands, "exec_capture", lambda *_args, **_options: refused)
         monkeypatch.setattr(manager.exact, "run_bytes", self._copy_in)
         monkeypatch.setattr(manager, "export_archive", self._copy_out)
 
@@ -306,7 +306,7 @@ def test_a_marker_the_program_does_not_trust_is_not_copied_instead(
     manager = ChatSandboxManager(ContainerBackend(image="img"))
     container = _FullContainer(manager, monkeypatch)
     refused = subprocess.CompletedProcess([], 1, stdout=b"", stderr=b"marker cannot be trusted")
-    monkeypatch.setattr(manager, "exec_capture", lambda *_args, **_options: refused)
+    monkeypatch.setattr(manager.commands, "exec_capture", lambda *_args, **_options: refused)
 
     with pytest.raises(SandboxError, match="cannot be trusted"):
         manager.read_running_final_archive_marker(spec, expected_container_id=CONTAINER)
