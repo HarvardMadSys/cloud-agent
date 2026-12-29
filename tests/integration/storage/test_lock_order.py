@@ -61,6 +61,7 @@ from tests.support.session_forks import (
 
 from cloud_agent import storage
 from cloud_agent.accounts import config as account_config
+from cloud_agent.storage._sql import turn_ledger
 from cloud_agent.storage._sql.attempt_rollups import (
     refresh_attempt_rollups,
     store_attempt_rollups,
@@ -70,7 +71,6 @@ from cloud_agent.storage.repositories import session_fork as session_fork_module
 from cloud_agent.storage.repositories.attempt_commands import (
     claims as attempt_claims,
     lifecycle as attempt_lifecycle,
-    reaper as attempt_reaper,
     reports as attempt_reports,
 )
 from cloud_agent.storage.repositories.github_relay import PostgresGitHubRelayRepository
@@ -796,14 +796,14 @@ async def test_an_attempt_the_reaper_cannot_close_does_not_undo_the_others(
         claims.append(claim)
         await _expire_attempt(job_pool, job_store, claim["attempt_id"])
     stuck = claims[1]["attempt_id"]
-    original = attempt_reaper.insert_events
+    original = turn_ledger.insert_events
 
     async def deadlock_on_one(conn, **fields):
         if fields["attempt_id"] == stuck:
             raise asyncpg.exceptions.DeadlockDetectedError("deadlock detected")
         return await original(conn, **fields)
 
-    monkeypatch.setattr(attempt_reaper, "insert_events", deadlock_on_one)
+    monkeypatch.setattr(turn_ledger, "insert_events", deadlock_on_one)
     actions = await job_store.attempt_commands.reap_expired()
     assert [action["attempt_id"] for action in actions] == [
         claims[0]["attempt_id"],
@@ -880,7 +880,7 @@ async def test_releasing_an_activation_waits_for_the_reaper_holding_its_attempt(
     )
     assert queued is not None and queued.get("error") is None
     await _expire_attempt(job_pool, job_store, claim["attempt_id"])
-    original = attempt_reaper.insert_events
+    original = turn_ledger.insert_events
     reaper_pid: list[int] = []
     resume = asyncio.Event()
 
@@ -892,7 +892,7 @@ async def test_releasing_an_activation_waits_for_the_reaper_holding_its_attempt(
             await resume.wait()
         return await original(conn, **fields)
 
-    monkeypatch.setattr(attempt_reaper, "insert_events", pause_after_the_read)
+    monkeypatch.setattr(turn_ledger, "insert_events", pause_after_the_read)
     reap = asyncio.create_task(job_store.attempt_commands.reap_expired(max_attempts=3))
     abandon = None
     try:

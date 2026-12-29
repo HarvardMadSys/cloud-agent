@@ -2,25 +2,29 @@
 
 A *cause* says what ended the turn's attempt, which turn it is and what its caller has locked:
 
-============  =======================================  ===========================================
-Cause         The turn                                 Its chat
-============  =======================================  ===========================================
-Finished      What was reported                        Lost if the turn never settled, and its
-                                                       prompt was admitted or no container exists
-HandedBack    Queued. Cancelled if a Stop waits.       Lost once its checkpoint is given up
-              Failed once the checkpoint is given up
-LeaseExpired  Queued, or failed after the last try,    Lost if a sandbox was reserved, unless the
-              if at most a restore had begun.          turn settled
-              Failed if more had.
+============  =====================================  =============================================
+Cause         The turn                               Its chat is lost if
+============  =====================================  =============================================
+Finished      What was reported                      Its membership names the turn or its attempt,
+                                                     the turn never settled, and its prompt was
+                                                     admitted or no container exists
+HandedBack    Queued. Cancelled if a Stop waits.     Its checkpoint is given up
+              Failed if the checkpoint is given up
+LeaseExpired  Queued, or failed after the last try,  Its membership names the turn or its attempt,
+              if at most a restore had begun.        the turn never settled, and more than a
+              Failed if more had.                    restore had begun
               Cancelled if a Stop waits
-============  =======================================  ===========================================
+============  =====================================  =============================================
 
+An attempt that was restoring a sandbox gives it back to its checkpoint first, which takes the
+attempt off the membership: that never loses the chat, unless the checkpoint is given up.
 A turn whose prompt was admitted never goes back to the queue.
 
 Both functions run in their caller's transaction and write the turn, its attempt, its chat's
-membership and group, the goal, the turns queued behind it, the messages sent into it and the
-host's slot. The caller keeps the fence, the first locks, the attempt's event and waking the turn's
-readers after the commit. The locks follow the order in :mod:`cloud_agent.storage`.
+membership and group, the goal, the turns queued behind it, the messages sent into it, the host's
+slot and the event of an attempt that did not finish. The caller keeps the fence, the first locks
+and waking the turn's readers after the commit. The locks follow the order in
+:mod:`cloud_agent.storage`.
 
 The three causes differ in three ways that nobody chose. Each is kept as it was:
 
@@ -45,10 +49,14 @@ from cloud_agent.domain.conversation_refusals import TurnNotSettled
 from cloud_agent.domain.execution import (
     ATTEMPT_ABORTED,
     CANCELLED,
+    EVENT_ATTEMPT_ABORTED,
+    EVENT_ATTEMPT_SUPERSEDED,
     FAILED,
     QUEUED,
     TERMINAL_STATES,
+    ReportedEvent,
 )
+from cloud_agent.storage._sql.events import insert_events
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.goals import arm_finish_wakeup, goal_after_terminal
 from cloud_agent.storage._sql.hosts import release_host_slot
@@ -282,6 +290,18 @@ async def _write_finished_turn(conn: Any, cause: Finished) -> Any:
     )
 
 
+async def _store_event(
+    conn: Any, job_id: str, attempt_id: int, event_type: str, payload: dict[str, Any]
+) -> None:
+    # The batch insert (``_sql/events.py``) relies on the attempt's row being locked.
+    await insert_events(
+        conn,
+        job_id=job_id,
+        attempt_id=attempt_id,
+        events=[ReportedEvent.now(event_type, payload)],
+    )
+
+
 async def _lose_attempt_context(conn: Any, attempt_id: int) -> None:
     await conn.execute(
         "UPDATE agent_attempts SET context_status = 'lost' WHERE id = $1", attempt_id
@@ -314,6 +334,9 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Ended | None:
     # Attempt, conversation, job. A release that lands on ``cancelled`` pauses an automatic
     # round's goal, which writes the conversation.
     await lock_conversation_by_job(conn, job_id=job_id)
+    # The store's own job id, not the caller's: `agent_job_events.job_id` has no foreign key, so a
+    # mismatched pair would write into another tenant's stream.
+    await _store_event(conn, job_id, attempt_id, EVENT_ATTEMPT_ABORTED, {"reason": reason})
     # Fenced on this attempt still being current. A cancelled owner gets `cancelled`: nothing
     # would ever move a `queued` row with `cancel_requested` again.
     state = await conn.fetchval(
@@ -411,10 +434,13 @@ class _Outcome:
 async def _expire(conn: Any, cause: LeaseExpired) -> Ended:
     job_id, attempt_id = cause.job_id, cause.attempt_id
     changed: list[ChangedTurn] = []
-    await conn.execute(
-        "UPDATE agent_attempts SET status = 'superseded', finished_at = NOW() WHERE id = $1",
+    attempt_no = await conn.fetchval(
+        "UPDATE agent_attempts SET status = 'superseded', finished_at = NOW() WHERE id = $1 "
+        "RETURNING attempt_no",
         attempt_id,
     )
+    superseded = {"attempt_no": attempt_no, "reason": "lease_expired"}
+    await _store_event(conn, job_id, attempt_id, EVENT_ATTEMPT_SUPERSEDED, superseded)
     lapsed = await _end_lapsed_restore(conn, cause, _lapsed_turn(cause))
     lapsed, cleanup_residency = await _end_member_turn(conn, cause, lapsed, failed=changed)
     state: str | None = None

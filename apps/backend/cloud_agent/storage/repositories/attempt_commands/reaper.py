@@ -6,9 +6,7 @@ from typing import Any, override
 
 import asyncpg
 
-from cloud_agent.domain.execution import EVENT_ATTEMPT_SUPERSEDED, ReportedEvent
 from cloud_agent.ports.attempt_commands import AttemptCommands
-from cloud_agent.storage._sql.events import insert_events
 from cloud_agent.storage._sql.turn_ledger import LeaseExpired, end_attempt
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase, logger
 
@@ -20,7 +18,7 @@ async def _lock_expired_attempt(conn: Any, attempt_id: int) -> Any | None:
     """Lock the attempt, its job and its conversation, if it is still expired."""
     return await conn.fetchrow(
         """
-        SELECT a.id AS attempt_id, a.job_id, j.thread_id, a.attempt_no, a.host_id,
+        SELECT a.id AS attempt_id, a.job_id, j.thread_id, a.host_id,
                j.state, j.cancel_requested, j.current_attempt_id,
                member.sandbox_id, member.active_attempt_id AS member_attempt_id,
                member.admitted_job_id, member.last_settled_job_id
@@ -88,14 +86,6 @@ class ReaperMixin(AttemptCommandsBase, AttemptCommands):
         row = await _lock_expired_attempt(conn, attempt_id)
         if row is None:
             return None
-        # The batch insert (``_sql/events.py``) relies on the attempt's row being locked.
-        superseded = {"attempt_no": row["attempt_no"], "reason": "lease_expired"}
-        await insert_events(
-            conn,
-            job_id=row["job_id"],
-            attempt_id=attempt_id,
-            events=[ReportedEvent.now(EVENT_ATTEMPT_SUPERSEDED, superseded)],
-        )
         ended = await end_attempt(
             conn,
             LeaseExpired(

@@ -13,10 +13,8 @@ import asyncpg
 
 from cloud_agent.domain.execution import (
     ATTEMPT_ABORTED,
-    EVENT_ATTEMPT_ABORTED,
     RUNNING,
     ClaimRow,
-    ReportedEvent,
 )
 from cloud_agent.domain.execution_profiles import (
     KATA_RUNTIME,
@@ -32,7 +30,6 @@ from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archi
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL
 from cloud_agent.storage._sql.compute_admission import host_compute_admission, lock_compute_topology
 from cloud_agent.storage._sql.environment_runs import env_run_blocks_host
-from cloud_agent.storage._sql.events import insert_events
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import (
     DELETED_GROUP_STATES_SQL,
@@ -960,14 +957,5 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
             )
             if ended is None:
                 return False
-            # The store's own job id, not the caller's: `agent_job_events.job_id` has no
-            # foreign key, so a mismatched pair would write into another tenant's stream.
-            # The batch insert (``_sql/events.py``) relies on the attempt's row being locked.
-            await insert_events(
-                conn,
-                job_id=ended.job_id,
-                attempt_id=attempt_id,
-                events=[ReportedEvent.now(EVENT_ATTEMPT_ABORTED, {"reason": reason})],
-            )
         await self._wakes.committed(job_events=(ended.job_id,))
         return True
