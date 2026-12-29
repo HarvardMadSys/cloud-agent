@@ -11,16 +11,12 @@ from cloud_agent.storage.repositories.attempt_summaries import PostgresAttemptSu
 from cloud_agent.storage.repositories.audit import PostgresAuditRepository
 from cloud_agent.storage.repositories.audit_log import PostgresAuditLogRepository
 from cloud_agent.storage.repositories.change_wakes import PostgresChangeWakes
-from cloud_agent.storage.repositories.command_execution_queries import (
-    PostgresCommandExecutionQueries,
-)
 from cloud_agent.storage.repositories.compute import PostgresComputeResourceRepository
 from cloud_agent.storage.repositories.context_queries import PostgresContextQueries
 from cloud_agent.storage.repositories.conversation_commands import PostgresConversationCommands
 from cloud_agent.storage.repositories.conversation_queries import PostgresConversationQueries
 from cloud_agent.storage.repositories.credential_queries import PostgresCredentialQueries
 from cloud_agent.storage.repositories.execution_queries import PostgresExecutionQueries
-from cloud_agent.storage.repositories.file_activity import PostgresFileActivityQueries
 from cloud_agent.storage.repositories.file_restores import PostgresFileRestoreRepository
 from cloud_agent.storage.repositories.github_relay import PostgresGitHubRelayRepository
 from cloud_agent.storage.repositories.goal_wakeups import PostgresGoalWakeupRepository
@@ -66,6 +62,7 @@ from cloud_agent.storage.repositories.subscription_models import (
 )
 from cloud_agent.storage.repositories.team_admin import PostgresTeamAdminQueries
 from cloud_agent.storage.repositories.teams import PostgresTeamRepository
+from cloud_agent.storage.repositories.tool_calls import PostgresToolCalls
 from cloud_agent.storage.repositories.trajectories import PostgresTrajectoryRepository
 from cloud_agent.storage.repositories.trajectory_conversion import PostgresTrajectoryConversion
 from cloud_agent.storage.repositories.user_profile import PostgresUserProfileRepository
@@ -81,14 +78,12 @@ __all__ = [
     "PostgresAuditLogRepository",
     "PostgresAuditRepository",
     "PostgresChangeWakes",
-    "PostgresCommandExecutionQueries",
     "PostgresComputeResourceRepository",
     "PostgresContextQueries",
     "PostgresConversationCommands",
     "PostgresConversationQueries",
     "PostgresCredentialQueries",
     "PostgresExecutionQueries",
-    "PostgresFileActivityQueries",
     "PostgresFileRestoreRepository",
     "PostgresGitHubRelayRepository",
     "PostgresGoalRepository",
@@ -121,6 +116,7 @@ __all__ = [
     "PostgresSubscriptionModelRepository",
     "PostgresTeamAdminQueries",
     "PostgresTeamRepository",
+    "PostgresToolCalls",
     "PostgresTrajectoryConversion",
     "PostgresTrajectoryRepository",
     "PostgresUserProfileRepository",

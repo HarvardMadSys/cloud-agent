@@ -1,678 +1,214 @@
-"""Command executions: recorded shapes, parsing, identity and page consistency."""
+"""The commands page: how each command ended, what they add up to, and its pages."""
 
 from __future__ import annotations
 
-import random
-from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.tool_calls import NOON, OWNER
 
-from cloud_agent.context import command_program
 from cloud_agent.context.command_executions import (
-    MAX_COMMAND_CHARS,
     MAX_COMMAND_EXECUTIONS,
-    MAX_OUTPUT_PREVIEW,
     SLOW_COMMAND_MS,
-    assemble_command_executions,
-    command_executions_page,
-    parse_program,
+    CommandQuery,
+    read_command_executions,
 )
+from cloud_agent.domain.tool_calls import CallOutput, CommandCall, ConversationCalls, ToolCall
+from cloud_agent_shared.trajectory.spans import Span
 
-T0 = datetime(2026, 10, 30, 9, tzinfo=UTC)
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from cloud_agent.context.command_executions import CommandExecutions
+
+pytestmark = pytest.mark.asyncio
 
 
-def job(
-    job_id: str = "j1",
-    turn_no: int = 1,
+def ran(
+    command: str,
+    state: str = "done",
+    ms: int | None = 1000,
     *,
-    state: str = "succeeded",
-    runtime: str = "claude-code",
-    copied: bool = False,
-) -> dict[str, Any]:
-    return {
-        "job_id": job_id,
-        "turn_no": turn_no,
-        "state": state,
-        "runtime": runtime,
-        "copied": copied,
-    }
-
-
-def call(
-    event_id: int,
-    *,
-    attempt_id: int = 1,
-    job_id: str = "j1",
-    turn_no: int = 1,
-    attempt_no: int = 1,
-    call_id: str = "c1",
-    command: str = "pytest -q",
-    tool: str = "Bash",
-    cwd: str | None = "/work",
-    session: str | None = None,
-    background: bool = False,
-    duration_ms: int | None = None,
-    attempt_status: str = "finished",
-    second: int = 0,
-) -> dict[str, Any]:
-    return {
-        "event_id": event_id,
-        "attempt_id": attempt_id,
-        "job_id": job_id,
-        "turn_no": turn_no,
-        "attempt_no": attempt_no,
-        "attempt_status": attempt_status,
-        "event_type": "tool_use",
-        "seq": event_id,
-        "at": T0 + timedelta(seconds=second),
-        "tool_name": tool,
-        "call_id": call_id,
-        "command_text": command,
-        "command_chars": len(command),
-        "cwd": cwd,
-        "session_id": session,
-        "background": background,
-        "duration_ms": duration_ms,
-        "timing_source": "message" if duration_ms is not None else None,
-    }
-
-
-def result(
-    event_id: int,
-    *,
-    attempt_id: int = 1,
-    job_id: str = "j1",
-    call_id: str = "c1",
-    content: str = "ok",
-    is_error: bool = False,
-    exit_code: int | None = None,
-    session: str | None = None,
-    status: str | None = None,
-    structured_output: dict[str, Any] | None = None,
-    second: int = 1,
-) -> dict[str, Any]:
-    return {
-        "event_id": event_id,
-        "attempt_id": attempt_id,
-        "job_id": job_id,
-        "event_type": "tool_result",
-        "seq": event_id,
-        "at": T0 + timedelta(seconds=second),
-        "tool_use_id": call_id,
-        "command_text": None,
-        "tool_name": None,
-        "cwd": None,
-        "session_id": session,
-        "is_error": "true" if is_error else None,
-        "exit_code": exit_code,
-        "content": content,
-        "content_chars": len(content),
-        "status": status,
-        "background": False,
-        "structured_output": structured_output,
-    }
-
-
-def poll(
-    event_id: int,
-    *,
-    attempt_id: int = 1,
-    job_id: str = "j1",
-    call_id: str = "poll-1",
-    session: str = "s1",
-    second: int = 2,
-) -> dict[str, Any]:
-    row = call(
-        event_id,
-        attempt_id=attempt_id,
-        job_id=job_id,
-        call_id=call_id,
-        command="",
-        session=session,
-        second=second,
+    attempt: str = "finished",
+    facts: dict[str, Any] | None = None,
+    **more: Any,
+) -> CommandCall:
+    """A command. :func:`page` gives it its place among the others."""
+    span = Span(
+        no=1,
+        kind="tool",
+        name="Bash",
+        state=state,
+        started_at=NOON,
+        duration_ms=ms,
+        facts=facts or {},
     )
-    row["command_text"] = None
-    return row
-
-
-def build(rows: list[dict[str, Any]], jobs: list[dict[str, Any]] | None = None, total=None):
-    return assemble_command_executions(
-        thread_id="t1",
-        generated_at=T0 + timedelta(minutes=5),
-        jobs=jobs or [job()],
-        rows=rows,
-        executions_total=total,
+    call = ToolCall(
+        job_id="ajob_1", turn_no=1, attempt_id=7, attempt_no=1, attempt_status=attempt, span=span
     )
+    told = {"command_chars": len(command), "cwd": None, "background": False}
+    return CommandCall(call=call, command=command, **told | more)
 
 
-def test_the_parsed_program_skips_setup_and_names_the_subject():
-    expected = [
-        ("pytest -q", "pytest"),
-        ("/usr/bin/git status", "git"),
-        ("cd /tmp && ls -la", "ls"),
-        ("FOO=bar BAZ=1 make test", "make"),
-        ("cd /work", "shell"),
-        # A trailing assignment names nothing, so the line is not grouped as `cd`.
-        ("cd /tmp && FOO=1", "shell"),
-        ("env -u HOME FOO=1 timeout 30 npm run build", "npm"),
-        ("sudo -u root systemctl restart nginx", "systemctl"),
-        ("if true; then echo hi; fi", "shell"),
-        ("  ", "shell"),
-        ("bash -c 'npm test'", "bash"),
-        ("# run the tests; quietly\npytest -q", "pytest"),
-        ("cd /work # it's the repository\nmake test", "make"),
-        ("# nothing here", "shell"),
-        ("FOO=a#b make", "make"),
-        ("FOO=''#b make", "make"),
-        ("#!/bin/bash\nls", "bash"),
-    ]
-    assert [(command, parse_program(command)) for command, _ in expected] == expected
+class _Calls:
+    """The ``ToolCalls`` of one conversation, whose commands are given the oldest first."""
 
-
-#: Shell fragments that reach every branch of the tokenizer and resolver, and
-#: strings a cache key must keep apart: lone surrogates, and a surrogate pair
-#: spelled as two code points, which ``"\U0001f642 status"`` below spells as one.
-_COMMAND_PIECES = (
-    "git status",
-    "npm test -- --run",
-    "/usr/bin/make -j4",
-    "./run.sh -x - --",
-    "env -u HOME FOO=1 A_B=x=y",
-    "sudo -u root -i",
-    "timeout 1.5m nice -n 5",
-    "time -f %e exec -a name",
-    "command nohup builtin",
-    "cd /tmp &&",
-    "export A=1; source . ; pushd x",
-    "if true; then fi",
-    "for f in x; do done",
-    "[[ -f x ]] || test -d y || eval z",
-    "$HOME `pwd` x$y",
-    '\'a b\' "c \\" d"',
-    "'unterminated",
-    '"open',
-    "\\ x \\\n y",
-    "<<'EOF'\nbody\nEOF",
-    "2>&1 | head |& tee out.txt &",
-    "( git log ) { make; } !",
-    "\t\r\n;",
-    "café 日本 🙂",
-    "\ud83d\ude42 \ud800 x\udfff",
-    "",
-    "a" * 130,
-)
-
-
-def _count_resolutions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Empty the remembered programs and record each command the parser resolves."""
-    resolved: list[str] = []
-    resolve = command_program._parse_program
-
-    def counting_resolve(command: str) -> str:
-        resolved.append(command)
-        return resolve(command)
-
-    monkeypatch.setattr(command_program, "_parse_program", counting_resolve)
-    command_program._PROGRAMS.clear()
-    return resolved
-
-
-def test_a_remembered_program_is_the_one_the_parser_resolves(monkeypatch):
-    """Remembering changes no answer, and no two distinct commands share an entry."""
-    rng = random.Random(1251)
-    commands = [
-        "".join(rng.choice(_COMMAND_PIECES) + rng.choice(("", " ", "  ")) for _ in range(size))
-        for size in (rng.randrange(0, 9) for _ in range(3000))
-    ]
-    commands += [command.upper() for command in commands[:300]]
-    # Look-alikes that a lossy key would merge: what ``ignore``, ``replace`` and
-    # ``backslashreplace`` make of a lone surrogate, and a pair as UTF-16 sees it.
-    commands += ["git", "git?", "git\\ud800", "git\ud800"]
-    commands += ["\ud83d\ude42 status", "\U0001f642 status"]
-    expected = [command_program._parse_program(command) for command in commands]
-    distinct = list(dict.fromkeys(commands))
-    resolved = _count_resolutions(monkeypatch)
-    assert [parse_program(command) for command in commands] == expected
-    assert resolved == distinct
-    order = list(range(len(commands)))
-    rng.shuffle(order)
-    assert [parse_program(commands[i]) for i in order] == [expected[i] for i in order]
-    assert resolved == distinct
-
-
-def test_the_remembered_programs_forget_the_least_recently_used_first():
-    """A lookup refreshes an entry, so a full cache drops the one used longest ago."""
-    programs = command_program._RememberedPrograms(2)
-    programs.put(b"a", ("git", "executable"))
-    programs.put(b"b", ("make", "executable"))
-    assert programs.get(b"a") == ("git", "executable")
-    programs.put(b"c", ("shell", "shell"))
-    assert programs.get(b"b") is None
-    assert programs.get(b"a") == ("git", "executable")
-    assert programs.get(b"c") == ("shell", "shell")
-
-
-def test_four_reads_at_their_bound_polled_in_turn_resolve_no_command_again(monkeypatch):
-    """Four dashboards at the read bound fit the cache, so their next polls tokenize nothing."""
-    assert command_program._REMEMBERED_COMMANDS >= 4 * MAX_COMMAND_EXECUTIONS
-    dashboards = []
-    for dashboard in range(4):
-        rows = []
-        for index in range(MAX_COMMAND_EXECUTIONS):
-            call_id = f"d{dashboard}-c{index}"
-            command = f"pytest -q d{dashboard}/test_{index}.py"
-            rows.append(call(2 * index + 1, call_id=call_id, command=command))
-            rows.append(result(2 * index + 2, call_id=call_id, exit_code=0))
-        dashboards.append(rows)
-    resolved = _count_resolutions(monkeypatch)
-    first = [command_executions_page(build(rows), limit=200) for rows in dashboards]
-    assert len(resolved) == 4 * MAX_COMMAND_EXECUTIONS
-    again = [command_executions_page(build(rows), limit=200) for rows in dashboards]
-    assert len(resolved) == 4 * MAX_COMMAND_EXECUTIONS
-    assert again == first
-
-
-def test_success_failure_running_and_unknown_are_distinct():
-    rows = [
-        call(1, call_id="ok"),
-        result(2, call_id="ok", exit_code=0),
-        call(3, call_id="bad", second=3),
-        result(4, call_id="bad", is_error=True, exit_code=2, second=4),
-        call(5, call_id="run", second=5),
-        call(6, call_id="gone", second=6),
-    ]
-    jobs = [job(state="succeeded")]
-    assembly = build(rows, jobs)
-    statuses = {record.id: record.status for record in assembly.records}
-    assert statuses == {
-        "1:ok": "completed",
-        "1:bad": "failed",
-        "1:run": "unknown",
-        "1:gone": "unknown",
-    }
-
-    running = build(rows, [job(state="running")])
-    statuses = {record.id: record.status for record in running.records}
-    assert statuses["1:run"] == "running"
-
-
-def test_a_missing_exit_code_is_unknown_and_not_zero():
-    rows = [call(1), result(2, content="fine")]
-    page = command_executions_page(build(rows))
-    execution = page.executions[0]
-    assert execution.status == "completed"
-    assert execution.exit_code is None
-    assert execution.tool_error is False
-
-
-def test_a_tool_error_that_is_not_an_exit_code_still_fails():
-    rows = [call(1), result(2, is_error=True)]
-    page = command_executions_page(build(rows))
-    assert page.executions[0].status == "failed"
-    assert page.executions[0].exit_code is None
-
-
-def test_a_delayed_result_and_later_polls_stay_one_execution():
-    rows = [
-        call(1, call_id="c1", session="s1", command="npm run dev", background=True),
-        result(2, call_id="c1", content="started", session="s1", status="running"),
-        poll(3, call_id="poll-1", session="s1"),
-        result(4, call_id="poll-1", content="ready", session="s1"),
-        poll(5, call_id="poll-2", session="s1"),
-        result(6, call_id="poll-2", content="listening", session="s1", exit_code=0),
-    ]
-    page = command_executions_page(build(rows))
-    assert page.summary.total == 1
-    assert page.executions[0].id == "1:c1"
-    assert page.executions[0].output_preview == "listening"
-    assert page.executions[0].background is True
-    assert page.executions[0].duration_basis == "events"
-
-
-def test_a_running_poll_does_not_settle_the_execution():
-    rows = [
-        call(1, call_id="c1", session="s1", command="sleep 60"),
-        poll(2, call_id="p1", session="s1"),
-        result(3, call_id="p1", session="s1", content="still going", status="running"),
-    ]
-    page = command_executions_page(build(rows, [job(state="running")]))
-    assert page.executions[0].status == "running"
-    assert page.summary.running == 1
-
-
-def test_duplicate_identities_are_merged_and_true_repeats_are_not():
-    rows = [
-        call(1, call_id="c1"),
-        call(2, call_id="c1", cwd="/other"),
-        result(3, call_id="c1", exit_code=0),
-        # The same text under a new call id is a second, real execution.
-        call(4, call_id="c2", second=4),
-        result(5, call_id="c2", exit_code=0, second=5),
-    ]
-    page = command_executions_page(build(rows))
-    assert page.summary.total == 2
-    assert [execution.id for execution in page.executions] == ["1:c2", "1:c1"]
-    assert page.executions[1].cwd == "/work"
-    assert page.attention.repeats == {"command": "pytest -q", "count": 2}
-
-
-def test_slow_cutoff_is_the_published_constant_and_a_zero_duration_counts():
-    rows = [
-        call(1, call_id="fast", duration_ms=0, second=0),
-        result(2, call_id="fast", second=1),
-        call(3, call_id="slow", duration_ms=SLOW_COMMAND_MS, second=2),
-        result(4, call_id="slow", second=3),
-    ]
-    page = command_executions_page(build(rows), filter="slow")
-    assert page.slow_cutoff_ms == SLOW_COMMAND_MS
-    assert [execution.id for execution in page.executions] == ["1:slow"]
-    assert page.counts.slow == 1
-    assert page.counts.all == 2
-
-
-def test_summary_uses_a_settled_denominator_and_calls_the_total_cumulative():
-    rows = [
-        call(1, call_id="a", duration_ms=1_500, second=0),
-        result(2, call_id="a", exit_code=0, second=1),
-        call(3, call_id="b", duration_ms=500, second=2),
-        result(4, call_id="b", exit_code=1, second=3),
-        call(5, call_id="c", second=4),
-    ]
-    page = command_executions_page(build(rows, [job(state="running")]))
-    summary = page.summary
-    assert summary.total == 3
-    assert summary.settled == 2
-    assert summary.failed == 1
-    assert summary.failure_rate == pytest.approx(0.5)
-    assert summary.cumulative_ms == 2_000
-    assert summary.durations_known == 2
-    assert summary.durations_missing == 1
-    assert summary.duration_basis == "recorded"
-    assert summary.running == 1
-
-
-def test_failure_rate_is_null_rather_than_zero_with_no_denominator():
-    page = command_executions_page(build([call(1)], [job(state="running")]))
-    assert page.summary.settled == 0
-    assert page.summary.failure_rate is None
-
-
-def test_programs_rank_by_count_with_honest_shares():
-    rows = [
-        call(1, call_id="a", command="git status", second=0),
-        call(2, call_id="b", command="git diff", second=1),
-        call(3, call_id="c", command="npm test", second=2),
-        call(4, call_id="d", command="cd /tmp", second=3),
-    ]
-    page = command_executions_page(build(rows))
-    assert [(p.name, p.count) for p in page.programs] == [("git", 2), ("npm", 1), ("shell", 1)]
-    assert page.programs[0].share == pytest.approx(0.5)
-
-
-def test_wrappers_pipelines_and_heredocs_keep_the_subject_program():
-    rows = [
-        call(1, call_id="a", command="cd /w && env FOO=1 grep -rn needle src | head", second=0),
-        call(2, call_id="b", command="cat <<'EOF' > probe.txt\n1\n2\nEOF", second=1),
-        call(3, call_id="c", command="python3 - <<'PY'\nprint(1)\nPY", second=2),
-    ]
-    page = command_executions_page(build(rows))
-    assert [execution.program for execution in page.executions] == ["python3", "cat", "grep"]
-
-
-def test_long_command_and_output_are_bounded_and_marked():
-    long_command = "grep -n " + "x" * (MAX_COMMAND_CHARS + 500)
-    long_output = "y" * (MAX_OUTPUT_PREVIEW + 250)
-    rows = [call(1, command=long_command), result(2, content=long_output)]
-    execution = command_executions_page(build(rows)).executions[0]
-    assert len(execution.command) == MAX_COMMAND_CHARS
-    assert execution.command_truncated is True
-    assert len(execution.output_preview) == MAX_OUTPUT_PREVIEW
-    assert execution.output_truncated is True
-    assert execution.output_chars > MAX_OUTPUT_PREVIEW
-
-
-def test_multiline_commands_keep_their_text_and_parse_the_subject():
-    rows = [call(1, command="cd /w && \\\n  pytest \\\n  -q")]
-    execution = command_executions_page(build(rows)).executions[0]
-    assert execution.command.startswith("cd /w &&")
-    assert execution.program == "pytest"
-
-
-def test_multiple_turns_attempts_and_runtimes_are_kept_apart():
-    jobs = [
-        job("j1", 1),
-        job("j2", 2, runtime="codex"),
-        job("j3", 3, runtime="pi", state="failed"),
-    ]
-    rows = [
-        call(1, job_id="j1", turn_no=1, attempt_id=11, call_id="a"),
-        result(2, job_id="j1", attempt_id=11, call_id="a", exit_code=0),
-        call(
-            3,
-            job_id="j2",
-            turn_no=2,
-            attempt_id=12,
-            call_id="a",
-            command="ls",
-            tool="commandExecution",
-            second=2,
-        ),
-        result(4, job_id="j2", attempt_id=12, call_id="a", exit_code=0, second=3),
-        call(
-            5,
-            job_id="j1",
-            turn_no=1,
-            attempt_id=21,
-            call_id="a",
-            command="ls",
-            attempt_status="superseded",
-            second=4,
-        ),
-        result(6, job_id="j1", attempt_id=21, call_id="a", exit_code=1, second=5),
-        call(7, job_id="j3", turn_no=3, attempt_id=13, call_id="a", command="make", second=6),
-    ]
-    page = command_executions_page(build(rows, jobs))
-    assert page.summary.total == 4
-    assert {execution.attempt_id for execution in page.executions} == {11, 12, 21, 13}
-    # The retried attempt is real history, listed and marked.
-    assert [e.superseded for e in page.executions] == [False, True, False, False]
-
-
-def test_copied_fork_turns_are_not_counted_and_are_reported():
-    jobs = [job("j1", 1), job("copy", 2, copied=True)]
-    rows = [call(1, job_id="j1")]
-    page = command_executions_page(build(rows, jobs))
-    assert page.summary.total == 1
-    assert page.coverage.copied_jobs_excluded == 1
-
-
-def test_unsupported_runtimes_are_named_and_add_no_rows():
-    jobs = [job("j1", 1, runtime="unknown-agent")]
-    rows = [call(1, job_id="j1")]
-    page = command_executions_page(build(rows, jobs))
-    assert page.summary.total == 0
-    assert page.coverage.unsupported_runtimes == ["unknown-agent"]
-
-
-def test_a_non_command_tool_of_a_supported_runtime_is_not_a_command():
-    rows = [call(1, tool="Read", command="")]
-    page = command_executions_page(build(rows))
-    assert page.summary.total == 0
-
-
-def test_search_narrows_the_counts_and_the_list_together():
-    rows = [
-        call(1, call_id="a", command="git status", second=0),
-        call(2, call_id="b", command="git diff", second=1),
-        call(3, call_id="c", command="npm test", second=2),
-    ]
-    page = command_executions_page(build(rows), q="git")
-    assert page.counts.all == 2
-    assert page.page.total == 2
-    assert page.summary.total == 3
-    assert [execution.command for execution in page.executions] == ["git diff", "git status"]
-
-
-def test_search_matches_the_recorded_cwd_and_the_program():
-    rows = [call(1, command="pytest -q", cwd="/srv/app")]
-    assert command_executions_page(build(rows), q="/srv").counts.all == 1
-    assert command_executions_page(build(rows), q="pytest").counts.all == 1
-    assert command_executions_page(build(rows), q="missing").counts.all == 0
-
-
-def test_program_narrowing_keeps_the_other_programs_ranked():
-    rows = [
-        call(1, call_id="a", command="git status", second=0),
-        call(2, call_id="b", command="npm test", second=1),
-    ]
-    page = command_executions_page(build(rows), program="npm")
-    assert page.counts.all == 1
-    assert [program.name for program in page.programs] == ["git", "npm"]
-
-
-def test_latest_and_slowest_sorts_agree_with_the_cursor_walk():
-    rows: list[dict[str, Any]] = []
-    for index in range(5):
-        rows.append(
-            call(1 + index * 2, call_id=f"c{index}", duration_ms=index * 1000, second=index)
+    def __init__(self, commands: Sequence[CommandCall], *, older: int = 0) -> None:
+        for no, told in enumerate(commands, start=1):
+            object.__setattr__(told.call.span, "no", no)
+            object.__setattr__(told.call.span, "opened", no)
+        self.read = ConversationCalls(
+            turns=1,
+            copied_turns=2,
+            attempts=1,
+            total=len(commands) + older,
+            calls=list(reversed(commands)),
         )
-    page = command_executions_page(build(rows), sort="latest", limit=2)
-    assert [execution.id for execution in page.executions] == ["1:c4", "1:c3"]
-    assert page.page.total == 5
-    second = command_executions_page(
-        build(rows), sort="latest", limit=2, cursor=page.page.next_cursor
+        self.asked: list[int] = []
+
+    async def commands(self, job_id: str, *, user_id: str, limit: int, chars: int) -> Any:
+        assert limit == MAX_COMMAND_EXECUTIONS
+        return self.read if (job_id, user_id) == ("ajob_1", OWNER) else None
+
+    async def outputs(self, calls: Sequence[ToolCall], *, user_id: str, chars: int) -> Any:
+        self.asked = [call.span.no for call in calls]
+        return [CallOutput(text=f"output of {no}"[:chars], chars=50) for no in self.asked]
+
+
+async def page(*commands: CommandCall, older: int = 0, **query: Any) -> CommandExecutions:
+    read = await read_command_executions(
+        _Calls(commands, older=older), "ajob_1", user_id=OWNER, query=CommandQuery(**query)
     )
-    assert [execution.id for execution in second.executions] == ["1:c2", "1:c1"]
-    third = command_executions_page(
-        build(rows), sort="latest", limit=2, cursor=second.page.next_cursor
+    assert read is not None
+    return read
+
+
+@pytest.mark.parametrize(
+    ("command", "status"),
+    [
+        (ran("make"), "completed"),
+        (ran("make", "failed", facts={"exit_code": 2}), "failed"),
+        (ran("make", "stopped"), "cancelled"),
+        (ran("make", "open", None, attempt="running"), "running"),
+        # The attempt was over before the call returned.
+        (ran("make", "open", None), "unknown"),
+        (ran("make", "open", None, attempt="superseded"), "unknown"),
+        # A background command goes on while the turn does, and can be left running after it.
+        (ran("make", "open", None, attempt="running", facts={"returned_ms": 5}), "running"),
+        (ran("make", "open", None, facts={"returned_ms": 5}), "left_running"),
+        (ran("make", "open", None, attempt="superseded", facts={"returned_ms": 5}), "unknown"),
+    ],
+)
+async def test_how_a_command_ended(command, status):
+    read = await page(command)
+    [execution] = read.executions
+    assert execution.status == status
+    assert execution.exit_code == command.call.span.facts.get("exit_code")
+    settled = status in ("completed", "failed")
+    assert (read.summary.settled, read.summary.failed) == (settled, status == "failed")
+    assert read.summary.failure_rate == ((status == "failed") if settled else None)
+
+
+async def test_a_row_says_where_it_ran_and_how_much_of_it_is_there():
+    told = ran("npm test", ms=1200, attempt="superseded", command_chars=9000, cwd="/work")
+    [row] = (await page(told)).executions
+    assert (row.span_id, row.job_id, row.turn_no, row.attempt_no) == ("7:1", "ajob_1", 1, 1)
+    assert (row.program, row.cwd, row.duration_ms, row.at) == ("npm", "/work", 1200, NOON)
+    assert (row.command_truncated, row.superseded) == (True, True)
+    assert (row.output_preview, row.output_chars, row.output_truncated) == ("output of 1", 50, True)
+
+
+async def test_the_totals_leave_out_what_is_not_known():
+    read = await page(
+        ran("make", ms=0), ran("make", "failed", 2500), ran("make", "open", None, background=True)
     )
-    assert [execution.id for execution in third.executions] == ["1:c0"]
-    assert third.page.next_cursor is None
-
-    slowest = command_executions_page(build(rows), sort="slowest", limit=2)
-    assert [execution.id for execution in slowest.executions] == ["1:c4", "1:c3"]
-    # Ties fall back to recency, so two pages never repeat a row.
-    tied = [call(11, call_id="x", duration_ms=5), call(12, call_id="y", duration_ms=5)]
-    first = command_executions_page(build(tied), sort="slowest", limit=1)
-    rest = command_executions_page(
-        build(tied), sort="slowest", limit=1, cursor=first.page.next_cursor
+    summary = read.summary
+    assert (summary.total, summary.settled, summary.failure_rate) == (3, 2, 0.5)
+    assert (summary.cumulative_ms, summary.durations_known, summary.durations_missing) == (
+        2500,
+        2,
+        1,
     )
-    assert first.executions[0].id != rest.executions[0].id
+    assert summary.background == 1
 
 
-def test_a_cursor_from_another_filter_is_refused():
-    rows = [call(1, call_id="a", command="git status"), call(2, call_id="b", command="npm test")]
-    page = command_executions_page(build(rows), limit=1)
-    with pytest.raises(ValueError):
-        command_executions_page(build(rows), filter="failed", cursor=page.page.next_cursor)
-
-
-def test_attention_reports_slowest_failing_and_background():
-    rows = [
-        call(1, call_id="a", command="make", duration_ms=SLOW_COMMAND_MS + 500, second=0),
-        result(2, call_id="a", exit_code=1, second=1),
-        call(3, call_id="b", command="make", duration_ms=SLOW_COMMAND_MS + 900, second=2),
-        result(4, call_id="b", exit_code=1, second=3),
-        call(5, call_id="c", command="npm start", background=True, second=4),
+async def test_a_search_and_a_program_narrow_the_counts_and_the_list_but_not_the_totals():
+    commands = [
+        ran("git status", cwd="/work/One"),
+        ran("git push", "failed", SLOW_COMMAND_MS),
+        ran("npm test", "failed", SLOW_COMMAND_MS - 1, background=True),
     ]
-    attention = command_executions_page(build(rows)).attention
-    assert attention.slowest is not None and attention.slowest.id == "1:b"
-    assert attention.failing is not None
-    assert (attention.failing.name, attention.failing.count) == ("make", 2)
-    assert attention.repeats == {"command": "make", "count": 2}
+    read = await page(*commands, program="git", filter="failed")
+    assert [row.command for row in read.executions] == ["git push"]
+    assert read.counts.model_dump() == {"all": 2, "failed": 1, "slow": 1, "background": 0}
+    assert (read.summary.total, read.page.total) == (3, 1)
+    assert [(one.name, one.count) for one in read.programs] == [("git", 2), ("npm", 1)]
+    assert read.programs[0].share == pytest.approx(2 / 3)
+    for words, found in ((" ONE ", ["git status"]), ("NPM", ["npm test"]), ("absent", [])):
+        assert [row.command for row in (await page(*commands, q=words)).executions] == found
+
+
+async def test_what_stands_out_is_of_the_commands_that_are_shown():
+    commands = [
+        ran("make", "failed", SLOW_COMMAND_MS + 5),
+        ran("make", "failed", SLOW_COMMAND_MS + 9),
+        ran("npm test", "failed", 5),
+        ran("sleep 1", ms=None, background=True),
+    ]
+    attention = (await page(*commands)).attention
+    assert attention.slowest is not None and attention.slowest.duration_ms == SLOW_COMMAND_MS + 9
+    assert attention.failing is not None and attention.failing.model_dump() == {
+        "name": "make",
+        "count": 2,
+    }
+    assert attention.repeats is not None and attention.repeats.model_dump() == {
+        "command": "make",
+        "count": 2,
+    }
     assert attention.background == 1
+    quiet = (await page(*commands, program="npm")).attention
+    assert (quiet.slowest, quiet.repeats, quiet.background) == (None, None, 0)
 
 
-def test_a_covered_subset_is_reported_as_truncated_not_as_the_whole():
-    rows = [call(1, call_id="a"), call(2, call_id="b", second=1)]
-    page = command_executions_page(build(rows, total=97))
-    assert page.coverage.executions_total == 97
-    assert page.coverage.executions_covered == 2
-    assert page.coverage.truncated is True
+@pytest.mark.parametrize(
+    ("sort", "order"), [("latest", [6, 5, 4, 3, 2, 1]), ("slowest", [6, 4, 2, 5, 3, 1])]
+)
+async def test_the_pages_have_every_command_once(sort, order):
+    commands = [ran(f"echo {no}", ms=None if no % 2 else 100) for no in range(1, 7)]
+    walked: list[str] = []
+    cursor = None
+    while True:
+        read = await page(*commands, sort=sort, limit=4, cursor=cursor)
+        walked += [row.command for row in read.executions]
+        cursor = read.page.next_cursor
+        if cursor is None:
+            break
+    assert walked == [f"echo {no}" for no in order]
 
 
-def test_a_result_without_a_covered_call_invents_no_command():
-    rows = [result(1, call_id="not-covered")]
-    page = command_executions_page(build(rows))
-    assert page.summary.total == 0
-    assert page.executions == []
+async def test_a_cursor_of_other_filters_is_refused():
+    commands = [ran("make", "failed"), ran("make", "failed")]
+    cursor = (await page(*commands, limit=1)).page.next_cursor
+    with pytest.raises(ValueError, match="cursor"):
+        await page(*commands, limit=1, cursor=cursor, filter="failed")
 
 
-def test_a_launch_acknowledgement_is_not_completion():
-    """A background call whose result only started the session stays running."""
-    rows = [
-        call(1, call_id="c1", session="s1", command="npm run dev", background=True),
-        result(2, call_id="c1", content="Command running in background", session="s1"),
-    ]
-    page = command_executions_page(build(rows, [job(state="running")]))
-    execution = page.executions[0]
-    assert execution.status == "running"
-    assert execution.background is True
-    assert execution.exit_code is None
+async def test_only_the_outputs_of_the_page_are_read():
+    calls = _Calls([ran("make") for _ in range(5)])
+    await read_command_executions(calls, "ajob_1", user_id=OWNER, query=CommandQuery(limit=2))
+    assert calls.asked == [5, 4]
 
 
-def test_a_launch_acknowledgement_with_a_finished_turn_is_unknown():
-    rows = [
-        call(1, call_id="c1", session="s1", command="npm run dev", background=True),
-        result(2, call_id="c1", content="started", session="s1"),
-    ]
-    page = command_executions_page(build(rows, [job(state="succeeded")]))
-    assert page.executions[0].status == "unknown"
+async def test_older_commands_and_copied_turns_are_told_of():
+    coverage = (await page(ran("make"), older=96)).coverage
+    assert coverage.model_dump() == {
+        "executions_total": 97,
+        "executions_covered": 1,
+        "truncated": True,
+        "copied_jobs_excluded": 2,
+    }
 
 
-def test_a_poll_that_settles_a_background_session_completes_it():
-    rows = [
-        call(1, call_id="c1", session="s1", command="npm run dev", background=True),
-        result(2, call_id="c1", content="started", session="s1"),
-        poll(3, call_id="p1", session="s1"),
-        result(4, call_id="p1", content="listening", exit_code=0, second=4),
-    ]
-    page = command_executions_page(build(rows, [job(state="succeeded")]))
-    assert page.executions[0].status == "completed"
-    assert page.executions[0].output_preview == "listening"
-
-
-def test_a_structured_exit_code_and_interruption_are_read():
-    rows = [
-        call(1, call_id="a"),
-        result(2, call_id="a", structured_output={"exitCode": 4}),
-        call(3, call_id="b", second=3),
-        result(4, call_id="b", structured_output={"interrupted": True}, second=4),
-    ]
-    page = command_executions_page(build(rows))
-    by_id = {execution.id: execution for execution in page.executions}
-    assert by_id["1:a"].status == "failed" and by_id["1:a"].exit_code == 4
-    assert by_id["1:b"].status == "failed" and by_id["1:b"].tool_error is True
-
-
-def test_a_structured_shell_id_joins_a_later_poll():
-    rows = [
-        call(1, call_id="c1", command="npm run dev", background=True),
-        result(2, call_id="c1", content="started", structured_output={"shellId": "s1"}),
-        poll(3, call_id="p1", session="s1"),
-        result(4, call_id="p1", content="done", exit_code=0, second=4),
-    ]
-    page = command_executions_page(build(rows))
-    assert page.summary.total == 1
-    assert page.executions[0].status == "completed"
-
-
-def test_a_zero_duration_is_zero_not_one_millisecond():
-    rows = [call(1, duration_ms=0), result(2, exit_code=0)]
-    page = command_executions_page(build(rows))
-    assert page.executions[0].duration_ms == 0
-    assert page.summary.cumulative_ms == 0
-    assert page.summary.durations_known == 1
-
-
-def test_cumulative_duration_is_absent_when_nothing_was_measured():
-    # A call with no result has no recorded or derivable duration at all.
-    rows = [call(1, call_id="a")]
-    page = command_executions_page(build(rows))
-    assert page.summary.total == 1
-    assert page.summary.durations_known == 0
-    assert page.summary.duration_basis == "none"
-    assert page.summary.cumulative_ms == 0
-    # The count says nothing was measured; the client renders it as unknown.
-    assert page.summary.durations_missing == 1
+async def test_a_conversation_of_somebody_else_is_absent():
+    asked = {"user_id": "somebody else", "query": CommandQuery()}
+    assert await read_command_executions(_Calls([]), "ajob_1", **asked) is None

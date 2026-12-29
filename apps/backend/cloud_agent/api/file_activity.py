@@ -9,12 +9,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
-from cloud_agent.file_activity.models import (
+from cloud_agent.file_activity.files import (
     DEFAULT_FILE_PAGE,
     DEFAULT_OPERATION_PAGE,
     MAX_FILE_PAGE,
     MAX_OPERATION_PAGE,
     MAX_SEARCH_CHARS,
+    read_file_activity,
+    read_file_operations,
+)
+from cloud_agent.file_activity.models import (
     FileActivityView,
     FileOperationsPage,
     FilterKey,
@@ -22,13 +26,13 @@ from cloud_agent.file_activity.models import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.file_activity import FileActivityQueries
+    from cloud_agent.ports.tool_calls import ToolCalls
 
 
 class _FileActivityStorage(Protocol):
     """The capability these reads reach for; every call names the owner."""
 
-    file_activity_queries: FileActivityQueries
+    tool_calls: ToolCalls
 
 
 def _no_store(response: Response) -> None:
@@ -52,7 +56,7 @@ def _invalid(message: str) -> HTTPException:
     response_model=FileActivityView,
     response_model_exclude_none=False,
 )
-async def read_file_activity(
+async def get_file_activity(
     job_id: str,
     sort: SortKey = Query("active", description="active, lines, latest, path or name"),
     filter: FilterKey = Query("all", description="all, read, written, searched or images"),
@@ -69,12 +73,13 @@ async def read_file_activity(
     """One page of the caller's conversation's File Activity."""
     file_store: _FileActivityStorage = require_store(store)
     try:
-        view = await file_store.file_activity_queries.file_activity(
-            job_id=job_id,
+        view = await read_file_activity(
+            file_store.tool_calls,
+            job_id,
             user_id=user["user_id"],
             sort=sort,
-            filter_key=filter,
-            q=q.strip(),
+            filter=filter,
+            q=q,
             cursor=cursor,
             limit=limit,
         )
@@ -89,7 +94,7 @@ async def read_file_activity(
     "/jobs/{job_id}/thread/files/operations",
     response_model=FileOperationsPage,
 )
-async def read_file_operations(
+async def get_file_operations(
     job_id: str,
     path: str = Query(..., min_length=1, max_length=4096),
     cursor: str | None = Query(None, max_length=2048),
@@ -100,8 +105,9 @@ async def read_file_operations(
     """One page of one file's recorded operations; ``path`` is only ever compared as a string."""
     file_store: _FileActivityStorage = require_store(store)
     try:
-        page = await file_store.file_activity_queries.file_operations(
-            job_id=job_id,
+        page = await read_file_operations(
+            file_store.tool_calls,
+            job_id,
             user_id=user["user_id"],
             path=path,
             cursor=cursor,

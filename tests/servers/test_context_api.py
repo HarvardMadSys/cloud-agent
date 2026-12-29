@@ -22,9 +22,11 @@ from cloud_agent.context.context_insights import (
     context_cursor_scope,
 )
 from cloud_agent.domain.cursors import encode_cursor
+from cloud_agent.domain.tool_calls import ConversationCalls
 from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
 
 NOW = datetime(2026, 10, 15, 12, tzinfo=UTC)
+NO_CALLS = ConversationCalls(turns=1, copied_turns=0, attempts=1, total=0, calls=[])
 _SUMMARY = {
     "conversations": 0,
     "conversations_observed": 0,
@@ -80,12 +82,12 @@ def app(monkeypatch):
         allowed=True, permissions=["agent.use"]
     )
     application.dependency_overrides[get_owner_directory] = lambda: owners
-    commands = AsyncMock()
-    commands.command_executions.return_value = None
-    application.state.commands = commands
+    calls = AsyncMock()
+    calls.commands.return_value = None
+    application.state.calls = calls
     application.dependency_overrides[get_storage] = lambda: SimpleNamespace(
         context_queries=queries,
-        command_executions=commands,
+        tool_calls=calls,
         local_accounts=SESSIONS,
         owner_usage=owner_usage,
         admin_usage=usage,
@@ -409,48 +411,15 @@ async def test_dna_reads_the_owners_requests_in_one_window(app):
     )
 
 
-_COMMAND_PAGE = {
-    "generated_at": NOW.isoformat(),
-    "slow_cutoff_ms": 10_000,
-    "summary": {
-        "total": 2,
-        "settled": 1,
-        "failed": 1,
-        "failure_rate": 1.0,
-        "running": 1,
-        "unknown": 0,
-        "cumulative_ms": 1200,
-        "durations_known": 1,
-        "durations_missing": 1,
-        "duration_basis": "recorded",
-        "background": 0,
-    },
-    "coverage": {
-        "executions_total": 2,
-        "executions_covered": 2,
-        "truncated": False,
-        "copied_jobs_excluded": 0,
-        "unsupported_runtimes": [],
-    },
-    "counts": {"all": 2, "failed": 1, "slow": 0, "background": 0},
-    "attention": {"slowest": None, "failing": None, "repeats": None, "background": 0},
-    "programs": [{"name": "git", "count": 2, "share": 1.0}],
-    "executions": [],
-    "page": {"total": 2, "next_cursor": None},
-    "program": None,
-}
-
-
-async def test_commands_are_the_owners_and_refused_when_not(app):
-    app.state.commands.command_executions.return_value = _COMMAND_PAGE
+async def test_commands_are_the_owners_and_never_cached(app):
+    app.state.calls.commands.return_value = NO_CALLS
+    app.state.calls.outputs.return_value = []
     response = await _get(app, "/v1/agent/jobs/j1/thread/context/commands", filter="failed")
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
-    assert response.json()["summary"]["failed"] == 1
-    call = app.state.commands.command_executions.await_args.kwargs
-    assert call["user_id"] == "owner-1"
-    assert call["filter"] == "failed"
-    assert call["limit"] == 50
+    assert response.json()["summary"]["failure_rate"] is None
+    call = app.state.calls.commands.await_args
+    assert (call.args, call.kwargs["user_id"]) == (("j1",), "owner-1")
 
 
 async def test_commands_of_another_conversation_read_as_absent(app):
@@ -458,10 +427,8 @@ async def test_commands_of_another_conversation_read_as_absent(app):
     assert response.status_code == 404
 
 
-async def test_a_cursor_from_another_list_is_refused_before_any_row_is_returned(app):
-    app.state.commands.command_executions.side_effect = ValueError(
-        "Invalid pagination cursor for these filters."
-    )
+async def test_a_cursor_of_another_list_is_refused(app):
+    app.state.calls.commands.return_value = NO_CALLS
     response = await _get(app, "/v1/agent/jobs/j1/thread/context/commands", cursor="not-a-cursor")
     assert response.status_code == 422
     assert response.json()["detail"]["error"]["type"] == "invalid_cursor"
@@ -474,4 +441,4 @@ async def test_a_cursor_from_another_list_is_refused_before_any_row_is_returned(
 async def test_a_bad_commands_request_is_refused_before_any_read(app, params):
     response = await _get(app, "/v1/agent/jobs/j1/thread/context/commands", **params)
     assert response.status_code == 422
-    app.state.commands.command_executions.assert_not_awaited()
+    app.state.calls.commands.assert_not_awaited()

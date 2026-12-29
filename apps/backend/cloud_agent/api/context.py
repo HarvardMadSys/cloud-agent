@@ -22,6 +22,10 @@ from cloud_agent.context.command_executions import (
     MAX_COMMAND_PAGE,
     MAX_COMMAND_SEARCH,
     CommandExecutions,
+    CommandFilter,
+    CommandQuery,
+    CommandSort,
+    read_command_executions,
 )
 from cloud_agent.context.context_dna import MAX_DNA_REQUESTS, DnaBands
 from cloud_agent.context.context_insights import (
@@ -46,10 +50,6 @@ from cloud_agent.context.context_insights import (
 from cloud_agent.context.context_request import RequestComposition
 from cloud_agent.context.context_timing import ThreadTiming, assemble_timing
 from cloud_agent.context.context_view import ThreadContextView, assemble_thread_context
-from cloud_agent.domain.command_executions import (  # noqa: TC001 — FastAPI resolves annotations at runtime.
-    CommandFilter,
-    CommandSort,
-)
 from cloud_agent.domain.cursors import decode_cursor, encode_cursor
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
@@ -57,7 +57,7 @@ from cloud_agent.usage.usage_range import RangePreset  # noqa: TC001 — FastAPI
 from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import CommandExecutionQueries, ContextQueries, OwnerUsageQueries
+    from cloud_agent.ports import ContextQueries, OwnerUsageQueries, ToolCalls
     from cloud_agent.ports.admin_queries import AdminUsageQueries
 
 logger = get_logger(__name__)
@@ -67,7 +67,7 @@ class _ContextStorage(Protocol):
     """The capabilities these reads reach for; every call names the owner."""
 
     context_queries: ContextQueries
-    command_executions: CommandExecutionQueries
+    tool_calls: ToolCalls
     owner_usage: OwnerUsageQueries
     admin_usage: AdminUsageQueries
 
@@ -170,21 +170,19 @@ async def get_thread_context_commands(
     """One page of the caller's conversation's command executions."""
     context_store: _ContextStorage = require_store(store)
     try:
-        page = await context_store.command_executions.command_executions(
-            job_id=job_id,
+        page = await read_command_executions(
+            context_store.tool_calls,
+            job_id,
             user_id=user["user_id"],
-            filter=filter,
-            sort=sort,
-            q=q,
-            program=program,
-            cursor=cursor,
-            limit=limit,
+            query=CommandQuery(
+                filter=filter, sort=sort, q=q, program=program, cursor=cursor, limit=limit
+            ),
         )
     except ValueError as error:
         raise typed_error(422, "invalid_cursor", str(error)) from None
     if page is None:
         raise _not_found(job_id)
-    return CommandExecutions.model_validate(page)
+    return page
 
 
 MAX_CONTENT_WINDOW = 20_000

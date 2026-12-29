@@ -16,7 +16,6 @@ from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.ports.attempt_summaries import AttemptSummaries
 from cloud_agent.ports.audit import AuditRepository
 from cloud_agent.ports.audit_log import AuditLogQueries
-from cloud_agent.ports.command_executions import CommandExecutionQueries
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.context_queries import ContextQueries
 from cloud_agent.ports.conversation_commands import ConversationCommands
@@ -31,7 +30,6 @@ from cloud_agent.ports.environments import (
     EnvironmentWorkspaceRepository,
 )
 from cloud_agent.ports.execution_queries import ExecutionQueries
-from cloud_agent.ports.file_activity import FileActivityQueries
 from cloud_agent.ports.file_restores import FileRestoreRepository
 from cloud_agent.ports.github_relay import GitHubRelayRepository
 from cloud_agent.ports.goal_wakeups import GoalWakeupRepository
@@ -61,6 +59,7 @@ from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
 from cloud_agent.ports.subscription_models import SubscriptionModelRepository
 from cloud_agent.ports.team_admin import TeamAdminQueries
 from cloud_agent.ports.teams import TeamRepository
+from cloud_agent.ports.tool_calls import ToolCalls
 from cloud_agent.ports.trajectories import Trajectories
 from cloud_agent.ports.trajectory_conversion import TrajectoryConversion
 from cloud_agent.ports.user_profile import UserProfileRepository
@@ -74,7 +73,6 @@ __all__ = [
     "AttemptSummaries",
     "AuditLogQueries",
     "AuditRepository",
-    "CommandExecutionQueries",
     "ComputeResourceRepository",
     "ContextQueries",
     "ConversationCommands",
@@ -87,7 +85,6 @@ __all__ = [
     "EnvironmentRunRepository",
     "EnvironmentWorkspaceRepository",
     "ExecutionQueries",
-    "FileActivityQueries",
     "FileRestoreRepository",
     "GitHubRelayRepository",
     "GoalRepository",
@@ -117,6 +114,7 @@ __all__ = [
     "SubscriptionModelRepository",
     "TeamAdminQueries",
     "TeamRepository",
+    "ToolCalls",
     "Trajectories",
     "TrajectoryConversion",
     "UserProfileRepository",
