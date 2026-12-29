@@ -13185,6 +13185,88 @@
         "title": "ChangedFiles",
         "type": "object"
       },
+      "ChangedSetting": {
+        "description": "A setting of the save that somebody else changed since the review.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who changed it. Absent when no record says so.",
+            "title": "By"
+          },
+          "document": {
+            "enum": [
+              "application",
+              "servers",
+              "server"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server, for the document server.",
+            "title": "Host"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it is now, saved or default: of a secret whether it is set, and null on one server that has no value of its own.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "document",
+          "key",
+          "value"
+        ],
+        "title": "ChangedSetting",
+        "type": "object"
+      },
       "CheckServerRequest": {
         "additionalProperties": false,
         "description": "Check an existing SSH machine against server setup before it is added.",
@@ -15825,6 +15907,60 @@
         "title": "ComputeSignInKey",
         "type": "object"
       },
+      "ConfigurationChangedAnswer": {
+        "description": "The body of the 409 answer.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/ConfigurationChangedDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ConfigurationChangedAnswer",
+        "type": "object"
+      },
+      "ConfigurationChangedDetail": {
+        "description": "The typed envelope of the conflict.",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ConfigurationChangedError"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "ConfigurationChangedDetail",
+        "type": "object"
+      },
+      "ConfigurationChangedError": {
+        "description": "Nothing was saved: what somebody else changed since the review.\n\nOf a secret it may be the setting that says where it is sent.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/ChangedSetting"
+            },
+            "title": "Settings",
+            "type": "array"
+          },
+          "type": {
+            "const": "configuration_changed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "message",
+          "settings"
+        ],
+        "title": "ConfigurationChangedError",
+        "type": "object"
+      },
       "ConfigurationResponse": {
         "description": "What administrators can configure, in the order the admin pages show it.",
         "properties": {
@@ -18339,6 +18475,98 @@
           "items"
         ],
         "title": "DnaRequest",
+        "type": "object"
+      },
+      "DocumentChanges": {
+        "additionalProperties": false,
+        "description": "What a save changes in one document.",
+        "properties": {
+          "changes": {
+            "description": "The new value of each changed setting. null returns one to its default, or on one server to the value for every server.",
+            "maxProperties": 1000,
+            "minProperties": 1,
+            "patternProperties": {
+              "^[^\\x00]*$": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "propertyNames": {
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "title": "Changes",
+            "type": "object"
+          },
+          "document": {
+            "enum": [
+              "application",
+              "servers",
+              "server"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "maxLength": 253,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server, for the document server and no other.",
+            "title": "Host"
+          },
+          "reviewed": {
+            "description": "The same of single settings of changes, for each that was reviewed at another revision.",
+            "maxProperties": 1000,
+            "patternProperties": {
+              "^[^\\x00]*$": {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              }
+            },
+            "propertyNames": {
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "title": "Reviewed",
+            "type": "object"
+          },
+          "reviewed_revision": {
+            "description": "The revision the changes were reviewed against.",
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Reviewed Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "document",
+          "reviewed_revision",
+          "changes"
+        ],
+        "title": "DocumentChanges",
         "type": "object"
       },
       "EffortFactView": {
@@ -28409,6 +28637,47 @@
         "title": "RefreshedConnectionView",
         "type": "object"
       },
+      "RefusedSetting": {
+        "description": "A setting whose value cannot be saved, or the other half of a pair that does not fit.",
+        "properties": {
+          "document": {
+            "enum": [
+              "application",
+              "servers",
+              "server"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server, for the document server.",
+            "title": "Host"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document",
+          "key",
+          "message"
+        ],
+        "title": "RefusedSetting",
+        "type": "object"
+      },
       "ReleaseHostDrainFenceRequest": {
         "description": "Release only the automated drain owned by this opaque token.",
         "properties": {
@@ -30283,6 +30552,57 @@
         "title": "SandboxResourceSample",
         "type": "object"
       },
+      "SaveConfigurationRequest": {
+        "additionalProperties": false,
+        "description": "Changes to one or more documents, saved together or not at all.",
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentChanges"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Documents",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "pattern": "^[^\\x00]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why, for the audit record of each document.",
+            "title": "Note"
+          }
+        },
+        "required": [
+          "documents"
+        ],
+        "title": "SaveConfigurationRequest",
+        "type": "object"
+      },
+      "SaveConfigurationResponse": {
+        "description": "Every document of the save, with its revision now.",
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/SavedDocumentView"
+            },
+            "title": "Documents",
+            "type": "array"
+          }
+        },
+        "required": [
+          "documents"
+        ],
+        "title": "SaveConfigurationResponse",
+        "type": "object"
+      },
       "SaveEnvironment": {
         "additionalProperties": false,
         "description": "Publish all scripts and explicit variable edits atomically.",
@@ -30426,6 +30746,42 @@
           }
         },
         "title": "SaveProjectEnvironmentRequest",
+        "type": "object"
+      },
+      "SavedDocumentView": {
+        "description": "A document after a save.",
+        "properties": {
+          "document": {
+            "enum": [
+              "application",
+              "servers",
+              "server"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server, for the document server.",
+            "title": "Host"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "document",
+          "revision"
+        ],
+        "title": "SavedDocumentView",
         "type": "object"
       },
       "SavedVariableView": {
@@ -31344,6 +31700,19 @@
             "title": "Multiline",
             "type": "boolean"
           },
+          "refers_to": {
+            "anyOf": [
+              {
+                "const": "server",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a text names; empty is any of them.",
+            "title": "Refers To"
+          },
           "secret": {
             "default": false,
             "description": "Write-only: its value is never read back.",
@@ -31541,6 +31910,60 @@
           "groups"
         ],
         "title": "SettingsPageView",
+        "type": "object"
+      },
+      "SettingsRefusedAnswer": {
+        "description": "The body of the 422 answer.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/SettingsRefusedDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SettingsRefusedAnswer",
+        "type": "object"
+      },
+      "SettingsRefusedDetail": {
+        "description": "The typed envelope of the refusal.",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/SettingsRefusedError"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "SettingsRefusedDetail",
+        "type": "object"
+      },
+      "SettingsRefusedError": {
+        "description": "Nothing was saved: every setting that needs a change, of every document.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/RefusedSetting"
+            },
+            "title": "Settings",
+            "type": "array"
+          },
+          "type": {
+            "const": "settings_refused",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "message",
+          "settings"
+        ],
+        "title": "SettingsRefusedError",
         "type": "object"
       },
       "SetupAdminRequest": {
@@ -40904,6 +41327,74 @@
           }
         },
         "summary": "Read Configuration"
+      },
+      "put": {
+        "description": "Save changes to several documents together, and record them, or save nothing.\n\nTwo administrators who changed different settings both succeed.",
+        "operationId": "save_configuration_admin_agent_configuration_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveConfigurationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaveConfigurationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationChangedAnswer"
+                }
+              }
+            },
+            "description": "Somebody else changed a setting of the save since it was reviewed."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsRefusedAnswer"
+                }
+              }
+            },
+            "description": "Settings that cannot be saved. For a request that is not a save, detail is a list of what is wrong with it."
+          },
+          "503": {
+            "description": "The settings, or the server encryption key, cannot be used now. The type settings_saved_not_loaded says that the changes were saved all the same."
+          }
+        },
+        "summary": "Save Configuration"
       }
     },
     "/admin/agent/conversations": {

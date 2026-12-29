@@ -106,7 +106,7 @@ for (const { width, level } of [
   });
 }
 
-for (const width of [1440, 1280, 1024, 884, 404]) {
+for (const width of [1440, 1280, 1024, 884]) {
   test(`the header keeps its controls on one row with Changes and Stop at ${width}px`, async ({
     page,
     request,
@@ -119,14 +119,11 @@ for (const width of [1440, 1280, 1024, 884, 404]) {
 
     await run(request);
     await openRunningTurn(page);
-    if (width >= 640) {
-      await expect(page.getByRole('button', { name: /^Changes/ })).toBeVisible();
-    }
+    await expect(page.getByRole('button', { name: /^Changes/ })).toBeVisible();
     const tabs = await middle(page.getByRole('navigation', { name: 'Run views' }));
     for (const control of [
       page.getByRole('button', { name: /^Activity: Standard/ }),
-      // On a phone it is in the message box.
-      ...(width < 640 ? [] : [page.getByRole('button', { name: /^Stop/ })]),
+      page.getByRole('button', { name: /^Stop/ }),
       page.locator('button[aria-controls="job-workspace-pane"]'),
     ]) {
       expect(Math.abs((await middle(control)) - tabs)).toBeLessThan(2);

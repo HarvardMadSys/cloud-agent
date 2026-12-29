@@ -17,12 +17,12 @@ const ALLOWED: Record<string, string[]> = {
     'app/(agents)/admin/database/PgAdminTools.tsx',
     'app/(agents)/admin/sandboxes/useSandboxReview.ts',
     'app/(agents)/admin/settings/ApplicationSettings.tsx',
-    'components/features/agents/conversation/ThreadActions.tsx',
     'components/features/settings/MemoryScopePanel.tsx',
     'components/features/settings/ProfileSettings.tsx',
   ],
   'the answer counts only for the task, workspace, link or account it was asked for': [
     'components/features/agents/composer/usePromptRewrite.ts',
+    'components/features/agents/conversation/useTaskActions.ts',
     'components/features/agents/mcp/useThreadComposerMcp.ts',
     'components/features/agents/ssh/useComposerSsh.ts',
     'components/features/agents/workspace/TerminalWorkspace.tsx',
@@ -31,7 +31,6 @@ const ALLOWED: Record<string, string[]> = {
   ],
   'several requests in turn, each with a failure of its own': [
     'app/(agents)/admin/hosts/AddComputeServer.tsx',
-    'app/(agents)/admin/hosts/SavedConnections.tsx',
   ],
   'the outcome goes back to the part that asked, which shows it': [
     'app/(agents)/admin/settings/ReviewedEditing.tsx',
