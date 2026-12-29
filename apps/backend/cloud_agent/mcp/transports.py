@@ -256,7 +256,8 @@ class RemoteTransportConfig:
 
     endpoint: NormalizedEndpoint
     auth: AuthProfile
-    policy: EgressPolicy
+    #: Asked before every request, so that an open session follows a changed setting.
+    policy: Callable[[], EgressPolicy]
     #: The static credential or OAuth access token, decrypted.
     secret: str | None = None
     protocol_version: str = ""
@@ -411,6 +412,8 @@ class StreamableHttpTransport:
         self._next_id = 0
         #: Set once :meth:`terminate` starts: no request leaves after that.
         self._closed = False
+        #: The policy that last allowed the server's address.
+        self._allowed_by: EgressPolicy | None = None
         #: Held while a new session replaces one the server ended.
         self._replacing = asyncio.Lock()
         #: A renewed secret that the server has not yet taken in the session it did not open.
@@ -456,8 +459,22 @@ class StreamableHttpTransport:
 
     async def _guard(self) -> None:
         """Check the endpoint and the addresses it resolves to before dialling it."""
-        endpoint = self._config.endpoint
-        await guard_target(endpoint.url, self._config.policy, origin=endpoint.origin)
+        endpoint, policy = self._config.endpoint, self._config.policy()
+        await guard_target(endpoint.url, policy, origin=endpoint.origin)
+        self._allowed_by = policy
+
+    async def refused_by_policy(self) -> bool:
+        """Whether the policy has changed since it allowed the server's address, and refuses it now.
+
+        A failed lookup says nothing about the policy.
+        """
+        if self._allowed_by in (None, self._config.policy()):
+            return False
+        try:
+            await self._guard()
+        except TransportError as exc:
+            return exc.kind == "blocked_target"
+        return False
 
     async def _drain_sse(
         self,

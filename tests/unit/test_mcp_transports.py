@@ -48,7 +48,7 @@ def _config(**overrides: Any) -> RemoteTransportConfig:
     settings: dict[str, Any] = {
         "endpoint": normalize_url(_URL),
         "auth": AuthProfile(kind=AuthKind.NONE),
-        "policy": EgressPolicy(allow_private=True),
+        "policy": lambda: EgressPolicy(allow_private=True),
         "secret": None,
     }
     settings.update(overrides)
@@ -382,7 +382,7 @@ class TestHandshake:
         client = _client(lambda request: _reply(request, {"supportedVersions": ["1999-01-01"]}))
         with pytest.raises((TransportError, JsonRpcError, ProtocolError)):
             await connect_streamable(
-                _config(policy=EgressPolicy(allow_private=True)), client=client
+                _config(policy=lambda: EgressPolicy(allow_private=True)), client=client
             )
         await client.aclose()
 
@@ -626,7 +626,7 @@ class TestAddressPinning:
 
         config = _config(
             endpoint=normalize_url(f"http://rebind.test:{checked.server_port}/mcp"),
-            policy=EgressPolicy(allow_private=True, allow_plain_http=True),
+            policy=lambda: EgressPolicy(allow_private=True, allow_plain_http=True),
         )
         client = build_client()
         transport = StreamableHttpTransport(config, client, owns_client=True)
@@ -853,7 +853,7 @@ class TestAddressPinning:
         # The default policy refuses loopback, so nothing may be sent: the
         # check has to come before the DELETE, not after it.
         refused = StreamableHttpTransport(
-            _config(session_id="sess-1", policy=EgressPolicy()), client, owns_client=True
+            _config(session_id="sess-1", policy=EgressPolicy), client, owns_client=True
         )
         refused.stateless = False
         await refused.terminate()
@@ -891,7 +891,7 @@ class TestAddressPinning:
         monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
         config = _config(
             endpoint=normalize_url(f"http://faß.example:{server.server_port}/mcp"),
-            policy=EgressPolicy(allow_private=True, allow_plain_http=True),
+            policy=lambda: EgressPolicy(allow_private=True, allow_plain_http=True),
         )
         client = build_client()
         transport = StreamableHttpTransport(config, client, owns_client=True)
