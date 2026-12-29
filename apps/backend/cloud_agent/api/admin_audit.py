@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -17,12 +18,14 @@ from cloud_agent.domain.audit import (
     actions_in,
     audit_action,
 )
+from cloud_agent.domain.audited_changes import recorded_changes
 from cloud_agent.schemas._datetimes import (
     UtcDatetime,  # noqa: TC001 — FastAPI resolves this at runtime.
 )
 from cloud_agent.schemas.audit import (
     AdminAuditLogEntry,
     AdminAuditLogResponse,
+    AuditedChange,
     AuditWriteFailures,
 )
 from cloud_agent_shared.storable_fields import DbBigint
@@ -71,6 +74,7 @@ def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
         target_id=row["target_id"],
         target_label=row.get("target_label"),
         details=details,
+        changes=[AuditedChange(**asdict(change)) for change in recorded_changes(details or {})],
         success=row["success"],
         outcome=row["outcome"],
         result=row.get("result"),

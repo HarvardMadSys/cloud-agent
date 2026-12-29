@@ -1443,6 +1443,14 @@
             "description": "The Audit log filter this action falls under, or null for none.",
             "title": "Category"
           },
+          "changes": {
+            "description": "What ``details`` say was changed, whichever release wrote them.",
+            "items": {
+              "$ref": "#/components/schemas/AuditedChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -13028,6 +13036,40 @@
           "count"
         ],
         "title": "AuditWriteFailures",
+        "type": "object"
+      },
+      "AuditedChange": {
+        "description": "A field that a recorded action changed.",
+        "properties": {
+          "has_previous": {
+            "description": "A row of an earlier release may not say it.",
+            "title": "Has Previous",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "previous": {
+            "title": "Previous"
+          },
+          "secret": {
+            "description": "Then the values say only whether there was one.",
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "has_previous",
+          "previous",
+          "value",
+          "secret"
+        ],
+        "title": "AuditedChange",
         "type": "object"
       },
       "AuthConfigResponse": {

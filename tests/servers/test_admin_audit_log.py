@@ -256,6 +256,26 @@ async def test_an_entry_says_whether_an_account_was_since_closed_or_erased(audit
 
 
 @pytest.mark.asyncio
+async def test_an_entry_says_what_changed_whichever_release_recorded_it(audit_api) -> None:
+    client, trail, _ = audit_api
+    set_settings = "agent.runner_host.set_settings"
+    trail.rows = [
+        _row(3, set_settings, details={"changes": {"slots": {"previous": None, "value": 8}}}),
+        _row(2, set_settings, details={"changes": {"slots": 8}, "old_values": {"slots": 4}}),
+        _row(1),
+    ]
+
+    entries = (await client.get("/admin/agent/audit-log", headers=ADMIN)).json()["entries"]
+
+    change = {"key": "slots", "has_previous": True, "secret": False, "value": 8}
+    assert [entry["changes"] for entry in entries] == [
+        [{**change, "previous": None}],
+        [{**change, "previous": 4}],
+        [],
+    ]
+
+
+@pytest.mark.asyncio
 async def test_a_bad_filter_or_page_size_is_refused(audit_api) -> None:
     client, trail, _ = audit_api
     # A target needs both halves: a type alone is refused too.

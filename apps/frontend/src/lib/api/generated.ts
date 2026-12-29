@@ -262,6 +262,8 @@ export interface ApiSchemas {
     admin_ip: string;
     /** The Audit log filter this action falls under, or null for none. */
     category?: 'accounts' | 'settings' | 'servers' | 'sandboxes' | 'measurements' | 'sensitive_access' | 'access_control' | 'admin_access' | null;
+    /** What ``details`` say was changed, whichever release wrote them. */
+    changes?: ApiSchemas['AuditedChange'][];
     created_at: string;
     details?: Record<string, unknown> | null;
     id: number;
@@ -2157,6 +2159,16 @@ export interface ApiSchemas {
     /** Failed writes in the last seven days. */
     count: number;
     latest_at?: string | null;
+  };
+  /** A field that a recorded action changed. */
+  AuditedChange: {
+    /** A row of an earlier release may not say it. */
+    has_previous: boolean;
+    key: string;
+    previous: unknown;
+    /** Then the values say only whether there was one. */
+    secret: boolean;
+    value: unknown;
   };
   /** Whether this deployment offers sign-up, and its sign-in provider. Public; no secret. */
   AuthConfigResponse: {

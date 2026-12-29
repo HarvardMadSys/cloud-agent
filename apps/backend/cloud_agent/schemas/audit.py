@@ -57,6 +57,16 @@ class AdminAuditActor(BaseModel):
     )
 
 
+class AuditedChange(BaseModel):
+    """A field that a recorded action changed."""
+
+    key: str
+    has_previous: bool = Field(description="A row of an earlier release may not say it.")
+    previous: Any
+    value: Any
+    secret: bool = Field(description="Then the values say only whether there was one.")
+
+
 class AdminAuditLogEntry(AdminAuditActor):
     """One recorded action, as the Audit log page shows it."""
 
@@ -86,6 +96,10 @@ class AdminAuditLogEntry(AdminAuditActor):
     target_id: str = Field(description="Its id: an account id, a host name, a sandbox id ...")
     target_label: str | None = Field(None, description="Its name when the row was written.")
     details: dict[str, Any] | None = None
+    changes: list[AuditedChange] = Field(
+        default_factory=list,
+        description="What ``details`` say was changed, whichever release wrote them.",
+    )
     success: bool
     outcome: Literal["applied", "requested", "refused", "failed", "replayed"] = Field(
         description="``requested`` runs later; ``refused`` and ``replayed`` changed nothing."
