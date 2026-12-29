@@ -8,9 +8,8 @@ import { StatusText } from '@/components/ui/StatusText';
 import type { AccountStanding, AdminTeamDetail, AdminTeamSummary } from '@/lib/api/adminTeams';
 import type { TranslationKey } from '@/lib/i18n/translate';
 
-/** Around an account's name: 44px high under a finger, over the room that its row has around it. */
-export const NAME_TARGET =
-  '[@media(pointer:coarse)]:[&_a]:-my-3 [@media(pointer:coarse)]:[&_a]:py-3';
+/** `AccountName`'s `reach`: 44px high under a finger, over the room that its row has around it. */
+export const REACH = '[@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3';
 
 type Unusable = Exclude<AccountStanding, 'active'>;
 

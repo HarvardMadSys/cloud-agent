@@ -40,7 +40,7 @@ import { useCursorPages, type CursorPages } from '../../../useCursorPages';
 import { ListedTime } from '../../ListedTime';
 import { useMoreWords, useUsersListWords } from '../../listWords';
 import { describeTeamEvent } from '../describe';
-import { cannotAct, NAME_TARGET, OwnerNotice, OwnerStanding, Standing } from '../standing';
+import { cannotAct, OwnerNotice, OwnerStanding, REACH, Standing } from '../standing';
 
 const ROLES: Record<AdminTeamMember['role'], TranslationKey> = {
   owner: 'adminTeams.role.owner',
@@ -72,6 +72,7 @@ function Person({ person, withState = true }: { person: AdminTeamPerson; withSta
       id={person.user_id}
       recorded={personName(person) ?? person.email}
       withState={withState}
+      reach={REACH}
       localized
     />
   );
@@ -86,9 +87,7 @@ function memberColumns(t: Translator): ListColumn<AdminTeamMember>[] {
       label: t('adminTeams.user'),
       cell: (member) => (
         <>
-          <span className={NAME_TARGET}>
-            <Person person={member} withState={member.state !== 'active'} />
-          </span>
+          <Person person={member} withState={member.state !== 'active'} />
           <RowLine className={PHONE_LINE}>
             {t(ROLES[member.role])} · {t('adminTeams.joined')}{' '}
             <ListedTime value={member.joined_at} />
@@ -184,7 +183,7 @@ function JoinRequests({ detail }: { detail: AdminTeamDetail }) {
       {requests.length ? (
         <ul>
           {requests.map((request) => (
-            <li key={request.id} className={`${ROW} ${NAME_TARGET}`}>
+            <li key={request.id} className={ROW}>
               <Person person={request} />
               <span className="text-muted">
                 {t('adminTeams.asked')} <ListedTime value={request.created_at} /> ·{' '}
@@ -218,7 +217,7 @@ function eventColumns(t: Translator): ListColumn<AdminTeamAuditEvent>[] {
       cell: (event) => (
         <>
           {describeTeamEvent(event, t)}
-          <span className={`mt-1 [@media(pointer:coarse)]:mt-3 ${NAME_TARGET} ${PHONE_LINE}`}>
+          <span className={`mt-1 [@media(pointer:coarse)]:mt-3 ${PHONE_LINE}`}>
             <Person person={event.actor} />
           </span>
         </>
@@ -286,7 +285,7 @@ function TeamFacts({ detail: { team, invitations } }: { detail: AdminTeamDetail 
   return (
     <Facts look="columns" label={t('adminTeams.summary')}>
       <Fact label={t('adminTeams.owner')}>
-        <span className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 ${NAME_TARGET}`}>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <Person person={team.owner} withState={team.state !== 'active'} />
           <OwnerStanding team={team} />
         </span>
