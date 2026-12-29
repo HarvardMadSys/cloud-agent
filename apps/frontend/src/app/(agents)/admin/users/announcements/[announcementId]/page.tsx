@@ -22,7 +22,7 @@ import {
   type MailRecipient,
 } from '@/lib/api/accountAdmin';
 import { useAction } from '@/lib/useAction';
-import { AccountName, useAccountNames } from '../../../accountNames';
+import { AccountName, useShownNames } from '../../../accountNames';
 import { AdminPage } from '../../../AdminPage';
 import { useAdminView } from '../../../adminKept';
 import { DETAIL_COLUMN, DetailLines, Notice } from '../../../console';
@@ -108,25 +108,21 @@ function People({
   onRetry: () => void;
 }) {
   const { t } = useLocale();
-  const nameOf = useAccountNames((rows ?? []).map(keyOf));
+  const shownAs = useShownNames((rows ?? []).map(keyOf));
   const columns: ListColumn<MailRecipient>[] = [
     {
       key: 'person',
       label: t('adminAccounts.mail.person'),
-      cell: (row) => (
-        <>
-          <AccountName
-            id={row.account_id}
-            recorded={row.email}
-            label={nameOf(row.account_id) ?? undefined}
-            localized
-          />
-          {/* The address it went to, which the account may have changed since. */}
-          {nameOf(row.account_id) !== null && nameOf(row.account_id) !== row.email && (
-            <RowLine className="pl-[26px]">{row.email}</RowLine>
-          )}
-        </>
-      ),
+      cell: (row) => {
+        const [name = row.email] = shownAs(row.account_id);
+        return (
+          <>
+            <AccountName id={row.account_id} label={name} localized />
+            {/* The address it went to, which the account may have changed since. */}
+            {name !== row.email && <RowLine className="pl-[26px]">{row.email}</RowLine>}
+          </>
+        );
+      },
       bones: ['w-28', 'w-36'],
     },
     {

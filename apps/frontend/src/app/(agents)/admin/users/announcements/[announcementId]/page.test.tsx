@@ -3,6 +3,8 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import type { AccountEntry } from '@/lib/api/accounts';
+import { lookupAccounts } from '@/lib/api/accountLookup';
 import * as admin from '@/lib/api/accountAdmin';
 import type { MailEntry, MailRecipient } from '@/lib/api/accountAdmin';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
@@ -17,27 +19,6 @@ vi.mock('next/navigation', async (importOriginal) => ({
   useParams: () => ({ announcementId: 'mail-1' }),
 }));
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn() } }));
-// One of them has a name, and mail at another address than the one written to.
-vi.mock('@/lib/api/accountLookup', () => ({
-  lookupAccounts: async (ids: string[]) => ({
-    accounts: ids.includes('a2')
-      ? [
-          {
-            id: 'a2',
-            email: 'new2@example.test',
-            email_verified: true,
-            status: 'active',
-            identity: {
-              label: 'new2@example.test',
-              user_name: 'Ada Marsh',
-              identity_verified: true,
-            },
-            teams: [],
-          },
-        ]
-      : [],
-  }),
-}));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
 }));
@@ -79,6 +60,13 @@ const PEOPLE = [
   person(3, 'skipped'),
   person(4, 'pending'),
 ];
+/** Has a name, and mail at another address by now than the one written to. */
+const RENAMED = {
+  id: 'a2',
+  email: 'new2@example.test',
+  status: 'active',
+  identity: { label: 'new2@example.test', user_name: 'Ada Marsh', identity_verified: true },
+} as AccountEntry;
 const detail = (
   change: Partial<MailEntry> = {},
   recipients = PEOPLE,
@@ -101,6 +89,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(lookupAccounts).mockResolvedValue({ accounts: [RENAMED] });
   vi.mocked(admin.mailDetail).mockResolvedValue(detail());
 });
 afterEach(() => {
