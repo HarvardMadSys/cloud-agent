@@ -26,6 +26,7 @@ from cloud_agent_host.bounded_output import (
     text_chunks,
 )
 from cloud_agent_host.container.docker_engine import DockerEngine, engine_from_env
+from cloud_agent_host.container.runtime_epoch import check_runtime_state
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.request_meter import MeterRecord, MeterRecords
 from cloud_agent_host.runtime_images import DownloadedVersions
@@ -671,8 +672,6 @@ class ContainerBackend(SandboxBackend):
         child.
         """
         if self.runtime == KATA_RUNTIME:
-            from cloud_agent_host.runtime_qualification import check_runtime_state
-
             check_runtime_state()
         # One Docker process answers whether the daemon answers and which versions it has.
         try:

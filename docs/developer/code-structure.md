@@ -81,9 +81,9 @@ HOST  cloud_agent_host/
   programs      archive_relay  candidate_check  claimed_job  control_plane_answers
                 control_plane_client  environment_tests  ephemeral_sign_in  event_sender
                 manager_api  question_change_signals  runner  runtime_downloads  runtime_probe
-                runtime_probe_model  runtime_qualification  sandbox_incident_routes
-                sandbox_manager  sandbox_manager_client  sandbox_manager_profiling_policy
-                service  terminal_session  turn
+                runtime_probe_model  sandbox_incident_routes  sandbox_manager
+                sandbox_manager_client  sandbox_manager_profiling_policy  service
+                terminal_session  turn
   supervisor    archive  member_manifest  supervisor
   sessions      cli_connection  drivers  environment_preparation  environment_process
                 kept_logins  launch  launch_record  member_setup  model_passthrough

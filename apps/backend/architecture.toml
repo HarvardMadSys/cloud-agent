@@ -111,14 +111,14 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 33
+max_exceptions = 31
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
-        "environment_tests", "ephemeral_sign_in", "event_sender", "manager_api", "question_change_signals", "runner",
-        "runtime_downloads", "runtime_probe", "runtime_probe_model", "runtime_qualification",
-        "sandbox_incident_routes", "sandbox_manager", "sandbox_manager_client",
-        "sandbox_manager_profiling_policy", "service", "terminal_session", "turn",
+        "environment_tests", "ephemeral_sign_in", "event_sender", "manager_api", "question_change_signals",
+        "runner", "runtime_downloads", "runtime_probe", "runtime_probe_model", "sandbox_incident_routes",
+        "sandbox_manager", "sandbox_manager_client", "sandbox_manager_profiling_policy", "service",
+        "terminal_session", "turn",
     ] },
     { name = "supervisor", holds = "The life of a sandbox group, with its archives and checkpoints", modules = [
         "archive", "member_manifest", "supervisor",
@@ -159,7 +159,6 @@ programs = [
     "ephemeral_sign_in -> manager_api.models",
     # Step 4, folders for the loose modules, with the values that two of them share moved down.
     "runtime_downloads -> service.local_settings",
-    "runtime_qualification -> service.host_runtime",
     "service.host_service -> environment_tests",
 ]
 sessions = [
@@ -200,7 +199,6 @@ engine = [
     "container.sandbox -> network.network_guard",
     "container.sandbox -> network.network_guard_helper",
     "container.sandbox -> runtime_images",
-    "container.sandbox -> runtime_qualification",
     # Data declared beside the code that uses it moves down.
     "host_capacity -> observe.sandbox_inventory",
 ]
