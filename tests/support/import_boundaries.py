@@ -7,23 +7,23 @@ from importlib.util import resolve_name
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
     from pathlib import Path
 
 
-def _imports(node: ast.AST, *, package: str) -> Iterator[tuple[str, str]]:
-    """Yield the target and the imported name of each import below ``node``.
+def _imports(nodes: Iterable[ast.AST], *, package: str) -> Iterator[tuple[str, str]]:
+    """Yield the target and the imported name of each import among ``nodes``.
 
     ``import a.b`` has no name, so its second item is empty.
     """
-    for child in ast.walk(node):
-        if isinstance(child, ast.Import):
-            yield from ((alias.name, "") for alias in child.names)
-        elif isinstance(child, ast.ImportFrom):
-            target = child.module or ""
-            if child.level:
-                target = resolve_name("." * child.level + target, package)
-            yield from ((target, alias.name) for alias in child.names)
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            yield from ((alias.name, "") for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            target = node.module or ""
+            if node.level:
+                target = resolve_name("." * node.level + target, package)
+            yield from ((target, alias.name) for alias in node.names)
 
 
 def imported_modules(source: str, *, package: str) -> set[str]:
@@ -33,7 +33,7 @@ def imported_modules(source: str, *, package: str) -> set[str]:
     obey the same rules as imports at module scope.
     """
     modules: set[str] = set()
-    for target, name in _imports(ast.parse(source), package=package):
+    for target, name in _imports(ast.walk(ast.parse(source)), package=package):
         modules.add(target)
         if name and name != "*":
             modules.add(f"{target}.{name}")
@@ -52,6 +52,16 @@ def matches_package(module: str, package: str) -> bool:
     return module == package or module.startswith(f"{package}.")
 
 
+def _only_for_types(condition: ast.expr) -> bool:
+    """Whether an ``if`` with this condition is entered by a type checker alone."""
+    if isinstance(condition, ast.BoolOp):
+        combine = any if isinstance(condition.op, ast.And) else all
+        return combine(map(_only_for_types, condition.values))
+    if isinstance(condition, ast.Attribute):
+        return condition.attr == "TYPE_CHECKING"
+    return isinstance(condition, ast.Name) and condition.id == "TYPE_CHECKING"
+
+
 def package_imports(root: Path) -> dict[str, dict[str, bool]]:
     """Map each module of the package at ``root`` to the package's modules it imports.
 
@@ -64,10 +74,10 @@ def package_imports(root: Path) -> dict[str, dict[str, bool]]:
         parts = path.relative_to(root).with_suffix("").parts
         files[".".join(parts[:-1] if parts[1:] and parts[-1] == "__init__" else parts)] = path
 
-    def imported_by(tree: ast.Module, path: Path) -> set[str]:
+    def imported_by(nodes: Iterable[ast.AST], path: Path) -> set[str]:
         package = ".".join((root.name, *path.relative_to(root).parent.parts))
         found = set()
-        for target, name in _imports(tree, package=package):
+        for target, name in _imports(nodes, package=package):
             if matches_package(target, root.name):
                 module = f"{target}.{name}".removeprefix(f"{root.name}.").rstrip(".")
                 while module and module not in files:
@@ -77,11 +87,15 @@ def package_imports(root: Path) -> dict[str, dict[str, bool]]:
 
     imports = {}
     for module, path in files.items():
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        every = imported_by(tree, path) - {module}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.If) and ast.unparse(node.test) == "TYPE_CHECKING":
-                node.body = []
-        runs = imported_by(tree, path)
+        nodes = list(ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path))))
+        for_types = {
+            child
+            for node in nodes
+            if isinstance(node, ast.If) and _only_for_types(node.test)
+            for statement in node.body
+            for child in ast.walk(statement)
+        }
+        every = imported_by(nodes, path) - {module}
+        runs = imported_by((node for node in nodes if node not in for_types), path)
         imports[module] = {imported: imported not in runs for imported in sorted(every)}
     return imports

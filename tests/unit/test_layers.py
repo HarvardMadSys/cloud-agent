@@ -1,8 +1,8 @@
 """Each module imports only from its own layer and the layers below it.
 
 ``apps/backend/architecture.toml`` names the layers of the control plane and of the host, and lists
-the imports that break the rules today. The checks are two-sided, so that list only gets shorter: a
-new import against the layers fails, and so does an exception that is no longer needed.
+the imports that break the rules today. The list only gets shorter: a new import against the layers
+fails, and so do an exception that is no longer needed and a list longer than its limit.
 """
 
 from __future__ import annotations
@@ -76,6 +76,13 @@ def problems(program: dict[str, Any], imports: dict[str, dict[str, bool]]) -> li
     if wrong:
         return wrong
 
+    length, limit = sum(map(len, program["exceptions"].values())), program["max_exceptions"]
+    if length > limit:
+        wrong.append(
+            f"{MAP} lists {length} exceptions for {program['package']} and may list {limit}: "
+            "move what the new import needs down, and do not raise the limit."
+        )
+
     pairs = {(importer, imported) for importer, found in imports.items() for imported in found}
     listed: dict[Pair, tuple[str, str]] = {}
     for layer, lines in program["exceptions"].items():
@@ -110,12 +117,16 @@ def problems(program: dict[str, Any], imports: dict[str, dict[str, bool]]) -> li
         ]
         wrong.append(
             f"{' -> '.join(circle)} is a circle inside one layer: remove one of its steps, "
-            f"which are {', '.join(closing)}."
+            f"which are {', '.join(closing)}, and run this test again, since there may be more."
         )
 
     for pair, (layer, line) in listed.items():
         types_only = imports[pair[0]][pair[1]]
-        if pair not in upward and not (pair in beside and _circle({*kept, pair})):
+        if pair in beside and not _circle({*kept, pair}):
+            # Kept from here on, so that of two exceptions for one circle only one is deleted.
+            kept.add(pair)
+            wrong.append(f'Delete "{line}" from {MAP}: the layers allow this import now.')
+        elif pair not in upward | beside:
             wrong.append(f'Delete "{line}" from {MAP}: the layers allow this import now.')
         elif layer != layers[depth[pair[0]]]:
             wrong.append(f'Move "{line}" in {MAP} to the layer {layers[depth[pair[0]]]}.')
@@ -178,6 +189,16 @@ ALLOWED = {
         ({"right.a": {"left": False}}, {}, "is a circle inside one layer"),
         ({"right.a": {"left": False}}, {"middle": ["right.a -> left"]}, None),
         ({}, {"middle": ["left -> right.a"]}, "the layers allow this import now"),
+        (
+            {"right.a": {"left": False}},
+            {"middle": ["left -> right.a", "right.a -> left"]},
+            'Delete "left -> right.a"',
+        ),
+        (
+            {"low": {"top": False, "left": False, "right": False}},
+            {"bottom": ["low -> top", "low -> left", "low -> right"]},
+            "lists 3 exceptions for program and may list 2",
+        ),
         ({"new": {}}, {}, "new has no layer"),
     ],
 )
@@ -191,6 +212,8 @@ def test_each_break_is_reported(
             {"name": "middle", "modules": ["left", "right"]},
             {"name": "bottom", "modules": ["low"]},
         ],
+        "package": "program",
+        "max_exceptions": 2,
         "exceptions": exceptions,
     }
     wrong = problems(program, ALLOWED | added)
@@ -211,6 +234,21 @@ def test_a_name_without_a_module_is_reported() -> None:
     ]
 
 
+def test_the_picture_shows_every_layer_of_the_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A layer that holds only the package's own ``__init__.py`` is in both."""
+    layers = tmp_path / "architecture.toml"
+    layers.write_text(
+        '[program]\ntitle = "Program"\npackage = "program"\n'
+        'layers = [{ name = "only", holds = "Nothing", modules = ["__init__"] }]\n'
+    )
+    monkeypatch.setattr(render_layers, "LAYERS", layers)
+    block = render_layers.layers_block()
+    assert "  only          __init__\n" in block
+    assert "| Program | `only` | Nothing |" in block
+
+
 def test_every_form_of_import_is_seen(tmp_path: Path) -> None:
     """Relative, inside a function and for types; a package only where something of it is used."""
     root = tmp_path / "program"
@@ -224,17 +262,32 @@ def test_every_form_of_import_is_seen(tmp_path: Path) -> None:
         "    from program.part import VALUE\n"
         "    from program.part.two import Two\n"
         "    import program.three\n"
+        "if typing.TYPE_CHECKING and sys.platform:\n"
+        "    import program.five\n"
+        "else:\n"
+        "    import program.six\n"
+        "if TYPE_CHECKING or sys.platform:\n"
+        "    import program.seven\n"
         "def later():\n"
         "    from ..four import thing\n"
     )
-    for name in ("part/two", "three", "four"):
+    for name in ("part/two", "three", "four", "five", "six", "seven"):
         (root / f"{name}.py").write_text("import program\nimport json\n")
 
     assert package_imports(root) == {
         "__init__": {},
         "part": {},
-        "part.one": {"four": False, "part": True, "part.two": False, "three": True},
-        "part.two": {"__init__": False},
-        "three": {"__init__": False},
-        "four": {"__init__": False},
+        "part.one": {
+            "five": True,
+            "four": False,
+            "part": True,
+            "part.two": False,
+            "seven": False,
+            "six": False,
+            "three": True,
+        },
+        **{
+            name: {"__init__": False}
+            for name in ("part.two", "three", "four", "five", "six", "seven")
+        },
     }

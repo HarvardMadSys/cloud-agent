@@ -13,10 +13,15 @@
 # nothing needs the import at run time. The list only gets shorter: delete an exception with its
 # import, and add none. The comment above a group says what ends it. The steps are those of
 # `docs/agents/specs/2026-12-29-layers-and-platform.md`.
+#
+# `max_exceptions` is how long a program's list may be. Whoever removes exceptions lowers it, and
+# nobody raises it. A shorter list passes too, so that two pull requests that each remove one can
+# both merge.
 
 [control_plane]
 title = "Control plane"
 package = "cloud_agent"
+max_exceptions = 38
 layers = [
     { name = "programs", holds = "The listeners, and what starts and stops with a process", modules = ["__init__", "app", "bootstrap"] },
     { name = "routes", holds = "HTTP routes, background loops and the metrics listener", modules = ["api", "metrics", "workers"] },
@@ -86,10 +91,12 @@ foundation = [
     # Each owner hands its settings to the registry at assembly.
     "setting_definition -> source_control.source_control",
     "settings -> accounts.settings_registry",
-    "settings -> domain.loop_passes",
     "settings -> domain.model_sign_in",
     "settings -> domain.sign_in_provider",
     "settings -> domain.subscriptions",
+    # Step 1, definitions of loops: `settings` runs its own refresh loop, which records each pass.
+    "settings -> domain.loop_passes",
+    # Step 4, ports: the registry declares the small Protocol it needs from storage.
     "settings -> ports.settings (types)",
 ]
 
@@ -100,6 +107,7 @@ foundation = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
+max_exceptions = 85
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_client", "environment_tests",

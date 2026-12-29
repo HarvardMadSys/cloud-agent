@@ -107,8 +107,9 @@ Complexity and size limits only ratchet down (#771):
   applies to every function in its file; keep new functions within 15 anyway.
 - `tests/unit/test_layers.py` refuses an import against the
   [layers](docs/developer/code-structure.md#the-layers), except the ones that
-  `apps/backend/architecture.toml` lists. Delete an exception with its import,
-  and add none. A new top-level package or module needs a layer in that file.
+  `apps/backend/architecture.toml` lists. Delete an exception with its import
+  and lower `max_exceptions`; add none. A new top-level package or module needs
+  a layer in that file.
 - `tests/unit/test_distribution_neutrality.py` keeps mentions of one
   particular deployment of this code from growing, per file, against
   `tests/unit/distribution_neutrality_allowlist.json`. After removing mentions,

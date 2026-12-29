@@ -27,8 +27,9 @@ def layers_block() -> str:
     for program in programs:
         picture += ["", f"{program['title'].upper()}  {program['package']}/"]
         for layer in program["layers"]:
+            names = [name for name in layer["modules"] if name != "__init__"]
             picture += textwrap.wrap(
-                "  ".join(name for name in layer["modules"] if name != "__init__"),
+                "  ".join(names or layer["modules"]),
                 width=94,
                 initial_indent=f"  {layer['name']:<14}",
                 subsequent_indent=" " * 16,
