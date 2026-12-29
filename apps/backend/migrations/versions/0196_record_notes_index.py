@@ -12,16 +12,16 @@ revision.
 
 The downgrade drops the index, and refuses nothing.
 
-Revision ID: 0195_record_notes_index
-Revises: 0194_attempt_totals
+Revision ID: 0196_record_notes_index
+Revises: 0195_attempt_totals
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0195_record_notes_index"
-down_revision = "0194_attempt_totals"
+revision = "0196_record_notes_index"
+down_revision = "0195_attempt_totals"
 branch_labels = None
 depends_on = None
 
