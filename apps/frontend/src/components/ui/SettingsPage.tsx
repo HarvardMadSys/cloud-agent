@@ -1,6 +1,6 @@
 'use client';
 
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from './DocumentTitle';
 import { PageHeader } from '@/components/ui/PageHeader';
 
 export function SettingsPage({

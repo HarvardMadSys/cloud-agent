@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 
 import { FormField } from '@/components/ui/FormField';
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { Button, buttonClass } from '@/components/ui/Button';
 import ApplicationSettings from '../(agents)/admin/settings/ApplicationSettings';
 import { ErrorText } from '@/components/ui/ErrorText';

@@ -8,8 +8,8 @@ import { Select } from '@/components/ui/Select';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { memoryProjectLabel } from '@/lib/api/memoryProjectLabels';
 import { MemoryScopePanel } from './MemoryScopePanel';
-import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
-import { memoryProjects } from './settingsReads';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
+import { memoryProjects } from '@/components/features/agents/settingsReads';
 
 const NONE: string[] = [];
 

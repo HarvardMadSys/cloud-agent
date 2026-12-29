@@ -30,6 +30,7 @@ _STARTING = {
     "stalled": None,
     "at_running_turn_cap": False,
     "waits_for_server_update": False,
+    "waits_for_removed_server": False,
     "waits_for_disk_space": False,
     "waits_for_sandbox_storage": False,
     "sandbox_restore_failed": False,
@@ -50,6 +51,8 @@ def app(monkeypatch):
         queue_health=AsyncMock(return_value={"queued": 0, "unavailable": 0, "running": 1}),
         waits_for_sandbox_storage=AsyncMock(return_value=True),
         hosts_waited_for=AsyncMock(return_value=[]),
+        waits_for_removed_host=AsyncMock(return_value=False),
+        removed_hosts_waited_for=AsyncMock(return_value=["runner-a"]),
     )
     at_cap = AsyncMock(return_value=False)
     owns_job = AsyncMock(return_value=True)
@@ -109,6 +112,7 @@ async def test_an_empty_signing_key_is_named_to_the_admin_only(app, monkeypatch)
         "stalled": "execution_unconfigured",
         "at_running_turn_cap": False,
         "waits_for_server_update": False,
+        "waits_for_removed_server": False,
         "waits_for_disk_space": False,
         "waits_for_sandbox_storage": False,
         "sandbox_restore_failed": False,
@@ -170,6 +174,7 @@ async def test_an_owner_at_the_cap_is_told_so_and_another_owner_is_not(app):
             "stalled": None,
             "at_running_turn_cap": owner == "owner-1",
             "waits_for_server_update": False,
+            "waits_for_removed_server": False,
             "waits_for_disk_space": False,
             "waits_for_sandbox_storage": False,
             "sandbox_restore_failed": False,
@@ -207,6 +212,7 @@ async def test_a_stall_of_the_deployment_is_the_reason_given_at_the_cap(app):
         "stalled": "queued_without_host",
         "at_running_turn_cap": False,
         "waits_for_server_update": False,
+        "waits_for_removed_server": False,
         "waits_for_disk_space": False,
         "waits_for_sandbox_storage": False,
         "sandbox_restore_failed": False,
@@ -265,6 +271,7 @@ async def test_a_turn_handed_back_long_ago_waits_for_the_cap_alone(app, age_s, w
         "stalled": None,
         "at_running_turn_cap": True,
         "waits_for_server_update": False,
+        "waits_for_removed_server": False,
         "waits_for_disk_space": waits,
         "waits_for_sandbox_storage": False,
         "sandbox_restore_failed": False,
@@ -413,3 +420,35 @@ async def test_the_alarm_is_decided_without_the_servers_when_they_cannot_be_read
     body = (await _get(app, ADMIN_PATH)).json()
 
     assert (body["alarm"], body["servers_to_update"]) == ("queued_without_host", [])
+
+
+async def test_a_turn_of_a_removed_server_is_told_to_its_owner_and_alarms_after_the_others(app):
+    app.state.host_pool.waits_for_removed_host.side_effect = lambda *, job_id, user_id: (
+        (job_id, user_id) == ("ajob_1", "owner-1")
+    )
+    counts = {"queued": 0, "unavailable": 0, "running": 0, "host_removed": 1}
+    app.state.host_pool.queue_health.return_value = counts
+
+    assert (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json() == {
+        **_STARTING,
+        "waits_for_removed_server": True,
+    }
+    other = await _get(app, f"{OWNER_PATH}?job_id=ajob_2", owner="owner-2")
+    assert other.json() == _STARTING
+    assert (await _get(app, OWNER_PATH)).json() == _STARTING
+    assert (await _get(app, ADMIN_PATH)).json()["alarm"] == "queued_for_removed_host"
+    assert health.queue_alarm({**counts, "restore_failing": 1}) == "sandbox_restore_failing"
+    assert health.queue_alarm({**counts, "queued": 1}) == "queue_not_starting"
+
+
+async def test_the_admin_reads_which_removed_servers_turns_wait_for(app):
+    counts = {"queued": 0, "unavailable": 0, "running": 1}
+    app.state.host_pool.queue_health.return_value = counts
+    assert (await _get(app, ADMIN_PATH)).json()["removed_servers"] == []
+    app.state.host_pool.removed_hosts_waited_for.assert_not_awaited()
+
+    app.state.host_pool.queue_health.return_value = {**counts, "host_removed": 1}
+    fresh = health.QueueStatusReader()
+    app.dependency_overrides[queue_status.get_queue_status_reader] = lambda: fresh
+    body = (await _get(app, ADMIN_PATH)).json()
+    assert (body["alarm"], body["removed_servers"]) == ("queued_for_removed_host", ["runner-a"])

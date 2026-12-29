@@ -11,7 +11,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { useLocale } from '@/components/providers';
 import { TERM_CLASS } from '@/components/ui/Term';
 import type { ContextPointApi, LatestContextApi } from '@/lib/api/agents';
-import { relativeTime } from '@/components/features/usage/usagePresent';
+import { relativeTime } from '@/lib/api/usagePresent';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import { Callout } from '@/components/ui/Callout';

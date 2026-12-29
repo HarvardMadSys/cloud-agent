@@ -12,6 +12,7 @@ from cloud_agent.sandbox_archive.sandbox_archive import (
     DELETION_ARCHIVE_PREFIX,
     deletion_archive_key,
 )
+from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import (
     COVERED_GROUP_SQL,
     ERASED_COPY_SQL,
@@ -416,6 +417,20 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
             return int(
                 await conn.fetchval(
                     "SELECT count(*) FROM agent_attempts WHERE host_id=$1 AND status='running'",
+                    host,
+                )
+            )
+
+    @override
+    async def work_beside_turns(self, *, host: str) -> int:
+        async with self._pool.acquire() as conn:
+            return int(
+                await conn.fetchval(
+                    f"""SELECT {slots_beside_turns("$1")} + (
+                        SELECT count(*) FROM agent_session_forks f
+                        JOIN agent_sandboxes g ON g.id = f.sandbox_id
+                        WHERE g.host = $1 AND f.coordinator_lease_expires_at > clock_timestamp()
+                    )""",
                     host,
                 )
             )

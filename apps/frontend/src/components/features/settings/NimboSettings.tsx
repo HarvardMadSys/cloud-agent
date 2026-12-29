@@ -8,7 +8,7 @@ import { WeatherSource } from '@/components/features/agents/composer/nimbo/Weath
 import { useAgentConfig } from '@/components/features/agents/useAgentConfig';
 import { Switch } from '@/components/ui/Switch';
 import '@/lib/i18n/dictionaries/nimbo';
-import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
 import { NimboTricks } from './NimboTricks';
 
 /** Nimbo, the cloud on New task: whether it says lines, the weather it shows, and its tricks. */

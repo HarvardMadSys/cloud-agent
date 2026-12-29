@@ -1,7 +1,7 @@
 'use client';
 // The deployment's Terms of Service: the operator's text, or a link to where they published it.
 import { useMemo, type ReactNode } from 'react';
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { PublicPageFrame } from '@/components/PublicPageFrame';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { Button, buttonClass } from '@/components/ui/Button';

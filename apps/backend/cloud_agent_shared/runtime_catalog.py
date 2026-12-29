@@ -110,6 +110,7 @@ class RuntimeDefinition:
     mcp: bool = False
     reasoning_efforts: tuple[str, ...] = ()
     npm_package: str = ""
+    #: Its program, on the sandbox image's ``PATH`` or in the build that a host downloads.
     binary: str = ""
     fork: bool = True
     releases: tuple[RuntimeRelease, ...] = ()
@@ -118,7 +119,8 @@ class RuntimeDefinition:
     resumes_interrupted: bool = False
     #: The version the sandbox image carries; empty for a CLI that it does not carry. The build
     #: argument ``<NAME>_VERSION`` of ``deploy/sandbox/Dockerfile.agent-sandbox``, such as
-    #: ``CLAUDE_CODE_VERSION``, holds the same version.
+    #: ``CLAUDE_CODE_VERSION``, holds the same version, and ``deploy/host/sandbox_host.sh`` lists
+    #: the argument's name.
     image_version: str = ""
     #: The API the CLI speaks to a model connection. ``None`` runs on none, only on its owner's
     #: own sign-in.
@@ -299,6 +301,7 @@ OPENCODE = RuntimeDefinition(
 KILO = RuntimeDefinition(
     name="kilo",
     display_name="Kilo Code",
+    binary="kilo",
     mcp=True,
     reasoning_efforts=("none", "minimal", "low", "medium", "high", "xhigh", "max"),
     resumes_interrupted=True,

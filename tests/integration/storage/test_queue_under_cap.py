@@ -230,6 +230,7 @@ async def test_a_turn_no_host_serves_is_reported_while_its_owner_is_at_the_cap(
         "unavailable": 0,
         "storage_low": 0,
         "restore_failing": 0,
+        "host_removed": 0,
         "running": 1,
     }
 
@@ -256,6 +257,7 @@ async def test_a_turn_no_host_serves_is_reported_while_its_owner_is_at_the_cap(
         "unavailable": 1,
         "storage_low": 0,
         "restore_failing": 0,
+        "host_removed": 0,
         "running": 1,
     }
     assert queue_alarm(health) == "queued_without_host"

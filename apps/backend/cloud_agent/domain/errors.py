@@ -12,7 +12,16 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 #: ``unprocessable`` is for a request of the right form that says what cannot be used.
-RefusalKind = Literal["invalid", "forbidden", "not_found", "conflict", "limited", "unprocessable"]
+RefusalKind = Literal[
+    "invalid",
+    "forbidden",
+    "not_found",
+    "timed_out",
+    "conflict",
+    "too_large",
+    "limited",
+    "unprocessable",
+]
 
 
 class Refused(Exception):

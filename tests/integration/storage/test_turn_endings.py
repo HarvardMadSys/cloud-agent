@@ -404,7 +404,8 @@ class _Scene:
         assert await self.store.sandbox.record_sandbox_checkpoint(
             host=_HOST, thread_id=self.chat, checkpoint=receipt(group, self.turn)
         )
-        assert await self.store.host_pool.remove_host(host=_HOST) == "ok"
+        # The only host: nothing else could restore the chat until another enrolls.
+        assert await self.store.host_pool.remove_host(host=_HOST, allow_unmoved=True) == "ok"
         await enrol_host(self.store, _NEXT_HOST, ARCHIVE_HOST)
         self.host = _NEXT_HOST
 

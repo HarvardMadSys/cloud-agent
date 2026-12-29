@@ -143,14 +143,19 @@ class RetainedChatBackend(SandboxBackend):
         """Open an interactive PTY in this chat's retained workspace."""
         if not _in_workspace(spec.workdir):
             raise SandboxError("retained terminal must run in the chat workspace")
-        return self.manager.spawn_terminal(
+        user = None
+        if "AGENT_ACTION_UID" in spec.env:
+            from cloud_agent_host.environment_process import ActionUser
+
+            user = ActionUser(self, int(spec.env["AGENT_ACTION_UID"]))
+        return self.manager.terminals.spawn(
             self.spec,
             env=spec.env,
             workdir=spec.workdir,
             rows=rows,
             cols=cols,
             argv=spec.argv if len(spec.argv) > 1 or spec.member_slot is not None else None,
-            user_uid=int(spec.env["AGENT_ACTION_UID"]) if "AGENT_ACTION_UID" in spec.env else None,
+            user=user,
             member_slot=spec.member_slot,
         )
 
