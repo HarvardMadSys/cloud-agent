@@ -10,7 +10,7 @@ import { formatGibPair, formatPercentTenth, formatUtcTimestamp } from './capacit
 
 export type CapacityMetric = 'cpu' | 'memory';
 
-interface CapacitySeriesPoint {
+export interface CapacitySeriesPoint {
   /** ISO-8601 UTC; the start of the minute this point belongs to. */
   bucketAt: string;
   /** ISO-8601 UTC of the observation, or null for a minute nobody observed. */
@@ -131,7 +131,7 @@ interface PlottedPoint {
   y: number;
 }
 
-interface ChartGeometry {
+export interface ChartGeometry {
   /** Every observed point, in time order; the keyboard and pointer walk this. */
   points: PlottedPoint[];
   /** Contiguous runs of observed points. Each run is one polyline. */
