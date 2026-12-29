@@ -102,7 +102,6 @@ if TYPE_CHECKING:
         LocalAccountRepository,
         ModelConnectionRepository,
         OperationMeasurements,
-        OwnerWorkTermination,
         PendingMessageRepository,
         SandboxRepository,
         SessionForkRepository,
@@ -182,7 +181,7 @@ class Storage:
         self.team_admin = PostgresTeamAdminQueries(pool)
         self.web_search = PostgresWebSearchRepository(pool)
         self.local_accounts: LocalAccountRepository = PostgresLocalAccountRepository(pool)
-        self.owner_work: OwnerWorkTermination = PostgresOwnerWorkRepository(pool)
+        self.owner_work = PostgresOwnerWorkRepository(pool)
 
     def _conversations(self, pool: asyncpg.Pool) -> None:
         """Conversations, their waiting messages, and the named projects that group them."""
