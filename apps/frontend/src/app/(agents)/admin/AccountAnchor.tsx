@@ -13,8 +13,8 @@ import {
   type Ref,
 } from 'react';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
+import { useEscape } from '@/components/ui/escapeLayers';
 import { useDismissOutside } from '@/components/ui/useDismissOutside';
-import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import type { Translator } from '@/lib/i18n/translate';
 import { AccountCard, Initial, SameNameMark, type SameName, type Shown } from './AccountCard';
 
@@ -61,7 +61,8 @@ function useCardState() {
     trigger.current?.focus();
   }, []);
   useDismissOutside(open, [wrapper], close);
-  useTopLayerEscape(open, close, trigger, () => {
+  useEscape(open, 'popup', () => {
+    close();
     // Focus in the card would go with it. Closing a card that hover opened moves no focus.
     if (card.current?.contains(document.activeElement)) returnFocus();
   });

@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, type ReactNode } from 'react';
+import { Button } from '@/components/ui/Button';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { SearchField } from '@/components/ui/SearchField';
@@ -163,13 +164,9 @@ export function ListToolbar<T extends string>({
               {words.selected(selected.count)}
             </p>
             {selected.actions}
-            <button
-              type="button"
-              onClick={selected.onClear}
-              className="ui-button ui-button-ghost ml-auto shrink-0"
-            >
+            <Button look="ghost" onClick={selected.onClear} className="ml-auto shrink-0">
               {words.clearSelection}
-            </button>
+            </Button>
           </div>
         ) : null}
       </div>

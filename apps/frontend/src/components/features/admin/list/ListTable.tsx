@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { memo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Bone } from '@/components/ui/Bone';
+import { Button } from '@/components/ui/Button';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Outlined } from '@/components/ui/Outlined';
@@ -346,9 +347,7 @@ function NoRows({
     <EmptyState as="div" className="flex flex-col items-center gap-3 py-10 text-sm">
       {filtered ? <p role="status">{words.noMatch(what)}</p> : empty}
       {filtered && onClearFilters ? (
-        <button type="button" onClick={onClearFilters} className="ui-button ui-button-secondary">
-          {words.clearFilters}
-        </button>
+        <Button onClick={onClearFilters}>{words.clearFilters}</Button>
       ) : null}
     </EmptyState>
   );

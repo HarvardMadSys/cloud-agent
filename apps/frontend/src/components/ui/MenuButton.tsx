@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
+import { Button } from './Button';
 import { MENU_ACTIONS, MENU_LABEL, MENU_POSITIONED } from './menuStyles';
 import { PopupChevron } from './PopupChevron';
 import { MenuItems, type RowMenuItem } from './RowMenu';
@@ -35,24 +36,21 @@ export function MenuButton({
   });
   return (
     <>
-      <button
+      <Button
         ref={trigger}
-        type="button"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        aria-disabled={busy}
-        onClick={() => {
-          if (!busy) setOpen(!open);
-        }}
+        busy={busy}
+        onClick={() => setOpen(!open)}
         onKeyDown={(event) => {
           if (!busy) popup.triggerKeyDown(event);
         }}
-        className="ui-button ui-button-secondary ui-button-held shrink-0"
+        className="shrink-0"
       >
         {label}
         <PopupChevron open={open} />
-      </button>
+      </Button>
       {open ? (
         <div
           ref={menu}

@@ -7,6 +7,7 @@ import {
   popoverContainer,
   useAnchoredPopover,
 } from '@/components/ui/anchoredPopover';
+import { Button } from '@/components/ui/Button';
 import { AppliedFilter } from '@/components/ui/FilterChip';
 import { FilterIcon } from '@/components/ui/icons';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
@@ -69,21 +70,22 @@ export function FilterButton({ filters }: { filters: ListFilter[] }) {
   const container = open ? popoverContainer(trigger.current) : null;
   return (
     <>
-      <button
+      <Button
         ref={trigger}
-        type="button"
+        look="ghost"
+        size="sm"
         aria-label={on ? `${label} ${on}` : label}
         title={label}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setOpen((shown) => !shown)}
-        className={`ui-button ui-button-ghost min-w-8 !px-2.5 text-[13px] [@media(pointer:coarse)]:min-w-11 ${on || open ? '!text-foreground' : ''}`}
+        className={`min-w-8 !px-2.5 [@media(pointer:coarse)]:min-w-11 ${on || open ? '!text-foreground' : ''}`}
       >
         <FilterIcon size={14} />
         <span className={FOLDS.narrow}>{label}</span>
         {on ? <span className="tabular-nums">{on}</span> : null}
-      </button>
+      </Button>
       {container &&
         createPortal(
           <div
@@ -133,13 +135,9 @@ export function AppliedFilters({
         </AppliedFilter>
       ))}
       {onClear && applied.length > 1 ? (
-        <button
-          type="button"
-          onClick={onClear}
-          className="ui-button ui-button-ghost !px-2 text-[13px]"
-        >
+        <Button look="ghost" size="sm" onClick={onClear} className="!px-2">
           {words.clearFilters}
-        </button>
+        </Button>
       ) : null}
     </div>
   );
