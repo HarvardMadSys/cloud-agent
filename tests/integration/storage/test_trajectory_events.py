@@ -1,0 +1,108 @@
+"""Stored events and the records written beside them, through the path that hosts' uploads take."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from tests.support.agent_jobs import claim_job, create_job
+
+from cloud_agent.domain import trajectory_events
+from cloud_agent.domain.execution import ReportedEvent
+from cloud_agent.domain.trajectory_events import EventReader
+from cloud_agent.storage._sql.trajectory import read_records, read_spans
+from cloud_agent_shared.trajectory.spans import fold
+
+pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
+
+TURNS = sorted((Path(__file__).parents[2] / "fixtures" / "trajectory_events").glob("*.json"))
+NOON = datetime(2026, 12, 29, 12, tzinfo=UTC)
+
+
+def _events(turn: dict[str, Any]) -> list[ReportedEvent]:
+    return [
+        ReportedEvent(
+            event["event_type"],
+            event["payload"],
+            number,
+            datetime.fromisoformat(event["at"]) if event["at"] else None,
+        )
+        for number, event in enumerate(turn["events"], start=1)
+    ]
+
+
+async def _fence(store, runtime: str = "claude-code") -> dict[str, int]:
+    await create_job(store, runtime=runtime)
+    claim = await claim_job(store, worker_id="w1", lease_ttl_seconds=600)
+    return {"attempt_id": claim["attempt_id"], "lease_generation": claim["lease_generation"]}
+
+
+async def _log(pool, attempt_id: int):
+    async with pool.acquire() as conn:
+        return await read_records(conn, attempt_id), await read_spans(conn, attempt_id)
+
+
+@pytest.mark.parametrize("path", TURNS, ids=lambda path: path.stem)
+@pytest.mark.parametrize("size", [1, 3, 100])
+async def test_uploads_of_any_size_leave_the_log_of_the_whole_turn(
+    job_store, job_pool, path, size
+) -> None:
+    """What a reader must know between two uploads is all in the spans that are stored."""
+    turn = json.loads(path.read_text())
+    events = _events(turn)
+    fence = await _fence(job_store)
+    await job_pool.execute("UPDATE agent_jobs SET runtime = $1", turn["runtime"])
+
+    for start in range(0, len(events), size):
+        batch = events[start : start + size]
+        # A host sends a batch again when the answer to it is lost.
+        for _ in range(2):
+            assert await job_store.attempt_commands.append_events(**fence, events=batch)
+
+    reader = EventReader(turn["runtime"])
+    whole = [record for event in events for record in reader.read(event)]
+    log, spans = await _log(job_pool, fence["attempt_id"])
+    assert [record for _, record in log] == whole
+    assert spans == fold(log)
+
+
+async def test_an_event_that_cannot_be_read_is_stored_all_the_same(
+    job_store, job_pool, monkeypatch
+) -> None:
+    fence = await _fence(job_store)
+
+    def fail(*_: object) -> None:
+        raise RuntimeError("no reading of this")
+
+    monkeypatch.setitem(trajectory_events._READERS, "diff", fail)
+    appended = await job_store.attempt_commands.append_events(
+        **fence,
+        events=[
+            ReportedEvent("diff", {"text": "x"}, 1, NOON),
+            ReportedEvent("message", {"text": "Done."}, 2, NOON),
+        ],
+    )
+
+    assert appended is not None and len(appended.event_ids) == 2
+    _, spans = await _log(job_pool, fence["attempt_id"])
+    assert [span.kind for span in spans.values()] == ["attempt", "answer", "text"]
+
+
+async def test_no_log_begins_in_the_middle_of_a_turn(job_store, job_pool) -> None:
+    """A turn that ran before this release came is read whole, once it is over."""
+    fence = await _fence(job_store)
+    for number, text in enumerate(("before", "after"), start=1):
+        await job_store.attempt_commands.append_events(
+            **fence, events=[ReportedEvent("message", {"text": text}, number, NOON)]
+        )
+        await job_pool.execute("DELETE FROM agent_spans")
+        await job_pool.execute("DELETE FROM agent_records")
+
+    await job_store.attempt_commands.append_events(
+        **fence, events=[ReportedEvent("message", {"text": "last"}, 3, NOON)]
+    )
+
+    assert await job_pool.fetchval("SELECT COUNT(*) FROM agent_records") == 0

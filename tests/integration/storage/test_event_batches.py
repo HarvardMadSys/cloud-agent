@@ -482,9 +482,9 @@ async def test_a_mixed_batch_is_stored_as_one_append_after_another_stored_it(job
 async def test_a_batch_stores_its_rows_in_one_statement(job_store, job_pool):
     """However many events a batch holds, its rows are one statement.
 
-    Counted with a query logger rather than timed: the fence, the insert, then
-    each event's own side effects in the batch's order, and nothing that
-    notifies. The one usage notice a batch sends, however many of its events
+    Counted with a query logger rather than timed: the fence, the insert, the read
+    of the open spans and the insert of the records, then each event's own side
+    effects in the batch's order, and nothing that notifies. The one usage notice a batch sends, however many of its events
     carry usage, goes once the transaction has committed
     (``test_job_event_notify.py``).
     One event takes the single insert. A connection reads the array types the
@@ -494,7 +494,9 @@ async def test_a_batch_stores_its_rows_in_one_statement(job_store, job_pool):
 
     def deltas(numbers: range) -> list:
         return [
-            ReportedEvent("raw", {"protocol": "reply-preview", "delta": f"piece {n}"}, n)
+            ReportedEvent(
+                "raw", {"protocol": "reply-preview", "preview_id": "p", "delta": f"piece {n}"}, n
+            )
             for n in numbers
         ]
 
@@ -524,13 +526,15 @@ async def test_a_batch_stores_its_rows_in_one_statement(job_store, job_pool):
         )
         conn.remove_query_logger(logged.append)
 
-    assert len(two) == len(hundred) == 4, "a hundred events send what two do"
-    begin, fence_sql, insert, commit = hundred
+    assert len(two) == len(hundred) == 6, "a hundred events send what two do"
+    begin, fence_sql, insert, known, records, commit = hundred
+    assert "FROM agent_spans" in known and "INSERT INTO agent_records" in records
     assert (begin, commit) == ("BEGIN;", "COMMIT;") and two == hundred
-    assert len(one) == 4 and one[:2] == [begin, fence_sql] and one[-1] == commit
+    assert len(one) == 6 and one[:2] == [begin, fence_sql] and one[3:] == hundred[3:]
     assert one[2] != insert, "one event takes the single insert"
-    assert mixed[:3] == [begin, fence_sql, insert] and mixed[-1] == commit
-    side_effects = mixed[3:-1]
+    assert mixed[:5] == hundred[:5] and mixed[-1] == commit
+    assert "INSERT INTO agent_spans" in mixed[5], "its call and its message are spans"
+    side_effects = mixed[6:-1]
     assert len(side_effects) == 3
     assert "terminal_ready = TRUE" in side_effects[0]
     assert "UPDATE agent_threads" in side_effects[1]
