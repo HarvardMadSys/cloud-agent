@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import re
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Annotated, Any, Final
 
@@ -48,10 +49,10 @@ _PLACE_PATTERN: Final = r"^[0-9]{1,19}\.[0-9]{1,10}$"
 
 def _place(text: str) -> LogPlace | None:
     """The place that ``text`` names, or None for one that this server cannot have sent."""
-    attempt_id, _, seq = text.partition(".")
-    if not (attempt_id.isascii() and seq.isascii() and attempt_id.isdigit() and seq.isdigit()):
+    if re.fullmatch(_PLACE_PATTERN, text, re.ASCII) is None:
         return None
-    place = LogPlace(int(attempt_id), int(seq))
+    attempt_id, seq = map(int, text.split("."))
+    place = LogPlace(attempt_id, seq)
     return place if place.attempt_id <= BIGINT_MAX and place.seq <= INTEGER_MAX else None
 
 

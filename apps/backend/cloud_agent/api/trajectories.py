@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Annotated, Any, Final
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
@@ -94,7 +95,7 @@ async def read_attempt_records(
     job_id: str,
     attempt_id: int = Path(ge=1, le=BIGINT_MAX),
     span: Annotated[
-        list[Annotated[DbInteger, Field(ge=0)]] | None,
+        list[Annotated[DbInteger, Field(ge=-INTEGER_MAX)]] | None,
         Query(max_length=_PAGE_SIZE, description="Return only the records of these spans."),
     ] = None,
     after: Annotated[
@@ -112,9 +113,11 @@ async def read_attempt_records(
     )
     if page is None:
         raise HTTPException(status_code=404, detail="Attempt not found")
-    records, more = page
-    items = ",".join(record_json(record, stored_at=True) for record in records)
-    content = f'{{"records":[{items}],"has_more":{"true" if more else "false"}}}'
+    items = ",".join(record_json(record, stored_at=True) for record in page.records)
+    content = (
+        f'{{"records":[{items}],"has_more":{json.dumps(page.more)},'
+        f'"whole":{json.dumps(page.whole)}}}'
+    )
     return Response(content, media_type="application/json")
 
 

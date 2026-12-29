@@ -30,7 +30,7 @@ export default function SshKeySetting({
   const [draft, setDraft] = useState(current ?? '');
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  // A key named elsewhere, as Server setup names one it adds, replaces the draft.
+  // A key named elsewhere, as the first one that is added, replaces the draft.
   useEffect(() => setDraft(current ?? ''), [current]);
   const chosen = keys.find((key) => key.id === draft);
   const review = useReview<string>();
@@ -76,7 +76,7 @@ export default function SshKeySetting({
       >
         <FieldRow
           label="SSH key"
-          hint={keys.length ? undefined : 'Add or generate one under Accounts & SSH keys below.'}
+          hint={keys.length ? undefined : 'Create or add one under SSH keys.'}
           was={changed ? nameOf(current) : null}
         >
           <Select

@@ -879,6 +879,7 @@ export interface ApiSchemas {
   AgentAttemptRecords: {
     has_more: boolean;
     records: (ApiSchemas['OpenedView'] | ApiSchemas['GrownView'] | ApiSchemas['NotedView'] | ApiSchemas['EndedView'])[];
+    whole: boolean;
   };
   /** An attempt and those of its spans that were asked for, in the order they were opened. */
   AgentAttemptTrajectory: {

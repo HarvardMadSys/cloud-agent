@@ -3,7 +3,7 @@
 import { type ReactNode, type SyntheticEvent } from 'react';
 import type { StatusTone } from '@/components/ui/StatusText';
 
-import { FormField } from '@/components/ui/FormField';
+import { FormField, type FieldLayout } from '@/components/ui/FormField';
 import type { BlockedReason, ComputeAllocation, ComputeField } from '@/lib/api/compute';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { Select } from '@/components/ui/Select';
@@ -164,11 +164,13 @@ export function ProviderFields({
   values,
   onChange,
   errors = {},
+  layout = 'setting',
 }: {
   fields: ComputeField[];
   values: Record<string, string>;
   onChange: (values: Record<string, string>) => void;
   errors?: Record<string, string>;
+  layout?: FieldLayout;
 }) {
   return (
     <>
@@ -183,7 +185,7 @@ export function ProviderFields({
         };
         return (
           <FormField
-            layout="setting"
+            layout={layout}
             key={field.key}
             label={field.label}
             about={field.description}

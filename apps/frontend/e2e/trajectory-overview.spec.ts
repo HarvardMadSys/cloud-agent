@@ -1,5 +1,5 @@
 import { type Locator, type Page } from '@playwright/test';
-import { box, configure, noUnknownCalls } from './fixture';
+import { box, configure, noUnknownCalls, openView } from './fixture';
 import { expect, test } from './network-change';
 import { answer, attempt, call, happened, text, thinking, type Part } from './turns';
 
@@ -57,10 +57,7 @@ function run({ count = 12, heads = [HEAD], last = [] as Part[] } = {}) {
 
 async function openTrajectory(page: Page) {
   await page.goto('/source');
-  await page
-    .getByRole('navigation', { name: 'Run views' })
-    .getByRole('button', { name: 'trajectory' })
-    .click();
+  await openView(page, 'trajectory');
   await expect(page.locator('[data-step-key]').first()).toBeVisible();
 }
 

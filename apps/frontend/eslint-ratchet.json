@@ -24,7 +24,6 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/components/features/agents/composer/PendingMessageQueue.tsx",
         "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/settings/ProfileSettings.tsx",

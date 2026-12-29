@@ -86,9 +86,8 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(noUnknownCalls);
 
-// One header row at 1680px, two at 1084px; an 884px one keeps no place for a to-dos toggle at zero,
-// and a phone's has no Changes either.
-for (const width of [1680, 1084, 884, 404]) {
+// One header row at 1680px, two at 1084px; an 884px one keeps no place for a to-dos toggle at zero.
+for (const width of [1680, 1084, 884]) {
   test(`at ${width}px every control keeps its place as the tab and the run change`, async ({
     page,
     request,
@@ -102,13 +101,11 @@ for (const width of [1680, 1084, 884, 404]) {
     const shownActivity = await place(activity(page));
     const shownWorkspace = await place(workspace(page));
     await expect(stop(page)).toHaveCount(0);
-    const wide = width >= 640;
     const keepsTodos = width >= 1084;
-    if (wide) await expect(changes(page)).toHaveText('Changes0');
-    else await expect(changes(page)).toHaveCount(0);
+    await expect(changes(page)).toHaveText('Changes0');
     if (keepsTodos) await expect(todosToggle(page)).toHaveText('0/0');
     else await expect(todosToggle(page)).toHaveCount(0);
-    const zeroChanges = wide ? await place(changesPlace(page)) : null;
+    const zeroChanges = await place(changesPlace(page));
     const zeroTodos = keepsTodos ? await place(todosToggle(page)) : null;
 
     await page.route('**/thread/context**', (route) => route.fulfill({ status: 404, json: {} }));
@@ -117,7 +114,7 @@ for (const width of [1680, 1084, 884, 404]) {
       await expect(activity(page)).toHaveCount(0);
       await expect(todosToggle(page)).toHaveCount(0);
       expect(await place(workspace(page))).toEqual(shownWorkspace);
-      if (zeroChanges) expect(await place(changesPlace(page))).toEqual(zeroChanges);
+      expect(await place(changesPlace(page))).toEqual(zeroChanges);
       expect(await tabs(page)).toEqual(chat);
     }
     await pick(page, 'chat');
@@ -125,30 +122,28 @@ for (const width of [1680, 1084, 884, 404]) {
     expect(await place(activity(page))).toEqual(shownActivity);
     if (zeroTodos) expect(await place(todosToggle(page))).toEqual(zeroTodos);
 
-    await run(request, [{ code: 'M', path: 'src/app.ts' }], wide);
+    await run(request, [{ code: 'M', path: 'src/app.ts' }], true);
     await page.goto('/source');
     await expect(stop(page)).toBeVisible();
-    if (wide) {
-      await expect(changes(page)).toHaveText('Changes1');
-      expect(await place(changesPlace(page))).toEqual(zeroChanges);
-      await expect(todosToggle(page)).toHaveText('0/2');
-      expect((await box(todosToggle(page))).x).toBeLessThan(shownActivity[0]);
-      if (zeroTodos) {
-        expect(await place(todosToggle(page))).toEqual(zeroTodos);
-        // Stop, which comes and goes, is before the controls that stay.
-        expect((await box(stop(page))).x).toBeLessThan(zeroTodos[0]);
-      }
+    await expect(changes(page)).toHaveText('Changes1');
+    expect(await place(changesPlace(page))).toEqual(zeroChanges);
+    await expect(todosToggle(page)).toHaveText('0/2');
+    expect((await box(todosToggle(page))).x).toBeLessThan(shownActivity[0]);
+    if (zeroTodos) {
+      expect(await place(todosToggle(page))).toEqual(zeroTodos);
+      // Stop, which comes and goes, is before the controls that stay.
+      expect((await box(stop(page))).x).toBeLessThan(zeroTodos[0]);
     }
     expect(await place(activity(page))).toEqual(shownActivity);
     expect(await place(workspace(page))).toEqual(shownWorkspace);
     const shownStop = await place(stop(page));
-    const shownChanges = wide ? await place(changes(page)) : null;
+    const shownChanges = await place(changes(page));
     expect((await box(header)).height).toBe(height);
 
     await pick(page, 'trajectory');
     await expect(activity(page)).toHaveCount(0);
     expect(await place(stop(page))).toEqual(shownStop);
-    if (shownChanges) expect(await place(changes(page))).toEqual(shownChanges);
+    expect(await place(changes(page))).toEqual(shownChanges);
     await pick(page, 'chat');
 
     await finish(page, request);
@@ -156,7 +151,7 @@ for (const width of [1680, 1084, 884, 404]) {
     await expect(stop(page)).toHaveCount(0);
     expect(await place(activity(page))).toEqual(shownActivity);
     expect(await place(workspace(page))).toEqual(shownWorkspace);
-    if (shownChanges) expect(await place(changes(page))).toEqual(shownChanges);
+    expect(await place(changes(page))).toEqual(shownChanges);
     expect((await box(header)).height).toBe(height);
   });
 }
@@ -189,31 +184,28 @@ test('Activity, Changes and the workspace stand one gap apart at any count, and 
   expect(hundreds[2][1]).toBeGreaterThan(none[2][1]);
 });
 
-// At 700px its toggle leads the header's row; a phone's header leaves it to the message box.
-for (const width of [700, 404]) {
-  test(`at ${width}px the first to-do of a run moves no control of the header`, async ({
-    page,
-    request,
-  }) => {
-    await page.setViewportSize({ width, height: 685 });
-    await run(request, [], false);
-    await page.goto('/source');
-    await expect(stop(page)).toBeVisible();
-    const header = taskHeader(page);
-    const height = (await box(header)).height;
-    const controls = [activity(page), stop(page), workspace(page)];
-    const before = await Promise.all(controls.map(place));
-    const todos = page.getByRole('button', { name: 'Show to-dos' });
-    await expect(todos).toHaveCount(0);
+// Its toggle leads the header's row.
+test('at 700px the first to-do of a run moves no control of the header', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 700, height: 685 });
+  await run(request, [], false);
+  await page.goto('/source');
+  await expect(stop(page)).toBeVisible();
+  const header = taskHeader(page);
+  const height = (await box(header)).height;
+  const controls = [activity(page), stop(page), workspace(page)];
+  const before = await Promise.all(controls.map(place));
+  const todos = page.getByRole('button', { name: 'Show to-dos' });
+  await expect(todos).toHaveCount(0);
 
-    await emitRecords(request, [opens(5, planned(0))]);
-    await expect(page.getByRole('button', { name: 'To-dos 0 of 2 done' })).toBeVisible();
-    if (width === 700) expect((await box(todos)).x).toBeLessThan(before[0][0]);
-    else await expect(todos).toHaveCount(0);
-    expect(await Promise.all(controls.map(place))).toEqual(before);
-    expect((await box(header)).height).toBe(height);
-  });
-}
+  await emitRecords(request, [opens(5, planned(0))]);
+  await expect(page.getByRole('button', { name: 'To-dos 0 of 2 done' })).toBeVisible();
+  expect((await box(todos)).x).toBeLessThan(before[0][0]);
+  expect(await Promise.all(controls.map(place))).toEqual(before);
+  expect((await box(header)).height).toBe(height);
+});
 
 test.describe('in a 1084x685 window', () => {
   test.use({ viewport: { width: 1084, height: 685 } });

@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 import { fileOperation, fileRow, filesPage, operationsPage } from '../src/test/contextCalls';
 import { contextPoint, threadContext, threadTiming } from '../src/test/threadContext';
-import { configure, noUnknownCalls } from './fixture';
+import { configure, noUnknownCalls, openView } from './fixture';
 import { expectSlides, settled } from './motion';
 import { expect, test } from './network-change';
 import { answer, attempt, call, text } from './turns';
@@ -167,10 +167,7 @@ for (const { screen, width } of [
       await expect(overhead).toContainText('90%');
       await expect(timing.getByText(/active/i)).toHaveCount(0);
 
-      await page
-        .getByRole('navigation', { name: 'Run views' })
-        .getByRole('button', { name: 'trajectory' })
-        .click();
+      await openView(page, 'trajectory');
       const strip = page.getByTestId('trajectory-overview-strip');
       await expect(strip.getByRole('definition')).toHaveText('1m 40s');
       await expect(strip.locator('[title^="Elapsed: 1m 40s"]')).toHaveAttribute(

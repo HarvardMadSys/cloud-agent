@@ -57,7 +57,7 @@ export function coversHost(
 }
 
 /** An SSH key's public half, to install where the key signs in. */
-function PublicKey({ name, value }: { name: string; value: string }) {
+export function PublicKey({ name, value }: { name: string; value: string }) {
   const [notCopied, setNotCopied] = useState<string>();
   return (
     <div className="min-w-0">

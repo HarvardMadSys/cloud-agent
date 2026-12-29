@@ -35,6 +35,8 @@ import type { AgentHostCapacityPoint, CapacityRange } from '@/lib/api/admin';
 import { formatUtcAxisTick } from './capacity';
 import {
   type CapacityMetric,
+  type CapacitySeriesPoint,
+  type ChartGeometry,
   CHART_VIEW,
   CHART_Y_TICKS,
   capacitySeries,
@@ -56,6 +58,8 @@ import { countOf } from '../shared';
 const MIN_GAP_LABEL_WIDTH = 24;
 /** At most this many `No data` labels per chart, so a broken hour stays legible. */
 const MAX_GAP_LABELS = 3;
+/** The words before the first reading need this much: on a phone, their longest one. */
+const MIN_START_LABEL_WIDTH = 110;
 
 export interface CapacityChartProps {
   metric: CapacityMetric;
@@ -108,8 +112,6 @@ export default function CapacityChart({
   const tooltip = selected === null ? null : formatPointTooltip(metric, selected.point);
 
   const accumulating = historyIsAccumulating(series, since, resolutionSeconds);
-  const observed = observedPointCount(series);
-  const highest = highestObserved(series);
 
   const select = (index: number): void => {
     setSelection({ key: seriesKey, index });
@@ -160,19 +162,8 @@ export default function CapacityChart({
           memory number. */}
       <figcaption className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="text-sm font-semibold text-foreground">{title}</span>
-        <span className="text-xs text-secondary">
-          {highest === null
-            ? `· ${countOf(observed, 'observation', 'observations')}`
-            : `· Highest observed in range: ${highest.toFixed(1)}%`}
-        </span>
+        <span className="text-xs text-secondary">· {highestText(series, accumulating)}</span>
       </figcaption>
-
-      {accumulating && (
-        <p className="mt-1 text-xs text-status-warning">
-          History is accumulating
-          {observed > 0 ? ` · ${observed} of ${series.length} minutes observed` : ''}
-        </p>
-      )}
 
       <div className="relative mt-2">
         <svg
@@ -327,11 +318,7 @@ export default function CapacityChart({
           )}
         </svg>
 
-        {geometry.points.length === 0 && (
-          <p className="absolute inset-0 flex items-center justify-center px-4 text-center text-xs text-secondary">
-            {stale ? 'No data in this range' : 'History is accumulating'}
-          </p>
-        )}
+        <EmptyStart geometry={geometry} accumulating={accumulating} stale={stale} />
 
         {selected && tooltip && (
           // aria-hidden because the slider below announces the same sentence:
@@ -344,7 +331,7 @@ export default function CapacityChart({
           // with what is painted.
           <div
             aria-hidden
-            style={{ left: `${(selected.x / CHART_VIEW.width) * 100}%` }}
+            style={{ left: share(selected.x) }}
             className={`pointer-events-none absolute top-0 whitespace-nowrap rounded-md border border-border bg-surface-raised px-2 py-0.5 text-xs text-foreground shadow-sm ${tooltipAnchor(
               selected.x,
             )}`}
@@ -380,13 +367,51 @@ export default function CapacityChart({
   );
 }
 
-/** A chart's place while its points are read. `children` stand where its highest reading will. */
+/** The highest reading, and of how many minutes when the history began inside the window. */
+function highestText(series: CapacitySeriesPoint[], accumulating: boolean): string {
+  const observed = observedPointCount(series);
+  const highest = highestObserved(series);
+  if (highest === null) return countOf(observed, 'observation', 'observations');
+  const minutes = accumulating ? `in ${observed} of ${series.length} minutes` : 'observed in range';
+  return `Highest ${minutes}: ${highest.toFixed(1)}%`;
+}
+
+const share = (width: number) => `${(width / CHART_VIEW.width) * 100}%`;
+
+/** Why the plot is empty before its first reading, or as a whole. */
+function EmptyStart({
+  geometry: { points, plotLeft, plotRight },
+  accumulating,
+  stale,
+}: {
+  geometry: ChartGeometry;
+  accumulating: boolean;
+  stale: boolean;
+}) {
+  const width = (points[0]?.x ?? plotRight) - plotLeft;
+  if (points.length > 0 && (!accumulating || stale || width < MIN_START_LABEL_WIDTH)) return null;
+  return (
+    <p
+      style={{ left: share(plotLeft), width: share(width) }}
+      className="absolute inset-y-0 flex items-center justify-center text-center text-xs text-secondary"
+    >
+      {stale ? 'No data in this range' : 'History is accumulating'}
+    </p>
+  );
+}
+
+/**
+ * A chart's place while its points are read. `children` stand where its highest reading will, and
+ * as wide: a narrow phone has them on a line of their own.
+ */
 export function ChartOutline({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="text-sm font-semibold text-foreground">{title}</span>
-        {children}
+        <div className="min-w-[12.25rem] self-center">
+          {children ?? <Bone className="my-0.5 h-3 w-full" />}
+        </div>
       </div>
       <Bone
         className="mt-2 w-full"

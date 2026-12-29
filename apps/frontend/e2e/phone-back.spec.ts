@@ -1,6 +1,13 @@
 import type { Page } from '@playwright/test';
 import { ATTEMPT } from './contextFixture';
-import { configure, messageBox, noUnknownCalls } from './fixture';
+import {
+  configure,
+  messageBox,
+  noUnknownCalls,
+  openView,
+  openWorkspace,
+  taskActions,
+} from './fixture';
 import { expect, test } from './network-change';
 
 // Back on a phone: it closes what is open over the page, one thing for one press, and then leaves
@@ -34,8 +41,7 @@ test('closes the workspace, a dialog over it first, and then goes back to New ta
 }) => {
   await openTask(page);
   const workspace = page.locator('#job-workspace-pane');
-  await page.locator('button[aria-controls="job-workspace-pane"]').first().tap();
-  await expect(workspace).toBeVisible();
+  await openWorkspace(page, 'Changes');
   await page.goBack();
   await expect(workspace).toBeHidden();
   expect(path(page)).toBe('/source');
@@ -91,8 +97,7 @@ test('closes the task list, and a task opened from it goes back to the page befo
 
 test('goes from a step to the trajectory, and from there to the chat', async ({ page }) => {
   await openTask(page);
-  const views = page.getByRole('navigation', { name: 'Run views' });
-  await views.getByRole('button', { name: 'trajectory' }).tap();
+  await openView(page, 'trajectory');
   await page
     .getByRole('button', { name: /pytest/ })
     .first()
@@ -101,13 +106,10 @@ test('goes from a step to the trajectory, and from there to the chat', async ({ 
   await expect(inspector).toBeVisible();
   await page.goBack();
   await expect(inspector).toBeHidden();
-  await expect(views.getByRole('button', { name: 'trajectory' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  await expect(page.getByRole('heading', { level: 1, name: 'trajectory' })).toBeVisible();
   await page.goBack();
-  await expect(messageBox(page)).toBeVisible();
-  await expect(views.getByRole('button', { name: 'chat' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Source conversation');
+  await expect(taskActions(page)).toBeFocused();
   expect(path(page)).toBe('/source');
 });
 
