@@ -36,7 +36,6 @@ from cloud_agent.ports.file_activity import FileActivityQueries
 from cloud_agent.ports.file_restores import FileRestoreRepository
 from cloud_agent.ports.goal_wakeups import GoalWakeupRepository
 from cloud_agent.ports.goals import GoalRepository
-from cloud_agent.ports.host_capacity import HostCapacityRepository
 from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.ports.ledger import LedgerRepository
 from cloud_agent.ports.mcp import McpConnectionRepository
@@ -83,7 +82,6 @@ __all__ = [
     "FileRestoreRepository",
     "GoalRepository",
     "GoalWakeupRepository",
-    "HostCapacityRepository",
     "HostPoolRepository",
     "LedgerRepository",
     "LocalAccountRepository",

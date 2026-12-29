@@ -101,7 +101,6 @@ if TYPE_CHECKING:
         FileRestoreRepository,
         GoalRepository,
         GoalWakeupRepository,
-        HostCapacityRepository,
         HostPoolRepository,
         LedgerRepository,
         LocalAccountRepository,
@@ -167,7 +166,7 @@ class Storage:
         self.github_relay = PostgresGitHubRelayRepository(pool)
         self.goals: GoalRepository = PostgresGoalRepository(pool)
         self.goal_wakeups: GoalWakeupRepository = PostgresGoalWakeupRepository(pool)
-        self.host_capacity: HostCapacityRepository = PostgresHostCapacityRepository(pool)
+        self.host_capacity = PostgresHostCapacityRepository(pool)
         self.host_pool: HostPoolRepository = PostgresHostPoolRepository(pool)
         self.ledger: LedgerRepository = PostgresLedgerRepository(pool)
         self.mcp: McpConnectionRepository = PostgresMcpConnectionRepository(pool)
