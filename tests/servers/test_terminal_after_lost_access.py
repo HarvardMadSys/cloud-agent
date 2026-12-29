@@ -18,7 +18,7 @@ from tests.support.fake_storage import _OWNER
 from tests.support.jobs import _TerminalSessionSandboxManager
 
 from cloud_agent.api import workspace as agent_workspace
-from cloud_agent.application import chat_terminals, workspace_repositories
+from cloud_agent.application import chat_terminals, conversation_access
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.source_control.entitlement import GitHubReconnectRequired
@@ -132,7 +132,7 @@ async def test_a_terminal_is_kept_for_an_owner_who_has_to_reconnect(
     async def reconnect(*_asked: Any, **_with: Any) -> None:
         raise GitHubReconnectRequired("Reconnect GitHub")
 
-    monkeypatch.setattr(workspace_repositories, "require_entitled_repo", reconnect)
+    monkeypatch.setattr(conversation_access, "require_entitled_repo", reconnect)
 
     assert (await _type(open_chat)).status_code == 403
     assert _said(manager) == []
@@ -222,13 +222,13 @@ def silent_github(monkeypatch: pytest.MonkeyPatch) -> Callable[[], asyncio.Event
 
     def hang() -> asyncio.Event:
         answers = asyncio.Event()
-        real = workspace_repositories.require_entitled_repo
+        real = conversation_access.require_entitled_repo
 
         async def held(*asked: Any, **known: Any) -> Any:
             await answers.wait()
             return await real(*asked, **known)
 
-        monkeypatch.setattr(workspace_repositories, "require_entitled_repo", held)
+        monkeypatch.setattr(conversation_access, "require_entitled_repo", held)
         monkeypatch.setattr(chat_terminals, "RECHECK_S", 0.0)
         return answers
 

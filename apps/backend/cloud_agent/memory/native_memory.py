@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.accounts.tokens import ADMIN_TOKEN_PREFIX, SESSION_PREFIX
 from cloud_agent.domain.agent_memory import NativeMemory
@@ -25,7 +25,6 @@ from cloud_agent.tokens import MINTED_CREDENTIAL_PREFIXES
 from cloud_agent_shared.native_memories import keeps_native_memory
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.agent_memory import AgentMemoryRepository
     from cloud_agent_shared.native_memories import NativeMemoryNote
 
 #: Import records kept per owner and repository: those a turn sent most recently.
@@ -144,8 +143,22 @@ def native_memories(runtime: str, notes: list[NativeMemoryNote]) -> list[NativeM
     return memories
 
 
+class _MemoryImports(Protocol):
+    """What the import asks of ``Storage.agent_memory``."""
+
+    async def import_native_memories(
+        self,
+        *,
+        job_id: str,
+        attempt_id: int,
+        lease_generation: int,
+        runtime: str,
+        memories: list[NativeMemory],
+    ) -> dict[str, Any] | None: ...
+
+
 async def import_native_memories(
-    repository: AgentMemoryRepository,
+    repository: _MemoryImports,
     *,
     job_id: str,
     attempt_id: int,

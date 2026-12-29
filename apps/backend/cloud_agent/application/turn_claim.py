@@ -20,13 +20,16 @@ from cloud_agent.application.claim_credentials import (
     mint_clone_token,
     mint_repository_clone_tokens,
 )
+from cloud_agent.application.conversation_access import (
+    AGENT_ACCESS_WITHDRAWN,
+    Denied,
+    Unknown,
+    account_access,
+    chat_repository_access,
+    require_allowed,
+)
 from cloud_agent.application.kept_logins import claim_kept_login
 from cloud_agent.application.model_connections import claim_model_connection
-from cloud_agent.application.owner_access import (
-    AGENT_ACCESS_WITHDRAWN,
-    AgentAccessUnavailable,
-    owner_may_use_agent,
-)
 from cloud_agent.application.prompt_injections import claim_prompt
 from cloud_agent.application.sandbox_incidents import sandbox_notes
 from cloud_agent.application.ssh_servers import build_ssh_access, servers_for_thread, ssh_key_cipher
@@ -34,7 +37,6 @@ from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import FAILED
 from cloud_agent.domain.execution_profiles import ExecutionProfile
-from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.environments.environments import (
     EnvironmentAccessRevoked,
     EnvironmentEncryptionError,
@@ -47,12 +49,6 @@ from cloud_agent.memory.agent_memory import claim_agent_memories, claim_native_i
 from cloud_agent.providers import web_search
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.workers import WorkerClaimRepository, WorkerClaimResponse
-from cloud_agent.source_control.entitlement import (
-    RepoAccessUnavailable,
-    RepoNotAllowed,
-    require_entitled_repo,
-    require_repositories,
-)
 from cloud_agent.source_control.github_app import InstallationRefused
 from cloud_agent.tokens import mint_worker_token
 from cloud_agent_shared.environment import environment_payload
@@ -240,9 +236,8 @@ async def require_owner_agent_access(
     A denial ends the job, as released it would only be claimed and refused again. No
     answer hands it back: an unreadable account store is no verdict on the owner.
     """
-    try:
-        permitted = await owner_may_use_agent(owners, user_id=str(claim["user_id"]))
-    except AgentAccessUnavailable as exc:
+    access = await account_access(owners, str(claim["user_id"]))
+    if isinstance(access, Unknown):
         logger.warning(
             "agent_job_owner_access_unavailable",
             extra={"event": "agent_job_owner_access_unavailable", "job_id": claim["id"]},
@@ -255,16 +250,16 @@ async def require_owner_agent_access(
                 "Could not confirm the owner's Agent access; the job has been "
                 "returned to the queue and no attempt was spent.",
             ),
-        ) from exc
-    if permitted:
-        return
-    raise await _end_turn(
-        store,
-        claim,
-        detail=AGENT_ACCESS_WITHDRAWN,
-        event="agent_job_owner_access_withdrawn",
-        error=Refused("forbidden", "agent_access_denied", AGENT_ACCESS_WITHDRAWN),
-    )
+        ) from access.reason
+    if isinstance(access, Denied):
+        raise await _end_turn(
+            store,
+            claim,
+            detail=AGENT_ACCESS_WITHDRAWN,
+            event="agent_job_owner_access_withdrawn",
+            error=Refused("forbidden", "agent_access_denied", AGENT_ACCESS_WITHDRAWN),
+        )
+    require_allowed(access)
 
 
 async def require_entitled_repository(
@@ -274,29 +269,26 @@ async def require_entitled_repository(
 
     The entitlement may have been withdrawn since the job was created.
     """
-    try:
-        await require_repositories(
-            conversation_repositories(claim),
-            lambda repo: require_entitled_repo(
-                repo,
-                claim["user_id"],
-                store=store.source_control,
-                app_credentials=app_credentials,
-            ),
-            project=claim.get("project_name"),
-        )
-    except RepoAccessUnavailable as exc:
+    access = await chat_repository_access(
+        claim,
+        claim["user_id"],
+        source_control=store.source_control,
+        app_credentials=app_credentials,
+    )
+    if isinstance(access, Unknown):
         raise await _hand_back(
-            store, claim, Unavailable("source_control_unavailable", str(exc))
-        ) from exc
-    except RepoNotAllowed as exc:
+            store, claim, Unavailable("source_control_unavailable", str(access.reason))
+        ) from access.reason
+    if isinstance(access, Denied):
+        detail = str(access.reason)
         raise await _end_turn(
             store,
             claim,
-            detail=str(exc),
+            detail=detail,
             event="agent_job_repo_not_allowed",
-            error=Refused("forbidden", "repo_not_allowed", str(exc)),
-        ) from exc
+            error=Refused("forbidden", "repo_not_allowed", detail),
+        ) from access.reason
+    require_allowed(access)
 
 
 async def claim_environment(

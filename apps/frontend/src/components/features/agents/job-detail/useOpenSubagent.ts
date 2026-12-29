@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useBackCloses } from '@/lib/backCloses';
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
 import type { StoredEvent } from '../trajectory/trajectorySteps';
@@ -65,6 +66,7 @@ export function useOpenSubagent({
   });
   const subagentEvents = record?.events ?? NO_EVENTS;
   const showingSubagent = tab === 'chat' && openSubagent !== undefined;
+  useBackCloses(showingSubagent, () => setSubagent(null));
   // Every delegating call reads this through context, so it keeps one identity while the run
   // streams.
   const turnOfRef = useRef(turnOf);

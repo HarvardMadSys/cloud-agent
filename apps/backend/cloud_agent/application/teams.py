@@ -12,7 +12,7 @@ import secrets
 from typing import TYPE_CHECKING, NamedTuple
 
 from cloud_agent.accounts.directory import OwnerDirectoryError
-from cloud_agent.application.owner_access import owner_may_use_agent
+from cloud_agent.application.conversation_access import Denied, account_access, require_allowed
 from cloud_agent.domain.accounts import account_standing
 from cloud_agent.domain.teams import INVITATION_TTL, TeamConflict, TeamForbidden, TeamNotFound
 from cloud_agent.profile.user_avatar import generate_user_avatar
@@ -100,8 +100,10 @@ async def _people(owners: Any, user_ids: Iterable[str]) -> _People:
 
 
 async def _require_admitted(owners: Any, user_id: str, *, message: str, code: str) -> None:
-    if not await owner_may_use_agent(owners, user_id=user_id):
+    access = await account_access(owners, user_id)
+    if isinstance(access, Denied):
         raise TeamConflict(message, code=code)
+    require_allowed(access)
 
 
 async def member_responses(

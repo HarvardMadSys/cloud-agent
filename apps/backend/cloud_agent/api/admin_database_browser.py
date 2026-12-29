@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, HTTPException, Request
 
@@ -25,20 +25,14 @@ from cloud_agent.schemas.admin_database import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import AuditRepository
-    from cloud_agent.ports.admin_queries import AdminDatabaseQueries
-
-
-class _Storage(Protocol):
-    admin_database: AdminDatabaseQueries
-    audit: AuditRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 router = admin_router("/admin/agent/database", tags=["admin-database-browser"])
 
 
 @router.get("/tables", response_model=DatabaseTables)
-async def list_database_tables(store: _Storage | None = Depends(get_storage)) -> DatabaseTables:
+async def list_database_tables(store: Storage | None = Depends(get_storage)) -> DatabaseTables:
     """Return reviewed public-table metadata, never unrestricted schema data."""
     try:
         return await require_store(store).admin_database.list_tables()
@@ -56,7 +50,7 @@ async def list_database_tables(store: _Storage | None = Depends(get_storage)) ->
 async def query_database_table(
     body: DatabaseQuery,
     request: Request,
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     actor_id: str = Depends(verify_admin_access),
 ) -> DatabaseQueryResult:
     """Read a bounded projection and audit identifiers and outcome only."""

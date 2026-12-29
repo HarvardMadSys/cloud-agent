@@ -1,4 +1,9 @@
-import { getAdminSandboxHistory, type AdminSandboxState } from '@/lib/api/adminSandboxes';
+import {
+  getAdminSandbox,
+  getAdminSandboxes,
+  getAdminSandboxHistory,
+  type AdminSandboxState,
+} from '@/lib/api/adminSandboxes';
 
 import { adminKept } from '../adminKept';
 import { orderedEvents } from '../sandboxes/[sandboxId]/historyEvents';
@@ -21,6 +26,22 @@ export function inventoryFilters(state: AdminSandboxState | 'all', archived: boo
     ...(archived ? { include_archived: true } : {}),
   };
 }
+
+/** How many sandboxes a list has, without reading them. */
+export const sandboxCount = adminKept(
+  'sandbox-count',
+  async (signal, state: AdminSandboxState | 'all', archived: boolean) => {
+    const filters = { ...inventoryFilters(state, archived), limit: 1 };
+    const { total_count, observed_at } = await getAdminSandboxes(filters, signal);
+    return { count: total_count ?? 0, observedAt: observed_at };
+  },
+);
+
+/** A sandbox as it is now, with its deletion's attempts. `observedAtMs` is the page's clock. */
+export const sandboxDetail = adminKept('sandbox-detail', async (signal, id: string) => {
+  const detail = await getAdminSandbox(id, signal);
+  return { ...detail, observedAtMs: performance.now() };
+});
 
 /** How many of a sandbox's events a page of its history has. */
 export const SANDBOX_EVENTS = 200;
