@@ -16,11 +16,11 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
-    from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
     from cloud_agent_host.container.chat_sandbox_models import (
         ChatSandboxInspection,
         ChatSandboxSpec,
     )
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
 
 Proved = TypeVar("Proved")
 ProofArgs = ParamSpec("ProofArgs")
@@ -85,7 +85,7 @@ def standing_network_proof(
 
 
 def install_once(
-    manager: ChatSandboxManager, spec: ChatSandboxSpec, key: str, install: Callable[[], object]
+    commands: SandboxCommands, spec: ChatSandboxSpec, key: str, install: Callable[[], object]
 ) -> None:
     """Run ``install`` under the container's install lock, unless it already did for ``key``.
 
@@ -93,18 +93,18 @@ def install_once(
     raising otherwise. The check comes before the lock, so a launch whose file is in place does not
     queue behind another install into the container.
     """
-    proven = manager.exact.proven.get(spec)
-    if manager.exact.proven.holds_helper(proven, key):
+    proven = commands.exact.proven.get(spec)
+    if commands.exact.proven.holds_helper(proven, key):
         return
     with install_lock(spec.container_name):
         # Another launch, or the guest's warm-up, may have installed it while this one waited.
-        if not manager.exact.proven.holds_helper(proven, key):
+        if not commands.exact.proven.holds_helper(proven, key):
             install()
-            manager.exact.proven.note_helper(proven, key)
+            commands.exact.proven.note_helper(proven, key)
 
 
 def spawn_target(
-    manager: MemberExecMixin,
+    commands: SandboxCommands,
     spec: ChatSandboxSpec,
     env: dict[str, str] | None = None,
     *,
@@ -116,11 +116,11 @@ def spawn_target(
     Also the environment it starts with: ``env`` over the GitHub relay's trust, which every process
     in the sandbox gets but an ``offline`` one, whose caller allows it no connection.
     """
-    current = manager.exact.require(spec)
-    proven = manager.exact.proven.get(spec)
+    current = commands.exact.require(spec)
+    proven = commands.exact.proven.get(spec)
     if proven is not None and proven.container_id != current.container_id:
         raise RetainedChatLost("chat sandbox container identity changed")
     if not current.running:
         raise SandboxError(not_running)
-    trust = {} if offline else ensure_github_relay_trust(manager, spec)
+    trust = {} if offline else ensure_github_relay_trust(commands, spec)
     return current, {**trust, **(env or {})}

@@ -16,6 +16,7 @@ import {
   type Ref,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { raise } from '@/lib/topLayer';
 import { pageLanguage, popoverContainer } from './anchoredPopover';
 import { pushLayer } from './escapeLayers';
 import { assignRef } from './menuParts';
@@ -106,7 +107,7 @@ interface TriggerProps {
   onPointerEnter?: (event: PointerEvent<HTMLElement>) => void;
   onPointerLeave?: (event: PointerEvent<HTMLElement>) => void;
   onPointerDown?: (event: PointerEvent<HTMLElement>) => void;
-  onClick?: (event: MouseEvent<HTMLElement>) => void;
+  onClickCapture?: (event: MouseEvent<HTMLElement>) => void;
   onFocus?: (event: FocusEvent<HTMLElement>) => void;
   onBlur?: (event: FocusEvent<HTMLElement>) => void;
 }
@@ -213,11 +214,13 @@ export function Tooltip({
 
   useLayoutEffect(() => {
     if (!visible) return undefined;
+    const lower = tip.current ? raise(tip.current) : null;
     const follow = () => place(trigger.current, tip.current, side);
     follow();
     window.addEventListener('resize', follow);
     window.addEventListener('scroll', follow, true);
     return () => {
+      lower?.();
       window.removeEventListener('resize', follow);
       window.removeEventListener('scroll', follow, true);
     };
@@ -270,8 +273,9 @@ export function Tooltip({
       pressedByTouch.current = event.pointerType === 'touch';
       self.hide();
     },
-    onClick(event: MouseEvent<HTMLElement>) {
-      props.onClick?.(event);
+    // On its way down: a `Button` that waits takes no `onClick`, and a press on it still says why.
+    onClickCapture(event: MouseEvent<HTMLElement>) {
+      props.onClickCapture?.(event);
       const byTouch = pressedByTouch.current;
       pressedByTouch.current = false;
       if (!onTouch || !byTouch) {

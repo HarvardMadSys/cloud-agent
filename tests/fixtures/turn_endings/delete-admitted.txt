@@ -1,0 +1,46 @@
+The owner deletes a chat after its running turn's prompt was admitted.
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_notification_changes chat-1 thread: no key update
+    agent_recent_requests #1: update
+    agent_recent_requests #2: update
+    agent_recent_requests #3: update
+  - agent_environment_bindings #1: key share
+    agent_jobs turn-3: no key update
+    agent_notification_changes turn-3 job: no key update
+  - agent_jobs turn-2: no key update
+    agent_notification_changes turn-2 job: no key update
+  - agent_thread_sandbox_memberships chat-1: update
+  - agent_pending_messages #1: update
+    agent_pending_messages #2: update
+
+rows
+agent_jobs turn-2: updated
+  cancel_requested: false -> true
+  renewed updated_at, revision
+agent_jobs turn-3: updated
+  state: "queued" -> "cancelled"
+  cancel_requested: false -> true
+  terminal_resume_pending: false -> true
+  renewed updated_at, revision
+agent_notification_changes chat-1 thread: renewed change_xid, changed_at
+agent_notification_changes turn-2 job: renewed change_xid, changed_at
+agent_notification_changes turn-3 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_pending_messages #1: deleted
+agent_pending_messages #2: deleted
+agent_recent_requests #1: deleted
+agent_recent_requests #2: deleted
+agent_recent_requests #3: deleted
+agent_thread_sandbox_memberships chat-1: updated
+  residency_ends_at: null -> in 30 s
+  residency_ends_generation: null -> 2
+agent_threads chat-1: updated
+  deleted_at: null -> now
+  goal_state: "active" -> "paused"
+  goal_pause_reason: null -> "cancelled"
+  goal_revision: 1 -> 2
+  goal_pause_detail: null -> "the conversation was deleted"
+  renewed updated_at, goal_updated_at, revision, last_activity_at

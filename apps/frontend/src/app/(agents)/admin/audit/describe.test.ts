@@ -67,7 +67,23 @@ function entry(
 const said = (...args: Parameters<typeof entry>) => describeAuditEntry(entry(...args));
 
 describe('describeAuditEntry', () => {
-  it('describes archive policy changes from their settings snapshots', () => {
+  it('describes archive policy changes from the fields that changed', () => {
+    const enabled = (previous: boolean, value: boolean) =>
+      said('agent.sandbox_archive_settings.set', {
+        revision: 2,
+        changes: { enabled: { previous, value }, region: { previous: '', value: 'us-east-1' } },
+      });
+    expect(enabled(false, true)).toBe('Enabled sandbox archives');
+    expect(enabled(true, false)).toBe('Disabled sandbox archives');
+    expect(
+      said('agent.sandbox_archive_settings.set', {
+        revision: 3,
+        changes: { region: { previous: 'us-east-1', value: 'us-west-2' } },
+      }),
+    ).toBe('Changed sandbox archive settings');
+  });
+
+  it('describes the archive policy changes of earlier rows from their snapshots', () => {
     expect(
       said('agent.sandbox_archive_settings.set', {
         old_settings: { enabled: false, region: 'us-east-1' },
@@ -103,6 +119,26 @@ describe('describeAuditEntry', () => {
   });
 
   it('says what a settings change was, in units, and what it replaced', () => {
+    const change = (action: string, previous: number | null, value: number | null) =>
+      describeAuditEntry(
+        entry(action, {
+          host: 'runner-a',
+          changes: { agent_timeout_s: { previous, value } },
+        }),
+        [TIMEOUT],
+      );
+    expect(change('agent.host_settings.set', null, 7200)).toBe(
+      'Set Turn time limit to 2 h for all servers (was the deployment default)',
+    );
+    expect(change('agent.runner_host.set_settings', 1800, null)).toBe(
+      'Reset Turn time limit on runner-a to the Settings value (was 30 min)',
+    );
+    expect(change('agent.runner_host.set_settings', 1800, 7200)).toBe(
+      'Set Turn time limit to 2 h on runner-a (was 30 min)',
+    );
+  });
+
+  it('says the same of the rows recorded with `old_values`', () => {
     const global = entry('agent.host_settings.set', {
       changes: { agent_timeout_s: 7200 },
       old_values: { agent_timeout_s: null },

@@ -3,8 +3,6 @@ import { applicationCategoryTab as category } from './settingsOrganization';
 export interface SettingsTab {
   id: string;
   label: string;
-  /** Where it is not the page's English. */
-  lang?: string;
 }
 
 /**
@@ -17,7 +15,7 @@ const SECTION_ORDER = [
   'application',
   category('Accounts'),
   category('Content'),
-  'models',
+  category('Models'),
   category('Integrations'),
   'compute',
   'sandbox',

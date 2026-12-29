@@ -16,11 +16,12 @@ from typing import TYPE_CHECKING
 from cloud_agent_host.container.sandbox import SandboxError
 
 if TYPE_CHECKING:
-    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
 
 
 def install_trusted_file(
-    manager: ChatSandboxManager,
+    commands: SandboxCommands,
     spec: ChatSandboxSpec,
     *,
     directory: str,
@@ -30,10 +31,10 @@ def install_trusted_file(
     what: str,
 ) -> None:
     """Make ``directory/name`` exactly ``content``, root-owned with ``mode``."""
-    current = manager.exact.require(spec)
+    current = commands.exact.require(spec)
     digest = hashlib.sha256(content).hexdigest()
     target = f"{directory}/{name}"
-    probe = manager.exec_capture(
+    probe = commands.exec_capture(
         spec,
         [
             "/bin/sh",
@@ -60,14 +61,14 @@ def install_trusted_file(
         # Explicit: a development checkout may belong to a non-root UID.
         entry.uid = entry.gid = 0
         tar.addfile(entry, io.BytesIO(content))
-    copied = manager.exact.run_bytes(
-        [manager.backend.docker_binary, "cp", "-", f"{current.container_id}:{directory}"],
+    copied = commands.exact.run_bytes(
+        [commands.backend.docker_binary, "cp", "-", f"{current.container_id}:{directory}"],
         timeout=30,
         input_bytes=archive.getvalue(),
     )
     if copied.returncode != 0:
         raise SandboxError(f"could not install the {what}")
-    installed = manager.exec_capture(
+    installed = commands.exec_capture(
         spec,
         [
             "/bin/sh",

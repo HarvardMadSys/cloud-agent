@@ -45,10 +45,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     name: 'a reading of a transform',
     use: 'translationOf',
     pattern: /\bnew DOMMatrix/,
-    allowed: {
-      'lib/geometry.ts': 'translationOf',
-      'components/ui/anchoredPopover.ts': 'undoes a scale as well',
-    },
+    allowed: { 'lib/geometry.ts': 'translationOf' },
   },
   {
     name: 'a search for an open menu',

@@ -410,7 +410,7 @@ export function useJobDetailPanels({
   // A field keeps its Escape, except the empty message box, where the key would stop the run.
   useEscape(inspector !== null, 'pane', (event) => {
     const target = event.target instanceof Element ? event.target : null;
-    const kept = `${KEYBOARD_INPUT_SELECTOR}, ${OTHER_DIALOG}, [role="menu"], [data-keeps-escape], #job-workspace-pane`;
+    const kept = `${KEYBOARD_INPUT_SELECTOR}, ${OTHER_DIALOG}, [role="menu"], #job-workspace-pane`;
     if (target?.closest(kept) && !isEmptyMessageBoxEscape(event)) return false;
     closeInspector();
     return undefined;

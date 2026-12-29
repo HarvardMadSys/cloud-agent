@@ -93,14 +93,15 @@ HOST  cloud_agent_host/
                 container.chat_sandbox_markers  container.chat_sandbox_members
                 container.chat_sandbox_observation  container.chat_sandbox_terminal
                 container.chat_sandbox_workspace  container.chat_sandbox_writers
-                container.retained_backend
+                container.retained_backend  container.sandbox_commands
   guard         network  observe
   engine        action_receipts  container  host_capacity  memory_room  runtime_images
                 storage_admission  storage_attestation
-  foundation    atomic_file  bounded_output  driver_errors  github_relay_env  guest_json
-                harness_event  line_guard  logging_utils  loops  measurement_delivery
-                operation_call  project_repositories  request_meter  session_lifecycle
-                shared_client  shortened_record  stream_deltas  stream_redaction
+  foundation    atomic_file  bounded_output  driver_errors  error_pages  github_relay_env
+                guest_json  harness_event  line_guard  logging_utils  loops
+                measurement_delivery  operation_call  project_repositories  request_meter
+                session_lifecycle  shared_client  shortened_record  stream_deltas
+                stream_redaction
 ```
 
 | Program | Layer | What it holds |
@@ -299,7 +300,7 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 | `sandbox_browser`, `sandbox_mcp`, `native_memories`, `platform_instructions` | The sandbox's browser and MCP servers, the notes a CLI keeps, and what the platform tells an agent |
 | `sandbox_incidents`, `sandbox_incident_routes`, `storage_admission` | Sandbox incidents, and refusing new sandboxes when storage is short |
 | `loops` | When each background loop of the Sandbox Manager last succeeded, and what is logged while one fails |
-| `stream_deltas`, `stream_redaction`, `bounded_output`, `shortened_record`, `guest_json`, `atomic_file`, `logging_utils` | Merging and masking streamed text, bounded reads of what a sandbox writes, durable files and logging |
+| `stream_deltas`, `stream_redaction`, `bounded_output`, `shortened_record`, `error_pages`, `guest_json`, `atomic_file`, `logging_utils` | Merging and masking streamed text, bounded reads of what a sandbox writes, durable files and logging |
 
 `sandbox_manager.py` builds the Sandbox Manager's app: it starts and stops the
 app's dependencies in order, and binds the route classes in `manager_api/` to
@@ -309,6 +310,14 @@ blocking work through `ManagerContext.endpoint_calls`, which shutdown seals and
 drains before it stops anything else. A call to the shared supervisor goes
 through `ManagerContext.supervisor_call`, which answers 503 until the archive
 policy arrives and turns the failures its route names into HTTP answers.
+
+A route that the runner calls is declared once, as a `Call` in
+`cloud_agent_shared/contract/`: its method and path, its request and answer
+types, its refusals, how long the caller waits, and whether the request may be
+sent again. The route's handler names that `Call` with `serves`, and
+`SandboxManagerClient` sends it, so the two sides cannot differ in any of them.
+The routes for installation snapshots are declared this way. The others still
+name their path on each side, with `route`.
 
 The programs in a sandbox decide how long a call into it takes. An owner's file
 and terminal requests therefore go through `ManagerContext.owner_request`: they
@@ -349,17 +358,20 @@ stored in neither.
 
 - `container/chat_sandbox_models.py` holds retained-container specs,
   inspection and status values, ownership labels and identity bounds.
+- `container/sandbox_commands.py` composes the `docker exec` commands of a
+  sandbox and runs the ones that end by themselves. Its `SandboxCommands` is what an
+  installer or a launch step takes, as the manager's `commands`, and it shares
+  the manager's one `ExactContainer`.
 - `container/chat_sandbox.py` manages retained groups and their members. Its
-  `ChatSandboxManager` is assembled from one mixin per concern: container
-  creation (`chat_sandbox_create.py`), member execs and processes
-  (`chat_sandbox_members.py`), workspace and home files
+  `ChatSandboxManager` holds those commands, and is otherwise assembled from
+  one mixin per concern: container creation (`chat_sandbox_create.py`), member
+  processes (`chat_sandbox_members.py`), workspace and home files
   (`chat_sandbox_workspace.py`), the guest observer
   (`chat_sandbox_observation.py`) and archive markers
   (`chat_sandbox_markers.py`). `chat_sandbox_listing.py` lists the host's
   containers, and names the ones Docker cannot read instead of leaving them
   out or failing. Terminals and the retained backend are in
-  `chat_sandbox_terminal.py` and `retained_backend.py`. A test pins the
-  manager's method set.
+  `chat_sandbox_terminal.py` and `retained_backend.py`.
 - `network/chat_sandbox_network.py` owns group bridges, relay membership, Kata
   guest routes, and network proof and release, through a narrow container
   protocol. Exact container identity, bounded exec and fail-stop operations
@@ -424,6 +436,7 @@ advertises them without loading host adapters. Version pins are in
 | Modules | Own |
 |---|---|
 | `shared_protocol`, `runtime_catalog`, `runtime_downloads` | Protocol versions and pins, the runtimes and what each supports, and CLIs downloaded on demand |
+| `contract/` | The calls one program makes to another, each declared once for both sides |
 | `egress`, `ssh_access` | The sandbox network's rules, and the SSH servers a group may reach |
 | `host_settings`, `host_capacity`, `host_loops`, `owner_requests`, `sandbox_manager_wire` | Host settings and capacity, the names of a host's loops, how many owners' requests a host takes at once, and a group's identity as the Sandbox Manager's callers send it |
 | `environment`, `environment_snapshots`, `plugins`, `sandbox_mcp` | User environments and their snapshots, plugin selections, and MCP servers run in the sandbox |

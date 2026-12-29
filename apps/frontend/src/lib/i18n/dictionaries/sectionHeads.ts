@@ -4,4 +4,5 @@ export const sectionHeadsEn = {
   'ssh.add': 'Add server',
   'teams.create.label': 'New team',
   'adminAccounts.section': 'Users',
+  'adminModels.tab': 'Models',
 };

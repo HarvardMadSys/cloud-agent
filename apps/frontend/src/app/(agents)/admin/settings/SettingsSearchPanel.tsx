@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRef, useState } from 'react';
 
 import { useLocale } from '@/components/providers/LocaleProvider';
@@ -8,6 +9,49 @@ import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 
 import { searchSettingsItems, type SettingsSearchItem } from './settingsSearchIndex';
 import { isComposingText } from '@/lib/keyboardShortcuts';
+
+function Result({
+  item,
+  lang,
+  onOpen,
+}: {
+  item: SettingsSearchItem;
+  lang?: string;
+  onOpen: () => void;
+}) {
+  const open = {
+    'aria-label': item.opens ?? `Open ${item.label} in ${item.section}`,
+    lang,
+    onClick: onOpen,
+    className:
+      'ui-focus-ring block w-full px-4 py-3 text-left transition-colors hover:bg-surface-hover',
+  };
+  const words = (
+    <>
+      <span
+        lang={item.lang}
+        className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
+      >
+        <span className="text-sm font-medium text-foreground">{item.label}</span>
+        <span className="text-xs text-secondary">{item.section}</span>
+      </span>
+      {item.description && (
+        <span lang={item.lang} className="mt-0.5 block text-xs leading-5 text-secondary">
+          {item.description}
+        </span>
+      )}
+    </>
+  );
+  return item.href === undefined ? (
+    <button type="button" {...open}>
+      {words}
+    </button>
+  ) : (
+    <Link href={item.href} prefetch={false} {...open}>
+      {words}
+    </Link>
+  );
+}
 
 export function SettingsSearch({
   items,
@@ -18,6 +62,7 @@ export function SettingsSearch({
   items: SettingsSearchItem[];
   loading: boolean;
   onInteract: () => void;
+  /** Not for a result with an address of its own, which is a link. */
   onSelect: (item: SettingsSearchItem) => void;
 }) {
   const [query, setQuery] = useState('');
@@ -25,11 +70,12 @@ export function SettingsSearch({
   // results need not be in.
   const ownLang = LOCALE_HTML_LANG[useLocale().locale];
   const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   const searching = query.trim() !== '';
   const results = searchSettingsItems(items, query);
   const select = (item: SettingsSearchItem) => {
     setQuery('');
-    onSelect(item);
+    if (item.href === undefined) onSelect(item);
   };
 
   return (
@@ -52,7 +98,7 @@ export function SettingsSearch({
               setQuery('');
             } else if (event.key === 'Enter' && results.length > 0) {
               event.preventDefault();
-              select(results[0]);
+              list.current?.querySelector<HTMLElement>('a, button')?.click();
             }
           }}
           aria-describedby="admin-settings-search-help"
@@ -96,32 +142,14 @@ export function SettingsSearch({
                 : 'No settings found. Try another name or configuration key.'}
           </p>
           {results.length > 0 && (
-            <ul className="max-h-80 overflow-y-auto divide-y divide-border">
+            <ul ref={list} className="max-h-80 overflow-y-auto divide-y divide-border">
               {results.map((item) => (
                 <li key={item.id}>
-                  <button
-                    type="button"
-                    aria-label={item.opens ?? `Open ${item.label} in ${item.section}`}
+                  <Result
+                    item={item}
                     lang={item.opens ? ownLang : undefined}
-                    onClick={() => select(item)}
-                    className="ui-focus-ring w-full px-4 py-3 text-left transition-colors hover:bg-surface-hover"
-                  >
-                    <span
-                      lang={item.lang}
-                      className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
-                    >
-                      <span className="text-sm font-medium text-foreground">{item.label}</span>
-                      <span className="text-xs text-secondary">{item.section}</span>
-                    </span>
-                    {item.description && (
-                      <span
-                        lang={item.lang}
-                        className="mt-0.5 block text-xs leading-5 text-secondary"
-                      >
-                        {item.description}
-                      </span>
-                    )}
-                  </button>
+                    onOpen={() => select(item)}
+                  />
                 </li>
               ))}
             </ul>

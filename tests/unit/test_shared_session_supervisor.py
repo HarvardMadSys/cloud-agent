@@ -2201,8 +2201,7 @@ class _LocalMemberShell:
     """Run the real member scripts on this host, with /agent-state under a temp root."""
 
     def __init__(self, root: Path, *, as_uids: bool = False) -> None:
-        self.root = root
-        self.as_uids = as_uids
+        self.root, self.as_uids = root, as_uids
         uid, gid = (_SANDBOX_UID, _SANDBOX_UID) if as_uids else (os.getuid(), os.getgid())
         self.backend = SimpleNamespace(uid=uid, gid=gid)
         self.calls: list[tuple[object, ...]] = []
@@ -2222,12 +2221,12 @@ class _LocalMemberShell:
 
     def exec_capture(self, _spec, argv, **kwargs):
         self.calls.append(("exec", kwargs.get("user_uid")))
-        return subprocess.run(
-            self.run_as(kwargs.get("user_uid"), kwargs.get("user_gid"), argv),
-            capture_output=True,
-            timeout=30,
-            check=False,
-        )
+        argv = self.run_as(kwargs.get("user_uid"), kwargs.get("user_gid"), argv)
+        env = {**os.environ, **(kwargs.get("env") or {})}
+        return subprocess.run(argv, env=env, capture_output=True, timeout=30, check=False)
+
+    def reap_member_processes(self, _spec, **_kwargs):
+        """No process of this host is a member's."""
 
     def ensure_private_member_collections(self, spec):
         # The production script, through this shell's exec.
