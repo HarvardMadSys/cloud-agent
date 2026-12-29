@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 
-import { bucketLabel, tickIndexes } from '@/components/features/usage/usagePresent';
+import { bucketLabel, tickIndexes } from '@/lib/api/usagePresent';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import type { OperatorModelUsage } from '@/lib/api/adminOperatorModels';
 import { formatUsd } from '@/lib/money';

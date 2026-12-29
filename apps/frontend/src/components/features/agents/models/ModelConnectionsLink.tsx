@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { MODEL_CONNECTIONS_HREF, requestModelConnections } from './navigation';
+import { MODEL_CONNECTIONS_HREF, requestModelConnections } from '@/lib/appPaths';
 
 /**
  * Opens the connections section on a Models page already drawn as well as on one it navigates to.

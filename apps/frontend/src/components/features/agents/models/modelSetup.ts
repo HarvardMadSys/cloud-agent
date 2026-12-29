@@ -7,7 +7,7 @@
 import { useSyncExternalStore } from 'react';
 import type { SetupProgress } from '@/lib/api/modelSetup';
 import type { Message } from '@/lib/i18n/translate';
-import { accountSession } from '../profile/accountResource';
+import { accountSession } from '@/components/features/profile/accountResource';
 
 export interface ModelSetup {
   /** Whether the provider makes the account, or the owner came back from signing in there. */

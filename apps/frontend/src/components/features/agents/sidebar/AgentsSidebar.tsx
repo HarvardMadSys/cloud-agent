@@ -2,7 +2,7 @@
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth, useT } from '@/components/providers';
-import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
+import { useKeyboardShortcuts } from '@/lib/keyboardShortcutPreferences';
 import { SettingsSidebar } from '@/components/features/settings/SettingsSidebar';
 import { DeferredAdminSidebar } from '@/components/features/admin/DeferredAdminSidebar';
 import { useSidebarRowMotion } from './useSidebarRowMotion';

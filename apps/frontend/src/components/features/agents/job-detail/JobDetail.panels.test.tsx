@@ -30,7 +30,7 @@ import {
 
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 
-import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
+import { useKeyboardShortcuts } from '@/lib/keyboardShortcutPreferences';
 import { DEFAULT_KEYBOARD_SHORTCUTS } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 
