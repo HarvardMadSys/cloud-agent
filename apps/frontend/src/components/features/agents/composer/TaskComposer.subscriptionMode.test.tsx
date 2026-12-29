@@ -19,6 +19,7 @@ import { composerDraftStorageKey } from './useComposerDraft';
 import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
 import { chooseIn, chosen, composerChoices, composerControl } from '@/test/runSettings';
 import { environmentList } from '@/test/environments';
+import '@/test/composerParts';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));

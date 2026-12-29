@@ -213,6 +213,7 @@ async def test_a_refused_connection_to_something_else_is_not_the_database() -> N
         asyncpg.CannotConnectNowError("the database system is shutting down"),
         asyncpg.TooManyConnectionsError("sorry, too many clients already"),
         asyncpg.TransactionResolutionUnknownError("connection lost during COMMIT"),
+        asyncpg.ReadOnlySQLTransactionError("cannot execute UPDATE in a read-only transaction"),
         asyncpg.InterfaceError("cannot perform operation: connection is closed"),
     ],
     ids=repr,

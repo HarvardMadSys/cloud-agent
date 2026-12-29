@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import asyncpg
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
@@ -352,6 +353,44 @@ async def test_an_unexpected_failure_after_the_claim_hands_the_job_back(
     assert store.release_reasons == ["claim_failed"]
     assert store.retry_delays == [30]
     assert store.failed == []
+
+
+@pytest.mark.parametrize(("failure", "tries"), [("outage", 3), ("long outage", 2), ("bug", 1)])
+async def test_a_claim_is_given_back_again_while_the_database_is_out_of_reach(
+    claim, monkeypatch, failure, tries
+):
+    """A restart fails the hand-over and the return after it. The turn showed as running then."""
+    store = _ClaimStore()
+    release = store.release_claim
+    asked: list[dict[str, Any]] = []
+
+    async def cut(*_args: Any, **_kwargs: Any) -> Any:
+        raise asyncpg.AdminShutdownError("terminating connection due to administrator command")
+
+    async def release_once_it_answers(**fence: Any) -> bool:
+        asked.append(fence)
+        if failure == "bug":
+            raise RuntimeError("not an outage")
+        if failure == "long outage" and len(asked) == tries:
+            await asyncio.sleep(5)
+        return await (cut() if len(asked) < tries else release(**fence))
+
+    monkeypatch.setattr(agent_worker, "CLAIM_HAND_OVER_DEADLINE_S", 0.2)
+    monkeypatch.setattr(agent_worker, "CLAIM_RETURN_S", 0.3)
+    monkeypatch.setattr(agent_worker, "CLAIM_RETURN_PAUSE_S", 0.01)
+    monkeypatch.setattr(turn_claim, "resolve_for_thread", cut)
+    monkeypatch.setattr(store, "release_claim", release_once_it_answers)
+
+    response = await claim(store)
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["error"]["type"] == "claim_failed"
+    assert len(asked) == tries
+    assert store.released == ([(_JOB, _ATTEMPT)] if failure == "outage" else [])
+    # Every try names the attempt and its lease, so none can end a later one.
+    assert {(fence["attempt_id"], fence["lease_generation"]) for fence in asked} == {
+        (_ATTEMPT, _GENERATION)
+    }
 
 
 @pytest.mark.parametrize("broker_state", ["unreachable-broker", "ready"])

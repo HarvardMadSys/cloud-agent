@@ -63,7 +63,7 @@ function SelectedRepoRow({
               maxLength={140}
               disabled={busy}
               onChange={(event) => onCustomMountChange(item.repo, event.target.value)}
-              className="ui-input h-7 w-32 px-2 font-mono text-xs"
+              className="ui-input ui-input-code h-7 w-32 px-2"
             />
           </div>
         ) : null}

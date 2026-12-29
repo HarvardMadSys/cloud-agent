@@ -26,7 +26,7 @@ def test_with_nothing_set_every_local_value_is_the_built_in_default() -> None:
         "lease_ttl_s": 120.0,
         "chat_idle_timeout_s": 1800.0,
         "source_import_max_mib": 1024,
-        "storage_min_available_mib": 1024.0,
+        "storage_min_available_mib": 5120.0,
         "shared_resident_capacity": 8,
         "restore_points_per_sandbox": 0,
         "sandbox_cpu_millicores": 2000,
@@ -51,7 +51,7 @@ _NUMBERS = [
     (
         "AGENT_STORAGE_MIN_AVAILABLE_MIB",
         lambda: local_settings._runner_local_settings()["storage_min_available_mib"],
-        1024.0,
+        5120.0,
     ),
 ]
 
@@ -140,7 +140,7 @@ def test_a_turns_storage_reserve_falls_back_to_the_hosts_own(monkeypatch, capsys
     monkeypatch.setenv("AGENT_STORAGE_MIN_AVAILABLE_MIB", "2G")
     local_settings._new_sandbox_storage_error(job, {})
 
-    assert seen == [0, 1024.0, 2048.0, 1024.0]
+    assert seen == [0, 5120.0, 2048.0, 5120.0]
     assert (
         capsys.readouterr().err == "ignoring AGENT_STORAGE_MIN_AVAILABLE_MIB='2G': not a number\n"
     )

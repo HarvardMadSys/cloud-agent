@@ -1,7 +1,8 @@
 """Which of a host's environment values a heartbeat imports as its admin values.
 
 A host's first complete report imports its non-default values once, so an
-administrator's later reset is never undone.
+administrator's later reset is never undone. A former default is not imported: a
+host of an earlier release reports it, and nobody chose it.
 """
 
 from __future__ import annotations
@@ -41,7 +42,11 @@ def plan_settings_import(
     imports = {
         key: value
         for key, value in admin_values(dict(observed)).items()
-        if value != HOST_SETTINGS_BY_KEY[key].default
+        if value
+        not in (
+            HOST_SETTINGS_BY_KEY[key].default,
+            *HOST_SETTINGS_BY_KEY[key].former_defaults,
+        )
         and key not in previous
         and key not in global_settings
         and key not in excluded

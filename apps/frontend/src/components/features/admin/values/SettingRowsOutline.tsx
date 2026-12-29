@@ -1,0 +1,22 @@
+import { Bone } from '@/components/ui/Bone';
+
+/** The box of every setting's row, as tall while it is read, edited or refused. */
+export const SETTING_ROW_BOX =
+  'grid min-h-[57px] items-center gap-x-6 border-b border-border/60 py-2 last:border-transparent';
+/** With a column for a field, which goes under the name on a phone. */
+export const SETTING_FIELD_ROW =
+  'grid-cols-[minmax(0,1fr)_320px] max-[1179px]:grid-cols-[minmax(0,1fr)_280px] max-[899px]:grid-cols-1 max-[899px]:gap-y-2';
+
+/** Rows of settings while they are read: names and values come in one answer. */
+export function SettingRowsOutline({ rows }: { rows: number }) {
+  return (
+    <div>
+      {Array.from({ length: rows }, (_, index) => (
+        <div key={index} className={`${SETTING_ROW_BOX} ${SETTING_FIELD_ROW}`}>
+          <Bone className="h-2.5 w-2/5 max-[899px]:my-[5px]" />
+          <Bone className="h-8 w-full" />
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -112,13 +112,19 @@ function limitText(seconds: number): string {
 
 /** The run was cut short, and the chat goes on: `cloud_agent_shared/interrupted_runs.py`. */
 const RUN_INTERRUPTED =
-  /^([\s\S]*?)\s*This run was interrupted\.(?:[\s\S]*?go on\. \(([\s\S]+?)\)?$)?/;
+  /^([\s\S]*?)\s*This run was interrupted\.( Your message did not reach the agent\.)?(?:[\s\S]*?go on\. \(([\s\S]+?)\)?$)?/;
 
 /** What an interrupted run says, after why the platform stopped it and before why it broke off. */
-function interruptedMessage(before: string, reason: string | undefined): string {
+function interruptedMessage(
+  before: string,
+  notSent: string | undefined,
+  reason: string | undefined,
+): string {
   return [
     before,
-    'This run was interrupted. The agent may have worked on for a while, and commands it started may go on until your next message. It may not remember your message or its last steps. Check the files, then send a message to go on.',
+    notSent
+      ? `This run was interrupted.${notSent} Send it again to go on.`
+      : 'This run was interrupted. The agent may have worked on for a while, and commands it started may go on until your next message. It may not remember your message or its last steps. Check the files, then send a message to go on.',
     reason ? `Reason: ${ownerFailureMessage(reason)}` : '',
   ]
     .filter(Boolean)
@@ -156,7 +162,7 @@ const RUNNER_FAILURES = new Map([
 export function ownerFailureMessage(detail: string): string {
   if (SCRIPT_FAILED.test(detail)) return scriptFailureMessage(detail) ?? detail;
   const interrupted = RUN_INTERRUPTED.exec(detail);
-  if (interrupted) return interruptedMessage(interrupted[1], interrupted[2]);
+  if (interrupted) return interruptedMessage(interrupted[1], interrupted[2], interrupted[3]);
   const reported = /^agent reported an error: ([\s\S]+)$/.exec(detail);
   if (reported) return reported[1].trim();
   if (/^sandbox failed: /.test(detail)) {

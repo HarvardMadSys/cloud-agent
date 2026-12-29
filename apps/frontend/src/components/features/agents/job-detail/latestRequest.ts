@@ -179,9 +179,12 @@ function isResent(events: readonly StoredEvent[], index: number): boolean {
     );
 }
 
+/** What can arrive while an answer streams without ending it. */
+const BESIDE_AN_ANSWER = new Set(['raw', 'model_request']);
+
 /**
- * Whether the Claude Code answer whose block is at `index` still streams: only its own blocks and
- * raw records follow. Its size may come with its end (`_streaming` on the server).
+ * Whether the Claude Code answer whose block is at `index` still streams: only its own blocks, and
+ * what can arrive beside them, follow. Its size may come with its end (`_streaming` on the server).
  */
 function isStreaming(events: readonly StoredEvent[], index: number): boolean {
   const block = events[index];
@@ -189,7 +192,7 @@ function isStreaming(events: readonly StoredEvent[], index: number): boolean {
   const answer = asRecord(block.payload).usage_id;
   return events.slice(index + 1).every((event) => {
     const payload = asRecord(event.payload);
-    if (event.event_type === 'raw' || isDelegated(payload)) return true;
+    if (BESIDE_AN_ANSWER.has(event.event_type) || isDelegated(payload)) return true;
     if (scopeOf(event) !== scopeOf(block)) return true;
     return CLAUDE_BLOCKS.has(event.event_type) && payload.usage_id === answer;
   });

@@ -17,10 +17,11 @@ import pytest
 from tests.external.test_credential_rotation import _pinned_cli_version
 from tests.support.claude_cli import FakeAnthropicGateway
 from tests.support.model_urls import connection_url
+from tests.support.process_backend import ProcessBackend
 
 import cloud_agent_host.drivers as drivers
 import cloud_agent_host.runtimes.claude.session as claude_session
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxSpec
+from cloud_agent_host.container.sandbox import SandboxSpec
 from cloud_agent_host.runtimes import ERROR, ClaudeCodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_shared.fork_prompt import fork_prompt

@@ -5,8 +5,6 @@ import { getJsonOrNull } from '../request';
 // A request's prompt size is what the CLI relayed from the provider; a composition is an estimate
 // of stored text.
 
-export type ContextSupport = ApiSchemas['EventCapability']['support'];
-
 export type ContextPointApi = Sent<ApiSchemas['ContextPoint']>;
 
 export type LatestContextApi = Sent<ApiSchemas['LatestContext']>;
@@ -29,8 +27,6 @@ export const CONTEXT_EVENT_KINDS: readonly ContextEventKind[] = [
  * characters.
  */
 export type ContextEventApi = Sent<ApiSchemas['ContextEvent']>;
-
-export type EventCapabilityApi = Sent<ApiSchemas['EventCapability']>;
 
 /** The conversation's tokens two ways, never added together. */
 export type SessionTokensApi = Sent<ApiSchemas['SessionTokens']>;
@@ -91,12 +87,6 @@ export type ReconstructedCompositionApi = Sent<ApiSchemas['ReconstructedComposit
  * the meter measured none.
  */
 export type MeasuredPrefixApi = Sent<ApiSchemas['MeasuredPrefix']>;
-
-/**
- * What the platform wrapped the prompts in (memories, skills, file paths), by category; the text is
- * not stored.
- */
-export type PlatformContextApi = Sent<ApiSchemas['PlatformContext']>;
 
 /** The schema leaves the CLI's own snapshot untyped; the client reads it as `NativeSnapshotApi`. */
 export type RequestCompositionApi = Sent<Omit<ApiSchemas['RequestComposition'], 'native'>> & {

@@ -109,7 +109,8 @@ own status line gives.
 ### Codebase
 
 - [Restructuring the code: a plan](agents/specs/2026-11-28-code-restructure-plan.md): proposed; steps 0b, 0c, 4a and 4b have shipped.
-- [Refactoring the frontend: a plan](agents/specs/2026-12-20-frontend-refactor.md): accepted; Waves A, B and C merged except C17; Wave D not scheduled.
+- [One owner for each thing: a plan for the web app](agents/specs/2026-12-29-web-app-one-owner.md): accepted; step 0 in progress. Replaces Wave D of the plan below.
+- [Refactoring the frontend: a plan](agents/specs/2026-12-20-frontend-refactor.md): accepted; Waves A, B and C merged except C17.
 
 ### Accounts
 

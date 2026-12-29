@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import anyio.to_thread
 import pytest
 from httpx import ASGITransport, AsyncClient
+from tests.support.process_backend import ProcessBackend
 from tests.support.sandbox_manager_stand_ins import (
     ArchiveController,
     QuestionlessTurn,
@@ -23,8 +24,9 @@ from tests.support.sandbox_manager_stand_ins import (
 )
 
 from cloud_agent_host import sandbox_manager, terminal_session
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
+from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.manager_api import context, workspaces
 from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
@@ -265,7 +267,7 @@ async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_star
     class Turn(QuestionlessTurn):
         @staticmethod
         def lines():
-            yield SimpleNamespace(event_type="message", payload={"text": "hi"}, raw_line="hi")
+            yield HarnessEvent(event_type="message", payload={"text": "hi"}, raw_line="hi")
 
         @staticmethod
         def wait():
