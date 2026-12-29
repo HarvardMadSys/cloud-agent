@@ -232,6 +232,12 @@ export function JobComposer({
     actions,
     onUnavailable: showCommandReason,
   });
+  // What a server's chip failed with. Its next press and the + menu take away that, and no other.
+  const chipFailure = useRef<string | null>(null);
+  const sayOfChip = (words: string | null) => {
+    if (words !== null || error === chipFailure.current) onError(words);
+    chipFailure.current = words;
+  };
   const [skillsOpen, setSkillsOpen] = useState(false);
   usePopupPart(SkillSelectionDialog);
   // The dialogs the + menu opens give focus back to the message box, since the + button may be
@@ -399,9 +405,9 @@ export function JobComposer({
                   sentSkills={job.skills}
                   onOpenSkills={() => setSkillsOpen(true)}
                   // The menu shows why a switch failed. For a chip, the line under the box does.
-                  mcp={{ ...mcp, toggle: (server, on) => mcp.toggle(server, on, onError) }}
+                  mcp={{ ...mcp, toggle: (server, on) => mcp.toggle(server, on, sayOfChip) }}
                   mcpBlocked={mcpBlockedReason !== undefined}
-                  ssh={{ ...ssh, toggle: (id, on) => ssh.toggle(id, on, onError) }}
+                  ssh={{ ...ssh, toggle: (id, on) => ssh.toggle(id, on, sayOfChip) }}
                   disabled={submitting}
                   hidden={rest.resting}
                   returnFocus={followUpBox}
@@ -426,6 +432,7 @@ export function JobComposer({
                     ssh={ssh}
                     onOpen={() => {
                       goalCommand.dismiss();
+                      sayOfChip(null);
                       mcp.reload();
                     }}
                     mcpBlockedReason={mcpBlockedReason}

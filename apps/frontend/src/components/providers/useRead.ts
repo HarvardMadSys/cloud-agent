@@ -26,17 +26,17 @@ export interface Read<T> extends Shown<T> {
    * a change came first. After a change that may be in no answer yet, `forget` the kept one before.
    */
   refresh: () => Promise<T | null>;
-  /** `refresh` for a change that needs the newest answer: its failure is shown and thrown. */
-  refreshOrThrow: () => Promise<T | null>;
+  /**
+   * `refresh` for a change that needs the newest answer. It ends with that answer or throws, also
+   * once the view has gone, since the change is still to be sent.
+   */
+  refreshOrThrow: () => Promise<T>;
   /**
    * Shows what a change left; a read sent before it is not shown. The answer kept for the next
    * visit changes with it, where there is one.
    */
   replace: (change: (old: T | null) => T) => void;
 }
-
-/** A failure is in `error` already. */
-const isShown = () => null;
 
 /**
  * A kept read as a view shows it: the last answer at once, and a read behind it. While not
@@ -83,12 +83,13 @@ export function useRead<T, A extends readonly unknown[]>(
       const request = ++visit.last;
       try {
         const answer = await resource[how](account, ...visit.args);
-        if (request !== visit.last) return null;
-        show(() => ({ data: answer, error: null, refreshing: false }));
-        return answer;
+        const shown = request === visit.last;
+        if (shown) show(() => ({ data: answer, error: null, refreshing: false }));
+        return { answer, shown };
       } catch (cause) {
-        if (request !== visit.last) return null;
-        show((old) => ({ error: cause, failures: old.failures + 1, refreshing: false }));
+        if (request === visit.last) {
+          show((old) => ({ error: cause, failures: old.failures + 1, refreshing: false }));
+        }
         throw cause;
       }
     },
@@ -97,17 +98,25 @@ export function useRead<T, A extends readonly unknown[]>(
 
   useEffect(() => {
     if (!active) return;
-    send('read').catch(isShown);
+    send('read').catch(() => undefined);
     return () => {
       visit.last += 1;
     };
   }, [send, visit, active]);
 
-  const refreshOrThrow = useCallback(() => {
+  const reread = useCallback(() => {
     show(() => ({ refreshing: true }));
     return send('retry');
   }, [show, send]);
-  const refresh = useCallback(() => refreshOrThrow().catch(isShown), [refreshOrThrow]);
+  const refresh = useCallback(
+    () =>
+      reread().then(
+        ({ answer, shown }) => (shown ? answer : null),
+        () => null,
+      ),
+    [reread],
+  );
+  const refreshOrThrow = async () => (await reread()).answer;
 
   const replace = (change: (old: T | null) => T) => {
     visit.last += 1;

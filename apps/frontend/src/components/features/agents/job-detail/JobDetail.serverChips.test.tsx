@@ -13,6 +13,9 @@ import {
   listSshServers,
   replaceSshThreadBindings,
 } from '@/lib/api/sshServers';
+import type { AgentJob } from '@/components/features/agents/types';
+import { cancelAgentJob } from '@/lib/api/agents';
+import { deferred } from '@/test/deferred';
 import { makeJob, resetJobDetailMocks } from '@/test/jobDetailTestFixtures';
 import { mcpBinding } from '@/test/mcp';
 import { sshServer } from '@/test/sshServers';
@@ -54,8 +57,8 @@ describe.each(chips)('the chip of an $kind server in a chat', ({ kind, name, rea
     fireEvent.click(screen.getByRole('menuitem', { name: new RegExp(kind) }));
   }
   /** The + menu has been opened and closed: the SSH servers are read then. */
-  async function openChat() {
-    render(<JobDetail job={makeJob({ threadId: 'thread-existing' })} />);
+  async function openChat(job: Partial<AgentJob> = {}) {
+    render(<JobDetail job={makeJob({ threadId: 'thread-existing', ...job })} />);
     openMenu();
     await screen.findByRole('switch', { name });
     plus();
@@ -90,6 +93,38 @@ describe.each(chips)('the chip of an $kind server in a chat', ({ kind, name, rea
     await act(async () => fireEvent.click(remove));
     expect(remove).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('is still turned off when the reader leaves before the servers are read again', async () => {
+    const remove = await openChat();
+    const now = deferred<never>();
+    vi.mocked(read).mockReturnValueOnce(now.promise);
+    fireEvent.click(remove);
+    cleanup();
+    expect(send).not.toHaveBeenCalled();
+    await act(async () => now.resolve((kind === 'MCP' ? { bindings: [notes] } : [gpu]) as never));
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('takes its message away as the menu opens', async () => {
+    const remove = await openChat();
+    vi.mocked(send).mockRejectedValueOnce(new Error('Not saved.'));
+    await act(async () => fireEvent.click(remove));
+    expect(screen.getByRole('alert')).toHaveTextContent('Not saved.');
+    plus();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('leaves the message of a failed Stop', async () => {
+    vi.mocked(cancelAgentJob).mockRejectedValueOnce(new Error('It could not be stopped.'));
+    const remove = await openChat({ state: 'running' });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Stop' })));
+    const stop = screen.getByRole('alert').textContent;
+    vi.mocked(updateMcpThreadBinding).mockResolvedValue({ bindings: [] });
+    vi.mocked(replaceSshThreadBindings).mockResolvedValue([]);
+    await act(async () => fireEvent.click(remove));
+    expect(remove).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(stop!);
   });
 
   it('leaves it to the menu to say why its switch did not change', async () => {

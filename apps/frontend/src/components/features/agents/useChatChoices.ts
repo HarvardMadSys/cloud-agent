@@ -49,7 +49,6 @@ export function useChatChoices<T>(
       await run(async () => {
         try {
           const now = await read.refreshOrThrow();
-          if (now === null) return;
           const answer = await send(threadId, now);
           read.replace(() => answer);
         } catch (cause) {
