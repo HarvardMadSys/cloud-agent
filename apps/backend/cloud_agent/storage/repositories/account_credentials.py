@@ -11,7 +11,13 @@ from typing import TYPE_CHECKING, Any, Literal, override
 
 import asyncpg
 
-from cloud_agent.domain.accounts import IdentifierTaken, keeps_a_way_in
+from cloud_agent.domain.accounts import (
+    AccountRecord,
+    IdentifierTaken,
+    ProviderLinkTaken,
+    keeps_a_way_in,
+    keeps_provider_link,
+)
 from cloud_agent.ports.accounts import EmailBinding, LocalAccountRepository, PasswordReset
 from cloud_agent.storage._sql.local_accounts import (
     BUMP_VERSION_SQL,
@@ -23,6 +29,7 @@ from cloud_agent.storage._sql.local_accounts import (
     locked_account,
     write_audit,
 )
+from cloud_agent.storage._sql.local_erasure import has_work
 from cloud_agent.storage._sql.subscription_logins import forget_every_login
 
 if TYPE_CHECKING:
@@ -98,6 +105,56 @@ async def _clear_claimants_details(conn: Any, account_id: str) -> None:
             "identities_removed": sorted(row["kind"] for row in removed),
             "kept_sign_ins_forgotten": forgotten,
         },
+    )
+
+
+_PROVIDER_HOLDER_SQL = """
+SELECT account_id FROM agent_local_login_identities
+WHERE kind = 'provider' AND value_normalized = $1
+"""
+
+
+#: Whether the owner closed the account. The two times are those of one transaction, so a closing
+#: by an administrator, before or after, does not match.
+_SELF_CLOSED_SQL = """
+SELECT EXISTS (
+    SELECT 1 FROM agent_admin_audit_log l
+    JOIN agent_local_accounts a ON a.id = l.target_user_id AND a.deleted_at = l.created_at
+    WHERE l.target_user_id = $1 AND l.action = 'agent.local_account.self_delete'
+)
+"""
+
+
+async def _release_provider(
+    conn: Any, holder: AccountRecord, identity_key: str, *, to: str
+) -> None:
+    """Remove the link from ``holder``, whose row is locked, for the account ``to``.
+
+    Does nothing when the holder lost the link before its row was locked.
+    """
+    if holder.provider_key != identity_key:
+        return
+    kept = keeps_provider_link(
+        holder,
+        self_closed=await conn.fetchval(_SELF_CLOSED_SQL, holder.id),
+        has_work=await has_work(conn, holder.id),
+    )
+    if kept is not None:
+        raise ProviderLinkTaken(kept)
+    await conn.execute(
+        "DELETE FROM agent_local_login_identities "
+        "WHERE account_id = $1 AND kind = 'provider' AND value_normalized = $2",
+        holder.id,
+        identity_key,
+    )
+    await conn.execute(BUMP_VERSION_SQL, holder.id)
+    await write_audit(
+        conn,
+        action="agent.local_account.unlink_provider",
+        actor_id=f"self:{to}",
+        admin_ip="local",
+        account_id=holder.id,
+        details={"moved_to": to},
     )
 
 
@@ -392,15 +449,29 @@ class CredentialsMixin(LocalAccountRepository):
         verified_by: str,
         proven: bool = True,
     ) -> bool:
-        """Bind an identity the account lacks; whether it now holds exactly this one."""
+        """Bind an identity the account lacks; whether it now holds exactly this one.
+
+        A provider link comes over from an account its owner closed, where
+        :func:`keeps_provider_link` allows it. The table's unique key decides between two
+        accounts binding the same identity at once.
+        """
         try:
             async with self._pool.acquire() as conn, conn.transaction():
-                current = await locked_account(conn, account_id)
+                holder_id = None
+                if kind == "provider":
+                    holder_id = await conn.fetchval(_PROVIDER_HOLDER_SQL, normalized)
+                locked = {
+                    locked_id: await locked_account(conn, locked_id)
+                    for locked_id in sorted({account_id, holder_id or account_id})
+                }
+                current = locked[account_id]
                 if current.status != "active":
                     return False
                 held = current.phone if kind == "phone" else current.provider_key
                 if held is not None:
                     return held == normalized
+                if holder_id is not None:
+                    await _release_provider(conn, locked[holder_id], normalized, to=account_id)
                 await conn.execute(
                     "INSERT INTO agent_local_login_identities "
                     "(account_id, kind, value, value_normalized, verified_at, verified_by, "

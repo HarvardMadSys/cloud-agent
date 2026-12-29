@@ -33,7 +33,7 @@ from cloud_agent.accounts.config import (
 )
 from cloud_agent.application.accounts import SignedIn, refuse_unusable_account
 from cloud_agent.application.model_sign_in import NoAnswer, bounded_request, pkce_pair
-from cloud_agent.domain.accounts import IdentifierTaken
+from cloud_agent.domain.accounts import IdentifierTaken, ProviderLinkKept, ProviderLinkTaken
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.sign_in_provider import (
     CALLBACK_PATH,
@@ -624,13 +624,33 @@ async def create_linked_account(
     return (await flows.after_verified_identity(account_id, applied=False)).account
 
 
+#: Why another account keeps the link: the refusal code, and how the person gets it free. They have
+#: just signed in at the provider, so the words may say what state their own other account is in.
+_LINK_KEPT: dict[ProviderLinkKept, tuple[str, str]] = {
+    "in_use": (
+        "provider_identity_in_use",
+        "Sign in with it, or unlink it there first. If that account has no other way to sign in, "
+        "add one before you unlink, or ask an administrator.",
+    ),
+    "until_deleted": (
+        "provider_identity_linked",
+        "Sign in with it, or delete that account first and then link again.",
+    ),
+    "out_of_use": (
+        "provider_identity_out_of_use",
+        "That account is closed or suspended. An administrator can restore it, or erase it so "
+        "that you can link here.",
+    ),
+}
+
+
 async def link(
     flows: LocalAccountFlows, provider: IdentityProvider, *, account_id: str, subject: str
 ) -> None:
     """Link the provider account to the signed-in account.
 
     Raises:
-        Refused: ``provider_identity_linked`` when another account here is
+        Refused: A code of :data:`_LINK_KEPT` when another account here is
             linked to it; ``provider_already_linked`` when this account is
             linked to another; ``account_changed`` when it is not active.
     """
@@ -638,13 +658,15 @@ async def link(
         linked = await flows.accounts.link_provider(
             account_id=account_id, subject=subject, identity_key=provider.identity_key(subject)
         )
-    except IdentifierTaken:
+    except ProviderLinkTaken as taken:
+        code, way_out = _LINK_KEPT[taken.reason]
         raise Refused(
             "conflict",
-            "provider_identity_linked",
-            f"That {provider.name} account is already linked to another account here. "
-            "Sign in with it, or unlink it from that account first.",
+            code,
+            f"That {provider.name} account is already linked to another account here. {way_out}",
         ) from None
+    except IdentifierTaken:
+        raise _changed() from None
     if linked:
         return
     current = await flows.accounts.get_account(account_id)
