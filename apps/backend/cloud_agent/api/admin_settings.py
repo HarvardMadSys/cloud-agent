@@ -30,8 +30,9 @@ from cloud_agent_shared.storable_fields import DbBigint
 if TYPE_CHECKING:
     from cloud_agent.ports import AuditRepository, LocalAccountRepository, SettingsRepository
 
-#: Test alerts allowed in each window, in seconds. They count for the whole deployment, whoever
-#: sends them and whatever address is saved, so that none can be flooded.
+#: Test alerts allowed in each window, in seconds; a window starts at a multiple of its length.
+#: They count for the whole deployment, whoever sends them and whatever address is saved, so that
+#: none can be flooded.
 _TEST_ALERT_LIMITS = ((600, 5), (86400, 30))
 
 
@@ -182,7 +183,7 @@ async def update_settings(
     "/test-alert",
     responses={
         409: {"description": "No alert webhook URL is saved."},
-        429: {"description": "Too many test alerts were sent in the last ten minutes or day."},
+        429: {"description": "Too many test alerts were sent in this ten-minute period or day."},
     },
 )
 async def post_test_alert(
@@ -230,7 +231,7 @@ async def _count_test_alert(accounts: LocalAccountRepository) -> None:
             raise typed_error(
                 429,
                 "rate_limited",
-                "Too many test alerts were sent: at most 5 in ten minutes and 30 a day. "
-                "Try again later.",
+                "Too many test alerts were sent: at most 5 in each ten-minute period and 30 in "
+                "each day (UTC). Try again later.",
                 **{"Retry-After": str(math.ceil(wait))},
             )

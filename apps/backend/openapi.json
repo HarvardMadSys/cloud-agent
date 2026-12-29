@@ -44271,7 +44271,7 @@
             "description": "Validation Error"
           },
           "429": {
-            "description": "Too many test alerts were sent in the last ten minutes or day."
+            "description": "Too many test alerts were sent in this ten-minute period or day."
           }
         },
         "summary": "Post Test Alert"

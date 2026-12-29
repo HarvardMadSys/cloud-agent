@@ -492,7 +492,7 @@ async def test_test_alerts_are_limited_for_the_whole_deployment(alert_test) -> N
 
     assert refused.status_code == 429
     assert refused.headers["retry-after"] == "600"
-    assert "at most 5 in ten minutes" in refused.json()["detail"]["error"]["message"]
+    assert "at most 5 in each ten-minute period" in refused.json()["detail"]["error"]["message"]
     assert len(alert_test.receiver.received) == len(alert_test.audit) == 5
 
 

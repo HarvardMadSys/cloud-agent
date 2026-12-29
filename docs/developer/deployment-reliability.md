@@ -211,9 +211,10 @@ Redirects are refused, and a failed delivery is logged without the URL and does
 not affect requests. `POST /admin/agent/settings/test-alert` posts one test
 message (`event` is `test_alert`) to the saved URL and answers in words what came
 back: whether it was delivered, the HTTP status, or why nothing arrived. The
-Audit log records each one, and a deployment sends at most 5 in ten minutes and
-30 a day. Notifications follow state changes, repeat at most every 30
-minutes while unchanged, and retry a failed delivery the next minute.
+Audit log records it with that answer; a test whose control plane stops before
+the answer has no record. A deployment sends at most 5 in each ten-minute period
+and 30 in each day, UTC. Notifications follow state changes, repeat at most every
+30 minutes while unchanged, and retry a failed delivery the next minute.
 Deployment-workflow alerts belong to the downstream distribution.
 
 ### An empty signing key
