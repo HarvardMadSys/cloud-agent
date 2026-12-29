@@ -406,6 +406,9 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   within the last ten minutes. Otherwise its owner signs out, continues with the provider
   again, and retries. Until it has an email or phone, the account is known by
   its id, in Admin and where deleting it asks for its identifier.
+  The Account page offers it a first password only once it has an email, login
+  name or phone. A password is asked for at every change from then on, and only
+  an email can reset a forgotten one.
 
 Configure it under **Admin → Settings → Accounts → Sign-in provider**: the name
 the button shows, the authorization page URL, the token URL, the keys URL, the

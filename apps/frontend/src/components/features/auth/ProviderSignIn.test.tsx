@@ -461,6 +461,8 @@ describe('an account that signs in only with its provider', () => {
     provider_linked: true,
     label: 'Example Inference account',
   };
+  const WITH_EMAIL = { ...PROVIDER_ONLY, email: 'me@example.edu', email_verified: true };
+  const PHONE_ON = { enabled: true, default_country_code: '86' };
   const open = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
   const fill = (label: string, value: string) =>
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -469,7 +471,28 @@ describe('an account that signs in only with its provider', () => {
     vi.mocked(self.getOwnAccount).mockResolvedValue(PROVIDER_ONLY);
   });
 
+  it.each([
+    [{}, 'Add an email first.'],
+    [{ email_delivery: false, phone: PHONE_ON }, 'Add a phone number first.'],
+  ])('sets no password before it has something to sign in by (%j)', async (offers, first) => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue({ ...WITH_PROVIDER, ...offers });
+    render(<AccountSecurity />);
+    expect(await screen.findByText(first)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Set a password' })).toBeNull();
+  });
+
+  it.each([{ email: 'me@example.edu', email_verified: true }, { login_name: 'me' }])(
+    'may set one with %j',
+    async (identifier) => {
+      vi.mocked(self.getOwnAccount).mockResolvedValue({ ...PROVIDER_ONLY, ...identifier });
+      render(<AccountSecurity />);
+      expect(await screen.findByRole('button', { name: 'Set a password' })).toBeVisible();
+      expect(screen.queryByText('Add an email first.')).toBeNull();
+    },
+  );
+
   it('sets a first password without being asked for one it does not have', async () => {
+    vi.mocked(self.getOwnAccount).mockResolvedValue(WITH_EMAIL);
     vi.mocked(self.changePassword).mockResolvedValue({ ok: true });
     render(<AccountSecurity />);
     await open('Set a password');
@@ -528,6 +551,7 @@ describe('an account that signs in only with its provider', () => {
   });
 
   it('offers no way to sign in again for any other refusal', async () => {
+    vi.mocked(self.getOwnAccount).mockResolvedValue(WITH_EMAIL);
     vi.mocked(self.changePassword).mockRejectedValue(
       new APIError('rate_limited', 'Too many attempts.', 429),
     );
@@ -541,6 +565,7 @@ describe('an account that signs in only with its provider', () => {
   });
 
   it('drops the way to sign in again once the form finds another problem itself', async () => {
+    vi.mocked(self.getOwnAccount).mockResolvedValue(WITH_EMAIL);
     vi.mocked(self.changePassword).mockRejectedValue(
       new APIError('proof_required', 'Sign in again first.', 400),
     );
