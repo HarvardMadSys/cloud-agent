@@ -14,6 +14,13 @@ import { shortcutAriaLabel, shortcutKeys, type ShortcutBinding } from '@/lib/key
 // The parts around the page that the shell (`layout.tsx`) and the frame it opens with
 // (`OpeningShell.tsx`) both draw.
 
+/**
+ * The app's frame: the whole window, or what a touch keyboard leaves of it. Its ground is drawn to
+ * the top and left edges of the screen; the page and the task list reach the others themselves.
+ */
+export const SHELL_FRAME =
+  'fixed inset-x-0 bottom-view-b top-view-t z-50 flex flex-col bg-surface-muted pl-safe-l pt-safe-t max-md:bg-surface';
+
 /** The bar over the page on a phone, and at every width for an account with no task list. */
 export function ShellHeader({
   toggle,
@@ -28,7 +35,7 @@ export function ShellHeader({
   const { branding } = useSiteConfig();
   return (
     <header
-      className={`flex h-[52px] shrink-0 items-center gap-1 bg-surface pl-2 pr-4 ${className}`}
+      className={`flex h-[52px] shrink-0 items-center gap-1 bg-surface pl-2 pr-[max(1rem,var(--ui-safe-right))] ${className}`}
     >
       {toggle}
       <Link

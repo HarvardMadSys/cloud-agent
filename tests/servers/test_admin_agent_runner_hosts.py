@@ -299,6 +299,7 @@ async def test_forgetting_the_active_host_is_refused(admin_client):
     response = await client.delete("/admin/agent/runner-hosts/runner-b", headers=ADMIN)
 
     assert response.status_code == 409
+    assert response.json()["detail"]["error"]["type"] == "placement_pinned"
     assert "runner-b" in store.rows
 
 
@@ -894,7 +895,9 @@ async def test_forgetting_resource_bound_host_returns_conflict_without_mutation(
     monkeypatch.setattr(store, "forget_runner_host", refuse)
     response = await client.delete("/admin/agent/runner-hosts/bound-host", headers=ADMIN)
     assert response.status_code == 409
-    assert "resource bound" in response.json()["detail"]
+    error = response.json()["detail"]["error"]
+    assert error["type"] == "resource_bound"
+    assert "resource bound" in error["message"]
     assert "bound-host" in store.rows
 
 

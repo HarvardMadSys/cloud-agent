@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Bone } from '@/components/ui/Bone';
 import { EmptyState } from '@/components/ui/EmptyState';
 
-import { SERVERS_HREF } from '../serverName';
+import { SERVERS_HREF, serverHref } from '../serverName';
 import { timeTitle } from '../shared';
 import { LIST_ROW, OverviewPart } from './OverviewPart';
 import { LEASE_SOON_MS, leaseLeft, soonestLeases } from './present';
@@ -41,10 +41,10 @@ function Leases({
   }
   return (
     <ul>
-      {leases.map(({ key, name, href, expiresAt }) => (
+      {leases.map(({ key, name, expiresAt }) => (
         <li key={key} className={LIST_ROW}>
           <Link
-            href={href}
+            href={serverHref(key, 'lease')}
             prefetch={false}
             title={name}
             className="ui-focus-ring min-w-0 truncate rounded-sm font-medium text-foreground hover:underline"

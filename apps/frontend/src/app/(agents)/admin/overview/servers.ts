@@ -8,8 +8,7 @@ import { concurrencyFacts } from '../hosts/capacity';
 import { isReporting, serverInventory } from '../hosts/format';
 import { allocationHosts, currentServers, type ServerSummary } from '../hosts/serverStatus';
 import type { RunnerPoolRead } from '../reads/servers';
-import { SERVERS_HREF } from '../serverName';
-import { serverHref } from '../serverNames';
+import { serverHref } from '../serverName';
 
 export interface OverviewServer extends ServerSummary {
   /** Null for a server added by hand. */
@@ -51,7 +50,7 @@ export function overviewServers(
         ...server,
         allocation,
         lastSeen: latest(hosts.map((host) => host.last_heartbeat_at)),
-        href: allocation ? serverHref(allocation.id) : SERVERS_HREF,
+        href: serverHref(server.key),
       };
     },
   );

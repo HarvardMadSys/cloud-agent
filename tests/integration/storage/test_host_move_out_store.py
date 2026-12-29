@@ -390,7 +390,6 @@ async def _run_claimed_turn(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 
@@ -535,7 +534,6 @@ async def test_a_group_whose_container_was_never_created_does_not_hold_the_remov
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="failed",
     )
     await _host(job_store, "runner-c", _RESTORE_HOST)

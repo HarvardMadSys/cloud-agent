@@ -749,7 +749,6 @@ async def test_stop_fences_claims_until_confirmation_then_allows_native_resume(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     follow_up = await append_follow_up(
@@ -896,7 +895,6 @@ async def test_follow_up_reservation_keeps_running_container_visible(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     if container_state == "stopped":

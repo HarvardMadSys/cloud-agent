@@ -113,6 +113,16 @@
       0.997,
       1
     );
+    /*
+     * What a phone's camera, rounded corners and home bar cover at each edge, and how far a touch
+     * keyboard moves the edges of the view into the window (lib/windowEdges.ts).
+     */
+    --ui-safe-top: env(safe-area-inset-top, 0px);
+    --ui-safe-right: env(safe-area-inset-right, 0px);
+    --ui-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --ui-safe-left: env(safe-area-inset-left, 0px);
+    --ui-view-top: 0px;
+    --ui-view-bottom: 0px;
     /* How far a control gives way under a press, and a wide one (a tab, a
        picker, a chip), whose edges would otherwise travel too far. */
     --ui-press-scale: 0.97;

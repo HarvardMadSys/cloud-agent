@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { useTouchScreen } from '@/lib/touchScreen';
 import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
 import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
 import type { SelectedSkillApi } from '@/lib/api/skills';
@@ -74,9 +75,22 @@ import type { FollowUpSubmission } from './runRecovery';
 import type { useJobRunActions } from './useJobRunActions';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-/** How a draft can join the running turn. */
-function steerNote(canSteer: boolean, apple: boolean, t: ReturnType<typeof useT>): string {
-  return canSteer ? ` · ${t('queue.steerHint', { keys: chordLabel('↵', apple) })}` : '';
+type Translate = ReturnType<typeof useT>;
+
+// What the sends say of themselves. On a touch screen Enter breaks the line, so no key is named.
+
+function sendTitle(isActive: boolean, touch: boolean, t: Translate): string {
+  if (isActive) return t('composer.queueHint');
+  return t(touch ? 'composer.send' : 'composer.sendHint');
+}
+
+function steerTitle(touch: boolean, apple: boolean, t: Translate): string {
+  const title = t('composer.steerHint');
+  return touch ? title : `${title} — ${chordLabel('Enter', apple)}`;
+}
+
+function steerNote(byKeys: boolean, apple: boolean, t: Translate): string {
+  return byKeys ? ` · ${t('queue.steerHint', { keys: chordLabel('↵', apple) })}` : '';
 }
 
 /**
@@ -196,6 +210,7 @@ export function JobComposer({
 }) {
   const t = useT();
   const apple = useApplePlatform();
+  const touch = useTouchScreen();
   const threadId = job.threadId;
   const isArchived = Boolean(job.archivedAt);
   const isActive = isActiveJobState(job.state);
@@ -269,7 +284,7 @@ export function JobComposer({
         ref={composerRef}
         data-composer-dock=""
         hidden={view === 'subagent'}
-        className="sticky bottom-0 z-10 -mx-1 -mb-4 mt-3 bg-surface px-1 pb-6 pt-2"
+        className="sticky bottom-0 z-10 -mx-1 -mb-4 mt-3 bg-surface px-1 pb-[max(0.5rem,calc(1.5rem-var(--ui-safe-bottom)))] pt-2"
       >
         {backToBottom}
         <LiveAgentStatus job={job} run={run} hidden={!saysStatus(view, oneAgent)} />
@@ -445,7 +460,7 @@ export function JobComposer({
                       {runtimeNote(job, t)}
                       {modelPicker ? '' : ` · ${inheritedLabel}`}
                       {isActive ? ` · ${t('queue.afterThisTurn')}` : ''}
-                      {steerNote(canSteer, apple, t)}
+                      {steerNote(canSteer && !touch, apple, t)}
                     </p>
                   </ComposerOptionsPanel>
                   <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1 sm:flex-nowrap">
@@ -475,10 +490,10 @@ export function JobComposer({
                     ) : null}
                     <ComposerMessageActions
                       label={t(isActive ? 'composer.queue' : 'composer.send')}
-                      title={t(isActive ? 'composer.queueHint' : 'composer.sendHint')}
+                      title={sendTitle(isActive, touch, t)}
                       steerLabel={t('composer.steer')}
                       labelled={isActive}
-                      steerTitle={t('composer.steerHint', { keys: chordLabel('Enter', apple) })}
+                      steerTitle={steerTitle(touch, apple, t)}
                       onSteer={
                         canSteer && attachments.entries.length === 0
                           ? () => void steerNow(goalCommand.submit)

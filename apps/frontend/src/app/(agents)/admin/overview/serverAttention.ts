@@ -5,7 +5,7 @@
 import type { ComputeOperation } from '@/lib/api/compute';
 
 import { STALE_AFTER_HOURS } from '../audit/describe';
-import { SERVERS_HREF } from '../serverName';
+import { SERVERS_HREF, serverHref } from '../serverName';
 import { namesOf, oneOrAll, type AttentionItem } from './attentionItem';
 import { DAY_MS, HOUR_MS, LEASE_SOON_MS, spanOf, spanSince } from './present';
 import type { OverviewServer, OverviewServers } from './servers';
@@ -150,7 +150,7 @@ function leaseItem(
     text: `Lease of ${server.name} ${left > 0 ? `ends in ${spanOf(left)}` : 'has ended'}`,
     detail: refused ? 'Renewal was refused' : 'Not renewed automatically',
     action: 'Open',
-    href: server.href,
+    href: serverHref(server.key, 'lease'),
   };
 }
 
