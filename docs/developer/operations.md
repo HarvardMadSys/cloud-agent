@@ -3095,6 +3095,8 @@ permissions, and each object is written once.
 - A receipt covers its group only while the group's start fence (`start_seq`) is
   still the one its stop ended. Every path that can start the container advances
   the fence first, and a stale request is refused with 409 and retried.
+  A turn whose request the Sandbox Manager never received, because it refused the
+  connection, takes its advance back when it returns to the queue.
 - A workspace request (Files, Terminal, Git or an environment retry) advances the
   fence only after the host's Sandbox Manager has answered its registration, so
   opening a chat whose host is down leaves its checkpoint usable. If another

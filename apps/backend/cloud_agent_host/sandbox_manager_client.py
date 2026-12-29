@@ -127,6 +127,11 @@ class SandboxManagerError(RuntimeError):
         """The manager restarted since the activation, and serves chats but does not know it."""
         return self.conflict == CONFLICT_ACTIVATION_UNKNOWN
 
+    @property
+    def never_sent(self) -> bool:
+        """The connection was refused, so the manager heard nothing of the request."""
+        return isinstance(self.__cause__, httpx.ConnectError)
+
 
 #: Where a FastAPI validation error says a field came from; dropped from the field path.
 _REQUEST_PARTS = frozenset({"body", "query", "path", "header", "cookie"})

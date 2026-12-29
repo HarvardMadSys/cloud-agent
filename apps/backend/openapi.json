@@ -36161,6 +36161,20 @@
             "minimum": 1.0,
             "title": "Sandbox Generation",
             "type": "integer"
+          },
+          "unused_start_seq": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reservation's start_seq when the sandbox manager was never asked to start anything under it.",
+            "title": "Unused Start Seq"
           }
         },
         "required": [
