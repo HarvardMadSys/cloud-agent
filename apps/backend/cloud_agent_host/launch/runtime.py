@@ -23,4 +23,11 @@ class RuntimeFacet(LaunchFacet):
 
     @override
     def prepare(self, context: PrepareContext) -> None:
-        member_launch(self.runtime_id).install_helpers(context, self)
+        member_launch(self.runtime_id).install_helpers(
+            context.commands,
+            context.spec,
+            runtime_id=self.runtime_id,
+            runtime_version=self.runtime_version,
+            mcp_server_ids=self.mcp_server_ids,
+            mcp_base_url=self.mcp_base_url,
+        )

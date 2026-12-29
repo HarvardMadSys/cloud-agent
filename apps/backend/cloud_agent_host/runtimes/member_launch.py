@@ -18,8 +18,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
-    from cloud_agent_host.launch.facet import PrepareContext
-    from cloud_agent_host.launch.runtime import RuntimeFacet
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
     from cloud_agent_host.resident_transport import ResidentLaunch
     from cloud_agent_shared.fork_prompt import ForkPrompt
@@ -74,17 +73,24 @@ class MemberLaunch:
         """
         return
 
-    def install_helpers(self, context: PrepareContext, runtime: RuntimeFacet) -> None:
+    def install_helpers(
+        self,
+        commands: SandboxCommands,
+        spec: ChatSandboxSpec,
+        *,
+        runtime_id: str,
+        runtime_version: str | None,
+        mcp_server_ids: tuple[str, ...],
+        mcp_base_url: str,
+    ) -> None:
         """Install the selected runtime and its trusted adapters.
 
         The MCP helpers replace the ones a retained container's image shipped.
         """
-        if runtime.runtime_version:
-            ensure_downloaded_runtime_once(
-                context.commands, context.spec, runtime.runtime_id, runtime.runtime_version
-            )
-        if runtime.mcp_server_ids or self.always_uses_mcp_helpers:
-            install_mcp_helpers_once(context.commands, context.spec, runtime.runtime_id)
+        if runtime_version:
+            ensure_downloaded_runtime_once(commands, spec, runtime_id, runtime_version)
+        if mcp_server_ids or self.always_uses_mcp_helpers:
+            install_mcp_helpers_once(commands, spec, runtime_id)
 
     def install_plugins(
         self,

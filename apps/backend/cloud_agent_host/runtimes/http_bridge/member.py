@@ -19,8 +19,7 @@ from cloud_agent_host.runtimes.member_launch import MemberLaunch
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
-    from cloud_agent_host.launch.facet import PrepareContext
-    from cloud_agent_host.launch.runtime import RuntimeFacet
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
     from cloud_agent_host.resident_transport import ResidentLaunch
 
 
@@ -88,11 +87,25 @@ class KiloMember(HttpBridgeMember):
         super().__init__("kilo")
 
     @override
-    def install_helpers(self, context: PrepareContext, runtime: RuntimeFacet) -> None:
-        super().install_helpers(context, runtime)
-        ensure_kilo_runtime_once(
-            context.commands, context.spec, runtime.runtime_version or KILO_MCP_VERSION
+    def install_helpers(
+        self,
+        commands: SandboxCommands,
+        spec: ChatSandboxSpec,
+        *,
+        runtime_id: str,
+        runtime_version: str | None,
+        mcp_server_ids: tuple[str, ...],
+        mcp_base_url: str,
+    ) -> None:
+        super().install_helpers(
+            commands,
+            spec,
+            runtime_id=runtime_id,
+            runtime_version=runtime_version,
+            mcp_server_ids=mcp_server_ids,
+            mcp_base_url=mcp_base_url,
         )
+        ensure_kilo_runtime_once(commands, spec, runtime_version or KILO_MCP_VERSION)
 
 
 def clear_member_locks(

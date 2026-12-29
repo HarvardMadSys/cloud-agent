@@ -22,8 +22,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
-    from cloud_agent_host.launch.facet import PrepareContext
-    from cloud_agent_host.launch.runtime import RuntimeFacet
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
     from cloud_agent_host.resident_transport import ResidentLaunch
     from cloud_agent_shared.fork_prompt import ForkPrompt
@@ -82,10 +81,26 @@ class CodexMember(MemberLaunch):
             )
 
     @override
-    def install_helpers(self, context: PrepareContext, runtime: RuntimeFacet) -> None:
-        super().install_helpers(context, runtime)
-        if runtime.mcp_server_ids:
-            install_mcp_policy(context.commands, context.spec, runtime.mcp_base_url)
+    def install_helpers(
+        self,
+        commands: SandboxCommands,
+        spec: ChatSandboxSpec,
+        *,
+        runtime_id: str,
+        runtime_version: str | None,
+        mcp_server_ids: tuple[str, ...],
+        mcp_base_url: str,
+    ) -> None:
+        super().install_helpers(
+            commands,
+            spec,
+            runtime_id=runtime_id,
+            runtime_version=runtime_version,
+            mcp_server_ids=mcp_server_ids,
+            mcp_base_url=mcp_base_url,
+        )
+        if mcp_server_ids:
+            install_mcp_policy(commands, spec, mcp_base_url)
 
     @override
     def install_plugins(
