@@ -345,6 +345,7 @@ each claim carries. Each claimed turn runs in a child process,
 
 - `turn/group_reservation.py` checks and reserves the turn's sandbox group;
 - `turn/shared_live_attempt.py` runs the attempt as a sequence of stages;
+- `turn/startup_stages.py` tells of the stages of its startup, in every turn;
 - `turn/startup_requests.py` repeats the requests made before the prompt, and
   decides when a turn goes back to the queue;
 - `turn/turn_stream.py` relays the admitted turn;
@@ -457,7 +458,7 @@ files that still name a CLI, and why.
 | `sandbox_archive_keys`, `sandbox_archive_settings`, `s3_bucket_name`, `sandbox_restore` | Archive object keys and policy, bucket names, and moving a stopped group to another host |
 | `sandbox_incidents`, `sandbox_resources`, `turn_resources`, `operation_profiling`, `profiling/` | Incidents, resource readings and operation profiling |
 | `event_payloads`, `secret_redaction`, `storable_text`, `storable_fields`, `json_values`, `text_tokens`, `native_memories`, `workspace_browser` | Bounded event previews, masking, storable text, counting a JSON text's values, token estimates, a CLI's own notes, and safe workspace paths |
-| `trajectory/` | The records a turn's log is made of, the spans they add up to, and the rules between the two |
+| `trajectory/` | The records a turn's log is made of, the spans they add up to, the rules between the two, and the stages of a startup with what times them |
 | `git/` | Branch names, the source-archive builders, and a temporary workspace's first commit |
 | `errors`, `logging_utils`, `log_context` | The error both sides raise, the one logging setup with its formats, and the ids of the work under way on each log line |
 

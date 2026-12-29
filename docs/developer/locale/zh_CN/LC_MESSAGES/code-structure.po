@@ -1283,6 +1283,12 @@ msgstr "`turn/group_reservation.py` 检查并预留该轮次的沙箱组；"
 msgid "`turn/shared_live_attempt.py` runs the attempt as a sequence of stages;"
 msgstr "`turn/shared_live_attempt.py` 把 attempt 作为一系列阶段来运行；"
 
+#: ../developer/code-structure.md:172
+msgid ""
+"`turn/startup_stages.py` tells of the stages of its startup, in every "
+"turn;"
+msgstr "`turn/startup_stages.py` 在每一轮中上报其启动的各个阶段；"
+
 #: ../developer/code-structure.md:173
 msgid ""
 "`turn/startup_requests.py` repeats the requests made before the prompt, "
@@ -1702,9 +1708,9 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"The records a turn's log is made of, the spans they add up to, and the "
-"rules between the two"
-msgstr "构成一轮日志的记录、由这些记录汇成的 span，以及两者之间的规则"
+"The records a turn's log is made of, the spans they add up to, the rules "
+"between the two, and the stages of a startup with what times them"
+msgstr "构成一轮日志的记录、由这些记录汇成的 span、两者之间的规则，以及启动的各个阶段和给它们计时的代码"
 
 #: ../developer/code-structure.md
 msgid "`git/`"

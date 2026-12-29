@@ -1,7 +1,7 @@
 # The stages of a turn's startup
 
 - **Date**: 2026-12-29.
-- **Status**: Proposed. Nothing here is built.
+- **Status**: Steps 1 to 3 of the order of work are built. The Trajectory view and the page of measurements are not.
 - **Builds on**: [One trajectory](2026-12-29-trajectory.md), whose spans, records and storage it uses. Beside [What the service records, and where](2026-12-29-what-is-recorded.md).
 
 ## What is wrong today
@@ -22,9 +22,9 @@ A turn's startup is recorded in two places, and neither shows why a particular s
 
 **A kind of its own keeps the present figures true.** The model's time is the attempt's recorded time without its tools, and the rate of output tokens divides by it. A startup counted as an `event` would add the making of a container to every turn's model time. The kind `stage` is left out of these sums and of the count of steps, as `process` is. The present statistics begin a turn at its first event, and skip a stage.
 
-**A stage has a name from a closed list, a state, its times and a few facts from the trajectory's closed list**: the path the start took, and what was done to the container, the agent's process and the workspace. It has no output, because a failed stage's could hold Docker's words, which the owner is not shown today. It has no container id.
+**A stage has a name from a closed list, a state, its times and a few facts from the trajectory's closed list**: the path the start took, and what was done to the container, the agent's process and the workspace. The end of `startup` holds the facts, since the path is known only when the agent's process is there. A stage has no output, because a failed stage's could hold Docker's words, which the owner is not shown today. It has no container id.
 
-**The names are corrected before they become kept data.** Today the owner's environment scripts are timed as `agent_network`, an upload counts under the stage before it, and only the end of a clone is timed. The list gains `environment`, `uploads` and `clone`. A clone may overlap other stages.
+**The names are corrected before they become kept data.** Today the owner's environment scripts are timed as `agent_network`, an upload counts under the stage before it, and only the end of a clone is timed. The list gains `environment`, `uploads` and `clone`. A clone may overlap other stages, so the measurement, whose stages follow one another, has the first two and not the clone.
 
 ### Turns without a startup
 
@@ -38,7 +38,7 @@ Hosts write records only from step 5 of the trajectory's plan. Startup does not 
 
 Until then the runner sends one new type of event, `stage`: one as each of its stages begins or ends, and one with the list of the sandbox manager's, sent before the end of the stage they ran in. The reader of events turns them into spans, as it does for a model request. That method goes when the events go.
 
-- No upload is added before the prompt.
+- **No upload is added before the prompt.** A `stage` event goes with the next event that is sent anyway, and nothing waits for it. One that has waited for five seconds goes by itself, in the background, so that the stage in which a process died is known. What ends an attempt delivers those that still wait.
 - **The claim says that the control plane reads stages**, and a runner sends them only then. A host that is upgraded first, or that stays after the control plane went back a version, sends none.
 - **No output of an agent's CLI can become a `stage` event.** The adapters turn a CLI's lines into a fixed set of types, and anything else is `raw`. Only the runner's own recorder makes a `stage`, as only its request meter makes a model request.
 - Chat folds the new events into its setup step in the same release, and the statistics of a turn begin where they begin today.

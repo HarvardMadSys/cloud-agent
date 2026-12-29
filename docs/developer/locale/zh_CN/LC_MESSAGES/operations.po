@@ -2837,6 +2837,84 @@ msgstr ""
 " **Measurement unavailable** "
 "表示控制平面上的采集已被禁用（`AGENT_OPERATION_PROFILING_MODE=disabled`，或取值无效）。"
 
+#: ../developer/operations.md:1144
+msgid "The stages of every startup"
+msgstr "每次启动的各个阶段"
+
+#: ../developer/operations.md:1144
+msgid ""
+"Every turn records the stages of its startup, whether or not measurement "
+"is on. The page above does not read them. A runner reports them as events"
+" of the type `stage`, if the claim says that the control plane reads "
+"them:"
+msgstr ""
+"无论测量是否开启，每一轮都会记录其启动的各个阶段。上面的页面不读取它们。如果认领的应答说明控制平面会读取这些阶段，runner 就以 "
+"`stage` 类型的事件上报它们："
+
+#: ../developer/operations.md:1144
+msgid "`ended`, `began`"
+msgstr "`ended`、`began`"
+
+#: ../developer/operations.md:1144
+msgid "The stage that ended and the one that began, at the event's `occurred_at`"
+msgstr "在事件的 `occurred_at` 时刻结束的阶段和开始的阶段"
+
+#: ../developer/operations.md:1144
+msgid "`state`"
+msgstr "`state`"
+
+#: ../developer/operations.md:1144
+msgid "`failed` or `stopped` for a stage that did not end well"
+msgstr "阶段未正常结束时为 `failed` 或 `stopped`"
+
+#: ../developer/operations.md:1144
+msgid "`facts`"
+msgstr "`facts`"
+
+#: ../developer/operations.md:1144
+msgid ""
+"On the end of `startup`: the path of the start (`startup_path`), and what"
+" it did to the container, the agent's process and the workspace "
+"(`container_action`, `resident_action`, `workspace_action`)"
+msgstr ""
+"随 `startup` 的结束上报：启动所走的路径（`startup_path`），以及启动对容器、agent "
+"进程和工作区做了什么（`container_action`、`resident_action`、`workspace_action`）"
+
+#: ../developer/operations.md:1144
+msgid "`within`, `stages`"
+msgstr "`within`、`stages`"
+
+#: ../developer/operations.md:1144
+msgid ""
+"The stages that ran inside the one named, each with its `name`, "
+"`started_at` and `duration_ms`. Its own `within` is the place in the list"
+" of the one it ran inside"
+msgstr ""
+"在所指阶段之内运行的各个阶段，每个都带有 `name`、`started_at` 和 `duration_ms`。条目自己的 `within` "
+"是它所在的那个阶段在列表中的位置"
+
+#: ../developer/operations.md:1144
+msgid ""
+"`startup` lasts from the claim until the prompt has reached the agent. "
+"The runner's stages follow one another inside it, and a new chat's "
+"`clone` runs beside them. The stages inside `supervisor_acquire` and "
+"`resident_start` are the sandbox manager's, also those of a call that "
+"failed. A stage holds no output, no error text and no container id. One "
+"that began and never ended is where the turn's process died."
+msgstr ""
+"`startup` 从认领开始，到提示词送达 agent 为止。runner 的各个阶段在其中依次进行，新对话的 `clone` "
+"与它们同时进行。`supervisor_acquire` 和 `resident_start` 之内的阶段属于 sandbox "
+"manager，失败的调用也会给出它的阶段。阶段不含任何输出、错误文本或容器 ID。只有开始而没有结束的阶段，就是这一轮的进程终止时所在的阶段。"
+
+#: ../developer/operations.md:1144
+msgid ""
+"These events bring no upload before the prompt, and nothing waits for "
+"them: they go with the turn's next event, or by themselves after five "
+"seconds. The names are in `cloud_agent_shared/trajectory/stages.py`."
+msgstr ""
+"这些事件不会在提示词之前增加上传，也没有任何步骤等待它们：它们随这一轮的下一个事件一起发送，或在五秒后单独发送。各阶段的名称在 "
+"`cloud_agent_shared/trajectory/stages.py` 中。"
+
 #: ../developer/operations.md:1151
 msgid "Reading a task's recorded events"
 msgstr "查看任务记录下来的事件"
