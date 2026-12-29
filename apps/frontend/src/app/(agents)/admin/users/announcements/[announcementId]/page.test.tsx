@@ -17,6 +17,27 @@ vi.mock('next/navigation', async (importOriginal) => ({
   useParams: () => ({ announcementId: 'mail-1' }),
 }));
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn() } }));
+// One of them has a name, and mail at another address than the one written to.
+vi.mock('@/lib/api/accountLookup', () => ({
+  lookupAccounts: async (ids: string[]) => ({
+    accounts: ids.includes('a2')
+      ? [
+          {
+            id: 'a2',
+            email: 'new2@example.test',
+            email_verified: true,
+            status: 'active',
+            identity: {
+              label: 'new2@example.test',
+              user_name: 'Ada Marsh',
+              identity_verified: true,
+            },
+            teams: [],
+          },
+        ]
+      : [],
+  }),
+}));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
 }));
@@ -104,7 +125,9 @@ describe('one announcement', () => {
     render(<AnnouncementPage />);
     await screen.findByText('mailbox full');
     expect(rowOf('person1@example.test')).toHaveTextContent('Sent');
-    expect(rowOf('person2@example.test')).toHaveTextContent('Failedmailbox full');
+    // By name, over the address that it went to.
+    expect(await screen.findByText('Ada Marsh')).toBeInTheDocument();
+    expect(rowOf('person2@example.test')).toHaveTextContent(/Ada Marsh.*Failedmailbox full/);
     expect(rowOf('person3@example.test')).toHaveTextContent('Skipped');
     expect(rowOf('person4@example.test')).toHaveTextContent('Waiting');
     // It has gone: nothing is left to cancel.
