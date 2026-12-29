@@ -219,7 +219,7 @@ def _kept_lines(old: list[str], new: list[str]) -> int:
     """
     if len(old) > len(new):
         old, new = new, old
-    if len(old) > len(new):
+    places: dict[str, int] = {}
     for index, line in enumerate(old):
         places[line] = places.get(line, 0) | 1 << index
     every = (1 << len(old)) - 1
