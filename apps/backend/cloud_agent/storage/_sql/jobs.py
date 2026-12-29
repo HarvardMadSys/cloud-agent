@@ -267,10 +267,15 @@ async def fail_unrunnable_follow_ups(
         not_run_because(cause),
     )
     if failed:
-        await conn.execute(
-            PAUSE_GOALS_SQL, [thread_id], "context_lost", f"no round can run because {cause}"
-        )
+        await pause_goal_without_context(conn, thread_id=thread_id, cause=cause)
     return [ChangedTurn(row["id"], thread_id, FAILED) for row in failed]
+
+
+async def pause_goal_without_context(conn: Any, *, thread_id: str, cause: str) -> None:
+    """Pause a chat's active goal once a turn failed because the context is LOST."""
+    await conn.execute(
+        PAUSE_GOALS_SQL, [thread_id], "context_lost", f"no round can run because {cause}"
+    )
 
 
 #: Take the conversation's row before any of its jobs'. The order is **attempt

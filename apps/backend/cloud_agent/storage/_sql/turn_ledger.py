@@ -77,6 +77,7 @@ from cloud_agent.storage._sql.jobs import (
     fail_discontinuous_follow_ups,
     fail_unrunnable_follow_ups,
     lock_conversation_by_job,
+    pause_goal_without_context,
 )
 from cloud_agent.storage._sql.pending_messages import HAND_OVER_AGAIN_SQL
 from cloud_agent.storage._sql.residency_ends import release_due_residencies
@@ -450,7 +451,15 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Ended | None:
     await _store_event(conn, job_id, attempt_id, EVENT_ATTEMPT_ABORTED, {"reason": reason})
     facts = await _read_facts(conn, job_id=job_id, attempt_id=attempt_id)
     assert facts is not None, "an attempt has a turn"
-    ending = handed_back(facts.turn, checkpoint_lost=False)
+    # Only a restore whose host found the checkpoint invalid can have it given up, which decides
+    # what becomes of the turn.
+    undecided = facts.restoring and reason == CHECKPOINT_INVALID_RELEASE_REASON
+    checkpoint_lost = False
+    if undecided:
+        # The turn is locked before its sandbox, as always, and written once after it.
+        await conn.execute("SELECT 1 FROM agent_jobs WHERE id = $1 FOR NO KEY UPDATE", job_id)
+        checkpoint_lost = await _give_sandbox_back(conn, cause, facts, thread_id=thread_id)
+    ending = handed_back(facts.turn, checkpoint_lost=checkpoint_lost)
     # Fenced on this attempt still being current.
     current = await conn.fetchval(
         """
@@ -472,42 +481,51 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Ended | None:
     )
     if current and ending.state == QUEUED:
         await conn.execute(HAND_OVER_AGAIN_SQL, job_id)
-    # A member still naming the attempt would refuse every later reservation. The restore release
-    # below reads a restoring group's reservation, so that one stays.
-    await conn.execute(RELEASE_CLAIM_MEMBERS_SQL, attempt_id, thread_id)
+    if not undecided:
+        await _give_sandbox_back(conn, cause, facts, thread_id=thread_id)
     failed: list[ChangedTurn] = []
-    checkpoint_lost = False
-    if facts.restoring:
-        # Spends one of the group's restore attempts only if the restore may have begun: its host
-        # reserved the group, or says the restore failed.
-        given_up = reason == CHECKPOINT_INVALID_RELEASE_REASON
-        restored_state = await release_restore(
-            conn,
-            attempt_id,
-            f"sandbox restore released: {reason}",
-            reported_failed=given_up or reason == RESTORE_FAILED_RELEASE_REASON,
-            checkpoint_valid=False if given_up else None,
-        )
-        checkpoint_lost = restored_state == "lost"
-    if checkpoint_lost:
-        ending = handed_back(facts.turn, checkpoint_lost=True)
-        if current and ending.state == FAILED:
+    if ending.chat_ends is not None:
+        this_failed = current and ending.state == FAILED
+        if this_failed:
             # First, so that a goal whose own round this was says which round it is.
             await _tell_goal(conn, ending, job_id=job_id, thread_id=thread_id)
-        # This turn too, which is in the queue again unless a Stop waited.
         failed = await _fail_turns_behind(conn, ending, job_id=job_id, thread_id=thread_id)
+        if this_failed and not failed:
+            # An owner's message stops the goal too, as one that failed behind it would have.
+            await pause_goal_without_context(conn, thread_id=thread_id, cause=ending.chat_ends)
     if current and ending.state == CANCELLED:
         await _tell_goal(conn, ending, job_id=job_id, thread_id=thread_id)
-        if not checkpoint_lost:
+        if ending.chat_ends is None:
             failed = await _fail_turns_behind(conn, ending, job_id=job_id, thread_id=thread_id)
     # The slot last, as in :func:`_expire`: the host row comes after the group, which the restore
     # above may take. Hung off the guarded attempt UPDATE, so it runs once even when the job UPDATE
     # changed no row.
     await _attempt_ended(conn, host_id=aborted["host_id"])
-    # The turn itself is among those that failed, if it was in the queue again.
-    if current and all(turn.job_id != job_id for turn in failed):
+    if current:
         failed.insert(0, ChangedTurn(job_id, thread_id, ending.state))
     return Ended(job_id, tuple(failed))
+
+
+async def _give_sandbox_back(
+    conn: Any, cause: HandedBack, facts: _Facts, *, thread_id: str
+) -> bool:
+    """Take the attempt off its chat's sandbox. Returns whether the checkpoint is given up."""
+    # A member still naming the attempt would refuse every later reservation. The restore release
+    # below reads a restoring group's reservation, so that one stays.
+    await conn.execute(RELEASE_CLAIM_MEMBERS_SQL, cause.attempt_id, thread_id)
+    if not facts.restoring:
+        return False
+    # Spends one of the group's restore attempts only if the restore may have begun: its host
+    # reserved the group, or says the restore failed.
+    invalid = cause.reason == CHECKPOINT_INVALID_RELEASE_REASON
+    restored_state = await release_restore(
+        conn,
+        cause.attempt_id,
+        f"sandbox restore released: {cause.reason}",
+        reported_failed=invalid or cause.reason == RESTORE_FAILED_RELEASE_REASON,
+        checkpoint_valid=False if invalid else None,
+    )
+    return restored_state == "lost"
 
 
 # -- a lease that expired -----------------------------------------------------

@@ -211,3 +211,20 @@ async def test_a_stale_attempt_changes_no_turn_but_those_of_a_lost_chat(scene: _
     ended = await _ends(scene, _expire(scene, current_attempt_id=None))
     assert ended is not None and ended.state is None
     assert {turn.job_id for turn in ended.turns} == set(behind)
+
+
+async def test_a_message_sent_into_a_turn_without_a_checkpoint_goes_back_in_line(
+    scene: _Scene,
+) -> None:
+    """The turn does not run again, so the message is not handed over again. The queue takes it."""
+    await scene.in_checkpoint()
+    scene.turn = await scene.message_behind()
+    await scene.last_restore()
+    await scene.send_into_the_turn()
+    assert await scene.release(CHECKPOINT_INVALID_RELEASE_REASON)
+    queue = scene.store.pending_messages
+    assert scene.chat in await queue.threads_to_settle()
+    await queue.settle_queue(thread_id=scene.chat)
+    async with scene.pool.acquire() as conn:
+        rows = await conn.fetch("SELECT state, send_now_handed_off FROM agent_pending_messages")
+    assert [tuple(row) for row in rows] == [("queued", False)]
