@@ -53,12 +53,14 @@ function User({
         />
         {(!compact || !isVerified(account)) && (
           <RowLine className="pl-[1.625rem]">
-            {!compact && <span className={`text-secondary ${mono}`}>{label}</span>}
-            {!isVerified(account) && (
-              <span className={`text-status-warning ${compact ? '' : 'ml-2'}`}>
-                {t('adminAccounts.emailUnverified')}
-              </span>
-            )}
+            <span className="flex flex-wrap gap-x-2">
+              {!compact && <span className={`text-secondary ${mono}`}>{label}</span>}
+              {!isVerified(account) && (
+                <span className="whitespace-nowrap text-status-warning">
+                  {t('adminAccounts.emailUnverified')}
+                </span>
+              )}
+            </span>
           </RowLine>
         )}
       </span>
@@ -91,7 +93,11 @@ function TeamsCell({ account: { teams } }: { account: AccountEntry }) {
 function When({ value, never }: { value: string | null | undefined; never: TranslationKey }) {
   const t = useT();
   if (!value) return <span className="text-muted">{t(never)}</span>;
-  return <ListedTime value={value} />;
+  return (
+    <span className="whitespace-nowrap">
+      <ListedTime value={value} />
+    </span>
+  );
 }
 
 const lastSignIn = (t: Translator): ListColumn<AccountEntry> => ({
