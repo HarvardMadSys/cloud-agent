@@ -639,8 +639,6 @@ def test_each_request_is_recorded_as_it_ends(meter, provider, requests):
 
     provider.respond = refuse
     _post(connection, "/provider.example/v1/messages", _body())
-    # The record of a refused request is written after its answer.
-    _wait_for(lambda: len(requests) == 2)
     assert (requests[1]["outcome"], requests[1]["status_code"]) == ("failed", 429)
     assert requests[1]["seq"] == 2
 
