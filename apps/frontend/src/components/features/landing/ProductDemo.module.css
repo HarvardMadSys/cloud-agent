@@ -74,6 +74,8 @@
 }
 
 .grid {
+  /* The project's row under the new-task page's box, which takes its height from the room below. */
+  --task-row: 29px;
   display: grid;
   height: 524px;
   grid-template-columns: minmax(0, 21%) minmax(0, 1fr);
@@ -536,7 +538,7 @@
    the foot of the chat. */
 .after {
   display: flex;
-  flex: 0 0 157px;
+  flex: 0 0 calc(186px - var(--task-row));
   align-items: flex-start;
   justify-content: center;
   overflow: hidden;
@@ -1208,7 +1210,7 @@
 /* The project and the branch, under the new-task page's box. A task's box has no such row. */
 .taskRow {
   display: flex;
-  height: 29px;
+  height: var(--task-row);
   align-items: flex-end;
   gap: 2px;
   overflow: hidden;
