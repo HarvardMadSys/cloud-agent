@@ -9,7 +9,9 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 from tests.support.change_wakes import RecordedWakes
+from tests.support.refusals import raises_http
 
+from cloud_agent.domain.errors import Unavailable
 from cloud_agent.source_control.source_control import SourceControlCipher, SourceControlError
 from cloud_agent_host import environment_preparation
 from cloud_agent_host.container.sandbox import SandboxError, SandboxProcess
@@ -18,6 +20,7 @@ from cloud_agent_shared.environment import (
     ENVIRONMENT_DOMAIN,
     BoundEnvironment,
     EnvironmentAction,
+    EnvironmentInputError,
     EnvironmentVariable,
     merge_variables,
     parse_env,
@@ -173,8 +176,10 @@ class _Backend:
             ),
             # Makes the shared tool home, which this container always can.
             exec_capture=lambda *_args, **_kwargs: SimpleNamespace(returncode=0),
-            read_environment_setup_marker=lambda *_args, **_kwargs: None,
-            write_environment_setup_marker=lambda *_args, **_kwargs: None,
+            markers=SimpleNamespace(
+                read_environment_setup_marker=lambda *_args, **_kwargs: None,
+                write_environment_setup_marker=lambda *_args, **_kwargs: None,
+            ),
             backend=SimpleNamespace(gid=10001),
         )
 
@@ -394,7 +399,6 @@ async def test_environment_repository_reads_without_app_installation_and_never_w
 @pytest.mark.asyncio
 async def test_environment_metadata_size_limit_is_enforced_before_json(monkeypatch):
     import httpx
-    from fastapi import HTTPException
 
     from cloud_agent.environments import environment_source
 
@@ -409,22 +413,20 @@ async def test_environment_metadata_size_limit_is_enforced_before_json(monkeypat
             **kwargs,
         ),
     )
-    with pytest.raises(HTTPException) as caught:
+    with pytest.raises(EnvironmentInputError, match="metadata exceeds size limit"):
         await environment_source.resolve_test_commit("owner/public", None, None)
-    assert caught.value.status_code == 422
-    assert "metadata exceeds size limit" in caught.value.detail
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("status", "answered", "said"),
     [
-        (404, 422, "that the GitHub App has access to it"),
-        (404, 422, "no commit for 'tpyo' in owner/public"),
-        (409, 422, "repository is not empty"),
-        (422, 422, "no commit for 'tpyo' in owner/public"),
-        (500, 503, "unavailable"),
-        (403, 503, "unavailable"),
+        (404, EnvironmentInputError, "that the GitHub App has access to it"),
+        (404, EnvironmentInputError, "no commit for 'tpyo' in owner/public"),
+        (409, EnvironmentInputError, "repository is not empty"),
+        (422, EnvironmentInputError, "no commit for 'tpyo' in owner/public"),
+        (500, Unavailable, "unavailable"),
+        (403, Unavailable, "unavailable"),
     ],
 )
 async def test_a_branch_that_does_not_exist_is_not_reported_as_an_outage(
@@ -432,7 +434,6 @@ async def test_a_branch_that_does_not_exist_is_not_reported_as_an_outage(
 ):
     """Retrying cannot help a mistyped branch, so the answer names it instead of asking for that."""
     import httpx
-    from fastapi import HTTPException
 
     from cloud_agent.environments import environment_source
 
@@ -443,10 +444,9 @@ async def test_a_branch_that_does_not_exist_is_not_reported_as_an_outage(
         "AsyncClient",
         lambda **kwargs: factory(transport=transport, **kwargs),
     )
-    with pytest.raises(HTTPException) as caught:
+    with pytest.raises(answered) as caught:
         await environment_source.resolve_test_commit("owner/public", "tpyo", None)
-    assert caught.value.status_code == answered
-    assert said in caught.value.detail
+    assert said in str(caught.value)
 
 
 def test_wait_reads_foreground_failure_even_while_a_guest_wait_is_in_flight():
@@ -694,7 +694,6 @@ async def test_repository_metadata_is_never_read_from_an_unusable_github_api(mon
     from unittest.mock import AsyncMock
 
     import httpx
-    from fastapi import HTTPException
 
     from cloud_agent.environments import environment_source
 
@@ -704,7 +703,7 @@ async def test_repository_metadata_is_never_read_from_an_unusable_github_api(mon
     monkeypatch.setattr(httpx, "AsyncClient", unexpected)
     monkeypatch.setenv("AGENT_GITHUB_API", api_base)
     credentials = SimpleNamespace(token_for=AsyncMock(return_value="scoped-example"))
-    with pytest.raises(HTTPException) as refused:
+    with raises_http() as refused:
         await environment_source._get("org/repo", "/commits/dev", credentials)
     assert refused.value.status_code == 503
     credentials.token_for.assert_not_awaited()

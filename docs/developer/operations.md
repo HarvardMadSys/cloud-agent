@@ -48,45 +48,55 @@ Replace every `<...>` placeholder before running a command.
 
 ## The admin Overview
 
-**Admin** opens on the **Overview** (`/admin`), the first admin section. Each
-card links to the page where an administrator acts on it:
+**Admin** opens on the **Overview** (`/admin`), the first admin section.
 
-- **Waiting for approval**: how many sign-up applications wait and how long
-  the oldest has waited. **Review** opens Users filtered to waiting
-  applications.
-- **Failed turns**: turns created in the last 24 hours that ended failed,
-  linked to Activity filtered the same way. A turn that is still running is
-  counted once it fails. The turns a Fork copied from its source are not
-  counted, because they ran in the source. Activity's **Turns** leaves them out
-  too; the Fork's session page lists them, each linked to the original.
-  **Tasks** lists a Fork by its own turns. It lists a Fork without any as
-  well, unless a turn result is selected.
-- **Servers**: how many are online, the ones that are not, and the five leases
-  that end first, linked to Servers.
-- **Top token users**: the accounts with the most reported tokens over the
-  last 7 days, with the Usage page's "Not final" note while counts can still
-  change, linked to Usage for the same week. Each account is named as Users
-  names it and opens Users at that account.
-- **Security checklist**: the checks below, each **Passed**, **Warning** or
-  **Failed**, with a line saying what it found and a link to the place that
-  fixes it. Passed checks stay listed.
-- **Sensitive actions**: the six latest taken by an administrator or with
-  break-glass access, each linked to the Audit log filtered to its account or
-  target. The actions are listed once, as `SENSITIVE_ACTIONS` in
-  `cloud_agent/domain/audit.py`: suspensions and withdrawn access, deletions,
-  role and team-owner changes, signup domains, settings, server removal and
-  lease policy. Approvals, notes, sandbox controls and reads of stored data
-  stay on the Audit log only.
+**Needs attention** has one line for each thing to act on, with a button that
+leads to where it is dealt with. When there is nothing, it says so on one line.
+The lines come in this order: the queue alarm, people who wait for approval,
+what has failed, then warnings.
 
-`GET /admin/agent/overview` returns the waiting count, the oldest submission,
-the failed-turn count and the sensitive actions in one read. The servers come
-from the Servers routes. `GET /admin/agent/overview/top-users` returns the top
-token users with the week it counted, which ends when it is read. It gives the
-Usage page's numbers for that week, but the database sums them. Only turns whose
-stored token counts are missing or out of date are read themselves, in bounded
-batches, so a week with more turns than one Usage read takes is counted rather
-than refused. Each card loads on its own, so a card whose read fails shows the
-error and **Retry** while the others still show their numbers.
+| Line | When | Leads to |
+|---|---|---|
+| The queue alarm | Turns are not starting, or servers keep failing to restore sandboxes that a message waits for | Servers, Settings or Sandboxes, by the cause |
+| People waiting | At least one sign-up application waits; up to three are named, with how long the first has waited | Users, filtered to them |
+| A server | It is offline, needs attention, has no compatible agent or did not start | The server |
+| Failed turns | Turns created in the last 24 hours ended failed; the server that had the most is named | Activity, filtered to them |
+| A lease | Its renewal was refused, or it ends within three days and is not renewed on its own. Red under 24 hours | The server |
+| A server operation | It stopped, may not have finished, or has not moved for six hours | The server |
+| Not set up | A group of settings that the deployment needs is not complete | Settings |
+| A security check | It failed. A missing alert webhook is named too | The setting that fixes it |
+| A sandbox deletion | It was requested over six hours ago and has not finished, or its automatic retries stopped | The sandbox |
+| Audit log writes | Some were lost in the last 7 days | Audit log |
+
+More than three servers become one line with their count, and so do more than
+three leases. Of the sandbox deletions the three oldest have a line each, and
+one line below them counts the rest. When one of the three finishes, the next
+takes its place.
+
+Below it are six figures, each linked to its page: turns running, sandboxes,
+servers online, and the turns, tokens and estimated cost of the last 7 days. A
+turn that is still running is counted as failed once it fails. The turns a Fork
+copied from its source are not counted, because they ran in the source.
+Activity's **Turns** leaves them out too; the Fork's session page lists them,
+each linked to the original. **Tasks** lists a Fork by its own turns. It
+lists a Fork without any as well, unless a turn result is selected.
+
+Then come four parts: turns per day, the most active users, the five leases that
+end first, and the five latest changes from the Audit log, with the old and the
+new value where the record has them. **Security checklist** at the foot opens to
+the checks below.
+
+`GET /admin/agent/overview` returns the people waiting, the turns running and
+waiting, the failed turns and the unfinished sandbox deletions. The latest changes
+are the Audit log's with `kind=change`, which leaves out reads of stored data.
+Everything else comes from the read of the page it belongs to: Servers, Sandboxes,
+Settings, and Usage for the last 7 days. The sums of a week take longest, so nothing waits for them. When a read
+fails, the rest of the page still shows, with a notice and **Try again** under
+the title.
+
+A page that was open before an update still asks for what the former Overview
+showed: `sensitive_events`, and `GET /admin/agent/overview/top-users`. Both stay
+for now and will be removed.
 
 ### The security checklist
 
@@ -395,6 +405,19 @@ A listener also logs the requests it sends itself, such as those to GitHub, a
 model provider, an MCP server or the alert webhook. Such a line names the method,
 the scheme and host, and the status of the answer. The path and the query are
 left out, because they can hold a credential.
+
+A line also names the work that caused it, where the control plane knows it:
+`job_id`, `attempt_id`, `thread_id` (the conversation) and `sandbox_id`. Search
+for one of them to find what a turn or a conversation caused, for example
+`docker compose logs control-plane | grep thread_id=athr_0123456789abcdef`. A
+request that is refused because its caller may not use an id does not get that
+id. One that is refused later, for another reason, has it. An access line
+contains the address that the caller wrote, which can hold any id: read the
+fields after the status, or in JSON the object's own fields.
+
+The services on the servers name the work too. [From a turn to its
+logs](runner-lease-troubleshooting.md#from-a-turn-to-its-logs) finds the lines
+of one turn in every service.
 
 Docker keeps each service's log in json-file files of at most 100 MB, five per
 service, and deletes the oldest. `docker compose logs` shows only what is still
@@ -1098,6 +1121,9 @@ They hold none of their subagents' requests, so those are missing from their tot
 Grok Build leaves the subagents it runs in the background out of what it reports,
 and Antigravity leaves out all of its subagents. What these two spend by
 themselves between two runs is not counted either.
+
+OpenCode and Kilo figures include the requests of the subagents that the main
+conversation starts. Requests of a subagent's own subagents are not counted.
 
 ### The admin Usage page
 
@@ -3131,6 +3157,8 @@ permissions, and each object is written once.
 - A receipt covers its group only while the group's start fence (`start_seq`) is
   still the one its stop ended. Every path that can start the container advances
   the fence first, and a stale request is refused with 409 and retried.
+  A turn whose request the Sandbox Manager never received, because it refused the
+  connection, takes its advance back when it returns to the queue.
 - A workspace request (Files, Terminal, Git or an environment retry) advances the
   fence only after the host's Sandbox Manager has answered its registration, so
   opening a chat whose host is down leaves its checkpoint usable. If another
@@ -5589,6 +5617,11 @@ repository over the import limit.
 A sandbox that did not start, or that ended before the agent had the message,
 fails the message only on the third attempt. Until then the message returns to
 the queue (`sandbox_stopped`), and the next attempt starts the sandbox again.
+
+A new chat whose server never made a container for it may start on another one: the
+control plane then removes the sandbox's record (`unused_sandbox_forgotten`). The
+chat stays with its server if the server made the container, even one that did not
+start, or may still be making it.
 
 Two causes have a reason of their own. After a failed start the runner asks the
 sandbox what it has left. If the limit of 512 processes and threads leaves no

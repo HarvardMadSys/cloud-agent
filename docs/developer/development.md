@@ -249,13 +249,13 @@ npm run look -- /tmp/after
 npm run look:compare -- /tmp/before /tmp/after --allow 'type: added "button"'
 ```
 
-`npm run look` builds the app and opens the signed-in screens with the browser
-tests' fixtures, in light, in dark and, for the main ones, at a phone's width.
-It writes each screen, and each menu, dialog and form it can open there, as a
-picture and as HTML with the attributes and classes in order. The folder must
-be a new one. The run fails if a screen does not show its answers, or if a
-button that `look.screens.ts` names is gone or does nothing. What follows the
-folder goes to Playwright, such as `--grep settings`, and
+`npm run look` builds the app and opens its screens, before and after sign-in,
+with the browser tests' fixtures, in light, in dark and, for the main ones, at
+a phone's width. It writes each screen, and each menu, dialog and form it can
+open there, as a picture and as HTML with the attributes and classes in order.
+The folder must be a new one. The run fails if a screen does not show its
+answers, or if a button that `look.screens.ts` names is gone or does nothing.
+What follows the folder goes to Playwright, such as `--grep settings`, and
 `CLOUD_AGENT_E2E_SKIP_BUILD=1` keeps the last build unless the source is newer.
 
 `npm run look:compare` prints each difference once, with the number of places
@@ -267,8 +267,8 @@ attribute, `type: added` any value where there was none, and
 
 The comparison does not see:
 
-- signed-out pages, empty lists, pages that failed to load, and what opens only
-  from inside a dialog;
+- the waiting list and the `/setup` page, empty lists, pages that failed to
+  load, and what opens only from inside a dialog;
 - a change that is only in a stylesheet, where the pictures do not reach: below
   the window, which is 1800 pixels high, or out of view in a pane that scrolls.
   The HTML has the elements and classes there, but not their styles;

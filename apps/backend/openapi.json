@@ -9817,6 +9817,95 @@
         "title": "AgentSessionSelection",
         "type": "object"
       },
+      "AgentSideChat": {
+        "description": "One side chat of a conversation. No task list has it.",
+        "properties": {
+          "first_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Message"
+          },
+          "fork_anchor_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fork Anchor Job Id"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "last_activity_at": {
+            "title": "Last Activity At",
+            "type": "string"
+          },
+          "sandbox_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox Id"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread_id",
+          "job_id",
+          "state",
+          "first_message",
+          "sandbox_id",
+          "fork_anchor_job_id",
+          "last_activity_at"
+        ],
+        "title": "AgentSideChat",
+        "type": "object"
+      },
+      "AgentSideChatsResponse": {
+        "description": "A conversation's side chats, the one last active first.",
+        "properties": {
+          "side_chats": {
+            "items": {
+              "$ref": "#/components/schemas/AgentSideChat"
+            },
+            "title": "Side Chats",
+            "type": "array"
+          }
+        },
+        "required": [
+          "side_chats"
+        ],
+        "title": "AgentSideChatsResponse",
+        "type": "object"
+      },
       "AgentTerminalSessionCreateRequest": {
         "description": "Open one interactive PTY after an agent run has settled.",
         "properties": {
@@ -13522,6 +13611,7 @@
               "running",
               "completed",
               "failed",
+              "stopped",
               "unknown"
             ],
             "title": "Status",
@@ -36278,6 +36368,20 @@
             "minimum": 1.0,
             "title": "Sandbox Generation",
             "type": "integer"
+          },
+          "unused_start_seq": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reservation's start_seq when the sandbox manager was never asked to start anything under it.",
+            "title": "Unused Start Seq"
           }
         },
         "required": [
@@ -36358,6 +36462,51 @@
           "residency_generation"
         ],
         "title": "WorkerSandboxAdmissionRequest",
+        "type": "object"
+      },
+      "WorkerSandboxForgetRequest": {
+        "description": "The sandbox of a new chat for which its host never made a container.",
+        "properties": {
+          "activation_generation": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Activation Generation",
+            "type": "integer"
+          },
+          "sandbox_generation": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Sandbox Generation",
+            "type": "integer"
+          },
+          "sandbox_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Sandbox Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sandbox_id",
+          "sandbox_generation",
+          "activation_generation"
+        ],
+        "title": "WorkerSandboxForgetRequest",
+        "type": "object"
+      },
+      "WorkerSandboxForgetResponse": {
+        "description": "Whether the sandbox is off the record, so that any host may take the chat.",
+        "properties": {
+          "forgotten": {
+            "title": "Forgotten",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "forgotten"
+        ],
+        "title": "WorkerSandboxForgetResponse",
         "type": "object"
       },
       "WorkerSandboxMember": {
@@ -60018,6 +60167,62 @@
         "summary": "Resume Thread Queue"
       }
     },
+    "/v1/agent/threads/{thread_id}/side-chats": {
+      "get": {
+        "description": "List the side chats opened beside a conversation, archived ones too.\n\nThe task lists leave them out, and each takes a place in the conversation's sandbox until it\nis deleted.",
+        "operationId": "list_agent_side_chats_v1_agent_threads__thread_id__side_chats_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSideChatsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Agent Side Chats"
+      }
+    },
     "/v1/agent/uploads": {
       "post": {
         "description": "Stage one file for a task the owner has not submitted yet.",
@@ -61921,6 +62126,72 @@
           }
         },
         "summary": "Worker Admit Thread Sandbox Turn"
+      }
+    },
+    "/v1/agent/worker/jobs/{job_id}/sandbox/forget": {
+      "post": {
+        "description": "Forget a new chat's sandbox that was never made, so that another host may take the chat.",
+        "operationId": "worker_forget_unused_sandbox_v1_agent_worker_jobs__job_id__sandbox_forget_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerSandboxForgetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerSandboxForgetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Worker Forget Unused Sandbox"
       }
     },
     "/v1/agent/worker/jobs/{job_id}/sandbox/process": {

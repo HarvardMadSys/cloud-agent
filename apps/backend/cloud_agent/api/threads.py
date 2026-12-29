@@ -30,17 +30,23 @@ from cloud_agent.api._revalidation import revalidated_json
 from cloud_agent.api._stream_slots import STREAM_SLOTS
 from cloud_agent.api._thread_history import message_response, thread_response
 from cloud_agent.api.deps import get_job_event_signal, get_storage, require_store
-from cloud_agent.api.errors import typed_error
+from cloud_agent.api.errors import no_such_thread_error, typed_error
 from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.domain.thread_history import THREAD_DETAIL_CHARS, THREAD_PAGE_MAX, THREAD_PAGE_SIZE
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.schemas.conversations import AgentThreadResponse, AgentThreadStatsResponse
+from cloud_agent.schemas.conversations import (
+    AgentSideChat,
+    AgentSideChatsResponse,
+    AgentThreadResponse,
+    AgentThreadStatsResponse,
+)
 from cloud_agent.schemas.events import AgentJobEventsResponse, AgentThreadEventsResponse
 from cloud_agent.schemas.messages import AgentThreadMessageResponse
 from cloud_agent.workers.job_event_signal import (  # noqa: TC001 — FastAPI resolves it.
     JobEventSignal,
 )
 from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
+from cloud_agent_shared import log_context
 from cloud_agent_shared.event_payloads import MAX_EVENT_BATCH_EVENTS
 from cloud_agent_shared.storable_fields import BIGINT_MAX, DbBigint
 
@@ -175,6 +181,7 @@ async def get_agent_thread(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if thread is None:
         raise typed_error(404, "not_found", f"No thread for {job_id}")
+    log_context.add(job_id=job_id, thread_id=thread["id"])
     return thread_response(thread)
 
 
@@ -199,7 +206,33 @@ async def get_agent_thread_message(
     )
     if message is None:
         raise HTTPException(status_code=404, detail="Thread message not found")
+    log_context.add(job_id=job_id)
     return message_response(message, offset)
+
+
+@router.get("/threads/{thread_id}/side-chats", response_model=AgentSideChatsResponse)
+async def list_agent_side_chats(
+    thread_id: str,
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _ThreadsStorage | None = Depends(get_storage),
+) -> AgentSideChatsResponse:
+    """List the side chats opened beside a conversation, archived ones too.
+
+    The task lists leave them out, and each takes a place in the conversation's sandbox until it
+    is deleted.
+    """
+    rows = await require_store(store).conversation_queries.list_side_chats(
+        thread_id=thread_id, user_id=user["user_id"]
+    )
+    if rows is None:
+        raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
+    return AgentSideChatsResponse(
+        side_chats=[
+            AgentSideChat(**{**row, "last_activity_at": _iso(row["last_activity_at"])})
+            for row in rows
+        ]
+    )
 
 
 @router.get("/jobs/{job_id}/thread/stats", response_model=AgentThreadStatsResponse)
@@ -216,6 +249,7 @@ async def get_agent_thread_stats(
     result = await job_store.execution_queries.thread_stats(job_id=job_id, user_id=user["user_id"])
     if result is None:
         raise typed_error(404, "not_found", f"No thread for {job_id}")
+    log_context.add(job_id=job_id, thread_id=result["thread_id"])
     return AgentThreadStatsResponse(thread_id=result["thread_id"], **asdict(result["stats"]))
 
 
@@ -244,12 +278,14 @@ async def list_agent_thread_events(
             job_id=job_id, user_id=user["user_id"], after_id=after, limit=limit
         )
         if page is not None:
+            log_context.add(job_id=job_id)
             return _events_page(request, page, after)
     else:
         shown = await queries.list_shown_thread_events_after(
             job_id=job_id, user_id=user["user_id"], after_id=after, limit=limit
         )
         if shown is not None:
+            log_context.add(job_id=job_id)
             events, more, cursor = shown
             return _events_page(request, (events, more), after, cursor=cursor)
     raise HTTPException(status_code=404, detail="job not found")

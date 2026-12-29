@@ -1591,6 +1591,20 @@ export interface ApiSchemas {
   AgentSessionSelection: {
     thread_ids: string[];
   };
+  /** One side chat of a conversation. No task list has it. */
+  AgentSideChat: {
+    first_message: string | null;
+    fork_anchor_job_id: string | null;
+    job_id: string;
+    last_activity_at: string;
+    sandbox_id: string | null;
+    state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+    thread_id: string;
+  };
+  /** A conversation's side chats, the one last active first. */
+  AgentSideChatsResponse: {
+    side_chats: ApiSchemas['AgentSideChat'][];
+  };
   /** Open one interactive PTY after an agent run has settled. */
   AgentTerminalSessionCreateRequest: {
     cols?: number;
@@ -2252,7 +2266,7 @@ export interface ApiSchemas {
     program: string;
     result_event_id?: number | null;
     runtime: string;
-    status: 'running' | 'completed' | 'failed' | 'unknown';
+    status: 'running' | 'completed' | 'failed' | 'stopped' | 'unknown';
     superseded?: boolean;
     tool: string;
     tool_error?: boolean;
@@ -6363,6 +6377,8 @@ export interface ApiSchemas {
     /** With interrupted, for a chat no turn of which has settled: the session its agent saved the prompt in. */
     native_session_id?: string | null;
     sandbox_generation: number;
+    /** The reservation's start_seq when the sandbox manager was never asked to start anything under it. */
+    unused_start_seq?: number | null;
   };
   /** Durably reserve this job before its prompt can reach Agent CLI stdin. */
   WorkerSandboxAdmissionRequest: {
@@ -6373,6 +6389,16 @@ export interface ApiSchemas {
     files_restores_heard?: ApiSchemas['HeardFileRestores'] | null;
     residency_generation: number;
     sandbox_generation: number;
+  };
+  /** The sandbox of a new chat for which its host never made a container. */
+  WorkerSandboxForgetRequest: {
+    activation_generation: number;
+    sandbox_generation: number;
+    sandbox_id: string;
+  };
+  /** Whether the sandbox is off the record, so that any host may take the chat. */
+  WorkerSandboxForgetResponse: {
+    forgotten: boolean;
   };
   /** One native chat session inside a shared retained sandbox group. */
   WorkerSandboxMember: {

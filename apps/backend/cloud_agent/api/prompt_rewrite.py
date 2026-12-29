@@ -18,9 +18,8 @@ from cloud_agent.api._model_relay_charges import Charge, report, write_charge
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute, encodable_422
 from cloud_agent.api.deps import get_storage, require_store
-from cloud_agent.api.errors import error_detail, typed_error
+from cloud_agent.api.errors import error_detail
 from cloud_agent.application.prompt_rewrite import (
-    PromptRewriteError,
     RewriteLimiter,
     RewriteUse,
     rewrite_prompt,
@@ -152,13 +151,10 @@ async def rewrite_agent_prompt(
     async def record(use: RewriteUse) -> None:
         await _record(storage, use)
 
-    try:
-        result = await _unless_left(
-            request,
-            rewrite_prompt(
-                body, user_id=user["user_id"], store=storage, limiter=limiter, record=record
-            ),
-        )
-    except PromptRewriteError as exc:
-        raise typed_error(exc.status_code, exc.error_type, str(exc)) from None
+    result = await _unless_left(
+        request,
+        rewrite_prompt(
+            body, user_id=user["user_id"], store=storage, limiter=limiter, record=record
+        ),
+    )
     return Response(status_code=_CALLER_LEFT) if result is None else result

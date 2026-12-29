@@ -5,8 +5,9 @@ and session state only in its writable layer, and is deactivated by ``docker sto
 operation goes through :class:`~cloud_agent_host.container.exact_container.ExactContainer`'s
 identity gate.
 
-:class:`ChatSandboxManager` keeps the container lifecycle and terminals here. It holds the commands
-part (:mod:`.sandbox_commands`); the rest are mixins, one concern each, in the ``chat_sandbox_*``
+:class:`ChatSandboxManager` keeps the container lifecycle and terminals here. It holds three parts:
+``commands`` (:mod:`.sandbox_commands`), ``files`` (:mod:`.sandbox_files`) and ``markers``
+(:mod:`.sandbox_markers`). The rest are mixins, one concern each, in the ``chat_sandbox_*``
 modules beside it.
 """
 
@@ -29,7 +30,6 @@ from cloud_agent_host.container.chat_sandbox_create import ContainerCreationMixi
 from cloud_agent_host.container.chat_sandbox_exec import network_proof, spawn_target
 from cloud_agent_host.container.chat_sandbox_inspect import says_missing
 from cloud_agent_host.container.chat_sandbox_listing import SandboxLister, SandboxListing
-from cloud_agent_host.container.chat_sandbox_markers import ArchiveMarkersMixin
 from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
@@ -60,12 +60,13 @@ from cloud_agent_host.container.chat_sandbox_terminal import (
     _terminal_bashrc,
     _terminal_rcfile,
 )
-from cloud_agent_host.container.chat_sandbox_workspace import WorkspaceFilesMixin
 from cloud_agent_host.container.exact_container import ExactContainer
 from cloud_agent_host.container.guest_root_exec import GuestRootExec
 from cloud_agent_host.container.process_headroom import SANDBOX_PIDS_LIMIT
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError, TerminalProcess
 from cloud_agent_host.container.sandbox_commands import SandboxCommands
+from cloud_agent_host.container.sandbox_files import SandboxFiles
+from cloud_agent_host.container.sandbox_markers import SandboxMarkers
 from cloud_agent_host.network.chat_sandbox_network import (
     CHAT_BOOTSTRAP_NETWORK,
     CHAT_NULL_NETWORK,
@@ -102,9 +103,7 @@ def _pinned_image_gone(spec: ChatSandboxSpec, stderr: str) -> bool:
 
 
 class ChatSandboxManager(
-    ArchiveMarkersMixin,
     GuestObserverMixin,
-    WorkspaceFilesMixin,
     ContainerCreationMixin,
     MemberExecMixin,
     GuestRootExec,
@@ -115,6 +114,8 @@ class ChatSandboxManager(
         self.backend = backend
         self.exact = ExactContainer(backend, state_roots=(CHAT_WORKDIR, CHAT_STATE_DIR))
         self.commands = SandboxCommands(self.exact)
+        self.files = SandboxFiles(self.commands)
+        self.markers = SandboxMarkers(self.files)
         self._network_lifecycle = ChatSandboxNetwork(self)
         # One observer critical section per container: fork siblings admit turns concurrently.
         self._guest_observers = GuestObserverLocks()

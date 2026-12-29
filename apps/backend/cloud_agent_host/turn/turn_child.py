@@ -45,6 +45,7 @@ from cloud_agent_shared.host_settings import (
     RUNNER_SETTING_KEYS,
     reported_values,
 )
+from cloud_agent_shared.log_context import bind_process
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -181,6 +182,11 @@ def _serve_turn(
     with contextlib.suppress(Exception):
         payload = decode_turn(raw)
         if payload is not None:
+            bind_process(
+                job_id=payload.get("job_id"),
+                attempt_id=payload.get("attempt_id"),
+                thread_id=payload.get("thread_id"),
+            )
             measurement = operation_profiling.attach_selection(payload.get("_profiling"))
 
     # Empty input runs the full deployment canary; a real turn adopts what its host proved.

@@ -242,7 +242,10 @@ export function useJobDetailPanels({
     [openWorkspace],
   );
 
-  const addSideChat = useCallback(() => latest.current.workspaceTabs.add(), []);
+  const addSideChat = useCallback(
+    (kept?: Omit<SideChatTab, 'number'>) => latest.current.workspaceTabs.add(kept),
+    [],
+  );
   const closeSideChat = useCallback(
     (id: SideChatTab['id']) => latest.current.workspaceTabs.close(id),
     [],

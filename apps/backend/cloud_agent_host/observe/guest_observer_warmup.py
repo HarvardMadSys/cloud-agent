@@ -12,6 +12,7 @@ import threading
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
@@ -31,7 +32,7 @@ def warm_guest_observer(
     if manager.backend.runtime != KATA_RUNTIME:
         return None
     thread = threading.Thread(
-        target=_warm,
+        target=_run,
         args=(manager, spec, container_id),
         name="guest-observer-warmup",
         daemon=True,
@@ -42,6 +43,11 @@ def warm_guest_observer(
         _left_to_the_prompt(spec, exc)
         return None
     return thread
+
+
+def _run(manager: GuestObserverMixin, spec: ChatSandboxSpec, container_id: str) -> None:
+    with bind(sandbox_id=spec.sandbox_id):
+        _warm(manager, spec, container_id)
 
 
 def _warm(manager: GuestObserverMixin, spec: ChatSandboxSpec, container_id: str) -> None:

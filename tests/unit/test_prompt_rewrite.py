@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 from pydantic import ValidationError
+from tests.support.refusals import raises_http
 
 from cloud_agent.api import prompt_rewrite as rewrite_api
 from cloud_agent.application import prompt_rewrite as rewrite_service
@@ -22,7 +23,6 @@ from cloud_agent.application.model_connections import (
     operator_connection_cipher,
 )
 from cloud_agent.application.prompt_rewrite import (
-    PromptRewriteError,
     RewriteLimiter,
     RewriteUse,
     parse_rewrite,
@@ -32,6 +32,8 @@ from cloud_agent.schemas.prompt_rewrite import PromptRewriteRequest
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+
+    from fastapi import HTTPException
 
 _USER_KEY = "prompt-rewrite-test-credential-key-32b"
 _ROOT_KEY = "prompt-rewrite-test-settings-key-32-bytes"
@@ -50,6 +52,10 @@ def _keys(monkeypatch):
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _USER_KEY)
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", _ROOT_KEY)
     monkeypatch.delenv("AGENT_MODEL_CONNECTIONS_ENABLED", raising=False)
+
+
+def _answer(refused: pytest.ExceptionInfo[HTTPException]) -> tuple[int, str]:
+    return refused.value.status_code, refused.value.detail["error"]["type"]
 
 
 async def _public(_host: str, _port: int) -> list[str]:
@@ -235,23 +241,23 @@ async def test_a_model_that_a_turn_could_not_run_on_is_refused_before_any_call(r
         raise AssertionError("the provider must not be called")
 
     store = _store(*([row] if row else []))
-    with pytest.raises(PromptRewriteError) as refused:
+    with raises_http() as refused:
         await _rewrite(respond, store=store)
-    assert (refused.value.status_code, refused.value.error_type) == (409, "model_not_available")
+    assert _answer(refused) == (409, "model_not_available")
 
 
 async def test_another_owners_connection_reads_as_missing():
     def respond(request: httpx.Request) -> httpx.Response:
         raise AssertionError("the provider must not be called")
 
-    with pytest.raises(PromptRewriteError) as refused:
+    with raises_http() as refused:
         await _rewrite(respond, user_id="owner-2")
-    assert refused.value.error_type == "model_not_available"
+    assert _answer(refused)[1] == "model_not_available"
 
 
 async def test_switched_off_connections_rewrite_nothing(monkeypatch):
     monkeypatch.setenv("AGENT_MODEL_CONNECTIONS_ENABLED", "0")
-    with pytest.raises(PromptRewriteError) as refused:
+    with raises_http() as refused:
         await _rewrite(lambda request: _chat(json.dumps(_REWRITTEN)))
     assert refused.value.status_code == 503
 
@@ -268,9 +274,9 @@ async def test_a_provider_refusal_names_its_category_and_never_its_body(status, 
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(status, json={"error": f"secret detail {_API_KEY}"})
 
-    with pytest.raises(PromptRewriteError) as refused:
+    with raises_http() as refused:
         await _rewrite(respond)
-    assert (refused.value.error_type, refused.value.status_code) == (error_type, code)
+    assert _answer(refused) == (code, error_type)
     assert "secret detail" not in str(refused.value) and _API_KEY not in str(refused.value)
 
 
@@ -283,14 +289,14 @@ async def test_a_provided_connections_failure_says_only_that_rewriting_is_unavai
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, json={"error": "bad key"})
 
-    with pytest.raises(PromptRewriteError) as refused:
+    with raises_http() as refused:
         await _rewrite(
             respond,
             _body(model_connection_id=_PROVIDED),
             store=_store(_row(_PROVIDED)),
             record=record,
         )
-    assert (refused.value.status_code, refused.value.error_type) == (503, "rewrite_unavailable")
+    assert _answer(refused) == (503, "rewrite_unavailable")
     # A request the provider refused served nothing, so it records nothing.
     assert recorded == []
 
@@ -304,15 +310,15 @@ async def test_a_provided_connections_failure_says_only_that_rewriting_is_unavai
     ids=["prose", "wrong-kind"],
 )
 async def test_an_answer_that_is_not_the_rewrite_asked_for_is_refused(text):
-    with pytest.raises(PromptRewriteError) as refused:
+    with raises_http() as refused:
         await _rewrite(lambda request: _chat(text))
-    assert (refused.value.status_code, refused.value.error_type) == (502, "invalid_rewrite")
+    assert _answer(refused) == (502, "invalid_rewrite")
 
 
 async def test_an_answer_cut_short_is_not_a_rewrite():
-    with pytest.raises(PromptRewriteError) as refused:
+    with raises_http() as refused:
         await _rewrite(lambda request: _chat(json.dumps(_REWRITTEN), finish="length"))
-    assert refused.value.error_type == "invalid_rewrite"
+    assert _answer(refused)[1] == "invalid_rewrite"
 
 
 @pytest.mark.parametrize(
@@ -320,16 +326,16 @@ async def test_an_answer_cut_short_is_not_a_rewrite():
     [["Only one?"], ["Same?", "same?"]],
 )
 def test_questions_are_two_to_four_distinct_and_nonempty(questions):
-    with pytest.raises(PromptRewriteError):
+    with raises_http():
         parse_rewrite(json.dumps({"kind": "questions", "questions": questions}), ask_questions=True)
 
 
 def test_a_fenced_answer_is_read_and_a_warming_model_is_named():
     fenced = f"```json\n{json.dumps(_REWRITTEN)}\n```"
     assert parse_rewrite(fenced, ask_questions=False).model_dump() == _REWRITTEN
-    with pytest.raises(PromptRewriteError) as starting:
+    with raises_http() as starting:
         parse_rewrite("⏳ The model is starting up", ask_questions=False)
-    assert starting.value.error_type == "model_starting"
+    assert _answer(starting)[1] == "model_starting"
 
 
 async def test_a_provided_models_use_is_recorded_and_an_owners_own_is_not():
@@ -361,7 +367,7 @@ async def test_a_served_answer_that_could_not_be_used_is_still_recorded():
     async def record(use: RewriteUse) -> None:
         recorded.append(use)
 
-    with pytest.raises(PromptRewriteError):
+    with raises_http():
         await _rewrite(
             lambda request: _chat("not json"),
             _body(model_connection_id=_PROVIDED),
@@ -381,7 +387,7 @@ async def test_an_answer_of_the_providers_error_alone_records_nothing():
         error = b'data: {"error": {"message": "overloaded"}}\n\n'
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=error)
 
-    with pytest.raises(PromptRewriteError):
+    with raises_http():
         await _rewrite(
             respond,
             _body(model_connection_id=_PROVIDED),
@@ -409,7 +415,7 @@ async def test_what_a_refused_answer_names_after_its_fault_is_still_recorded(eve
         headers = {"content-type": "text/event-stream"}
         return httpx.Response(200, headers=headers, content=stream())
 
-    with pytest.raises(PromptRewriteError):
+    with raises_http():
         await _rewrite(
             respond,
             _body(model_connection_id=_PROVIDED),
@@ -433,9 +439,9 @@ async def test_an_owner_runs_one_rewrite_at_a_time_and_so_many_an_hour():
 
     first = asyncio.create_task(_rewrite(slow, limiter=limiter))
     await started.wait()
-    with pytest.raises(PromptRewriteError) as busy:
+    with raises_http() as busy:
         await _rewrite(slow, limiter=limiter)
-    assert (busy.value.status_code, busy.value.error_type) == (409, "rewrite_in_progress")
+    assert _answer(busy) == (409, "rewrite_in_progress")
     # Another owner is not held up by the first.
     other = _store(_row())
     other.model_connections.owner = "owner-2"
@@ -444,9 +450,9 @@ async def test_an_owner_runs_one_rewrite_at_a_time_and_so_many_an_hour():
     await first
 
     await _rewrite(slow, limiter=limiter)
-    with pytest.raises(PromptRewriteError) as limited:
+    with raises_http() as limited:
         await _rewrite(slow, limiter=limiter)
-    assert (limited.value.status_code, limited.value.error_type) == (429, "rewrite_limit")
+    assert _answer(limited) == (429, "rewrite_limit")
     now[0] = 3601.0
     await _rewrite(slow, limiter=limiter)
 

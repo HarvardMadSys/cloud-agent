@@ -248,6 +248,50 @@ test.describe('at the width an administrator reads it', () => {
     await expect(page).toHaveURL(/\/admin\/usage/);
   });
 
+  test('closing an entry leaves none behind, also when the router’s own read ends after it was opened again', async ({
+    page,
+  }) => {
+    await asAdministrator(page, []);
+    await page.goto('/admin/audit?category=servers');
+    const drawer = page.getByRole('dialog');
+    const list = /\/admin\/audit\?category=servers$/;
+    const opener = page.getByRole('button', { name: 'Changed Turn time limit' });
+    const entries = () => page.evaluate(() => window.history.length);
+    await opener.click();
+    await expect(page).toHaveURL(/entry=3$/);
+    const opened = await entries();
+    await page.reload();
+    await expect(drawer).toBeVisible();
+
+    // After a reload the router asks for the list's page as the drawer closes over it.
+    const { promise: held, resolve: answer } = Promise.withResolvers<void>();
+    const isRouters = (url: URL) => url.pathname === '/admin/audit' && url.searchParams.has('_rsc');
+    await page.route(isRouters, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    const asked = page.waitForRequest((request) => isRouters(new URL(request.url())));
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(list);
+    await asked;
+    await opener.press('Enter');
+    await expect(page).toHaveURL(/entry=3$/);
+    // The router writes the entry anew once it has the answer, without this mark.
+    const marked = () => page.evaluate(() => 'marked' in window.history.state);
+    await page.evaluate(() =>
+      window.history.replaceState({ ...window.history.state, marked: true }, ''),
+    );
+    answer();
+    await expect.poll(marked).toBe(false);
+
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(page).toHaveURL(list);
+    await opener.press('Enter');
+    await expect(page).toHaveURL(/entry=3$/);
+    expect(await entries()).toBe(opened);
+  });
+
   test('a long note takes two lines of its row, and all of it is in the drawer', async ({
     page,
   }) => {
@@ -275,6 +319,27 @@ test.describe('at the width an administrator reads it', () => {
     );
     await expect(page.getByRole('button', { name: 'Remove the filter By' })).toBeVisible();
     await expect(page).toHaveURL(/\?category=settings&actor=lead$/);
+    await expect(page.getByRole('button', { name: 'Changed Turn time limit' })).toBeFocused();
+  });
+
+  test('Clear filters ends the hold on one account too, and Back returns to it', async ({
+    page,
+  }) => {
+    await asAdministrator(page, []);
+    await page.goto('/admin/usage');
+    await page.goto('/admin/audit?user=01KIT&actors=all');
+    const scope = page.getByRole('button', { name: 'Remove the filter Only about' });
+    const automation = page.getByRole('button', { name: 'Remove the filter Automation' });
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(page).toHaveURL(/\/admin\/audit$/);
+    await expect(scope).toBeHidden();
+    await expect(automation).toBeHidden();
+    await page.goBack();
+    await expect(page).toHaveURL(/\?user=01KIT&actors=all$/);
+    await expect(scope).toBeVisible();
+    await expect(automation).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/admin\/usage/);
   });
 
   test('nothing moves as the rows arrive, or as others take their place', async ({ page }) => {

@@ -1,0 +1,180 @@
+"""The trajectories of ended attempts that have none, made from what was stored of them.
+
+Those are the attempts from before there were records, and the few whose log would have lacked
+something (``cloud_agent.storage._sql.trajectory_events``). It goes when hosts write records
+themselves and every older attempt is converted.
+"""
+
+from __future__ import annotations
+
+from asyncio import to_thread
+from typing import TYPE_CHECKING, Any
+
+from cloud_agent.domain.execution import ReportedEvent
+from cloud_agent.domain.trajectory_events import EventReader
+from cloud_agent.domain.trajectory_resources import TURN_STARTED, resource_records
+from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage._sql.trajectory import append_records, read_spans
+from cloud_agent.storage._sql.trajectory_events import forget_records, read_stored
+from cloud_agent.storage.settling import AttemptSettler
+from cloud_agent_shared.trajectory.records import ATTEMPT, Note
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+    import asyncpg
+
+    from cloud_agent.ports.attempt_summaries import SummaryPass
+    from cloud_agent_shared.trajectory.records import Record
+    from cloud_agent_shared.trajectory.spans import Span
+
+#: Events read at once.
+_PAGE = 1_000
+
+#: What tells whether the ended attempt ``a`` lacks its log, if it has events at all.
+_STORED_SQL = """
+    CROSS JOIN LATERAL (
+        SELECT seq, created_at FROM agent_job_events
+        WHERE attempt_id = a.id ORDER BY seq DESC LIMIT 1
+    ) event
+    LEFT JOIN LATERAL (
+        SELECT stored_at FROM agent_records WHERE attempt_id = a.id ORDER BY seq DESC LIMIT 1
+    ) record ON TRUE
+    LEFT JOIN agent_attempt_resources report ON report.attempt_id = a.id
+    LEFT JOIN agent_spans own ON own.attempt_id = a.id AND own.no = 0
+"""
+#: It has none, or one older than the newest of its events or of its windows, each of which leaves
+#: a record in its own transaction. Nothing dates a report, but it leaves facts of the attempt.
+_LACKS_SQL = """
+    a.status <> 'running'
+    AND (record.stored_at IS NULL
+         OR record.stored_at < GREATEST(event.created_at, report.turn_summary_received_at)
+         OR report.process_observer IS NOT NULL
+            AND (own.facts ? 'process_observation_complete') IS NOT TRUE)
+"""
+
+#: Bounded by ids, so a pass costs the same on any history.
+_UNCONVERTED_SQL = f"""
+    /* trajectory_conversion_unsettled */
+    WITH recent AS (
+        SELECT a.id, a.status
+        FROM agent_attempts a
+        WHERE $1::bigint IS NULL OR a.id < $1
+        ORDER BY a.id DESC
+        LIMIT $2
+    )
+    SELECT bounds.oldest, bounds.attempts, lacking.*
+    FROM (SELECT MIN(id) AS oldest, COUNT(*) AS attempts FROM recent) bounds
+    LEFT JOIN LATERAL (
+        SELECT a.id AS attempt_id, event.seq AS event_seq
+        FROM recent a {_STORED_SQL}
+        WHERE {_LACKS_SQL}
+    ) lacking ON TRUE
+    ORDER BY lacking.attempt_id DESC
+"""
+
+#: The attempt, unless another process converts it or has done so since the window was read.
+_LOCK_SQL = f"""
+    SELECT j.runtime
+    FROM agent_attempts a JOIN agent_jobs j ON j.id = a.job_id {_STORED_SQL}
+    WHERE a.id = $1 AND {_LACKS_SQL}
+    FOR UPDATE OF a SKIP LOCKED
+"""
+
+_EVENTS_SQL = """
+    SELECT seq, event_type, payload, occurred_at, created_at
+    FROM agent_job_events
+    WHERE attempt_id = $1 AND seq > $2
+    ORDER BY seq
+    LIMIT $3
+"""
+
+_REPORT_SQL = "SELECT * FROM agent_attempt_resources WHERE attempt_id = $1"
+_CALLS_SQL = "SELECT * FROM agent_tool_call_resources WHERE attempt_id = $1 ORDER BY call_seq"
+_PROCESSES_SQL = """
+    SELECT * FROM agent_process_observations WHERE attempt_id = $1 ORDER BY process_seq
+"""
+
+
+class PostgresTrajectoryConversion:
+    """Makes the logs that ended attempts lack, each in one transaction."""
+
+    def __init__(self, pool: asyncpg.Pool) -> None:
+        """Share the existing pool."""
+        self._settler = AttemptSettler(
+            pool,
+            lacking=_unconverted,
+            build=_convert,
+            failure="agent_trajectory_conversion_failed",
+        )
+
+    async def convert(self, *, before: int | None, window: int, max_events: int) -> SummaryPass:
+        """Convert one window of attempts, as ``AttemptSummaries.settle`` summarizes one."""
+        return await self._settler.settle(before=before, window=window, max_events=max_events)
+
+
+async def _unconverted(conn: Any, before: int | None, window: int) -> list[Any]:
+    return list(await conn.fetch(_UNCONVERTED_SQL, before, window))
+
+
+async def _convert(conn: Any, row: Any) -> None:
+    attempt_id = int(row["attempt_id"])
+    async with conn.transaction():
+        runtime = await conn.fetchval(_LOCK_SQL, attempt_id)
+        if runtime is None:
+            return
+        await forget_records(conn, attempt_id)
+        await _convert_events(conn, attempt_id, runtime)
+        await _convert_resources(conn, attempt_id)
+
+
+async def _convert_events(conn: Any, attempt_id: int, runtime: str) -> None:
+    reader, after = EventReader(runtime), 0
+    while rows := await conn.fetch(_EVENTS_SQL, attempt_id, after, _PAGE):
+        await append_records(conn, attempt_id, await to_thread(_read, reader, rows))
+        after = rows[-1]["seq"]
+
+
+def _read(reader: EventReader, rows: Sequence[Any]) -> list[Record]:
+    for row in rows:
+        payload, at = load_json(row["payload"]), row["occurred_at"]
+        event = ReportedEvent(row["event_type"], payload, occurred_at=at)
+        read_stored(reader, event, row["created_at"])
+    return reader.take()
+
+
+async def _convert_resources(conn: Any, attempt_id: int) -> None:
+    report = await conn.fetchrow(_REPORT_SQL, attempt_id)
+    if report is None:
+        return
+    window = load_json(report["turn_summary"])
+    if window:
+        await append_records(conn, attempt_id, [Note(no=ATTEMPT, facts={"member_window": window})])
+    calls = [_said(row) for row in await conn.fetch(_CALLS_SQL, attempt_id)]
+    processes = [_said(row) for row in await conn.fetch(_PROCESSES_SQL, attempt_id)]
+    measured = report["sample_count"] or report["process_observer"]
+    if window and not (calls or processes or measured or report["tool_time_ms"] is not None):
+        # The row was made for the window, before any report or without one.
+        return
+    spans = await read_spans(conn, attempt_id)
+    records = await to_thread(
+        resource_records,
+        _said(report, "turn_summary", "turn_summary_seq", "turn_summary_received_at")
+        | {"tool_calls": calls, "processes": processes},
+        [span for span in spans.values() if span.kind == "tool" or _starts_the_turn(span)],
+        last_no=max(spans),
+    )
+    await append_records(conn, attempt_id, records)
+
+
+def _starts_the_turn(span: Span) -> bool:
+    return span.kind == "event" and span.name == TURN_STARTED
+
+
+def _said(row: Mapping[str, Any], *other: str) -> dict[str, Any]:
+    """What a host reported, without the columns the control plane has beside it."""
+    ours = {"attempt_id", "job_id", "created_at", *other}
+    if not row.get("sample_count"):
+        # The defaults of a report without samples, as every one is since sandboxes are shared.
+        ours |= {"sample_count", "coverage", "overlap_n"}
+    return {name: value for name, value in row.items() if name not in ours}

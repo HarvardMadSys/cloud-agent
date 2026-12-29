@@ -17,6 +17,7 @@ from tests.support.services import use_services
 from cloud_agent.api import uploads
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
+from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.attachments.models import MAX_ATTACHMENT_FILE_BYTES, AttachmentError
 
 ROW = {
@@ -39,6 +40,7 @@ def api():
     app = FastAPI()
     use_services(app)
     app.include_router(uploads.router)
+    install_domain_errors(app)
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "owner"}
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(attachments=repository)
     with TestClient(app) as client:

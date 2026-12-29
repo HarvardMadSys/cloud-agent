@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AdminSecurityChecks } from '@/lib/api/adminOverview';
+import { OVERVIEW_NOW as NOW, securityChecks } from '@/test/adminOverview';
 
 import { SecurityChecklist } from './SecurityChecklist';
 
-const NOW = Date.UTC(2026, 11, 21, 12);
 const iso = (time: number) => new Date(time).toISOString();
 const DAY = 86_400_000;
 
@@ -52,48 +52,12 @@ function atRisk(): AdminSecurityChecks {
   };
 }
 
-function allPassed(): AdminSecurityChecks {
-  return {
-    generated_at: iso(NOW),
-    checks: [
-      {
-        id: 'signup',
-        status: 'passed',
-        signup_open: false,
-        approval: 'manual',
-        signup_domains: 0,
-        provider_approves: false,
-      },
-      { id: 'captcha', status: 'passed', signup_open: false, configured: true, site_key_set: true },
-      { id: 'alert_webhook', status: 'passed', setting: 'alert_webhook_url', configured: true },
-      { id: 'status_page', status: 'passed', setting: 'site.status_url', configured: true },
-      {
-        id: 'admin_token_use',
-        status: 'passed',
-        token_set: false,
-        actions: 0,
-        latest_at: null,
-        since: iso(NOW - 7 * DAY),
-      },
-      { id: 'weak_credentials', status: 'passed', credentials: [], minimum_bytes: 32 },
-    ],
-  };
-}
+const allPassed = () => securityChecks();
 
-function show(data: AdminSecurityChecks | null, over: { error?: string; retry?: () => void } = {}) {
+function show(data: AdminSecurityChecks | null, error: string | null = null) {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
-  render(
-    <SecurityChecklist
-      read={{
-        data,
-        error: over.error ?? null,
-        loading: false,
-        stale: data !== null && over.error !== undefined,
-        retry: over.retry ?? vi.fn(),
-      }}
-    />,
-  );
+  render(<SecurityChecklist read={{ data, error }} />);
   return screen.getByRole('region', { name: 'Security checklist' });
 }
 
@@ -209,25 +173,18 @@ describe('the security checklist card', () => {
     );
   });
 
-  it('has no link of its own: each check links to its own place', () => {
-    const card = show(allPassed());
-    const header = within(card).getByRole('heading', { name: 'Security checklist' });
-    expect(header.closest('div')?.parentElement?.querySelector('a')).toBeNull();
-  });
-
-  it('says when its read failed and reads again on Retry', () => {
-    const retry = vi.fn();
-    const card = show(null, { error: 'Database unavailable', retry });
-    expect(within(card).getByRole('alert')).toHaveTextContent(/^Database unavailableRetry$/);
-    fireEvent.click(within(card).getByRole('button', { name: 'Retry' }));
-    expect(retry).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the checks of the read before a failed one, and says that they are old', () => {
-    const card = show(allPassed(), { error: 'Database unavailable' });
-    expect(within(card).getByRole('alert')).toHaveTextContent(
-      'Database unavailable. What follows is from the previous read.',
+  it('is folded under one line that counts the checks', () => {
+    const card = show(atRisk());
+    expect(within(card).getByRole('heading', { name: 'Security checklist' })).toBeInTheDocument();
+    expect(card.querySelector('details')).not.toHaveAttribute('open');
+    expect(card.querySelector('summary')).toHaveTextContent(
+      'Security checklist2 failed · 3 warnings · 1 passed',
     );
-    expect(statuses(card).length).toBeGreaterThan(0);
+  });
+
+  it('says so when it could not be read', () => {
+    const card = show(null, 'Database unavailable');
+    expect(card).toHaveTextContent('Security checklistCould not load.');
+    expect(within(card).queryByRole('list')).toBeNull();
   });
 });
