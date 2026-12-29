@@ -3,32 +3,29 @@ import { useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
 import { Callout } from '@/components/ui/Callout';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { failure, say } from '@/lib/i18n/translate';
-import { useAction } from '@/lib/useAction';
 import { usePhaseLabel } from './EnvironmentStatus';
 
-/**
- * The step of the preparation that failed, and what can be done about it. It goes once a read shows
- * the steps running or done, and takes the error of a Retry that lost its connection with it.
- */
+/** The step of the preparation that failed, and what can be done about it. */
 export function FailedPreparation({
   phase,
+  busy,
   skipArmed,
-  retry,
-  skip,
+  onRetry,
+  onSkip,
   returnFocus,
 }: {
   phase: string;
+  /** A Retry or Skip is out, also one sent before this was last shown. */
+  busy: boolean;
   /** The next turn already leaves out the start script. */
   skipArmed: boolean;
-  retry: () => Promise<void>;
-  skip: () => Promise<void>;
+  onRetry: () => void;
+  onSkip: () => void;
   /** Gets the focus of a button that goes with this. */
   returnFocus: RefObject<HTMLElement | null>;
 }) {
   const t = useT();
   const label = usePhaseLabel();
-  const { busy, error, run } = useAction((cause) => say(t, failure(cause, 'common.failed')));
   const actions = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const row = actions.current;
@@ -47,8 +44,8 @@ export function FailedPreparation({
         <button
           type="button"
           className="ui-button ui-button-secondary ui-button-held"
-          aria-disabled={Boolean(busy)}
-          onClick={() => void run(retry)}
+          aria-disabled={busy}
+          onClick={onRetry}
         >
           {t('environment.retryPreparation')}
         </button>
@@ -57,8 +54,8 @@ export function FailedPreparation({
             <button
               type="button"
               className="ui-button ui-button-ghost ui-button-held"
-              aria-disabled={Boolean(busy) || skipArmed}
-              onClick={() => skipArmed || void run(skip)}
+              aria-disabled={busy || skipArmed}
+              onClick={() => skipArmed || onSkip()}
             >
               {t('environment.skipStart')}
             </button>
@@ -69,11 +66,15 @@ export function FailedPreparation({
       {skipArmed && starting ? (
         <p className="text-xs text-secondary">{t('environment.skipArmed')}</p>
       ) : null}
-      {error ? (
-        <ErrorText role="alert" className="text-xs">
-          {error}
-        </ErrorText>
-      ) : null}
     </Callout>
   );
+}
+
+/** Why a Retry or Skip failed; the preparation may be over by then. */
+export function PreparationError({ children }: { children: string | null }) {
+  return children ? (
+    <ErrorText role="alert" className="text-xs">
+      {children}
+    </ErrorText>
+  ) : null;
 }

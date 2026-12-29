@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getEnvironmentActionRun,
   getWorkspaceEnvironment,
@@ -14,6 +14,7 @@ import {
 } from '@/lib/api/environments';
 import type { ActionRunView, EnvironmentBinding } from '@/lib/api/environments';
 import { WorkspaceEnvironment } from './WorkspaceEnvironment';
+import { APIError } from '@/lib/utils/errors';
 import { expectWaiting, held, press } from '@/test/heldRequest';
 import { globalEnvironment, savedEnvironment } from '@/test/environments';
 vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
@@ -445,57 +446,89 @@ describe('an action outliving its panel', () => {
   });
 });
 
-it('follows a retry whose connection was lost, and shows no failure once it has worked', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  try {
-    const at = (state: EnvironmentBinding['steps'][number]['state']) => ({
-      ...binding,
-      steps: [{ phase: 'setup' as const, state, output: '' }],
-    });
-    vi.mocked(getWorkspaceEnvironment).mockResolvedValue(at('failed'));
-    vi.mocked(retryWorkspaceEnvironment).mockRejectedValue(new Error('Connection lost'));
-    render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'environment.retryPreparation' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Connection lost');
+type StepState = EnvironmentBinding['steps'][number]['state'];
+const prepares = (state: StepState) =>
+  vi.mocked(getWorkspaceEnvironment).mockResolvedValue({
+    ...binding,
+    steps: [{ phase: 'setup', state, output: '' }],
+  });
+const retryButton = () => screen.findByRole('button', { name: 'environment.retryPreparation' });
+const later = () => act(() => vi.advanceTimersByTimeAsync(5_000));
 
+describe('a retry', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    prepares('failed');
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const lost = new APIError('NETWORK_ERROR', 'Connection lost');
+
+  async function retry() {
+    render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
+    fireEvent.click(await retryButton());
+  }
+
+  it('that lost its connection is followed, and shows no failure once it has worked', async () => {
     vi.mocked(retryWorkspaceEnvironment).mockImplementation(async () => {
-      vi.mocked(getWorkspaceEnvironment).mockResolvedValue(at('running'));
-      throw new Error('Connection lost');
+      prepares('running');
+      throw lost;
     });
-    fireEvent.click(screen.getByRole('button', { name: 'environment.retryPreparation' }));
+    await retry();
     // Read again at once, not at the next poll.
     expect(await screen.findByText('environment.status.preparing')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
-    vi.mocked(getWorkspaceEnvironment).mockResolvedValue(at('succeeded'));
-    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    prepares('succeeded');
+    await later();
     expect(screen.getByText('environment.status.ready')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
-  } finally {
-    vi.useRealTimers();
-  }
-});
+    // Nor when the steps fail later, for a reason of their own.
+    prepares('failed');
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(await retryButton()).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 
-it('shows the steps while a retry is out, and holds no other button for it', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  try {
-    vi.mocked(getWorkspaceEnvironment).mockResolvedValue({
-      ...binding,
-      steps: [{ phase: 'setup', state: 'failed', output: '' }],
-    });
+  it.each<StepState>(['failed', 'succeeded'])(
+    'that the service refused after the steps ran says so when they have %s',
+    async (ended) => {
+      const answer = held<Awaited<ReturnType<typeof retryWorkspaceEnvironment>>>();
+      vi.mocked(retryWorkspaceEnvironment).mockReturnValue(
+        answer.promise.then(() => {
+          throw new APIError('UNKNOWN_ERROR', 'The host lost its lease', 503);
+        }),
+      );
+      await retry();
+      prepares('running');
+      await later();
+      expect(screen.getByText('environment.status.preparing')).toBeInTheDocument();
+      prepares(ended);
+      await answer.answer({});
+      expect(await screen.findByRole('alert')).toHaveTextContent('The host lost its lease');
+      await later();
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+    },
+  );
+
+  it('that is out is read every five seconds, sent once, and holds no other button', async () => {
     vi.mocked(retryWorkspaceEnvironment).mockReturnValue(new Promise(() => {}));
-    render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'environment.retryPreparation' }));
-    vi.mocked(getWorkspaceEnvironment).mockResolvedValue({
-      ...binding,
-      steps: [{ phase: 'setup', state: 'running', output: '' }],
-    });
-    await act(() => vi.advanceTimersByTimeAsync(5_000));
-    expect(screen.getByText('environment.status.preparing')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'environment.editSaved' })).toHaveAttribute(
-      'aria-disabled',
-      'false',
-    );
-  } finally {
-    vi.useRealTimers();
-  }
+    await retry();
+    const reads = () => vi.mocked(getWorkspaceEnvironment).mock.calls.length;
+    for (const state of ['running', 'failed', 'succeeded'] as const) {
+      prepares(state);
+      const before = reads();
+      await later();
+      expect(reads()).toBeGreaterThan(before);
+      expect(screen.getByRole('button', { name: 'environment.editSaved' })).toHaveAttribute(
+        'aria-disabled',
+        'false',
+      );
+      if (state !== 'failed') continue;
+      // The steps failed again before the answer arrived.
+      expect(await retryButton()).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(await retryButton());
+    }
+    expect(retryWorkspaceEnvironment).toHaveBeenCalledOnce();
+  });
 });

@@ -17,8 +17,6 @@ import {
   getWorkspaceEnvironment,
   listEnvironments,
   refreshWorkspaceRuntime,
-  skipWorkspaceStart,
-  retryWorkspaceEnvironment,
   startEnvironmentAction,
   stopEnvironmentAction,
 } from '@/lib/api/environments';
@@ -38,7 +36,8 @@ import {
 import { DeferredEnvironmentDialog } from './DeferredEnvironmentDialog';
 import { DeferredProjectDialog } from '../projects/DeferredProjectDialog';
 import { emptyEnvironment } from './emptyEnvironment';
-import { FailedPreparation } from './FailedPreparation';
+import { FailedPreparation, PreparationError } from './FailedPreparation';
+import { usePreparationActions } from './usePreparationActions';
 import { ACTIVE_STATES, EnvironmentSteps, StateBadge, TeamBadge } from './EnvironmentStatus';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useLoadWhen } from '@/lib/onDemand';
@@ -55,7 +54,8 @@ const STATUS: Record<Status, { key: TranslationKey; tone: StatusTone }> = {
   failed: { key: 'environment.status.failed', tone: 'error' },
 };
 
-function status(bound: EnvironmentBinding): Status {
+function status(bound: EnvironmentBinding | null): Status {
+  if (!bound) return 'none';
   if (bound.steps.some((s) => s.state === 'failed')) return 'failed';
   if (bound.steps.some((s) => s.state === 'running')) return 'preparing';
   if (bound.steps.length) return 'ready';
@@ -185,9 +185,8 @@ export function WorkspaceEnvironment({
   const localStarts = useRef(new Set<string>());
   const heading = useRef<HTMLHeadingElement>(null);
   const [reload, setReload] = useState(0);
-  // How many Retry requests are out: one may be sent after a step failed again in the one before.
-  const retrying = useRef(0);
-  const [skipArmed, setSkipArmed] = useState(false);
+  const preparation = usePreparationActions(jobId, status(bound), () => setReload((v) => v + 1));
+  const { retrying } = preparation;
   const [editing, setEditing] = useState<{
     config: EnvironmentConfig;
     globals: EnvironmentConfig;
@@ -259,7 +258,7 @@ export function WorkspaceEnvironment({
         setLoadError(null);
         await adoptRuns(value.action_runs ?? [], signal, observedVersions);
         const unsettled =
-          retrying.current > 0 ||
+          retrying.current ||
           ['pending', 'preparing'].includes(status(value)) ||
           value.action_runs?.some((run) => ACTIVE_STATES.includes(run.state));
         // Keep reconciling even after success: a container restart or another tab can invalidate
@@ -274,7 +273,7 @@ export function WorkspaceEnvironment({
       active = false;
       stop();
     };
-  }, [jobId, reload, visible]);
+  }, [jobId, reload, visible, retrying]);
   useEffect(() => {
     if (!visible) return;
     const current = Object.entries(runs).filter(([, run]) => ACTIVE_STATES.includes(run.state));
@@ -316,17 +315,6 @@ export function WorkspaceEnvironment({
       return 1500;
     }, 1500);
   }, [runs, visible, fail]);
-  // The scripts run before this answers, and go on when the connection is lost meanwhile.
-  const retry = async () => {
-    retrying.current += 1;
-    setReload((v) => v + 1);
-    try {
-      await retryWorkspaceEnvironment(jobId);
-    } finally {
-      retrying.current -= 1;
-      setReload((v) => v + 1);
-    }
-  };
   // The saved environment, which may be newer than the version this workspace is fixed to; editing
   // it changes what new tasks get.
   const openEditor = () =>
@@ -400,15 +388,14 @@ export function WorkspaceEnvironment({
         {failed ? (
           <FailedPreparation
             phase={failed.phase}
-            skipArmed={skipArmed}
-            retry={retry}
-            skip={async () => {
-              await skipWorkspaceStart(jobId);
-              setSkipArmed(true);
-            }}
+            busy={preparation.busy}
+            skipArmed={preparation.skipArmed}
+            onRetry={preparation.retry}
+            onSkip={preparation.skip}
             returnFocus={heading}
           />
         ) : null}
+        <PreparationError>{preparation.error}</PreparationError>
       </div>
 
       {bound.environment_archived ? (
