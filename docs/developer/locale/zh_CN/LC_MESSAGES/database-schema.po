@@ -1129,17 +1129,6 @@ msgid "`baseline/sandboxes.py`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid "`agent_native_session_edges`"
-msgstr ""
-
-#: ../developer/database-schema.md
-msgid ""
-"No longer used: `agent_session_forks` records from which native session a"
-" Fork came. It keeps the rows of earlier Forks until a later revision "
-"drops it."
-msgstr "已不再使用：`agent_session_forks` 记录了 Fork 来自哪个原生会话。该表保留早期 Fork 的行，直到以后的某个修订删除它。"
-
-#: ../developer/database-schema.md
 msgid "`agent_recent_requests`"
 msgstr ""
 
@@ -1300,7 +1289,7 @@ msgid "What the spans of an attempt that is over add up to: its tool calls, time
 msgstr "一次已经结束的 attempt 的各个 span 的合计：工具调用、时间和报告的 token。没有对应行的 attempt 在读取时求和，结果相同。"
 
 #: ../developer/database-schema.md
-msgid "`0197_attempt_totals.py`"
+msgid "`0199_attempt_totals.py`"
 msgstr ""
 
 #: ../developer/database-schema.md
@@ -1490,7 +1479,8 @@ msgid ""
 "One host, by its enrollment name: its `status` (`enrolling`, `online`, "
 "`draining`, `offline` or `disabled`), the hash of its credential, its "
 "slots, capacity and reported settings, the settings saved for it with the"
-" revision that counts their changes, its drain fence, the server node it "
+" revision that counts their changes, when each of its loops last "
+"succeeded (`host_loops`, `0197_host_loops.py`), its drain fence, the server node it "
 "runs on, and the lifecycle archive namespace named by the first lifecycle"
 " request granted to it since enrolling, the only one its credential may "
 "then use (the SHA-256 digest of its Compose project name, which is not "
@@ -1498,7 +1488,7 @@ msgid ""
 msgstr ""
 "一台主机，以注册名为键：`status`（`enrolling`、`online`、`draining`、`offl"
 "ine` 或 `disabled`）、凭据的哈希、槽位、容量和上报的设置、为它保存的设置及"
-"记录其变更次数的修订号、排空栅栏、它所在的服务器节点，以及它自注册以来第一"
+"记录其变更次数的修订号、各循环最近一次成功的时间（`host_loops`，`0197_host_loops.py`）、排空栅栏、它所在的服务器节点，以及它自注册以来第一"
 "个获准的生命周期请求所指明的生命周期归档命名空间——此后它的凭据只能使用这"
 "一个命名空间（即它的 Compose 项目名的 SHA-256 摘要，这个名称并不保密）。"
 
@@ -2091,16 +2081,6 @@ msgid ""
 msgstr "某个对话的 agent 进程启动时所用的所有者连接及其 `credential_revision`。"
 
 #: ../developer/database-schema.md
-msgid "`agent_model_connection_scan_keys`"
-msgstr ""
-
-#: ../developer/database-schema.md
-msgid ""
-"No longer used, and empty: earlier releases kept an encrypted copy of "
-"each key handed to a sandbox group in it. A later revision drops it."
-msgstr "已不再使用，并且是空表：早期版本会在其中保存交给沙箱组的每个密钥的加密副本。以后的某个修订会删除它。"
-
-#: ../developer/database-schema.md
 msgid "`agent_model_account_handles`"
 msgstr ""
 
@@ -2579,29 +2559,3 @@ msgid ""
 msgstr ""
 "在[升级说明](upgrade-notes.md)中记下这次改动，并运行 `make test-db-"
 "local`（[数据库测试](development.md#database-tests)）。"
-
-#~ msgid "`agent_mcp_transport_sessions`"
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Unused: nothing writes or reads it. "
-#~ "It recorded the upstream MCP protocol"
-#~ " sessions a control-plane listener "
-#~ "held."
-#~ msgstr "未使用：没有任何代码读写它。它曾记录控制平面监听进程持有的上游 MCP 协议会话。"
-
-#~ msgid "`agent_notify_mcp_changed`, `agent_notify_mcp_decided`"
-#~ msgstr "`agent_notify_mcp_changed`、`agent_notify_mcp_decided`"
-
-#~ msgid "`agent_mcp_invocations`"
-#~ msgstr ""
-
-#~ msgid "Unused: nothing writes the table."
-#~ msgstr "未使用：没有代码写入这张表。"
-
-#~ msgid ""
-#~ "Unused: nothing writes or reads it. "
-#~ "It recorded the MCP calls held for"
-#~ " the owner's approval, before agents "
-#~ "ran without tool approvals."
-#~ msgstr "未使用：没有代码写入或读取它。在 agent 不再需要工具审批之前，它记录等待所有者批准的 MCP 调用。"

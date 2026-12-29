@@ -7,7 +7,7 @@ import { useT } from '@/components/providers';
 import type { AgentJobUsageApi } from '@/lib/api/agents';
 
 import { DetailSection, EmptyNote, recordedCount } from './StepDetailParts';
-import { usageSourceKey } from '../composer/providedModels';
+import { usageSourceKey } from '@/components/features/agents/models/providedModels';
 import { reportedInput } from '../conversation/reportedInput';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Fact, Facts } from '@/components/ui/Facts';

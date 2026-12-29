@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { FormField } from '@/components/ui/FormField';
 import { formatFileSize } from '@/lib/metricFormat';
 
@@ -8,7 +9,7 @@ import { useId, useState } from 'react';
 import { createSkill, updateSkill, type SkillApi } from '@/lib/api/skills';
 import { useAction } from '@/lib/useAction';
 import { useSkillLimits } from './useSkillLimits';
-import { SkillDialog, SkillErrorMessage, SKILL_BUTTON, SKILL_PRIMARY } from './SkillDialog';
+import { SkillDialog, SkillErrorMessage } from './SkillDialog';
 import { SkillDefault } from './SkillDefault';
 import '@/lib/i18n/dictionaries/skillLibrary';
 
@@ -58,16 +59,10 @@ export function SkillEditor({
       onClose={onClose}
       footer={
         <>
-          <button type="button" className={SKILL_BUTTON} disabled={busy} onClick={onClose}>
+          <Button disabled={busy} onClick={onClose}>
             {t('skills.cancel')}
-          </button>
-          <button
-            type="submit"
-            form={formId}
-            className={`${SKILL_PRIMARY} ui-button-held`}
-            aria-disabled={busy}
-            aria-busy={busy}
-          >
+          </Button>
+          <Button type="submit" look="primary" form={formId} busy={busy}>
             {t(
               busy
                 ? 'skillLibrary.saving'
@@ -75,7 +70,7 @@ export function SkillEditor({
                   ? 'skillLibrary.saveChanges'
                   : 'skillLibrary.create',
             )}
-          </button>
+          </Button>
         </>
       }
     >

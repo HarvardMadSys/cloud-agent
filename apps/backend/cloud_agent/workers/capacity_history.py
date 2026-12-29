@@ -18,7 +18,7 @@ from cloud_agent.settings import number_setting
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from cloud_agent.ports import HostCapacityRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -33,7 +33,7 @@ PRUNE_PASS_DEADLINE_S = 10.0
 
 
 async def prune_host_capacity_history(
-    store: HostCapacityRepository, *, interval_seconds: float = PRUNE_INTERVAL_S
+    store: Storage, *, interval_seconds: float = PRUNE_INTERVAL_S
 ) -> None:
     """Delete expired capacity history, one timed pass at a time, forever."""
     succeeded = pass_recorder()
@@ -44,7 +44,7 @@ async def prune_host_capacity_history(
 
 
 async def _prune(
-    store: HostCapacityRepository,
+    store: Storage,
     *,
     limit: int = PRUNE_BATCH_SIZE,
     timeout_seconds: float = PRUNE_TIMEOUT_S,
@@ -71,13 +71,11 @@ async def _prune(
     return batch is not None
 
 
-async def _prune_batch(
-    store: HostCapacityRepository, *, limit: int, timeout_seconds: float
-) -> int | None:
+async def _prune_batch(store: Storage, *, limit: int, timeout_seconds: float) -> int | None:
     """Delete one bounded batch, or log why not and answer ``None``."""
     try:
         return await asyncio.wait_for(
-            store.prune_capacity_history(
+            store.host_capacity.prune_capacity_history(
                 older_than_seconds=number_setting("capacity_history_retention_s"),
                 limit=limit,
             ),

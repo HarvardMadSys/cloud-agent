@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { getUserProfile } from '@/lib/api/userProfile';
 import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
-import { sidebarFoldStorageKey } from '@/components/features/agents/sidebar/sidebarFoldPreference';
+import { sidebarFoldStorageKey } from '@/lib/sidebarFoldPreference';
 import type { AgentEvent, AgentJob } from '@/components/features/agents/types';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';

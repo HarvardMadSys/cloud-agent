@@ -174,7 +174,6 @@ async def test_state_changes_notify_at_commit_and_stored_events_after_it(job_sto
             job_id=job["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            from_states=("running",),
             to_state="failed",
             detail="the agent exited",
         )

@@ -18,6 +18,7 @@ from cloud_agent_host.archive.archive_failure_diagnostics import _safe_error_typ
 from cloud_agent_host.archive.running_retry import RunningRetry
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_shared.errors import SandboxError
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -89,7 +90,9 @@ class CheckpointRetryWorker:
             try:
                 if self._busy() or self._closed.is_set():
                     return
-                if self._retry(sandbox_id, retry) and this_pass is not None:
+                with bind(sandbox_id=sandbox_id):
+                    done = self._retry(sandbox_id, retry)
+                if done and this_pass is not None:
                     this_pass.succeeded()
             finally:
                 self._running = None

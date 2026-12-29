@@ -151,7 +151,6 @@ async def test_the_thread_read_pages_identically_when_other_threads_interleave(
         job_id=parent["id"],
         attempt_id=parent_claim["attempt_id"],
         lease_generation=parent_claim["lease_generation"],
-        from_states=("running",),
         to_state="failed",
     )
     for number in range(2, 5):
@@ -177,7 +176,6 @@ async def test_the_thread_read_pages_identically_when_other_threads_interleave(
             job_id=follow_up["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            from_states=("running",),
             to_state="failed",
         )
         turns.append(follow_up)

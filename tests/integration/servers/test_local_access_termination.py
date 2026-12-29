@@ -45,7 +45,7 @@ from cloud_agent.application.owner_termination import (
 )
 from cloud_agent.application.residency import close_due_residencies
 from cloud_agent.domain.accounts import AccountTransitionRefused, permissions_for
-from cloud_agent.domain.execution import CANCELLED, RUNNING
+from cloud_agent.domain.execution import CANCELLED
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
@@ -154,7 +154,6 @@ async def _end_turn(api, turn: dict[str, Any]) -> None:
         job_id=turn["job_id"],
         attempt_id=turn["attempt_id"],
         lease_generation=turn["lease_generation"],
-        from_states=(RUNNING,),
         to_state=CANCELLED,
         detail="stopped",
     )

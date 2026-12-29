@@ -31,6 +31,7 @@ const SETTINGS_HREF = '/admin/settings';
 
 const LEADS: Record<string, string> = {
   queued_for_server_update: 'Some turns are not starting',
+  queued_for_removed_host: 'Some turns are not starting',
   queue_health_unavailable: 'It is not known whether turns are starting',
 };
 

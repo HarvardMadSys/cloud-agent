@@ -22,9 +22,14 @@ from tests.support.agent_jobs import (
 from tests.support.audit import BY_ADMIN
 
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
-from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
+from cloud_agent_shared.shared_protocol import (
+    SHARED_SANDBOX_CAPABILITY,
+    SHARED_SANDBOX_RUNTIME_PINS,
+)
 
 if TYPE_CHECKING:
+    import asyncpg
+
     from cloud_agent.storage.assembly import Storage
 
 
@@ -66,9 +71,22 @@ async def enrol_host(store: Storage, host: str, capabilities: list[str]) -> None
         host=host,
         credential_hash=f"{host}-hash",
         capabilities=capabilities,
+        runtime_versions=dict(SHARED_SANDBOX_RUNTIME_PINS),
         sandbox_image_digest=BASE,
         sandbox_archive_settings_applied_revision=1,
     )
+
+
+async def register_again(pool: asyncpg.Pool, store: Storage, host: str) -> None:
+    """A Host known for a day registers anew, and has sent no heartbeat since."""
+    await pool.execute(
+        "UPDATE agent_runner_hosts SET first_seen_at = NOW() - INTERVAL '1 day' WHERE host = $1",
+        host,
+    )
+    row = await store.host_pool.register_host(
+        host=host, credential_hash=f"{host}-hash", slots_total=8
+    )
+    assert row["last_heartbeat_at"] is None
 
 
 async def claim_on_host(
@@ -160,7 +178,6 @@ async def settled_stopped_group(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     async with pool.acquire() as conn:

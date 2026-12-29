@@ -22,7 +22,6 @@ async def _finish(pool, store, claimed: dict, state: str) -> None:
         await settled(pool, store, claimed["id"])
     assert await store.attempt_commands.transition(
         job_id=claimed["id"],
-        from_states=("running",),
         attempt_id=claimed["attempt_id"],
         lease_generation=claimed["lease_generation"],
         to_state=state,

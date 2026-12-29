@@ -70,6 +70,10 @@ describe('numbers written for a reader', () => {
       .filter(({ name, source }) => name.includes('admin/') && ADDRESS.test(source))
       .map(({ name }) => name);
     expect(writers).toEqual([
+      // The old address of Servers, which only leads to the new one.
+      'app/(agents)/admin/hosts/page.tsx',
+      // Leaves the page of a server that is off the list.
+      'app/(agents)/admin/servers/[id]/ServerPage.tsx',
       // The tab that is open, not a filter.
       'app/(agents)/admin/settings/page.tsx',
       'app/(agents)/admin/useQueryFilters.ts',

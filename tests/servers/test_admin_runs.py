@@ -21,6 +21,7 @@ from cloud_agent.api import admin_runs, usage
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.schemas.admin_observability import (
+    AdminRunCounts,
     AdminRunList,
 )
 from cloud_agent_shared.trajectory.records import ATTEMPT
@@ -35,6 +36,7 @@ ADMIN = {"Authorization": "Bearer admin-observations-test"}
 PREFIX = "/admin/agent/runs"
 PATHS = [
     ("GET", PREFIX),
+    ("GET", PREFIX + "/counts"),
     ("GET", PREFIX + "/ajob_other"),
     ("GET", PREFIX + "/ajob_other/attempts/10/trajectory"),
 ]
@@ -71,6 +73,9 @@ def setup(monkeypatch):
     run = _admin_run_row()
     queries = SimpleNamespace(
         list_runs=AsyncMock(return_value=AdminRunList(runs=[], since=START, until=END)),
+        count_runs=AsyncMock(
+            return_value=AdminRunCounts(since=START, until=END, step_hours=6, counts=[])
+        ),
         get_run=AsyncMock(return_value=run),
         attempts=AsyncMock(return_value=[]),
     )
@@ -113,7 +118,10 @@ def setup(monkeypatch):
 
 @pytest.mark.parametrize(
     ("auth", "method", "path"),
-    [(auth, *route) for auth, route in zip(("missing", "invalid", "revoked"), PATHS, strict=True)],
+    [
+        (auth, *route)
+        for auth, route in zip(("missing", "invalid", "revoked", "missing"), PATHS, strict=True)
+    ],
 )
 async def test_every_read_requires_current_admin_permission(setup, method, path, auth):
     app, queries, store, owners = setup
@@ -376,3 +384,28 @@ async def test_admin_usage_preserves_the_turns_provider_source(setup):
     assert response.status_code == 200
     assert response.json()["usage"]["source"] == "personal"
     assert connection not in response.json()["usage"].__repr__()
+
+
+async def test_counts_take_the_lists_filters_and_leave_out_its_state(setup):
+    app, queries, _store, _ = setup
+    window = {"since": START.isoformat(), "until": (START + timedelta(days=7)).isoformat()}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get(
+            PREFIX + "/counts",
+            params={**window, "user_id": "other-owner", "step_hours": 12},
+            headers=ADMIN,
+        )
+        too_many = await client.get(
+            PREFIX + "/counts",
+            params={**window, "since": (START - timedelta(days=20)).isoformat(), "step_hours": 1},
+            headers=ADMIN,
+        )
+    assert response.status_code == 200, response.text
+    assert response.json()["counts"] == []
+    args = queries.count_runs.await_args.kwargs
+    assert args["filters"].user_id == "other-owner"
+    assert args["filters"].state is None
+    assert args["step_hours"] == 12
+    assert too_many.status_code == 422
+    assert "at most 400 steps" in too_many.json()["detail"]
+    queries.count_runs.assert_awaited_once()

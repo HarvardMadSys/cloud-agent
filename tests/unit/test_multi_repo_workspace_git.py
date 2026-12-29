@@ -14,6 +14,7 @@ from tests.support.jobs import _attach_shared_workspace, _build_app
 from tests.support.owners import on_connection, use_session_secret
 from tests.support.process_backend import ProcessBackend
 
+from cloud_agent.application.chat_workspace import ChatWorkspace
 from cloud_agent.schemas.workspace import (
     AgentGitWorkspaceMetadataResponse,
     AgentGitWorkspaceResponse,
@@ -311,10 +312,10 @@ def test_workspace_git_routes_check_all_project_repo_entitlements_and_forward_mo
                 ],
             }
 
-    async def _fake_manager(_store: Any, _job: Any) -> _StubManager:
-        return _StubManager()
+    async def opened(_job: Any, repositories: Any, _store: Any) -> ChatWorkspace:
+        return ChatWorkspace("athr", _StubManager(), repositories)  # type: ignore[arg-type]
 
-    monkeypatch.setattr("cloud_agent.api.workspace._sandbox_manager_for_job", _fake_manager)
+    monkeypatch.setattr(ChatWorkspace, "at_host", opened)
 
     meta_res = client.get(f"/v1/agent/jobs/{job['id']}/git/metadata")
     assert meta_res.status_code == 200, meta_res.text

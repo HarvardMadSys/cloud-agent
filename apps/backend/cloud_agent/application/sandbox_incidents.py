@@ -24,8 +24,8 @@ from cloud_agent_shared.sandbox_incidents import (
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from cloud_agent.ports.sandbox_incidents import SandboxIncidentRepository
     from cloud_agent.schemas.hosts import RetainedSandboxBeat
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -76,7 +76,7 @@ def _notice(row: dict[str, Any]) -> dict[str, Any] | None:
 
 
 async def record_heartbeat_incidents(
-    store: SandboxIncidentRepository, host: str, retained: Sequence[RetainedSandboxBeat]
+    store: Storage, host: str, retained: Sequence[RetainedSandboxBeat]
 ) -> bool:
     """Store each reported group's incidents, and show new ones in the turns they broke.
 
@@ -88,7 +88,7 @@ async def record_heartbeat_incidents(
         if not group.incidents:
             continue
         try:
-            await store.record_sandbox_incidents(
+            await store.sandbox_incidents.record_sandbox_incidents(
                 host=host,
                 sandbox_id=group.sandbox_id,
                 generation=group.generation,
@@ -192,18 +192,18 @@ class SandboxNotes:
         )
 
 
-async def _show_unsaved(store: SandboxIncidentRepository, claim: Mapping[str, Any]) -> None:
+async def _show_unsaved(store: Storage, claim: Mapping[str, Any]) -> None:
     """Show in this turn that the sandbox's last stop left no copy of it, if none came since.
 
     The stop comes after the turn it follows, so no turn was running to show it in.
     """
-    unsaved = await store.untold_incidents(
+    unsaved = await store.sandbox_incidents.untold_incidents(
         thread_id=str(claim["thread_id"]), kinds=sorted(KINDS_SHOWN_IN_NEXT_TURN), limit=1
     )
     if unsaved is None or not unsaved["rows"]:
         return
     kind = str(unsaved["rows"][0]["event_type"]).removeprefix("incident.")
-    await store.show_in_attempt(
+    await store.sandbox_incidents.show_in_attempt(
         attempt_id=int(claim["attempt_id"]),
         lease_generation=int(claim["lease_generation"]),
         job_id=str(claim["id"]),
@@ -211,7 +211,7 @@ async def _show_unsaved(store: SandboxIncidentRepository, claim: Mapping[str, An
     )
 
 
-async def sandbox_notes(store: SandboxIncidentRepository, claim: Mapping[str, Any]) -> SandboxNotes:
+async def sandbox_notes(store: Storage, claim: Mapping[str, Any]) -> SandboxNotes:
     """What this claim tells the agent about its sandbox; marks what it told.
 
     The mark moves the chat's cursor only once this attempt's ``turn_started`` event
@@ -221,11 +221,13 @@ async def sandbox_notes(store: SandboxIncidentRepository, claim: Mapping[str, An
     attempt_id = int(claim["attempt_id"])
     browser = int(claim.get("turn_no") or 1) <= 1
     try:
-        untold = await store.untold_incidents(thread_id=thread_id, kinds=_TOLD_KINDS, limit=50)
+        untold = await store.sandbox_incidents.untold_incidents(
+            thread_id=thread_id, kinds=_TOLD_KINDS, limit=50
+        )
         if untold is None:
             return SandboxNotes(browser=browser)
         await _show_unsaved(store, claim)
-        await store.mark_attempt_incidents(
+        await store.sandbox_incidents.mark_attempt_incidents(
             attempt_id=attempt_id, thread_id=thread_id, through_id=int(untold["through_id"])
         )
     except Exception:

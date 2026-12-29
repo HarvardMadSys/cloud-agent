@@ -91,7 +91,7 @@ test.describe('beside the task list at 1,100px', () => {
     const heights = await lines.evaluateAll((rows) => rows.map((row) => row.clientHeight));
     expect(new Set(heights).size).toBe(1);
     await lines.nth(1).getByRole('link').click();
-    await expect(page).toHaveURL(/\/admin\/hosts\?server=alloc-maple$/);
+    await expect(page).toHaveURL(/\/admin\/servers\/alloc-maple$/);
   });
 
   test('the lower parts sit two to a row, and both columns start at the same places', async ({
@@ -106,6 +106,33 @@ test.describe('beside the task list at 1,100px', () => {
     expect(changes.x).toBe(users.x);
     expect(users.width).toBe(turns.width);
     expect(await spill(page)).toBe(0);
+  });
+
+  test('the leases share one axis, and pressing anywhere on a row opens the lease', async ({
+    page,
+  }) => {
+    await page.goto('/admin');
+    const leases = part(page, 'Leases ending first');
+    const rows = leases.getByRole('listitem');
+    await expect(rows).toHaveText([
+      'elm2 days leftRenewal refused',
+      'maple5 days leftRenews itself',
+      'hazel6 days leftRenews itself',
+      'birch11 days leftRenews itself',
+      'cedar16 days leftRenews itself',
+    ]);
+    const bars = await leases.locator('[data-lease-bar]').evaluateAll((marks) =>
+      marks.map((mark) => {
+        const { left, width } = mark.getBoundingClientRect();
+        return { left, width };
+      }),
+    );
+    expect(new Set(bars.map(({ left }) => left)).size).toBe(1);
+    expect(bars.map(({ width }) => width)).toEqual(
+      bars.map(({ width }) => width).sort((one, two) => one - two),
+    );
+    await rows.nth(3).click();
+    await expect(page).toHaveURL(/\/admin\/servers\/alloc-birch\/lease$/);
   });
 
   test('the headline figures fill two rows of three, each row in line with the page', async ({

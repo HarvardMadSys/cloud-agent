@@ -61,7 +61,9 @@ _STATUS_BY_KIND = {
     "invalid": 400,
     "forbidden": 403,
     "not_found": 404,
+    "timed_out": 408,
     "conflict": 409,
+    "too_large": 413,
     "limited": 429,
     "unprocessable": 422,
 }

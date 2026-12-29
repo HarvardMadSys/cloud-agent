@@ -17,7 +17,7 @@ import { BelowRead } from '@/components/ui/BelowRead';
 import { ContextInsights } from './ContextInsights';
 import { UsageHistory } from './UsageHistory';
 import { ContainersOutline } from './UsageOutlines';
-import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
 import {
   CONTAINERS_PAGE,
   FIRST_USAGE_RANGE,
@@ -30,7 +30,7 @@ import { ShowMore } from '@/components/ui/ShowMore';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import { FOOTNOTE, LIST_ROW, LoadError, MORE_ROW, RangeSelect, errorKey } from './UsageParts';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
-import { STATE_ORDER, decimal, formatMemory, relativeTime } from './usagePresent';
+import { STATE_ORDER, decimal, formatMemory, relativeTime } from '@/lib/api/usagePresent';
 import '@/lib/i18n/dictionaries/usage';
 import '@/lib/i18n/dictionaries/context';
 

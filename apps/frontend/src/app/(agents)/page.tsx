@@ -1,4 +1,4 @@
-import { DocumentTitle } from '@/components/DocumentTitle';
+import { DocumentTitle } from '@/components/ui/DocumentTitle';
 import { TaskComposer } from '@/components/features/agents/composer/TaskComposer';
 import { TaskPageAhead } from './TaskPageAhead';
 

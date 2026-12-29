@@ -13,10 +13,6 @@ from cloud_agent.api._local_auth import terminal_open_fence
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._parameters import IdempotencyKey  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api._progress_answer import answer_with_progress
-from cloud_agent.api._workspace_access import (
-    _fenced_sandbox_manager,
-    _registered_sandbox_manager,
-)
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
     get_owner_directory,
@@ -27,7 +23,10 @@ from cloud_agent.api.deps import (
 )
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.hosts import authenticate_host
-from cloud_agent.domain.errors import Unavailable
+from cloud_agent.application.chat_terminals import open_terminals
+from cloud_agent.application.chat_workspace import ChatWorkspace, NoWorkspaceHost
+from cloud_agent.application.workspace_repositories import every_repository
+from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.environments.environments import (
@@ -55,6 +54,7 @@ from cloud_agent.schemas.environments import (
     described,
 )
 from cloud_agent.source_control.entitlement import (
+    RepoAccessUnavailable,
     RepoNotAllowed,
     RepoRenamed,
     RepoWithheld,
@@ -893,6 +893,10 @@ async def workspace_environment(
     return view
 
 
+#: Why an action's command was not started.
+_RunRefused = (HTTPException, EnvironmentAccessRevoked, Refused, Unavailable, SandboxManagerError)
+
+
 async def _action_context(
     user: dict[str, Any],
     store: Any,
@@ -901,20 +905,21 @@ async def _action_context(
     *,
     recheck_team_access: bool = True,
 ) -> tuple[JobRow, Any]:
-    from cloud_agent.api.workspace import _terminal_owner_workspace
+    from cloud_agent.api._owner_auth import _owned_job
 
     job_id = run.get("job_id")
     if not job_id:
         raise HTTPException(409, "Action workspace has no current job")
-    return await _terminal_owner_workspace(
-        job_id=job_id,
-        user=user,
+    job = await _owned_job(store.conversation_queries, job_id, user)
+    workspace = await open_terminals(
+        job,
+        user,
         store=store,
         app_credentials=credentials,
-        require_ready=False,
         recheck_entitlement=False,
         recheck_team_access=recheck_team_access,
     )
+    return job, workspace.host
 
 
 @router.post(
@@ -937,7 +942,6 @@ async def start_action(
     ``starting``, and the same key asks for it again. A read of the run settles it.
     """
     from cloud_agent.api._owner_auth import _owned_job
-    from cloud_agent.api.workspace import _terminal_owner_workspace
 
     store = require_store(store)
     job = await _owned_job(store.conversation_queries, job_id, user)
@@ -954,10 +958,14 @@ async def start_action(
     if run["state"] != "starting":
         return run
     try:
-        job, broker = await _terminal_owner_workspace(
-            job_id=job_id, user=user, store=store, app_credentials=credentials, require_ready=True
+        job = await _owned_job(store.conversation_queries, job_id, user)
+        workspace = await open_terminals(
+            job, user, store=store, app_credentials=credentials, require_ready=True
         )
-    except (HTTPException, SandboxManagerError) as exc:
+    except RepoAccessUnavailable:
+        # GitHub gave no answer, so nothing is refused: the same key asks again.
+        raise
+    except _RunRefused as exc:
         # An earlier request with this key may have started the command.
         if not created:
             raise
@@ -965,7 +973,7 @@ async def start_action(
             user["user_id"], run["id"], _refused_action_result(exc)
         )
     bound = await store.environments.get_environment_binding(user["user_id"], run["binding_id"])
-    broker = _fenced_sandbox_manager(store, job, broker)
+    broker = workspace.host
     try:
         async with terminal_open_fence(
             store, str(user["user_id"]), broker, str(job["thread_id"])
@@ -979,7 +987,7 @@ async def start_action(
                 run_id=run["id"],
             )
             opened["terminal"] = terminal
-    except (HTTPException, SandboxManagerError) as exc:
+    except _RunRefused as exc:
         result = await _result_after_refusal(
             broker,
             str(job["thread_id"]),
@@ -1005,11 +1013,9 @@ async def start_action(
     return updated
 
 
-def _refused_action_result(exc: HTTPException | SandboxManagerError) -> dict[str, Any]:
+def _refused_action_result(exc: Exception) -> dict[str, Any]:
     """The result of a run whose command was never started, with the reason as its output."""
-    reason: Any = exc.message if isinstance(exc, SandboxManagerError) else exc.detail
-    if isinstance(reason, dict):
-        reason = (reason.get("error") or {}).get("message")
+    reason = exc.detail if isinstance(exc, HTTPException) else str(exc)
     return {"state": "failed", "output": str(reason or "The action could not be started.")}
 
 
@@ -1017,7 +1023,7 @@ async def _result_after_refusal(
     broker: Any,
     thread_id: str,
     run_id: str,
-    refusal: HTTPException | SandboxManagerError,
+    refusal: Exception,
     *,
     created: bool,
     opened: bool,
@@ -1027,7 +1033,7 @@ async def _result_after_refusal(
     ``created`` is false for a repeat of the request. The first one may be starting the command, so
     only what the host says settles that run.
     """
-    if isinstance(refusal, HTTPException):
+    if not isinstance(refusal, SandboxManagerError):
         # The fence's: before the request was sent, or for a terminal that it ended itself.
         if created and not opened:
             return _refused_action_result(refusal)
@@ -1169,19 +1175,18 @@ async def retry_preparation(
     await _job_entitled(store, user["user_id"], job, credentials)
     if not job.get("environment_binding_id"):
         raise HTTPException(409, "Workspace has no environment binding")
-    broker = await _registered_sandbox_manager(store, job)
-    if broker is None:
-        raise HTTPException(503, "Workspace host is unavailable")
+    try:
+        workspace = await ChatWorkspace.at_host(job, every_repository(job), store)
+    except NoWorkspaceHost as exc:
+        raise HTTPException(503, "Workspace host is unavailable") from exc
     bound = await store.environments.get_environment_binding(
         user["user_id"], job["environment_binding_id"]
     )
-    # Preparation can start the stopped container.
-    fenced = _fenced_sandbox_manager(store, job, broker)
 
     async def prepare(report: ReportProgress | None) -> EnvironmentPreparationReceipt:
         if report is not None:
             report({"state": "preparing"})
-        receipt = await fenced.prepare_environment(str(job["thread_id"]), bound)
+        receipt = await workspace.host.prepare_environment(str(job["thread_id"]), bound)
         await store.environments.record_environment_preparation(
             user["user_id"], str(job["thread_id"]), receipt
         )

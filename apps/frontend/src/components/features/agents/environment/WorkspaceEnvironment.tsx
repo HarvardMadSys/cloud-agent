@@ -9,6 +9,7 @@ import { isTemporaryWorkspace, namedProjectId } from '@/lib/temporaryWorkspace';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { getAgentConfig } from '@/lib/api/agents';
 import { getNamedProject, type NamedProjectApi } from '@/lib/api/projects';
 import {
@@ -431,10 +432,8 @@ export function WorkspaceEnvironment({
                     </span>
                     {run ? <StateBadge state={run.state} /> : null}
                     {running ? (
-                      <button
-                        type="button"
-                        className="ui-button ui-button-secondary ui-button-held"
-                        aria-disabled={busy}
+                      <Button
+                        held={busy}
                         onClick={() =>
                           void perform(async () => {
                             const result = await stopEnvironmentAction(run.id);
@@ -450,12 +449,10 @@ export function WorkspaceEnvironment({
                         }
                       >
                         {t('environment.stop')}
-                      </button>
+                      </Button>
                     ) : (
-                      <button
-                        type="button"
-                        className="ui-button ui-button-secondary ui-button-held"
-                        aria-disabled={busy}
+                      <Button
+                        held={busy}
                         onClick={() =>
                           void perform(async () => {
                             // The same key for a retry after a lost response, so the command is not
@@ -480,15 +477,11 @@ export function WorkspaceEnvironment({
                         }
                       >
                         {t('environment.run')}
-                      </button>
+                      </Button>
                     )}
-                    <button
-                      type="button"
-                      className="ui-button ui-button-ghost"
-                      onClick={onTerminal}
-                    >
+                    <Button look="ghost" onClick={onTerminal}>
                       {t('environment.openOutput')}
-                    </button>
+                    </Button>
                   </div>
                   <code className="block truncate font-mono text-xs text-secondary">
                     {action.command}
@@ -547,10 +540,8 @@ export function WorkspaceEnvironment({
         )}
         {bound.binding_id ? (
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              className="ui-button ui-button-secondary ui-button-held"
-              aria-disabled={busy}
+            <Button
+              held={busy}
               onClick={() =>
                 void perform(async () => {
                   await refreshWorkspaceRuntime(jobId, bound.runtime_revision ?? 0);
@@ -559,7 +550,7 @@ export function WorkspaceEnvironment({
               }
             >
               {t('environment.refreshRuntime')}
-            </button>
+            </Button>
             <About name={t('environment.refreshRuntime')}>{t('environment.runtimeHint')}</About>
           </div>
         ) : null}
@@ -567,14 +558,9 @@ export function WorkspaceEnvironment({
 
       {/* The editor gives focus back on closing to the control that had it on opening: this one
           keeps it while the editor loads. */}
-      <button
-        type="button"
-        className="ui-button ui-button-secondary ui-button-held"
-        aria-disabled={busy}
-        onClick={() => void openEditor()}
-      >
+      <Button held={busy} onClick={() => void openEditor()}>
         {t(editLabel)}
-      </button>
+      </Button>
       {shownError ? (
         <ErrorText role="alert" className="text-sm">
           {shownError}

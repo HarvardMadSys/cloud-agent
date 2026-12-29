@@ -13,9 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.domain.execution import CANCELLED, FAILED
 from cloud_agent.ports.residency import EndedResidencies
-from cloud_agent.storage._sql.hosts import INTERRUPTED_JOB_SQL
 from cloud_agent.storage._sql.sandbox_transitions import (
     MARK_MEMBERS_SQL,
     MARK_STALE_MEMBERS_SQL,
@@ -36,21 +34,6 @@ CONNECTION_CHANGED = (
     "This response was stopped because its model connection was changed, turned off or deleted."
 )
 ACCESS_ENDED = "This response was stopped because Agent access ended for this account."
-
-#: What a stopped turn's reason goes on with when its chat was lost all the same.
-_CHAT_LOST = "The agent did not end its turn properly, so this chat cannot go on. Start a new task."
-
-#: The reason a stopped turn ends with, before the text of whoever ends it: its host knows only
-#: that it was stopped, and names the owner.
-STOP_REASON_FIRST = "COALESCE(j.stop_reason, {detail}, j.detail)"
-
-
-def ended_detail(state: str, detail: str) -> str:
-    """The detail a turn ends with, of the SQL ``state`` it ends in and the ``detail`` given."""
-    return (
-        f"CASE WHEN {state} = '{CANCELLED}' OR {INTERRUPTED_JOB_SQL} "
-        f"THEN {STOP_REASON_FIRST.format(detail=detail)} ELSE COALESCE({detail}, j.detail) END"
-    )
 
 
 async def end_residencies(conn: Any, thread_ids: Sequence[str]) -> EndedResidencies:
@@ -77,17 +60,6 @@ async def _end(
     stopping = await conn.fetch(mark, threads, connection_id, STOPPED_TURN_LIMIT_S)
     released = await conn.fetch(release, threads, connection_id)
     return EndedResidencies([dict(row) for row in released], [dict(row) for row in stopping])
-
-
-async def say_chat_lost(conn: Any, job_id: str) -> None:
-    """Tell the owner of a turn the platform stopped that its chat is lost too."""
-    await conn.execute(
-        "UPDATE agent_jobs SET detail = stop_reason || ' ' || $2, updated_at = NOW() "
-        "WHERE id = $1 AND stop_reason IS NOT NULL AND state = ANY($3::text[])",
-        job_id,
-        _CHAT_LOST,
-        [CANCELLED, FAILED],
-    )
 
 
 async def release_due_residencies(conn: Any, thread_id: str | None = None) -> None:

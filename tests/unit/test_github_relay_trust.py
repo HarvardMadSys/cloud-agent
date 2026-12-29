@@ -10,11 +10,8 @@ from types import SimpleNamespace
 import pytest
 from tests.unit.test_chat_sandbox import _inspect_payload
 
-from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_UID_BASE,
-    ChatSandboxManager,
-    ChatSandboxSpec,
-)
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.exact_container import ExactContainer
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxSpec
@@ -247,7 +244,7 @@ def test_a_terminal_trusts_the_relay(monkeypatch):
         lambda _manager, _spec: trust_env(),
     )
 
-    manager.spawn_terminal(spec, rows=24, cols=80)
+    manager.terminals.spawn(spec, rows=24, cols=80)
 
     argv, kwargs = popens[0]
     terminal = _exec_env(argv, kwargs.get("env") or {})
