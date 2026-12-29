@@ -3,7 +3,7 @@ import localFont from 'next/font/local';
 import { cookies, headers } from 'next/headers';
 
 import '../styles/globals.css';
-import { Providers } from '@/components/providers';
+import { Providers } from './Providers';
 import { agentApiBase } from '@/config/env';
 import { readRequestSession } from '@/config/session.server';
 import { readRuntimeSiteConfig } from '@/config/site.server';

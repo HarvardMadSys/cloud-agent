@@ -683,6 +683,122 @@ msgstr ""
 "没有发送结果，或者数据库拒绝了它。日志中的 `agent_settled_outcome_not_stored` "
 "表示结算已经记录，但没有保存结果；`agent_settled_outcome_refused` 表示回收器无法应用保存的结果。"
 
+#: ../developer/runner-lease-troubleshooting.md:172
+msgid "Whether a turn that could not start is tried again"
+msgstr "无法启动的轮次是否会再试一次"
+
+#: ../developer/runner-lease-troubleshooting.md:174
+msgid ""
+"The runner says why the turn did not start, and **the control plane "
+"decides** what becomes of it. `POST /v1/agent/worker/jobs/<job>/start-"
+"failed` names the reason and changes nothing. If the answer is "
+"`goes_back`, the runner releases the turn to the queue. Otherwise it "
+"finishes the turn as failed, with the sentence that it wrote for the "
+"owner. The control plane logs each decision as `agent_turn_start_failed`."
+" The rules are in `domain/turn_endings.py`:"
+msgstr ""
+"runner 说明轮次为什么没有启动，\\ **由控制平面决定**\\ 接下来怎么处理。`POST "
+"/v1/agent/worker/jobs/<job>/start-failed` 只说明原因，不改动任何内容。如果回答是 "
+"`goes_back`，runner 把轮次释放回队列；否则 runner 让轮次以失败结束，并附上它写给所有者的说明。控制平面把每次决定记录为 "
+"`agent_turn_start_failed`。规则在 `domain/turn_endings.py` 中："
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "Reason"
+msgstr "原因"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "The turn fails"
+msgstr "轮次何时失败"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "Otherwise no host claims it for"
+msgstr "否则，多长时间内没有主机认领它"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "`control_plane_unavailable`, `sandbox_manager_timeout`, `sandbox_stopped`"
+msgstr ""
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "On the third attempt"
+msgstr "第三次尝试时"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "`sandbox_out_of_processes`"
+msgstr ""
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "On the fifth attempt"
+msgstr "第五次尝试时"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "`sandbox_manager_unavailable`"
+msgstr ""
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "15 minutes after the first hand-back"
+msgstr "第一次放回队列 15 分钟后"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "30 seconds, doubling up to four minutes"
+msgstr "30 秒，每次加倍，最长四分钟"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "`sandbox_restore_failed`, `sandbox_checkpoint_invalid`"
+msgstr ""
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "Once its checkpoint is given up"
+msgstr "它的检查点被放弃之后"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "30 seconds, and until the restore is due"
+msgstr "30 秒，并且要等到可以再次恢复时"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "`sandbox_busy`, `sandbox_disk_full`, `source_stopped`, `launch_failed`"
+msgstr ""
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "Never"
+msgstr "从不"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid ""
+"`claim_failed`, `credential_unavailable` (the control plane gives its own"
+" claim back)"
+msgstr "`claim_failed`、`credential_unavailable`\\ （控制平面归还自己的认领）"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid ""
+"`host_not_online`, `fork_in_progress` (the control plane refuses the "
+"reservation)"
+msgstr "`host_not_online`、`fork_in_progress`\\ （控制平面拒绝预留）"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "No time: a claim refuses the turn until the reason has passed"
+msgstr "不等待：在原因消失之前，认领会拒绝该轮次"
+
+#: ../developer/runner-lease-troubleshooting.md:191
+msgid ""
+"Every attempt counts, whatever ended it, except those that were handed "
+"back for `sandbox_manager_unavailable`. A runner that gets no decision "
+"uses the same rules itself, as it did in the release before. The host "
+"service releases a turn that its child never accepted (`launch_failed`) "
+"without the question."
+msgstr ""
+"每次尝试都计入，不论它因为什么结束，只有因 `sandbox_manager_unavailable` 放回队列的除外。没有得到决定的 "
+"runner 会像上一个版本那样，自己使用同样的规则。如果子进程从未接受轮次（`launch_failed`），主机服务会直接释放它，不再询问。"
+
+#: ../developer/runner-lease-troubleshooting.md:196
+msgid ""
+"A report of `failed` is refused with 503 when the turn's prompt was never"
+" sent and its sandbox manager gives the control plane no answer. The turn"
+" is then left to its lease, whose end returns it to the queue while it "
+"has attempts. So a turn can go back once more after its 15 minutes."
+msgstr ""
+"如果轮次的提示词从未发送，而且它的 sandbox manager 没有回答控制平面，`failed` 报告会以 503 "
+"被拒绝。这时轮次留给租约处理：租约结束时，只要还有尝试次数，它就会回到队列。因此，轮次在 15 分钟之后还可能再回到队列一次。"
+
 #: ../developer/runner-lease-troubleshooting.md:154
 msgid "When a retained conversation can continue"
 msgstr "保留对话什么时候还能继续"

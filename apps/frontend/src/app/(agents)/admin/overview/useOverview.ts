@@ -18,6 +18,7 @@ import { usage } from '../reads/usage';
 import type { SandboxInventorySnapshot } from '../sandboxes/inventorySync';
 import { listed } from '../settings/settingSecrets';
 import { useAdminRead } from '../useAdminRead';
+import { useFailure } from '../useFailure';
 import { windowFor } from '../usage/present';
 import type { AttentionReads } from './attention';
 import { dayTime, USAGE_DAYS } from './present';
@@ -106,14 +107,6 @@ function problemOf(sources: Record<keyof OverviewReads, Source<unknown>>, unsent
       again.forEach((part) => sources[part].retry());
     },
   };
-}
-
-/** Why the last read failed, also while the next one is under way: that is no answer yet. */
-function useFailure(error: string | null, waiting: boolean): string | null {
-  const [last, setLast] = useState(error);
-  const failure = error ?? (waiting ? last : null);
-  if (failure !== last) setLast(failure);
-  return failure;
 }
 
 function useShared<T>(

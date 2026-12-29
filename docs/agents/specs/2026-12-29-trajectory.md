@@ -142,7 +142,7 @@ One port, `Trajectories`, reads the log and its spans for the pages that show st
 ```python
 await trajectories.turn(job_id)                       # its attempts, and what each adds up to
 await trajectories.attempt(job_id=…, attempt_id=…)    # one attempt with its spans, without texts
-await trajectories.history(job_id=…, before=…)        # the conversation: spans with their texts
+await trajectories.page(job_id=…, before=…)           # the conversation: spans with their texts
 await trajectories.news(job_id=…, after=…)            # the records after a place, for a stream
 await trajectories.records(job_id=…, attempt_id=…)    # the log as it is stored
 ```

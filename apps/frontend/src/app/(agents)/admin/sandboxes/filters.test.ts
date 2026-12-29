@@ -32,7 +32,7 @@ describe('the filters in the address', () => {
   it('leave out every default, and read a value the page does not offer as its default', () => {
     expect(queryFromSandboxFilters(DEFAULT_SANDBOX_FILTERS)).toBe('');
     expect(
-      sandboxFiltersFromQuery('state=gone&activity=busy&sort=size&order=sideways&archived=yes'),
+      sandboxFiltersFromQuery('state=gone&activity=asleep&sort=size&order=sideways&archived=yes'),
     ).toEqual(DEFAULT_SANDBOX_FILTERS);
     // A sort's own direction is its default, and is left out.
     expect(sandboxFiltersFromQuery('sort=created').sort).toEqual({

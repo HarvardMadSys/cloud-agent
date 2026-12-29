@@ -395,6 +395,7 @@ async def test_a_round_whose_attempt_was_aborted_costs_nothing(job_store, job_po
         job_id=claimed["id"],
         attempt_id=claimed["attempt_id"],
         lease_generation=claimed["lease_generation"],
+        retry_after_seconds=0,
     )
     assert await _rounds_used(job_store, job["thread_id"]) == 0
 

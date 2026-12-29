@@ -117,7 +117,7 @@ async def test_a_log_of_an_earlier_release_is_made_again_and_stays_until_then(
     await _end(job_pool)
 
     job_id = await job_pool.fetchval("SELECT id FROM agent_jobs")
-    page = await job_store.trajectories.history(job_id=job_id, user_id="user-1", limit=10)
+    page = await job_store.trajectories.page(job_id=job_id, user_id="user-1", limit=10)
     assert (await _settle(job_store)).attempts == 1
 
     [until_then] = page.attempts

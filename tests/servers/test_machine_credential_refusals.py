@@ -111,6 +111,7 @@ JOB_ROUTES: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
     ),
     ("POST", "terminals/suspend", {"phase": "workspace_preparing"}),
     ("POST", "terminals/resume", None),
+    ("POST", "start-failed", {"reason": "launch_failed"}),
     ("POST", "release", {"reason": "launch_failed"}),
     ("POST", "finish", {"state": "succeeded"}),
     ("POST", "questions:changed", None),

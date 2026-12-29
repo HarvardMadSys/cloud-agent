@@ -1317,7 +1317,9 @@ msgid ""
 "declared this way. The others still name their path on each side, with "
 "`route`. The runner calls six of those: the initial archive and its status, "
 "the preparation of an environment and its cancellation, SSH access, and the "
-"health check."
+"health check. The routes about a chat's workspace already have their "
+"refusals there. The control plane asks an error which one it is with "
+"`refused_with`, which also knows what a host says that is not updated yet."
 msgstr ""
 "runner 调用的路由只声明一次，即 `cloud_agent_shared/contract/` 中的一个 "
 "`Call`：它的方法和路径、请求和应答的类型、可能的拒绝及每种拒绝告知调用方的内容、调用方等待多久，以及该请求能否重发。路由的处理函数用 "
@@ -1325,6 +1327,7 @@ msgstr ""
 "则发送它，因此两侧在这些内容上不会不一致。一轮的应答是流：它的 `Call` 以 `Lines` 应答，处理函数用 `streams` "
 "指明它。安装快照的路由、成员的启动、各步骤和轮次的路由，以及主机设置、策略和清单的路由已经这样声明；其他路由仍在每一侧各自写明路径，用的是 `route`。其中 "
 "runner 会调用六个：初始归档及其状态、环境的准备及其取消、SSH 访问，以及健康检查。"
+"关于聊天工作区的路由，其拒绝已经在那里声明。控制面用 `refused_with` 询问一个错误是哪一种拒绝，它也能识别尚未更新的主机所用的说法。"
 
 #: ../developer/code-structure.md:165
 msgid ""
@@ -1382,8 +1385,9 @@ msgstr "`turn/startup_stages.py` 在每一轮中上报其启动的各个阶段�
 #: ../developer/code-structure.md:173
 msgid ""
 "`turn/startup_requests.py` repeats the requests made before the prompt, "
-"and decides when a turn goes back to the queue;"
-msgstr "`turn/startup_requests.py` 重复提示词之前的请求，并决定轮次何时回到队列；"
+"and asks the control plane whether a turn that could not start is tried "
+"again;"
+msgstr "`turn/startup_requests.py` 重复提示词之前的请求，并询问控制平面无法启动的轮次是否要再试一次；"
 
 #: ../developer/code-structure.md:175
 msgid "`turn/turn_stream.py` relays the admitted turn;"

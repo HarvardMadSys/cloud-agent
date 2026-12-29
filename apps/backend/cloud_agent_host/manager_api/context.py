@@ -35,6 +35,7 @@ from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,
     MANAGER_NOT_READY,
     OWNER_READABLE_HEADER,
+    RunsNotEnded,
     SessionBusy,
     SessionLeaseLost,
     conflict_refusal,
@@ -43,8 +44,13 @@ from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
 from cloud_agent_shared import log_context
-from cloud_agent_shared.contract.call import INVALID, NOT_FOUND, UNAVAILABLE
-from cloud_agent_shared.contract.manager_members import GONE, ContainerChange
+from cloud_agent_shared.contract.call import INVALID, UNAVAILABLE
+from cloud_agent_shared.contract.manager_members import (
+    BUSY,
+    GONE,
+    WORKSPACE_MISSING,
+    ContainerChange,
+)
 from cloud_agent_shared.contract.manager_start import (
     AGENT_NOT_STARTED,
     RESTORE_FAILED,
@@ -54,6 +60,7 @@ from cloud_agent_shared.contract.manager_start import (
     SignInNeeded,
     StagesHad,
 )
+from cloud_agent_shared.contract.manager_workspaces import RUNS_NOT_ENDED
 from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER, parse_start_fence
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -180,6 +187,8 @@ def _translated(exc: Exception, safe_detail: str | None) -> Refused:
         return Refused(RESTORE_FAILED, brief, read)
     if isinstance(exc, (RetainedChatLost, NativeSessionGone)):
         return Refused(GONE, detail)
+    if isinstance(exc, RunsNotEnded):
+        return Refused(RUNS_NOT_ENDED, detail, headers={CONFLICT_HEADER: BUSY.code})
     if isinstance(exc, (SessionBusy, SessionLeaseLost)):
         # Its code tells a caller which conflict it is, and so whether to ask again.
         conflict = conflict_refusal(exc)
@@ -439,7 +448,7 @@ class ManagerContext:
         """Resolve the only supported workspace shape: a shared chat member."""
         owner = self.require_shared_supervisor()
         if not workspace_id.startswith("athr_") or not owner.owns(workspace_id):
-            raise Refused(NOT_FOUND, "shared chat workspace is not materialized")
+            raise Refused(WORKSPACE_MISSING, "shared chat workspace is not materialized")
         return owner
 
     def retained_operation(
@@ -469,7 +478,7 @@ class ManagerContext:
             retained = owner.backend(workspace_id, network_proved_at=admitted_from)
             return active.answer(operation(retained, active))
         except RetainedWorkspaceError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+            raise Refused(exc.refusal, exc.message) from exc
         except (SandboxError, ValueError) as exc:
             raise supervisor_error(exc, safe_detail=workspace_error_detail(exc)) from exc
         finally:
@@ -540,7 +549,7 @@ class ManagerContext:
         except TimeoutError as exc:
             if not limit.expired():
                 raise
-            raise HTTPException(status_code=503, detail=NOT_BEGUN) from exc
+            raise Refused(UNAVAILABLE, NOT_BEGUN) from exc
 
     async def ordered_step(
         self, order: str, function: Callable[..., _Result], /, *args: Any, **kwargs: Any

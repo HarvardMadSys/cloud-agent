@@ -60,7 +60,7 @@ async def _pages(
     store: Storage, job_id: str, reader: TrajectoryReader, limit: int, **more: Any
 ) -> HistoryPlace | None:
     """Read one page into ``reader`` and answer with the next place."""
-    page = await store.trajectories.history(job_id=job_id, user_id=OWNER, limit=limit, **more)
+    page = await store.trajectories.page(job_id=job_id, user_id=OWNER, limit=limit, **more)
     assert page is not None
     told = json.loads(history_json(page))
     assert sum(len(log["spans"]) for log in told["attempts"]) <= limit
@@ -174,7 +174,7 @@ async def test_only_the_owner_reads_and_nobody_a_deleted_conversation(
     trajectories = job_store.trajectories
 
     other = {"job_id": job_id, "user_id": "user-2"}
-    assert await trajectories.history(**other, limit=1) is None
+    assert await trajectories.page(**other, limit=1) is None
     assert await trajectories.news(**other, after=LogPlace(), limit=1) is None
     # An attempt is read as one of its own turn only.
     asked: dict[str, Any] = {"attempt_id": attempt_id, "spans": None, "after": 0, "limit": 9}
@@ -185,7 +185,7 @@ async def test_only_the_owner_reads_and_nobody_a_deleted_conversation(
         job_id,
     )
     mine = {"job_id": job_id, "user_id": OWNER}
-    assert await trajectories.history(**mine, limit=1) is None
+    assert await trajectories.page(**mine, limit=1) is None
     assert await trajectories.news(**mine, after=LogPlace(), limit=1) is None
 
 
@@ -200,7 +200,7 @@ async def test_an_attempt_without_records_is_told_of_once(
     before: HistoryPlace | None = None
     told: list[list[int]] = []
     while not told or before is not None:
-        page = await job_store.trajectories.history(
+        page = await job_store.trajectories.page(
             job_id=job_id, user_id=OWNER, limit=9, before=before
         )
         assert page is not None
@@ -256,7 +256,7 @@ async def test_whatever_a_log_holds_is_told_on_one_line(job_pool, job_store: Sto
     said = {"a\r\nb": text, "numbers": [2.50, 1e20, -0.0000001]}
     await _record(job_pool, attempt_id, Open(no=1, kind="tool", input=said), Note(no=1, data=said))
 
-    page = await job_store.trajectories.history(job_id=job_id, user_id=OWNER, limit=9)
+    page = await job_store.trajectories.page(job_id=job_id, user_id=OWNER, limit=9)
     news = await job_store.trajectories.news(
         job_id=job_id, user_id=OWNER, after=LogPlace(), limit=9
     )
@@ -280,7 +280,7 @@ async def test_a_text_that_grew_counts_for_the_size_of_a_page(
         records += [Open(no=no, kind="text"), *[Grow(no=no, text="界" * 100)] * 10, End(no=no)]
     await _record(job_pool, attempt_id, *records)
 
-    page = await job_store.trajectories.history(job_id=job_id, user_id=OWNER, limit=1000)
+    page = await job_store.trajectories.page(job_id=job_id, user_id=OWNER, limit=1000)
 
     assert page is not None and page.next is not None
     assert [len(log.spans) for log in page.attempts] == [4]
@@ -293,7 +293,7 @@ async def test_a_text_that_was_replaced_is_not_read_again(job_pool, job_store: S
     await _record(job_pool, attempt_id, Open(no=1, kind="tool"), *snapshots, Grow(no=1, text="."))
 
     rows = await job_pool.fetch(repository._GROWN_SQL, [attempt_id], [1], [1], [99])
-    page = await job_store.trajectories.history(job_id=job_id, user_id=OWNER, limit=9)
+    page = await job_store.trajectories.page(job_id=job_id, user_id=OWNER, limit=9)
 
     assert [json.loads(row["output"]) for row in rows] == ["8" * 100 + "."]
     assert page is not None
@@ -305,7 +305,7 @@ async def test_what_only_admins_are_shown_is_not_told(job_pool, job_store: Stora
     window = {"measurement_id": "measured-1"}
     await _record(job_pool, attempt_id, Note(no=0, facts={"member_window": window, "pid": 1}))
 
-    page = await job_store.trajectories.history(job_id=job_id, user_id=OWNER, limit=9)
+    page = await job_store.trajectories.page(job_id=job_id, user_id=OWNER, limit=9)
     news = await job_store.trajectories.news(
         job_id=job_id, user_id=OWNER, after=LogPlace(), limit=9
     )

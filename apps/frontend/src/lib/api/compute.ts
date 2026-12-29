@@ -67,8 +67,13 @@ function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return getJson<T>(`${ROOT}${path}`, signal);
 }
 
-async function write<T>(path: string, body: unknown, method = 'POST'): Promise<T> {
-  return requestJson(`${ROOT}${path}`, jsonRequest(method, body));
+async function write<T>(
+  path: string,
+  body: unknown,
+  method = 'POST',
+  signal?: AbortSignal,
+): Promise<T> {
+  return requestJson(`${ROOT}${path}`, jsonRequest(method, body, signal));
 }
 
 export const getComputeProviders = (signal?: AbortSignal) =>
@@ -179,7 +184,8 @@ export const checkComputeServer = (
     ServerRequest,
     'provider_id' | 'configuration' | 'deployment_profile' | 'sandbox_storage_path'
   >,
-) => write<{ check: ServerCheck }>('/servers/check', body);
+  signal?: AbortSignal,
+) => write<{ check: ServerCheck }>('/servers/check', body, 'POST', signal);
 export const importComputeResource = (body: ServerRequest) =>
   write<{ operation: ComputeOperation }>('/compute-allocations/import', {
     request_id: body.request_id,

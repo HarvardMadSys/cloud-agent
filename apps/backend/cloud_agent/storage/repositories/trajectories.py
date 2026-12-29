@@ -269,7 +269,7 @@ class PostgresTrajectoryRepository:
             cut=len(spans) > limit,
         )
 
-    async def history(
+    async def page(
         self,
         *,
         job_id: str,
@@ -343,7 +343,7 @@ class PostgresTrajectoryRepository:
     ) -> TurnNews | None:
         """What the log of the user's turn gained after ``after``, and how the turn stands.
 
-        Both are of one moment, unless more may follow. Records of what :meth:`history` leaves out
+        Both are of one moment, unless more may follow. Records of what :meth:`page` leaves out
         are left out. None if the turn is not the user's.
         """
         records: list[StoredRecord] = []

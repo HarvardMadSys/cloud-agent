@@ -2419,7 +2419,7 @@ msgstr "早于 `0194_trajectory` 的轮次只显示提示和回复，不显示�
 
 #: ../developer/upgrade-notes.md
 msgid "Context and Context insights count the sizes that a turn's model reported, and none of its texts."
-msgstr "Context 和 “上下文洞察” 计入该轮次的模型所报告的大小，不计入它的任何文本。"
+msgstr "Context 和“上下文洞察”计入该轮次的模型所报告的大小，不计入它的任何文本。"
 
 #: ../developer/upgrade-notes.md
 msgid "Run details do not list the commands that a turn left running."
@@ -2431,7 +2431,7 @@ msgstr "更新期间打开的页面需要重新加载，因为它们使用的读
 
 #: ../developer/upgrade-notes.md
 msgid "`GET /v1/agent/jobs/{id}/thread/context/commands` and `GET /v1/agent/jobs/{id}/thread/files/operations` name a call by `span_id`, its attempt and its number there, which was its call and event ids. The coverage of `GET /v1/agent/jobs/{id}/thread/files` counts calls, which were events. Context, Context insights and commands answer 503 with `read_timed_out` when a read takes longer than ten seconds."
-msgstr "`GET /v1/agent/jobs/{id}/thread/context/commands` 和 `GET /v1/agent/jobs/{id}/thread/files/operations` 用 `span_id` 标识一次调用，即它所属的 attempt 及其中的编号，以前用的是调用 ID 和事件 ID。`GET /v1/agent/jobs/{id}/thread/files` 的覆盖范围统计的是调用数，以前是事件数。读取超过十秒时，Context、“上下文洞察” 和命令返回 503，代码为 `read_timed_out`。"
+msgstr "`GET /v1/agent/jobs/{id}/thread/context/commands` 和 `GET /v1/agent/jobs/{id}/thread/files/operations` 用 `span_id` 标识一次调用，即它所属的 attempt 及其中的编号，以前用的是调用 ID 和事件 ID。`GET /v1/agent/jobs/{id}/thread/files` 的覆盖范围统计的是调用数，以前是事件数。读取超过十秒时，Context、“上下文洞察”和命令返回 503，代码为 `read_timed_out`。"
 
 #: ../developer/upgrade-notes.md
 msgid "Some figures of earlier turns change:"
@@ -2449,8 +2449,50 @@ msgstr "一次模型请求对应 agent 的一次回答，所以重复的报告�
 msgid "`agent_attempt_context_profiles` is no longer read or written, and a later revision drops it."
 msgstr "`agent_attempt_context_profiles` 不再读写，以后的修订会删除它。"
 
+#: ../developer/upgrade-notes.md:1121
+msgid "The control plane decides whether a turn is tried again"
+msgstr "由控制平面决定轮次是否再试一次"
 
-#: ../developer/upgrade-notes.md
+#: ../developer/upgrade-notes.md:1123
+msgid ""
+"A host that could not start a turn now asks the control plane whether the"
+" turn [goes back to the queue](runner-lease-troubleshooting.md#whether-a"
+"-turn-that-could-not-start-is-tried-again), with `POST "
+"/v1/agent/worker/jobs/<job>/start-failed`. Before, the host decided. How "
+"often a turn is tried and how long it waits stay the same, and there is "
+"no migration."
+msgstr ""
+"无法启动轮次的主机现在会通过 `POST /v1/agent/worker/jobs/<job>/start-failed` "
+"询问控制平面，轮次是否\\ [回到队列](runner-lease-troubleshooting.md#whether-a-turn-that-"
+"could-not-start-is-tried-again)。以前由主机决定。轮次尝试的次数和等待的时间都不变，也没有数据库迁移。"
+
+#: ../developer/upgrade-notes.md:1129
+msgid ""
+"Hosts and the control plane can be updated in either order. A host of the"
+" release before does not ask. It decides by `attempt_no`, "
+"`unserved_attempts` and `unserved_seconds` of its claim, and its release "
+"names the wait in `retry_after_seconds`, which the control plane still "
+"follows. A control plane of the release before answers the question with "
+"404, and the host then decides by the same rules "
+"(`turn/earlier_retry_rules.py`)."
+msgstr ""
+"主机和控制平面可以按任意顺序更新。上一个版本的主机不会询问。它根据认领中的 `attempt_no`、`unserved_attempts` 和 "
+"`unserved_seconds` 自己决定，并在释放时用 `retry_after_seconds` "
+"说明等待时间，控制平面仍会遵守。上一个版本的控制平面用 404 "
+"回答这个询问，主机随后按同样的规则自己决定（`turn/earlier_retry_rules.py`）。"
+
+#: ../developer/upgrade-notes.md:1136
+msgid ""
+"The release after this one can drop that module, `unserved_attempts`, "
+"`unserved_seconds` and `retry_after_seconds`. Before it is deployed, "
+"every host has to run this release. An older one would return a turn to "
+"the queue for as long as its sandbox manager is away, without an end."
+msgstr ""
+"下一个版本可以删除这个模块，以及 `unserved_attempts`、`unserved_seconds` 和 "
+"`retry_after_seconds`。在部署那个版本之前，每台主机都必须运行本版本。否则，只要较旧主机的 sandbox manager "
+"不可用，它就会一直把轮次放回队列，没有尽头。"
+
+#: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"
 

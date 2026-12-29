@@ -124,6 +124,9 @@ async def _state(pool: Any, claim: dict[str, Any]) -> tuple[str, str]:
 
 
 async def _assert_returned_for(pool: Any, claim: dict[str, Any], reason: str) -> None:
+    """For ``reason``, and without a wait: a claim refuses the turn until the reason has passed."""
+    waits = "SELECT claim_retry_at FROM agent_jobs WHERE id = $1"
+    assert await pool.fetchval(waits, claim["id"]) is None
     events = await job_events(pool, claim["id"])
     assert [event["payload"] for event in events if event["event_type"] == "attempt_aborted"] == [
         {"reason": reason}

@@ -23,9 +23,13 @@ export interface ConnectionUses {
   servers: { id: string; name: string }[];
 }
 
-export interface SavedConnections {
+/** What a new server is made of. */
+export interface ServerChoices {
   catalog: ComputeCatalog;
   connections: ComputeConnection[];
+}
+
+export interface SavedConnections extends ServerChoices {
   /** By the connection's ID. One that nothing uses is not in it. */
   uses: Record<string, ConnectionUses>;
 }
@@ -60,6 +64,15 @@ export const savedConnections = adminKept(
     return { catalog, connections, uses };
   },
 );
+
+/** {@link ServerChoices} alone, for the page that adds a server. */
+export const serverChoices = adminKept('server-choices', async (signal): Promise<ServerChoices> => {
+  const [catalog, { connections }] = await Promise.all([
+    getComputeProviders(signal),
+    getComputeConnections(signal),
+  ]);
+  return { catalog, connections };
+});
 
 export interface ServerSetup {
   status: AutomaticComputeSetupStatus;

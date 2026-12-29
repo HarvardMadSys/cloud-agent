@@ -4,22 +4,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 
 import { validateComputeConnection, type ComputeConnection } from '@/lib/api/compute';
+import type { KeptRead } from '@/lib/query/keptRead';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useAdminView } from '../../adminKept';
-import { savedConnections } from '../../reads/connections';
+import type { SavedConnections, ServerChoices } from '../../reads/connections';
+import { accessDenied } from '../../shared';
 import { useAdminRead } from '../../useAdminRead';
 
-/** The saved accounts and keys, and the checks that are out. */
-export function useConnections() {
+/** The saved accounts and keys, as `kept` reads them, and the checks that are out. */
+export function useConnections<Answer extends ServerChoices>(kept: KeptRead<Answer, []>) {
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
-  const { data, replace, retry, ...read } = useAdminRead(
-    useAdminView(savedConnections),
-    0,
-    onDenied,
-  );
+  const view = useAdminView(kept);
+  const { data, replace, retry, ...read } = useAdminRead(view, 0, onDenied);
   const latest = useRef(data);
   useEffect(() => {
     latest.current = data;
@@ -58,6 +57,23 @@ export function useConnections() {
     }
   };
 
+  /** Shows what a read answers, and fails with why it does not. */
+  const show = useCallback(
+    async (answer: Promise<Answer>) => {
+      try {
+        const next = await answer;
+        replace(next);
+        return next;
+      } catch (cause) {
+        if (accessDenied(cause)) setDenied(true);
+        throw cause;
+      }
+    },
+    [replace],
+  );
+  const poll = useCallback(() => show(view.read()), [show, view]);
+  const reread = useCallback(() => show(view.reread()), [show, view]);
+
   // One function for good, for the rows, which are drawn again when it changes.
   const send = useRef(check);
   useEffect(() => {
@@ -72,6 +88,9 @@ export function useConnections() {
     ...read,
     data,
     retry,
+    poll,
+    /** The same, and not what a read under way may have from before. */
+    reread,
     denied,
     /** A credential can be kept. Without it nothing is added, edited or checked. */
     usable: data?.catalog.secret_store_configured === true,
@@ -94,4 +113,4 @@ export function useConnections() {
   };
 }
 
-export type Connections = ReturnType<typeof useConnections>;
+export type Connections = ReturnType<typeof useConnections<SavedConnections>>;
