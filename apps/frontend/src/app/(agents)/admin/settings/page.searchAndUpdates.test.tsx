@@ -476,7 +476,7 @@ describe('polling and account boundaries', () => {
     renderSettings('Agent versions');
     await vi.waitFor(() => expect(screen.getByLabelText('Claude Code')).toBeInTheDocument());
     list.mockRejectedValue(new Error('Connection lost'));
-    await vi.advanceTimersByTimeAsync(30_000);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(screen.getByRole('alert')).toHaveTextContent('Connection lost');
     expect(screen.getByLabelText('Claude Code')).toBeInTheDocument();
   });
@@ -490,7 +490,7 @@ describe('polling and account boundaries', () => {
     });
     expect(screen.getByRole('region', { name: 'Settings search results' })).toBeInTheDocument();
     list.mockRejectedValue(new APIError('FORBIDDEN', 'Forbidden', 403));
-    await vi.advanceTimersByTimeAsync(30_000);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(screen.getByText('Admin access required')).toBeInTheDocument();
     expect(screen.queryByLabelText('Claude Code')).not.toBeInTheDocument();
     expect(screen.queryByRole('searchbox', { name: 'Search settings' })).not.toBeInTheDocument();
