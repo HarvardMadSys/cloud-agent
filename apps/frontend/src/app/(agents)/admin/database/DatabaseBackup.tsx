@@ -44,8 +44,12 @@ export function useDatabaseBackup(onDenied: () => void) {
     }
   }
 
+  const status = read.data;
   return {
-    status: read.data,
+    status,
+    answered: read.answered,
+    /** Whether it has a button, or the link in its place. */
+    offered: status !== null && (!status.enabled || status.available),
     error: error ?? read.error,
     /** Only where it was the status that could not be read. */
     retry: error === null ? read.retry : undefined,
@@ -59,7 +63,7 @@ export type DatabaseBackupState = ReturnType<typeof useDatabaseBackup>;
 
 /** The download, or while it is turned off the way to its setting. */
 export function DatabaseBackupButton({ backup }: { backup: DatabaseBackupState }) {
-  if (!backup.status) return null;
+  if (!backup.status || !backup.offered) return null;
   if (!backup.status.enabled)
     return (
       <Link
@@ -70,7 +74,6 @@ export function DatabaseBackupButton({ backup }: { backup: DatabaseBackupState }
         Allow backup download
       </Link>
     );
-  if (!backup.status.available) return null;
   return (
     <Button busy={backup.downloading} onClick={() => void backup.start()}>
       <DownloadIcon size={14} />

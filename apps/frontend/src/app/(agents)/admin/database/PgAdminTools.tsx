@@ -21,6 +21,8 @@ export function usePgAdmin(onDenied: () => void) {
   const [error, setError] = useState<string | null>(null);
   /** Not while an answer kept from the last visit is shown. */
   const [loading, setLoading] = useState(tools === null);
+  /** An answer or a failure, which another check does not undo. */
+  const [answered, setAnswered] = useState(tools !== null);
   const [reload, setReload] = useState(0);
   const [starting, setStarting] = useState(false);
 
@@ -42,7 +44,10 @@ export function usePgAdmin(onDenied: () => void) {
         if (accessDenied(cause)) onDenied();
         else setError(getErrorMessage(cause));
       } finally {
-        if (!left) setLoading(false);
+        if (!left) {
+          setLoading(false);
+          setAnswered(true);
+        }
       }
     }
     void refresh();
@@ -62,6 +67,9 @@ export function usePgAdmin(onDenied: () => void) {
     tools,
     error: error && tools ? `${error} What follows is from the previous check.` : error,
     loading,
+    answered,
+    /** Whether it has a button. */
+    offered: Boolean(tools?.available && tools.url),
     starting,
     checkAgain,
     created: (next: DatabaseTools) => {
@@ -77,7 +85,7 @@ export type PgAdminState = ReturnType<typeof usePgAdmin>;
 
 export function PgAdminLink({ pgAdmin }: { pgAdmin: PgAdminState }) {
   const { tools } = pgAdmin;
-  if (!tools?.available || !tools.url) return null;
+  if (!pgAdmin.offered || !tools?.url) return null;
   return (
     <a
       href={tools.url}

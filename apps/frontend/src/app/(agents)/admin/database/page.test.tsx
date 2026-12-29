@@ -17,6 +17,13 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { APIError } from '@/lib/utils/errors';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 
+/** Answers are kept for the next visit only of an account that is known. */
+const signedIn = vi.hoisted(() => ({ account: undefined as string | undefined }));
+vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
+  useSignedInAccount: () => signedIn.account,
+}));
+
 vi.mock('@/lib/api/adminDatabase', () => ({
   getDatabaseTools: vi.fn(),
   setupPgAdmin: vi.fn(),
@@ -463,6 +470,56 @@ describe('Admin Database', () => {
     render(<AdminDatabasePage />);
     await screen.findByText(/pgAdmin has not been enabled/);
     expect(screen.queryByRole('link', { name: /Open pgAdmin/ })).not.toBeInTheDocument();
+  });
+
+  describe('the place of its buttons', () => {
+    const place = () =>
+      screen.getByRole('heading', { level: 1 }).closest('header')!.querySelector('.min-h-8');
+    const noBackup = { enabled: true, available: false };
+
+    it('is held while they are read, and goes where there is none', async () => {
+      signedIn.account = 'admin-1';
+      onTestFinished(() => {
+        signedIn.account = undefined;
+      });
+      const answers: ((tools: typeof waiting) => void)[] = [];
+      load.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+      vi.mocked(getDatabaseBackupStatus).mockResolvedValue(noBackup);
+      const { unmount } = render(<AdminDatabasePage />);
+      await screen.findByText(/no pg_dump/);
+      expect(place()).not.toBeNull();
+      await act(async () => answers[0](waiting));
+      expect(place()).toBeNull();
+
+      // The next visit knows it from the first, before anything is answered.
+      unmount();
+      render(<AdminDatabasePage />);
+      expect(place()).toBeNull();
+    });
+
+    it('stays away while pgAdmin is checked again, and is back with its button', async () => {
+      vi.mocked(getDatabaseBackupStatus).mockResolvedValue(noBackup);
+      load.mockRejectedValueOnce(new APIError('SERVER_ERROR', 'down', 503));
+      render(<AdminDatabasePage />);
+      const again = await screen.findByRole('button', { name: 'Check again' });
+      await waitFor(() => expect(place()).toBeNull());
+      let answer = (_: Awaited<ReturnType<typeof getDatabaseTools>>) => {};
+      load.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      fireEvent.click(again);
+      await act(async () => {});
+      expect(place()).toBeNull();
+      await act(async () => answer({ enabled: true, available: true, url }));
+      expect(place()).toContainElement(screen.getByRole('link', { name: /Open pgAdmin/ }));
+    });
+
+    it('is kept where the backup has a button', async () => {
+      load.mockResolvedValue(waiting);
+      render(<AdminDatabasePage />);
+      await screen.findByLabelText('Administrator email');
+      expect(place()).toContainElement(
+        await screen.findByRole('link', { name: 'Allow backup download' }),
+      );
+    });
   });
 
   it('names the setting to restore when pgAdmin was set up and its URL cleared (#1720)', async () => {
