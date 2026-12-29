@@ -1,0 +1,203 @@
+@layer components {
+  /*
+   * The new-task page's parts arrive one after another. Filled backwards only, so nothing is left
+   * on them at rest. The workspace's own entrance (pageEntrance.ts) runs over the same time and
+   * curve, so the two multiply into one fade.
+   */
+  .ui-welcome-enter,
+  .ui-welcome-enter-box {
+    animation: ui-welcome-in var(--ui-duration-enter) var(--ui-ease) backwards;
+    animation-delay: calc(var(--ui-duration-enter) / 4 * var(--ui-welcome-order, 0));
+  }
+
+  /* No transform: menus opened inside the box are placed by measuring it. */
+  .ui-welcome-enter-box {
+    animation-name: ui-fade-in;
+  }
+
+  /*
+   * A part of the bar that says how far a setup is (`ModelSetupProgress`): it fills from the left
+   * once over, and a light passes along it meanwhile. Only transforms and opacity move.
+   */
+  .ui-setup-segment {
+    @apply relative block h-1 overflow-hidden rounded-full bg-border;
+  }
+
+  .ui-setup-segment::before,
+  .ui-setup-segment::after {
+    @apply absolute inset-0 rounded-full;
+    content: '';
+  }
+
+  .ui-setup-segment::before {
+    @apply bg-foreground;
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform var(--ui-duration-gentle) var(--ui-spring-gentle);
+  }
+
+  .ui-setup-segment[data-state='checked']::before {
+    transform: none;
+  }
+
+  .ui-setup-segment::after {
+    background: linear-gradient(90deg, transparent, rgb(var(--ui-border-strong)), transparent);
+    opacity: 0;
+    transition: opacity var(--ui-duration-enter) var(--ui-ease);
+  }
+
+  .ui-setup-segment[data-state='checking']::after {
+    opacity: 1;
+    animation: ui-setup-light 1.6s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  @keyframes ui-setup-light {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+
+  .ui-pulse {
+    animation: ui-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  @keyframes ui-pulse {
+    50% {
+      opacity: var(--ui-pulse-dim);
+    }
+  }
+
+  /*
+   * The mark of reasoning (`ReasoningMark`) while the agent thinks, one loop of 3s. Three leaves turn
+   * close behind one another over a book drawn faintly, each paler than the one it follows, so they
+   * open as a fan. The book then fills, which is the mark at rest, and holds before the next loop.
+   * Without the animations only that is drawn.
+   *
+   * The eye is under the book, so a leaf lifts as it turns.
+   */
+  .ui-reasoning-thinking {
+    perspective: 3rem;
+    perspective-origin: 50% 150%;
+  }
+
+  .ui-reasoning-leaf {
+    opacity: 0;
+  }
+
+  .ui-reasoning-thinking .ui-reasoning-leaf {
+    --ui-leaf-ink: 1;
+    animation: ui-reasoning-leaf 3s cubic-bezier(0.4, 0.05, 0.2, 1) infinite backwards;
+  }
+
+  .ui-reasoning-thinking .ui-reasoning-leaf:nth-of-type(3) {
+    --ui-leaf-ink: 0.7;
+    animation: ui-reasoning-leaf 3s cubic-bezier(0.4, 0.05, 0.2, 1) 0.17s infinite backwards;
+  }
+
+  .ui-reasoning-thinking .ui-reasoning-leaf:nth-of-type(2) {
+    --ui-leaf-ink: 0.45;
+    animation: ui-reasoning-leaf 3s cubic-bezier(0.4, 0.05, 0.2, 1) 0.34s infinite backwards;
+  }
+
+  .ui-reasoning-thinking .ui-reasoning-book {
+    animation: ui-reasoning-book 3s ease-in-out infinite;
+  }
+
+  @keyframes ui-reasoning-leaf {
+    0% {
+      opacity: 0;
+      transform: rotateY(0);
+    }
+    4% {
+      opacity: var(--ui-leaf-ink);
+      transform: rotateY(-6deg);
+    }
+    40% {
+      opacity: var(--ui-leaf-ink);
+      transform: rotateY(-180deg);
+    }
+    54%,
+    100% {
+      opacity: 0;
+      transform: rotateY(-180deg);
+    }
+  }
+
+  @keyframes ui-reasoning-book {
+    0%,
+    38%,
+    100% {
+      opacity: 0.36;
+    }
+    52%,
+    82% {
+      opacity: 1;
+    }
+  }
+
+  /* The update progress bar's dinosaur: two strides, one shown at a time. */
+  .ui-dino-stride-a {
+    animation: ui-dino-stride 240ms steps(1, end) infinite;
+  }
+
+  .ui-dino-stride-b {
+    animation: ui-dino-stride 240ms steps(1, end) infinite reverse;
+  }
+
+  @keyframes ui-dino-stride {
+    0% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0;
+    }
+  }
+
+  @keyframes ui-welcome-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  /* A toast settles down into its place under the header and leaves upwards.
+     It moves on transitions, so one dismissed as it arrives turns round. The
+     place it stands in slides as toasts come and go above it. */
+  .ui-toast-place {
+    transition: transform var(--ui-duration-smooth) var(--ui-spring-smooth);
+  }
+
+  .ui-toast {
+    transition:
+      opacity var(--ui-duration-enter) var(--ui-ease),
+      transform var(--ui-duration-smooth) var(--ui-spring-smooth);
+  }
+
+  .ui-toast[data-state='arriving'] {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+
+  .ui-toast[data-state='shown'] {
+    pointer-events: auto;
+  }
+
+  .ui-toast[data-state='leaving'] {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--ui-shift-sm)));
+    transition-duration: var(--ui-duration-exit);
+    transition-timing-function: var(--ui-ease);
+  }
+
+  /* An outline of something loading, giving way to it. */
+  .ui-skeleton-out {
+    animation: ui-fade-out var(--ui-duration-exit) var(--ui-ease) forwards;
+  }
+}

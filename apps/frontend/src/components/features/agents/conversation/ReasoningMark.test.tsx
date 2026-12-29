@@ -2,10 +2,10 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, render } from '@testing-library/react';
-import postcss, { type AtRule, type Rule } from 'postcss';
+import { type AtRule, type Rule } from 'postcss';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { read } from '@/styles/colorTestSupport';
+import { STYLESHEET } from '@/styles/colorTestSupport';
 import { LiveMark } from './LiveMark';
 import { ReasoningMark } from './ReasoningMark';
 
@@ -43,12 +43,10 @@ describe('ReasoningMark', () => {
 });
 
 describe('its animation', () => {
-  const css = postcss.parse(read('styles/globals.css'));
-
   it('moves by transform and opacity alone, which reflow nothing', () => {
     const properties = new Set<string>();
     let found = 0;
-    css.walkAtRules('keyframes', (frames: AtRule) => {
+    STYLESHEET.walkAtRules('keyframes', (frames: AtRule) => {
       if (!frames.params.startsWith('ui-reasoning-')) return;
       found += 1;
       frames.walkDecls(({ prop }) => void properties.add(prop));
@@ -59,7 +57,7 @@ describe('its animation', () => {
 
   it('leaves the whole mark drawn, and no leaf over it, without the animations', () => {
     const still: Record<string, string> = {};
-    css.walkRules(/\.ui-reasoning-(?:leaf|book)\b/, (rule: Rule) => {
+    STYLESHEET.walkRules(/\.ui-reasoning-(?:leaf|book)\b/, (rule: Rule) => {
       rule.walkDecls(/^(?:opacity|transform)$/, ({ value, prop }) => {
         still[`${rule.selector} ${prop}`] = value;
       });

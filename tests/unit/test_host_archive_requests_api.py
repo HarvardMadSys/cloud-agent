@@ -177,7 +177,11 @@ async def test_writes_need_bucket_versioning_and_reads_do_not(host_api) -> None:
     read = {"action": "get_object", "key": KEY, "version_id": "version-1"}
 
     refused = await _ask(client, headers, PUT)
-    assert (refused.status_code, _error(refused)) == (409, "archive_versioning_disabled")
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["error"] == {
+        "message": "The archive bucket must keep object versions before archives are written.",
+        "type": "archive_versioning_disabled",
+    }
     signed = await _ask(client, headers, read)
     assert signed.status_code == 200
     assert signer.asked == 1

@@ -1,4 +1,4 @@
-"""Whether a turn that was cut short leaves a chat that can go on, and what it then says."""
+"""What a turn that was cut short leaves of its chat: one that goes on, or one as good as new."""
 
 from __future__ import annotations
 
@@ -37,6 +37,42 @@ def can_go_on(attempt: _SharedLiveAttempt) -> bool:
     return found is not None and found.container_id == str(attempt.lease["container_id"])
 
 
+def leave_server(attempt: _SharedLiveAttempt) -> None:
+    """Free a new chat of this server, if no container was ever made for it here.
+
+    Its next turn may then start on another. The chat stays if there is a container, if one may
+    still be made, or if anybody does not answer.
+    """
+    if (
+        attempt.supervisor is None  # nothing was asked for
+        or attempt.lease_token is not None
+        or attempt.has_context
+        or attempt.restore is not None
+        or attempt.heart.lease_lost
+        or attempt.reservation.get("container_id")
+        or attempt.spec.thread_id != attempt.job.thread_id
+        or len(attempt.manifest) != 1
+    ):
+        return
+    sandbox_id = attempt.spec.sandbox_id
+    try:
+        # A manager that is away has not begun, unless an earlier turn asked it too.
+        if not attempt.lease_not_begun or attempt.activation_generation > 1:
+            attempt.supervisor.require_unmade_sandbox(attempt.job.thread_id, sandbox_id=sandbox_id)
+        _retry_control_receipt(
+            "unused_sandbox_forget",
+            attempt.job.job_id,
+            lambda: attempt.control.forget_unused_sandbox(
+                sandbox_id=sandbox_id,
+                sandbox_generation=attempt.spec.generation,
+                activation_generation=attempt.activation_generation,
+            ),
+            heart=attempt.heart,
+        )
+    except Exception as exc:
+        _log_control_failure("unused_sandbox", attempt.job.job_id, exc)
+
+
 def tell_control_plane(
     attempt: _SharedLiveAttempt, *, lost: bool, goes_on: bool, detail: str | None
 ) -> dict[str, Any]:
@@ -52,10 +88,10 @@ def tell_control_plane(
         in_words = interrupted_detail if attempt.turn_admitted else message_not_sent_detail
         said = in_words(None if stopped else detail)
 
-    going_on: dict[str, Any] = {"interrupted": True} if goes_on else {}
+    left: dict[str, Any] = {"interrupted": True} if goes_on else {}
     if goes_on and not attempt.has_context:
         # The control plane has no session of a chat whose first turn never settled.
-        going_on["native_session_id"] = attempt.saved_session_id
+        left["native_session_id"] = attempt.saved_session_id
 
     def abandon() -> dict[str, Any]:
         return attempt.control.abandon_chat_sandbox(
@@ -63,9 +99,10 @@ def tell_control_plane(
             activation_generation=attempt.activation_generation,
             lost=lost,
             detail=said,
-            **going_on,
+            **left,
             idle_timeout_seconds=attempt.idle_timeout_s,
             checkpoint_valid=attempt.checkpoint_valid,
+            unused_start_seq=attempt.reservation.get("start_seq") if attempt.unasked else None,
         )
 
     try:
@@ -85,6 +122,8 @@ def tell_control_plane(
     ended = lost or group.get("last_settled_job_id") == attempt.job.job_id
     if goes_on and ended and group.get("context_status") == "restored":
         attempt.failure_detail = said
+    if group and not lost:
+        leave_server(attempt)
     return group
 
 

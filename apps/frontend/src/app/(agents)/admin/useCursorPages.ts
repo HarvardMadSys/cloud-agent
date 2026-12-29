@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { useAgainAfterChange, type AdminView } from './adminKept';
+import { adminChangesSeen, useAgainAfterChange, type AdminView } from './adminKept';
 import { accessDenied } from './shared';
 
 export interface CursorPage {
@@ -36,8 +36,37 @@ interface CursorPagesOptions<Page extends CursorPage> {
   onReading?: (reading: boolean) => void;
 }
 
+/** What a list opens with: every page that was on screen when it was left, or the first alone. */
+const opening = <Page>(first: AdminView<Page>) =>
+  first.left?.last() ?? { page: first.last(), later: 0 };
+
 /**
- * A list paged with a cursor. It starts from the first page kept from before and reads that again.
+ * Keeps the pages on screen when the list is left, so that Back finds the row that was opened from
+ * a later one. Not once a change has made them outdated, or a refusal has taken them away.
+ */
+function useLeftPages<Page>(shown: { first: AdminView<Page>; page: Page | null }) {
+  /** How many later pages are on screen. */
+  const later = useRef(0);
+  /** `adminChangesSeen` when what is on screen was asked for. */
+  const asked = useRef(adminChangesSeen());
+  const latest = useRef(shown);
+  useEffect(() => {
+    latest.current = shown;
+  });
+  useEffect(
+    () => () => {
+      const { first, page } = latest.current;
+      if (page && later.current > 0 && asked.current === adminChangesSeen())
+        first.left?.keep({ page, later: later.current });
+      else first.left?.forget();
+    },
+    [],
+  );
+  return { later, asked };
+}
+
+/**
+ * A list paged with a cursor. It starts from the pages kept from before and reads them again.
  * Rows stay on screen until the new first page replaces them, and when a read fails, which sets
  * `error`, or `moreError` for a later page: each is retried its own way. A later page asked for
  * meanwhile is read after the new first page, so its rows stay.
@@ -52,7 +81,7 @@ export function useCursorPages<Page extends CursorPage>({
   onReading,
 }: CursorPagesOptions<Page>) {
   const [view, setView] = useState(first);
-  const [page, setPage] = useState(() => (unreadable ? null : first.last()));
+  const [page, setPage] = useState(() => (unreadable ? null : opening(first).page));
   const [reading, setReading] = useState(!unreadable);
   const [moreLoading, setMoreLoading] = useState(false);
   const [error, setError] = useState<string | null>(unreadable);
@@ -65,8 +94,7 @@ export function useCursorPages<Page extends CursorPage>({
   const firstRead = useRef<Promise<Page | null> | null>(null);
   /** The read of a later page under way. */
   const moreRead = useRef<Promise<void> | null>(null);
-  /** How many later pages are on screen. */
-  const laterPages = useRef(0);
+  const { later: laterPages, asked } = useLeftPages({ first, page });
   const following = useRef({ next, merge });
   useEffect(() => {
     following.current = { next, merge };
@@ -79,7 +107,7 @@ export function useCursorPages<Page extends CursorPage>({
   // From the render that brings another view, no row of the one before is shown.
   if (view !== first && !unreadable) {
     setView(first);
-    setPage(first.last());
+    setPage(opening(first).page);
     setReading(true);
     setMoreLoading(false);
     setError(null);
@@ -94,11 +122,12 @@ export function useCursorPages<Page extends CursorPage>({
     if (unreadable) return undefined;
     let left = false;
     const same = sent.current?.first === first;
-    if (!same) laterPages.current = 0;
+    if (!same) laterPages.current = opening(first).later;
     const again = same && sent.current?.nonce !== nonce;
-    // After a change made elsewhere, or a failure, the rows on screen are read again, whichever
-    // page has them.
-    const later = same && !again ? laterPages.current : 0;
+    // On a return, after a change made elsewhere, or a failure, the rows on screen are read again,
+    // whichever page has them.
+    const later = again ? 0 : laterPages.current;
+    const changesSeen = adminChangesSeen();
     sent.current = { first, nonce };
     moreRequest.current?.abort();
     const controller = new AbortController();
@@ -121,6 +150,7 @@ export function useCursorPages<Page extends CursorPage>({
         (pages) => {
           if (left) return null;
           laterPages.current = later;
+          asked.current = changesSeen;
           setPage(pages);
           return pages;
         },
@@ -145,7 +175,7 @@ export function useCursorPages<Page extends CursorPage>({
       controller.abort();
       moreRequest.current?.abort();
     };
-  }, [first, unreadable, nonce, changes, onDenied, onReading]);
+  }, [first, unreadable, nonce, changes, onDenied, onReading, laterPages, asked]);
 
   function loadMore() {
     const read = readMore();

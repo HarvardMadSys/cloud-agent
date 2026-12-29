@@ -119,6 +119,7 @@ from cloud_agent_host.turn.turn_stream import (
 )
 from cloud_agent_host.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.contract.manager_members import SETTLE, SharedSettleRequest
 from cloud_agent_shared.git.source_cancellation import SourcePreparationCancelled
 from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 from cloud_agent_shared.runtime_catalog import release_runtimes
@@ -327,6 +328,8 @@ class _SharedLiveAttempt:
         self.manifest = shared_group_manifest(reservation, thread_id=job.thread_id)
         self.supervisor: SandboxManagerClient | None = None
         self.source: GitSourcePrefetch | None = None
+        self.lease = {}  # until the sandbox manager gives one
+        self.lease_not_begun = False  # nor did it do anything toward one
         self.lease_token: str | None = None
         self.snapshot: EnvironmentSnapshotRef | None = None
         self.snapshot_outcome: str | None = None
@@ -340,8 +343,8 @@ class _SharedLiveAttempt:
         self.terminals_suspended = False
         self.context_invalid = False
         self.failure_detail: str | None = None
-        #: What a failed restore found out about the stored checkpoint.
-        self.checkpoint_valid: bool | None = None
+        self.checkpoint_valid: bool | None = None  # what a failed restore found out about it
+        self.unasked = False  # The acquire never reached the sandbox manager.
         self.base_sha: str | None = None  # until the workspace is prepared or resumed
         self.repository_bases: dict[str, str] = {}
         self.imported_base: str | None = None
@@ -458,8 +461,7 @@ class _SharedLiveAttempt:
                 self.measurement, SANDBOX_MANAGER_PRODUCER, "supervisor_acquire"
             )
             acquire_calls.append(acquire_call)
-            # Before each request, so a proof made during it is never taken for
-            # younger than it is.
+            # Before each request, so a proof made during it is never taken for younger than it is.
             self.acquire_started = time.monotonic()
             return supervisor.acquire_shared(
                 spec,
@@ -494,6 +496,7 @@ class _SharedLiveAttempt:
                 "sandbox_busy", with_reason("sandbox busy", owner_text(stopped.refusal))
             ) from stopped
         except SandboxManagerError as exc:
+            self.lease_not_begun = exc.not_begun and not refusals
             if self.restore is not None and (exc.status_code == 424 or exc.timed_out):
                 self.checkpoint_valid = exc.checkpoint_valid
                 raise HandBack(
@@ -502,6 +505,7 @@ class _SharedLiveAttempt:
                     else RESTORE_FAILED_RELEASE_REASON,
                     with_reason("sandbox restore failed", owner_text(exc)),
                 ) from exc
+            self.unasked = exc.never_sent and not refusals
             if self.snapshot is not None and exc.timed_out:
                 raise HandBack(SNAPSHOT_LOAD_UNANSWERED, SANDBOX_NOT_PREPARED) from exc
             if exc.status_code == 409:
@@ -1196,11 +1200,11 @@ class _SharedLiveAttempt:
             local_settle = _retry_lifecycle_receipt(
                 "supervisor_settlement_retry",
                 job.job_id,
-                lambda: supervisor.settle_shared(
-                    job.thread_id,
-                    token=token,
-                    job_id=job.job_id,
-                    context_status=self.context_status,
+                supervisor,
+                SETTLE,
+                job.thread_id,
+                SharedSettleRequest.model_construct(
+                    token=token, job_id=job.job_id, context_status=self.context_status
                 ),
                 heart=self.heart,
             )
@@ -1277,7 +1281,8 @@ class _SharedLiveAttempt:
             return self._hand_back(back)
         room = SandboxRoom()
         if unadmitted and self.supervisor is not None and from_sandbox(exc):
-            room = sandbox_room(self.manager, self.spec)
+            ran = self.lease.get("container_id") or self.reservation.get("container_id")
+            room = sandbox_room(self.manager, self.spec, container_id=ran)
         if room.stopped:
             # The next attempt starts it again.
             stopped = HandBack(SANDBOX_STOPPED, self._owner_detail(exc, room))

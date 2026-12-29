@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import HTTPException, Query, Request
 
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.manager_api.calls import _Underway
 from cloud_agent_host.manager_api.context import (
     fork_error_detail,
     shared_manifest,
@@ -22,33 +23,62 @@ from cloud_agent_host.manager_api.context import (
     workspace_error_detail,
 )
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
-    SharedAbandonRequest,
     SharedForkEndRequest,
     SharedForkRequest,
-    SharedIdleStopRequest,
     SharedInputRequest,
-    SharedKeptLoginRequest,
-    SharedLeaseRequest,
-    SharedNativeMemoriesRequest,
     SharedNewSignInRequest,
     SharedQuestionAnswerRequest,
-    SharedResidencyLostRequest,
     SharedResidentLaunchRequest,
-    SharedRestorePointRequest,
     SharedSandboxAcquireRequest,
     SharedSandboxIdentityRequest,
-    SharedSettleRequest,
     SharedStopTurnRequest,
+    SharedUnusedRequest,
 )
-from cloud_agent_host.manager_api.routing import route
+from cloud_agent_host.manager_api.routing import route, serves
 from cloud_agent_host.resident_launch_config import resident_launch
 from cloud_agent_host.session_lifecycle import (
     CONFLICT_WAIT_S,
     SessionBusy,
     SessionLeaseLost,
-    conflict_kind,
+    conflict_refusal,
 )
 from cloud_agent_host.supervisor.workspace_copy import CopyRequest
+from cloud_agent_shared.contract.call import Done
+from cloud_agent_shared.contract.manager_host import (
+    READ_INVENTORY,
+    AsideContainer,
+    Inventory,
+    InventoryRequest,
+    ListedMember,
+    ListedSandbox,
+    UnreadableContainer,
+)
+from cloud_agent_shared.contract.manager_members import (
+    ABANDON,
+    FORGET_INSTALLATION,
+    INTERRUPT,
+    KEPT_LOGIN,
+    NATIVE_MEMORIES,
+    POINT_BEFORE_RUN,
+    RESIDENCY_LOST,
+    SETTLE,
+    SIGN_IN_WAIT,
+    STOP_IDLE,
+    ChangedLogin,
+    MemberState,
+    NativeNote,
+    NativeNotes,
+    PointBeforeRun,
+    SharedAbandonRequest,
+    SharedIdleStopRequest,
+    SharedKeptLoginRequest,
+    SharedLeaseRequest,
+    SharedNativeMemoriesRequest,
+    SharedResidencyLostRequest,
+    SharedRestorePointRequest,
+    SharedSettleRequest,
+    SignInWait,
+)
 from cloud_agent_shared.fork_prompt import ForkPrompt
 from cloud_agent_shared.interrupted_runs import NumberedTurns
 from cloud_agent_shared.kept_logins import encode_login
@@ -62,11 +92,17 @@ if TYPE_CHECKING:
 logger = get_logger("cloud_agent_host.sandbox_manager")
 
 
+def _listed(row: dict[str, Any]) -> ListedSandbox:
+    members = [ListedMember.model_construct(**member) for member in row["members"]]
+    return ListedSandbox.model_construct(**{**row, "members": members})
+
+
 class SharedSessionRoutes:
     """One member's lease and resident process, and the group's observation."""
 
     def __init__(self, context: ManagerContext) -> None:
         self._context = context
+        self._acquiring = _Underway()
 
     @route("POST", "/shared-sandboxes/{thread_id}/acquire")
     async def acquire_shared_chat_sandbox(
@@ -81,7 +117,7 @@ class SharedSessionRoutes:
         try:
             lease = await self._context.endpoint_calls.run_on(
                 self._context.archive_pool if loads_image else self._context.container_pool,
-                owner.acquire,
+                self._acquiring.tracked(thread_id, owner.acquire),
                 shared_spec(body),
                 thread_id=thread_id,
                 owner=body.owner,
@@ -107,7 +143,7 @@ class SharedSessionRoutes:
                     "container_action=%s conflict_wait_s=%s detail=%s",
                     thread_id,
                     body.owner,
-                    conflict_kind(exc),
+                    conflict_refusal(exc).code,
                     exc.container_action or "unknown",
                     "default" if body.conflict_wait_s is None else f"{body.conflict_wait_s:.2f}",
                     str(exc)[:300],
@@ -149,10 +185,8 @@ class SharedSessionRoutes:
             "member_count": len(descriptors),
         }
 
-    @route("POST", "/shared-sandboxes/{thread_id}/forget-installation")
-    async def forget_shared_installation(
-        self, thread_id: str, body: SharedLeaseRequest
-    ) -> dict[str, Any]:
+    @serves(FORGET_INSTALLATION)
+    async def forget_shared_installation(self, thread_id: str, body: SharedLeaseRequest) -> Done:
         """Let the install script run again in the workspace that a leased member empties next."""
         await self._context.supervisor_call(
             lambda owner: owner.forget_installation(
@@ -161,7 +195,7 @@ class SharedSessionRoutes:
             SandboxError,
             executor=self._context.container_pool,
         )
-        return {"ok": True}
+        return Done.model_construct(ok=True)
 
     @route("POST", "/shared-sandboxes/{thread_id}/resident")
     async def ensure_shared_resident(
@@ -193,15 +227,15 @@ class SharedSessionRoutes:
             executor=self._context.container_pool,
         )
 
-    @route("POST", "/shared-sandboxes/{thread_id}/restore-point")
+    @serves(POINT_BEFORE_RUN)
     async def shared_restore_point(
         self, thread_id: str, body: SharedRestorePointRequest
-    ) -> dict[str, Any]:
+    ) -> PointBeforeRun:
         """The ``point`` that puts the files back to before the leased member's next prompt.
 
         Without one, ``reason`` says why there is none; the run goes ahead either way.
         """
-        return await self._context.supervisor_call(
+        said = await self._context.supervisor_call(
             lambda owner: owner.history.point_for_run(
                 thread_id,
                 body.token,
@@ -213,16 +247,15 @@ class SharedSessionRoutes:
             SandboxError,
             executor=self._context.preparation_pool,
         )
+        return PointBeforeRun.model_construct(**said)
 
-    @route("POST", "/shared-sandboxes/{thread_id}/interrupt")
-    async def interrupt_shared_turn(
-        self, thread_id: str, body: SharedLeaseRequest
-    ) -> dict[str, Any]:
+    @serves(INTERRUPT)
+    async def interrupt_shared_turn(self, thread_id: str, body: SharedLeaseRequest) -> Done:
         """Interrupt one exact member turn."""
         await self._context.supervisor_call(
             lambda owner: owner.interrupt(thread_id, body.token), SandboxError
         )
-        return {"ok": True}
+        return Done.model_construct(ok=True)
 
     @route("POST", "/shared-sandboxes/{thread_id}/stop-turn")
     async def stop_shared_turn(self, thread_id: str, body: SharedStopTurnRequest) -> dict[str, Any]:
@@ -238,12 +271,13 @@ class SharedSessionRoutes:
         )
         return {"interrupted": interrupted}
 
-    @route("POST", "/shared-sandboxes/{thread_id}/sign-in-wait")
-    async def shared_sign_in_wait(self, thread_id: str, body: SharedLeaseRequest) -> dict[str, Any]:
+    @serves(SIGN_IN_WAIT)
+    async def shared_sign_in_wait(self, thread_id: str, body: SharedLeaseRequest) -> SignInWait:
         """Tell a turn that waits for its owner's sign-in whether one ended, or a Stop came."""
-        return await self._context.supervisor_call(
+        said = await self._context.supervisor_call(
             lambda supervisor: supervisor.sign_in_wait(thread_id, body.token), SandboxError
         )
+        return SignInWait.model_construct(**said)
 
     @route("POST", "/shared-sandboxes/{thread_id}/input")
     async def inject_shared_input(self, thread_id: str, body: SharedInputRequest) -> dict[str, Any]:
@@ -291,10 +325,10 @@ class SharedSessionRoutes:
         )
         return {"accepted": outcome.accepted, "reason": outcome.reason}
 
-    @route("POST", "/shared-sandboxes/{thread_id}/residency-lost")
+    @serves(RESIDENCY_LOST)
     async def shared_residency_lost(
         self, thread_id: str, body: SharedResidencyLostRequest
-    ) -> dict[str, Any]:
+    ) -> MemberState:
         """Close the exact member process whose renewable grant was rejected.
 
         404 for a chat this manager has no member of.
@@ -305,12 +339,12 @@ class SharedSessionRoutes:
             SandboxError,
             executor=self._context.container_pool,
         )
-        return asdict(descriptor)
+        return MemberState.model_construct(**asdict(descriptor))
 
-    @route("POST", "/shared-sandboxes/{thread_id}/settle")
+    @serves(SETTLE)
     async def settle_shared_chat_sandbox(
         self, thread_id: str, body: SharedSettleRequest
-    ) -> dict[str, Any]:
+    ) -> MemberState:
         """Release a successful member activation while keeping its process."""
         descriptor = await self._context.supervisor_call(
             lambda owner: owner.settle(
@@ -321,12 +355,10 @@ class SharedSessionRoutes:
             ValueError,
             executor=self._context.container_pool,
         )
-        return asdict(descriptor)
+        return MemberState.model_construct(**asdict(descriptor))
 
-    @route("POST", "/shared-sandboxes/{thread_id}/kept-login")
-    async def shared_kept_login(
-        self, thread_id: str, body: SharedKeptLoginRequest
-    ) -> dict[str, Any]:
+    @serves(KEPT_LOGIN)
+    async def shared_kept_login(self, thread_id: str, body: SharedKeptLoginRequest) -> ChangedLogin:
         """Copy a leased member's changed login out, or mark the copy that was kept.
 
         The answer carries the owner's credential, for the turn that holds the lease.
@@ -338,15 +370,15 @@ class SharedSessionRoutes:
             executor=self._context.preparation_pool,
         )
         if copy is None:
-            return {"changed": False}
-        return {
-            "changed": True,
-            "content": encode_login(copy.data),
-            "digest": copy.digest,
-            "base": copy.base,
-            "signed_in_at": copy.signed_in_at,
-            "marker": copy.marker,
-        }
+            return ChangedLogin.model_construct(changed=False)
+        return ChangedLogin.model_construct(
+            changed=True,
+            content=encode_login(copy.data),
+            digest=copy.digest,
+            base=copy.base,
+            signed_in_at=copy.signed_in_at,
+            marker=copy.marker,
+        )
 
     @route("POST", "/shared-sandboxes/{thread_id}/new-sign-in")
     async def shared_new_sign_in(
@@ -373,10 +405,10 @@ class SharedSessionRoutes:
             "signed_in_at": copy.signed_in_at,
         }
 
-    @route("POST", "/shared-sandboxes/{thread_id}/native-memories")
+    @serves(NATIVE_MEMORIES)
     async def shared_native_memories(
         self, thread_id: str, body: SharedNativeMemoriesRequest
-    ) -> dict[str, Any]:
+    ) -> NativeNotes:
         """Read the notes a leased member's CLI keeps in the sandbox, as the member."""
         notes = await self._context.supervisor_call(
             lambda owner: owner.native_memories(thread_id, body.token),
@@ -384,12 +416,14 @@ class SharedSessionRoutes:
             ValueError,
             executor=self._context.preparation_pool,
         )
-        return {"notes": [note.model_dump() for note in notes]}
+        return NativeNotes.model_construct(
+            notes=[NativeNote.model_construct(**note.model_dump()) for note in notes]
+        )
 
-    @route("POST", "/shared-sandboxes/{thread_id}/abandon")
+    @serves(ABANDON)
     async def abandon_shared_chat_sandbox(
         self, thread_id: str, body: SharedAbandonRequest
-    ) -> dict[str, Any]:
+    ) -> MemberState:
         """Release one failed member without stopping healthy siblings."""
         descriptor = await self._context.supervisor_call(
             lambda owner: owner.abandon(
@@ -401,7 +435,7 @@ class SharedSessionRoutes:
             SandboxError,
             executor=self._context.container_pool,
         )
-        return asdict(descriptor)
+        return MemberState.model_construct(**asdict(descriptor))
 
     @route("GET", "/shared-sandboxes/{thread_id}")
     async def shared_chat_sandbox_status(self, thread_id: str) -> dict[str, Any]:
@@ -413,10 +447,10 @@ class SharedSessionRoutes:
             )
         return asdict(descriptor)
 
-    @route("POST", "/shared-sandboxes/{thread_id}/stop-idle")
+    @serves(STOP_IDLE)
     async def stop_idle_shared_chat_sandbox(
         self, thread_id: str, body: SharedIdleStopRequest
-    ) -> dict[str, Any]:
+    ) -> MemberState:
         """Apply a group- and activation-fenced stop."""
         descriptor = await self._context.supervisor_call(
             lambda owner: owner.stop_in_turn(
@@ -430,7 +464,23 @@ class SharedSessionRoutes:
             ValueError,
             executor=self._context.stop_pool,
         )
-        return asdict(descriptor)
+        return MemberState.model_construct(**asdict(descriptor))
+
+    @route("POST", "/shared-sandboxes/{thread_id}/unused")
+    async def require_unmade_sandbox(
+        self, thread_id: str, body: SharedUnusedRequest
+    ) -> dict[str, Any]:
+        """Say that this host has no container of a sandbox and makes none; busy otherwise."""
+        # A request whose caller gave up may still wait for its thread here.
+        if thread_id in self._acquiring or not await self._context.supervisor_call(
+            lambda owner: owner.admin_deletion_target_absent(
+                thread_id, sandbox_id=body.sandbox_id, container_id=None
+            ),
+            SandboxError,
+            executor=self._context.container_pool,
+        ):
+            raise HTTPException(status_code=409, detail="the sandbox was made, or still may be")
+        return {"ok": True}
 
     @route("POST", "/shared-sandboxes/{thread_id}/fork")
     async def fork_shared_chat_session(
@@ -499,11 +549,8 @@ class SharedSessionRoutes:
         )
         return {"ended": ended}
 
-    @route("GET", "/sandboxes")
-    async def list_chat_sandboxes(
-        self,
-        thread_id: str | None = Query(None, min_length=1, max_length=256),
-    ) -> dict[str, Any]:
+    @serves(READ_INVENTORY)
+    async def list_chat_sandboxes(self, query: Annotated[InventoryRequest, Query()]) -> Inventory:
         """Return Docker-observed state for all groups or one member's group.
 
         A member query inspects only its known group, without host reconciliation, and names nothing
@@ -511,7 +558,7 @@ class SharedSessionRoutes:
         known group is in ``sandboxes`` too, as last observed, and any other is only there.
         ``aside`` names the containers whose files a move set aside, which Docker does not have.
         """
-        pool = self._context.container_pool
+        pool, thread_id = self._context.container_pool, query.thread_id
         if thread_id is None:
             shared_descriptors, unreadable = await self._context.supervisor_call(
                 lambda owner: owner.inventory(background_recovery=True),
@@ -562,8 +609,8 @@ class SharedSessionRoutes:
             if thread_id is None
             else []
         )
-        return {
-            "sandboxes": rows,
-            "unreadable": [asdict(item) for item in unreadable],
-            "aside": aside,
-        }
+        return Inventory.model_construct(
+            sandboxes=[_listed(row) for row in rows],
+            unreadable=[UnreadableContainer.model_construct(**asdict(item)) for item in unreadable],
+            aside=[AsideContainer.model_construct(**item) for item in aside],
+        )

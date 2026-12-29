@@ -295,7 +295,7 @@ it('shows Changes and the to-dos toggle with a count of zero', () => {
     expect(place.lastElementChild).not.toHaveAttribute('inert');
     expect(place.lastElementChild).toHaveClass('opacity-100');
     // Marked as not shown, which a narrow header reads to give the place no
-    // room (`globals.css`).
+    // room (`task-header.css`).
     expect(place).toHaveAttribute('data-shown', 'false');
   }
 
@@ -381,7 +381,7 @@ it('leaves the to-dos’ toggle to the message box in a narrow header, unless a 
   const { rerender } = render(header(undefined, job, 'thinking'));
   const place = () =>
     screen.getByRole('button', { name: 'Show to-dos' }).closest('.agent-conversation-slot');
-  // `globals.css` gives a place with this mark no room below 34rem.
+  // `task-header.css` gives a place with this mark no room below 34rem.
   expect(place()).toHaveAttribute('data-on-composer', 'true');
 
   const subagent = { jobId: job.id, key: 'agent_1' };
@@ -416,7 +416,7 @@ it('moves focus from a control as it goes to the next control that shows, not to
 it('passes over a control whose place a narrow header gives no room', () => {
   const none = { activity: { hasTodos: false, todosDone: 0, todosTotal: 0 } };
   const { rerender } = render(header(undefined, job, 'thinking', 'chat', false, vi.fn(), none));
-  // As a header below 42rem does with an empty to-dos toggle (`globals.css`).
+  // As a header below 42rem does with an empty to-dos toggle (`task-header.css`).
   const todos = screen.getByRole('button', { name: 'Show to-dos' });
   todos.closest<HTMLElement>('[data-shown]')!.style.display = 'none';
   screen.getByRole('button', { name: 'Stop' }).focus();

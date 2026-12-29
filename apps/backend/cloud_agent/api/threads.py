@@ -46,6 +46,7 @@ from cloud_agent.workers.job_event_signal import (  # noqa: TC001 — FastAPI re
     JobEventSignal,
 )
 from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
+from cloud_agent_shared import log_context
 from cloud_agent_shared.event_payloads import MAX_EVENT_BATCH_EVENTS
 from cloud_agent_shared.storable_fields import BIGINT_MAX, DbBigint
 
@@ -180,6 +181,7 @@ async def get_agent_thread(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if thread is None:
         raise typed_error(404, "not_found", f"No thread for {job_id}")
+    log_context.add(job_id=job_id, thread_id=thread["id"])
     return thread_response(thread)
 
 
@@ -204,6 +206,7 @@ async def get_agent_thread_message(
     )
     if message is None:
         raise HTTPException(status_code=404, detail="Thread message not found")
+    log_context.add(job_id=job_id)
     return message_response(message, offset)
 
 
@@ -245,6 +248,7 @@ async def get_agent_thread_stats(
     result = await job_store.execution_queries.thread_stats(job_id=job_id, user_id=user["user_id"])
     if result is None:
         raise typed_error(404, "not_found", f"No thread for {job_id}")
+    log_context.add(job_id=job_id, thread_id=result["thread_id"])
     return AgentThreadStatsResponse(thread_id=result["thread_id"], **asdict(result["stats"]))
 
 
@@ -273,12 +277,14 @@ async def list_agent_thread_events(
             job_id=job_id, user_id=user["user_id"], after_id=after, limit=limit
         )
         if page is not None:
+            log_context.add(job_id=job_id)
             return _events_page(request, page, after)
     else:
         shown = await queries.list_shown_thread_events_after(
             job_id=job_id, user_id=user["user_id"], after_id=after, limit=limit
         )
         if shown is not None:
+            log_context.add(job_id=job_id)
             events, more, cursor = shown
             return _events_page(request, (events, more), after, cursor=cursor)
     raise HTTPException(status_code=404, detail="job not found")

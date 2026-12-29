@@ -34,8 +34,12 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 ENV_ALERT_WEBHOOK = "AGENT_ALERT_WEBHOOK_URL"
-#: How long resolving the webhook's host may take, and then its answer.
+#: How long each step of a delivery may take, such as resolving the webhook's host.
 WEBHOOK_TIMEOUT_S = 5
+#: How long a whole delivery may take. The limit of a step starts again with every byte of an
+#: answer, so without this one a slow receiver would hold up its caller for ever. It leaves every
+#: step its time: the address, the connection, TLS, the request's head and body, and the answer.
+WEBHOOK_DELIVERY_TIMEOUT_S = 6 * WEBHOOK_TIMEOUT_S
 
 
 class WebhookRefused(ValueError):
@@ -237,14 +241,15 @@ async def _post(payload: dict[str, object]) -> None:
     url = (setting_env(ENV_ALERT_WEBHOOK) or "").strip()
     if not url:
         return
-    endpoint = await guard_webhook(url)
-    async with httpx.AsyncClient(
-        timeout=WEBHOOK_TIMEOUT_S,
-        follow_redirects=False,
-        transport=pinned_transport(verify=shared_tls_context()),
-    ) as client:
-        response = await client.post(endpoint.url, json=payload)
-        response.raise_for_status()
+    async with asyncio.timeout(WEBHOOK_DELIVERY_TIMEOUT_S):
+        endpoint = await guard_webhook(url)
+        async with httpx.AsyncClient(
+            timeout=WEBHOOK_TIMEOUT_S,
+            follow_redirects=False,
+            transport=pinned_transport(verify=shared_tls_context()),
+        ) as client:
+            response = await client.post(endpoint.url, json=payload)
+            response.raise_for_status()
 
 
 async def monitor_queue(
@@ -259,6 +264,8 @@ async def monitor_queue(
     previous = ""
     observed = ""
     last_sent = 0.0
+    #: The kind of error the queue cannot be read for now.
+    unread: type[Exception] | None = None
     succeeded = pass_recorder()
     _report_unconfigured_execution()
     while True:
@@ -272,9 +279,18 @@ async def monitor_queue(
         try:
             snapshot = {**await _queue_health(store, refusing), **execution_configuration()}
             event = queue_alarm(snapshot)
+            unread = None
             succeeded()
-        except Exception:
+        except Exception as exc:
             event = "queue_health_unavailable"
+            if type(exc) is not unread:
+                logger.warning(
+                    "the queue could not be read; it is read again, with another warning only for "
+                    "another kind of error",
+                    exc_info=True,
+                    extra={"event": "queue_monitor_read_failed"},
+                )
+            unread = type(exc)
         if event != observed:
             observed = event
             continue

@@ -38,7 +38,7 @@ def _probe(app, error: Exception | None) -> None:
         if error is not None:
             raise error
 
-    registry = app.state.compute_commands.registry
+    registry = app.state.services.compute_commands.registry
     registry._entries["cloudlab"] = dataclasses.replace(
         registry.get("cloudlab"), connection_probe=probe
     )

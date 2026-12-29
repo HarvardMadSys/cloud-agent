@@ -577,7 +577,7 @@ def manager_of(workspace: Path, tmp_path: Path, monkeypatch):
             check=False,
         )
 
-    monkeypatch.setattr(manager, "exec_capture", exec_here)
+    monkeypatch.setattr(manager.commands, "exec_capture", exec_here)
     return manager, ChatSandboxSpec(
         thread_id="athr_01", sandbox_id="asbx_01", generation=1, runtime_id="codex"
     )

@@ -39,7 +39,6 @@ function Settings({ models, unseen = 0 }: { models: string[]; unseen?: number })
             value={model}
             options={models}
             onChoose={setModel}
-            focusNow={false}
           />
         </RunSetting>
       </RunSettingColumns>

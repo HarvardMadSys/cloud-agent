@@ -13,6 +13,7 @@ from cloud_agent.domain.sandbox_group import (
     GroupState,
     sql_list,
 )
+from cloud_agent_shared.interrupted_runs import RUN_INTERRUPTED
 from cloud_agent_shared.sandbox_restore import PULLABLE_IMAGE_PATTERN
 
 if TYPE_CHECKING:
@@ -334,10 +335,27 @@ _UNTOUCHED_FORK_SQL = """(
     )
 )"""
 
+#: Whether the turn of job ``j`` was cut short: its ``stop_reason`` says so whoever ends it.
+INTERRUPTED_JOB_SQL = f"COALESCE(POSITION('{RUN_INTERRUPTED}' IN j.stop_reason), 0) > 0"
+
+#: Whether checkpoint ``c`` records chat ``m``, whose last run was cut short, as it was before that
+#: run. A sandbox manager that ended with the run was never told of it, so the next one names the
+#: run before, or none. The checkpoint still holds what the run left: the caller has seen that it
+#: was taken of the stopped container under the start fence of the last request that may have
+#: started one, and the run's own reservation raised that fence. The session to go on from is the
+#: one this database recorded with the interruption.
+_CUT_SHORT_SQL = f"""(
+    c.members @> jsonb_build_array(jsonb_build_object('thread_id', m.thread_id))
+    AND EXISTS (
+        SELECT 1 FROM agent_jobs j
+        WHERE j.id = m.last_settled_job_id AND {INTERRUPTED_JOB_SQL}
+    )
+)"""
+
 #: Whether stopped group ``g`` moves through its checkpoint: the restore point
 #: of exactly this container, generation and start, taken from an image another
 #: host can pull, recording every member's last settled turn (or that it is an
-#: ``_UNTOUCHED_FORK_SQL``), with no fork or turn in flight. A lost chat has no
+#: ``_UNTOUCHED_FORK_SQL`` or ``_CUT_SHORT_SQL``), with no fork or turn in flight. A lost chat has no
 #: context left to move, and the host can name the turn that lost it as settled: it
 #: hears of an interrupted run before this database gives the chat up. Every hand-over,
 #: and every count of what a hand-over would leave behind, uses this one condition.
@@ -370,6 +388,7 @@ COVERED_GROUP_SQL = f"""(
                             )
                         )
                         AND NOT {_UNTOUCHED_FORK_SQL}
+                        AND NOT {_CUT_SHORT_SQL}
                     )
                 )
           )
@@ -461,6 +480,24 @@ async def release_covered_sandboxes(
     return [str(row["id"]) for row in rows]
 
 
+async def lock_and_release_covered_sandboxes(conn: Any, hosts: list[str]) -> list[str]:
+    """Take the groups that :func:`release_covered_sandboxes` hands on in id order, then do so.
+
+    The update alone locks them in the order of its plan. The caller holds none of the hosts'
+    groups yet, or every undeleted one (:func:`lock_revocation_rows`).
+    """
+    covered = await conn.fetch(
+        f"SELECT g.id FROM agent_sandboxes g WHERE g.host = ANY($1::text[]) "
+        f"AND {COVERED_GROUP_SQL} ORDER BY g.id FOR NO KEY UPDATE OF g",
+        hosts,
+    )
+    if not covered:
+        return []
+    return await release_covered_sandboxes(
+        conn, hosts, sandbox_ids=[str(row["id"]) for row in covered]
+    )
+
+
 async def release_late_covered_sandboxes(conn: Any) -> list[str]:
     """Hand on the covered groups of hosts that were already revoked.
 
@@ -484,7 +521,7 @@ async def release_late_covered_sandboxes(conn: Any) -> list[str]:
             """
         )
     ]
-    return await release_covered_sandboxes(conn, hosts) if hosts else []
+    return await lock_and_release_covered_sandboxes(conn, hosts) if hosts else []
 
 
 #: Whether group ``g`` has a recorded checkpoint to be restored from, which
@@ -755,6 +792,31 @@ CHANGING_NODE_SQL = """EXISTS (
 
 
 _SERVER_ENDED = "observed_state IN ('terminated','absent')"
+
+
+# A Host that is silent by plan: its provider ended the server that is being released, a move
+# stopped the Host to start it on another server, or its server belongs to the auto-scaling pool
+# and reached the end of its lease. A release that still waits is no such plan: until then the
+# server runs, and may hold the only copy of a workspace. ``{host}`` names the Host column.
+SILENT_BY_PLAN_SQL = f"""(EXISTS (
+    SELECT 1 FROM agent_host_admission_holds ending
+    LEFT JOIN agent_compute_allocations released ON released.id = ending.allocation_id
+    LEFT JOIN agent_compute_operations move ON move.id = ending.source_id
+    WHERE ending.host = {{host}} AND (
+        (ending.purpose = 'retirement' AND released.{_SERVER_ENDED})
+        OR (ending.purpose = 'rotation'
+            AND 'true' IN (move.result->>'source_stopping', move.result->>'source_stopped'))
+    )
+) OR EXISTS (
+    SELECT 1 FROM agent_runner_hosts pooled
+    JOIN agent_compute_nodes pooled_node ON pooled_node.id = pooled.compute_node_id
+    JOIN agent_cloudlab_autoscaling_members member
+        ON member.allocation_id = pooled_node.allocation_id
+    JOIN agent_compute_allocations server ON server.id = member.allocation_id
+    WHERE pooled.host = {{host}} AND server.expires_at <= NOW()
+))"""
+
+
 #: Marks the acquisition of a replacement that its Host moved to: what it has is no copy any more.
 #: Kept there because the move's own record goes with the old server's.
 HOST_MOVED_IN = "host_moved_in"
