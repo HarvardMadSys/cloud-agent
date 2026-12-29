@@ -197,7 +197,7 @@ no named token reaches with any method:
 | `/admin/agent/operator-model-connections/{connection_id}/usage` | Who used a provided model, by email |
 | `/admin/agent/admin-tokens` | The tokens themselves |
 | `/admin/agent/pgadmin` | pgAdmin opens the database as its owner |
-| `/admin/agent/conversations`, `/admin/agent/sandboxes/{sandbox_id}/trajectory` | What people wrote |
+| `/admin/agent/conversations`, `/admin/agent/sandboxes/{sandbox_id}/history` | What people wrote |
 
 Three reads that stay open name accounts as the audit trail recorded them: the
 Audit log, the Overview's recent actions, and who added each cloud account and

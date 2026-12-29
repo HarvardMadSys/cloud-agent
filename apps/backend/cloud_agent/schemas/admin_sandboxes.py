@@ -12,7 +12,7 @@ from cloud_agent_shared.host_settings import MAX_SANDBOX_DISK_MIB
 from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
 from cloud_agent_shared.storable_fields import DbBigint
 
-SANDBOX_TRAJECTORY_MEMBER_LIMIT = 128
+SANDBOX_HISTORY_MEMBER_LIMIT = 128
 RESOURCE_STALE_SECONDS = 90.0
 SandboxState = Literal[
     "provisioning", "starting", "running", "stopping", "stopped", "lost", "cold", "restoring"
@@ -30,8 +30,9 @@ def sandbox_cursor_scope(state: SandboxStateFilter, include_archived: bool = Fal
     return cursor_scope(parts)
 
 
-def sandbox_trajectory_cursor_scope(sandbox_id: str) -> str:
+def sandbox_history_cursor_scope(sandbox_id: str) -> str:
     """Bind continuation tokens to one immutable sandbox identity."""
+    # The history's former name stays here, because the cursors that open pages hold have it.
     return cursor_scope(["sandbox-trajectory", sandbox_id])
 
 
@@ -280,7 +281,7 @@ class AdminSandboxArchiveRequest(BaseModel):
     last_activity_at: datetime
 
 
-class SandboxTrajectoryCursor(BaseModel):
+class SandboxHistoryCursor(BaseModel):
     """Continue newest-first through one fixed event snapshot."""
 
     model_config = ConfigDict(extra="forbid")
@@ -291,7 +292,7 @@ class SandboxTrajectoryCursor(BaseModel):
     before_id: int = Field(ge=1, le=2**63 - 1)
 
 
-class AdminSandboxTrajectoryEvent(BaseModel):
+class AdminSandboxHistoryEvent(BaseModel):
     """One content-free retained-sandbox lifecycle observation."""
 
     id: int
@@ -305,14 +306,14 @@ class AdminSandboxTrajectoryEvent(BaseModel):
     created_at: datetime
 
 
-class AdminSandboxTrajectoryPage(BaseModel):
+class AdminSandboxHistoryPage(BaseModel):
     """Current tombstone and bounded membership context beside a stable event page."""
 
     sandbox: AdminSandbox
-    members: list[AdminSandboxMember] = Field(max_length=SANDBOX_TRAJECTORY_MEMBER_LIMIT)
+    members: list[AdminSandboxMember] = Field(max_length=SANDBOX_HISTORY_MEMBER_LIMIT)
     member_history_count: int = Field(ge=0)
     member_history_truncated: bool
-    events: list[AdminSandboxTrajectoryEvent]
+    events: list[AdminSandboxHistoryEvent]
     observed_at: datetime
     next_cursor: str | None = None
     latest_checkpoint: AdminSandboxCheckpoint | None = None

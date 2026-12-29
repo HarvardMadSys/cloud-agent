@@ -239,7 +239,7 @@ class GroupStopMixin(SandboxRepositoryBase, SandboxRepository):
         details: dict[str, Any] | None = None,
     ) -> None:
         """Record the request and write its marker, on a group locked to stop."""
-        await self._record_trajectory_event(
+        await self._record_history_event(
             conn,
             group=group,
             event_type=event_type,

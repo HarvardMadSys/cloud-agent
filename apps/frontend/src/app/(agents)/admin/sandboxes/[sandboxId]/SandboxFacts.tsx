@@ -1,4 +1,4 @@
-import type { AdminSandbox, AdminSandboxTrajectory } from '@/lib/api/adminSandboxes';
+import type { AdminSandbox, AdminSandboxHistory } from '@/lib/api/adminSandboxes';
 import { Fact, Facts } from '@/components/ui/Facts';
 
 import { AccountName } from '../../accountNames';
@@ -17,7 +17,7 @@ export function SandboxFacts({
 }: {
   sandbox: AdminSandbox;
   memberCount: number;
-  checkpoint: AdminSandboxTrajectory['latest_checkpoint'] | null;
+  checkpoint: AdminSandboxHistory['latest_checkpoint'] | null;
   servers: ReturnType<typeof useServerNames>;
 }) {
   return (

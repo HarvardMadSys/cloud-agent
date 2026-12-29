@@ -870,11 +870,11 @@ removal. While the host is offline or removed from the pool, the details say so,
 and what ends the wait: the host reconnecting, or being enrolled again. The
 exception is a host whose server its provider confirmed `terminated`: after 10
 minutes of silence, the container is taken as gone with the machine and the
-deletion finishes without it (`host_reclaimed` in the trajectory and audit),
-even after automatic retries have stopped. Because the workspace files and native
-session history cannot be recovered, the red button stays disabled until you type
-the phrase shown, such as `delete 1 sandbox`; the browser then asks once more
-before the request is sent.
+deletion finishes without it (`host_reclaimed` in the sandbox's history and
+audit), even after automatic retries have stopped. Because the workspace files
+and native session history cannot be recovered, the red button stays disabled
+until you type the phrase shown, such as `delete 1 sandbox`; the browser then
+asks once more before the request is sent.
 
 **Delete without archive** also takes over a request for an archive that waits for
 its turn or for its next attempt, or whose retries have stopped. The host first
@@ -1190,7 +1190,7 @@ its target (`target_type`, `target_id`) and the user it affected
   deletes no audit row.
 - **Outcome** is `applied`, `refused`, `failed`, `replayed`, or `requested` for
   work that runs later. A requested sandbox deletion or compute operation
-  carries its final result; the worker's steps are in the sandbox's trajectory.
+  carries its final result; the worker's steps are in the sandbox's history.
   Removing a server deletes its operations and keeps their results. One that
   had not ended is kept as `cancelled`, but the release of a server already
   gone as `applied`. While a compute operation runs, `progress_at` is when it

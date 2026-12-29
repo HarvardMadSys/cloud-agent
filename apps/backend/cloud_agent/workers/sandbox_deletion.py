@@ -63,7 +63,7 @@ ATTEMPT_TELEMETRY_TIMEOUT_SECONDS = 0.25
 #: Neither is urgent: the chats are already hidden.
 DELETED_SESSIONS_SWEEP_SECONDS = 60.0
 DELETED_SESSIONS_BATCH = 20
-#: Who stops and deletes those sandboxes, in their trajectory and audit rows.
+#: Who stops and deletes those sandboxes, in their history and audit rows.
 DELETED_SESSIONS_ACTOR = "user-deletion-sweeper"
 
 
