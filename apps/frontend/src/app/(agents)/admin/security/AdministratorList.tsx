@@ -4,85 +4,156 @@ import Link from 'next/link';
 
 import { listDay } from '@/components/features/admin/list/listTime';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { Section } from '@/components/ui/Section';
 import type { AccountEntry } from '@/lib/api/accounts';
 
 import { ListedAccountName } from '../accountNames';
 import { adminUserHref } from '../adminLinks';
-import { DETAIL_LINK } from '../console';
+import { DETAIL_LINK, LINK_REACH } from '../console';
 import { settingHref } from '../overview/security';
 import { ReadNotice } from '../ReadNotice';
-import { Time } from '../shared';
+import type { Administrators, Grants } from '../reads/security';
+import { countOf, Time } from '../shared';
 import { accountName, signInLabel } from '../users/naming';
-
-/** When each was made an administrator, by account; null while that is not read. */
-type Granted = Record<string, string> | null;
 
 /** The time that `listDay` compares with: a day of another year is written with its year. */
 const WITH_YEAR = 0;
 
-function Since({ account, granted }: { account: AccountEntry; granted: Granted }) {
+const SETTING = settingHref('accounts.admin_emails');
+
+const STATE = { active: null, suspended: 'Suspended', deleted: 'Closed' };
+
+function Day({ at }: { at: string }) {
+  return <Time value={at}>{listDay(new Date(at), WITH_YEAR)}</Time>;
+}
+
+interface Dates {
+  /** Null while they are not read. */
+  grants: Grants | null;
+  failed: boolean;
+}
+
+function Since({ account, dates: { grants, failed } }: { account: AccountEntry; dates: Dates }) {
   if (account.admin_by_setting) return <>Always an administrator</>;
-  const at = granted?.[account.id];
+  if (!grants) return <>{failed ? 'Date not read' : 'Reading the date…'}</>;
+  const at = grants.at[account.id];
   if (at) {
     return (
       <>
-        Granted <Time value={at}>{listDay(new Date(at), WITH_YEAR)}</Time>
+        Granted <Day at={at} />
       </>
     );
   }
-  return <>{granted ? 'Date not recorded' : 'Date not read'}</>;
+  if (!grants.before) return <>Date not recorded</>;
+  return (
+    <>
+      Granted before <Day at={grants.before} />
+    </>
+  );
 }
 
-function Row({ account, granted }: { account: AccountEntry; granted: Granted }) {
+/** What has to happen before the setting makes the account an administrator. */
+function whenAdministrator(account: AccountEntry): string {
+  if (account.status === 'suspended') return 'Not an administrator while suspended';
+  if (account.status === 'deleted') return 'Not an administrator while closed';
+  return account.admin_by_setting
+    ? 'Administrator at the next sign-in'
+    : 'Administrator once its email is confirmed';
+}
+
+function Row({ account, dates }: { account: AccountEntry; dates: Dates }) {
   const signIn = signInLabel(account);
   const name = accountName(account);
+  const state = STATE[account.status];
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-b border-border/60 py-2.5 text-sm leading-5 sm:grid-cols-[minmax(0,27fr)_minmax(0,43fr)_11rem]">
+    <li className="grid grid-cols-[minmax(0,1fr)_minmax(0,11rem)] items-center gap-x-4 border-b border-border/60 py-2.5 text-sm leading-5 sm:grid-cols-[minmax(0,27fr)_minmax(0,43fr)_17rem]">
       <span className="flex min-w-0 items-center gap-2">
         <ListedAccountName
           account={account}
           href={adminUserHref(account.id)}
           name={<span className="truncate font-medium hover:text-accent">{name ?? signIn}</span>}
+          nameClassName={LINK_REACH}
         />
-        {account.status === 'suspended' && (
-          <span className="shrink-0 text-xs text-muted">Suspended</span>
-        )}
+        {state && <span className="shrink-0 text-xs text-muted">{state}</span>}
       </span>
       <span title={signIn} className="hidden truncate text-secondary sm:block">
         {name ? signIn : ''}
       </span>
       <span className="text-right text-secondary">
-        <Since account={account} granted={granted} />
+        {account.is_admin ? <Since account={account} dates={dates} /> : whenAdministrator(account)}
       </span>
     </li>
   );
 }
 
-/** Those whom the setting keeps come first, then by name. */
-function inOrder(accounts: AccountEntry[]): AccountEntry[] {
+/** Administrators first, those whom the setting keeps before the others, then by name. */
+function inOrder({ accounts, waiting }: Administrators): AccountEntry[] {
   const key = (account: AccountEntry) => accountName(account) ?? signInLabel(account);
-  return accounts
-    .filter((account) => account.status !== 'deleted')
-    .sort(
-      (one, two) =>
-        Number(two.admin_by_setting ?? false) - Number(one.admin_by_setting ?? false) ||
-        key(one).localeCompare(key(two), 'en'),
-    );
+  const place = (account: AccountEntry) =>
+    account.is_admin ? (account.admin_by_setting ? 0 : 1) : 2;
+  return [...accounts.filter((account) => account.status !== 'deleted'), ...waiting].sort(
+    (one, two) => place(one) - place(two) || key(one).localeCompare(key(two), 'en'),
+  );
+}
+
+/** While the control plane is still the one from before, no list: any part of it would mislead. */
+function Outdated({ onRetry }: { onRetry: () => void }) {
+  return (
+    <RetryNotice
+      tone="quiet"
+      className="py-2 text-sm"
+      message="The administrators are listed here once the update of the control plane is finished."
+      label="Retry the administrators"
+      onRetry={onRetry}
+    />
+  );
+}
+
+function People({ read, dates }: { read: Administrators; dates: Dates }) {
+  const listed = inOrder(read);
+  return (
+    <>
+      {listed.length > 0 && (
+        <ul aria-label="Administrators" className="-mt-2">
+          {listed.map((account) => (
+            <Row key={account.id} account={account} dates={dates} />
+          ))}
+        </ul>
+      )}
+      {!listed.some((account) => account.is_admin) && (
+        <EmptyState className="py-2 text-sm">No account is an administrator.</EmptyState>
+      )}
+      {read.withoutAccount > 0 && (
+        <p className="pt-2.5 text-sm leading-5 text-secondary">
+          {countOf(read.withoutAccount, 'address', 'addresses')} in{' '}
+          <Link href={SETTING} prefetch={false} className={`${LINK_REACH} ${DETAIL_LINK}`}>
+            the setting
+          </Link>{' '}
+          {read.withoutAccount === 1 ? 'has' : 'have'} no account yet.
+        </p>
+      )}
+    </>
+  );
 }
 
 export function AdministratorList({
-  accounts,
-  granted,
+  read,
+  grants,
   error,
   onRetry,
+  datesError,
+  onRetryDates,
 }: {
-  accounts: AccountEntry[] | null;
-  granted: Granted;
+  read: Administrators | 'outdated' | null;
+  grants: Grants | null;
   error: string | null;
   onRetry: () => void;
+  /** Why the dates could not be read. */
+  datesError: string | null;
+  onRetryDates: () => void;
 }) {
-  const listed = accounts && inOrder(accounts);
+  const people = read === 'outdated' ? null : read;
   return (
     <Section
       title="Administrators"
@@ -97,10 +168,10 @@ export function AdministratorList({
       }
       actions={
         <Link
-          href={settingHref('accounts.admin_emails')}
+          href={SETTING}
           prefetch={false}
           aria-label="Administrator email addresses setting"
-          className={`text-sm ${DETAIL_LINK}`}
+          className={`text-sm ${LINK_REACH} ${DETAIL_LINK}`}
         >
           Setting
         </Link>
@@ -108,21 +179,33 @@ export function AdministratorList({
     >
       <ReadNotice
         error={error}
-        stale={accounts !== null}
+        stale={people !== null}
         what="administrators"
         label="Retry the administrators"
         onRetry={onRetry}
         className="py-2"
       />
-      {listed && listed.length > 0 && (
-        <ul aria-label="Administrators" className="-mt-2">
-          {listed.map((account) => (
-            <Row key={account.id} account={account} granted={granted} />
-          ))}
-        </ul>
+      {read === null && !error && (
+        <p
+          role="status"
+          className="-mt-2 border-b border-border/60 py-2.5 text-sm leading-5 text-secondary"
+        >
+          Reading the administrators…
+        </p>
       )}
-      {listed?.length === 0 && (
-        <EmptyState className="py-2 text-sm">No account is an administrator.</EmptyState>
+      {read === 'outdated' && !error && <Outdated onRetry={onRetry} />}
+      {people && (
+        <>
+          <ReadNotice
+            error={datesError && `The dates could not be read: ${datesError}`}
+            stale={grants !== null}
+            what="dates"
+            label="Retry the dates"
+            onRetry={onRetryDates}
+            className="py-2"
+          />
+          <People read={people} dates={{ grants, failed: datesError !== null }} />
+        </>
       )}
     </Section>
   );

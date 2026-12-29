@@ -19,6 +19,7 @@ export function account(index: number) {
     email_verified: true,
     status: 'active',
     is_admin: index === 0,
+    admin_by_setting: false,
     waitlist: { ...reviewed, status: index % 7 === 1 ? 'pending' : 'approved', reviewed_at: null },
     created_at: iso(700),
     last_login_at: iso(30),
@@ -49,6 +50,13 @@ const accounts = (size: Size) => {
     },
   };
 };
+
+const administrators = () => ({ accounts: [account(0)], total: 1, counts: {} });
+
+const listedAdministrators = (size: Size) => ({
+  accounts: size === 'many' ? [{ ...account(1), admin_by_setting: true }] : [],
+  without_account: size === 'many' ? 2 : 0,
+});
 
 const usage = (runs: number) => ({
   run_count: runs,
@@ -478,6 +486,8 @@ const READS = {
   settings: [`${ADMIN}/settings`, () => settings()],
   queue: [`${ADMIN}/queue-status`, () => ({ alarm: '', queue: {} })],
   accounts: ['**/api/v1/admin/accounts?*', accounts],
+  administrators: ['**/api/v1/admin/accounts?*admin=true*', administrators],
+  listed: ['**/api/v1/admin/accounts/listed-administrators', listedAdministrators],
   overview: [`${ADMIN}/overview`, overview],
   topUsers: [`${ADMIN}/overview/top-users`, topUsers],
   security: [`${ADMIN}/overview/security-checks`, securityChecks],
@@ -514,7 +524,7 @@ export const PAGES = {
   '/admin/sandboxes': ['sandboxes', 'servers'],
   '/admin/agents': ['hosts', 'upgrades'],
   '/admin/models': ['modelConnections', 'modelUsage'],
-  '/admin/security': ['security', 'accounts', 'audit', 'tokens'],
+  '/admin/security': ['security', 'administrators', 'listed', 'audit', 'tokens'],
   '/admin/database': ['tables', 'pgAdmin', 'backup'],
   '/admin/settings': ['hosts', 'archive'],
 } satisfies Record<string, Read[]>;

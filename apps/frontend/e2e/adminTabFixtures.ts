@@ -208,6 +208,7 @@ const ANSWERS: Record<string, unknown> = {
   '/admin/agent/operator-model-connections': answerTo('modelConnections', 'few'),
   '/admin/agent/operator-model-connections/oconn_0/usage': answerTo('modelUsage', 'few'),
   '/v1/admin/accounts': answerTo('accounts', 'many'),
+  '/v1/admin/accounts/listed-administrators': answerTo('listed', 'many'),
   '/v1/admin/accounts/signup-domains': { domains: [], approval_policy: 'manual' },
   '/v1/admin/account-mail': { broadcasts: [], total: 0 },
   [`/v1/admin/accounts/${account(0).id}`]: account(0),
@@ -331,6 +332,8 @@ export async function routeAdmin(
           url.searchParams.getAll('id').includes(id),
         ),
       };
+    if (path === '/v1/admin/accounts' && url.searchParams.has('admin'))
+      return answerTo('administrators', 'many');
     return ANSWERS[path];
   };
   for (const pattern of ['**/api/admin/**', '**/api/v1/admin/**'])

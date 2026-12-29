@@ -1,10 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { GearIcon } from '@/components/features/settings/icons';
-import { useDrawn } from '@/components/ui/BelowRead';
+import { LandsAgain, useDrawn } from '@/components/ui/BelowRead';
 import { Bone } from '@/components/ui/Bone';
 import { buttonClass } from '@/components/ui/Button';
 import { Outlined } from '@/components/ui/Outlined';
@@ -27,14 +27,6 @@ export default function AdminSecurityPage() {
   const onDenied = useCallback(() => setDenied(true), []);
   if (denied) return <AdminRequired message="Security is visible to admins only." />;
   return <SecurityView onDenied={onDenied} />;
-}
-
-/** The section that the address names is there only once the page is read. */
-function useNamedSection(drawn: boolean) {
-  useEffect(() => {
-    const id = window.location.hash.slice(1);
-    if (drawn && id) document.getElementById(id)?.scrollIntoView?.();
-  }, [drawn]);
 }
 
 function SecurityOutline() {
@@ -69,7 +61,6 @@ function SecurityView({ onDenied }: { onDenied: () => void }) {
       grants.answered &&
       (tokens.list !== null || tokens.error !== null),
   );
-  useNamedSection(drawn);
 
   return (
     <AdminPage section="security">
@@ -92,12 +83,16 @@ function SecurityView({ onDenied }: { onDenied: () => void }) {
       >
         <Checks checks={checks.data} error={checks.error} onRetry={checks.retry} />
         <AdministratorList
-          accounts={people.data}
-          granted={grants.data}
+          read={people.data}
+          grants={grants.data}
           error={people.error}
           onRetry={people.retry}
+          datesError={grants.error}
+          onRetryDates={grants.retry}
         />
-        <AdminTokens {...tokens} />
+        <LandsAgain ready={checks.answered && people.answered && grants.answered}>
+          <AdminTokens {...tokens} />
+        </LandsAgain>
       </Outlined>
     </AdminPage>
   );

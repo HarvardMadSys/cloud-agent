@@ -60,6 +60,7 @@ const OWNER_ACCOUNT = {
   email_verified: true,
   status: 'active',
   is_admin: true,
+  admin_by_setting: false,
   waitlist: {
     status: 'approved',
     purpose: '',
@@ -181,6 +182,9 @@ test.beforeEach(async ({ page }) => {
   );
   await page.route('**/api/v1/admin/accounts?*', (route) =>
     route.fulfill({ json: { accounts: [OWNER_ACCOUNT], total: 1, counts: {} } }),
+  );
+  await page.route('**/api/v1/admin/accounts/listed-administrators', (route) =>
+    route.fulfill({ json: { accounts: [], without_account: 0 } }),
   );
   await page.route('**/api/admin/agent/audit-log?*', (route) =>
     route.fulfill({

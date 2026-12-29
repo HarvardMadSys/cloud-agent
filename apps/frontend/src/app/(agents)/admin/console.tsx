@@ -76,6 +76,9 @@ export function DetailLines({
 export const DETAIL_LINK = 'ui-focus-ring rounded-sm text-accent hover:underline';
 /** The same, for an ID. */
 export const ID_LINK = `font-mono text-xs ${DETAIL_LINK}`;
+/** Gives a link in a line of text the height of a finger, and leaves the line as tall as it was. */
+export const LINK_REACH =
+  '[@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center';
 
 /** A line a page, a form or a panel says about itself, in the warning ink. */
 export const WARNING_TEXT = 'text-sm leading-6 text-status-warning';

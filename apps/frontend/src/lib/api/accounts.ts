@@ -167,6 +167,11 @@ export async function listAccounts(
   });
   return getJson(path, signal);
 }
+/** Who the setting names and is no administrator yet, and how many addresses no account has. */
+export const listListedAdministrators = (
+  signal?: AbortSignal,
+): Promise<ApiSchemas['ListedAdministratorsResponse']> =>
+  getJson('/v1/admin/accounts/listed-administrators', signal);
 export async function updateAccount(
   account: AccountEntry,
   action: AccountAction,
