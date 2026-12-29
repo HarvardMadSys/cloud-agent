@@ -95,7 +95,8 @@ ALIAS_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$"
 
 MAX_LABEL_CHARS = 120
 
-#: The protocol revisions this platform implements, newest first. ``2026-07-28`` has no
+#: The revisions to choose from where a server lists its own (``server/discover`` and its
+#: refusals) and where a sandbox's CLI names one to the relay, newest first. ``2026-07-28`` has no
 #: ``initialize`` handshake and no session: each request carries the version and the client's
 #: capabilities.
 SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = (
@@ -106,9 +107,9 @@ SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = (
 
 PREFERRED_PROTOCOL_VERSION = "2026-07-28"
 
-#: The revisions a server may answer ``initialize`` with, newest first; the first is the one asked
-#: for. A request of the two oldest needs nothing the later ones do not have, and servers built
-#: on an earlier SDK speak nothing newer.
+#: The revisions a server may agree to in ``initialize``, and only there, newest first; the first
+#: is the one asked for. A request of the two oldest needs nothing the later ones do not have, and
+#: servers built on an earlier SDK speak nothing newer.
 HANDSHAKE_PROTOCOL_VERSIONS: tuple[str, ...] = (
     "2025-11-25",
     "2025-06-18",

@@ -56,6 +56,8 @@ from cloud_agent.mcp.protocol import (
     ROOTS_LIST,
     TOOLS_CALL,
     Handshake,
+    HandshakeOnly,
+    ProtocolError,
     discover_server,
     initialize,
     initialize_params,
@@ -562,7 +564,7 @@ class StreamableHttpTransport:
             fresh.stateless = False
             try:
                 await _handshake(fresh)
-            except JsonRpcError as exc:
+            except (JsonRpcError, ProtocolError) as exc:
                 raise TransportError(
                     f"the server ended this session and refused a new one: {exc}",
                     kind="protocol_incompatible",
@@ -1103,7 +1105,8 @@ async def _agree(transport: StreamableHttpTransport) -> Handshake:
     """Try the stateless revision first, then the handshake.
 
     An MCP-reserved error, whatever status carried it, is a stateless-era
-    server refusing this request, so it is final. Any other refusal, a plain
+    server refusing this request, so it is final, unless it names only
+    revisions that open with the handshake. Any other refusal, a plain
     ``method not found`` included, is a server that predates that shape. An
     address that refuses both POSTs with 404 or 405 is what a server offering
     only the 2024-11-05 HTTP+SSE transport answers.
@@ -1121,6 +1124,8 @@ async def _agree(transport: StreamableHttpTransport) -> Handshake:
     except JsonRpcError as exc:
         if exc.code in MCP_RESERVED_CODES:
             raise
+    except HandshakeOnly:
+        pass
 
     transport.stateless = False
     transport.set_protocol_version("")

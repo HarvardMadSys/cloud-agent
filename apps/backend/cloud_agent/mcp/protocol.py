@@ -213,6 +213,10 @@ class ProtocolError(RuntimeError):
     """Raised when a version cannot be agreed or a reply is malformed."""
 
 
+class HandshakeOnly(ProtocolError):
+    """Raised for a server whose every revision that we implement opens with ``initialize``."""
+
+
 class ProtocolTransport(Protocol):
     """One connection to a server, as the protocol layer needs it."""
 
@@ -226,17 +230,26 @@ class ProtocolTransport(Protocol):
 
 
 def negotiate_version(server_supported: Iterable[str]) -> str:
-    """Choose the newest revision both sides implement, or refuse."""
+    """Choose the newest revision both sides implement, or refuse.
+
+    Raises :class:`HandshakeOnly` where ``initialize`` can still agree one.
+    """
     offered = {str(version) for version in server_supported if version}
     for candidate in SUPPORTED_PROTOCOL_VERSIONS:
         if candidate in offered:
             return candidate
-    supported = ", ".join(SUPPORTED_PROTOCOL_VERSIONS)
     seen = ", ".join(sorted(offered)) or "nothing"
+    if offered & set(HANDSHAKE_PROTOCOL_VERSIONS):
+        raise HandshakeOnly(f"this server speaks {seen}, which open with initialize")
     raise ProtocolError(
         f"this server speaks {seen}, which this platform does not implement. "
-        f"Supported: {supported}."
+        f"Supported: {_implemented()}."
     )
+
+
+def _implemented() -> str:
+    """Every revision this platform implements, for a message."""
+    return ", ".join(dict.fromkeys((*SUPPORTED_PROTOCOL_VERSIONS, *HANDSHAKE_PROTOCOL_VERSIONS)))
 
 
 @dataclass(frozen=True)
@@ -282,7 +295,8 @@ async def initialize(transport: ProtocolTransport) -> Handshake:
         raise ProtocolError(f"the server agreed to {agreed}, which has no handshake to agree to")
     if agreed not in HANDSHAKE_PROTOCOL_VERSIONS:
         raise ProtocolError(
-            f"the server chose protocol version {agreed!r}, which this platform does not implement"
+            f"the server chose protocol version {agreed!r}, which this platform does not "
+            f"implement. Supported: {_implemented()}."
         )
     return _agreed(agreed, result.get("serverInfo"), result.get("capabilities"))
 
