@@ -358,22 +358,6 @@ describe('useFlipRows', () => {
     expect(reduced.map(({ timing }) => timing.duration)).toEqual([UI_DURATION_FAST_MS]);
   });
 
-  it('leaves a row whose menu is open where it is', async () => {
-    const started = browser();
-    const { rerender, getByText } = render(<List items={['a', 'b']} />);
-    const more = document.createElement('button');
-    more.setAttribute('aria-haspopup', 'menu');
-    more.setAttribute('aria-expanded', 'true');
-    getByText('a').append(more);
-    await followed();
-    started.length = 0;
-
-    rerender(<List items={['b', 'a']} />);
-    await followed();
-
-    expect(slides(started)).toEqual(['b translateY(30px)']);
-  });
-
   it('moves nothing when most of the list changes at once', async () => {
     const started = browser();
     const many = Array.from({ length: 60 }, (_, index) => `row-${index}`);

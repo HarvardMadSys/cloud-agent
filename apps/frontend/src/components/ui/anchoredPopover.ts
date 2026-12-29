@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject }
 import { leaveGhost } from '@/lib/exitGhost';
 import { hiddenHeight } from '@/lib/geometry';
 import { UI_DURATION_ENTER_MS } from '@/lib/motion';
+import { raise } from '@/lib/topLayer';
 
 function sameStyle(a: CSSProperties, b: CSSProperties): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof CSSProperties>;
@@ -155,29 +156,6 @@ function leftEdge(
   return Math.max(edges.left, Math.min(intended, right - width));
 }
 
-/**
- * Where the popup's box is without the transform of an animation running on
- * it. A popup grows from 96% as it arrives (`ui-pop`), and its drawn box is
- * then smaller than, and offset from, the box its `left` and `top` give it.
- * For a scale and a translate about the transform origin,
- * `drawn = laid out + origin * (1 - scale) + translate`, which this undoes.
- */
-function laidOutCorner(element: HTMLElement): { left: number; top: number } {
-  const drawn = element.getBoundingClientRect();
-  if (typeof element.getAnimations !== 'function' || element.getAnimations().length === 0) {
-    return drawn;
-  }
-  const computed = getComputedStyle(element);
-  if (!computed.transform || computed.transform === 'none') return drawn;
-  if (typeof DOMMatrixReadOnly === 'undefined') return drawn;
-  const matrix = new DOMMatrixReadOnly(computed.transform);
-  const [originX = 0, originY = 0] = computed.transformOrigin.split(' ').map(Number.parseFloat);
-  return {
-    left: drawn.left - originX * (1 - matrix.a) - matrix.e,
-    top: drawn.top - originY * (1 - matrix.d) - matrix.f,
-  };
-}
-
 /** The least and the most the popup's width may be. */
 function widthsOf(
   trigger: HTMLElement,
@@ -274,21 +252,7 @@ export function useAnchoredPopover(
       return;
     }
 
-    /**
-     * The popup's containing-block origin, from its landed rect minus its live `left`/`top`.
-     * Reading the DOM rather than uncommitted React state keeps a scroll from overshooting by its
-     * own delta.
-     */
-    const origin = () => {
-      const element = popoverRef.current;
-      if (!element) return { x: 0, y: 0 };
-      const landed = laidOutCorner(element);
-      return {
-        x: landed.left - (Number.parseFloat(element.style.left) || 0),
-        y: landed.top - (Number.parseFloat(element.style.top) || 0),
-      };
-    };
-
+    const lower = popoverRef.current ? raise(popoverRef.current) : null;
     const place = () => {
       const trigger = triggerRef.current;
       const element = popoverRef.current;
@@ -322,8 +286,6 @@ export function useAnchoredPopover(
       const needed = Math.min(element.scrollHeight || preferredHeight, preferredHeight);
       const clear = besideBox(rect, onTrigger.current ? null : box, needed, edges, rises);
       onTrigger.current = Boolean(box) && clear === rect;
-      const base = origin();
-
       // Before the first layout, assume the widest it may be.
       const measuredLength = element.offsetWidth || maxW;
       const actual = Math.min(Math.max(measuredLength, minWidth), maxW);
@@ -347,8 +309,8 @@ export function useAnchoredPopover(
       const next: CSSProperties = {
         position: 'fixed',
         // Whole pixels, so the panel's hairlines are sharp.
-        left: Math.round(intendedLeft) - base.x,
-        top: Math.round(intendedTop) - base.y,
+        left: Math.round(intendedLeft),
+        top: Math.round(intendedTop),
         minWidth,
         maxWidth: maxW,
         ...(width !== undefined ? { width: minWidth } : {}),
@@ -415,13 +377,6 @@ export function useAnchoredPopover(
     window.addEventListener('scroll', onScroll, true);
     window.visualViewport?.addEventListener('resize', place);
     window.visualViewport?.addEventListener('scroll', place);
-    // A dialog's panel is a containing block for the popup only while its own
-    // entrance moves it, so a popup opened during that is placed again once
-    // any entrance on the page has finished.
-    const onSettled = (event: Event) => {
-      if (event.target !== popoverRef.current) place();
-    };
-    document.addEventListener('animationend', onSettled, true);
     return () => {
       shown.current = false;
       if (popup) {
@@ -435,8 +390,8 @@ export function useAnchoredPopover(
           when: () => !shown.current || !popup.isConnected,
         });
       }
+      lower?.();
       if (frame) cancelAnimationFrame(frame);
-      document.removeEventListener('animationend', onSettled, true);
       observer?.disconnect();
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', onScroll, true);
