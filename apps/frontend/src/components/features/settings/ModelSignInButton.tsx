@@ -16,7 +16,7 @@ import { useLoadWhen } from '@/lib/onDemand';
 import { leaveFor } from '../agents/githubAccess';
 import { rememberReturn } from '../agents/githubReturn';
 import { DeferredModelSetupProgress } from './DeferredModelSetupProgress';
-import { SettingsGroup, SettingsRow } from './layout';
+import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRows';
 import { setModelSetup, useModelSetup } from './modelSetup';
 import type { ConnectionList } from './useConnectionList';
 

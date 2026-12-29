@@ -6,7 +6,7 @@ import { USAGE_RANGE_PRESETS, type UsageRange, type UsageRangePreset } from '@/l
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { Select } from '@/components/ui/Select';
 import { RetryNotice } from '@/components/ui/RetryNotice';
-import { rangeSpan } from './usagePresent';
+import { rangeSpan } from '@/lib/api/usagePresent';
 
 const RANGE_LABEL: Record<UsageRangePreset, TranslationKey> = {
   today: 'usage.range.today',

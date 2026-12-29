@@ -9,7 +9,7 @@ import {
   SectionSidebar,
   type SectionSidebarProps,
 } from '@/components/features/agents/sidebar/SectionSidebar';
-import { SETTINGS_PATHS } from './navigation';
+import { SETTINGS_PATHS } from '@/lib/navigation';
 import { usePreloadedSettings } from './usePreloadedSettings';
 
 const GROUPS = [

@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 
-import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
 import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useId, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
-import { SUBSCRIPTIONS_HREF } from '@/components/features/settings/navigation';
+import { SUBSCRIPTIONS_HREF } from '@/lib/navigation';
 import { PopupChevron } from '@/components/ui/PopupChevron';
 import { MENU_DIVIDER, MENU_ROW } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';

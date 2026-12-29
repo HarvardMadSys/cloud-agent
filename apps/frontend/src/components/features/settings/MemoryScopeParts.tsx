@@ -9,7 +9,7 @@ import { useLocale } from '@/components/providers';
 import { Button } from '@/components/ui/Button';
 import type { AgentMemory } from '@/lib/api/agentMemory';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { SettingsGroup, SettingsLoading, SettingsRow } from './layout';
+import { SettingsGroup, SettingsLoading, SettingsRow } from '@/components/ui/SettingsRows';
 import { IconButton } from '@/components/ui/IconButton';
 
 const CONTENT_LIMIT = 240;
