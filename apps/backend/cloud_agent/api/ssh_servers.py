@@ -41,6 +41,7 @@ from cloud_agent.domain.ssh_servers import (
     SshServerUnavailable,
     require_host_name,
 )
+from cloud_agent_shared import log_context
 from cloud_agent_shared.egress import SandboxNetworkError, protected_cidrs
 from cloud_agent_shared.ssh_access import (
     SshAccessError,
@@ -716,6 +717,7 @@ async def list_bindings(
     )
     if rows is None:
         raise typed_error(404, "thread_not_found", "Conversation not found.")
+    log_context.add(thread_id=thread_id)
     return SshBindingList(bindings=[SshBindingView.model_validate(row) for row in rows])
 
 
@@ -743,5 +745,6 @@ async def replace_bindings(
         ) from exc
     if rows is None:
         raise typed_error(404, "thread_not_found", "Conversation not found.")
+    log_context.add(thread_id=thread_id)
     background.add_task(push_ssh_access, store, thread_ids=[thread_id])
     return SshBindingList(bindings=[SshBindingView.model_validate(row) for row in rows])

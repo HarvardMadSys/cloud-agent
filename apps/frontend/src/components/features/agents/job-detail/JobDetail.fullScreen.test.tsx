@@ -107,6 +107,16 @@ describe('the workspace in full screen', () => {
     expect(files).not.toHaveClass('h-[36rem]', 'rounded-xl', 'border');
   });
 
+  it('stays while another tab is chosen', () => {
+    const workspace = openWorkspace();
+    fireEvent.click(within(workspace).getByRole('button', { name: 'Full screen' }));
+    const terminal = within(workspace).getByRole('tab', { name: 'Terminal' });
+    expect(terminal).toHaveAttribute('aria-selected', 'false');
+    fireEvent.click(terminal);
+    expect(terminal).toHaveAttribute('aria-selected', 'true');
+    expect(workspace).toHaveAttribute('data-full-screen', 'true');
+  });
+
   it('ends with the workspace, so it opens again beside the conversation', async () => {
     const workspace = openWorkspace();
     fireEvent.click(within(workspace).getByRole('button', { name: 'Full screen' }));

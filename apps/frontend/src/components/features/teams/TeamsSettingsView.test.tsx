@@ -31,6 +31,7 @@ import { TeamsSettingsView } from './TeamsSettingsView';
 
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { loading: false, isAuthenticated: true, user: { id: 'alice' } } }),
+  useSignedInAccount: () => 'alice',
 }));
 vi.mock('@/components/providers/SiteConfigProvider', () => ({
   useSiteConfig: () => ({ branding: { docsUrl: '' } }),
