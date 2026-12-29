@@ -1,7 +1,8 @@
 import { type Page } from '@playwright/test';
-import { box, configure, emit, messageBox, noUnknownCalls } from './fixture';
+import { ago, box, configure, emitRecords, messageBox, noUnknownCalls } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { at, attempt, call, happened, opens, text } from './turns';
 
 const T0 = Date.parse('2026-10-17T00:00:05.000Z');
 
@@ -114,40 +115,29 @@ async function overflowPastColumn(page: Page) {
   });
 }
 
-function plannedRun() {
-  const plan = [
-    'Read the logger module',
-    'Add a JSON formatter',
-    'Wire the formatter into setup',
-    'Add tests for the formatter',
-    'Update the README',
-    'Run the test suite',
-  ];
-  const payloads: [string, Record<string, unknown>][] = [
-    ['lifecycle', { phase: 'turn_started' }],
+const PLAN = [
+  'Read the logger module',
+  'Add a JSON formatter',
+  'Wire the formatter into setup',
+  'Add tests for the formatter',
+  'Update the README',
+  'Run the test suite',
+];
+
+const planWith = (steps: string[], status: string) => ({
+  plan: steps.map((step) => ({ step, status })),
+});
+
+const plannedRun = (fields: Parameters<typeof attempt>[1] = {}) =>
+  attempt(
     [
-      'tool_use',
-      {
-        id: 'plan-1',
-        name: 'update_plan',
-        input: { plan: plan.map((step) => ({ step, status: 'completed' })) },
-      },
+      happened('turn_started'),
+      call('update_plan', planWith(PLAN, 'completed'), 'Plan updated'),
+      text('Structured logging is in place. All 48 tests pass.'),
+      happened('turn_completed'),
     ],
-    ['tool_result', { tool_use_id: 'plan-1', content: 'Plan updated' }],
-    ['message', { text: 'Structured logging is in place. All 48 tests pass.' }],
-    ['lifecycle', { phase: 'turn_completed' }],
-  ];
-  return payloads.map(([event_type, payload], index) => ({
-    id: index + 1,
-    seq: index + 1,
-    attempt_id: 1,
-    job_id: 'source',
-    turn_no: 1,
-    event_type,
-    payload,
-    created_at: new Date(T0 + index * 2000).toISOString(),
-  }));
-}
+    fields,
+  );
 
 test.afterEach(noUnknownCalls);
 
@@ -219,7 +209,7 @@ test.describe('the to-dos and subagents pane', () => {
     request,
   }) => {
     await page.setViewportSize({ width: 1084, height: 685 });
-    await configure(request, { threadEvents: { source: plannedRun() } });
+    await configure(request, { attempts: [plannedRun()] });
     await page.goto('/source');
     const column = page.getByRole('region', { name: 'Task progress', exact: true });
     await expect(column).toContainText('All 48 tests pass.');
@@ -251,7 +241,7 @@ test.describe('the to-dos and subagents pane', () => {
 
   test('on a phone it is a sheet for this visit only', async ({ page, request }) => {
     await page.setViewportSize({ width: 404, height: 685 });
-    await configure(request, { threadEvents: { source: plannedRun() } });
+    await configure(request, { attempts: [plannedRun()] });
     await page.goto('/source');
     await expect(page.getByText('All 48 tests pass.')).toBeVisible();
     const sheet = page.getByRole('dialog', { name: 'To-dos pane' });
@@ -277,21 +267,7 @@ test.describe('the to-dos and subagents pane', () => {
   });
 });
 
-const MEASURED = {
-  jobs: {
-    source: {
-      attempt_telemetry: [
-        {
-          attempt_id: 1,
-          attempt_no: 1,
-          continuity_mode: null,
-          context_status: null,
-          duration_ms: 168_000,
-        },
-      ],
-    },
-  },
-};
+const MEASURED = { attempts: [plannedRun({ duration_ms: 168_000 })] };
 
 test.describe('the status line on the composer', () => {
   test('gives the to-dos, the time and the tool calls once, on top of the box', async ({
@@ -299,7 +275,7 @@ test.describe('the status line on the composer', () => {
     request,
   }) => {
     await page.setViewportSize({ width: 1084, height: 685 });
-    await configure(request, { ...MEASURED, threadEvents: { source: plannedRun() } });
+    await configure(request, MEASURED);
     await page.goto('/source');
     const todos = page.getByRole('button', { name: 'To-dos 6 of 6 done' });
     await expect(todos).toHaveText('To-dos6 of 6');
@@ -337,30 +313,16 @@ test.describe('the status line on the composer', () => {
   }) => {
     await page.setViewportSize({ width: 404, height: 685 });
     const reply = Array.from({ length: 30 }, (_, index) => `Paragraph ${index + 1}.`).join('\n\n');
-    const now = Date.now();
-    const stored = [
-      ['lifecycle', { phase: 'turn_started' }],
-      ['message', { text: reply }],
-    ].map(([event_type, payload], index) => ({
-      id: index + 1,
-      seq: index + 1,
-      attempt_id: 1,
-      job_id: 'source',
-      turn_no: 1,
-      event_type,
-      payload,
-      created_at: new Date(now - 30_000 + index * 1000).toISOString(),
-    }));
     await configure(request, {
       jobs: {
         source: {
           state: 'running',
           conversation_state: 'running',
           current_attempt_id: 1,
-          started_at: new Date(now - 60_000).toISOString(),
+          started_at: ago(60),
         },
       },
-      threadEvents: { source: stored },
+      attempts: [attempt([happened('turn_started', {}, at(30)), text(reply, at(29))])],
     });
     await page.goto('/source');
     const transcript = page.getByRole('region', { name: 'Task progress', exact: true });
@@ -373,29 +335,9 @@ test.describe('the status line on the composer', () => {
     ).toBeGreaterThan(200);
     await expect(page.getByRole('button', { name: /^To-dos \d/ })).toHaveCount(0);
 
-    await expect
-      .poll(async () => (await emit(request, { job: 'source' })).streams)
-      .toBeGreaterThan(0);
     const plan = ['Read the logger', 'Add a formatter', 'Run the tests'];
-    await emit(request, {
-      job: 'source',
-      events: [
-        {
-          id: 3,
-          seq: 3,
-          attempt_id: 1,
-          job_id: 'source',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: {
-            id: 'plan-1',
-            name: 'update_plan',
-            input: { plan: plan.map((step) => ({ step, status: 'pending' })) },
-          },
-          created_at: new Date().toISOString(),
-        },
-      ],
-    });
+    const called = call('update_plan', planWith(plan, 'pending'), null);
+    await emitRecords(request, [opens(3, called)]);
     const todos = page.getByRole('button', { name: 'To-dos 0 of 3 done' });
     await expect(todos).toBeVisible();
     await expect(todos).toHaveAttribute('data-fresh', 'true');
@@ -407,7 +349,7 @@ test.describe('the status line on the composer', () => {
 
   test('on a phone keeps the to-dos alone', async ({ page, request }) => {
     await page.setViewportSize({ width: 404, height: 685 });
-    await configure(request, { ...MEASURED, threadEvents: { source: plannedRun() } });
+    await configure(request, MEASURED);
     await page.goto('/source');
     const todos = page.getByRole('button', { name: 'To-dos 6 of 6 done' });
     await expect(todos).toBeVisible();

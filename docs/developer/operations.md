@@ -274,7 +274,7 @@ connections to the control plane and the web app open between requests. It
 closes an idle one after 4 seconds, before uvicorn and the web app's Node
 server would at 5. It gzips JSON answers of 1 KiB or more, except pgAdmin's
 pages, and buffers API answers in memory. The event streams (`/api/v1/agent/changes`,
-`/api/v1/agent/jobs/<job>/stream`, `/api/v1/agent/jobs/<job>/trajectory/stream`,
+`/api/v1/agent/jobs/<job>/trajectory/stream`,
 `/api/v1/agent/jobs/<job>/terminals/open` and
 `/api/v1/agent/jobs/<job>/terminals/<terminal>/stream`) and the workspace
 archive pass through unbuffered and uncompressed, because buffering and
@@ -285,7 +285,7 @@ must treat those paths the same way. Every event stream also sends
 Every open page holds an event stream, which takes two of the 8,192 connections
 each nginx worker has, one worker per processor. The image's own limit is 1,024.
 
-A page of a task's events carries a weak `ETag`. A browser that opens the task
+A page of a task's trajectory carries a weak `ETag`. A browser that opens the task
 again asks with `If-None-Match`, and an unchanged page is answered with an empty
 `304`. nginx passes both headers on, and leaves a weak tag as it is when it
 compresses. A proxy that takes the edge's place should do the same; if it drops

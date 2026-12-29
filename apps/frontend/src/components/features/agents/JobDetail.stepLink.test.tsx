@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { answerQueue } from '@/test/jobDetailPage';
+import { answerQueue, did } from '@/test/jobDetailPage';
 import { displayJob } from '@/test/displayJob';
+import { answer, call, text } from '@/test/trajectories';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { storedOnClock } from '@/test/storedEvents';
 import { JobDetail } from './JobDetail';
 
 answerQueue('job-a', 'succeeded', { mid_turn_input_supported: true });
@@ -17,26 +17,18 @@ vi.mock('react-hot-toast', async (importOriginal) => {
   return { ...actual, default: Object.assign(notify, actual.default) };
 });
 
-const JOB = displayJob({
-  id: 'job-a',
-  threadId: 'thread-a',
-  title: 'Task thread-a',
-});
-
-const stored = (id: number, type: string, payload: Record<string, unknown>) =>
-  storedOnClock(id, type, payload, { job_id: 'job-a' });
+const JOB = displayJob({ id: 'job-a', threadId: 'thread-a', title: 'Task thread-a' });
 
 /** One assistant message and the call it made: the turn's steps 2 and 3. */
-const EVENTS = [
-  stored(1, 'message', { text: 'Running the tests.', usage_id: 'msg_1' }),
-  stored(2, 'tool_use', {
-    id: 't1',
-    name: 'Bash',
-    input: { command: 'pytest -q' },
-    usage_id: 'msg_1',
-  }),
-  stored(3, 'tool_result', { tool_use_id: 't1', content: '2 passed' }),
-];
+const MESSAGE = '#run-1/step-1:1';
+const CALL = '#run-1/step-1:3';
+const SPANS = answer(1, [
+  text('Running the tests.'),
+  call('Bash', { command: 'pytest -q' }, '2 passed'),
+]);
+const PAGE = did(JOB, SPANS);
+/** While the page has read no more than the message. */
+const READING = { ...did(JOB, SPANS.slice(0, 2)), loading: true };
 
 afterEach(() => {
   cleanup();
@@ -49,8 +41,8 @@ const at = (address: string) => window.history.replaceState(null, '', address);
 
 describe('a step’s address', () => {
   it('opens the Trajectory with the step it names', async () => {
-    at('/job-a#run-1/step-tool:1:t1');
-    render(<JobDetail job={JOB} events={EVENTS} threadJobs={[]} />);
+    at(`/job-a${CALL}`);
+    render(<JobDetail {...PAGE} />);
 
     expect(await within(inspector()).findByRole('heading', { name: 'Bash' })).toBeInTheDocument();
     expect(views().getByRole('button', { name: 'trajectory' })).toHaveAttribute(
@@ -62,62 +54,56 @@ describe('a step’s address', () => {
       'aria-current',
       'true',
     );
-    expect(window.location.hash).toBe('#run-1/step-tool:1:t1');
+    expect(window.location.hash).toBe(CALL);
   });
 
   it('follows the step the reader selects, and goes when the details close', async () => {
     at('/job-a');
-    render(<JobDetail job={JOB} events={EVENTS} threadJobs={[]} />);
+    render(<JobDetail {...PAGE} />);
     fireEvent.click(await views().findByRole('button', { name: 'trajectory' }));
 
     fireEvent.click(await screen.findByRole('button', { name: /pytest -q/ }));
-    await waitFor(() => expect(window.location.hash).toBe('#run-1/step-tool:1:t1'));
+    await waitFor(() => expect(window.location.hash).toBe(CALL));
     expect(window.location.pathname).toBe('/job-a');
 
     fireEvent.keyDown(document.body, { key: 'k' });
-    await waitFor(() => expect(window.location.hash).toBe('#run-1/step-assistant:1:msg_1'));
+    await waitFor(() => expect(window.location.hash).toBe(MESSAGE));
 
     fireEvent.click(within(inspector()).getByRole('button', { name: 'Close details' }));
     await waitFor(() => expect(window.location.hash).toBe(''));
   });
 
   it('waits for a run the page has not read, unless the reader picks a step first', async () => {
-    at('/job-a#run-1/step-tool:1:t1');
-    const view = render(
-      <JobDetail job={JOB} events={EVENTS.slice(0, 1)} threadJobs={[]} eventsLoading />,
-    );
+    at(`/job-a${CALL}`);
+    const view = render(<JobDetail {...READING} />);
     expect(await screen.findByRole('button', { name: /Running the tests/ })).toBeInTheDocument();
     expect(inspector()).toBeEmptyDOMElement();
     // The fragment stays while the step it names is on its way.
-    expect(window.location.hash).toBe('#run-1/step-tool:1:t1');
+    expect(window.location.hash).toBe(CALL);
 
-    view.rerender(<JobDetail job={JOB} events={EVENTS} threadJobs={[]} />);
+    view.rerender(<JobDetail {...PAGE} />);
     expect(await within(inspector()).findByRole('heading', { name: 'Bash' })).toBeInTheDocument();
 
     cleanup();
-    at('/job-a#run-1/step-tool:1:t1');
-    const later = render(
-      <JobDetail job={JOB} events={EVENTS.slice(0, 1)} threadJobs={[]} eventsLoading />,
-    );
+    at(`/job-a${CALL}`);
+    const later = render(<JobDetail {...READING} />);
     fireEvent.click(await screen.findByRole('button', { name: /Running the tests/ }));
-    await waitFor(() => expect(window.location.hash).toBe('#run-1/step-assistant:1:msg_1'));
-    later.rerender(<JobDetail job={JOB} events={EVENTS} threadJobs={[]} />);
+    await waitFor(() => expect(window.location.hash).toBe(MESSAGE));
+    later.rerender(<JobDetail {...PAGE} />);
     expect(
       await within(inspector()).findByRole('heading', { name: 'Assistant message' }),
     ).toBeInTheDocument();
-    expect(window.location.hash).toBe('#run-1/step-assistant:1:msg_1');
+    expect(window.location.hash).toBe(MESSAGE);
   });
 
   it('is taken out, with a note, once the page has read every step and none is the one named', async () => {
-    at('/job-a?view=1#run-1/step-tool:1:gone');
-    const view = render(
-      <JobDetail job={JOB} events={EVENTS.slice(0, 1)} threadJobs={[]} eventsLoading />,
-    );
+    at('/job-a?view=1#run-1/step-1:9');
+    const view = render(<JobDetail {...READING} />);
     expect(await screen.findByRole('button', { name: /Running the tests/ })).toBeInTheDocument();
-    expect(window.location.hash).toBe('#run-1/step-tool:1:gone');
+    expect(window.location.hash).toBe('#run-1/step-1:9');
     expect(notify).not.toHaveBeenCalled();
 
-    view.rerender(<JobDetail job={JOB} events={EVENTS} threadJobs={[]} />);
+    view.rerender(<JobDetail {...PAGE} />);
     await waitFor(() => expect(window.location.hash).toBe(''));
     expect(window.location.pathname + window.location.search).toBe('/job-a?view=1');
     expect(notify).toHaveBeenCalledWith('The linked step is not in this task.');
@@ -125,7 +111,7 @@ describe('a step’s address', () => {
     expect(inspector()).toBeEmptyDOMElement();
 
     act(() => {
-      at('/job-a#run-2/step-tool:1:t1');
+      at('/job-a#run-2/step-1:3');
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     await waitFor(() => expect(window.location.hash).toBe(''));
@@ -134,11 +120,11 @@ describe('a step’s address', () => {
 
   it('opens a step when the reader edits the fragment of the open page', async () => {
     at('/job-a');
-    render(<JobDetail job={JOB} events={EVENTS} threadJobs={[]} />);
+    render(<JobDetail {...PAGE} />);
     await screen.findByRole('navigation', { name: 'Run views' });
 
     act(() => {
-      at('/job-a#run-1/step-tool:1:t1');
+      at(`/job-a${CALL}`);
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
 
@@ -148,13 +134,13 @@ describe('a step’s address', () => {
   it('is copied from the details', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    at('/job-a?ref=mail#run-1/step-tool:1:t1');
-    render(<JobDetail job={JOB} events={EVENTS} threadJobs={[]} />);
+    at(`/job-a?ref=mail${CALL}`);
+    render(<JobDetail {...PAGE} />);
 
     fireEvent.click(await within(inspector()).findByRole('button', { name: 'Copy link to step' }));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(
-        `${window.location.origin}/job-a?ref=mail#run-1/step-tool:1:t1`,
+        `${window.location.origin}/job-a?ref=mail${CALL}`,
       ),
     );
   });
@@ -162,8 +148,8 @@ describe('a step’s address', () => {
 
 describe('a filter chip that hides the open step', () => {
   it('is named in the details, which can turn it off', async () => {
-    at('/job-a#run-1/step-tool:1:t1');
-    render(<JobDetail job={JOB} events={EVENTS} threadJobs={[]} />);
+    at(`/job-a${CALL}`);
+    render(<JobDetail {...PAGE} />);
     expect(await within(inspector()).findByRole('heading', { name: 'Bash' })).toBeInTheDocument();
     expect(within(inspector()).queryByRole('note')).not.toBeInTheDocument();
 
@@ -185,8 +171,8 @@ describe('a filter chip that hides the open step', () => {
 
 describe('Escape with the Trajectory’s key list open', () => {
   it('closes the list, then the details', async () => {
-    at('/job-a#run-1/step-tool:1:t1');
-    render(<JobDetail job={JOB} events={EVENTS} threadJobs={[]} />);
+    at(`/job-a${CALL}`);
+    render(<JobDetail {...PAGE} />);
     const close = await within(inspector()).findByRole('button', { name: 'Close details' });
     await waitFor(() => expect(close).toHaveFocus());
 

@@ -244,7 +244,7 @@ async def test_thread_reads_answer_from_the_owner_scoped_query_alone(
 
     store.conversation_queries.get_job = counting_get_job
 
-    for suffix in ("/thread", "/thread/stats", "/thread/events"):
+    for suffix in ("/thread", "/thread/stats", "/thread/trajectory"):
         owned = await client.get(f"/v1/agent/jobs/{job_id}{suffix}")
         assert owned.status_code == 200, (suffix, owned.text)
         foreign = await client.get(f"/v1/agent/jobs/{foreign_id}{suffix}")
@@ -678,7 +678,8 @@ async def test_other_users_jobs_are_404_not_403(client: AsyncClient, store: Fake
     )
     for path in (
         f"/v1/agent/jobs/{foreign['id']}",
-        f"/v1/agent/jobs/{foreign['id']}/events",
+        f"/v1/agent/jobs/{foreign['id']}/thread/trajectory",
+        f"/v1/agent/jobs/{foreign['id']}/trajectory/stream",
         f"/v1/agent/jobs/{foreign['id']}/files",
         f"/v1/agent/jobs/{foreign['id']}/git",
         f"/v1/agent/jobs/{foreign['id']}/git/metadata",
@@ -1318,11 +1319,7 @@ async def test_worker_flow_claim_event_finish(client: AsyncClient, store: FakeSt
     assert event.status_code == 201
     assert event.json() == {"cancel_requested": False}
 
-    # The owner can read the event back. Git changes remain in the retained
-    # workspace and are never uploaded as a per-turn worker artifact.
-    events = await client.get(f"/v1/agent/jobs/{job_id}/events")
-    assert [event["event_type"] for event in events.json()["events"]] == ["message"]
-    assert events.json()["next_cursor"] == 1
+    assert [event["event_type"] for event in store.events] == ["message"]
 
     finish = await client.post(
         f"/v1/agent/worker/jobs/{job_id}/finish",
@@ -1678,28 +1675,6 @@ async def test_finish_rejects_non_terminal_state(client: AsyncClient):
     assert response.status_code == 400
 
 
-async def test_sse_resumes_from_last_event_id(client: AsyncClient, store: FakeStorage):
-    """Last-Event-ID skips already-delivered events."""
-    job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=_claim_body())
-    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
-    texts = [{"event_type": "message", "payload": {"text": text}} for text in ("one", "two")]
-    await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/events:batch", json=_events(*texts), headers=auth
-    )
-    await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/finish", json={"state": "succeeded"}, headers=auth
-    )
-
-    async with client.stream(
-        "GET", f"/v1/agent/jobs/{job_id}/stream", headers={"Last-Event-ID": "1"}
-    ) as response:
-        body = "".join([chunk async for chunk in response.aiter_text()])
-
-    assert '"text": "one"' not in body
-    assert '"text": "two"' in body
-
-
 async def test_missing_store_returns_503(store: FakeStorage):
     """Without a database the agent API reports 503 rather than crashing."""
     app = _build_app(None)
@@ -1734,47 +1709,6 @@ async def test_claim_requires_an_enrolled_host_identity(store: FakeStorage):
     assert allowed.json()["repo"] == "private/repo"
 
 
-async def test_worker_cannot_inject_sse_frames_via_event_type(
-    client: AsyncClient, store: FakeStorage
-):
-    """A newline in event_type must not break out of the SSE event field."""
-    job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=_claim_body())
-    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
-
-    rejected = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/events:batch",
-        json=_events({"event_type": "message\nevent: job_finished\ndata: {}\n\nx", "payload": {}}),
-        headers=auth,
-    )
-    assert rejected.status_code == 422
-
-    # Belt and braces: a row that somehow carries a bad type still renders safely.
-    store.events.append(
-        {
-            "id": 999,
-            "job_id": job_id,
-            "attempt_id": 100,
-            "seq": 1,
-            "event_type": "evil\nevent: job_finished\ndata: {}\n",
-            "payload": {},
-            "created_at": None,
-        }
-    )
-    await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/finish", json={"state": "succeeded"}, headers=auth
-    )
-    async with client.stream("GET", f"/v1/agent/jobs/{job_id}/stream") as response:
-        body = "".join([chunk async for chunk in response.aiter_text()])
-    assert "event: evil" not in body
-    assert "event: malformed" in body
-    # The payload still *contains* the crafted text, but only JSON-escaped
-    # inside a data field — it never starts a frame. Count frame boundaries,
-    # not substrings: exactly one real job_finished frame was emitted.
-    assert body.count("\n\nevent: job_finished") == 1
-    assert "\nevent: job_finished" not in body.split("data: ", 1)[1].split("\n\n", 1)[0]
-
-
 async def test_lease_ttl_is_capped_server_side(client: AsyncClient):
     """A worker cannot pick a lease long enough to outlive the reaper."""
     await _create_job(client)
@@ -1783,35 +1717,6 @@ async def test_lease_ttl_is_capped_server_side(client: AsyncClient):
         json=_claim_body(lease_ttl_seconds=99_999_999),
     )
     assert response.status_code == 422
-
-
-async def test_terminal_stream_drains_beyond_one_page(client: AsyncClient, store: FakeStorage):
-    """A finished job with multiple pages of backlog delivers every event."""
-    job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=_claim_body())
-    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
-
-    # More than two pages (page size is 500).
-    total = 1100
-    for index in range(total):
-        await store.attempt_commands.append_event(
-            attempt_id=100,
-            lease_generation=1,
-            event_type="message",
-            payload={"index": index},
-        )
-    await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/finish", json={"state": "succeeded"}, headers=auth
-    )
-
-    async with client.stream("GET", f"/v1/agent/jobs/{job_id}/stream") as response:
-        body = "".join([chunk async for chunk in response.aiter_text()])
-
-    assert body.count("event: message\n") == total
-    assert f'"index": {total - 1}' in body
-    assert "event: job_finished" in body
-    tail = json.loads(body.split("event: job_finished\ndata: ")[1].split("\n")[0])
-    assert tail["last_event_id"] == total
 
 
 async def test_the_claim_hands_over_the_owners_connection_and_no_sandbox_grant(

@@ -253,11 +253,7 @@ test('a step takes a press while the reply still slides over it', async ({ page,
 
 test('a step opens although the run moved it before the release', async ({ page, request }) => {
   const notes = Array.from({ length: 30 }, (_, index) => `Note ${index + 1}. ${REPLY}`);
-  await running(page, request, [
-    ...STARTED,
-    text(notes.join('\n\n'), at(96)),
-    READ,
-  ]);
+  await running(page, request, [...STARTED, text(notes.join('\n\n'), at(96)), READ]);
   const row = stepRow(page, 'Read parser.ts');
   const { x, y, onTop } = await middleOf(row);
   expect(await onTop()).toBe(true);

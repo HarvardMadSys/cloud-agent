@@ -1,12 +1,17 @@
 import { vi } from 'vitest';
 
-import type { AgentConfigApi, AgentJobApi } from '@/lib/api/agents';
+import { toDisplayJob } from '@/components/features/agents/adapt/jobAdapter';
+import { turnRows } from '@/components/features/agents/adapt/turnRows';
+import type { AgentJob } from '@/components/features/agents/types';
+import type { AgentConfigApi, AgentJobApi, AgentThreadMessageApi } from '@/lib/api/agents';
 import { getThreadQueue, type ThreadQueueApi } from '@/lib/api/pendingMessages';
-import { RUNNING_JOB } from './agentJobs';
+import type { AttemptLog } from '@/lib/trajectory/spans';
+import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
+import { RUNNING_JOB, threadFields } from './agentJobs';
 import { agentConfig, offering, TEST_CONNECTION } from './connectionConfig';
 import { soleTurnConversationState } from './conversationState';
 import { terminalListing } from './terminals';
-import { attemptTrajectory } from './trajectories';
+import { attemptLog, attemptTrajectory, type Told } from './trajectories';
 
 // The API around a task page, for tests that render `JobDetail`: a model to run on, an idle queue,
 // and nothing else recorded. Import this module before the page.
@@ -39,14 +44,15 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   clearAgentGoal: vi.fn(),
   getAgentGoal: vi.fn(),
   getAgentJobThread: vi.fn(),
-  listAllAgentThreadEvents: vi.fn(),
   listAgentConversations: vi.fn(),
-  streamAgentJob: vi.fn(async () => undefined),
+  readTrajectoryPage: vi.fn(async () => ({ attempts: [], next: null })),
+  readTrajectory: vi.fn(async () => []),
+  readAttemptRecords: vi.fn(async () => []),
+  streamTurn: vi.fn(async () => undefined),
   getAgentConfig: vi.fn(async () => pageConfig()),
   getAgentJob: vi.fn(offline),
   getAgentJobGit: vi.fn(offline),
   getAgentJobGitMetadata: vi.fn(offline),
-  getAgentTrajectoryTimings: vi.fn(offline),
   getAgentAttemptTrajectory: vi.fn(async (_jobId: string, attemptId: number) =>
     attemptTrajectory(attemptId),
   ),
@@ -183,5 +189,51 @@ export function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
     model: 'qwen-test',
     model_connection_id: TEST_CONNECTION,
     ...overrides,
+  };
+}
+
+/** What the page gives `JobDetail` of `job`, whose only attempt did `spans`. */
+export function did(job: AgentJob, spans: readonly Told[]) {
+  const log = attemptLog(spans, {
+    job_id: job.id,
+    turn_no: job.turnNo,
+    status: job.state === 'running' ? 'running' : 'finished',
+  });
+  return {
+    job: { ...job, events: turnRows([log]) },
+    trajectory: withRead(NO_TRAJECTORY, [log]),
+  };
+}
+
+/** What the page gives `JobDetail` of the conversation whose turns are `jobs`. */
+export function conversationOf(
+  jobs: AgentJobApi[],
+  attempts: AttemptLog[] = [],
+  {
+    open = jobs[jobs.length - 1],
+    replies = {},
+    ...options
+  }: Omit<NonNullable<Parameters<typeof toDisplayJob>[1]>, 'thread' | 'trajectory'> & {
+    /** The turn on screen, the last unless given. */
+    open?: AgentJobApi;
+    /** By a turn's id, the messages stored after its prompt: the agent's unless they say. */
+    replies?: Record<string, Partial<AgentThreadMessageApi>[]>;
+  } = {},
+) {
+  const trajectory = withRead(NO_TRAJECTORY, attempts);
+  const messages = jobs.flatMap(({ id, turn_no: turnNo, task_prompt: content }) =>
+    [{ role: 'user' as const, content }, ...(replies[id] ?? [])].map((message, index) => ({
+      id: turnNo * 10 + index,
+      job_id: id,
+      role: 'assistant' as const,
+      content: '',
+      ...message,
+    })),
+  );
+  const thread = { ...threadFields(open.thread_id), jobs, messages };
+  return {
+    job: toDisplayJob(open, { ...options, thread, trajectory }),
+    trajectory,
+    threadJobs: jobs,
   };
 }

@@ -2,6 +2,7 @@ import { type Page } from '@playwright/test';
 import { configure, noUnknownCalls } from './fixture';
 import { expectSlides, settled } from './motion';
 import { expect, test } from './network-change';
+import { answer, attempt, call, text } from './turns';
 
 function contextView() {
   const sizes = [42_000, 88_000, 121_000, 150_000];
@@ -84,45 +85,17 @@ async function routeRunTiming(page: Page) {
   await page.route('**/api/v1/agent/jobs/source/thread/context/timing**', (route) =>
     route.fulfill({ json: TIMING }),
   );
-  await page.route('**/api/v1/agent/jobs/trajectory-telemetry', (route) =>
-    route.fulfill({
-      json: {
-        jobs: [
-          {
-            job_id: 'source',
-            attempts: [
-              {
-                attempt_id: 1,
-                attempt_no: 1,
-                status: 'finished',
-                continuity_mode: null,
-                context_status: null,
-                duration_ms: 100_000,
-                tool_time_ms: 4000,
-                tool_timing_exact: true,
-              },
-            ],
-          },
-        ],
-      },
-    }),
-  );
 }
 
-const EVENTS = [
-  ['tool_use', { id: 'call-1', name: 'Bash', input: { command: 'make' } }],
-  ['tool_result', { tool_use_id: 'call-1', content: 'built' }],
-  ['message', { text: 'The build passes.', usage_id: 'm1' }],
-].map(([event_type, payload], index) => ({
-  id: index + 1,
-  seq: index + 1,
-  attempt_id: 1,
-  job_id: 'source',
-  turn_no: 1,
-  event_type,
-  payload,
-  created_at: '2026-10-17T00:00:10.000Z',
-}));
+const started_at = '2026-10-17T00:00:10.000Z';
+const TURN = attempt(
+  [
+    answer({}, { started_at }),
+    call('Bash', { command: 'make' }, 'built', { started_at, duration_ms: 0 }),
+    text('The build passes.', { started_at }),
+  ],
+  { duration_ms: 100_000, tool_time_ms: 4000, tool_timing_exact: true },
+);
 
 const ATTACHMENTS = [
   { id: 'a1', path: 'design-notes.md', size_bytes: 2048, content_type: 'text/markdown' },
@@ -219,8 +192,7 @@ for (const { screen, width } of [
       page,
       request,
     }) => {
-      const config = { threadEvents: { source: EVENTS } };
-      await configure(request, config);
+      await configure(request, { attempts: [TURN] });
       await routeContext(page);
       await routeRunTiming(page);
       await page.goto('/source?view=context');

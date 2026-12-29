@@ -47,7 +47,7 @@ function command(index: number): AgentEvent {
     tool: 'Bash',
     detail: `sleep 1 && echo ${index}`,
     input: { command: `sleep 1 && echo ${index}` },
-    sourceEventId: 100 + index,
+    spanId: `1:${index + 1}`,
     attemptNo: 1,
     resultState: 'received',
     output: [String(index)],

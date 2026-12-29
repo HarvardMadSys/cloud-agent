@@ -257,8 +257,9 @@ class AttemptCommands(Protocol):
     ) -> int | None:
         """Append one event that happens now, fenced by the live lease.
 
-        Returns the global event id, or ``None`` when the caller lost the lease. The row lock on the attempt
-        serializes ``seq`` assignment for the single legitimate writer.
+        Returns the global event id, or ``None`` when the caller lost the lease.
+        The row lock on the attempt serializes ``seq`` assignment for the single
+        legitimate writer.
 
         An append the database aborted as a deadlock's victim is tried again:
         its runner takes a refused append as a lost turn, and marks the chat's

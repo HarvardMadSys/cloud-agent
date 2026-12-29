@@ -6,9 +6,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import type { SelectedSkillApi } from '@/lib/api/skills';
+import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
+import { attemptLog, happened, told, type Told } from '@/test/trajectories';
 import { FollowUpContextBar } from '../job-detail/FollowUpContextBar';
 import { LatestRequestProvider } from '../job-detail/latestRequestContext';
-import type { StoredEvent } from '../trajectory/trajectorySteps';
 import { ContextBar } from './ContextBar';
 import { NewTaskContextBar } from './NewTaskContextBar';
 
@@ -158,20 +159,19 @@ describe('the new task’s line', () => {
 
 describe('the follow-up’s line', () => {
   type Props = ComponentProps<typeof FollowUpContextBar>;
-  const measured: StoredEvent[] = [
-    {
-      event_type: 'lifecycle',
-      payload: {
-        phase: 'request_prefix',
-        prefix: { tools: { count: 34, chars: 83_600, ascii: 83_600, cjk: 0 } },
-      },
-    },
-    { event_type: 'usage', payload: { input_tokens: 38_800 } },
-  ].map((row, index) => ({ ...row, id: index + 1, seq: index + 1, attempt_id: 1, created_at: '' }));
+  const measured = [
+    happened('request_prefix', {
+      prefix: { tools: { count: 34, chars: 83_600, ascii: 83_600, cjk: 0 } },
+    }),
+    told('answer', { facts: { prompt_tokens: 38_800 } }),
+  ];
 
-  function show(props: Partial<Props> = {}, events: StoredEvent[] = []) {
+  function show(props: Partial<Props> = {}, spans: Told[] = []) {
     render(
-      <LatestRequestProvider events={events} loading={false}>
+      <LatestRequestProvider
+        trajectory={withRead(NO_TRAJECTORY, [attemptLog(spans)])}
+        loading={false}
+      >
         <FollowUpContextBar
           draft=""
           skills={[skill(1, 'review')]}

@@ -1123,14 +1123,33 @@ input `prompt_tokens`, which was `normalized_input_tokens`. `GET
 /v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the
 cache hit ratio and the output rate.
 
+### Conversations are read from the trajectories
+
+The web app reads the steps of a conversation from `agent_records` and
+`agent_spans`. A turn from before the update shows its prompt and its reply at
+once, and its steps only once the worker has come to it. A turn that runs
+during the update shows no live steps, and gets its steps once it is over and
+the worker has come to it.
+
+Pages open from the release before have to be loaded again: the reads they make
+are gone. These are `GET /v1/agent/jobs/{id}/thread/events`, `GET
+/v1/agent/jobs/{id}/events`, `GET /v1/agent/jobs/{id}/stream` and `POST
+/v1/agent/jobs/trajectory-telemetry`, and with them `attempt_telemetry` in a
+turn's row. An API client reads `GET /v1/agent/jobs/{id}/thread/trajectory`,
+`GET /v1/agent/jobs/{id}/trajectory/stream` and `GET
+/v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web
+app](web-app.md)). A proxy of your own must pass
+`/api/v1/agent/jobs/<job>/trajectory/stream` unbuffered ([the
+edge](operations.md#the-edge-and-request-logs)).
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older
 records still open, with less detail:
 
 - **Trajectories.** A Codex event stored without the mark that names its
-  protocol shows as a raw step, and a Claude progress counter that a run kept
-  as a diagnostic shows as a step of its own.
+  protocol, and a Claude progress counter that a run kept as a diagnostic, are
+  in **Raw** in a run's details and are not steps.
 - **Audit log.** A sandbox archive settings change recorded without the
   settings before and after it reads *Changed sandbox archive settings*. A
   server request whose server was removed by an earlier build lost its result,

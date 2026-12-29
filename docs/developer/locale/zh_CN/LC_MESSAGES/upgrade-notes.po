@@ -2114,7 +2114,19 @@ msgstr "用量页面、Context 和 Admin 中的 token 计数，以及 Admin 中�
 msgid "`GET /v1/agent/jobs/{id}/usage` and the usage in a run's admin detail name the whole input `prompt_tokens`, which was `normalized_input_tokens`. `GET /v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the cache hit ratio and the output rate."
 msgstr "`GET /v1/agent/jobs/{id}/usage` 和 Admin 运行详情中的用量把全部输入命名为 `prompt_tokens`，原来是 `normalized_input_tokens`。`GET /v1/agent/jobs/{id}/thread/stats` 只返回轮次数、token、未缓存的输入、缓存命中率和输出速度。"
 
-#: ../developer/upgrade-notes.md:1051
+#: ../developer/upgrade-notes.md
+msgid "Conversations are read from the trajectories"
+msgstr "对话改从轨迹读取"
+
+#: ../developer/upgrade-notes.md
+msgid "The web app reads the steps of a conversation from `agent_records` and `agent_spans`. A turn from before the update shows its prompt and its reply at once, and its steps only once the worker has come to it. A turn that runs during the update shows no live steps, and gets its steps once it is over and the worker has come to it."
+msgstr "Web 应用从 `agent_records` 和 `agent_spans` 读取对话的步骤。更新之前的轮次会立即显示提示和回复，worker 处理到它之后才显示步骤。更新期间正在运行的轮次不显示实时步骤，要等它结束并由 worker 处理之后才有步骤。"
+
+#: ../developer/upgrade-notes.md
+msgid "Pages open from the release before have to be loaded again: the reads they make are gone. These are `GET /v1/agent/jobs/{id}/thread/events`, `GET /v1/agent/jobs/{id}/events`, `GET /v1/agent/jobs/{id}/stream` and `POST /v1/agent/jobs/trajectory-telemetry`, and with them `attempt_telemetry` in a turn's row. An API client reads `GET /v1/agent/jobs/{id}/thread/trajectory`, `GET /v1/agent/jobs/{id}/trajectory/stream` and `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web app](web-app.md)). A proxy of your own must pass `/api/v1/agent/jobs/<job>/trajectory/stream` unbuffered ([the edge](operations.md#the-edge-and-request-logs))."
+msgstr "用上一版本打开的页面需要重新加载，因为它们使用的读取接口已经移除：`GET /v1/agent/jobs/{id}/thread/events`、`GET /v1/agent/jobs/{id}/events`、`GET /v1/agent/jobs/{id}/stream` 和 `POST /v1/agent/jobs/trajectory-telemetry`，轮次记录中的 `attempt_telemetry` 也一并移除。API 客户端改用 `GET /v1/agent/jobs/{id}/thread/trajectory`、`GET /v1/agent/jobs/{id}/trajectory/stream` 和 `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records`（见 [Web 应用](web-app.md)）。自己部署的代理必须不经缓冲地转发 `/api/v1/agent/jobs/<job>/trajectory/stream`（见 [edge](operations.md#the-edge-and-request-logs)）。"
+
+#: ../developer/upgrade-notes.md
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"
 
@@ -2124,12 +2136,9 @@ msgid ""
 "Older records still open, with less detail:"
 msgstr "Web 应用只读取当前构建所存储的记录形式。较早的记录仍然可以打开，只是细节少一些："
 
-#: ../developer/upgrade-notes.md:1056
-msgid ""
-"**Trajectories.** A Codex event stored without the mark that names its "
-"protocol shows as a raw step, and a Claude progress counter that a run "
-"kept as a diagnostic shows as a step of its own."
-msgstr "**轨迹**。存储时没有标明协议的 Codex 事件显示为原始步骤；运行中作为诊断信息保留下来的 Claude 进度计数器会单独显示为一个步骤。"
+#: ../developer/upgrade-notes.md
+msgid "**Trajectories.** A Codex event stored without the mark that names its protocol, and a Claude progress counter that a run kept as a diagnostic, are in **Raw** in a run's details and are not steps."
+msgstr "**轨迹**。存储时没有标明协议的 Codex 事件，以及运行当作诊断信息保留下来的 Claude 进度计数器，只在运行详情的 **Raw** 中显示，不算步骤。"
 
 #: ../developer/upgrade-notes.md:1059
 msgid ""

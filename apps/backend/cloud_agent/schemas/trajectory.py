@@ -7,7 +7,7 @@ from typing import Annotated, Any, Final, Literal, TypedDict
 
 from pydantic import BaseModel, Field
 
-from cloud_agent.schemas.resources import (
+from cloud_agent.schemas.resources import (  # noqa: TC001 — as above.
     TurnResourceSummary,
 )
 from cloud_agent_shared.trajectory.facts import (

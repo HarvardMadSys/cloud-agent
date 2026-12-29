@@ -79,7 +79,6 @@ function job(id, prompt = id) {
     resident_state: 'live',
     cancel_requested: false,
     current_attempt_id: null,
-    attempt_telemetry: [],
     base_sha: 'a'.repeat(40),
     output_branch: `agent/thread-${id}`,
     published_pr_url: null,
@@ -240,8 +239,8 @@ export function createFixture() {
         const turn = rows.get(head.job_id);
         if (turn.current_attempt_id !== head.attempt_id) return { head, records };
         const started_at = head.started_at ?? turn.started_at ?? null;
-        const status = turn.state === 'running' ? 'running' : head.status;
-        return { head: { ...head, started_at, status }, records };
+        const running = turn.state === 'running' && { status: 'running', duration_ms: null };
+        return { head: { ...head, started_at, ...running }, records };
       });
   }
   /**
@@ -292,10 +291,12 @@ export function createFixture() {
       json(res, {});
       return true;
     }
-    // What the log of a job's attempt gains, on the job's open streams and for a reload too. Also
-    // the job's usage and any `changes` (`{ event, data }`), on the owner's change streams.
+    // What the log of a job's attempt gains, on the job's open streams and for a reload too; with
+    // `drop` those streams break off. Also the job's usage and any `changes` (`{ event, data }`),
+    // on the owner's change streams.
     if (path === '/__fixture/emit') {
-      const { job: id, records = [], usage: counts, source = null, changes = [] } = await body(req);
+      const said = await body(req);
+      const { job: id, records = [], drop, usage: counts, source = null, changes = [] } = said;
       if (records.length > 0) {
         const { current_attempt_id: current, turn_no } = state.jobs.get(id);
         const attempt_id = current ?? 1;
@@ -303,6 +304,7 @@ export function createFixture() {
         if (!isHeld) holdAttempt({ attempt_id, attempt_no: 1, job_id: id, turn_no });
         tellTurn(id, addRecords(attempt_id, records));
       }
+      if (drop) for (const res of streamsOf(id).keys()) res.end();
       for (const res of changeStreams) {
         for (const { event, data } of changes) res.write(frame(event, data));
       }
@@ -710,8 +712,7 @@ export function createFixture() {
       streamsOf(id).set(res, {});
       req.on('close', () => streamsOf(id).delete(res));
       tellTurn(id, records, [res]);
-    }
-    else if (api === '/v1/agent/changes')
+    } else if (api === '/v1/agent/changes')
       stream(
         req,
         res,

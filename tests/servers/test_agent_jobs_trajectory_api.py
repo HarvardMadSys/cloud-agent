@@ -1,8 +1,7 @@
-"""What owners read of their turns: when the attempts ran, and the spans of one of them."""
+"""What owners read of their turns: a conversation's statistics, and the spans of an attempt."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
@@ -24,125 +23,6 @@ if TYPE_CHECKING:
     from httpx import AsyncClient
 
 pytestmark = pytest.mark.asyncio
-
-TIMES = "/v1/agent/jobs/trajectory-telemetry"
-
-
-async def test_the_times_of_turns_are_in_the_order_they_were_asked_for(
-    client: AsyncClient, store: FakeStorage
-):
-    ran = await _create_job(client)
-    waiting = await _create_job(client)
-    first = trajectory_of(
-        id=101,
-        finished_at=NOON + timedelta(milliseconds=1_234),
-        totals=totals(tool_calls=1, tools_ms=400, tools_exact=True),
-    )
-    second = trajectory_of(
-        id=102,
-        no=2,
-        status="running",
-        continuity_mode="warm_native",
-        context_status="restored",
-        started_at=NOON + timedelta(seconds=2),
-        finished_at=None,
-    )
-    store.attempt_trajectories[ran] = [first, second]
-
-    response = await client.post(TIMES, json={"job_ids": [waiting, ran]})
-
-    assert response.status_code == 200, response.text
-    assert response.json()["jobs"] == [
-        {"job_id": waiting, "attempts": []},
-        {
-            "job_id": ran,
-            "attempts": [
-                {
-                    "attempt_id": 101,
-                    "attempt_no": 1,
-                    "status": "finished",
-                    "continuity_mode": None,
-                    "context_status": "new",
-                    "started_at": NOON.isoformat(),
-                    "duration_ms": 1_234,
-                    "tool_time_ms": 400,
-                    "tool_timing_exact": True,
-                },
-                {
-                    "attempt_id": 102,
-                    "attempt_no": 2,
-                    "status": "running",
-                    "continuity_mode": "warm_native",
-                    "context_status": "restored",
-                    "started_at": (NOON + timedelta(seconds=2)).isoformat(),
-                    "duration_ms": None,
-                    "tool_time_ms": None,
-                    "tool_timing_exact": False,
-                },
-            ],
-        },
-    ]
-
-
-@pytest.mark.parametrize("unavailable", ["foreign", "deleted", "missing"])
-async def test_the_times_do_not_disclose_unavailable_jobs(
-    client: AsyncClient, store: FakeStorage, unavailable: str
-):
-    readable = await _create_job(client)
-    job_id = await _create_job(client)
-    if unavailable == "foreign":
-        store.jobs[job_id]["user_id"] = _OTHER
-    elif unavailable == "deleted":
-        store.jobs[job_id]["deleted_at"] = datetime.now(UTC)
-    else:
-        job_id = "ajob_missing"
-
-    response = await client.post(TIMES, json={"job_ids": [readable, job_id]})
-
-    assert response.status_code == 404
-    assert response.json() == {"detail": "Job not found"}
-
-
-@pytest.mark.parametrize(
-    "job_ids",
-    [
-        [],
-        ["ajob_same", "ajob_same"],
-        [f"ajob_{index}" for index in range(101)],
-        ["ajob_bad\x00id"],
-    ],
-    ids=["none", "repeated", "too many", "unstorable"],
-)
-async def test_the_times_of_invalid_or_unbounded_jobs_are_refused(
-    client: AsyncClient,
-    store: FakeStorage,
-    monkeypatch: pytest.MonkeyPatch,
-    job_ids: list[str],
-):
-    read = AsyncMock()
-    monkeypatch.setattr(store, "attempts", read)
-
-    response = await client.post(TIMES, json={"job_ids": job_ids})
-
-    assert response.status_code == 422
-    read.assert_not_awaited()
-
-
-@pytest.mark.parametrize(("more", "status"), [(0, 200), (1, 413)])
-async def test_the_times_of_too_many_attempts_are_refused(
-    client: AsyncClient, store: FakeStorage, more: int, status: int
-):
-    """Refused rather than cut, across all the turns together."""
-    first = await _create_job(client)
-    second = await _create_job(client)
-    store.attempt_trajectories[first] = [trajectory_of()] * 1_500
-    store.attempt_trajectories[second] = [trajectory_of()] * (500 + more)
-
-    response = await client.post(TIMES, json={"job_ids": [first, second]})
-
-    assert response.status_code == status
-    if more:
-        assert response.json() == {"detail": "Too many attempts in trajectory batch"}
 
 
 async def test_a_conversations_statistics_are_its_tokens_and_how_fast_they_were_written(

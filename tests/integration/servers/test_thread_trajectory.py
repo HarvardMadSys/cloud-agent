@@ -66,6 +66,8 @@ async def _stream(api: Api, job_id: str, **asked: Any) -> list[tuple[str, str | 
     answer = await api.client.get(f"/v1/agent/jobs/{job_id}/trajectory/stream", **asked)
     assert answer.status_code == 200, answer.text
     assert answer.headers["content-type"].startswith("text/event-stream")
+    assert answer.headers["cache-control"] == "no-cache, no-transform"
+    assert "etag" not in answer.headers, "a tag would need the whole stream first"
     told = []
     for frame in answer.text.removesuffix("\n\n").split("\n\n"):
         fields = dict(line.split(": ", 1) for line in frame.split("\n"))

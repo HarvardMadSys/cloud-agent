@@ -18,6 +18,7 @@ from tests.support.trajectories import NOON, attempt
 
 from cloud_agent.api import _live_stream, turn_stream
 from cloud_agent.domain.trajectory import LogPlace, StoredRecord, TurnNews, TurnState
+from cloud_agent.ports.trajectories import OwnTurn
 from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
 from cloud_agent.workers.job_event_signal import JobEventSignal
 from cloud_agent.workers.stop_notice import STOP_NOTICE
@@ -87,9 +88,9 @@ class Turn:
             hook()
         return news
 
-    async def attempts(self, job_ids: list[str], *, user_id: str, limit: int) -> dict[str, Any]:
+    async def own_turn(self, job_id: str, *, user_id: str) -> OwnTurn:
         self.attempt_reads += 1
-        return {JOB: [self.attempt]}
+        return OwnTurn([self.attempt], model_connection_id=None, version="1")
 
 
 class Request:

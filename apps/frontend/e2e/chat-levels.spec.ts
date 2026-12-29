@@ -86,12 +86,7 @@ const NEXT = WORK.length + 1;
 const FINISHED = [
   ...WORK,
   text(LATER_WORDS, at(430)),
-  call(
-    'Write',
-    TEST_FILE,
-    'File created successfully at: tests/test_parser.py',
-    at(420, 0),
-  ),
+  call('Write', TEST_FILE, 'File created successfully at: tests/test_parser.py', at(420, 0)),
   call('Bash', TEST_AGAIN, PASSED_TESTS.join('\n'), at(400, 2)),
   text(ANSWER, at(380)),
   happened(

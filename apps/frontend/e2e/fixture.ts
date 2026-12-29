@@ -41,10 +41,10 @@ export async function emit(request: APIRequestContext, data: Record<string, unkn
   return response.json();
 }
 
-/** The log of the open task's running attempt gains `records`, once the page follows it. */
-export async function emitRecords(request: APIRequestContext, records: Saying[]) {
-  await streaming(request);
-  await emit(request, { job: 'source', records });
+/** The log of a task's running attempt gains `records`, once the page follows the turn. */
+export async function emitRecords(request: APIRequestContext, records: Saying[], job = 'source') {
+  await streaming(request, job);
+  await emit(request, { job, records });
 }
 
 /** Waits until the page follows the running turn of a task over its stream. */

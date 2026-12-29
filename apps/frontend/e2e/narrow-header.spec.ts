@@ -1,6 +1,7 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { ago, box, configure, event, messageBox, noUnknownCalls, taskHeader } from './fixture';
+import { ago, box, configure, messageBox, noUnknownCalls, taskHeader } from './fixture';
 import { expect, test } from './network-change';
+import { at, attempt, call, setUp } from './turns';
 
 const LONG = 'Move the billing exports onto the new queue and retire the old cron jobs';
 const TODOS = [
@@ -10,7 +11,6 @@ const TODOS = [
 
 /** A run under way with to-dos, three subagents and a changed file: every control shows. */
 async function busyRun(request: APIRequestContext, job: 'source' | 'other', title: string) {
-  const of = (stored: ReturnType<typeof event>) => ({ ...stored, job_id: job });
   await configure(request, {
     jobs: {
       [job]: {
@@ -21,25 +21,23 @@ async function busyRun(request: APIRequestContext, job: 'source' | 'other', titl
         started_at: ago(60),
       },
     },
-    threadEvents: {
-      [job]: [
-        event(1, 'lifecycle', { phase: 'started' }, 60),
-        event(2, 'lifecycle', { phase: 'workspace_ready' }, 58),
-        event(3, 'tool_use', { id: 'plan', name: 'TodoWrite', input: { todos: TODOS } }, 40),
-        ...[1, 2, 3].map((n) =>
-          event(
-            3 + n,
-            'tool_use',
-            {
-              id: `agent_${n}`,
-              name: 'Agent',
-              input: { description: `Look ${n}`, subagent_type: 'Explore', prompt: 'Look.' },
-            },
-            30 - n,
+    attempts: [
+      attempt(
+        [
+          ...setUp(),
+          call('TodoWrite', { todos: TODOS }, null, { state: 'open', ...at(40) }),
+          ...[1, 2, 3].map((n) =>
+            call(
+              'Agent',
+              { description: `Look ${n}`, subagent_type: 'Explore', prompt: 'Look.' },
+              null,
+              { state: 'open', ...at(30 - n) },
+            ),
           ),
-        ),
-      ].map(of),
-    },
+        ],
+        { job_id: job },
+      ),
+    ],
     changes: { [job]: [{ code: 'M', path: 'src/app.ts' }] },
   });
 }
@@ -140,7 +138,7 @@ test.describe('on a touch screen', () => {
       await page.addInitScript((value) => localStorage.setItem('agents.locale', value), locale);
       await busyRun(request, 'source', LONG);
       const answerTask = await hold(page, '/api/v1/agent/jobs/source/thread');
-      const answerEvents = await hold(page, '/api/v1/agent/jobs/source/thread/events');
+      const answerSteps = await hold(page, '/api/v1/agent/jobs/source/thread/trajectory');
       await page.goto('/source');
       await expect(outline(page)).toBeVisible();
       const reserved = await rows(outline(page));
@@ -150,7 +148,7 @@ test.describe('on a touch screen', () => {
       await expect(follow(page)).toBeVisible();
       expect(await rows(taskHeader(page))).toEqual(reserved);
 
-      answerEvents();
+      answerSteps();
       await expect(subagents(page)).toHaveText('3');
       expect(await rows(taskHeader(page))).toEqual(reserved);
       await expectOneTouchRow(page, controls);
@@ -240,7 +238,7 @@ test('beside the sidebar at 768px the first changed file and the first subagent 
   await page.setViewportSize({ width: 768, height: 800 });
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
   await busyRun(request, 'source', LONG);
-  const answerEvents = await hold(page, '/api/v1/agent/jobs/source/thread/events');
+  const answerSteps = await hold(page, '/api/v1/agent/jobs/source/thread/trajectory');
   const answerChanges = await hold(page, '/api/v1/agent/jobs/source/git/metadata');
   await page.goto('/source');
   const activity = page.getByRole('button', { name: /^Activity: / });
@@ -250,7 +248,7 @@ test('beside the sidebar at 768px the first changed file and the first subagent 
     Promise.all([stop(page), activity].map(async (control) => (await box(control)).x));
   const before = await across();
 
-  answerEvents();
+  answerSteps();
   await expect(subagents(page)).toHaveText('3');
   answerChanges();
   const changes = taskHeader(page).getByRole('button', { name: /^Changes/ });

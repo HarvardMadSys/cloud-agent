@@ -11,7 +11,7 @@ import type { AttemptLog } from '@/lib/trajectory/spans';
 import type { Trajectory } from '@/lib/trajectory/trajectory';
 import { jobRow, threadFields } from './agentJobs';
 import { deferred } from './deferred';
-import { attemptLog, headOf, text } from './trajectories';
+import { headOf, text, turnLog } from './trajectories';
 
 vi.mock('@/lib/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/client')>()),
@@ -223,17 +223,12 @@ export function waitingTurn(turnNo: number): AgentJobApi {
 export function logOf(
   job: AgentJobApi,
   texts: readonly string[],
-  fields: Partial<AttemptLog> = {},
+  fields?: Partial<AttemptLog>,
 ): AttemptLog {
-  return attemptLog(
+  return turnLog(
+    job,
     texts.map((said) => text(said)),
-    {
-      attempt_id: job.current_attempt_id ?? undefined,
-      job_id: job.id,
-      turn_no: job.turn_no,
-      status: job.state === 'running' ? 'running' : 'finished',
-      ...fields,
-    },
+    fields,
   );
 }
 

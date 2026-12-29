@@ -59,6 +59,14 @@ export const tells = (no: number, part: Part): Saying => opens(no, { state: 'don
 
 export const grows = (no: number, text: string): Saying => ({ record: 'grow', no, text });
 
+/** `text` is all of the span's text so far, as OpenCode tells it. */
+export const regrows = (no: number, text: string): Saying => ({
+  record: 'grow',
+  no,
+  text,
+  reset: true,
+});
+
 /** Something more is known of the span `no`. */
 export const notes = (no: number, facts: ToldSpan['facts']): Saying => ({
   record: 'note',
