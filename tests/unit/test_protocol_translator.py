@@ -313,9 +313,10 @@ def _request_records(monkeypatch) -> list[dict[str, Any]]:
     return requests
 
 
-def _wait_until(filled: list[Any]) -> None:
+def _wait_until(filled: list[Any], count: int = 1) -> None:
+    """Wait for ``count`` records: the service writes one after it has answered."""
     deadline = time.monotonic() + 10
-    while not filled:
+    while len(filled) < count:
         assert time.monotonic() < deadline
         time.sleep(0.01)
 
@@ -631,6 +632,7 @@ def test_an_error_answer_is_relayed_without_its_body_and_not_kept(
     status, text = _call(port, _path(binding), token=_TOKEN, body=_body(binding))
     assert status == 429 and "answered HTTP 429" in text
     assert "slow down" not in text and _KEY not in text
+    _wait_until(requests, 2)
     assert [(one["outcome"], one["status_code"]) for one in requests] == [
         ("completed", 200),
         ("failed", 429),
