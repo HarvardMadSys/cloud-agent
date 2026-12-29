@@ -1,59 +1,105 @@
-// Each link opens the page narrowed to what its card counted, so the number and the rows there
-// agree. Not in `page.tsx`, because Next type-checks a page's exports.
+// Where the Overview's lines, figures and rows lead, and how they say a span of time. Each link
+// opens the page narrowed to what its line counted, so the number and the rows there agree. Not in
+// `page.tsx`, because Next type-checks a page's exports.
 
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
+import type { AdminUsageFilters } from '@/lib/api/adminUsage';
 
-import { remainingTime } from '../hosts/compute-ui';
 import type { ServerSummary } from '../hosts/serverStatus';
 import { countOf } from '../shared';
 import { usageQuery } from '../usage/present';
 
-const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
+const MINUTE_MS = 60_000;
+export const HOUR_MS = 60 * MINUTE_MS;
+export const DAY_MS = 24 * HOUR_MS;
 
 export const PENDING_HREF = '/admin/users?status=pending';
-
 export const AUDIT_HREF = '/admin/audit';
-
 export const USAGE_HREF = '/admin/usage';
+export const SANDBOXES_HREF = '/admin/sandboxes';
+
+const ACTIVITY_HREF = '/admin/activity';
+
+/** Activity asks for a window with every filter, and no turn runs for as long as its longest. */
+export const RUNNING_HREF = `${ACTIVITY_HREF}?level=turns&days=90&state=running`;
+
+export const sandboxHref = (id: string) => `${SANDBOXES_HREF}/${encodeURIComponent(id)}`;
 
 export const USAGE_DAYS = 7;
 
-export function waitedFor(since: string, now: number = Date.now()): string {
-  const span = Math.max(0, now - Date.parse(since));
-  if (!Number.isFinite(span)) return 'an unknown time';
-  if (span >= DAY_MS) {
-    return countOf(Math.floor(span / DAY_MS), 'day', 'days');
-  }
-  if (span >= HOUR_MS) {
-    return countOf(Math.floor(span / HOUR_MS), 'hour', 'hours');
-  }
-  return 'less than an hour';
+/** A lease that ends within this is called out. */
+export const LEASE_SOON_MS = 3 * DAY_MS;
+
+/** "5 days", "31 hours" or "42 minutes": whole units, and days from two of them. */
+export function spanOf(ms: number): string {
+  if (ms >= 2 * DAY_MS) return countOf(Math.floor(ms / DAY_MS), 'day', 'days');
+  if (ms >= HOUR_MS) return countOf(Math.floor(ms / HOUR_MS), 'hour', 'hours');
+  if (ms >= MINUTE_MS) return countOf(Math.floor(ms / MINUTE_MS), 'minute', 'minutes');
+  return 'less than a minute';
 }
 
-export function failedTurnsHref(window: { since: string; until: string }): string {
-  const params = new URLSearchParams({
-    level: 'turns',
-    since: window.since,
-    until: window.until,
-    state: 'failed',
+/** How long ago something was; null when the time cannot be read. */
+export function spanSince(since: string | null | undefined, now: number): string | null {
+  const span = now - Date.parse(since ?? '');
+  return Number.isFinite(span) ? spanOf(span) : null;
+}
+
+const CLOCK: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
+
+/** `09:12` for today, `Yesterday, 09:12`, or `Dec 27, 09:12`, in the viewer's time. */
+export function dayTime(time: number, now: number = Date.now()): string {
+  const at = new Date(time);
+  const clock = at.toLocaleTimeString('en-US', CLOCK);
+  const today = new Date(now);
+  if (at.toDateString() === today.toDateString()) return clock;
+  today.setDate(today.getDate() - 1);
+  if (at.toDateString() === today.toDateString()) return `Yesterday, ${clock}`;
+  const day = at.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(at.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }),
   });
-  return `/admin/activity?${params}`;
+  return `${day}, ${clock}`;
 }
 
-export function usageHref(window: { since: string; until: string }): string {
-  return `${USAGE_HREF}?${usageQuery({ since: window.since, until: window.until })}`;
+interface Window {
+  since: string;
+  until: string;
 }
 
-/** "147h 12m left", or "Deadline passed". */
-export function leaseLeft(expiresAt: string): string {
-  return remainingTime(expiresAt).replace(' remaining', ' left');
+/** Turns, since Activity opens at sessions, which are fewer. */
+function turnsHref({ since, until }: Window, filters: { state?: string } = {}): string {
+  const params = new URLSearchParams({ level: 'turns', since, until, ...filters });
+  return `${ACTIVITY_HREF}?${params}`;
 }
 
-export function soonestLeases(servers: ServerSummary[], limit: number): ServerSummary[] {
+export const failedTurnsHref = (window: Window) => turnsHref(window, { state: 'failed' });
+
+/** The turns that a day's bar counts. */
+export const dayTurnsHref = (day: Window) => turnsHref(day);
+
+/** Usage for exactly the week that was counted, or as it opens while that is not known. */
+export function usageHref(filters: AdminUsageFilters | null): string {
+  return filters ? `${USAGE_HREF}?${usageQuery(filters)}` : USAGE_HREF;
+}
+
+/** "5 days left", or "Ended". */
+export function leaseLeft(expiresAt: string, now: number): string {
+  const left = Date.parse(expiresAt) - now;
+  return left > 0 ? `${spanOf(left)} left` : 'Ended';
+}
+
+/** The servers whose leases end first. */
+export function soonestLeases<T extends ServerSummary>(
+  servers: T[],
+  limit: number,
+): (T & { expiresAt: string })[] {
   return servers
-    .filter((server) => server.expiresAt !== null && Number.isFinite(Date.parse(server.expiresAt)))
-    .sort((a, b) => Date.parse(a.expiresAt ?? '') - Date.parse(b.expiresAt ?? ''))
+    .filter(
+      (server): server is T & { expiresAt: string } =>
+        server.expiresAt !== null && Number.isFinite(Date.parse(server.expiresAt)),
+    )
+    .sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt))
     .slice(0, limit);
 }
 

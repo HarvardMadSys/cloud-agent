@@ -511,6 +511,36 @@ ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                 RETURNING g.state
                 """
 
+#: Take chat ``$1`` out of group ``$2``, which it alone was in and no turn has ever used. The
+#: caller holds both rows. A container on record may hold files, and its host may still have it.
+#: What the deletion of the group would silently delete too keeps it, each table named here.
+FORGET_UNUSED_MEMBER_SQL = f"""
+                DELETE FROM agent_thread_sandbox_memberships m
+                USING agent_sandboxes g
+                WHERE m.thread_id = $1 AND m.sandbox_id = $2 AND g.id = m.sandbox_id
+                  AND g.generation = $3 AND m.activation_generation = $4
+                  AND g.container_id IS NULL
+                  AND g.origin_thread_id = m.thread_id AND g.restore_checkpoint_id IS NULL
+                  AND g.active_operation_count = 0 AND g.stop_requested_at IS NULL
+                  AND g.deletion_state = {DeletionState.NONE.sql}
+                  AND m.native_state = 'new' AND m.context_status = 'new'
+                  AND m.active_attempt_id IS NULL AND m.admitted_job_id IS NULL
+                  AND m.last_settled_job_id IS NULL AND m.residency_generation = 0
+                  AND m.forked_from_thread_id IS NULL AND m.fork_operation_id IS NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM agent_sandbox_checkpoints c WHERE c.sandbox_id = g.id
+                      UNION ALL
+                      SELECT 1 FROM agent_sandbox_usage_days d WHERE d.sandbox_id = g.id
+                      UNION ALL
+                      SELECT 1 FROM agent_superseded_container_removals r WHERE r.sandbox_id = g.id
+                      UNION ALL
+                      SELECT 1 FROM agent_sandbox_deletion_attempts a WHERE a.sandbox_id = g.id
+                      UNION ALL
+                      SELECT 1 FROM agent_file_restores f WHERE f.sandbox_id = g.id
+                  )
+                RETURNING m.thread_id
+                """
+
 INSERT_SANDBOX_GROUP_SQL = """
                 INSERT INTO agent_sandboxes (
                     id, origin_thread_id, user_id, host, container_name,

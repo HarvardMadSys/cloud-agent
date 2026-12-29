@@ -64,7 +64,7 @@ class _Containers(_Docker):
 
     def __init__(self) -> None:
         super().__init__()
-        self.markers: dict[str, bytes] = {}
+        self.final_markers: dict[str, bytes] = {}
         #: Set, the manager that asks is dead: nothing it does reaches Docker.
         self.client_killed = False
         #: Kill the manager when Docker has stopped this many more containers.
@@ -89,23 +89,23 @@ class _Containers(_Docker):
 
     def read_running_final_archive_marker(self, spec: ChatSandboxSpec, **_kwargs: Any):
         self._asked()
-        return self.markers.get(spec.container_name)
+        return self.final_markers.get(spec.container_name)
 
     read_stopped_final_archive_marker_optional = read_running_final_archive_marker
 
     def read_final_archive_marker(self, spec: ChatSandboxSpec, **_kwargs: Any) -> bytes:
         self._asked()
-        return self.markers[spec.container_name]
+        return self.final_markers[spec.container_name]
 
     def write_final_archive_marker(self, spec: ChatSandboxSpec, payload: bytes, **_kwargs: Any):
         self._asked()
-        self.markers[spec.container_name] = payload
+        self.final_markers[spec.container_name] = payload
 
     write_stopped_final_archive_marker = write_final_archive_marker
 
     def clear_final_archive_marker(self, spec: ChatSandboxSpec, **_kwargs: Any) -> None:
         self._asked()
-        self.markers.pop(spec.container_name, None)
+        self.final_markers.pop(spec.container_name, None)
 
     def stop(self, spec: ChatSandboxSpec, **kwargs: Any) -> Any:
         self._asked()
@@ -265,7 +265,7 @@ class _Machine:
         return host.checkpoints.owed(spec, self.containers.items[spec.container_name])
 
     def state(self, spec: ChatSandboxSpec) -> str:
-        return _FinalArchiveMarker.decode(self.containers.markers[spec.container_name]).state
+        return _FinalArchiveMarker.decode(self.containers.final_markers[spec.container_name]).state
 
     def assert_everything_is_stored(self, host: _Host, *specs: ChatSandboxSpec) -> None:
         """Each group's last stop has its archive and one checkpoint, which covers its chat."""
@@ -503,7 +503,7 @@ def test_a_shutdown_killed_during_its_stops_loses_nothing_of_those_it_had_prepar
         _shut_down(host)
 
     assert machine.containers.running() == {spec.container_name for spec in running[1:]}
-    assert [spec.container_name in machine.containers.markers for spec in running] == [
+    assert [spec.container_name in machine.containers.final_markers for spec in running] == [
         True,
         True,
         False,
