@@ -3,13 +3,13 @@
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { keptComposerConfig } from '@/components/features/agents/composer/keptComposerConfig';
-import { useFirstRun, useFirstRunSteps } from '@/components/features/agents/firstRun';
+import { useFirstRun, useFirstRunSteps } from '@/components/features/agents/composer/firstRun';
 import {
   StepAction,
   leavesForGitHub,
   stepLabel,
   type ShownStep,
-} from '@/components/features/agents/GettingStartedSteps';
+} from '@/components/features/agents/composer/GettingStartedSteps';
 import { lastAgentConfig } from '@/components/features/agents/lastAgentConfig';
 import { useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';

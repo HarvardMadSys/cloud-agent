@@ -36,6 +36,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     sandbox_manager_for_host,
 )
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
+from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.sandbox_archive_settings import GIB, MAX_DELETION_ARCHIVE_BYTES
 
 if TYPE_CHECKING:
@@ -63,7 +64,7 @@ ATTEMPT_TELEMETRY_TIMEOUT_SECONDS = 0.25
 #: Neither is urgent: the chats are already hidden.
 DELETED_SESSIONS_SWEEP_SECONDS = 60.0
 DELETED_SESSIONS_BATCH = 20
-#: Who stops and deletes those sandboxes, in their trajectory and audit rows.
+#: Who stops and deletes those sandboxes, in their history and audit rows.
 DELETED_SESSIONS_ACTOR = "user-deletion-sweeper"
 
 
@@ -394,16 +395,17 @@ async def delete_one_archived_sandbox(
     if claimed is not None:
         claimed()
     attempt = _Attempt.claimed(store, claim, claimed_at=claimed_at)
-    await attempt.reach(attempt.stage)
-    try:
-        if attempt.discarding:
-            await _discard(attempt)
-        else:
-            await _archive_and_delete(attempt)
-    except BaseException as cause:
-        await _record_failure(attempt, cause)
-        if not isinstance(cause, Exception):
-            raise
+    with bind(sandbox_id=claim.get("id")):
+        await attempt.reach(attempt.stage)
+        try:
+            if attempt.discarding:
+                await _discard(attempt)
+            else:
+                await _archive_and_delete(attempt)
+        except BaseException as cause:
+            await _record_failure(attempt, cause)
+            if not isinstance(cause, Exception):
+                raise
     return True
 
 
@@ -745,12 +747,21 @@ async def _send_parts(
     return etags
 
 
-async def _abort_host(attempt: _Attempt, payload: dict[str, Any]) -> bool:
-    """Have the host drop what it holds for the request; answer whether it confirmed that."""
+async def _abort_host(
+    attempt: _Attempt, payload: dict[str, Any], sandbox_manager_status: int | None
+) -> bool:
+    """Have the host drop what it holds for the request; answer whether it confirmed that.
+
+    ``sandbox_manager_status`` is what the host answered when the attempt failed.
+    """
     fence = attempt.fence
     # An expired claimant must not abort a newer worker's operation.
     if not await attempt.store.sandbox.renew_admin_sandbox_deletion_claim(
-        **fence, ttl_seconds=300, for_cleanup=True, cleanup_archive_key=payload["archive_key"]
+        **fence,
+        ttl_seconds=300,
+        for_cleanup=True,
+        cleanup_archive_key=payload["archive_key"],
+        cleanup_status=sandbox_manager_status,
     ):
         return False
     aborted = await attempt.sandbox_manager.abort_sandbox_deletion(
@@ -812,7 +823,7 @@ async def _released(
     await attempt.record(sandbox_manager_status)
     acknowledged = False
     with contextlib.suppress(Exception):
-        acknowledged = await _abort_host(attempt, attempt.payload)
+        acknowledged = await _abort_host(attempt, attempt.payload, sandbox_manager_status)
     attempt.cleanup_outcome = "acknowledged" if acknowledged else "unconfirmed"
     await attempt.record(sandbox_manager_status)
     return acknowledged
@@ -935,28 +946,29 @@ async def retire_deleted_session_sandboxes(store: Storage) -> int:
     for row in await store.sandbox.sandboxes_of_deleted_sessions(
         archives_enabled=not discard, limit=DELETED_SESSIONS_BATCH
     ):
-        container_id = row["container_id"]
-        if row["state"] == "running" and container_id is not None:
-            result = await store.sandbox.request_deleted_sessions_stop(
-                sandbox_id=str(row["sandbox_id"]),
-                generation=int(row["generation"]),
-                container_id=str(container_id),
-                actor_id=DELETED_SESSIONS_ACTOR,
-            )
-        else:
-            result = await store.sandbox.request_admin_delete(
-                sandbox_id=str(row["sandbox_id"]),
-                generation=int(row["generation"]),
-                container_id=container_id,
-                last_activity_at=row["last_activity_at"],
-                actor_id=DELETED_SESSIONS_ACTOR,
-                admin_ip="internal",
-                # Without a container there is nothing to archive.
-                discard=discard or container_id is None,
-                source="system",
-            )
-        if result == "accepted":
-            accepted += 1
+        with bind(sandbox_id=row.get("sandbox_id")):
+            container_id = row["container_id"]
+            if row["state"] == "running" and container_id is not None:
+                result = await store.sandbox.request_deleted_sessions_stop(
+                    sandbox_id=str(row["sandbox_id"]),
+                    generation=int(row["generation"]),
+                    container_id=str(container_id),
+                    actor_id=DELETED_SESSIONS_ACTOR,
+                )
+            else:
+                result = await store.sandbox.request_admin_delete(
+                    sandbox_id=str(row["sandbox_id"]),
+                    generation=int(row["generation"]),
+                    container_id=container_id,
+                    last_activity_at=row["last_activity_at"],
+                    actor_id=DELETED_SESSIONS_ACTOR,
+                    admin_ip="internal",
+                    # Without a container there is nothing to archive.
+                    discard=discard or container_id is None,
+                    source="system",
+                )
+            if result == "accepted":
+                accepted += 1
     return accepted
 
 

@@ -26,6 +26,7 @@ from cloud_agent.mcp.registry import binding_from_row, resolve_connection
 from cloud_agent.mcp.resources import resource_uri
 from cloud_agent.mcp.transports import TransportError
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_mcp_token
+from cloud_agent_shared import log_context
 from cloud_agent_shared.shared_protocol import is_residency_mcp_credential
 
 if TYPE_CHECKING:
@@ -116,9 +117,15 @@ async def authorize_fence(
 
     # Read fresh on every call, so a superseded or cancelled attempt's credential
     # stops buying tools at once.
-    return await recheck_fence(
+    identity = await recheck_fence(
         {**claims, "residency_generation": residency["residency_generation"]}, store
     )
+    log_context.add(
+        job_id=identity.get("job_id"),
+        attempt_id=identity.get("attempt_id"),
+        thread_id=residency.get("thread_id"),
+    )
+    return identity
 
 
 def residency_fence(identity: dict[str, Any]) -> dict[str, int]:
@@ -334,7 +341,10 @@ async def resolve_live_binding(
 async def secret_in_force(
     authorized: Authorized, identity: dict[str, Any], store: McpRelayStorage
 ) -> str | None:
-    """The credential for the rest of a running call, refused once the right to its server ended."""
+    """The credential for the rest of a running call, refused once the right to its server ended.
+
+    It is always one of the sign-in that the call began with.
+    """
     try:
         current = await resolve_live_binding(
             identity,
@@ -359,6 +369,9 @@ async def secret_in_force(
         or now.authorization_epoch != before.authorization_epoch
     ):
         raise TransportError("this connection was changed during the call")
+    if now.oauth_generation != before.oauth_generation:
+        # Another sign-in, perhaps to another account, while the call runs in the former's session.
+        return authorized.secret
     return current.secret
 
 

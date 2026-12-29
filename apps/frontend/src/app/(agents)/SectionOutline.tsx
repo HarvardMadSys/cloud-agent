@@ -1,19 +1,14 @@
 'use client';
 
-import { useLayoutEffect, type ReactNode } from 'react';
-import { useLocale, useT } from '@/components/providers';
-import { adminSectionAt } from '@/components/features/admin/adminSections';
+import { useLayoutEffect } from 'react';
+import { useT } from '@/components/providers';
 import { ArchiveOutline } from '@/components/features/agents/sidebar/ArchiveOutline';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
 import { SETTINGS_PATHS, USAGE_PATH } from '@/components/features/settings/navigation';
 import { SettingsPage } from '@/components/features/settings/SettingsPage';
-import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { useSkeleton } from '@/lib/useSkeleton';
-import { Bone } from '@/components/ui/Bone';
-import { PageHeader } from '@/components/ui/PageHeader';
-import { ADMIN_COLUMN } from './admin/adminColumn';
-import { useAdminTitle } from './admin/useAdminTitle';
+import { DeferredAdminOutline } from './admin/DeferredAdminOutline';
+import { Waiting } from './OutlineWaiting';
 
 /** What a settings page's header says, and the action beside it where it has one. */
 interface SettingsHead {
@@ -62,25 +57,6 @@ const USAGE_HEAD: SettingsHead = {
   title: 'usage.title',
 };
 
-/**
- * What stands under the heading, drawn once the wait is long enough to need it. A page whose own
- * outline is drawn under the same `name` goes on from this one (`useSkeleton`).
- */
-function Waiting({ name, children }: { name: string; children: ReactNode }) {
-  const t = useT();
-  const { phase } = useSkeleton(true, name);
-  return (
-    <>
-      <p role="status" className="sr-only">
-        {t('common.loading')}
-      </p>
-      <div aria-hidden="true" className={phase === 'waiting' ? 'invisible' : 'ui-enter'}>
-        {children}
-      </div>
-    </>
-  );
-}
-
 function SettingsOutline({ name, head }: { name: string; head: SettingsHead }) {
   const t = useT();
   return (
@@ -105,34 +81,6 @@ function SettingsOutline({ name, head }: { name: string; head: SettingsHead }) {
   );
 }
 
-function AdminOutline({ path }: { path: string }) {
-  const { locale, t } = useLocale();
-  const section = adminSectionAt(path);
-  const key = section?.key ?? 'overview';
-  useAdminTitle(key);
-  // Users is the one page of the console whose own words are translated.
-  const translated = key === 'users';
-  return (
-    <div
-      lang={translated ? LOCALE_HTML_LANG[locale] : 'en'}
-      className="admin-canvas flex min-h-full min-w-0 flex-col"
-    >
-      <div className="min-w-0 flex-1">
-        <section className={ADMIN_COLUMN}>
-          <PageHeader title={translated ? t('adminAccounts.section') : (section?.label ?? '')} />
-          <Waiting name={`admin:${key}`}>
-            <div className="mt-6 space-y-2">
-              {[0, 1, 2, 3].map((row) => (
-                <Bone key={row} className="h-7" />
-              ))}
-            </div>
-          </Waiting>
-        </section>
-      </div>
-    </div>
-  );
-}
-
 /**
  * The page at `path` until its route is here: its own heading, where the page has it, over an
  * outline. `SectionLink` lists what can be opened this way.
@@ -148,5 +96,5 @@ export function SectionOutline({ path }: { path: string }) {
     const head = SETTINGS_HEADS[path as keyof typeof SETTINGS_HEADS];
     return <SettingsOutline name={path} head={head} />;
   }
-  return <AdminOutline path={path} />;
+  return <DeferredAdminOutline path={path} />;
 }

@@ -10,10 +10,10 @@ from unittest.mock import MagicMock
 
 import pytest
 from fastapi import HTTPException
+from tests.support.process_backend import ProcessBackend
 from tests.unit.test_multi_repo_workspace_git import _git, _init_subrepo
 
 from cloud_agent_host import retained_workspace
-from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.manager_api.workspaces import _parse_closed, _parse_mounts
 from cloud_agent_host.retained_workspace import RetainedWorkspaceError
 from cloud_agent_host.workspace_git import (

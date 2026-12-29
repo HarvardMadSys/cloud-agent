@@ -9,7 +9,7 @@ const ROOT = '/admin/agent/admin-tokens';
 
 /**
  * `read` leaves out accounts, account mail, admin tokens, pgAdmin, conversations and sandbox
- * trajectories. No scope reaches account administration, settings or admin tokens.
+ * histories. No scope reaches account administration, settings or admin tokens.
  */
 export type AdminTokenScope = AdminToken['scope'];
 

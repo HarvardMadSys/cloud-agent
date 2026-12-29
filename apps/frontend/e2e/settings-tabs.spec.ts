@@ -17,7 +17,10 @@ const AHEAD = [
   '/agent/mcp/connections',
   '/agent/ssh-servers',
   '/agent/environments',
+  // A team's details are shown once all three are answered.
   '/agent/teams/team-1/members',
+  '/agent/teams/team-1/join-requests',
+  '/agent/teams/team-1/invitations',
   '/agent/integrations',
 ];
 

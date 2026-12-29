@@ -26,11 +26,12 @@ from tests.support.host_heartbeats import (
     membership as _membership,
     observed as _observed,
 )
+from tests.support.process_backend import ProcessBackend
 from tests.support.supervisor_stand_ins import StandInManager
 
 from cloud_agent.storage._sql.sandbox_transitions import PREPARE_SESSION_FORK_GROUP_SQL
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.service import host_service

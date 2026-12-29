@@ -16,10 +16,11 @@ import {
   computeServers,
   runnerPool,
 } from './reads/servers';
-import { adminTokens, archiveSettings, providedConnections } from './reads/settings';
+import { providedConnections } from './reads/models';
+import { adminTokens, archiveSettings } from './reads/settings';
 import { teams } from './reads/teams';
 import { accountMail, people, signupDomains } from './reads/users';
-import { selectionFromQuery as activitySelection } from './conversations/filters';
+import { selectionFromQuery as activitySelection } from './activity/filters';
 import { EMPTY_SELECTION, sampleFilters } from './measurements/selection';
 
 /**

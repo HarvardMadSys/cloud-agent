@@ -78,10 +78,10 @@ export function CardHeading({
 
 /**
  * It floats at the bottom of the column while its group is in view, so both buttons stay in reach
- * of a long group.
+ * of a long group. Where the page's own bar of unsaved changes is up, it stands over that.
  */
 export const REVIEW_BAR =
-  'sticky bottom-[max(1rem,var(--console-notices,0px))] z-10 mt-4 rounded-xl border border-border bg-surface-raised py-2 pl-4 pr-2 shadow-card';
+  'sticky bottom-[calc(max(1rem,var(--console-notices,0px))+var(--save-bar,0px))] z-10 mt-4 rounded-xl border border-border bg-surface-raised py-2 pl-4 pr-2 shadow-card';
 
 export function ReviewFooter({
   subject,

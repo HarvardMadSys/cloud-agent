@@ -15,9 +15,6 @@ from cloud_agent.application.residency import close_released_residencies
 from cloud_agent.domain.conversation_refusals import SelectedSessionForking
 from cloud_agent.domain.projects import (
     PROJECT_ID_PATTERN,
-    ProjectConflict,
-    ProjectInvalid,
-    ProjectNameTaken,
     ProjectNotFound,
     ResolvedProjectRepository,
     resolve_project_repositories,
@@ -89,17 +86,11 @@ async def _validate_and_entitle(
     user_id: str,
     store: _ProjectsStorage,
     app_credentials: Any | None,
-    already_bound: frozenset[str] = frozenset(),
 ) -> list[ResolvedProjectRepository]:
-    try:
-        resolved = resolve_project_repositories(
-            [(entry.repo, entry.mount_path) for entry in entries]
-        )
-    except ProjectInvalid as exc:
-        raise typed_error(422, "invalid_project", str(exc)) from exc
+    resolved = resolve_project_repositories([(entry.repo, entry.mount_path) for entry in entries])
     try:
         await require_repositories(
-            [item.repo for item in resolved if item.repo.casefold() not in already_bound],
+            [item.repo for item in resolved],
             lambda repo: require_entitled_repo(
                 repo,
                 user_id,
@@ -109,9 +100,7 @@ async def _validate_and_entitle(
         )
     except RepoRenamed as exc:
         detail = f"{exc.repo!r} is now {exc.name!r} on GitHub. Choose it under that name."
-        raise typed_error(403, "repo_not_allowed", detail) from exc
-    except RepoNotAllowed as exc:
-        raise typed_error(403, "repo_not_allowed", str(exc)) from exc
+        raise RepoNotAllowed(detail) from exc
     return resolved
 
 
@@ -141,16 +130,11 @@ async def create_named_project(
         store=project_store,
         app_credentials=app_credentials,
     )
-    try:
-        created = await project_store.projects.create_named_project(
-            user_id=user["user_id"],
-            name=body.name,
-            repositories=resolved,
-        )
-    except ProjectInvalid as exc:
-        raise typed_error(422, "invalid_project", str(exc)) from exc
-    except ProjectNameTaken as exc:
-        raise typed_error(409, "project_name_taken", str(exc)) from exc
+    created = await project_store.projects.create_named_project(
+        user_id=user["user_id"],
+        name=body.name,
+        repositories=resolved,
+    )
     return _project_response(created)
 
 
@@ -166,7 +150,7 @@ async def get_named_project(
         user_id=user["user_id"], project_id=project_id
     )
     if found is None:
-        raise typed_error(404, "project_not_found", "Project not found.")
+        raise ProjectNotFound
     return _project_response(found)
 
 
@@ -184,29 +168,20 @@ async def update_named_project(
         user_id=user["user_id"], project_id=project_id
     )
     if existing is None:
-        raise typed_error(404, "project_not_found", "Project not found.")
+        raise ProjectNotFound
     resolved = await _validate_and_entitle(
         body.repositories,
         user_id=user["user_id"],
         store=project_store,
         app_credentials=app_credentials,
     )
-    try:
-        updated = await project_store.projects.update_named_project(
-            user_id=user["user_id"],
-            project_id=project_id,
-            expected_revision=body.revision,
-            name=body.name,
-            repositories=resolved,
-        )
-    except ProjectNotFound as exc:
-        raise typed_error(404, "project_not_found", str(exc)) from exc
-    except ProjectNameTaken as exc:
-        raise typed_error(409, "project_name_taken", str(exc)) from exc
-    except ProjectConflict as exc:
-        raise typed_error(409, "project_conflict", str(exc)) from exc
-    except ProjectInvalid as exc:
-        raise typed_error(422, "invalid_project", str(exc)) from exc
+    updated = await project_store.projects.update_named_project(
+        user_id=user["user_id"],
+        project_id=project_id,
+        expected_revision=body.revision,
+        name=body.name,
+        repositories=resolved,
+    )
     return _project_response(updated)
 
 
@@ -225,8 +200,6 @@ async def delete_named_project(
             project_id=project_id,
             conversations_action=conversations,
         )
-    except ProjectNotFound as exc:
-        raise typed_error(404, "project_not_found", str(exc)) from exc
     except SelectedSessionForking as exc:
         raise typed_error(
             409,
@@ -260,8 +233,6 @@ async def get_named_project_environment(
         payload = await project_store.environments.get_project_environment(
             user["user_id"], project_id
         )
-    except ProjectNotFound as exc:
-        raise typed_error(404, "project_not_found", str(exc)) from exc
     except EnvironmentEncryptionError as exc:
         raise typed_error(503, "encryption_unavailable", str(exc)) from exc
     return ProjectEnvironmentEnvelope.model_validate(payload)
@@ -295,8 +266,6 @@ async def save_named_project_environment(
             document=document,
             edits=edits,
         )
-    except ProjectNotFound as exc:
-        raise typed_error(404, "project_not_found", str(exc)) from exc
     except EnvironmentConflict as exc:
         raise typed_error(409, "environment_conflict", str(exc)) from exc
     except EnvironmentInputError as exc:

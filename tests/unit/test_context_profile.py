@@ -160,6 +160,7 @@ def test_an_unsized_request_is_listed_once_its_answer_has_ended():
         ("tool_result", {"chars": 4000}),
         ("thinking", _claude_usage("msg_2", 0, 0, 0, 0)),
         ("raw", {"preview_id": "msg_2:1", "delta": "I am"}),
+        ("model_request", {"outcome": "completed", "model": "claude-haiku"}),
         ("thinking", {**_claude_usage("msg_9", 5, 5, 5, 1), "parent_tool_use_id": "toolu_1"}),
         ("message", _claude_usage("msg_2", 0, 0, 0, 0)),
     ]
@@ -532,6 +533,14 @@ def test_opencode_steps_and_compaction_from_stored_bridge_lines():
     assert profile["requests"][0][7] == 50
     assert profile["compactions"][0]["trigger"] == "auto"
     assert profile["unparsed_raw"] == 1
+
+
+def test_a_claude_requests_output_is_what_its_end_reported():
+    started = _claude_usage("m1", 10, 90, 0, 1)
+    ended = {"usage": {"output_tokens": 420}, "usage_id": "m1"}
+    profile = _profile(_events(("message", started), ("usage", ended), ("message", started)))
+
+    assert [(row[3], row[7]) for row in profile["requests"]] == [(100, 420)]
 
 
 def test_long_attempts_keep_both_ends_and_count_what_they_leave_out():

@@ -1,4 +1,4 @@
-"""Dependencies the routers ask for: what the lifespan put on ``app.state``, and authentication.
+"""Dependencies the routers ask for: the services of their listener, and authentication.
 
 **Every decision below fails closed.** An unset secret, an unreadable account
 store, an unconfigured store: each is a refusal, never a pass.
@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from fastapi import Depends, Header, HTTPException, Request
 
-from cloud_agent.accounts.directory import LocalOwnerDirectory, OwnerDirectoryError
+from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api.client_address import EDGE, forwarded_address, is_local
 from cloud_agent.api.errors import AgentConfigurationError, error_detail, typed_error
@@ -25,6 +25,12 @@ from cloud_agent.source_control.source_control_runtime import (
     SourceControlRuntime,
     SourceControlUnavailable,
 )
+from cloud_agent.workers.process_services import (
+    ListenerServices,
+    MainServices,
+    SourceControlServices,
+    services_of,
+)
 
 #: Whatever a surface narrowed the store to; this only removes the ``None``.
 _StoreT = TypeVar("_StoreT")
@@ -33,6 +39,7 @@ if TYPE_CHECKING:
     import httpx
 
     from cloud_agent.accounts.agent_access import AgentAccess
+    from cloud_agent.accounts.directory import LocalOwnerDirectory
     from cloud_agent.ports import AuditRepository
     from cloud_agent.ports.accounts import BrowserState, SessionOwner
     from cloud_agent.storage.assembly import Storage
@@ -47,72 +54,54 @@ class _Audited(Protocol):
     audit: AuditRepository
 
 
-# The providers that only read ``app.state`` are ``async def``: FastAPI runs a plain
+# The providers that only read a service are ``async def``: FastAPI runs a plain
 # ``def`` dependency in its threadpool. Code that calls one instead of depending on
 # it uses the plain ``def`` beside it.
 
 
 def app_storage(request: Request) -> Storage | None:
     """What :func:`get_storage` provides, for a caller outside ``Depends``."""
-    return getattr(request.app.state, "storage", None)
+    return services_of(request.app, ListenerServices).storage
 
 
 async def get_storage(request: Request) -> Storage | None:
-    """The assembled storage layer, if configured; a handler annotates the ports it uses."""
+    """The assembled storage layer, if configured; a handler annotates it as ``Storage``."""
     return app_storage(request)
 
 
-class _NoDirectory:
-    """The directory of an application with no store: every question is a 503."""
-
-    async def _unavailable(self, asked: object) -> Any:
-        raise OwnerDirectoryError("no account store is configured")
-
-    agent_access = user_email = accounts = _unavailable
-
-
-def app_owner_directory(request: Request) -> LocalOwnerDirectory | _NoDirectory:
+def app_owner_directory(request: Request) -> LocalOwnerDirectory:
     """What :func:`get_owner_directory` provides, for a caller outside ``Depends``."""
-    owners = getattr(request.app.state, "owners", None)
-    if owners is not None:
-        return owners
-    storage = app_storage(request)
-    accounts = getattr(storage, "local_accounts", None) if storage is not None else None
-    if accounts is None:
-        return _NoDirectory()
-    owners = LocalOwnerDirectory(accounts)
-    request.app.state.owners = owners
-    return owners
+    return services_of(request.app, ListenerServices).owners
 
 
-async def get_owner_directory(request: Request) -> LocalOwnerDirectory | _NoDirectory:
-    """The account directory every owner check reads: the lifespan's, or one over the store."""
+async def get_owner_directory(request: Request) -> LocalOwnerDirectory:
+    """The account directory every owner check reads."""
     return app_owner_directory(request)
 
 
-def app_http_client(request: Request) -> httpx.AsyncClient | None:
-    """The process's shared outbound connection pool, if the lifespan set one."""
-    return getattr(request.app.state, "http", None)
+def app_http_client(request: Request) -> httpx.AsyncClient:
+    """The process's shared outbound connection pool."""
+    return services_of(request.app, ListenerServices).http
 
 
-async def get_work_signal(request: Request) -> WorkSignal | None:
-    """The signal idle hosts wait on; ``None`` where nothing listens for work."""
-    return getattr(request.app.state, "work_signal", None)
+async def get_work_signal(request: Request) -> WorkSignal:
+    """The signal idle hosts wait on."""
+    return services_of(request.app, MainServices).work_signal
 
 
-async def get_job_event_signal(request: Request) -> JobEventSignal | None:
-    """The wake-ups owners' event streams wait on; without them, streams read on a clock."""
-    return getattr(request.app.state, "job_event_signal", None)
+async def get_job_event_signal(request: Request) -> JobEventSignal:
+    """The wake-ups owners' event streams wait on."""
+    return services_of(request.app, MainServices).job_event_signal
 
 
-async def get_owner_change_signal(request: Request) -> OwnerChangeSignal | None:
-    """The per-owner change sets tabs' change streams read; ``None`` where nothing listens."""
-    return getattr(request.app.state, "owner_change_signal", None)
+async def get_owner_change_signal(request: Request) -> OwnerChangeSignal:
+    """The per-owner change sets tabs' change streams read."""
+    return services_of(request.app, MainServices).owner_change_signal
 
 
-async def get_source_control(request: Request) -> SourceControlRuntime | None:
-    """The process's source-control runtime; ``None`` in the MCP relay."""
-    return getattr(request.app.state, "source_control", None)
+async def get_source_control(request: Request) -> SourceControlRuntime:
+    """The process's source-control runtime, in the listeners that act on GitHub or GitLab."""
+    return services_of(request.app, SourceControlServices).source_control
 
 
 def source_control_unavailable(provider: str) -> HTTPException:

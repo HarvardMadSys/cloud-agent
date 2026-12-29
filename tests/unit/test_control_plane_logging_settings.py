@@ -19,13 +19,11 @@ def _isolated_logging():
     root = logging.getLogger()
     handlers, level = root.handlers[:], root.level
     owned = logging_utils._process_handler
-    owns_uvicorn = logging_utils._process_owns_uvicorn
     server_loggers = [logging.getLogger(name) for name in UVICORN_LOGGERS]
     server_states = [(logger.handlers[:], logger.propagate) for logger in server_loggers]
     root.handlers.clear()
     root.setLevel(logging.WARNING)
     logging_utils._process_handler = None
-    logging_utils._process_owns_uvicorn = False
     settings.reset_settings()
     try:
         yield root
@@ -34,7 +32,6 @@ def _isolated_logging():
         root.handlers[:] = handlers
         root.setLevel(level)
         logging_utils._process_handler = owned
-        logging_utils._process_owns_uvicorn = owns_uvicorn
         for logger, (saved_handlers, propagate) in zip(server_loggers, server_states, strict=True):
             logger.handlers[:] = saved_handlers
             logger.propagate = propagate

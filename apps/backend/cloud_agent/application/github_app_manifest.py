@@ -377,6 +377,7 @@ async def finish_manifest(
     store: ManifestStorage,
     *,
     admin_id: str,
+    admin_ip: str,
     code: str,
     state: str,
 ) -> CreatedApp:
@@ -412,7 +413,9 @@ async def finish_manifest(
     if coauthor:
         values["github_coauthor"] = coauthor
     try:
-        revision, encoded, _ = await store.settings.update_settings(settings.encode_changes(values))
+        revision, encoded = await store.settings.update_settings(
+            settings.encode_changes(values), actor_id=admin_id, admin_ip=admin_ip
+        )
         settings.apply_settings(revision, encoded)
     except (ValueError, settings.SettingsEncryptionError):
         logger.exception(

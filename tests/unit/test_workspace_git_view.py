@@ -10,10 +10,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 from fastapi import HTTPException
+from tests.support.process_backend import ProcessBackend
 
 from cloud_agent_host.container import chat_sandbox_workspace
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
-from cloud_agent_host.container.sandbox import ContainerBackend, ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.manager_api.workspace_commands import (
     _run_sandbox,
 )
@@ -576,7 +577,7 @@ def manager_of(workspace: Path, tmp_path: Path, monkeypatch):
             check=False,
         )
 
-    monkeypatch.setattr(manager, "exec_capture", exec_here)
+    monkeypatch.setattr(manager.commands, "exec_capture", exec_here)
     return manager, ChatSandboxSpec(
         thread_id="athr_01", sandbox_id="asbx_01", generation=1, runtime_id="codex"
     )

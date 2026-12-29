@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 import pytest
+from tests.support.disk_waits import skip_disk_waits
 from tests.support.group_lifecycle import set_flags, set_strict_checks
 from tests.support.process_state import forget_profiling
 
@@ -44,6 +45,12 @@ def _no_real_network_helper(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(network_guard_helper, "remove_helper", remove)
     yield
     assert not attempts, f"a test reached real Docker for the guard's long-lived helper: {attempts}"
+
+
+@pytest.fixture(autouse=True)
+def _no_disk_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never wait for the disk of the machine, which many jobs may share."""
+    skip_disk_waits(monkeypatch.setattr)
 
 
 @pytest.fixture(autouse=True)

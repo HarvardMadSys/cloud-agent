@@ -19,6 +19,7 @@ from cloud_agent.storage._sql.goals import (
     CANCEL_QUEUED_GOAL_ROUNDS_SQL,
     EDITED_WHILE_PAUSED_DETAIL,
     PAUSE_GOALS_SQL,
+    ROUND_AS_WRITTEN_SQL,
     ROUNDS_USED_SQL,
     SET_GOAL_SQL,
     SPENT_ROUNDS_SQL,
@@ -168,7 +169,16 @@ class PostgresGoalRepository(GoalRepository):
                 return None
             revision = int(current["goal_revision"] or 0)
             if expected_revision is not None and expected_revision != revision:
-                raise GoalConflict("This goal changed since you read it. Reload and try again.")
+                raise GoalConflict
+            if await conn.fetchval(
+                ROUND_AS_WRITTEN_SQL,
+                thread_id,
+                goal.objective,
+                goal.max_rounds,
+                goal.states_max_rounds,
+            ):
+                # Its round is waiting already, and would only be replaced by the same one.
+                return await _read_goal(conn, thread_id)
             # A finished goal is authorized again under a new identity, or an old report would
             # look current.
             reauthorized = current["goal_state"] == "complete"
@@ -295,7 +305,7 @@ class PostgresGoalRepository(GoalRepository):
                     user_id,
                 )
                 if current is not None and expected_revision != int(current["goal_revision"] or 0):
-                    raise GoalConflict("This goal changed since you read it. Reload and try again.")
+                    raise GoalConflict
             cleared = await conn.fetchval(
                 """
                 UPDATE agent_threads

@@ -20,7 +20,11 @@ const AGENTS = [
   'Antigravity',
 ];
 
-// The course whose teaching the agentability portrait draws on.
+// The agents besides Claude Code that are given a task's memories (README, "Automatic memory
+// management").
+const MEMORY_AGENTS = ['Codex', 'pi', 'OpenCode', 'Kilo Code'];
+
+// The course that teaches what the tips on requests begin.
 const COURSE_URL = 'https://cs2680.com';
 
 function Claim({
@@ -56,10 +60,62 @@ function Claim({
   );
 }
 
+/** A small picture of a feature under its text: what goes in, and what comes of it. */
+function Picture({ children }: { children: ReactNode }) {
+  return (
+    <dl className="mt-7 overflow-hidden rounded-xl border border-border bg-surface-raised text-[15px] leading-[1.55] shadow-xs">
+      {children}
+    </dl>
+  );
+}
+
+function PictureRow({
+  label,
+  result = false,
+  children,
+}: {
+  label: TranslationKey;
+  result?: boolean;
+  children: ReactNode;
+}) {
+  const t = useT();
+  return (
+    <div className={`px-5 py-4 ${result ? 'border-t border-border' : ''}`}>
+      <dt className={`text-[13px] leading-5 ${result ? 'text-accent' : 'text-muted'}`}>
+        {t(label)}
+      </dt>
+      <dd className="mt-1 text-foreground">{children}</dd>
+    </div>
+  );
+}
+
 export function Claims() {
   const t = useT();
   return (
     <div className={COLUMN}>
+      <Claim id="landing-free" lead="landing.freeTitleLead" tail="landing.freeTitleTail">
+        <p>{t('landing.freeLede')}</p>
+      </Claim>
+      <Claim id="landing-teach" lead="landing.teachTitleLead" tail="landing.teachTitleTail">
+        <p>
+          {t('landing.teachLedeBefore')}
+          <a
+            href={COURSE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ui-focus-ring whitespace-nowrap rounded-sm text-foreground underline decoration-border-strong/60 underline-offset-[3px] transition-colors hover:decoration-foreground"
+          >
+            {t('landing.courseLink')}
+          </a>
+          {t('landing.teachLedeAfter')}
+        </p>
+        <Picture>
+          <PictureRow label="landing.teachDraft">{t('landing.demo.agentability.draft')}</PictureRow>
+          <PictureRow label="landing.teachImproved" result>
+            <span className="whitespace-pre-line">{t('landing.demo.agentability.prompt')}</span>
+          </PictureRow>
+        </Picture>
+      </Claim>
       <Claim id="landing-agents" lead="landing.agentsTitleLead" tail="landing.agentsTitleTail">
         <p>{t('landing.agentsDetail')}</p>
         <ul
@@ -74,35 +130,26 @@ export function Claims() {
         </ul>
       </Claim>
       <Claim
-        id="landing-continue"
-        lead="landing.continueTitleLead"
-        tail="landing.continueTitleTail"
+        id="landing-anywhere"
+        lead="landing.anywhereTitleLead"
+        tail="landing.anywhereTitleTail"
       >
-        <p>{t('landing.continueLede')}</p>
+        <p>{t('landing.anywhereLede')}</p>
       </Claim>
-      <Claim id="landing-memory" lead="landing.learnTitleLead" tail="landing.learnTitleTail">
-        <p>{t('landing.learnLede')}</p>
-      </Claim>
-      <Claim
-        id="landing-agentability"
-        lead="landing.agentabilityTitleLead"
-        tail="landing.agentabilityTitleTail"
-      >
-        <p>
-          {t('landing.agentabilityLedeBefore')}
-          <a
-            href={COURSE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="ui-focus-ring whitespace-nowrap rounded-sm text-foreground underline decoration-border-strong/60 underline-offset-[3px] transition-colors hover:decoration-foreground"
-          >
-            {t('landing.courseLink')}
-          </a>
-          {t('landing.agentabilityLedeAfter')}
-        </p>
-      </Claim>
-      <Claim id="landing-free" lead="landing.freeTitleLead" tail="landing.freeTitleTail">
-        <p>{t('landing.freeLede')}</p>
+      <Claim id="landing-memory" lead="landing.memoryTitleLead" tail="landing.memoryTitleTail">
+        <p>{t('landing.memoryLede')}</p>
+        <Picture>
+          <PictureRow label="landing.memoryTold">{t('landing.memoryRule')}</PictureRow>
+          <PictureRow label="landing.memoryShared" result>
+            <ul className="flex flex-wrap gap-x-5 gap-y-1 font-medium">
+              {MEMORY_AGENTS.map((agent) => (
+                <li key={agent} className="whitespace-nowrap">
+                  {agent}
+                </li>
+              ))}
+            </ul>
+          </PictureRow>
+        </Picture>
       </Claim>
     </div>
   );

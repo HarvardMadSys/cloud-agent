@@ -811,8 +811,9 @@ gives the reason.
 - **A server without a confirmed slot limit** that still reports delays growth for
   the same 15 minutes, then no longer does while another server has one. It keeps
   counting toward the minimum.
-- **A server short of storage.** Below its
-  [storage reserve](operations.md#how-full-is-the-sandbox-storage) a server runs
+- **A server short of storage or memory.** Below its
+  [storage reserve](operations.md#how-full-is-the-sandbox-storage), or
+  [short of memory](operations.md#when-a-server-runs-short-of-memory), a server runs
   its own chats and takes no new sandbox. The pool sizes it like the others and
   keeps it while chats are on it. Its free slots do not count for new chats and
   restores, so these make the pool grow.
@@ -1210,6 +1211,13 @@ replacement already holds a copy, the control plane first asks the old server ov
 whether it still has the container of each sandbox. If the old server does not answer or
 one is missing, it keeps the replacement and blocks (`source_silent_copy_kept`). **Retry**
 asks again; **Cancel**, with confirmation, is the way out when the containers are gone.
+
+The lease settings of the server go along when the Host changes its node: whether and
+how the lease is renewed, whether the node is replaced, and whether this deployment
+manages it. A change saved while the replacement is prepared holds on the new node, and
+one saved after the switch comes back if the move does. The audit log records it for the
+new node as a change by `service:compute-rotation`. Until the old node is released, a
+change on the node without the Host is refused with `allocation_without_its_host`.
 
 Before the takeover, a failure restores the source. If the connection was lost while the
 source stopped, its restart waits until the grace period that is running there ends,

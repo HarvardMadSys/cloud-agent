@@ -64,6 +64,8 @@ class Setting:
     secret: bool = False
     url: bool = False
     minimum_bytes: int = 0
+    #: The most characters of a text; ``None`` is the usual limit, larger for a secret.
+    maximum_length: int | None = None
     #: A URL the code that uses it requires to be HTTPS, with no query.
     https_only: bool = False
     #: Also takes ``mailto:`` and one address, without header fields, which could prefill a message.
@@ -72,8 +74,8 @@ class Setting:
     check: Callable[[str], bool] | None = None
     #: What a valid value looks like, added to the message that refuses one.
     hint: str = ""
-    #: Keep a saved value this registry now refuses instead of using the default: for a destination
-    #: credentials are sent to, the default is another destination the administrator never chose.
+    #: Keep a saved value this registry now refuses instead of using the default: for where or how
+    #: credentials or account mail are sent, the default is a way the administrator never chose.
     #: Its reader refuses the kept value, so nothing is sent until it is replaced.
     keep_refused_saved_value: bool = False
     #: For a secret: the settings that say where it is sent. An update that changes one must replace
@@ -95,6 +97,8 @@ class Setting:
         ``saved`` marks a value already stored or imported from the environment.
         """
         valid = True
+        if saved and self.choices and isinstance(value, str):
+            value = self._saved_choice(value)
         if self.kind == "boolean":
             valid = isinstance(value, bool)
         elif self.kind in {"number", "integer"}:
@@ -115,13 +119,16 @@ class Setting:
             valid = (
                 isinstance(value, str)
                 and "\x00" not in value
-                and len(value) <= (131072 if self.secret else 4096)
+                and len(value) <= self.length_limit
                 and (not self.choices or value in self.choices)
                 and (not self.url or not value or self._accepts_link(value, saved=saved))
                 and (self.check is None or self.check(value))
             )
         if not valid:
             hint = f". {self.refusal_hint}" if self.refusal_hint else ""
+            # Before any other reason: the text must be shortened first.
+            if self.kind == "string" and isinstance(value, str) and len(value) > self.length_limit:
+                hint = f": use at most {self.length_limit:,} characters"
             refusal = (
                 RefusedSettingKept if saved and self.keep_refused_saved_value else InvalidSetting
             )
@@ -135,6 +142,25 @@ class Setting:
                 f"use at least {self.minimum_bytes} bytes",
             )
         return value
+
+    def _saved_choice(self, value: str) -> str:
+        """The choice a saved text stands for, or the text itself.
+
+        A setting may have taken any text before its choices were listed, and readers of such a
+        text ignored case or surrounding space and took an empty one as the default. A new value
+        must be a choice as it is written.
+        """
+        if value in self.choices:
+            return value
+        meant = (value.strip() or str(self.default)).lower()
+        return next((choice for choice in self.choices if choice.lower() == meant), value)
+
+    @property
+    def length_limit(self) -> int:
+        """The most characters the setting's text may have."""
+        if self.maximum_length is not None:
+            return self.maximum_length
+        return 131072 if self.secret else 4096
 
     @property
     def refusal_hint(self) -> str:
@@ -173,6 +199,8 @@ class Setting:
             result["maximum"] = self.maximum
         if self.choices:
             result["choices"] = list(self.choices)
+        if self.kind == "string":
+            result["maximum_length"] = self.length_limit
         if self.minimum_bytes:
             result["minimum_bytes"] = self.minimum_bytes
         if self.sent_to:

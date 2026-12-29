@@ -147,7 +147,8 @@ async def _lock_project_conversations(
 async def _mark_admin_sandboxes(conn: asyncpg.Connection, project_id: str) -> None:
     """Have an open admin list read the project's sandboxes again, which show its name.
 
-    The last thing a rename does, in id order, since it locks each sandbox's marker.
+    The last thing a rename does. It locks each sandbox before its marker, in id order: a write of
+    several sandboxes holds them all, but writes their markers in the order of its plan.
     """
     await conn.execute(
         """
@@ -155,7 +156,7 @@ async def _mark_admin_sandboxes(conn: asyncpg.Connection, project_id: str) -> No
         FROM (
             SELECT g.id FROM agent_threads t JOIN agent_sandboxes g ON g.origin_thread_id = t.id
             WHERE t.project_id = $1
-            ORDER BY g.id
+            ORDER BY g.id FOR NO KEY UPDATE OF g
         ) shown
         """,
         project_id,
@@ -179,13 +180,10 @@ class PostgresProjectRepository(ProjectRepository):
         return [_decode_project(row) for row in rows]
 
     @override
-    async def get_named_project(
-        self, *, user_id: str, project_id: str, include_deleted: bool = False
-    ) -> dict[str, Any] | None:
-        clause = "" if include_deleted else " AND p.deleted_at IS NULL"
+    async def get_named_project(self, *, user_id: str, project_id: str) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
-                f"{_PROJECT_SELECT} WHERE p.user_id = $1 AND p.id = $2{clause}",
+                f"{_PROJECT_SELECT} WHERE p.user_id = $1 AND p.id = $2 AND p.deleted_at IS NULL",
                 user_id,
                 project_id,
             )
@@ -335,20 +333,6 @@ class PostgresProjectRepository(ProjectRepository):
             "released_residencies": ended.released,
             "stopping_turns": ended.stopping,
         }
-
-    @override
-    async def list_thread_repositories(self, *, thread_id: str) -> list[dict[str, Any]]:
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                SELECT repo, mount_path, base_sha, ordinal
-                FROM agent_thread_repositories
-                WHERE thread_id = $1
-                ORDER BY ordinal
-                """,
-                thread_id,
-            )
-        return [dict(row) for row in rows]
 
     @override
     async def record_thread_repository_bases(

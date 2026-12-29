@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from cloud_agent.domain.errors import Refused
+from cloud_agent.domain.execution import LeaseLost
 from cloud_agent.settings import integer_setting
 from cloud_agent_shared.git.source_archive import (
     DEFAULT_MAX_UPLOAD_ARCHIVE_BYTES,
@@ -39,11 +41,14 @@ _DRIVE_PREFIX = re.compile(r"^[A-Za-z]:[\\/]")
 _CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f]")
 
 
-class AttachmentError(ValueError):
+class AttachmentError(Refused):
     """An upload the owner can correct."""
 
+    def __init__(self, message: str) -> None:
+        super().__init__("invalid", "invalid_upload", message)
 
-class AttachmentLeaseLost(PermissionError):
+
+class AttachmentLeaseLost(LeaseLost):
     """A worker no longer authorized to read its conversation's uploads."""
 
 
@@ -57,7 +62,7 @@ class AttachmentLimits(BaseModel):
 
 
 def attachment_max_files() -> int:
-    """Read the current staging and turn quota."""
+    """Read how many files one message can carry."""
     return integer_setting("attachments.max_files")
 
 
@@ -67,8 +72,13 @@ def attachment_max_file_bytes() -> int:
 
 
 def attachment_max_total_bytes() -> int:
-    """Read the combined staging and turn byte quota."""
+    """Read the bytes that the files of one message can total."""
     return integer_setting("attachments.max_total_bytes")
+
+
+def attachment_staged_retention_hours() -> int:
+    """Read how long an upload that no message took is kept."""
+    return integer_setting("attachments.staged_retention_hours")
 
 
 def attachment_max_user_bytes() -> int:

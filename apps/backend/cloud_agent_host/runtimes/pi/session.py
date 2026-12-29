@@ -33,6 +33,8 @@ from cloud_agent_host.runtimes.unreadable import require, unreadable
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from cloud_agent_shared.interrupted_runs import NumberedTurns
+
 #: The host's own line in a turn's stream: pi let the turn's deadline pass.
 _OVERDUE = json.dumps({"type": "host_overdue"})
 #: What the bridge is told of a turn that ran without its number, and of a first one.
@@ -397,11 +399,11 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         source_session_id: str,
         operation_id: str,
         source_native_turn_no: int,
-        latest_native_turn_no: int | None = None,
+        numbered: NumberedTurns | None = None,
     ) -> str:
         """Fork Pi before the next prompt, or clone at the current leaf.
 
-        Refused if the session does not hold ``latest_native_turn_no`` prompts.
+        Refused if the turn cannot be told from the count of the session's prompts.
         """
         if source_session_id != self.runtime.session_id:
             raise DriverError("pi fork source no longer matches the live session")
@@ -409,9 +411,9 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
             raise DriverError("pi fork turn must be positive")
 
         if self._plugins:
-            self._fork_at_number(operation_id, source_native_turn_no, latest_native_turn_no)
+            self._fork_at_number(operation_id, source_native_turn_no, numbered)
         else:
-            self._fork_at_message(operation_id, source_native_turn_no, latest_native_turn_no)
+            self._fork_at_message(operation_id, source_native_turn_no, numbered)
 
         _state, data = self._command(f"fork-state-{operation_id}", {"type": "get_state"})
         child_id = data.get("sessionId")
@@ -420,7 +422,9 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         self.runtime.session_id = child_id
         return child_id
 
-    def _fork_at_message(self, operation_id: str, turn_no: int, numbered: int | None) -> None:
+    def _fork_at_message(
+        self, operation_id: str, turn_no: int, numbered: NumberedTurns | None
+    ) -> None:
         """Move pi to a copy up to turn ``turn_no``: without plugins, each has one user message."""
         listed, data = self._command(f"fork-list-{operation_id}", {"type": "get_fork_messages"})
         messages = data.get("messages")
@@ -449,7 +453,9 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         if forked.get("command") != command["type"] or data.get("cancelled") is not False:
             raise DriverError(f"pi native fork failed: {forked.get('error') or data}")
 
-    def _fork_at_number(self, operation_id: str, turn_no: int, numbered: int | None) -> None:
+    def _fork_at_number(
+        self, operation_id: str, turn_no: int, numbered: NumberedTurns | None
+    ) -> None:
         """Move pi to a copy that ends where turn ``turn_no`` did, by the turns' own numbers.
 
         A chat from before turns were numbered is forked by its messages if no plugin has a

@@ -6,8 +6,8 @@
 // end of a stage is the same beats folded without waiting, so a jump and a
 // playback can never disagree about what the window shows.
 //
-// The examples show what the hero leads with, in one repository, as the page's
-// two feature sections do: the first saves a rule as a memory (auto-memory).
+// The examples play in turn, in one repository, and show what two of the page's
+// sections describe: the first saves a rule as a memory.
 // The second (agentability) starts from a short draft while the new-task
 // screen's suggestion under the box is lit, has Improve prompt
 // turn it into a full prompt with the success check that suggestion asks for,
@@ -183,7 +183,7 @@ export const EXAMPLES: DemoExample[] = [
     branch: 'agent/shared-retry-helper',
     draft: 'pull the duplicated retry logic into one helper',
     prompt:
-      'Objective: pull the duplicated retry logic into one shared helper.\nRequirements: every caller keeps its current behavior.\nSuccess criteria: tests show the helper gives up after 3 attempts.',
+      'Objective: pull the duplicated retry logic into one shared helper.\nRequirements: every caller keeps its current behavior.\nSuccess criteria: tests show when it recovers and when it gives up.',
     followsSuggestion: true,
     steps: [
       { kind: 'read', path: 'request.ts', result: '84 lines', ms: 420 },
@@ -211,7 +211,7 @@ export const EXAMPLES: DemoExample[] = [
       },
     ],
     answer:
-      'Three callers now share `withRetry` and behave as before. Tests show it gives up after 3 attempts, and as your memory asks, `make check` passes.',
+      'Three callers now share `withRetry` and behave as before. Tests show it recovers from two failures and gives up after 3 attempts. As your memory asks, `make check` passes.',
     tree: [
       { name: 'src/client/', depth: 0, folder: true },
       { name: 'request.ts', depth: 1 },

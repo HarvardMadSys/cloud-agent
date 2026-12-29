@@ -12,6 +12,10 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from cloud_agent_host.claimed_job import LeaseLost
+from cloud_agent_host.control_plane_answers import (
+    NotTheControlPlane,
+    raise_for_another_refusal,
+)
 from cloud_agent_host.event_sender import OrderedSender
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_TIMEOUT_S
@@ -56,6 +60,14 @@ _CONTROL_PLANE_LIMITS = httpx.Limits(
 )
 
 logger = get_logger(__name__)
+
+
+def worker_client(**kwargs: Any) -> httpx.Client:
+    """The client of a turn or a run, to which a proxy's refusal is an outage and not an end.
+
+    A 401, 403 or 404 is read whole to tell whose it is, also when the answer is streamed.
+    """
+    return keepalive_client(event_hooks={"response": [raise_for_another_refusal]}, **kwargs)
 
 
 def keepalive_client(**kwargs: Any) -> httpx.Client:
@@ -120,7 +132,11 @@ def _answers_stop(response: httpx.Response) -> bool:
 
 def _log_control_failure(operation: str, job_id: str, exc: Exception) -> None:
     """Log a control call's failure, without tokens or response bodies."""
-    status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+    status: int | None = None
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+    elif isinstance(exc, NotTheControlPlane):
+        status = exc.status_code
     logger.warning(
         "agent_control_failure operation=%s job_id=%s error_type=%s status_code=%s",
         operation,
@@ -198,9 +214,7 @@ class ControlPlane:
     ) -> None:
         """A client for one attempt, holding ``token`` and masking ``secrets`` in every upload."""
         self._base = base_url.rstrip("/")
-        self._client = keepalive_client(
-            timeout=timeout, headers={"Authorization": f"Bearer {token}"}
-        )
+        self._client = worker_client(timeout=timeout, headers={"Authorization": f"Bearer {token}"})
         # One attempt, one counter. The number makes an upload idempotent server-side.
         self._event_seq = 0
         self._secret_values: dict[str, str] = merged_secrets(secrets or {})
@@ -277,7 +291,8 @@ class ControlPlane:
     def record_measurement(self, job_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         """Post one measurement and return its status and body.
 
-        Nothing is raised on a non-2xx: a 409 here is a measurement conflict, not a lost lease.
+        Nothing is raised on the control plane's own non-2xx: a 409 here is a measurement
+        conflict, not a lost lease. A proxy's refusal is raised, and sent again like an outage.
         """
         response = self._client.post(
             f"{self._base}/v1/agent/worker/jobs/{job_id}/measurements",
@@ -678,15 +693,17 @@ class ControlPlane:
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
+        unused_start_seq: int | None = None,
         checkpoint_valid: bool | None = None,
         interrupted: bool = False,
         native_session_id: str | None = None,
     ) -> dict[str, Any]:
         """Release a failed activation without claiming context continuity.
 
-        ``interrupted``, with ``lost``, says that the agent can go on from its saved session. An
-        older control plane does not read it and gives the chat up. ``native_session_id`` names that
-        session for a chat no turn of which has settled.
+        ``interrupted`` says that the agent can go on from its saved session. An older control plane
+        does not read it and gives the chat up. ``native_session_id`` names that session for a chat
+        no turn of which has settled. Without ``lost``, no prompt was sent, and whether the turn was
+        admitted is not known.
         The control plane refuses the whole release for a longer reason than its limit.
         """
         return self._post(
@@ -698,6 +715,8 @@ class ControlPlane:
                 **({"interrupted": True} if interrupted else {}),
                 **({"native_session_id": native_session_id} if native_session_id else {}),
                 "checkpoint_valid": checkpoint_valid,
+                # The start fence under which the sandbox manager was never asked for anything.
+                **({"unused_start_seq": unused_start_seq} if unused_start_seq else {}),
                 "detail": (
                     None
                     if detail is None

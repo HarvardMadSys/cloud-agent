@@ -1,0 +1,6 @@
+A host hands back a turn whose prompt was admitted, which is refused.
+
+locks, in order
+  - agent_attempts turn-2-attempt-1: update
+
+writes nothing

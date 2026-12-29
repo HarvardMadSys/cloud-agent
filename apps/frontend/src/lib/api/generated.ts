@@ -338,20 +338,22 @@ export interface ApiSchemas {
     updated_at: string;
     user_id: string;
   };
-  /** The admin Overview's counts and its latest sensitive actions. */
+  /** The admin Overview's counts. */
   AdminOverview: {
     failed_turns: ApiSchemas['OverviewFailedTurns'];
     generated_at: string;
     pending_applications: ApiSchemas['OverviewPendingApplications'];
-    /** The latest ``SENSITIVE_ACTIONS`` taken by people, newest first. */
+    /** Replaced by the Audit log's ``kind=change`` and removed soon: the latest ``SENSITIVE_ACTIONS`` taken by people, newest first. */
     sensitive_events: ApiSchemas['AdminAuditLogEntry'][];
+    turns: ApiSchemas['OverviewTurns'];
+    unfinished_deletions: ApiSchemas['OverviewUnfinishedDeletions'];
   };
   /** The queue monitor's decision, with the counts it was made from. */
   AdminQueueStatus: {
     /** Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting`, `queued_for_server_update`, `queued_without_storage`, `sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read). */
     alarm: string;
     checked_at: string;
-    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`. */
+    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`. */
     queue: Record<string, number>;
     /** The servers that turns wait for and that take none until they are updated, by name. Empty while `update_outstanding` is 0. */
     servers_to_update: string[];
@@ -515,6 +517,29 @@ export interface ApiSchemas {
     sandbox: ApiSchemas['AdminSandbox'];
     terminal_activity_error?: string | null;
   };
+  /** One content-free retained-sandbox lifecycle observation. */
+  AdminSandboxHistoryEvent: {
+    actor_id?: string | null;
+    created_at: string;
+    details?: Record<string, unknown>;
+    event_type: string;
+    from_state?: string | null;
+    generation: number;
+    id: number;
+    source: 'system' | 'admin' | 'host';
+    to_state?: string | null;
+  };
+  /** Current tombstone and bounded membership context beside a stable event page. */
+  AdminSandboxHistoryPage: {
+    events: ApiSchemas['AdminSandboxHistoryEvent'][];
+    latest_checkpoint?: ApiSchemas['AdminSandboxCheckpoint'] | null;
+    member_history_count: number;
+    member_history_truncated: boolean;
+    members: ApiSchemas['AdminSandboxMember'][];
+    next_cursor?: string | null;
+    observed_at: string;
+    sandbox: ApiSchemas['AdminSandbox'];
+  };
   /** One host heartbeat change, shared by all its sandbox rows. */
   AdminSandboxHostObservation: {
     host: string;
@@ -581,29 +606,6 @@ export interface ApiSchemas {
     container_id: string;
     generation: number;
     last_activity_at: string;
-  };
-  /** One content-free retained-sandbox lifecycle observation. */
-  AdminSandboxTrajectoryEvent: {
-    actor_id?: string | null;
-    created_at: string;
-    details?: Record<string, unknown>;
-    event_type: string;
-    from_state?: string | null;
-    generation: number;
-    id: number;
-    source: 'system' | 'admin' | 'host';
-    to_state?: string | null;
-  };
-  /** Current tombstone and bounded membership context beside a stable event page. */
-  AdminSandboxTrajectoryPage: {
-    events: ApiSchemas['AdminSandboxTrajectoryEvent'][];
-    latest_checkpoint?: ApiSchemas['AdminSandboxCheckpoint'] | null;
-    member_history_count: number;
-    member_history_truncated: boolean;
-    members: ApiSchemas['AdminSandboxMember'][];
-    next_cursor?: string | null;
-    observed_at: string;
-    sandbox: ApiSchemas['AdminSandbox'];
   };
   /** The checklist, in the order the Overview lists it. */
   AdminSecurityChecks: {
@@ -3578,7 +3580,7 @@ export interface ApiSchemas {
     config_reports?: Record<string, string> | null;
     /** Why this host claims nothing despite having room; an empty string clears it. */
     launch_error?: string | null;
-    /** Why this host takes only turns of sandboxes it holds, such as low storage. Left out or empty, it takes new sandboxes too. */
+    /** Why this host takes only turns of sandboxes it holds, such as low storage or memory. Left out or empty, it takes new sandboxes too. */
     new_sandbox_error?: string | null;
     /** Physical server name for admin grouping only, never an identity. */
     physical_host?: string | null;
@@ -4360,14 +4362,30 @@ export interface ApiSchemas {
   /** Turns created in the window that ended failed. */
   OverviewFailedTurns: {
     count: number;
+    /** The host most of them last ran on; null when no host had taken any. */
+    most_on: ApiSchemas['OverviewHostTurns'] | null;
     since: string;
     until: string;
+  };
+  /** How many of the counted turns one host had. */
+  OverviewHostTurns: {
+    count: number;
+    host: string;
+    /** The server name the host reports, else its id. */
+    name: string;
   };
   /** Applications waiting for review, as the Users page's Waiting view counts them. */
   OverviewPendingApplications: {
     count: number;
+    /** Up to three who have waited longest: each account's own name, else its email, login name or phone. */
+    names: string[];
     /** When the application that has waited longest was submitted. */
     oldest_submitted_at?: string | null;
+  };
+  /** A sandbox whose deletion has not finished. */
+  OverviewSandboxDeletion: {
+    requested_at: string;
+    sandbox_id: string;
   };
   /** The accounts with the most reported tokens over the window, as the Usage page ranks them. */
   OverviewTopUsers: {
@@ -4378,6 +4396,22 @@ export interface ApiSchemas {
     /** Every turn created in the window, as the Usage page's ``summary`` counts it. */
     summary: ApiSchemas['AdminUsageAggregate'];
     until: string;
+  };
+  /** The turns that have not ended. */
+  OverviewTurns: {
+    running: number;
+    /** Turns waiting to be started. One that waits for an earlier turn of its own conversation is not counted. */
+    waiting: number;
+  };
+  /**
+   * Sandbox deletions requested over six hours ago that have not finished.
+   *
+   * Also those whose automatic retries stopped, which wait for an administrator.
+   */
+  OverviewUnfinishedDeletions: {
+    count: number;
+    /** Up to three, the longest waiting first. */
+    oldest: ApiSchemas['OverviewSandboxDeletion'][];
   };
   /** The caller's recent join requests. */
   OwnJoinRequestListResponse: {
@@ -4466,7 +4500,7 @@ export interface ApiSchemas {
     stalled: 'execution_unconfigured' | 'queued_without_host' | 'queue_not_starting' | null;
     /** Whether the turn named by `job_id` waits because its server has no room to save the chat's files from its last run, which happens before the chat runs again. It says what the server found in the last 150 seconds, also while it tries the turn again. Always false while `stalled` is set. */
     waits_for_disk_space: boolean;
-    /** Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage. Always false while `stalled` or `at_running_turn_cap` is set. */
+    /** Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage or memory. Always false while `stalled` or `at_running_turn_cap` is set. */
     waits_for_sandbox_storage: boolean;
     /** Whether the server of the chat of the turn named by `job_id` takes no turns until it is updated. May be true while `stalled` is set, and is then the reason to show. */
     waits_for_server_update: boolean;
@@ -6323,12 +6357,14 @@ export interface ApiSchemas {
     checkpoint_valid?: boolean | null;
     detail?: string | null;
     idle_timeout_seconds?: number;
-    /** With lost: the agent can go on from its saved session, so the chat is kept if that session is known. */
+    /** The agent can go on from its saved session, so the chat of an admitted turn is kept if that session is known. Without lost, the turn may not have been admitted. */
     interrupted?: boolean;
     lost: boolean;
     /** With interrupted, for a chat no turn of which has settled: the session its agent saved the prompt in. */
     native_session_id?: string | null;
     sandbox_generation: number;
+    /** The reservation's start_seq when the sandbox manager was never asked to start anything under it. */
+    unused_start_seq?: number | null;
   };
   /** Durably reserve this job before its prompt can reach Agent CLI stdin. */
   WorkerSandboxAdmissionRequest: {

@@ -82,7 +82,7 @@ class WorkerClaimAttestation(BaseModel):
     guest_kernel: ReportedText | None = Field(None, max_length=256)
     #: The writable-layer quota a group this claim creates would get; 0 is none.
     sandbox_disk_limit_mib: StrictInt | None = Field(None, ge=0, le=MAX_SANDBOX_DISK_MIB)
-    #: The host's storage is below its reserve: it takes only turns of sandboxes it holds.
+    #: The host's storage or memory is below its reserve: it takes only turns of sandboxes it holds.
     storage_low: bool = False
 
 
@@ -447,7 +447,7 @@ class WorkerSandboxAbandonRequest(BaseModel):
     lost: bool
     interrupted: bool = Field(
         False,
-        description="With lost: the agent can go on from its saved session, so the chat is kept if that session is known.",
+        description="The agent can go on from its saved session, so the chat of an admitted turn is kept if that session is known. Without lost, the turn may not have been admitted.",
     )
     native_session_id: StorableName | None = Field(
         None,
@@ -457,6 +457,11 @@ class WorkerSandboxAbandonRequest(BaseModel):
     checkpoint_valid: bool | None = Field(
         None,
         description="Whether the stored checkpoint is what its record says, as far as a failed restore got.",
+    )
+    unused_start_seq: DbBigint | None = Field(
+        None,
+        ge=1,
+        description="The reservation's start_seq when the sandbox manager was never asked to start anything under it.",
     )
     detail: ReportedText | None = Field(None, max_length=ABANDON_DETAIL_MAX_CHARS)
     idle_timeout_seconds: float = Field(1800.0, gt=0, le=7 * 24 * 60 * 60)

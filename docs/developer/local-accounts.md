@@ -124,8 +124,8 @@ The admin API (`/admin/agent/*` and `/v1/admin/*`) admits three credentials:
 - **An administrator's session.** The Audit log names the administrator.
 - **A named admin token**, for automation such as a deployment holding the host
   fence, a job that adds and removes servers, or a monitor that reads the pool.
-  The Audit log names it as `Admin token · <name> · owned by <owner>`, and
-  links to the owner.
+  The Audit log gives its name, with **Admin token, owned by** its owner under
+  it, and links to the owner.
 - **The deployment's `ADMIN_TOKEN`**, the operator's recovery access. It
   belongs to no person: the Audit log names it **Shared recovery token**, with
   the warning **No person attached**.
@@ -197,11 +197,12 @@ no named token reaches with any method:
 | `/admin/agent/operator-model-connections/{connection_id}/usage` | Who used a provided model, by email |
 | `/admin/agent/admin-tokens` | The tokens themselves |
 | `/admin/agent/pgadmin` | pgAdmin opens the database as its owner |
-| `/admin/agent/conversations`, `/admin/agent/sandboxes/{sandbox_id}/trajectory` | What people wrote |
+| `/admin/agent/conversations`, `/admin/agent/sandboxes/{sandbox_id}/history` | What people wrote |
 
 Three reads that stay open name accounts as the audit trail recorded them: the
 Audit log, the Overview's recent actions, and who added each cloud account and
-SSH key.
+SSH key. The Overview gives a named token how many people wait for approval,
+without their names.
 
 The writes each scope allows:
 
@@ -398,9 +399,23 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
 - **Unlinking** is allowed while the account keeps another way in: a phone, or
   a password with a login name or verified email. Its owner confirms it as for
   linking, with the password or, for an account without one, a code sent to
-  its phone. It ends the account's other sessions. A closed account keeps its link, as it keeps its other
-  identifiers, so Continue answers `account_deleted` until an administrator
-  erases the account; erasing frees the provider account to make a new one.
+  its phone. It ends the account's other sessions.
+- **A closed account** keeps its link, as it keeps its other identifiers, so
+  Continue answers `account_deleted` until an administrator erases the account;
+  erasing frees the provider account to make a new one. Someone who made a
+  second account by mistake can delete it and then link the provider from the
+  first. The link moves if the owner closed the account, it has no email, login
+  name or phone, no administrator had rejected or revoked it, and it holds no
+  work: no conversation, skill, team or connection other than to models, only a
+  profile and settings.
+  Such an empty account can no longer be reopened, since nothing signs in to it.
+  Any other closed account keeps its link and can be restored.
+- **Linking a provider account that another account holds** is refused with the
+  way out: `provider_identity_linked` (delete that account first),
+  `provider_identity_in_use` (unlink it there first, after adding another way to
+  sign in where it has none) or
+  `provider_identity_out_of_use` (that account is closed or suspended, and an
+  administrator can restore or erase it).
 - **An account that signs in only with the provider** confirms its own changes
   (a first password, an email, a phone number, deletion) by having signed in
   within the last ten minutes. Otherwise its owner signs out, continues with the provider
@@ -425,13 +440,18 @@ The provider implements the contract in the design:
 
 - an authorization page that sends `code` and `state` back to the redirect;
 - a token URL that takes `{code, code_verifier, client_id, redirect_uri}` as
-  JSON and answers `{access_token}`;
+  JSON and answers `{access_token}`, or 403 with
+  `{"detail": {"error": {"type": "account_unavailable"}}}` when the person's
+  account there may not sign in;
 - an RS256 token carrying `iss` (the issuer), `aud` (the client id), `sub`,
   `iat` and `exp`, signed with a key of at least 2048 bits that the keys URL
   publishes as a JWKS.
 
 The keys are kept for five minutes and fetched again for an unknown key id at
-most every 30 seconds. The token is checked once and never stored. The token
+most every 30 seconds. While the keys URL cannot be reached or answers with an
+outage, keys fetched in the last hour are still used, and it is asked again
+every 30 seconds. Any other answer without keys, or an address the rules below
+refuse, drops the kept ones. The token is checked once and never stored. The token
 and keys URLs are dialled under the address rules model connections are checked
 with, without following redirects. A HybridInference Gateway implements this
 contract: set `IDENTITY_ISSUER`, `IDENTITY_JWT_PRIVATE_KEY` and
@@ -443,9 +463,9 @@ A link is stored as the issuer and the subject together, so changing the
 issuer setting orphans every link: their owners sign in another way and link
 again. The review of an Issuer change says how many accounts it unlinks, how
 many of them are administrators and whether you are one, and how many sign in
-only with the provider and so cannot sign in to link again. **Apply changes**
-waits for that count; if the count fails, the review says so and the change can
-still be applied. Clearing the issuer
+only with the provider and so cannot sign in to link again. **Save** waits for
+that count; if the count fails, the review says so and the change can still be
+saved. Clearing the issuer
 unlinks nothing: provider sign-in is off until it is set, and links made at the
 same issuer match again. The sign-in history records these sign-ins with the method `provider`
 and the identifier `provider:<subject>`.
@@ -620,7 +640,7 @@ replica and keyed by hashes of the normalized identifier:
 | Mail | 3 per email in an hour and 10 in a day; 10 per address in an hour |
 | Token redemption | 30 per address in 15 minutes |
 | Verification codes | 5 checks per code; 10 per account in a day; 20 wrong per account, ever; 30 per address in an hour |
-| Sign-in provider | 20 started and 20 returned per address in 15 minutes; 5 links started per account in an hour. A new account also counts against the sign-up limits |
+| Sign-in provider | 20 started and 20 returned per address in 15 minutes; 5 links started per account in an hour; 50 new accounts per address in an hour and 100 in a day (settings), in place of the sign-up limits. A new account whose address cannot be told counts against the budget sign-ups share |
 | Phone codes (settings) | One per 60 seconds per number; 5 an hour and 10 a day per number; 20 an hour and 100 a day per address; 5 checks per code |
 
 A request from a loopback, private or link-local address is a proxy's or a
@@ -707,7 +727,7 @@ reset would not take away. Each code is bound to the change it confirms
 
 | Change | Rules |
 |---|---|
-| Password | Change it, or set a phone or provider account's first one. Other sessions end, open reset and email-change links stop working, and a verified email is told |
+| Password | Change it, or set a phone or provider account's first one. The Account page offers a first password only once the account has an email or login name to sign in with: from then on every change asks for the password, never for a phone code, and only an email can reset a forgotten one. Other sessions end, open reset and email-change links stop working, and a verified email is told |
 | Email | A link goes to the new address, which replaces the old one only when followed. The old address is told and its reset links stop working. Whether an address is taken is answered only after the proof |
 | Phone | Bind a number to an account that has none, with the code sent to it and the proof (the number has no code for that yet). Remove it with the proof while another way in remains, which ends the other sessions; a number is never replaced, so another is bound after removing it |
 | Sign-in provider | Link with the proof and a sign-in at the provider; unlink with the proof while another way in remains, which ends the other sessions |
@@ -793,6 +813,14 @@ snapshots once their rows are gone. Ids in columns that name a person without ow
 (team owners and creators, team audit actors and targets, invitation creators,
 join-request deciders) stay, and resolve to nobody.
 
+The services' logs are personal data, and erasing an account does not reach them.
+Their lines name tasks, conversations and sandboxes by id, and a conversation's
+id leads to its owner, through other lines and on GitHub, where its branch is
+named after it. They end when Docker deletes them, which keeps at most five files
+of 100 MB for each service ([The edge and request
+logs](operations.md#the-edge-and-request-logs)), or when whoever keeps them
+longer deletes them.
+
 ### What an action reaches
 
 Under the action menu, **Compare Withdraw access, Suspend, Close and Erase**
@@ -832,11 +860,15 @@ each action checks again when it applies.
 
 ## Mail to accounts
 
-Administrators mail active or suspended accounts, chosen by account state and
-application state, with a ready-made message (maintenance, announcement) or a
-subject and a Markdown body (raw HTML is not rendered). They preview the
-recipient count and the message, send a test to themselves, then send now or
-at a chosen time, confirming the count. Any change asks for a new preview.
+Administrators mail active or suspended accounts under **Admin → Users →
+Announcements**, chosen by account state and application state, with a
+ready-made message (maintenance, new feature) or a subject and a Markdown body
+(raw HTML is not rendered). The page previews the message and counts its
+recipients as it is written. They send a test to themselves, then send now or
+at a chosen time: the page previews the message once more and asks them to
+confirm the count. A message that has not gone out yet can be cancelled on its
+own page, which also lists what became of it at each address.
+
 The recipients are fixed when the message is created, and only verified
 addresses receive it. A message the transport would refuse is refused at
 preview, with the reason: Tencent SES sends only approved templates, and a

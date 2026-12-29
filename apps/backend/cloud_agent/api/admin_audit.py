@@ -5,12 +5,14 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import Depends, HTTPException, Query
 
-from cloud_agent.api.deps import get_storage, require_store, verify_admin_access
+from cloud_agent.api._admin_router import admin_router
+from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.domain.audit import (
     PEOPLE,
     AuditCategory,
+    AuditKind,
     actions_in,
     actor_account_id,
     actor_token_id,
@@ -48,20 +50,19 @@ def get_audit_log_queries(
     return require_store(store).audit_log
 
 
-def _no_store(response: Response) -> None:
-    """Who did what is current-state information; never serve it from a cache."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(
-    prefix="/admin/agent/audit-log",
-    dependencies=[Depends(_no_store), Depends(verify_admin_access)],
-)
+router = admin_router("/admin/agent/audit-log")
 
 
 def _text(value: str | None) -> str | None:
     """A text filter as typed, or ``None`` for one left blank."""
     return (value or "").strip() or None
+
+
+def _actions(category: AuditCategory | None, kind: AuditKind | None) -> tuple[str, ...]:
+    """The actions two filters leave; none narrows nothing, and no match is a name no row has."""
+    if category is None and kind is None:
+        return ()
+    return actions_in(category, kind) or ("",)
 
 
 def _actor_token(row: dict[str, Any]) -> AuditActorToken | None:
@@ -113,6 +114,13 @@ def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
 @router.get("", response_model=AdminAuditLogResponse)
 async def list_admin_audit_log(
     category: AuditCategory | None = None,
+    kind: AuditKind | None = Query(
+        None,
+        description=(
+            "Only actions of this kind: ``change`` leaves out those that only opened someone's "
+            "data, ``access``, and accounts changing themselves, ``self_service``."
+        ),
+    ),
     actors: Literal["people", "all"] = Query(
         "people",
         description=(
@@ -170,7 +178,7 @@ async def list_admin_audit_log(
     if since is not None and until is not None and since >= until:
         raise HTTPException(status_code=422, detail="since must be before until.")
     rows = await queries.list_admin_actions(
-        actions=actions_in(category) if category is not None else (),
+        actions=_actions(category, kind),
         actor_types=PEOPLE if actors == "people" else (),
         subject_user_id=user,
         target=(target_type, target_id) if target_type and target_id else None,

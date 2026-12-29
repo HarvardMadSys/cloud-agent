@@ -39,7 +39,7 @@ EFFECTIVE = {
 
 def _with_chameleon(app) -> None:
     """Add the real Chameleon entry, with its form fields, beside the fixture's."""
-    commands = app.state.compute_commands
+    commands = app.state.services.compute_commands
     chameleon = build_registry(resolver=AsyncMock(), transport=AsyncMock()).get("chameleon")
     commands.registry = ComputeProviderRegistry([*commands.registry.entries.values(), chameleon])
 
@@ -66,8 +66,8 @@ async def test_an_administrator_saves_chameleon_defaults_and_the_form_starts_fro
     assert saved.status_code == 200, saved.text
     assert saved.json() == {"defaults": EFFECTIVE}
     assert repo.defaults["chameleon"] == EFFECTIVE
-    assert repo.audit_rows[-1]["action"] == "agent.compute.chameleon_defaults.set"
-    assert repo.audit_rows[-1]["details"] == {}
+    assert repo.recorded == [("chameleon defaults", "admin-token", "127.0.0.1")]
+    assert repo.audit_rows == []
 
     catalog = (await client.get("/admin/agent/compute-providers", headers=ADMIN)).json()
     (chameleon,) = [p for p in catalog["providers"] if p["id"] == "chameleon"]

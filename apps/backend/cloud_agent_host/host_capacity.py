@@ -270,7 +270,7 @@ def _read_root(
     would describe some other disk.
     """
     mountinfo = Path(mountinfo_path)
-    text = _read_text_file(mountinfo.parent, mountinfo.name)
+    text = read_text_file(mountinfo.parent, mountinfo.name)
     if text is None:
         return _RootReading(None, STORAGE_MISSING_SOURCE_UNAVAILABLE)
     mount = find_root_mount(text)
@@ -361,7 +361,7 @@ class OverlayRootStorageProbe:
         assert root.mount is not None and root.mount.upperdir is not None
         assert root.total_bytes is not None
         assert root.free_bytes is not None and root.available_bytes is not None
-        text = _read_text_file(
+        text = read_text_file(
             self._verdict_path.parent, self._verdict_path.name, max_bytes=VERDICT_MAX_BYTES
         )
         entry = (parse_storage_verdict(text or "") or {}).get(root.mount.upperdir)
@@ -420,7 +420,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
-def _read_text_file(root: Path, name: str, *, max_bytes: int = PROC_MAX_BYTES) -> str | None:
+def read_text_file(root: Path, name: str, *, max_bytes: int = PROC_MAX_BYTES) -> str | None:
     """Read one fixed file, or ``None`` if it is missing, too long or not UTF-8."""
     try:
         data = (root / name).read_bytes()
@@ -468,7 +468,7 @@ class HostCapacityCollector:
         self._thread: threading.Thread | None = None
 
     def _read_proc(self, name: str) -> str | None:
-        return _read_text_file(self._proc_root, name)
+        return read_text_file(self._proc_root, name)
 
     def _run_docker(self, argv: Sequence[str]) -> CommandResult:
         return run_bounded_command(

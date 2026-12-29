@@ -3,13 +3,38 @@
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
+import os
+import re
 import sys
+import tempfile
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from claude_agent_sdk import fork_session
+from claude_agent_sdk._internal import session_mutations
+from claude_agent_sdk._internal.session_mutations import _parse_fork_transcript
 from claude_agent_sdk._internal.sessions import _resolve_session_file_path
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
+def _parse_escaped(content: bytes, session_id: str) -> tuple[list[dict[str, Any]], list[Any]]:
+    """The SDK's reader, for a history with line separators in its texts.
+
+    Claude writes U+0085, U+2028 and U+2029 as they are. The SDK takes each for the end of a line,
+    and would leave out the record and what came before it. JSON may hold them escaped as well.
+    """
+    for separator in "\x85\u2028\u2029":
+        content = content.replace(separator.encode(), f"\\u{ord(separator):04x}".encode())
+    return _parse_fork_transcript(content, session_id)
+
+
+# ``fork_session`` takes no reader. The import above fails if the SDK moves its own.
+vars(session_mutations)["_parse_fork_transcript"] = _parse_escaped
 
 
 def _session_entries(session_id: str, directory: str) -> list[dict[str, Any]]:
@@ -23,7 +48,7 @@ def _session_entries(session_id: str, directory: str) -> list[dict[str, Any]]:
         raise ValueError(f"native session {session_id} could not be read") from exc
 
     entries: list[dict[str, Any]] = []
-    for line in content.splitlines():
+    for line in content.split("\n"):
         try:
             entry = json.loads(line)
         except (json.JSONDecodeError, ValueError):
@@ -53,7 +78,7 @@ def _session_entries(session_id: str, directory: str) -> list[dict[str, Any]]:
         seen: set[str] = set()
         while current is not None and current["uuid"] not in seen:
             seen.add(current["uuid"])
-            if current.get("type") in {"user", "assistant"}:
+            if current.get("type") in {"user", "assistant"} or _is_refused_command(current):
                 leaves.append(current)
                 break
             parent = current.get("parentUuid")
@@ -131,6 +156,12 @@ def _is_interrupt(entry: dict[str, Any], content: object) -> bool:
     )
 
 
+def _is_tool_result(content: object) -> bool:
+    return isinstance(content, list) and any(
+        isinstance(block, dict) and block.get("type") == "tool_result" for block in content
+    )
+
+
 def _is_command_output(content: object) -> bool:
     """Whether this is what a slash command printed, which follows the command's own record.
 
@@ -139,8 +170,52 @@ def _is_command_output(content: object) -> bool:
     return isinstance(content, str) and content.startswith("<local-command-stdout>")
 
 
+#: How the UUID of a message begins that the host sent into a running turn, and that of a prompt
+#: which is such a message, sent again. The rest of the two is the same. The host's
+#: ``runtimes/claude/late_messages.py`` has the same constants.
+SENT_INTO_TURN = "5e17da7e-1a7e-"
+SENT_AGAIN = "5e17da7e-1a7f-"
+
+
+def _marked(entry: dict[str, Any], mark: str) -> str | None:
+    """The rest of the UUID of this user record if it begins with ``mark``.
+
+    A forked record has it in what names the record that it was copied from.
+    """
+    if entry.get("type") != "user":
+        return None
+    origin = entry.get("forkedFrom")
+    copied = origin.get("messageUuid") if isinstance(origin, dict) else None
+    known = (str(uid) for uid in (entry.get("uuid"), copied))
+    return next((uid[len(mark) :] for uid in known if uid.startswith(mark)), None)
+
+
+def _is_late_message(entry: dict[str, Any]) -> bool:
+    """Whether this user record is a message sent into a turn that Claude read after its answer.
+
+    Claude opens a turn of its own for it, which the host stops. The platform sends the message
+    again as its next turn, or shows it in the turn that was stopped, so this record has no
+    number. A message that is read in time is no user record.
+    """
+    return _marked(entry, SENT_INTO_TURN) is not None
+
+
+def _is_refused_command(entry: dict[str, Any]) -> bool:
+    """Whether this is a slash command that Claude does not run outside a terminal, as ``/status``.
+
+    It has a system record of the prompt and one of the refusal, and no user record.
+    """
+    return (
+        entry.get("type") == "system"
+        and entry.get("subtype") == "local_command"
+        and str(entry.get("content")).startswith("/")
+    )
+
+
 def _is_platform_user(entry: dict[str, Any]) -> bool:
-    if entry.get("type") != "user" or not _is_main_entry(entry):
+    if _is_refused_command(entry):
+        return _is_main_entry(entry)
+    if entry.get("type") != "user" or not _is_main_entry(entry) or _is_late_message(entry):
         return False
     if entry.get("isCompactSummary") or entry.get("isVisibleInTranscriptOnly"):
         return False
@@ -156,31 +231,192 @@ def _is_platform_user(entry: dict[str, Any]) -> bool:
         return False
     # Claude writes tool results as user-role records. They are continuations of
     # the same platform prompt, not a second native turn.
-    if isinstance(content, list) and any(
-        isinstance(block, dict) and block.get("type") == "tool_result" for block in content
-    ):
-        return False
-    return True
+    return not _is_tool_result(content)
 
 
-def assistant_anchor(entries: list[dict[str, Any]], source_native_turn_no: int) -> str:
-    """Return the inclusive main-assistant UUID closing one platform turn."""
-    if source_native_turn_no < 1:
-        raise ValueError("native turn number must be positive")
-    top_level_users = [
-        index for index, entry in enumerate(entries) if _is_platform_user(entry)
-    ]
-    if source_native_turn_no > len(top_level_users):
-        raise ValueError(
-            "native history does not contain the requested fork turn "
-            f"({source_native_turn_no} of {len(top_level_users)})"
+_COMMAND = re.compile(r"<command-name>(.*?)</command-name>", re.DOTALL)
+#: The other name of a command that has an answer. Claude writes the first.
+_ALIASES = {"/doctor": "/checkup"}
+_COMMAND_ARGS = re.compile(r"<command-args>(.*)</command-args>", re.DOTALL)
+
+
+def _prompt_texts(entry: dict[str, Any]) -> list[str]:
+    """What the platform sent as this prompt. Claude writes a command it runs in tags."""
+    if _is_refused_command(entry):
+        return [str(entry["content"]).strip()]
+    content = entry["message"]["content"]
+    if not isinstance(content, str):
+        blocks = content if isinstance(content, list) else []
+        return [str(block.get("text")).strip() for block in blocks if isinstance(block, dict)]
+    command = _COMMAND.search(content) if content.startswith("<command-") else None
+    if command is None:
+        return [content.strip()]
+    args = _COMMAND_ARGS.search(content)
+    names = [name for name in (command[1], _ALIASES.get(command[1])) if name]
+    return [f"{name} {args[1] if args else ''}".strip() for name in names]
+
+
+class Prompt(NamedTuple):
+    """The prompt of the turn to fork at, as ``cloud_agent_shared.fork_prompt.ForkPrompt``.
+
+    The platform puts files, skills and a goal before a prompt, so the text in the history ends
+    with it. The same is asked of the chat's other turns to number the equal ones.
+    """
+
+    length: int
+    sha256: str
+    nth: int
+    of: int
+    interrupted_to: int
+    interrupted_after: int
+
+    def is_in(self, entry: dict[str, Any]) -> bool:
+        return any(
+            hashlib.sha256(end.encode("utf-8", "surrogatepass")).hexdigest() == self.sha256
+            for text in _prompt_texts(entry)
+            for end in self._ends(text)
         )
-    start = top_level_users[source_native_turn_no - 1] + 1
-    end = (
-        top_level_users[source_native_turn_no]
-        if source_native_turn_no < len(top_level_users)
-        else len(entries)
+
+    def _ends(self, text: str) -> Iterator[str]:
+        """The ends of ``text`` that may be this prompt.
+
+        A command has one space after its name in ``length`` and ``sha256``, and any here.
+        """
+        if len(text) >= self.length:
+            yield text[-self.length :]
+        if "/" not in text:
+            return
+        # Nothing is copied before the place fits: a prompt can hold 100,000 spaces.
+        word = 0
+        for space in re.finditer(r"\s+", text):
+            start = space.start() - (self.length - 1 - (len(text) - space.end()))
+            first, word = word, space.end()
+            if space[0] != " " and first <= start < space.start() and text[start] == "/":
+                yield f"{text[start : space.start()]} {text[space.end() :]}"
+
+
+#: How this program ends when the history does not tell where the turn is.
+FORK_POINT_UNKNOWN = 3
+
+
+def place_in_history(turn_no: int, held: int, latest: int, before: int, after: int) -> int | None:
+    """Where turn ``turn_no`` is in a history of ``held`` prompts, or None if that is not certain.
+
+    As ``place_in_history`` in the host's ``driver_errors.py``: a history that holds fewer prompts
+    than ``latest`` lacks some of its interrupted turns', of which ``before`` have a number up to
+    ``turn_no`` and ``after`` a higher one.
+    """
+    missing = latest - held
+    if missing == 0:
+        return turn_no
+    if turn_no == latest > held > 0:
+        return held
+    lost = min(missing, before)
+    if not 0 < missing <= before + after or lost > max(0, missing - after) or lost >= turn_no:
+        return None
+    return turn_no - lost
+
+
+def _was_stopped(entries: list[dict[str, Any]], start: int) -> bool:
+    """Whether the turn whose prompt is before ``start`` was stopped, so that it never succeeded."""
+    for entry in entries[start:]:
+        if entry.get("type") != "user" or not _is_main_entry(entry):
+            continue
+        content = (entry.get("message") or {}).get("content")
+        if _is_interrupt(entry, content):
+            return True
+        if not _is_tool_result(content):
+            return False
+    return False
+
+
+def place_of_prompt(entries: list[dict[str, Any]], prompt: Prompt) -> int | None:
+    """Where the turn of ``prompt`` is, or None if that is not certain.
+
+    Only the prompts with its text are counted. No record of another one, too many or missing,
+    can then move the Fork.
+    """
+    prompts = [index for index, entry in enumerate(entries) if _is_platform_user(entry)]
+    equal = [
+        place for place, index in enumerate(prompts, start=1) if prompt.is_in(entries[index])
+    ]
+    found = place_in_history(prompt.nth, len(equal), *prompt[3:])
+    if found is None or not 1 <= found <= len(equal):
+        return None
+    # The rule takes the newest turn to be the last prompt. The last equal one need not be.
+    missing = prompt.of - len(equal)
+    if missing > sum(prompt[4:]) and equal[found - 1] != len(prompts):
+        return None
+    # A stopped turn may be one that Claude opened by itself for a message sent into a run, whose
+    # record has no mark in an old chat. It would stand in for a prompt that is missing.
+    stopped = {place for place in equal if _was_stopped(entries, prompts[place - 1] + 1)}
+    if equal[found - 1] in stopped or (stopped and any(prompt[4:])):
+        return None
+    return equal[found - 1]
+
+
+def _is_interrupted(entries: list[dict[str, Any]]) -> bool:
+    return any(
+        entry.get("type") == "user"
+        and _is_interrupt(entry, (entry.get("message") or {}).get("content"))
+        for entry in entries
     )
+
+
+def _was_sent_again(late: list[dict[str, Any]], prompt: dict[str, Any]) -> bool:
+    """Whether ``prompt`` is the late message that ``late`` begins with; its answer follows it.
+
+    The host marks such a prompt, but not in a process that it had to start anew. There the
+    text tells, unless Claude ended its answer: the owner may write the same word twice.
+    """
+    texts = _prompt_texts(late[0])
+    own = _marked(prompt, SENT_AGAIN)
+    if own is not None:
+        if own == _marked(late[0], SENT_INTO_TURN):
+            return True
+        # Claude writes several late messages as one record, with the UUID of the last one.
+        if len(texts) < 2:
+            return False
+    else:
+        answers = [entry["message"] for entry in late if entry.get("type") == "assistant"]
+        if answers and answers[-1].get("stop_reason") not in (None, "tool_use"):
+            return False
+    # The platform may have put notes before it.
+    return any(
+        text and (sent == text or sent.endswith(f"\n{text}"))
+        for text in texts
+        for sent in _prompt_texts(prompt)
+    )
+
+
+def _end_of_turn(entries: list[dict[str, Any]], start: int, end: int) -> int:
+    """Where a turn ends that has late messages before the next prompt at ``end``.
+
+    It ends at the message whose answer the host stopped, or that the platform sent again as the
+    next prompt. While background agents hold a turn open, Claude answers such a message within
+    the turn.
+    """
+    late = [index for index in range(start, end) if _is_late_message(entries[index])]
+    for index, following in zip(late, [*late, end][1:], strict=True):
+        records = entries[index:following]
+        if _is_interrupted(records) or (
+            end < len(entries) and _was_sent_again(records, entries[end])
+        ):
+            return index
+    return end
+
+
+def assistant_anchor(entries: list[dict[str, Any]], place: int) -> str:
+    """Return the inclusive main-assistant UUID closing the turn of the prompt at ``place``."""
+    if place < 1:
+        raise ValueError("native turn number must be positive")
+    prompts = [index for index, entry in enumerate(entries) if _is_platform_user(entry)]
+    if place > len(prompts):
+        raise ValueError(
+            f"native history does not contain the requested fork turn ({place} of {len(prompts)})"
+        )
+    start = prompts[place - 1] + 1
+    end = _end_of_turn(entries, start, prompts[place] if place < len(prompts) else len(entries))
     assistant = next(
         (
             entry
@@ -197,23 +433,44 @@ def assistant_anchor(entries: list[dict[str, Any]], source_native_turn_no: int) 
     return str(assistant["uuid"])
 
 
-#: How this program ends when the history does not hold as many prompts as it was told.
-FORK_POINT_UNKNOWN = 3
+def keep_late_messages(session_id: str, directory: str) -> None:
+    """Give the late messages of a new fork, and the prompts they were sent again as, their marks.
 
-
-def count_differs(entries: list[dict[str, Any]], native_turn_no: int, prompts: int) -> bool:
-    """Whether the history holds another number of prompts, so that ``native_turn_no`` may be wrong.
-
-    Nothing tells where one is missing. The turn that ends the history is found all the same.
+    The SDK gives every record a new UUID and names only the one it had before.
     """
-    held = sum(map(_is_platform_user, entries))
-    return held != prompts and not native_turn_no == prompts > held > 0
+    path = _resolve_session_file_path(session_id, directory)
+    if path is None:
+        return
+    content = Path(path).read_text(encoding="utf-8")
+    renamed: dict[str, str] = {}
+    ends: dict[str, str] = {}
+    for line in filter(str.strip, content.split("\n")):
+        entry = json.loads(line)
+        for mark in (SENT_INTO_TURN, SENT_AGAIN) if isinstance(entry, dict) else ():
+            if (end := _marked(entry, mark)) is not None:
+                old = str(entry["uuid"])
+                # One end for the message and for the prompt that is the same one.
+                renamed[old] = mark + ends.setdefault(end, old[len(mark) :])
+    if not renamed:
+        return
+    for old, new in renamed.items():
+        content = content.replace(f'"{old}"', f'"{new}"')
+    handle, written = tempfile.mkstemp(dir=Path(path).parent)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as file:
+            file.write(content)
+        os.replace(written, path)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(written)
+        raise
 
 
 def main() -> None:
-    if len(sys.argv) not in (3, 4):
+    if len(sys.argv) not in (3, 6, 9):
         raise SystemExit(
-            "usage: claude-session-fork <source-session-id> <native-turn-no> [<prompts>]"
+            "usage: claude-session-fork <source-session-id> <native-turn-no> [[<length> <sha256> "
+            "<nth>] <latest> <interrupted-to> <interrupted-after>]"
         )
     try:
         source_native_turn_no = int(sys.argv[2])
@@ -222,17 +479,19 @@ def main() -> None:
     if source_native_turn_no < 1:
         raise SystemExit("native turn number must be positive")
 
+    place: int | None = source_native_turn_no
     try:
         entries = _session_entries(sys.argv[1], directory="/workspace")
-        if len(sys.argv) == 4:
-            prompts = int(sys.argv[3])
-            if count_differs(entries, source_native_turn_no, prompts):
-                print("native history holds another number of prompts", file=sys.stderr)
-                raise SystemExit(FORK_POINT_UNKNOWN)
-            source_native_turn_no = min(
-                source_native_turn_no, sum(map(_is_platform_user, entries))
-            )
-        anchor = assistant_anchor(entries, source_native_turn_no)
+        if len(sys.argv) == 9:
+            length, sha256, *numbers = sys.argv[3:]
+            place = place_of_prompt(entries, Prompt(int(length), sha256, *map(int, numbers)))
+        elif len(sys.argv) == 6:
+            held = sum(map(_is_platform_user, entries))
+            place = place_in_history(source_native_turn_no, held, *map(int, sys.argv[3:]))
+        if place is None:
+            print("native history does not tell where the turn is", file=sys.stderr)
+            raise SystemExit(FORK_POINT_UNKNOWN)
+        anchor = assistant_anchor(entries, place)
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
 
@@ -241,6 +500,12 @@ def main() -> None:
         directory="/workspace",
         up_to_message_id=anchor,
     )
+    try:
+        keep_late_messages(result.session_id, directory="/workspace")
+    except (OSError, ValueError) as exc:
+        # The new session is complete. A Fork of it still knows these messages by where they came
+        # from, and a Fork of that one by its other prompts.
+        print(f"late messages were not marked again: {exc}", file=sys.stderr)
     print(
         json.dumps(
             {

@@ -2,17 +2,22 @@
 
 import { useLayoutEffect, useRef } from 'react';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 
 /** Restore for an older version, and the confirmation that takes its place and its focus. */
 export function RestoreVersion({
   confirming,
   busy,
+  held,
   next,
   onConfirming,
   onRestore,
 }: {
   confirming: boolean;
+  /** The restore is on its way. */
   busy: boolean;
+  /** Any request of the dialog is. */
+  held: boolean;
   /** The version a restore saves. */
   next: number;
   onConfirming: (confirming: boolean) => void;
@@ -37,14 +42,9 @@ export function RestoreVersion({
     <div ref={group} className="space-y-2 rounded-md bg-surface-muted p-2">
       <p className="text-xs">{t('environment.restoreConfirm', { revision: next })}</p>
       <div className="flex gap-2">
-        <button
-          type="button"
-          className="ui-button ui-button-primary ui-button-held"
-          aria-disabled={busy}
-          onClick={onRestore}
-        >
+        <Button look="primary" busy={busy} held={held} onClick={() => onRestore()}>
           {t('environment.confirmRestore')}
-        </button>
+        </Button>
         <button type="button" className="ui-button ui-button-ghost" onClick={() => swap(false)}>
           {t('environment.cancel')}
         </button>

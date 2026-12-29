@@ -6,6 +6,7 @@ import { EnvironmentDialog } from './EnvironmentDialog';
 import {
   getEnvironmentHistory,
   getEnvironmentRun,
+  getGlobalEnvironment,
   importEnvironmentVariables,
   previewEnvironmentImport,
   restoreEnvironment,
@@ -24,6 +25,7 @@ import {
   savedEnvironment,
   savedVariable,
 } from '@/test/environments';
+import { APIError } from '@/lib/utils/errors';
 import { expectReady, held } from '@/test/heldRequest';
 vi.mock('@/components/providers', () => ({
   useT: () => (key: string) => key,
@@ -33,6 +35,7 @@ vi.mock('@/lib/api/environments', () => ({
   cancelEnvironmentRun: vi.fn(),
   getEnvironmentHistory: vi.fn(),
   getEnvironmentRun: vi.fn(),
+  getGlobalEnvironment: vi.fn(),
   importEnvironmentVariables: vi.fn(),
   previewEnvironmentImport: vi.fn(),
   restoreEnvironment: vi.fn(),
@@ -212,6 +215,47 @@ it('saves pending edits, then tests that version and shows its progress', async 
   expect(screen.getAllByText('environment.state.running').length).toBeGreaterThan(0);
   expect(screen.getByText('environment.phase.setup')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'environment.cancelTest' })).toBeInTheDocument();
+});
+
+describe('a test refused because something was saved elsewhere', () => {
+  const refused = new APIError('environment_changed', 'Environment version changed', 409);
+
+  it('runs with the global variables of now', async () => {
+    vi.mocked(testEnvironment)
+      .mockRejectedValueOnce(refused)
+      .mockResolvedValue(environmentRun({ state: 'succeeded' }));
+    vi.mocked(getGlobalEnvironment).mockResolvedValue({ ...globals, revision: 1 });
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'environment.runTest' }));
+    await waitFor(() => expect(testEnvironment).toHaveBeenLastCalledWith('env', 1, 1));
+    expect(await screen.findAllByText('environment.state.succeeded')).not.toHaveLength(0);
+    expect(screen.queryByRole('alert')).toBeNull();
+    // It is not marked as the test of an older version, and the next one needs no second attempt.
+    expect(screen.queryByText('environment.olderTest')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'environment.runTest' }));
+    await waitFor(() => expect(testEnvironment).toHaveBeenCalledTimes(3));
+    expect(testEnvironment).toHaveBeenLastCalledWith('env', 1, 1);
+  });
+
+  it('asks to open the environment again when that is what changed', async () => {
+    vi.mocked(testEnvironment).mockRejectedValueOnce(refused);
+    vi.mocked(getGlobalEnvironment).mockResolvedValue(globals);
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'environment.runTest' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('environment.changedElsewhere');
+    expect(testEnvironment).toHaveBeenCalledOnce();
+  });
+
+  it('says the same when the second attempt is refused too', async () => {
+    vi.mocked(testEnvironment).mockImplementation(async () => {
+      throw new APIError('environment_changed', 'Environment version changed', 409);
+    });
+    vi.mocked(getGlobalEnvironment).mockResolvedValue({ ...globals, revision: 1 });
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'environment.runTest' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('environment.changedElsewhere');
+    expect(testEnvironment).toHaveBeenCalledTimes(2);
+  });
 });
 
 const running = environmentRun({ state: 'running', base_sha: 'abc' });
@@ -433,6 +477,15 @@ describe('typing while a request is out', () => {
     fireEvent.click(screen.getByRole('button', { name: `environment.${label}` }));
   const plain = (variable: string, value: string) => savedVariable({ name: variable, value });
   const valueOf = (variable: string) => screen.queryByLabelText(`environment.value ${variable}`);
+  /** The button pressed is busy; Save, unless it is that one, only waits. */
+  function expectBusy(label: string) {
+    const button = (name: string) => screen.getByRole('button', { name: `environment.${name}` });
+    expect(button(label)).toHaveAttribute('aria-busy', 'true');
+    if (label !== 'save') {
+      expect(button('save')).toHaveAttribute('aria-disabled', 'true');
+      expect(button('save')).not.toHaveAttribute('aria-busy', 'true');
+    }
+  }
   /** The request `press('save')` sends once the held one has answered. */
   async function savedNext() {
     vi.mocked(saveEnvironment).mockClear().mockResolvedValue(config);
@@ -448,6 +501,7 @@ describe('typing while a request is out', () => {
     open({ ...config, id: null, revision: 0 });
     type('First');
     press('save');
+    expectBusy('save');
     type('First and more');
     await answer.answer({ ...config, name: 'First', id: 'created', revision: 1 });
     expect(name()).toHaveValue('First and more');
@@ -529,6 +583,7 @@ describe('typing while a request is out', () => {
     press('previewImport');
     fireEvent.click(await screen.findByRole('button', { name: 'environment.confirmImportOne' }));
     await waitFor(() => expect(importEnvironmentVariables).toHaveBeenCalledOnce());
+    expectBusy('confirmImportOne');
     type('Renamed');
     await answer.answer({ ...config, revision: 2, variables: [plain('DEBUG', '1')] });
     expect(name()).toHaveValue('Renamed');
@@ -556,6 +611,7 @@ describe('typing while a request is out', () => {
     restore.closest('details')!.open = true;
     fireEvent.click(restore);
     press('confirmRestore');
+    expectBusy('confirmRestore');
     type('Renamed');
     await answer.answer({ ...config, revision: 2, setup_script: 'npm ci' });
     expect(name()).toHaveValue('Renamed');
@@ -565,5 +621,28 @@ describe('typing while a request is out', () => {
       setup_script: 'npm ci',
       variables: [],
     });
+  });
+
+  it('marks a restore busy at its own version, not at another whose question opens meanwhile', async () => {
+    vi.mocked(getEnvironmentHistory).mockResolvedValue({
+      versions: [2, 1].map((revision) => ({
+        ...config,
+        changes: [],
+        created_at: config.updated_at,
+        revision,
+      })),
+    });
+    vi.mocked(restoreEnvironment).mockReturnValueOnce(held<SavedEnvironment>().promise);
+    open({ ...config, revision: 3 });
+    fireEvent.click(screen.getByRole('tab', { name: 'environment.tab.history' }));
+    const [second, first] = await screen.findAllByRole('button', { name: 'environment.restore' });
+    for (const version of [second, first]) version.closest('details')!.open = true;
+    fireEvent.click(second);
+    press('confirmRestore');
+    expectBusy('confirmRestore');
+    fireEvent.click(first);
+    const other = screen.getByRole('button', { name: 'environment.confirmRestore' });
+    expect(other).toHaveAttribute('aria-disabled', 'true');
+    expect(other).toHaveAttribute('aria-busy', 'false');
   });
 });

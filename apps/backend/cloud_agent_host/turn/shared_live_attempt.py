@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import threading
 import time
 from dataclasses import replace
 from functools import partial
@@ -66,7 +67,11 @@ from cloud_agent_host.turn.group_reservation import (
     reserve_group,
     shared_group_manifest,
 )
-from cloud_agent_host.turn.interrupted_turn import can_go_on, tell_control_plane
+from cloud_agent_host.turn.interrupted_turn import (
+    can_go_on,
+    leave_sandbox_manager,
+    tell_control_plane,
+)
 from cloud_agent_host.turn.native_session import AnotherSession, verified_native_session_id
 from cloud_agent_host.turn.restore_point import RestorePointRequest
 from cloud_agent_host.turn.run_failure import (
@@ -97,6 +102,7 @@ from cloud_agent_host.turn.source_preparation import (
 )
 from cloud_agent_host.turn.startup_requests import (
     SANDBOX_OUT_OF_PROCESSES,
+    SANDBOX_STOPPED,
     SNAPSHOT_LOAD_UNANSWERED,
     HandBack,
     ask_control_plane,
@@ -113,6 +119,7 @@ from cloud_agent_host.turn.turn_stream import (
 )
 from cloud_agent_host.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.contract.manager_members import SETTLE, SharedSettleRequest
 from cloud_agent_shared.git.source_cancellation import SourcePreparationCancelled
 from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 from cloud_agent_shared.runtime_catalog import release_runtimes
@@ -248,6 +255,17 @@ def _run_shared_live_attempt(
     return attempt.run()
 
 
+class _TurnOver(threading.Event):
+    """Reads as set once ``over`` says so, for work that asks an event whether to go on."""
+
+    def __init__(self, over: Callable[[], bool]) -> None:
+        super().__init__()
+        self._over = over
+
+    def is_set(self) -> bool:
+        return super().is_set() or self._over()
+
+
 class _SharedLiveAttempt:
     """One reserved attempt, run as a sequence of stages (:meth:`run`).
 
@@ -323,8 +341,8 @@ class _SharedLiveAttempt:
         self.terminals_suspended = False
         self.context_invalid = False
         self.failure_detail: str | None = None
-        #: What a failed restore found out about the stored checkpoint.
-        self.checkpoint_valid: bool | None = None
+        self.checkpoint_valid: bool | None = None  # what a failed restore found out about it
+        self.unasked = False  # The acquire never reached the sandbox manager.
         self.base_sha: str | None = None  # until the workspace is prepared or resumed
         self.repository_bases: dict[str, str] = {}
         self.imported_base: str | None = None
@@ -441,8 +459,7 @@ class _SharedLiveAttempt:
                 self.measurement, SANDBOX_MANAGER_PRODUCER, "supervisor_acquire"
             )
             acquire_calls.append(acquire_call)
-            # Before each request, so a proof made during it is never taken for
-            # younger than it is.
+            # Before each request, so a proof made during it is never taken for younger than it is.
             self.acquire_started = time.monotonic()
             return supervisor.acquire_shared(
                 spec,
@@ -485,6 +502,7 @@ class _SharedLiveAttempt:
                     else RESTORE_FAILED_RELEASE_REASON,
                     with_reason("sandbox restore failed", owner_text(exc)),
                 ) from exc
+            self.unasked = exc.never_sent and not refusals
             if self.snapshot is not None and exc.timed_out:
                 raise HandBack(SNAPSHOT_LOAD_UNANSWERED, SANDBOX_NOT_PREPARED) from exc
             if exc.status_code == 409:
@@ -698,6 +716,8 @@ class _SharedLiveAttempt:
                 manager=self.manager,
                 spec=self.spec,
                 backend=self.retained,
+                max_bytes=source_import_max_bytes(self.settings),
+                stop=_TurnOver(self._cancelled),
             )
             if not _resident_base_ready(CHAT_WORKDIR, job, self.retained):
                 self.context_invalid = True
@@ -1177,11 +1197,11 @@ class _SharedLiveAttempt:
             local_settle = _retry_lifecycle_receipt(
                 "supervisor_settlement_retry",
                 job.job_id,
-                lambda: supervisor.settle_shared(
-                    job.thread_id,
-                    token=token,
-                    job_id=job.job_id,
-                    context_status=self.context_status,
+                supervisor,
+                SETTLE,
+                job.thread_id,
+                SharedSettleRequest.model_construct(
+                    token=token, job_id=job.job_id, context_status=self.context_status
                 ),
                 heart=self.heart,
             )
@@ -1259,6 +1279,11 @@ class _SharedLiveAttempt:
         room = SandboxRoom()
         if unadmitted and self.supervisor is not None and from_sandbox(exc):
             room = sandbox_room(self.manager, self.spec)
+        if room.stopped:
+            # The next attempt starts it again.
+            stopped = HandBack(SANDBOX_STOPPED, self._owner_detail(exc, room))
+            stopped.__cause__ = exc
+            return self._hand_back(stopped)
         if room.processes:
             return self._fail_unfinished(exc, self._owner_detail(exc, room))
         self.sandbox_full = True
@@ -1378,9 +1403,15 @@ class _SharedLiveAttempt:
         """Release the activation; the group as the control plane left it, ``{}`` if unknown."""
         if self.abandoned or self.settled:
             return {}
-        goes_on = lost and can_go_on(self)
+        unheard = self.admission_asked and not self.turn_admitted
+        goes_on = (lost or unheard) and can_go_on(self)
         if self.workspace_prepared and not (lost or self.turn_admitted or self.heart.lease_lost):
             prepared_workspace.leave_from(self)  # still under the lease
+        report = partial(tell_control_plane, self, lost=lost, goes_on=goes_on, detail=detail)
+        # Only the control plane knows if an unheard turn was admitted. Without its answer the
+        # sandbox manager is not told that the turn settled.
+        group = report() if unheard else None
+        ended = goes_on if group is None else group.get("last_settled_job_id") == self.job.job_id
         if (
             self.supervisor is not None
             and self.lease_token is not None
@@ -1393,20 +1424,12 @@ class _SharedLiveAttempt:
                     self._give_kept_login(
                         self.supervisor, self.lease_token, within_s=_FAILED_LOGIN_S
                     )
-            try:
-                self.supervisor.abandon_shared(
-                    self.job.thread_id,
-                    token=self.lease_token,
-                    lost=lost and not goes_on,
-                    **({"interrupted_job_id": self.job.job_id} if goes_on else {}),
-                )
-            except Exception as exc:
-                _log_control_failure("supervisor_abandon", self.job.job_id, exc)
+            leave_sandbox_manager(self, lost=lost and not goes_on, settled=ended)
         if self.sandbox_full:
             self._make_room()
         self.abandoned = True
 
-        return tell_control_plane(self, lost=lost, goes_on=goes_on, detail=detail)
+        return report() if group is None else group
 
     def _report_failure(self) -> None:
         """End the turn as failed, or as cancelled once its owner asked it to stop."""
