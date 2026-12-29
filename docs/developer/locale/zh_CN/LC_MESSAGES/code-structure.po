@@ -1171,6 +1171,21 @@ msgstr ""
 "`ManagerContext.endpoint_calls` 运行阻塞操作；关闭时会先封住并排空它，再停止其他任何东西。对共享 supervisor "
 "的调用经由 `ManagerContext.supervisor_call`：在归档策略到达之前它回答 503，并把路由指定的失败转换为 HTTP 应答。"
 
+#: ../developer/code-structure.md:217
+msgid ""
+"A route that the runner calls is declared once, as a `Call` in "
+"`cloud_agent_shared/contract/`: its method and path, its request and "
+"answer types, its refusals, how long the caller waits, and whether the "
+"request may be sent again. The route's handler names that `Call` with "
+"`serves`, and `SandboxManagerClient` sends it, so the two sides cannot "
+"differ in any of them. The routes for installation snapshots are declared"
+" this way. The others still name their path on each side, with `route`."
+msgstr ""
+"runner 调用的路由只声明一次，即 `cloud_agent_shared/contract/` 中的一个 "
+"`Call`：它的方法和路径、请求和应答的类型、可能的拒绝、调用方等待多久，以及该请求能否重发。路由的处理函数用 "
+"`serves` 指明这个 `Call`，`SandboxManagerClient` "
+"则发送它，因此两侧在这些内容上不会不一致。安装快照的路由已经这样声明；其他路由仍在每一侧各自写明路径，用的是 `route`。"
+
 #: ../developer/code-structure.md:165
 msgid ""
 "The programs in a sandbox decide how long a call into it takes. An "
@@ -1508,6 +1523,14 @@ msgid ""
 "Protocol versions and pins, the runtimes and what each supports, and CLIs"
 " downloaded on demand"
 msgstr "协议版本和固定版本、各运行时及其支持的功能，以及按需下载的 CLI"
+
+#: ../developer/code-structure.md
+msgid "`contract/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "The calls one program makes to another, each declared once for both sides"
+msgstr "一个程序对另一个程序的调用，每个调用只声明一次，供两侧共用"
 
 #: ../developer/code-structure.md
 msgid "`egress`, `ssh_access`"

@@ -289,35 +289,6 @@ class SharedSandboxAcquireRequest(SharedSandboxIdentityRequest):
     profiling: Any = None
 
 
-class EnvironmentSnapshotCaptureRequest(BaseModel):
-    """Save one stopped environment run's container as an installation snapshot."""
-
-    model_config = ConfigDict(extra="forbid")
-    run_id: str = Field(..., min_length=1, max_length=128)
-    lease_generation: int = Field(..., ge=1)
-    container_id: str = Field(..., min_length=1, max_length=256)
-    sandbox_image_digest: str | None = Field(None, max_length=512)
-    owner: str = Field(..., pattern=r"^[0-9a-f]{64}$")
-    snapshot_id: str = Field(..., pattern=r"^[0-9a-f]{32}$")
-
-
-class EnvironmentSnapshotDeletion(BaseModel):
-    """One snapshot the control plane retired: its object, if stored, and local image."""
-
-    model_config = ConfigDict(extra="forbid")
-    snapshot_id: str = Field(..., pattern=r"^[0-9a-f]{32}$")
-    owner: str = Field(..., pattern=r"^[0-9a-f]{64}$")
-    object_key: str | None = Field(None, max_length=1024)
-    version_id: str | None = Field(None, max_length=1024)
-
-
-class EnvironmentSnapshotDeleteRequest(BaseModel):
-    """Snapshots to delete from the bucket and from this host's images."""
-
-    model_config = ConfigDict(extra="forbid")
-    snapshots: list[EnvironmentSnapshotDeletion] = Field(..., max_length=100)
-
-
 class SharedResidentLaunchRequest(SharedLeaseRequest):
     """Lease fence plus resident launch configuration."""
 

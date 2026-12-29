@@ -14,6 +14,12 @@ from cloud_agent_host.sandbox_manager import create_app
 
 _ANY = "dict[str, typing.Any]"
 
+
+def _answer(name: str) -> str:
+    """How the table names an answer type of the shared contract."""
+    return f"<class 'cloud_agent_shared.contract.{name}'>"
+
+
 #: (method, path, handler, response model, body model, query parameters), in
 #: the order the closure registered them.
 ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
@@ -48,16 +54,23 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/environment-snapshots/capture",
         "capture_installation_snapshot",
-        _ANY,
+        _answer("manager_snapshots.EnvironmentSnapshotReceipt"),
         "EnvironmentSnapshotCaptureRequest",
         (),
     ),
-    ("POST", "/environment-snapshots/images", "environment_snapshot_images", _ANY, None, ()),
+    (
+        "POST",
+        "/environment-snapshots/images",
+        "environment_snapshot_images",
+        _answer("manager_snapshots.EnvironmentSnapshotImages"),
+        None,
+        (),
+    ),
     (
         "POST",
         "/environment-snapshots/delete",
         "delete_environment_snapshots",
-        _ANY,
+        _answer("manager_snapshots.EnvironmentSnapshotsDeleted"),
         "EnvironmentSnapshotDeleteRequest",
         (),
     ),
