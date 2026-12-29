@@ -19,9 +19,9 @@ from cloud_agent import settings
 from cloud_agent.api import admin_compute, admin_hosts, admin_settings
 from cloud_agent.api.deps import verify_admin_access
 from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.domain.compute_values import CloudLabAutoscalingPolicy
 from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
-from cloud_agent.schemas.compute import CloudLabAutoscalingPolicy
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_BUCKET
 

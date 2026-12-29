@@ -24,7 +24,7 @@ from cloud_agent.domain.audit import (
     actor_account_id,
     attribute,
 )
-from cloud_agent.schemas.compute import PROVIDER_DEFAULTS
+from cloud_agent.domain.compute_values import PROVIDER_DEFAULTS
 from cloud_agent.storage._sql.documents import DOCUMENTS
 
 ROOT = Path(__file__).resolve().parents[2]
