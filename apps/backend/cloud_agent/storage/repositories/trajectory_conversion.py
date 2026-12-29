@@ -1,8 +1,9 @@
 """The trajectories of ended attempts that have none, made from what was stored of them.
 
-Those are the attempts from before there were records, and the few whose log would have lacked
-something (``cloud_agent.storage._sql.trajectory_events``). It goes when hosts write records
-themselves and every older attempt is converted.
+Those are the attempts from before there were records, the few whose log would have lacked
+something (``cloud_agent.storage._sql.trajectory_events``), and those whose log an earlier release
+made. The last keep the log they have until the new one takes its place. It goes when hosts write
+records themselves and every older attempt is converted.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import asyncpg
 
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.trajectory import ConversionPass
-from cloud_agent.domain.trajectory_events import EventReader
+from cloud_agent.domain.trajectory_events import LOG_VERSION, EventReader
 from cloud_agent.domain.trajectory_resources import TURN_STARTED, resource_records
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.storage._sql.attempt_totals import keep_totals
@@ -49,12 +50,13 @@ _STORED_SQL = """
     LEFT JOIN agent_attempt_resources report ON report.attempt_id = a.id
     LEFT JOIN agent_spans own ON own.attempt_id = a.id AND own.no = 0
 """
-#: It has none or no totals, or one older than the newest of its events or of its windows, each of
-#: which leaves a record in its own transaction. Nothing dates a report, but it leaves facts of the
-#: attempt.
-_LACKS_SQL = """
+#: It has none or no totals, one that an earlier release made, or one older than the newest of its
+#: events or of its windows, each of which leaves a record in its own transaction. Nothing dates a
+#: report, but it leaves facts of the attempt.
+_LACKS_SQL = f"""
     a.status <> 'running'
-    AND (record.stored_at IS NULL
+    AND (a.log_version < {LOG_VERSION}
+         OR record.stored_at IS NULL
          OR NOT EXISTS (SELECT FROM agent_attempt_totals WHERE attempt_id = a.id)
          OR record.stored_at < GREATEST(event.created_at, report.turn_summary_received_at)
          OR report.process_observer IS NOT NULL
@@ -65,7 +67,7 @@ _LACKS_SQL = """
 _UNCONVERTED_SQL = f"""
     /* trajectory_conversion_unsettled */
     WITH recent AS (
-        SELECT a.id, a.status
+        SELECT a.id, a.status, a.log_version
         FROM agent_attempts a
         WHERE $1::bigint IS NULL OR a.id < $1
         ORDER BY a.id DESC
@@ -88,6 +90,8 @@ _LOCK_SQL = f"""
     WHERE a.id = $1 AND {_LACKS_SQL}
     FOR UPDATE OF a SKIP LOCKED
 """
+
+_CONVERTED_SQL = f"UPDATE agent_attempts SET log_version = {LOG_VERSION} WHERE id = $1"
 
 _EVENTS_SQL = """
     SELECT seq, event_type, payload, occurred_at, created_at
@@ -171,6 +175,7 @@ async def _convert(conn: Any, attempt_id: int) -> None:
         await _convert_events(conn, attempt_id, runtime)
         await _convert_resources(conn, attempt_id)
         await keep_totals(conn, attempt_id)
+        await conn.execute(_CONVERTED_SQL, attempt_id)
 
 
 async def _convert_events(conn: Any, attempt_id: int, runtime: str) -> None:

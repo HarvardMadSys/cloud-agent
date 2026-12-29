@@ -41,6 +41,10 @@ if TYPE_CHECKING:
     from cloud_agent_shared.trajectory.facts import Kind
     from cloud_agent_shared.trajectory.records import Clock, Ending, Record, State
 
+#: The version of what a log and its sums are made with. Raise it when either says more or other
+#: things of the same events: the worker then makes those of earlier turns again.
+LOG_VERSION: Final = 1
+
 #: The protocol of a ``raw`` event that is a piece of an answer.
 _REPLY_PREVIEW: Final = "reply-preview"
 #: Agents that speak ACP. They never say where one answer of the model ends.
