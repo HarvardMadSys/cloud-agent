@@ -348,6 +348,7 @@ def test_a_failed_fetch_never_quotes_git_to_the_owner(tmp_path: Path, monkeypatc
         return subprocess.CompletedProcess(args, int(failed), "", said if failed else "")
 
     monkeypatch.setattr(source_preparation, "_run_git", run)
+    monkeypatch.setattr(source_preparation, "_FETCH_RETRY_WAITS_S", ())
 
     with pytest.raises(RepositoryNotFetched) as raised:
         prepare_worktree(workdir=str(tmp_path), repo="o/n", base_sha="", remote_base="https://x")
@@ -366,6 +367,7 @@ def test_a_failed_fetchs_cause_holds_no_clone_credential(tmp_path: Path, monkeyp
         return subprocess.CompletedProcess(args, int(failed), "", said if failed else "")
 
     monkeypatch.setattr(source_preparation, "_run_git", run)
+    monkeypatch.setattr(source_preparation, "_FETCH_RETRY_WAITS_S", ())
 
     with pytest.raises(RepositoryNotFetched) as raised:
         prepare_worktree(
