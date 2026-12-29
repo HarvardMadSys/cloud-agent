@@ -1,0 +1,111 @@
+"""A goal set or resumed on a chat that stands still: its first round comes with the answer."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import TYPE_CHECKING
+
+import pytest
+from tests.integration.servers.test_pending_message_queue import api as api
+
+from cloud_agent.application.detached_work import finish_detached_work
+from cloud_agent.goals import controller
+from cloud_agent.goals.controller import run_goal_wakeups
+
+if TYPE_CHECKING:
+    from tests.integration.servers.test_pending_message_queue import Api
+
+pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
+
+
+@pytest.fixture(params=["set", "resume"])
+def write(request: pytest.FixtureRequest) -> str:
+    """The request that makes the goal active."""
+    return request.param
+
+
+async def _ask(api: Api, thread_id: str, write: str) -> None:
+    url = f"/v1/agent/threads/{thread_id}/goal"
+    if write == "resume":
+        response = await api.client.post(f"{url}/resume")
+    else:
+        response = await api.client.put(url, json={"goal": {"objective": "the tests pass"}})
+    assert response.status_code == 200, response.text
+    goal = response.json()["goal"]
+    assert goal["state"] == "active"
+
+
+async def _idle_chat(api: Api, write: str) -> str:
+    """A chat with no turn waiting or running and, for ``resume``, a paused goal."""
+    job = await api.create()
+    await api.run(job)
+    thread_id: str = job["thread_id"]
+    if write == "resume":
+        await _ask(api, thread_id, "set")
+        paused = await api.client.post(f"/v1/agent/threads/{thread_id}/goal/pause")
+        assert paused.status_code == 200, paused.text
+    return thread_id
+
+
+async def _waiting_rounds(api: Api, thread_id: str) -> int:
+    turns = await api.turns(thread_id)
+    return sum(turn["turn_source"] == "goal" and turn["state"] == "queued" for turn in turns)
+
+
+async def test_the_first_round_is_queued_with_the_answer(api: Api, write: str) -> None:
+    thread_id = await _idle_chat(api, write)
+
+    await _ask(api, thread_id, write)
+
+    assert await _waiting_rounds(api, thread_id) == 1
+
+
+async def test_a_pass_at_the_same_moment_adds_no_second_round(api: Api, write: str) -> None:
+    thread_id = await _idle_chat(api, write)
+
+    async def passes() -> None:
+        for _ in range(20):
+            await run_goal_wakeups(store=api.store, owners=api.owners)
+
+    await asyncio.gather(_ask(api, thread_id, write), passes(), passes())
+
+    assert await _waiting_rounds(api, thread_id) == 1
+
+
+async def test_a_start_that_fails_is_left_to_the_pass(
+    api: Api, write: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thread_id = await _idle_chat(api, write)
+
+    async def broken(**_kwargs: object) -> int:
+        raise ConnectionError("no database")
+
+    with monkeypatch.context() as failing:
+        failing.setattr(controller, "run_goal_wakeups", broken)
+        await _ask(api, thread_id, write)
+    assert await _waiting_rounds(api, thread_id) == 0
+
+    await run_goal_wakeups(store=api.store, owners=api.owners)
+
+    assert await _waiting_rounds(api, thread_id) == 1
+
+
+async def test_a_slow_access_check_does_not_hold_the_answer(
+    api: Api, write: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thread_id = await _idle_chat(api, write)
+    answered, real = asyncio.Event(), controller._check_access
+
+    async def slow(*args: object, **kwargs: object) -> object:
+        await answered.wait()
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(controller, "_check_access", slow)
+    monkeypatch.setattr(controller, "START_WAIT_S", 0.05)
+
+    await asyncio.wait_for(_ask(api, thread_id, write), timeout=10)
+    assert await _waiting_rounds(api, thread_id) == 0
+    answered.set()
+    await finish_detached_work(10)
+
+    assert await _waiting_rounds(api, thread_id) == 1

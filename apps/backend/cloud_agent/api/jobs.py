@@ -35,6 +35,7 @@ from cloud_agent.application.terminal_coordination import resume_settled_termina
 from cloud_agent.application.turn_stop import interrupt_stopped_turn
 from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
 from cloud_agent.domain.source_control import REPO_PATTERN
+from cloud_agent.goals.controller import start_goal
 from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES, GOAL_UNSUPPORTED, GoalConflict
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.conversations import (
@@ -493,12 +494,32 @@ async def get_agent_goal(
     )
 
 
+async def _started_goal(
+    store: _JobsStorage,
+    thread_id: str,
+    goal: dict[str, Any],
+    owners: Any,
+    source_control: SourceControlRuntime | None,
+) -> dict[str, Any]:
+    """Queue the first round of ``goal``, just written, and return the goal as that left it."""
+    await start_goal(
+        store=store,
+        thread_id=thread_id,
+        github_app=None if source_control is None else source_control.github,
+        owners=owners,
+    )
+    # A cleared goal is another request's doing, and this one wrote what it was asked to.
+    return await store.goals.get_goal(thread_id=thread_id) or goal
+
+
 @router.put("/threads/{thread_id}/goal", response_model=GoalResponse)
 async def set_agent_goal(
     thread_id: str,
     body: GoalRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _JobsStorage | None = Depends(get_storage),
+    owners: Any = Depends(get_owner_directory),
+    source_control: SourceControlRuntime | None = Depends(get_source_control),
 ) -> GoalResponse:
     """Create, replace or edit the conversation's completion condition.
 
@@ -532,6 +553,8 @@ async def set_agent_goal(
             "max_rounds": goal["max_rounds"],
         },
     )
+    if goal["state"] == "active":
+        goal = await _started_goal(job_store, thread_id, goal, owners, source_control)
     return _goal_response(thread_id, goal)
 
 
@@ -565,6 +588,8 @@ async def resume_agent_goal(
     body: GoalRevisionRequest | None = None,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _JobsStorage | None = Depends(get_storage),
+    owners: Any = Depends(get_owner_directory),
+    source_control: SourceControlRuntime | None = Depends(get_source_control),
 ) -> GoalResponse:
     """Start a paused goal moving again, and record the obligation to schedule.
 
@@ -587,7 +612,8 @@ async def resume_agent_goal(
         "agent_goal_resumed",
         extra={"event": "agent_goal_resumed", "thread_id": thread_id},
     )
-    return _goal_response(thread_id, resumed)
+    started = await _started_goal(job_store, thread_id, resumed, owners, source_control)
+    return _goal_response(thread_id, started)
 
 
 @router.delete("/threads/{thread_id}/goal", response_model=GoalClearedResponse)

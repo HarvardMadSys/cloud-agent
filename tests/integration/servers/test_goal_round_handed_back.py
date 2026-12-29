@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import TYPE_CHECKING
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from tests.integration.servers.test_goal_stop import (
@@ -14,7 +16,7 @@ from tests.integration.servers.test_goal_stop import (
 )
 from tests.integration.servers.test_pending_message_queue import api as api
 
-from cloud_agent.goals.controller import consume_wakeup, run_goal_wakeups
+from cloud_agent.goals.controller import consume_wakeup
 from cloud_agent.settings import number_setting
 
 if TYPE_CHECKING:
@@ -29,10 +31,11 @@ async def _round_handed_back(api: Api, write: str, *, looked_at: bool) -> str:
     await api.run(job)
     held = (await api.turns(job["thread_id"]))[-1]
     claim = await api.claim(held["id"])
-    await _write_goal(api, job["thread_id"], write)
-    if looked_at:
-        # The write's wakeup now waits for the round that holds the chat.
-        await run_goal_wakeups(store=api.store, owners=api.owners)
+    # The write looks at its own wakeup, which then waits for the round that holds the chat. Not
+    # looked at: the control plane stopped between the two.
+    stopped = patch("cloud_agent.api.jobs.start_goal", AsyncMock())
+    with nullcontext() if looked_at else stopped:
+        await _write_goal(api, job["thread_id"], write)
     assert await api.store.attempt_commands.release_claim(
         job_id=held["id"],
         attempt_id=claim["attempt_id"],
