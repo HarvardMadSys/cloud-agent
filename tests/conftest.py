@@ -2,11 +2,15 @@
 
 CI runs the tests with a umask of 022 and no sandbox CLI version in the
 environment. A developer's shell or an enclosing agent can differ in both: a
-restrictive umask changes the modes of the files tests create and check, and
-an inherited ``CODEX_VERSION`` reads to the deploy scripts as an operator's
+restrictive umask changes the modes of the files tests create and check, and an
+inherited ``CODEX_VERSION`` reads to the deploy scripts as an operator's
 version pin. A test can differ too: one that runs a CLI's ``main()`` in-process
 takes on whatever umask that CLI sets for itself, and keeps it for every later
 test in the same worker.
+
+A shell or a CI runner that was started with ``nohup`` ignores the hang-up
+signal, and so does every process below it: the terminal tests, whose programs
+end by that signal, then wait forever.
 
 CI's resolver also answers at once that a made-up host name does not exist.
 Many tests hand code a name such as ``sandbox_manager.test`` or ``control``
@@ -19,6 +23,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import signal
 import socket
 import time
 from typing import TYPE_CHECKING, Any
@@ -46,11 +51,23 @@ def pytest_configure() -> None:
     """
     os.umask(0o022)
     os.environ.pop("CODEX_VERSION", None)
+    if signal.getsignal(signal.SIGHUP) == signal.SIG_IGN:
+        # Not SIG_DFL: this process still outlives a hang-up, and a program it starts gets the
+        # default action, as a handler does not pass to one.
+        signal.signal(signal.SIGHUP, lambda _signum, _frame: None)
 
 
 @pytest.fixture(autouse=True)
-def _ci_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Give each test CI's values, and leave them for whatever runs next."""
+def _ci_environment(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Give each test CI's values, and leave them for whatever runs next.
+
+    The first fixture that asks for ``monkeypatch``. It asks for ``tmp_path`` before that, so
+    a test's patches are undone before pytest removes its directory: one that replaces
+    ``os.unlink`` would otherwise break the removal.
+    """
+    if "tmp_path" in request.fixturenames:
+        request.getfixturevalue("tmp_path")
+    monkeypatch: pytest.MonkeyPatch = request.getfixturevalue("monkeypatch")
     os.umask(0o022)
     monkeypatch.delenv("CODEX_VERSION", raising=False)
     yield
