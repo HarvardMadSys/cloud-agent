@@ -9,7 +9,7 @@ import { getAgentRunnerHosts, type AgentRunnerHostPool } from '@/lib/api/admin';
 import { runnerPool } from '@/test/runnerPool';
 
 import { changeUnderWay } from '../changeUnderWay';
-import AdminHostsPage from './page';
+import AdminServersPage from './page';
 
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: () => new Promise(() => {}),
@@ -25,7 +25,7 @@ vi.mock('@/lib/api/admin', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/admin')>()),
   getAgentRunnerHosts: vi.fn(),
 }));
-vi.mock('./ComputeResources', () => ({
+vi.mock('../hosts/ComputeResources', () => ({
   default: (props: { banners?: ReactNode; footer?: ReactNode; hostsPending: boolean }) => (
     <section aria-label="Servers">
       {props.hostsPending ? 'Servers are being read' : 'Servers were read'}
@@ -42,7 +42,7 @@ it.each<[string, () => Promise<AgentRunnerHostPool>, boolean]>([
 ])('%s, and stops waiting, once the change has ended', async (_what, answer, failed) => {
   vi.mocked(getAgentRunnerHosts).mockReset().mockImplementation(answer);
   const end = changeUnderWay();
-  render(<AdminHostsPage />);
+  render(<AdminServersPage />);
   expect(screen.getByText('Servers are being read')).toBeInTheDocument();
   await act(async () => end());
   await waitFor(() => expect(screen.getByText('Servers were read')).toBeInTheDocument());

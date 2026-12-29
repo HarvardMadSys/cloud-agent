@@ -4,14 +4,10 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import {
-  getAgentRunnerHostCapacityHistory,
-  getAgentRunnerHosts,
-  type AgentRunnerHostPool,
-} from '@/lib/api/admin';
+import { getAgentRunnerHosts, type AgentRunnerHostPool } from '@/lib/api/admin';
 import { deferred } from '@/test/deferred';
-import { capacity, host } from './capacityTestFixtures';
-import AdminHostsPage from './page';
+import { capacity, host } from '../hosts/capacityTestFixtures';
+import AdminServersPage from './page';
 
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({
@@ -21,24 +17,29 @@ vi.mock('@/components/providers', () => ({
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   getAgentRunnerHosts: vi.fn(),
-  getAgentRunnerHostCapacityHistory: vi.fn(),
 }));
 
 vi.mock('../AdminNavigation', () => ({ AdminNavigation: () => null }));
 
 const drawn = vi.hoisted(() => ({ count: 0 }));
-vi.mock('./ComputeResources', () => ({
+vi.mock('../hosts/ComputeResources', () => ({
   default: (props: {
     banners: ReactNode;
     hostsPending: boolean;
-    renderHostControls: (hosts: string[]) => ReactNode;
+    serverGroups?: { name: string }[];
+    loadOf: (hosts: string[]) => { stale: boolean } | null;
   }) => {
     drawn.count += 1;
     return (
       <>
         {props.banners}
         <p>{props.hostsPending ? 'Reading hosts' : 'Hosts read'}</p>
-        {props.renderHostControls(['runner-a'])}
+        {props.serverGroups?.map(({ name }) => (
+          <p key={name} aria-label="Server">
+            {name}
+          </p>
+        ))}
+        {props.loadOf(['runner-a'])?.stale && <p>Capacity stale</p>}
       </>
     );
   },
@@ -91,7 +92,7 @@ it('offers Retry when the poll that replaced the first load fails', async () => 
     .mockReturnValueOnce(deferred<AgentRunnerHostPool>().promise)
     .mockRejectedValueOnce(new Error('Service unavailable'))
     .mockResolvedValueOnce(POOL);
-  render(<AdminHostsPage />);
+  render(<AdminServersPage />);
   expect(screen.getByText('Reading hosts')).toBeVisible();
   setHidden(false);
   await pass(0);
@@ -100,13 +101,13 @@ it('offers Retry when the poll that replaced the first load fails', async () => 
 
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   await pass(0);
-  expect(screen.getByRole('rowheader', { name: 'runner-a' })).toBeVisible();
+  expect(screen.getByLabelText('Server')).toHaveTextContent('runner-a');
   expect(screen.queryByText('Service unavailable')).not.toBeInTheDocument();
 });
 
 it('keeps the error and Retry of a failed first load while the polls after it fail too', async () => {
   vi.mocked(getAgentRunnerHosts).mockRejectedValue(new Error('Service unavailable'));
-  render(<AdminHostsPage />);
+  render(<AdminServersPage />);
   await pass(0);
   expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
 
@@ -121,7 +122,7 @@ it('keeps the error and Retry of a failed first load while the polls after it fa
 
   vi.mocked(getAgentRunnerHosts).mockResolvedValue(POOL);
   await pass(30_000);
-  expect(screen.getByRole('rowheader', { name: 'runner-a' })).toBeVisible();
+  expect(screen.getByLabelText('Server')).toHaveTextContent('runner-a');
   expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
 });
 
@@ -129,7 +130,7 @@ it('draws the page again when a reading expires, not every second', async () => 
   vi.mocked(getAgentRunnerHosts)
     .mockResolvedValueOnce(POOL)
     .mockReturnValue(deferred<AgentRunnerHostPool>().promise);
-  render(<AdminHostsPage />);
+  render(<AdminServersPage />);
   await pass(0);
   expect(screen.getByText(/last reported 10m ago/)).toBeVisible();
   const before = drawn.count;
@@ -149,7 +150,7 @@ it('stops its clock while the tab is hidden, and is up to date as soon as it is 
   vi.mocked(getAgentRunnerHosts)
     .mockResolvedValueOnce(POOL)
     .mockReturnValue(deferred<AgentRunnerHostPool>().promise);
-  render(<AdminHostsPage />);
+  render(<AdminServersPage />);
   await pass(0);
   setHidden(true);
   const before = drawn.count;
@@ -161,19 +162,4 @@ it('stops its clock while the tab is hidden, and is up to date as soon as it is 
   await pass(0);
   expect(screen.getByText('Capacity stale')).toBeVisible();
   expect(screen.getByText(/last reported 12m ago/)).toBeVisible();
-});
-
-it('leaves a slow history read to answer, and says that it loads until then', async () => {
-  vi.mocked(getAgentRunnerHosts).mockResolvedValue(POOL);
-  const slow = deferred<never>();
-  vi.mocked(getAgentRunnerHostCapacityHistory).mockReturnValue(slow.promise);
-  render(<AdminHostsPage />);
-  await pass(0);
-  fireEvent.click(screen.getByRole('button', { name: 'Show details for runner-a' }));
-  await pass(45_000);
-  expect(getAgentRunnerHostCapacityHistory).toHaveBeenCalledTimes(1);
-  expect(screen.getByText('Loading history…')).toBeVisible();
-  await act(async () => slow.reject(new Error('History unavailable')));
-  expect(screen.getByText(/History unavailable/)).toBeVisible();
-  expect(screen.queryByText('Loading history…')).not.toBeInTheDocument();
 });

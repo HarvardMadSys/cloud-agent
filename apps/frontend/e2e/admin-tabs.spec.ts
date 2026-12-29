@@ -95,7 +95,7 @@ test('clicks that follow one another quickly end on the last page, with its cont
   reads.hold();
   for (const name of ['Database', 'Users', 'Activity', 'Overview', 'Sandboxes', 'Servers'])
     await open(page, name);
-  await expect(page).toHaveURL(/\/admin\/hosts$/);
+  await expect(page).toHaveURL(/\/admin\/servers$/);
   await expect(workspace(page).getByRole('heading', { level: 1, name: 'Servers' })).toBeVisible();
   await expect.poll(() => content(page)).toContain('cloudlab-node-7');
 });

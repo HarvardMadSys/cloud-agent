@@ -21352,6 +21352,30 @@
             "description": "Non-numeric configuration in use, by name; unknown names are dropped.",
             "title": "Config Reports"
           },
+          "host_loops": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "maximum": 2147483647.0,
+                      "minimum": 0.0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whole seconds since the last success of each loop of the host's processes, or null for none since the process started. Unknown names and other values are dropped.",
+            "title": "Host Loops"
+          },
           "launch_error": {
             "anyOf": [
               {
@@ -42781,6 +42805,29 @@
               "description": "End the host's running attempts at once, and let its environment runs fail, instead of waiting for them.",
               "title": "Force",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Why `force` ends them: `gone` for a host that has neither registered nor reported for 10 minutes, `now` while its removal is under way, `deployment` while a deployment holds it. 409 refuses it when that does not hold. Without a reason, one of the first two must.",
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "gone",
+                    "now",
+                    "deployment"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Why `force` ends them: `gone` for a host that has neither registered nor reported for 10 minutes, `now` while its removal is under way, `deployment` while a deployment holds it. 409 refuses it when that does not hold. Without a reason, one of the first two must.",
+              "title": "Reason"
             }
           },
           {

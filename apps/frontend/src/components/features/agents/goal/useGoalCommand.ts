@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Dispatch, KeyboardEvent, SetStateAction } from 'react';
 import { useT } from '@/components/providers';
 import { failure, say } from '@/lib/i18n/translate';
-import { isComposerSubmit } from '../composer/composerKeys';
+import { isPlainEnter } from '../composer/composerKeys';
 import {
   ACTION_COMMANDS,
   actionCommandName,
@@ -166,7 +166,7 @@ export function useGoalCommand({
       setDismissed(true);
       return true;
     }
-    if (isComposerSubmit(event)) {
+    if (isPlainEnter(event)) {
       event.preventDefault();
       choose(activeIndex);
       return true;

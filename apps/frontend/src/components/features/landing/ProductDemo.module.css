@@ -1499,8 +1499,10 @@ button.tab {
   user-select: none;
 }
 
-button.tab:hover {
-  color: rgb(var(--ui-foreground));
+@media (hover: hover) and (pointer: fine) {
+  button.tab:hover {
+    color: rgb(var(--ui-foreground));
+  }
 }
 
 .tab[aria-selected='true'] {
@@ -2121,8 +2123,10 @@ button.tab:hover {
   background: rgb(var(--ui-foreground));
 }
 
-.flowStep[data-state='next']:hover .flowTrack {
-  background: rgb(var(--ui-border-strong));
+@media (hover: hover) and (pointer: fine) {
+  .flowStep[data-state='next']:hover .flowTrack {
+    background: rgb(var(--ui-border-strong));
+  }
 }
 
 .flowBar {
@@ -2155,9 +2159,14 @@ button.tab:hover {
   color: rgb(var(--ui-foreground) / 0.75);
 }
 
-.flowStep[data-state='current'] .flowTitle,
-.flowStep:hover .flowTitle {
+.flowStep[data-state='current'] .flowTitle {
   color: rgb(var(--ui-foreground));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .flowStep:hover .flowTitle {
+    color: rgb(var(--ui-foreground));
+  }
 }
 
 @keyframes grow {
