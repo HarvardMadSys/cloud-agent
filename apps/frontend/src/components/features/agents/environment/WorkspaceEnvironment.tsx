@@ -17,8 +17,6 @@ import {
   getWorkspaceEnvironment,
   listEnvironments,
   refreshWorkspaceRuntime,
-  skipWorkspaceStart,
-  retryWorkspaceEnvironment,
   startEnvironmentAction,
   stopEnvironmentAction,
 } from '@/lib/api/environments';
@@ -38,18 +36,13 @@ import {
 import { DeferredEnvironmentDialog } from './DeferredEnvironmentDialog';
 import { DeferredProjectDialog } from '../projects/DeferredProjectDialog';
 import { emptyEnvironment } from './emptyEnvironment';
-import {
-  ACTIVE_STATES,
-  EnvironmentSteps,
-  StateBadge,
-  TeamBadge,
-  usePhaseLabel,
-} from './EnvironmentStatus';
+import { FailedPreparation, PreparationError } from './FailedPreparation';
+import { usePreparationActions } from './usePreparationActions';
+import { ACTIVE_STATES, EnvironmentSteps, StateBadge, TeamBadge } from './EnvironmentStatus';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useLoadWhen } from '@/lib/onDemand';
 import { useAction } from '@/lib/useAction';
 import { LoadingLine } from '@/components/ui/LoadingLine';
-import { Callout } from '@/components/ui/Callout';
 import { CodeBox } from '@/components/ui/CodeBox';
 
 type Status = 'none' | 'pending' | 'preparing' | 'ready' | 'failed';
@@ -61,7 +54,8 @@ const STATUS: Record<Status, { key: TranslationKey; tone: StatusTone }> = {
   failed: { key: 'environment.status.failed', tone: 'error' },
 };
 
-function status(bound: EnvironmentBinding): Status {
+function status(bound: EnvironmentBinding | null): Status {
+  if (!bound) return 'none';
   if (bound.steps.some((s) => s.state === 'failed')) return 'failed';
   if (bound.steps.some((s) => s.state === 'running')) return 'preparing';
   if (bound.steps.length) return 'ready';
@@ -171,7 +165,6 @@ export function WorkspaceEnvironment({
   visible?: boolean;
 }) {
   const t = useT();
-  const phase = usePhaseLabel();
   const temporary = isTemporaryWorkspace(repo);
   const projectId = namedProjectId(repo);
   const [bound, setBound] = useState<EnvironmentBinding | null>(null);
@@ -192,7 +185,8 @@ export function WorkspaceEnvironment({
   const localStarts = useRef(new Set<string>());
   const heading = useRef<HTMLHeadingElement>(null);
   const [reload, setReload] = useState(0);
-  const [skipArmed, setSkipArmed] = useState(false);
+  const preparation = usePreparationActions(jobId, status(bound), () => setReload((v) => v + 1));
+  const { retrying } = preparation;
   const [editing, setEditing] = useState<{
     config: EnvironmentConfig;
     globals: EnvironmentConfig;
@@ -264,6 +258,7 @@ export function WorkspaceEnvironment({
         setLoadError(null);
         await adoptRuns(value.action_runs ?? [], signal, observedVersions);
         const unsettled =
+          retrying.current ||
           ['pending', 'preparing'].includes(status(value)) ||
           value.action_runs?.some((run) => ACTIVE_STATES.includes(run.state));
         // Keep reconciling even after success: a container restart or another tab can invalidate
@@ -278,7 +273,7 @@ export function WorkspaceEnvironment({
       active = false;
       stop();
     };
-  }, [jobId, reload, visible]);
+  }, [jobId, reload, visible, retrying]);
   useEffect(() => {
     if (!visible) return;
     const current = Object.entries(runs).filter(([, run]) => ACTIVE_STATES.includes(run.state));
@@ -391,51 +386,16 @@ export function WorkspaceEnvironment({
         ) : null}
         <EnvironmentSteps steps={bound.steps} />
         {failed ? (
-          <Callout tone="error" className="space-y-2">
-            <ErrorText className="text-sm font-medium">
-              {t('environment.failedStep', { phase: phase(failed.phase) })}
-            </ErrorText>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                className="ui-button ui-button-secondary ui-button-held"
-                aria-disabled={busy}
-                onClick={() =>
-                  void perform(async () => {
-                    await retryWorkspaceEnvironment(jobId);
-                    setReload((v) => v + 1);
-                    // This button goes once preparation starts again.
-                    heading.current?.focus();
-                  })
-                }
-              >
-                {t('environment.retryPreparation')}
-              </button>
-              {failed.phase === 'start' ? (
-                <span className="inline-flex items-center gap-1">
-                  <button
-                    type="button"
-                    className="ui-button ui-button-ghost ui-button-held"
-                    aria-disabled={busy || skipArmed}
-                    onClick={() =>
-                      skipArmed ||
-                      void perform(async () => {
-                        await skipWorkspaceStart(jobId);
-                        setSkipArmed(true);
-                      })
-                    }
-                  >
-                    {t('environment.skipStart')}
-                  </button>
-                  <About name={t('environment.skipStart')}>{t('environment.skipHint')}</About>
-                </span>
-              ) : null}
-            </div>
-            {skipArmed && failed.phase === 'start' ? (
-              <p className="text-xs text-secondary">{t('environment.skipArmed')}</p>
-            ) : null}
-          </Callout>
+          <FailedPreparation
+            phase={failed.phase}
+            busy={preparation.busy}
+            skipArmed={preparation.skipArmed}
+            onRetry={preparation.retry}
+            onSkip={preparation.skip}
+            returnFocus={heading}
+          />
         ) : null}
+        <PreparationError>{preparation.error}</PreparationError>
       </div>
 
       {bound.environment_archived ? (

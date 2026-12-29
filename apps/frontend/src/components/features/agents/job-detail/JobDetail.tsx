@@ -94,14 +94,7 @@ export function JobDetail({
   const t = useT();
   const threadId = job.threadId;
   const panels = useJobDetailPanels({ job, userId, trajectory, threadJobs, loading });
-  const {
-    tab,
-    setWorkspaceOpen,
-    workspaceTabs,
-    activityToggleRef,
-    setInspector,
-    layoutContainerRef,
-  } = panels;
+  const { tab, showWorkspace, workspaceTabs, activityToggleRef, layoutContainerRef } = panels;
   const [singleKeys] = useSingleKeysPreference(userId);
   useViewKeys(panels.setTab, singleKeys);
   const liveAttempt = job.attempts.at(-1)?.no ?? 0;
@@ -144,8 +137,7 @@ export function JobDetail({
     threadJobs,
     open: (prompt) => {
       if (!workspaceTabs.review(prompt)) return false;
-      setWorkspaceOpen(true);
-      setInspector(null);
+      showWorkspace();
       return true;
     },
     onError: setActionError,

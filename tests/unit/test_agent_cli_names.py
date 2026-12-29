@@ -66,7 +66,6 @@ KEPT: dict[str, dict[str, set[str]]] = {
             KILO,
             MUSE,
             OPENCODE,
-            PI,
         },
         "cloud_agent/storage/_sql/context.py": {CLAUDE, CODEX},
         "cloud_agent/storage/repositories/context_queries.py": {CLAUDE},
@@ -108,7 +107,7 @@ TO_MOVE: dict[str, dict[str, set[str]]] = {
     "the CLI's package": {
         "cloud_agent_host/container/chat_sandbox_models.py": {ANTIGRAVITY, CLAUDE, GROK, MUSE},
         "cloud_agent_host/container/chat_sandbox_observation.py": {CLAUDE},
-        "cloud_agent_host/container/chat_sandbox_workspace.py": {CLAUDE, CODEX, KILO, OPENCODE},
+        "cloud_agent_host/container/sandbox_files.py": {CLAUDE, CODEX, KILO, OPENCODE},
         "cloud_agent_host/driver_errors.py": {ANTIGRAVITY, GROK, KILO, MUSE, PI},
         "cloud_agent_host/drivers.py": {CLAUDE, CODEX},
         "cloud_agent_host/launch/inference.py": {KILO, OPENCODE, PI},
@@ -270,6 +269,8 @@ catalog.RUNTIME_CATALOG += (
         reports_goals=True,
         keeps_notes=True,
         command_tools=("run",),
+        exit_code_line=catalog.ExitCodeLine(r"left with ([0-9]+)$", at_end=True),
+        background_commands=catalog.BackgroundCommands(("look",), ("halt",), {"over": "completed"}),
         context_events={"compaction": ("reported", None)},
         context_snapshot=True,
         input_counts="inclusive",
@@ -283,6 +284,7 @@ cli = "made-up"
 
 #: Asks each owner of a fact in the control plane and the shared package.
 _FACTS = """
+from datetime import UTC, datetime
 from cloud_agent.application.session_fork import _numbers_to_count
 from cloud_agent.context.context_events import event_capabilities
 from cloud_agent.context.context_request import SNAPSHOT_RUNTIMES
@@ -292,6 +294,7 @@ from cloud_agent.domain.trajectory_events import EventReader
 from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES
 from cloud_agent.domain.tool_calls import COMMAND_TOOLS
 from cloud_agent_shared.environment import INFERENCE_NAMES, RESERVED_PREFIXES
+from cloud_agent_shared.trajectory.records import End
 from cloud_agent_shared.model_connections import protocol_plan, runtime_plans
 from cloud_agent_shared.native_memories import keeps_native_memory
 from cloud_agent_shared.plugins import supported_plugin_runtimes, validate_sandbox_plugins
@@ -316,6 +319,20 @@ reader = EventReader(cli)
 counts = {"usage_id": "u", "input_tokens": 5, "cache_read_input_tokens": 3, "output_tokens": 1}
 reader.read(ReportedEvent("usage", counts, 1, None))
 assert any(getattr(record, "facts", {}).get("prompt_tokens") == 5 for record in reader.records)
+launched = {"tool_use_id": "c", "structured_output": {"backgroundTaskId": "b"}}
+failed = {"tool_use_id": "d", "is_error": True, "content": "it left with 7"}
+for name, payload in (
+    ("tool_use", {"name": "run", "id": "c"}),
+    ("tool_result", launched),
+    ("tool_use", {"name": "halt", "id": "s", "input": {"task_id": "b"}}),
+    ("tool_result", {"tool_use_id": "s"}),
+    ("tool_use", {"name": "run", "id": "d"}),
+    ("tool_result", failed),
+):
+    reader.read(ReportedEvent(name, payload, 1, datetime.now(UTC)))
+ends = [record for record in reader.records if isinstance(record, End)]
+assert [end.state for end in ends] == ["done", "stopped", "failed"], ends
+assert ends[-1].facts["exit_code"] == 7
 assert _numbers_to_count({"runtime_id": cli, "latest_native_turn_no": 3}).latest == 3
 assert "MADE_" in RESERVED_PREFIXES and "MADE_API_KEY" in INFERENCE_NAMES
 """

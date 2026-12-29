@@ -19,7 +19,9 @@ import contextlib
 import json
 import os
 import queue
+import select
 import signal
+import socket
 import subprocess
 import threading
 import time
@@ -51,6 +53,9 @@ class FakeAnthropicGateway:
         self.reply_text = "ok"
         #: Shell commands that the next requests are answered with, instead of the text.
         self.commands: deque[str] = deque()
+        #: What the next requests wait for before their answer. One whose event is never set is
+        #: answered by nobody, and ends when the client gives it up, as for a Stop.
+        self.holds: deque[threading.Event] = deque()
         self.response_status = 200
         self.response_statuses: deque[int] = deque()
         self._lock = threading.Lock()
@@ -59,6 +64,17 @@ class FakeAnthropicGateway:
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args: Any) -> None:
                 pass
+
+            def _released(self, hold: threading.Event) -> bool:
+                """Wait for ``hold``; False once the client has closed the connection."""
+                while not hold.wait(0.01):
+                    if select.select([self.connection], [], [], 0)[0]:
+                        try:
+                            if not self.connection.recv(1, socket.MSG_PEEK):
+                                return False
+                        except ConnectionError:
+                            return False
+                return True
 
             # Name fixed by BaseHTTPRequestHandler, not by us.
             def do_POST(self) -> None:
@@ -82,6 +98,10 @@ class FakeAnthropicGateway:
                         if recorder.response_statuses
                         else recorder.response_status
                     )
+                    hold = recorder.holds.popleft() if recorder.holds else None
+                if hold is not None and not self._released(hold):
+                    self.close_connection = True
+                    return
                 if status != 200:
                     failure = json.dumps(
                         {

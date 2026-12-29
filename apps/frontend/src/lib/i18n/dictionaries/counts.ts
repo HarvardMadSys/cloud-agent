@@ -10,6 +10,8 @@ export const countsEn = {
   'teams.memberCount': '{count} members',
   'adminAccounts.totalOne': '1 account',
   'adminAccounts.total': '{count} accounts',
+  'adminAccounts.membersOfOne': '1 member of {team}',
+  'adminAccounts.membersOf': '{count} members of {team}',
   'adminAccounts.mail.sendToOne': 'Send to 1 person',
   'adminAccounts.mail.sendTo': 'Send to {count} people',
   'adminAccounts.mail.scheduleForOne': 'Schedule for 1 person',

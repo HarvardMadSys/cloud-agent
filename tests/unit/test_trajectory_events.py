@@ -529,6 +529,102 @@ def test_a_call_returns_after_the_clock_was_set_back() -> None:
     assert (tool["state"], tool["facts"]["returned_ms"]) == ("done", 0)
 
 
+_LAUNCHED = [
+    ("tool_use", {"name": "Bash", "id": "c", "input": {"command": "make"}}),
+    (
+        "tool_result",
+        {
+            "tool_use_id": "c",
+            "content": "Running in the background",
+            "structured_output": {"backgroundTaskId": "b1"},
+        },
+    ),
+]
+
+
+def _in_seconds(*told: tuple[str, dict[str, Any]], runtime: str = "claude-code") -> dict[str, Any]:
+    """A turn that was told so, one event each second."""
+    return {
+        "runtime": runtime,
+        "events": [
+            {"event_type": name, "payload": payload, "at": str(NOON + timedelta(seconds=n))}
+            for n, (name, payload) in enumerate(told)
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    ("tool", "given", "answer", "state", "ms"),
+    [
+        ("TaskStop", {"task_id": "b1"}, {}, "stopped", 3000),
+        ("KillShell", {"shell_id": "b1"}, {}, "stopped", 3000),
+        # A read says that the work is over, not since when.
+        ("TaskOutput", {"task_id": "b1"}, {"task": {"status": "completed"}}, "done", None),
+        ("TaskOutput", {"task_id": "b1"}, {"task": {"status": "failed"}}, "failed", None),
+        ("BashOutput", {"bash_id": "b1"}, {"status": "killed"}, "stopped", None),
+        ("TaskOutput", {"task_id": "b1"}, {"task": {"status": "running"}}, "open", None),
+        # The stop or the read failed, or was of other work.
+        ("TaskStop", {"task_id": "b1"}, {"is_error": True}, "open", None),
+        ("TaskOutput", {"task_id": "b1"}, {"is_error": True, "status": "completed"}, "open", None),
+        ("TaskStop", {"task_id": "b2"}, {}, "open", None),
+        ("Read", {"task_id": "b1"}, {"status": "completed"}, "open", None),
+    ],
+)
+def test_work_in_the_background_ends_when_the_agent_stops_it_or_reads_that_it_is_over(
+    tool: str, given: dict[str, Any], answer: dict[str, Any], state: str, ms: int | None
+) -> None:
+    is_error = answer.pop("is_error", False)
+    asked = ("tool_use", {"name": tool, "id": "t", "input": given})
+    told = {"tool_use_id": "t", "content": "ok", "is_error": is_error, "structured_output": answer}
+    command, _ = _of("tool", spans_of(_in_seconds(*_LAUNCHED, asked, ("tool_result", told))))
+    assert (command["state"], command.get("duration_ms")) == (state, ms)
+    assert (command["facts"]["task_id"], command["facts"]["returned_ms"]) == ("b1", 1000)
+    assert command["output"] == "Running in the background"
+
+
+def test_an_end_that_is_told_twice_is_no_event_of_its_own() -> None:
+    stop = [
+        ("tool_use", {"name": "TaskStop", "id": "s", "input": {"task_id": "b1"}}),
+        ("tool_result", {"tool_use_id": "s", "content": "Stopped"}),
+    ]
+    ended = {"phase": "background_task_ended", "tool_use_id": "c", "task_id": "b1"}
+    end = ("lifecycle", {**ended, "status": "killed"})
+    for told in ([*stop, end], [end, *stop]):
+        spans = spans_of(_in_seconds(*_LAUNCHED, *told))
+        assert [span["state"] for span in _of("tool", spans)] == ["stopped", "done"]
+        assert not _of("event", spans)
+
+
+def test_an_end_that_is_told_in_a_later_turn_names_the_call_and_its_work() -> None:
+    ended = {"phase": "background_task_ended", "tool_use_id": "c", "task_id": "b1"}
+    [event] = _of("event", spans_of(_in_seconds(("lifecycle", {**ended, "status": "failed"}))))
+    assert (event["name"], event["state"]) == ("background_task_ended", "failed")
+    assert event["facts"] == {"call_id": "c", "task_id": "b1"}
+
+
+@pytest.mark.parametrize(
+    ("runtime", "content", "is_error", "code"),
+    [
+        ("claude-code", "Exit code 3\n" + "x" * 5_000, True, 3),
+        ("claude-code", "Exit code 127", True, 127),
+        ("claude-code", "Exit code 3\nout", False, None),
+        ("claude-code", "said: Exit code 3", True, None),
+        ("pi", '[{"type": "text", "text": "out\\n\\nCommand exited with code 3"}]', True, 3),
+        ("pi", "x" * 5_000 + "\n\nCommand exited with code 3", True, 3),
+        ("pi", "Command exited with code 3, it said", True, None),
+        ("opencode", "Exit code 3\nout\nCommand exited with code 3", True, None),
+    ],
+)
+def test_the_exit_code_that_a_failed_result_states_is_read(
+    runtime: str, content: str, is_error: bool, code: int | None
+) -> None:
+    call = ("tool_use", {"name": "bash", "id": "c", "input": {"command": "make"}})
+    result = ("tool_result", {"tool_use_id": "c", "content": content, "is_error": is_error})
+    [command] = _of("tool", spans_of(_in_seconds(call, result, runtime=runtime)))
+    assert command["facts"].get("exit_code") == code
+    assert command["state"] == ("failed" if is_error else "done")
+
+
 def test_the_attempts_own_count_says_which_answers_it_covers() -> None:
     """A result of Claude Code counts the answers since the one before it, and more may follow."""
     counts = {"input_tokens": 5, "output_tokens": 1}

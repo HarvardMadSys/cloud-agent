@@ -29,10 +29,8 @@ function background(taskId: string, command: string, outputPath?: string): Agent
     detail: command,
     input: { command, run_in_background: true },
     output: [`Command running in background with ID: ${taskId}.`],
-    structuredOutput: {
-      backgroundTaskId: taskId,
-      ...(outputPath ? { backgroundOutputPath: outputPath } : {}),
-    },
+    taskId,
+    ...(outputPath ? { structuredOutput: { backgroundOutputPath: outputPath } } : {}),
     resultState: 'received',
   };
 }

@@ -1,6 +1,7 @@
 'use client';
 import type { ReactNode } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
+import { Button } from '@/components/ui/Button';
 import { useAuthConfig } from './useAuthConfig';
 import { AccountFrame, AccountNotice } from './AccountFrame';
 
@@ -11,9 +12,7 @@ export function LocalAccountGate({ children }: { children: ReactNode }) {
     return (
       <AccountFrame title={t('account.unavailable')}>
         <AccountNotice error>{error}</AccountNotice>
-        <button className="ui-button ui-button-secondary" onClick={retry}>
-          {t('common.retry')}
-        </button>
+        <Button onClick={retry}>{t('common.retry')}</Button>
       </AccountFrame>
     );
   if (!config)

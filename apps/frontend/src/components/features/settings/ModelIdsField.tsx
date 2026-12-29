@@ -6,6 +6,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { connectionReason, connectionAgentNames } from './modelConnectionDisplay';
 import type { ModelChecks, ModelCheckState } from '@/lib/api/modelConnectionEdits';
 import type { ModelStatus } from '@/lib/api/modelConnections';
@@ -206,14 +207,13 @@ export function ModelIdsField({
                 spellCheck={false}
                 autoComplete="off"
               />
-              <button
-                type="button"
+              <Button
                 onClick={add}
                 disabled={disabled || full || !draft.trim()}
-                className="ui-button ui-button-secondary shrink-0"
+                className="shrink-0"
               >
                 {t('connections.addModel')}
-              </button>
+              </Button>
             </div>
           </>
         )}

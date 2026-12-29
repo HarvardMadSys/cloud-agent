@@ -28,8 +28,8 @@ function startedInBackground(taskId: string, command: string) {
       `Command running in background with ID: ${taskId}. Output is being written to: ${path}`,
       {
         state: 'open',
-        facts: { returned_ms: 40 },
-        data: { structured_output: { backgroundTaskId: taskId, backgroundOutputPath: path } },
+        facts: { task_id: taskId, returned_ms: 40 },
+        data: { structured_output: { backgroundOutputPath: path } },
       },
     ),
     text("It's running in the background. I'll say done when it ends."),

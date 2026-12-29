@@ -17,6 +17,7 @@ import { createAgentReadScope } from '@/lib/api/agentReadScope';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import type { ShownTasks } from '@/lib/api/shownTasks';
 import { recordedJob } from '@/components/features/agents/adapt/recordedJob';
+import { createReadsPace, REFUSED_REST_MS } from './readsPace';
 import type { SidebarConversation } from './useConversationList';
 import {
   AHEAD_RETRY_MS,
@@ -271,5 +272,37 @@ describe('a read ahead that fails', () => {
     vi.advanceTimersByTime(AHEAD_RETRY_MS);
     await read(rows);
     expect(shownTasks.get('a-1')).toBeDefined();
+  });
+});
+
+// Each at a day of its own, long before the other tests: a refusal is remembered for a day.
+describe('after an answer that there were too many requests', () => {
+  it('no task is read for a while, whatever the browser has on record', async () => {
+    vi.setSystemTime(Date.UTC(2020, 0, 1));
+    has('a-1');
+    has('b-1');
+    answerOnce('row', refusal(429));
+    await read([row('a-1')]);
+    forgetAsked();
+    await read([row('b-1')]);
+    expect(server.requests).toEqual([]);
+    await vi.advanceTimersByTimeAsync(REFUSED_REST_MS);
+    expect(asked('row')).toEqual(['b-1']);
+  });
+
+  it('the further pages of a long log wait too', async () => {
+    vi.setSystemTime(Date.UTC(2020, 0, 5));
+    has('a-1');
+    for (const id of [1, 2]) says('a-1', id, `Attempt ${id}`);
+    server.pageSize = 1;
+    const first = hold('steps');
+    await read([row('a-1')]);
+    createReadsPace().refused();
+    await first.release();
+    await settle();
+    expect(asked('steps')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(REFUSED_REST_MS);
+    expect(asked('steps')).toHaveLength(2);
+    expect(keptTexts('a-1')).toEqual(['Attempt 1', 'Attempt 2']);
   });
 });

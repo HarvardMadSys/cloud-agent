@@ -24,7 +24,7 @@ const STATUS_LABEL: Record<CommandExecutionApi['status'], TranslationKey> = {
   running: 'executions.status.running',
   completed: 'executions.status.completed',
   failed: 'executions.status.failed',
-  cancelled: 'executions.status.cancelled',
+  stopped: 'executions.status.stopped',
   left_running: 'executions.status.leftRunning',
   unknown: 'executions.status.unknown',
 };

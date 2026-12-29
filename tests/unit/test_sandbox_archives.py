@@ -114,6 +114,7 @@ def _members() -> tuple[SharedMemberManifest, ...]:
 class _Manager:
     def __init__(self, spec: ChatSandboxSpec, *, running: bool) -> None:
         self.backend = SimpleNamespace(image="sha256:image", runtime="runc")
+        self.files = self.markers = self
         self.current = _inspection(spec, running=running)
         self.payloads: dict[str, bytes] = {
             "/workspace": b"workspace docker archive",

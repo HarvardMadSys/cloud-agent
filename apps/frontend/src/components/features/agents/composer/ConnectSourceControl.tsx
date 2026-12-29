@@ -21,6 +21,12 @@ const COPY = {
     title: 'connect.titleReading',
     body: 'connect.bodyReading',
   },
+  withheld: {
+    title: 'connect.titleWithheld',
+    body: 'connect.bodyWithheld',
+    action: 'connect.actionWithheld',
+    pending: 'connect.leaving',
+  },
   github: {
     title: 'connect.titleUnreachable',
     body: 'connect.bodyUnreachable',
@@ -30,8 +36,9 @@ const COPY = {
 } as const;
 
 // A notice above the composer for what a repository still `needs` before it can be chosen: the
-// App's access to it, the deployment's App to load again or GitHub to finish its list, which need
-// nothing from the user, or GitHub to answer, which the user may ask for again.
+// App's access to it, what GitHub withholds, which the integrations explain, the deployment's App
+// to load again or GitHub to finish its list, which need nothing from the user, or GitHub to
+// answer, which the user may ask for again.
 export function ConnectSourceControl({
   needs,
   onAction,

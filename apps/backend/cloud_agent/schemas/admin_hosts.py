@@ -130,6 +130,10 @@ class AgentRunnerHost(BaseModel):
         default_factory=dict,
         description="Runtime settings set for this server, which win over the global values.",
     )
+    settings_revision: int = Field(
+        0,
+        description="Raised by one with each change of `settings_desired` or of the turns at once.",
+    )
     settings_applied: dict[str, int | float] | None = Field(
         None, description="Settings the host last reported applying; null means not reported."
     )
@@ -233,6 +237,9 @@ class ListAgentRunnerHostsResponse(BaseModel):
     )
     host_settings: dict[str, int] = Field(
         default_factory=dict, description="Runtime settings set for every server."
+    )
+    host_settings_revision: int = Field(
+        0, description="Raised by one with each change of `host_settings` or `active_host`."
     )
     host_setting_definitions: list[HostSettingDefinition] = Field(
         default_factory=list,

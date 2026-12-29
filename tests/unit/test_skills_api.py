@@ -16,9 +16,10 @@ from fastapi.testclient import TestClient
 from cloud_agent.api import skills
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
+from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.skills import imports, models
 from cloud_agent.skills.imports import SkillImportNotFound
-from cloud_agent.skills.models import SkillConflict
+from cloud_agent.skills.models import SkillConflict, SkillError
 
 NOW = datetime.now(UTC)
 ROW = {
@@ -53,6 +54,7 @@ def api():
     storage = SimpleNamespace(skills=repository, source_control=SimpleNamespace())
     app = FastAPI()
     app.include_router(skills.router)
+    install_domain_errors(app)
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "owner"}
     app.dependency_overrides[get_storage] = lambda: storage
     app.dependency_overrides[get_agent_app_credentials] = lambda: None
@@ -233,7 +235,7 @@ async def test_private_import_checks_entitlement_before_minting_credentials(monk
     entitled = AsyncMock(side_effect=RepoNotAllowed("Not allowed"))
     monkeypatch.setattr(skills, "fetch_github_skill", fetch)
     monkeypatch.setattr(skills, "require_entitled_repo", entitled)
-    with pytest.raises(ValueError, match="cannot access"):
+    with pytest.raises(SkillError, match="cannot access"):
         await skills._github_preview(
             "https://github.com/example/private",
             user_id="other",

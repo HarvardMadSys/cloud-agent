@@ -45,6 +45,7 @@ const connections: ComputeConnection[] = [
 ];
 // Settings names the one SSH key every machine, this node included, signs in with.
 const named: ComputeCatalog = {
+  revision: 0,
   secret_store_configured: false,
   deployment_profiles: [],
   providers: [],
@@ -88,6 +89,7 @@ beforeEach(() => {
   sessionStorage.clear();
   vi.clearAllMocks();
   vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+    revision: 0,
     available: true,
     deployment_sha: 'c'.repeat(40),
     blocked_reasons: [],
@@ -105,6 +107,7 @@ afterEach(cleanup);
 describe('Server setup', () => {
   it('prefills deployment machine addresses and creates setup from edits without release uploads or manual secrets over SSH connections only', async () => {
     vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+      revision: 0,
       available: true,
       deployment_sha: 'c'.repeat(40),
       blocked_reasons: [],
@@ -164,6 +167,7 @@ describe('Server setup', () => {
 
   it('shows the deployment blocker and keeps manual setup available', async () => {
     vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+      revision: 0,
       available: false,
       deployment_sha: null,
       blocked_reasons: [
@@ -210,6 +214,7 @@ describe('Server setup', () => {
 
   it('opens the collapsed SSH port an automatic setup refuses', async () => {
     vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+      revision: 0,
       available: true,
       deployment_sha: 'c'.repeat(40),
       blocked_reasons: [],
@@ -232,6 +237,7 @@ describe('Server setup', () => {
   // address comes from the deployment and is asked for only when it gave none.
   it("names this node's address and keeps it as an override, open only when none is known", async () => {
     vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+      revision: 0,
       available: true,
       deployment_sha: 'c'.repeat(40),
       blocked_reasons: [],
@@ -252,6 +258,7 @@ describe('Server setup', () => {
     known.unmount();
 
     vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+      revision: 0,
       available: true,
       deployment_sha: 'c'.repeat(40),
       blocked_reasons: [],
@@ -326,6 +333,7 @@ describe('Server setup', () => {
 
   it('restores server-side defaults and resumes the pending request only after submission', async () => {
     vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+      revision: 0,
       available: true,
       deployment_sha: 'c'.repeat(40),
       blocked_reasons: [],
@@ -350,6 +358,7 @@ describe('Server setup', () => {
 
   it('resumes a pending request with the key it started with, even after the one key changed', async () => {
     vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+      revision: 0,
       available: true,
       deployment_sha: 'c'.repeat(40),
       blocked_reasons: [],
@@ -379,6 +388,7 @@ describe('Server setup', () => {
   it('starts a new setup with the one key named now', async () => {
     vi.mocked(api.createAutomaticComputeSetup).mockRejectedValue(new Error('Try again.'));
     vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+      revision: 0,
       available: true,
       deployment_sha: 'c'.repeat(40),
       blocked_reasons: [],
@@ -420,6 +430,7 @@ describe('Server setup', () => {
     expect(original).toEqual({ ...savedParameters, request_id: expect.any(String) });
     initial.unmount();
     vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+      revision: 0,
       available: true,
       deployment_sha: 'c'.repeat(40),
       blocked_reasons: [],
@@ -448,6 +459,7 @@ describe('Server setup', () => {
 
   it('reuses completed setup defaults for a control machine only without creating capacity until explicitly submitted', async () => {
     vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+      revision: 0,
       available: true,
       deployment_sha: 'c'.repeat(40),
       blocked_reasons: [],
@@ -481,6 +493,7 @@ describe('Server setup', () => {
 
   it('starts a fresh request for unchanged settings when the administrator explicitly restarts', async () => {
     vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+      revision: 0,
       available: true,
       deployment_sha: 'c'.repeat(40),
       blocked_reasons: [],
@@ -501,6 +514,7 @@ describe('Server setup', () => {
 
 describe('the SSH key automatic setup reaches this node with', () => {
   const catalog: ComputeCatalog = {
+    revision: 0,
     secret_store_configured: true,
     ssh_connection_id: null,
     deployment_profiles: [],

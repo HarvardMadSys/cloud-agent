@@ -111,8 +111,6 @@ def parse_skill_document(content: str) -> SkillContent:
         # Text only, which is all a name and a description are: the safe loader would also
         # expand merged aliases, where a few hundred bytes can fill the process's memory.
         metadata = yaml.load(match[1], Loader=_FrontMatterLoader)
-    except SkillError:
-        raise
     except (yaml.YAMLError, RecursionError, ValueError, OverflowError) as exc:
         # The last two: a quoted escape past the last Unicode character.
         raise SkillError("SKILL.md has invalid YAML frontmatter.") from exc
@@ -190,8 +188,6 @@ async def fetch_github_skill(
             "GitHub could not return this skill. Check access or try again later."
         ) from exc
     except (httpx.HTTPError, UnicodeError, json.JSONDecodeError, binascii.Error, ValueError) as exc:
-        if isinstance(exc, SkillError):
-            raise
         raise SkillError(
             "Could not read SKILL.md from GitHub. Check the file and try again."
         ) from exc

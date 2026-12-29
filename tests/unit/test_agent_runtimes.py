@@ -893,6 +893,35 @@ def test_pi_failed_tool_result_reports_the_error_flag():
     (event,) = PiRuntime().parse_events(line)
     assert event.event_type == "tool_result"
     assert event.payload["is_error"] is True
+    assert "exit_code" not in event.payload
+
+
+@pytest.mark.parametrize(
+    ("output", "end", "result", "code"),
+    [
+        ("x" * 10_000, "\n\nCommand exited with code 3", {}, 3),
+        ("", "Command exited with code 127", {}, 127),
+        ("x", "\n\nCommand timed out after 5 seconds", {}, None),
+        ("Command exited with code 3", "\n\nCommand aborted", {}, None),
+        ("x", "\n\nCommand exited with code 3", {"isError": False}, None),
+        ("x", "\n\nCommand exited with code 3", {"toolName": "read"}, None),
+    ],
+    ids=["long", "no output", "timed out", "aborted", "no error", "no command"],
+)
+def test_pis_failed_command_keeps_the_exit_code_that_ends_its_result(output, end, result, code):
+    """The end of a long result is not kept, and only it names the code."""
+    message = {
+        "role": "toolResult",
+        "toolCallId": "c-1",
+        "toolName": "bash",
+        "content": [{"type": "text", "text": output + end}],
+        "isError": True,
+        **result,
+    }
+    (event,) = PiRuntime().parse_events(json.dumps({"type": "message_end", "message": message}))
+    kept = cut_once_masked(event.payload, SecretRedactor({}))
+    assert kept.get("exit_code") == code
+    assert len(kept["content"]) < 4_100
 
 
 @pytest.mark.parametrize("message", [{}, {"responseId": 7}])

@@ -108,6 +108,11 @@ FACTS: Final[Mapping[str, Check]] = {
     # name it, ``server`` the MCP server that has the tool, and ``status`` the runtime's own word
     # for how it went.
     "call_id": is_name,
+    # Work that goes on after its call returned. ``task_id`` is the runtime's own id of it, on that
+    # call and on what a later turn told of its end, and ``about_task`` the same id on a call that
+    # reads the work or stops it.
+    "task_id": is_name,
+    "about_task": is_name,
     # A text or reasoning. The runtime's own id of it, by which its pieces find it.
     "block_id": is_name,
     "server": is_name,

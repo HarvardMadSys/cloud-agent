@@ -45,6 +45,7 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getAgentGoal: vi.fn(),
   getAgentJobThread: vi.fn(),
   listAgentConversations: vi.fn(),
+  listSideChats: vi.fn(async () => []),
   readTrajectoryPage: vi.fn(async () => ({ attempts: [], next: null })),
   readTrajectory: vi.fn(async () => []),
   readAttemptRecords: vi.fn(async () => []),

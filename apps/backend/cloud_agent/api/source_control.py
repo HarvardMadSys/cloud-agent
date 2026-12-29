@@ -36,10 +36,11 @@ from cloud_agent.schemas.integrations import (
     SourceControlIntegrationsResponse,
     SourceControlProviderResponse,
     SourceControlRepository,
+    WithheldRepositories,
 )
 from cloud_agent.settings import setting_env
 from cloud_agent.source_control.entitlement import (
-    RepoNotAllowed,
+    ListedRepositories,
     list_repositories,
     repos_for_user,
     require_entitled_repo,
@@ -49,6 +50,7 @@ from cloud_agent.source_control.github_app import (
     RepositoryCreationError,
     UserAuthorizationRevoked,
 )
+from cloud_agent.source_control.github_refusals import sign_on_address
 from cloud_agent.source_control.github_user_token import (
     UserTokenUnavailable,
     forget_revoked_token,
@@ -405,6 +407,24 @@ async def _complete_gitlab_connection(
     return connection_id, profile, projects
 
 
+def _withheld_repositories(
+    listed: ListedRepositories, app_credentials: Any
+) -> list[WithheldRepositories]:
+    """The organizations that keep repositories from the user, as the web page is told of them."""
+    found = []
+    for withheld in listed.withheld:
+        organization = withheld.organization
+        signs_on = withheld.reason == "single_sign_on" and app_credentials.serves_github_com
+        found.append(
+            WithheldRepositories(
+                organization=organization,
+                reason=withheld.reason,
+                sign_on_url=sign_on_address(organization) if signs_on and organization else None,
+            )
+        )
+    return found
+
+
 async def _source_control_providers(
     *,
     user_id: str,
@@ -470,7 +490,11 @@ async def _source_control_providers(
     if github_connected and listed.reconnect and github_error is None:
         github_error_code = "reconnect"
         github_error = "GitHub access has ended. Reauthorize GitHub."
-    elif github_connected and not (listed.complete or listed.reading) and github_error is None:
+    elif (
+        github_connected
+        and not (listed.complete or listed.reading or listed.withheld)
+        and github_error is None
+    ):
         github_error_code = "unreachable"
         github_error = "GitHub repositories are temporarily unavailable."
     return [
@@ -498,6 +522,7 @@ async def _source_control_providers(
             ],
             error=github_error,
             error_code=github_error_code,
+            withheld=_withheld_repositories(listed, app_credentials) if github_connected else [],
             repositories_reading=github_connected and listed.reading,
             load_status=github_load_status,
         ),
@@ -852,12 +877,9 @@ async def list_repo_branches(
     it would enumerate any covered repository.
     """
     job_store = require_store(store)
-    try:
-        await require_entitled_repo(
-            repo, user["user_id"], store=job_store.source_control, app_credentials=app_credentials
-        )
-    except RepoNotAllowed as exc:
-        raise typed_error(403, "repo_not_allowed", str(exc)) from exc
+    await require_entitled_repo(
+        repo, user["user_id"], store=job_store.source_control, app_credentials=app_credentials
+    )
     if app_credentials is None:
         return RepoBranchesResponse()
     try:

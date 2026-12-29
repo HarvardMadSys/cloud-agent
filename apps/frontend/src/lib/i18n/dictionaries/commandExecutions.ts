@@ -22,7 +22,7 @@ export const commandExecutionsEn = english({
   'executions.rail.settled': 'settled executions',
   'executions.rail.failed': 'failed',
   'executions.rail.failedTip':
-    'failed ÷ settled; a command that was cancelled, left running or lost is in neither.',
+    'failed ÷ settled; a command that was stopped, left running or lost is in neither.',
   'executions.rail.cumulative': 'cumulative duration',
   'executions.rail.cumulativeTip':
     'The sum of the durations actually available, not the task’s wall time.',
@@ -43,7 +43,7 @@ export const commandExecutionsEn = english({
   'executions.status.running': 'Running',
   'executions.status.completed': 'Completed',
   'executions.status.failed': 'Failed',
-  'executions.status.cancelled': 'Cancelled',
+  'executions.status.stopped': 'Stopped',
   'executions.status.leftRunning': 'Left running',
   'executions.status.unknown': 'Unknown',
   'executions.exit': 'exit {code}',

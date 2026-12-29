@@ -7,6 +7,7 @@ import hashlib
 import json
 
 import pytest
+from tests.support.audit import BY_ADMIN
 
 from cloud_agent.application.compute_setup import AutomaticComputeSetup
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
@@ -216,7 +217,7 @@ async def test_a_finished_setup_stays_finished_after_one_of_its_slots_is_removed
         await _save_profile(repo, "second-slot", slot=1),
     ]
     await repo.save_setup_request(
-        {"request": {"request_id": _REQUEST, "slots": 2}, "source_commit": commit},
+        {"request": {"request_id": _REQUEST, "slots": 2}, "source_commit": commit}, **BY_ADMIN
     )
     assert (await setup.read_status())["pending_request_id"] == _REQUEST
 

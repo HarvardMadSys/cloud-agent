@@ -12,6 +12,11 @@ export function endOf({ started_at: start, duration_ms: length }: Span): string 
   return length === 0 ? start : new Date(Date.parse(start) + length).toISOString();
 }
 
+/** Whether a call started a command or a subagent that goes on after it returned. */
+export function startsWork({ facts }: Span): boolean {
+  return facts.task_id !== undefined;
+}
+
 /** How long a call took to return. A background command goes on after that. */
 export function callDuration(call: Span): number | null {
   return call.facts.returned_ms ?? call.duration_ms;

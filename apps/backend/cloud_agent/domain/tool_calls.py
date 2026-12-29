@@ -15,6 +15,7 @@ from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from cloud_agent_shared.trajectory.records import Ending
     from cloud_agent_shared.trajectory.spans import Span
 
 FileUse = Literal["read", "write", "edit", "search", "image"]
@@ -100,6 +101,8 @@ class CommandCall:
     cwd: str | None
     #: Its work went on after it returned, or it was asked to go on so.
     background: bool
+    #: How its work ended, if that was told in a later turn.
+    ended_later: Ending | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -49,6 +49,8 @@ class SpanFacts(TypedDict, total=False):
     input_truncated: bool
     output_truncated: bool
     call_id: str
+    task_id: str
+    about_task: str
     block_id: str
     server: str
     status: str

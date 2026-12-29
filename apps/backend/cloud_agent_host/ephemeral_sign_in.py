@@ -190,7 +190,7 @@ class _DockerEphemeralSignInRunner:
             container_id = created.container_id
             inspection = self._manager.start(spec)
             container_id = inspection.container_id
-            self._manager.ensure_private_member_collections(spec)
+            self._manager.files.ensure_private_member_collections(spec)
             if needs_copy and version:
                 ensure_downloaded_runtime_once(self._manager.commands, spec, runtime_id, version)
             _prepare_member_home(self._manager, spec, runtime_id=runtime_id, thread_id=thread_id)

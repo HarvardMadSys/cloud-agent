@@ -355,7 +355,7 @@ describe('CommandExecutions', () => {
   });
 
   it.each([
-    ['cancelled', 'Cancelled'],
+    ['stopped', 'Stopped'],
     ['left_running', 'Left running'],
     ['unknown', 'Unknown'],
   ] as const)('says that a command is %s, and does not call it failed', async (status, words) => {

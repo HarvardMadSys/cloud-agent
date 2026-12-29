@@ -115,7 +115,7 @@ def test_repeated_listing_finishes_once_and_allows_discard(node: Node, monkeypat
     node.docker("network", "rm", network_id)
     archived = []
     monkeypatch.setattr(
-        manager,
+        manager.markers,
         "read_stopped_final_archive_marker_optional",
         lambda *_args, **_kwargs: b"completed",
     )

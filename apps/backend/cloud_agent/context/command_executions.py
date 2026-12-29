@@ -27,7 +27,7 @@ CommandFilter = Literal["all", "failed", "slow", "background"]
 CommandSort = Literal["latest", "slowest"]
 #: ``left_running``: the turn ended and its background work went on. ``unknown``: the attempt was
 #: over before the call returned.
-CommandStatus = Literal["running", "completed", "failed", "cancelled", "left_running", "unknown"]
+CommandStatus = Literal["running", "completed", "failed", "stopped", "left_running", "unknown"]
 
 #: "Slow" from this many milliseconds, as in bowenliang123/dsh-context (Apache-2.0).
 SLOW_COMMAND_MS: Final = 10_000
@@ -193,11 +193,11 @@ class _Command:
         )
 
 
-#: How a command ended, by the state of its span.
+#: How a command ended, by the state of its span or of what told of its end.
 _ENDED: Final[dict[str, CommandStatus]] = {
     "done": "completed",
     "failed": "failed",
-    "stopped": "cancelled",
+    "stopped": "stopped",
 }
 _FILTERS: Final[dict[CommandFilter, Callable[[_Command], bool]]] = {
     "all": lambda _: True,
@@ -271,9 +271,7 @@ def _view(
     job_id: str, read: ConversationCalls[CommandCall], query: CommandQuery
 ) -> tuple[CommandExecutions, list[_Command]]:
     """All but the page's own rows, and the commands of the page."""
-    commands = [
-        _Command(told, parse_program(told.command), _status(told.call)) for told in read.calls
-    ]
+    commands = [_Command(told, parse_program(told.command), _status(told)) for told in read.calls]
     words = query.q.strip().lower()
     narrowed = [
         command
@@ -312,9 +310,11 @@ def _view(
     ), page
 
 
-def _status(call: ToolCall) -> CommandStatus:
-    if call.span.state != "open":
-        return _ENDED[call.span.state]
+def _status(told: CommandCall) -> CommandStatus:
+    call = told.call
+    state = told.ended_later or call.span.state
+    if state != "open":
+        return _ENDED[state]
     if call.attempt_status == "running":
         return "running"
     left = call.attempt_status == "finished" and "returned_ms" in call.span.facts

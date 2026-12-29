@@ -36,7 +36,7 @@ export function useSubagentPane({
   activityVisible: boolean;
 }) {
   const { tab, wideLayout, workspaceOpen, inspector, subagentsOpen } = panels;
-  const { setSubagentsOpen, setWorkspaceOpen, setInspector, setActivityOpen } = panels;
+  const { setSubagentsOpen, showSubagents } = panels;
   const { subagents } = overview;
   const available = wideLayout && tab === 'chat' && subagents.length > 0;
   const visible =
@@ -69,11 +69,8 @@ export function useSubagentPane({
       );
       return;
     }
-    setInspector(null);
-    setWorkspaceOpen(false);
-    setActivityOpen(false);
-    setSubagentsOpen(true);
-  }, [holdReading, setActivityOpen, setInspector, setSubagentsOpen, setWorkspaceOpen, visible]);
+    showSubagents();
+  }, [holdReading, setSubagentsOpen, showSubagents, visible]);
   return {
     /** How many boxes the pane shows, or would; 0 where it cannot show. */
     count: available ? subagents.length : 0,

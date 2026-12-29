@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from botocore.exceptions import BotoCoreError, ClientError
 
+from cloud_agent.domain.errors import Refused
 from cloud_agent.sandbox_archive.sandbox_archive import regional_s3_client
 from cloud_agent.schemas.archive_requests import ARCHIVE_REQUEST_EXPIRES_S
 
@@ -40,8 +41,15 @@ class ArchiveStorageUnavailable(RuntimeError):
     """S3 could not be asked, or refused the control plane's own request."""
 
 
-class ArchiveVersioningDisabled(RuntimeError):
+class ArchiveVersioningDisabled(Refused):
     """The archive bucket does not keep object versions, so no write is signed."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "conflict",
+            "archive_versioning_disabled",
+            "The archive bucket must keep object versions before archives are written.",
+        )
 
 
 class _S3Client(Protocol):
@@ -161,7 +169,7 @@ class ArchiveSigner:
             reuse = VERSIONING_RECHECK_S if enabled else VERSIONING_REFUSAL_RECHECK_S
             if self._clock() - checked_at < reuse:
                 if not enabled:
-                    raise ArchiveVersioningDisabled("archive bucket versioning is not enabled")
+                    raise ArchiveVersioningDisabled
                 return
         owner = (
             {"ExpectedBucketOwner": policy.expected_bucket_owner}
@@ -179,4 +187,4 @@ class ArchiveSigner:
             # Only the current policy's answer is worth keeping.
             self._versioning = {identity: (enabled, self._clock())}
         if not enabled:
-            raise ArchiveVersioningDisabled("archive bucket versioning is not enabled")
+            raise ArchiveVersioningDisabled
