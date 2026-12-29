@@ -9,11 +9,7 @@ import { useRead } from '@/components/providers/useRead';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
 import { accountDisplayName } from '@/components/features/profile/accountName';
 import { useUserProfile } from '@/components/features/profile/useUserProfile';
-import {
-  SettingsGroup,
-  SettingsLoading,
-  SettingsSection,
-} from '@/components/ui/SettingsRows';
+import { SettingsGroup, SettingsLoading, SettingsSection } from '@/components/ui/SettingsRows';
 import { authOptions, ownAccount } from '@/components/features/agents/accountReads';
 import { Badge } from '@/components/ui/Badge';
 import { StatusText } from '@/components/ui/StatusText';

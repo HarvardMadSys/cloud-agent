@@ -750,13 +750,9 @@ the downgrade changes nothing.
 The revision locks only the rows it deletes, which no request needs. It waits at
 most five seconds for each lock and fails without a change when it cannot get
 one; apply it again. The control plane being replaced serves on it until its
-replacement does, but still makes copies in that time. Once it is stopped, run
-the revision's statement again to delete those too; it can be run any number of
-times:
-
-```sql
-DELETE FROM agent_model_connection_scan_keys;
-```
+replacement does, but still makes copies in that time.
+[`0198_drop_unused_tables`](#two-unused-tables-and-four-unused-columns-are-dropped)
+deletes those with the table.
 
 Database backups made before the upgrade still hold the copies.
 
@@ -1092,6 +1088,35 @@ of email and phone sign-up, but against **Sign-ups through the sign-in provider 
 address**: 50 an hour and 100 a day. The defaults assume a provider that limits who
 gets an account there. If anyone can make one, lower both under
 **Admin → Settings**.
+
+### Two unused tables and four unused columns are dropped
+
+`0198_drop_unused_tables` drops what nothing reads:
+
+- `agent_native_session_edges`, one row for each Fork made by a control plane
+  built before commit `3318658e5`. `agent_session_forks` still says from which
+  native session each Fork came;
+- `agent_model_connection_scan_keys`, which held the
+  [copies of owners' model keys](#copies-of-owners-model-keys-are-deleted);
+- `goal_repair_round`, `goal_report_evidence` and `goal_report_digest` of
+  `agent_jobs`, and `slot_policy` of `agent_cloudlab_autoscaling_policy`.
+
+The rows and values are deleted for good. The downgrade puts the tables and the
+columns back, empty.
+
+A control plane built before commit `3318658e5` still writes to them, so it
+cannot serve on this revision. When replacing one, stop its writers before
+applying the revision, as
+[applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
+describes. A later one serves on it until its replacement does. Right after the
+revision, the first read of the autoscaling settings can fail, about once in each
+process, and works when repeated. An autoscaling pass reads them, and so do the
+Admin pages when they show the settings, save them, or list the saved setups.
+
+The revision changes only the catalog and locks one table in use at a time. It
+waits at most five seconds for each lock. When it cannot get one it fails, and
+what it dropped until then stays dropped; the running control plane serves in
+that state too. Apply it again to drop the rest.
 
 ### Servers keep 5 GiB free for new sandboxes
 

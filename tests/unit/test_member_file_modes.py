@@ -16,12 +16,8 @@ from tests.support.owners import launch_connection
 
 from cloud_agent_host import resident_transport
 from cloud_agent_host.container import chat_sandbox_members
-from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_UID_BASE,
-    ChatSandboxManager,
-    ChatSandboxSpec,
-)
-from cloud_agent_host.container.chat_sandbox_models import MEMBER_TMPFS_ROOT
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_TMPFS_ROOT, MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.member_setup.member_homes import (
     close_member_home_step,

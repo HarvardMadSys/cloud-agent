@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
-import { answerQueue, pageConfig } from '@/test/jobDetailPage';
+import { answerQueue, laterTurn, pageConfig } from '@/test/jobDetailPage';
+import { answerConversation, ReadTaskPage } from '@/test/readTaskPage';
+import { deferred } from '@/test/deferred';
 import { displayJob } from '@/test/displayJob';
 import { terminal, openedTerminal } from '@/test/terminals';
 import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentConfig, openAgentTerminal, streamAgentTerminal } from '@/lib/api/agents';
-import { submitThreadMessage } from '@/lib/api/pendingMessages';
+import { submitThreadMessage, type ThreadMessageResultApi } from '@/lib/api/pendingMessages';
 import { jobRow } from '@/test/agentJobs';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from '@/components/features/agents/types';
@@ -134,6 +136,38 @@ describe('the sign-in on a turn that failed for want of it', () => {
     );
     expect(openAgentTerminal).toHaveBeenCalledOnce();
     expect(submitThreadMessage).toHaveBeenCalledOnce();
+  });
+
+  it('moves the page to the new turn, also when it was left meanwhile and opened again', async () => {
+    const failed = jobRow({
+      id: 'ajob_sign',
+      thread_id: 'athr_sign',
+      task_prompt: 'Write the schema notes',
+      state: 'failed',
+      conversation_state: 'failed',
+      detail: DETAIL,
+      runtime: 'codex',
+      model: 'gpt-5.5',
+      model_connection_id: 'sub_codex',
+    });
+    const jobs = [failed];
+    answerConversation(jobs);
+    const sent = deferred<ThreadMessageResultApi>();
+    vi.mocked(submitThreadMessage).mockReturnValue(sent.promise);
+    const onNewerTurn = vi.fn();
+    const page = <ReadTaskPage jobId="ajob_sign" onNewerTurn={onNewerTurn} />;
+    const view = render(page);
+    await screen.findByText('Your message will be sent again automatically after sign-in.');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT' }));
+    await waitFor(() => expect(submitThreadMessage).toHaveBeenCalledOnce());
+    view.unmount();
+
+    render(page);
+    await screen.findByText('Your message will be sent again automatically after sign-in.');
+    const next = laterTurn({ thread_id: 'athr_sign', state: 'running' });
+    jobs.push(next);
+    await act(async () => sent.resolve({ pending: null, job: next }));
+    await waitFor(() => expect(onNewerTurn).toHaveBeenCalledWith(next.id));
   });
 });
 

@@ -1039,7 +1039,7 @@ credential.
 | Action | Effect |
 | --- | --- |
 | `Pause` | The Host takes no new turns, and none for the sandboxes it holds; running turns finish, and its sandboxes stay. `Resume` puts it back to work. |
-| `Remove server` | Revokes the Host credential and leaves the machine intact. Its running turns, environment tests and prebuilds finish first; waiting for a test or a prebuild takes at most 30 minutes. If another Host can take its sandboxes, the Host first moves them out as [before a lease ends](#moving-sandboxes-out-before-a-lease-ends): it shows `removing`, takes no new work, stops each idle sandbox into a checkpoint for handover, and is revoked once none is left and its work has finished. Stopped sandboxes covered by a checkpoint move when it is revoked. Before leaving any sandbox behind, because no Host can take it or it can never move, the dialog asks; removing anyway leaves it on the Host until the Host is set up again, since a removed Host cannot come back by itself. A Host that has neither registered nor reported for 10 minutes is revoked at once. |
+| `Remove server` | Revokes the Host credential and leaves the machine intact. Its running turns, environment tests and prebuilds finish first; waiting for a test or a prebuild takes at most 30 minutes. If another Host can take its sandboxes, the Host first moves them out as [before a lease ends](#moving-sandboxes-out-before-a-lease-ends): it shows `removing`, takes no new work, stops each idle sandbox into a checkpoint for handover, and is revoked once none is left and its work has finished. Stopped sandboxes covered by a checkpoint move when it is revoked. The dialog asks first and names the reason if no other Host can take a sandbox now, if checkpoints are off, if the Host has not applied the latest archive settings, or if a sandbox can never move. Removed anyway, a stopped sandbox covered by a checkpoint waits until another Host joins, because its old Host does not take it back, and any other sandbox stays on the Host until the Host is set up again, since a removed Host cannot come back by itself. A Host that has neither registered nor reported for 10 minutes is revoked at once. |
 | `Keep server` | Returns a `removing` Host to work; moved sandboxes stay where they are. |
 | `Remove server`, while `removing` | Revokes a `removing` Host at once. Its running turns are requeued once, or marked lost if they may already have run; its environment tests and prebuilds fail, and unmoved sandboxes stay on it. |
 | `Forget` | Under **Removed**, over the list of servers, which says why, when and by whom each was taken out of use: deletes the record. A Host's record goes only when nothing depends on it. A `cold` sandbox, waiting in its checkpoint for any Host, does not block it, and neither does one that never had a container. |
@@ -1176,7 +1176,8 @@ The candidate installs the host recipe and takes a live pre-copy without
 enrolling or claiming; the source then waits for an idle moment. At the drain
 deadline, 160 minutes before expiry with the default two-hour turn limit, new
 claims pause even if the candidate is still preparing. Running turns finish and
-new messages queue; no move kills an active turn. The worker then stops the
+new messages queue; no move kills an active turn. Environment runs, sign-ins and
+forks finish too, unless the lease ends in less than 40 minutes. The worker then stops the
 runner, then the sandbox manager for up to 10 minutes (it stops each sandbox
 cleanly and, with lifecycle archives on, stores its final archive), then the
 remaining containers and daemons. It copies the final changes, transfers the

@@ -733,7 +733,7 @@ def test_admin_registry_and_tool_schema_are_safe() -> None:
     parallel = settings.SETTINGS_BY_KEY[web_search.PARALLEL_API_KEY_SETTING]
     definition = web_search.TOOL_DEFINITION
 
-    assert provider.choices == ("auto", "serper", "brave", "parallel")
+    assert tuple(provider.choices) == ("auto", "serper", "brave", "parallel")
     with pytest.raises(ValueError, match="Invalid value"):
         provider.validate("another-provider")
     assert serper.secret is True

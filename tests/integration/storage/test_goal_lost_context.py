@@ -109,7 +109,7 @@ async def test_a_server_its_provider_reclaimed(job_pool, job_store: Storage):
 async def test_a_sandbox_deleted_while_it_waited_in_its_checkpoint(job_pool, job_store: Storage):
     job, group = await covered(job_pool, job_store)
     queued = await _queued_round(job_store, job)
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
 
     assert await request_delete(job_store, group["sandbox_id"], discard=True) == "accepted"
 
@@ -156,7 +156,6 @@ async def test_a_turn_that_lost_the_context_before_a_queued_one(
             job_id=job["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            from_states=("running",),
             to_state="failed",
             detail="the agent exited",
         )
@@ -175,7 +174,7 @@ async def test_a_turn_that_lost_the_context_before_a_queued_one(
 
 async def _last_restore(pool: Any, store: Storage, message: dict[str, Any]) -> dict[str, Any]:
     """The claim whose report that the checkpoint is invalid is the last the group gets."""
-    assert await store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await enrol_host(store, "runner-c", RESTORE_HOST)
     for delay in RESTORE_RETRY_DELAYS_S[: INVALID_REPORTS_OF_ONE_HOST - 1]:
         claim = await claim_on_host(store, "runner-c", RESTORE_HOST)

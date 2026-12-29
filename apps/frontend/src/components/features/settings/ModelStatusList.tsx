@@ -10,7 +10,11 @@ import type { Translator } from '@/lib/i18n/translate';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRows';
 import { StatusText } from '@/components/ui/StatusText';
-import { agentLines, connectionAgentNames, unavailableLines } from '@/components/features/agents/models/modelConnectionDisplay';
+import {
+  agentLines,
+  connectionAgentNames,
+  unavailableLines,
+} from '@/components/features/agents/models/modelConnectionDisplay';
 import { IconButton } from '@/components/ui/IconButton';
 
 /** Agents offered the same: the same levels, or Auto alone for the same kind of reason. */

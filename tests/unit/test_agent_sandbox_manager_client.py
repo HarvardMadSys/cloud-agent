@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from unittest.mock import AsyncMock
 
 import httpx
@@ -333,15 +334,14 @@ async def test_shared_registration_projects_db_manifest_before_sandbox_manager_r
 
 
 @pytest.mark.asyncio
-async def test_terminal_coordination_identifies_the_turn_owning_each_suspension(monkeypatch):
-    sandbox_manager = SandboxManagerClient("http://sandbox_manager", "secret")
-    calls: list[tuple] = []
+async def test_terminal_coordination_identifies_the_turn_owning_each_suspension():
+    sent: list[object] = []
 
-    async def request(method, workspace_id, action, *, params=None, json=None, timeout=30):
-        calls.append((method, workspace_id, action, params, json, timeout))
-        return {"ok": True}
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={"ok": True})
 
-    monkeypatch.setattr(sandbox_manager, "_request", request)
+    sandbox_manager = _broker(answer)
 
     await sandbox_manager.suspend_terminals("athr_shared", job_id="ajob_parent")
     await sandbox_manager.resume_terminals("athr_shared", job_id="ajob_parent")
@@ -352,11 +352,7 @@ async def test_terminal_coordination_identifies_the_turn_owning_each_suspension(
 
     # The turn alone: every sandbox manager ignored a lease generation, so
     # none is sent.
-    assert [call[4] for call in calls] == [
-        {"job_id": "ajob_parent"},
-        {"job_id": "ajob_parent"},
-        {"job_id": "ajob_parent"},
-    ]
+    assert sent == [{"job_id": "ajob_parent"}] * 3
 
 
 def _counting_body(chunks: int, size: int = 64 * 1024):
@@ -542,8 +538,13 @@ async def test_a_fenced_client_names_its_fence_on_every_workspace_request() -> N
 
 
 @pytest.mark.asyncio
-async def test_a_start_is_counted_by_the_first_workspace_request_that_is_sent(monkeypatch) -> None:
-    """A health check starts nothing, and a later request names the fence already taken."""
+async def test_a_start_is_counted_by_the_first_request_that_may_start_the_container(
+    monkeypatch,
+) -> None:
+    """A health check or a list of the terminals starts nothing.
+
+    A later request names the fence already taken, but for a stream.
+    """
     seen: list[tuple[str, str | None]] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
@@ -560,16 +561,20 @@ async def test_a_start_is_counted_by_the_first_workspace_request_that_is_sent(mo
 
         fenced = client.with_start_fence(count_start)
         await fenced.require_reachable()
+        await fenced.list_terminals("athr_one", profiling={"operation": "terminal.list"})
         count_start.assert_not_awaited()
         await fenced.files("athr_one", "", profiling={"operation": "files.list"})
         await fenced.delete_terminal("athr_one", "term_a")
+        await (await fenced.stream_terminal("athr_one", "term_a", after=0)).aclose()
         await (await client.with_start_fence(count_start).workspace_archive("athr_one")).aclose()
         await client.git("athr_one")
 
     assert seen == [
         ("/health", None),
+        ("/workspaces/athr_one/terminals", None),
         ("/workspaces/athr_one/files", "27"),
         ("/workspaces/athr_one/terminals/term_a", "27"),
+        ("/workspaces/athr_one/terminals/term_a/stream", None),
         ("/workspaces/athr_one/archive", "28"),
         ("/workspaces/athr_one/git", None),
     ]

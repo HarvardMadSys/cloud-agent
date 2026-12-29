@@ -126,10 +126,10 @@ export async function setAgentRunnerHostSettings(
 export type ForceReason = 'gone' | 'now' | 'deployment';
 
 /**
- * Fails with `no_move_target` or `cannot_move` when some sandboxes would stay, unless
- * `allowUnmoved`. `force` ends the attempts still running on the host: their work is requeued once,
- * and a chat whose turn may already have run is marked lost. It is refused once its
- * reason no longer holds.
+ * Fails with `no_move_target`, `checkpoints_off`, `settings_not_applied` or `cannot_move` when some
+ * chats could not go on, unless `allowUnmoved`. `force` ends the attempts still running on the
+ * host: their work is requeued once, and a chat whose turn may already have run is marked lost. It
+ * is refused once its reason no longer holds.
  */
 export async function removeAgentRunnerHost(
   host: string,
