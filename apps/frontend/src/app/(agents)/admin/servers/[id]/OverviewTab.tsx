@@ -1,5 +1,4 @@
 import { ErrorText } from '@/components/ui/ErrorText';
-import { EmptyState } from '@/components/ui/EmptyState';
 import { Fact, Facts } from '@/components/ui/Facts';
 import type { ComputeOperation } from '@/lib/api/compute';
 
@@ -21,13 +20,14 @@ import { SetupNeedsAttention } from '../../hosts/ServerOperations';
 import { useCapacityHistory } from '../../hosts/useCapacityHistory';
 import type { RunnerPool } from '../../hosts/useRunnerPool';
 import type { ServerInventory } from '../../hosts/useServerInventory';
+import { NoNode } from './nodeState';
 import type { OneServer, ServerNode } from './oneServer';
 
 export function OverviewTab({
   shown,
-  server: { allocation },
+  server,
   node,
-  pool: { elapsedMs, deny },
+  pool,
   inventory,
   onOperation,
   onShowOperation,
@@ -40,6 +40,8 @@ export function OverviewTab({
   onOperation: (operation: ComputeOperation) => void;
   onShowOperation: (id: string) => void;
 }) {
+  const { allocation } = server;
+  const { elapsedMs, deny } = pool;
   const facts = node ? groupCapacityFacts(node.members, elapsedMs) : null;
   const history = useCapacityHistory({ server: node, facts, shown, onDenied: deny });
   return (
@@ -60,7 +62,7 @@ export function OverviewTab({
           </CapacityPanel>
         </>
       ) : (
-        !allocation && <EmptyState>No agent reports from this server.</EmptyState>
+        !allocation && <NoNode server={server} pool={pool} />
       )}
       {allocation && (
         <ComputeResourcePanel

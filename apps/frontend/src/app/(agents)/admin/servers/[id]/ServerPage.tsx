@@ -70,8 +70,11 @@ export default function ServerPage({ id, tab }: { id: string; tab: ServerTab }) 
     (pool.pool !== null || pool.error !== null) &&
     (inventory.catalog !== null || inventory.providersFailed) &&
     (inventory.inventory !== null || inventory.serversFailed);
-  const drawn = useDrawn(answered);
   const server = useServer(id, pool, inventory);
+  // A setup that stopped stands over the facts of its server.
+  const drawn = useDrawn(
+    answered && (!server?.allocation || inventory.operationsRead !== 'waiting'),
+  );
   if (pool.denied || inventory.denied)
     return <AdminRequired message="Your access to the servers was revoked." />;
 
@@ -261,6 +264,7 @@ function FoundServer({
         {nodeBar}
         <SettingsTab
           server={server}
+          nodes={nodes}
           node={node}
           pool={pool}
           inventory={inventory}

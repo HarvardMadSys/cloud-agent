@@ -30,6 +30,10 @@ export function hostStatusLabel(host: {
   return 'paused';
 }
 
+/** Whether an administrator holds the host from new turns, and nothing else does. */
+export const isPaused = (host: Parameters<typeof hostStatusLabel>[0]) =>
+  hostStatusLabel(host) === 'paused';
+
 /** A repeating interval in the largest whole unit: "every 2 minutes", "every hour". */
 export function everyInterval(seconds: number): string {
   const [count, unit] =
@@ -82,10 +86,12 @@ export function serverInventory(hosts: AgentRunnerHost[], profile: string) {
       (host) => profile === 'trusted-v1' || host.sandbox_runtime === 'io.containerd.kata.v2',
     );
     // Stable across heartbeat ordering. Preserve a current selection on this
-    // server, otherwise use an online executor before an unavailable one.
+    // server, otherwise use an online executor before an unavailable one, and of these one that
+    // an administrator can put back to work.
     const ranked = [...compatible].sort(
       (a, b) =>
         Number(b.status === 'online') - Number(a.status === 'online') ||
+        Number(isPaused(b)) - Number(isPaused(a)) ||
         Number(b.active) - Number(a.active) ||
         a.host.localeCompare(b.host),
     );

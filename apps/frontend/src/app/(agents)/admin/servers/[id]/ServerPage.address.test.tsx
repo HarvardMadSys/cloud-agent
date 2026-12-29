@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 // Which server an address names, and what its page says when it names none.
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as api from '@/lib/api/compute';
+import { deferred } from '@/test/deferred';
 import { APIError } from '@/lib/utils/errors';
 
 import { answerPool, host, managed, mocked, pool, resetCalls } from '../poolTestFixtures';
@@ -60,6 +61,21 @@ describe("the server a page's address names", () => {
     ]);
     expect(tabs.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
   });
+
+  it.each(['pool', 'servers'] as const)(
+    'may be the name of a managed machine: %s read first',
+    async (first) => {
+      answerPool(pool([host({ labels: { physical_host: 'box' } })]), [managed()]);
+      const other = first === 'pool' ? vi.mocked(api.getComputeServers) : mocked.list;
+      const late = other.getMockImplementation() as () => Promise<never>;
+      const held = deferred<void>();
+      other.mockImplementation(() => held.promise.then(late));
+      openServer('box');
+      await act(async () => {});
+      await act(async () => held.resolve());
+      await serverShown('CloudLab experiment');
+    },
+  );
 
   it('is not found when no server has it, and may still be in the audit log', async () => {
     openServer('gone');

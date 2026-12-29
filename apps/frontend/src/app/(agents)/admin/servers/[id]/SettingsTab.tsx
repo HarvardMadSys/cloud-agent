@@ -1,4 +1,3 @@
-import { EmptyState } from '@/components/ui/EmptyState';
 import { FormField } from '@/components/ui/FormField';
 import { Section } from '@/components/ui/Section';
 import { MAX_HOST_SLOTS, MIN_HOST_SLOTS, type AgentRunnerHost } from '@/lib/api/admin';
@@ -10,51 +9,43 @@ import ServerAccess from '../../hosts/ServerAccess';
 import type { HostActions } from '../../hosts/useHostActions';
 import type { RunnerPool } from '../../hosts/useRunnerPool';
 import type { ServerInventory } from '../../hosts/useServerInventory';
+import { NoNode } from './nodeState';
 import type { OneServer, ServerNode } from './oneServer';
 
 export function SettingsTab({
-  server: { allocation },
+  server,
+  nodes,
   node,
-  pool: { pool, busy },
+  pool,
   inventory,
   actions,
 }: {
   server: OneServer;
+  nodes: ServerNode[];
+  /** The one shown. */
   node: ServerNode | undefined;
   pool: RunnerPool;
   inventory: ServerInventory;
   actions: HostActions;
 }) {
-  const definitions = pool?.hostSettingDefinitions ?? [];
+  const { allocation } = server;
   const access = allocation && inventory.catalog;
-  if (!node && !access) return <EmptyState>No agent reports from this server.</EmptyState>;
+  if (!node && !access) return <NoNode server={server} pool={pool} />;
   return (
     <div className={`${DETAIL_COLUMN} max-w-[46rem]`}>
-      {node && (
-        <Section title="Capacity">
-          {allocation?.blocked_reasons.some(({ code }) => code === 'autoscaling_managed') ? (
-            <FixedTurns host={node.host} />
-          ) : (
-            <TurnsAtOnce
-              name={node.name}
-              host={node.host}
-              busy={busy !== false}
-              actions={actions}
-            />
-          )}
-        </Section>
-      )}
-      {node && definitions.length > 0 && (
-        <ServerSettingsPanel
-          key={node.host.host}
-          name={node.name}
-          host={node.host}
-          definitions={definitions}
-          globalValues={pool?.hostSettings ?? {}}
-          busy={busy !== false}
-          onChange={(key, value) => actions.setSetting(node.host.host, key, value)}
-        />
-      )}
+      {/* What is typed for a node is kept while another is shown. */}
+      {nodes.map((item) => (
+        <div key={item.name} hidden={item !== node} className="contents [&[hidden]]:hidden">
+          <NodeSettings
+            node={item}
+            fixed={Boolean(
+              allocation?.blocked_reasons.some(({ code }) => code === 'autoscaling_managed'),
+            )}
+            pool={pool}
+            actions={actions}
+          />
+        </div>
+      ))}
       {access && (
         <ServerAccess
           allocation={allocation}
@@ -65,6 +56,43 @@ export function SettingsTab({
         />
       )}
     </div>
+  );
+}
+
+function NodeSettings({
+  node: { name, host },
+  fixed,
+  pool: { pool, busy },
+  actions,
+}: {
+  node: ServerNode;
+  /** Auto-scaling sets how many turns it runs. */
+  fixed: boolean;
+  pool: RunnerPool;
+  actions: HostActions;
+}) {
+  const definitions = pool?.hostSettingDefinitions ?? [];
+  return (
+    <>
+      <Section title="Capacity">
+        {fixed ? (
+          <FixedTurns host={host} />
+        ) : (
+          <TurnsAtOnce name={name} host={host} busy={busy !== false} actions={actions} />
+        )}
+      </Section>
+      {definitions.length > 0 && (
+        <ServerSettingsPanel
+          key={host.host}
+          name={name}
+          host={host}
+          definitions={definitions}
+          globalValues={pool?.hostSettings ?? {}}
+          busy={busy !== false}
+          onChange={(key, value) => actions.setSetting(host.host, key, value)}
+        />
+      )}
+    </>
   );
 }
 

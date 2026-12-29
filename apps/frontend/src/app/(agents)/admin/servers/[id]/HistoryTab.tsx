@@ -74,6 +74,7 @@ export function HistoryTab({
           <ServerActivity
             allocationId={server.allocation.id}
             operations={inventory.visibleOperations}
+            read={inventory.operationsRead}
             onOpen={onShowOperation}
           />
         </Section>

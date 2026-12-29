@@ -3,10 +3,13 @@
 import type { AgentRunnerHost } from '@/lib/api/admin';
 import { useLiveClock } from '@/lib/liveClock';
 
+import { EmptyState } from '@/components/ui/EmptyState';
 import { liveAgeSeconds } from '../../hosts/capacity';
+import { isReporting } from '../../hosts/format';
 import type { HostActions } from '../../hosts/useHostActions';
+import type { RunnerPool } from '../../hosts/useRunnerPool';
 import { countOf, formatAge } from '../../shared';
-import type { ServerNode } from './oneServer';
+import type { OneServer, ServerNode } from './oneServer';
 
 // What a removal waits for. Unmovable sandboxes hold a moving one until it is removed again.
 function removalProgress(host: AgentRunnerHost): string {
@@ -88,4 +91,14 @@ export function heldBeside({ host, compatible }: ServerNode) {
       ? []
       : [{ host: item, label: `${back} ${item.host}` }];
   });
+}
+
+/** Why a server has no load and no settings of its own to show. */
+export function NoNode({ server, pool }: { server: OneServer; pool: RunnerPool }) {
+  const own = pool.hosts.filter(({ host }) => server.hosts.includes(host));
+  let why = 'No agent reports from this server.';
+  if (pool.pool === null) why = 'What its agent reports could not be read.';
+  else if (own.some(isReporting))
+    why = 'Its agent reports, but it does not run sandboxes with Kata, so it takes no turns here.';
+  return <EmptyState>{why}</EmptyState>;
 }

@@ -76,7 +76,14 @@ export function findServer(
   const server =
     existing.find((item) => item.members.some((member) => member.host === id)) ??
     existing.find((item) => item.name === id);
-  if (!server) return null;
+  if (!server) {
+    // The machine's own name, which the pool knows and a managed server has another for.
+    const machine = serverGroups?.find((group) => group.name === id)?.members ?? [];
+    const owner = current.find((item) =>
+      machine.some(({ host }) => managed(item, inventory).hosts.includes(host)),
+    );
+    return owner ? managed(owner, inventory) : null;
+  }
   return {
     id: server.host,
     name: server.name,

@@ -3935,7 +3935,7 @@ creation time alone: images with the same time may be of different releases.
 **Admin → Servers** lists every enrolled execution environment with
 authenticated heartbeats, grouped by the physical server it reported. Each server
 has a page of its own, with its load, settings, lease and history. The
-**New chats** selector over the list picks where a chat with no sandbox is
+**New sandbox location** selector over the list picks where a chat with no sandbox is
 created; the default, **Automatic**, lets whichever host polls first take it.
 Once a group exists, only its owning host can claim its turns. Runners pull work,
 so placement is enforced when a runner claims a job:

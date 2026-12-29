@@ -85,6 +85,10 @@ export function useServerInventory({
   const [operations, setOperations] = useState<ComputeOperation[]>(
     () => computeOperations.last(account)?.operations ?? [],
   );
+  // Unknown until a read has answered, now or on the last visit.
+  const [operationsRead, setOperationsRead] = useState<'waiting' | 'failed' | 'read'>(() =>
+    computeOperations.last(account) === null ? 'waiting' : 'read',
+  );
   const { busy, error, run, fail } = useAction();
   const [readAt, setReadAt] = useState<string | null>(kept.readAt);
   const [denied, setDenied] = useState(false);
@@ -151,7 +155,12 @@ export function useServerInventory({
       show(computeProviders.read(account), setCatalog, setProvidersFailed),
       show(computeConnections.read(account), (answer) => setConnections(answer.connections)),
       show(computeServers.read(account), showInventory, setServersFailed),
-      show(computeOperations.read(account), (answer) => showOperations(answer.operations)),
+      show(
+        computeOperations.read(account),
+        (answer) => showOperations(answer.operations),
+        (failed) =>
+          setOperationsRead((before) => (failed && before !== 'read' ? 'failed' : 'read')),
+      ),
     ]);
     if (superseded()) return;
     reading.current = null;
@@ -189,6 +198,8 @@ export function useServerInventory({
     allocations: inventory?.allocations ?? NO_ALLOCATIONS,
     /** Every operation read. */
     operations,
+    /** Whether `operations` holds an answer: one that failed later leaves the last one. */
+    operationsRead,
     // Each scheduled inspection replaces the previous observation for that server, and each
     // automatic renewal the one refused before it. The API keeps the attempts; here, a failure
     // that recurs must not fill a list with copies of one condition.

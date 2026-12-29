@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
+import { getComputeOperations } from '@/lib/api/compute';
+import { deferred } from '@/test/deferred';
 
 import { answerPool, host, managed, mocked, pool, resetCalls } from '../poolTestFixtures';
 import { openServer, serverShown } from './serverPageTestFixtures';
@@ -140,6 +142,43 @@ describe("a server's history", () => {
     fireEvent.click(screen.getByRole('button', { name: /more/i }));
     await waitFor(() => expect(hosts()).toEqual(['b', 'a', 'a', 'a', 'b']));
     expect(screen.queryByRole('button', { name: /more/i })).not.toBeInTheDocument();
+  });
+
+  it('says that no operation is there only once they were read', async () => {
+    answerPool(pool([host()]), [managed()]);
+    const read = deferred<{ operations: [] }>();
+    vi.mocked(getComputeOperations).mockReturnValue(read.promise);
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    openServer('resource-a', 'history');
+    // An answer that hangs does not hold the page for ever.
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await serverShown('CloudLab experiment');
+    expect(screen.getByText('Loading operations…')).toBeInTheDocument();
+    expect(screen.queryByText('No operations for this server.')).not.toBeInTheDocument();
+    await act(async () => read.resolve({ operations: [] }));
+    expect(screen.getByText('No operations for this server.')).toBeInTheDocument();
+  });
+
+  it('says that the operations could not be read', async () => {
+    answerPool(pool([host()]), [managed()]);
+    vi.mocked(getComputeOperations).mockRejectedValue(new Error('unavailable'));
+    openServer('resource-a', 'history');
+    await serverShown('CloudLab experiment');
+    expect(screen.getByText('The operations could not be read.')).toBeInTheDocument();
+    expect(screen.queryByText('No operations for this server.')).not.toBeInTheDocument();
+  });
+
+  it('waits for the operations of a managed server, whose stopped setup stands on top', async () => {
+    answerPool(pool([host()]), [managed()]);
+    const read = deferred<{ operations: [] }>();
+    vi.mocked(getComputeOperations).mockReturnValue(read.promise);
+    openServer('resource-a');
+    await waitFor(() => expect(mocked.list).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByRole('heading', { name: 'CloudLab experiment' })).not.toBeInTheDocument();
+    await act(async () => read.resolve({ operations: [] }));
+    await serverShown('CloudLab experiment');
   });
 
   it('says that nothing is recorded, and what could not be read', async () => {

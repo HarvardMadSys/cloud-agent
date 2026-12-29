@@ -8,6 +8,7 @@ import {
   type ComputeOperation,
 } from '@/lib/api/compute';
 import { useAction } from '@/lib/useAction';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
 import { ShowMore } from '@/components/ui/ShowMore';
@@ -16,6 +17,7 @@ import { Notice } from '../console';
 import { Time } from '../shared';
 import { buttonClass, operationTone, WARNING_TEXT } from './compute-ui';
 import { ServerFixes } from './ServerCheckNotice';
+import type { ServerInventory } from './useServerInventory';
 
 // The server's newest setup, when it stopped on reasons a retry can get past.
 function stoppedSetup(
@@ -179,14 +181,19 @@ export function OperationList({
 export function ServerActivity({
   allocationId,
   operations,
+  read,
   onOpen,
 }: {
   allocationId: string;
   operations: ComputeOperation[];
+  read: ServerInventory['operationsRead'];
   onOpen: (id: string) => void;
 }) {
   const own = operations.filter((operation) => operation.allocation_id === allocationId);
   if (!own.length) {
+    if (read === 'waiting') return <LoadingLine>Loading operations…</LoadingLine>;
+    if (read === 'failed')
+      return <EmptyState className="py-6 text-sm">The operations could not be read.</EmptyState>;
     return <EmptyState className="py-6 text-sm">No operations for this server.</EmptyState>;
   }
   return own.map((operation) => (

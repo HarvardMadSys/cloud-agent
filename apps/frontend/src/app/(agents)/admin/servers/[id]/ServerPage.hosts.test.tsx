@@ -4,6 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { Toaster } from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { chooseOption } from '@/components/ui/__tests__/select';
+import { nodeAddress } from '@/test/compute';
 import { answerConfirmations } from '@/test/dialogs';
 
 import { answerPool, capacity, host, managed, mocked, pool, resetCalls } from '../poolTestFixtures';
@@ -48,6 +50,7 @@ describe('what can be done with a server', () => {
         host({ host: 'box-2', labels: { physical_host: 'box' }, ...second }),
       ]);
     const PAUSED = { status: 'draining' };
+    const PAIR = ['box-1', 'box-2'];
 
     it('pauses both, and lets both take turns again', async () => {
       answerPool(pair());
@@ -63,6 +66,24 @@ describe('what can be done with a server', () => {
       fireEvent.click(resume);
       await screen.findByRole('button', { name: 'Pause' });
       expect(mocked.undrain.mock.calls).toEqual([['box-1'], ['box-2']]);
+    });
+
+    it.each([
+      ['added by hand', []],
+      ['managed', [managed({ nodes: [{ ...nodeAddress, id: 'n', name: 'n', hosts: PAIR }] })]],
+    ])('is paused, with the way back in place, while the other updates: %s', async (_, owners) => {
+      const UPDATING = { status: 'draining', drain_fence_active: true };
+      answerPool(pair(UPDATING), owners);
+      mocked.drain.mockResolvedValue(pair(UPDATING, PAUSED));
+      openServer('box-2');
+
+      const button = await screen.findByRole('button', { name: 'Pause' });
+      button.focus();
+      fireEvent.click(button);
+      expect(await screen.findByRole('button', { name: 'Resume' })).toHaveFocus();
+      expect(screen.getByText('Paused')).toBeInTheDocument();
+      expect(screen.queryByText('Updating')).not.toBeInTheDocument();
+      expect(mocked.drain.mock.calls).toEqual([['box-2']]);
     });
 
     it('shows what was done when the second one is refused', async () => {
@@ -251,6 +272,44 @@ describe('what a server runs and how full it is', () => {
       expect.stringContaining('next heartbeat'),
     );
   });
+
+  it('keeps a number typed for one node while another is shown', async () => {
+    answerPool(pool([host(), host({ host: 'runner-b' })]), [
+      managed({
+        nodes: ['runner-a', 'runner-b'].map((id) => ({
+          ...nodeAddress,
+          id,
+          name: id,
+          hosts: [id],
+        })),
+      }),
+    ]);
+    openServer('resource-a', 'settings');
+    await serverShown('CloudLab experiment');
+    const node = () =>
+      screen
+        .getAllByRole('combobox', { name: 'Node' })
+        .find((item) => !item.closest('[hidden]')) as HTMLElement;
+    const turns = (name: string) =>
+      screen.getByRole('spinbutton', { name: `Turns at once for ${name}` });
+    fireEvent.change(turns('runner-a'), { target: { value: '9' } });
+    chooseOption(node(), 'runner-b');
+    expect(turns('runner-b')).toHaveValue(4);
+    expect(screen.queryByRole('spinbutton', { name: /for runner-a/ })).not.toBeInTheDocument();
+    chooseOption(node(), 'runner-a');
+    expect(turns('runner-a')).toHaveValue(9);
+  });
+
+  it.each(['overview', 'settings'] as const)(
+    'says why a host that reports takes no turns: %s',
+    async (tab) => {
+      answerPool(pool([host({ sandbox_runtime: 'runc' })]));
+      openServer('runner-a', tab);
+      await serverShown();
+      expect(screen.getAllByText(/Its agent reports, but it does not run/)).not.toHaveLength(0);
+      expect(screen.queryByText('No agent reports from this server.')).not.toBeInTheDocument();
+    },
+  );
 
   it('keeps autoscaler-managed slot capacity visible without a manual editor', async () => {
     answerPool(pool([host({ slots_total: 4, slots_used: 1 })]), [
