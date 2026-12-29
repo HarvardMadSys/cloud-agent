@@ -13,7 +13,8 @@ import type { AgentJob } from '../types';
 /** A message the follow-up composer's actions send by themselves, leaving the draft alone. */
 export type FollowUpAction = 'watchPr' | 'resume' | 'retry';
 
-export type FollowUpSubmission = 'draft' | FollowUpAction;
+/** What the composer has out: `goal` is the write of `/goal`, which sends no message. */
+export type FollowUpSubmission = 'draft' | 'goal' | FollowUpAction;
 
 /** The key every tab shares for Resume or Retry at one conversation boundary. */
 export function recoveryRequestId(

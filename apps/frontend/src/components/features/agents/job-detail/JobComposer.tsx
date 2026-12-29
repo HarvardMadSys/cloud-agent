@@ -116,6 +116,9 @@ function saysStatus(view: ComposerView, oneAgent: boolean): boolean {
   return view === 'context' || (view === 'trajectory' && oneAgent);
 }
 
+/** Whether what the box holds is out, as a message or as a `/goal`. */
+const takesDraft = (out: FollowUpSubmission | null) => out === 'draft' || out === 'goal';
+
 /**
  * Composer controls and dialogs; request handling remains with the page. The draft's text is read
  * here and nowhere above, so typing draws only the composer again.
@@ -139,8 +142,8 @@ export function JobComposer({
   setChosenSkills,
   mcpBlockedReason,
   submitting: submission,
-  actionError,
-  setActionError,
+  error,
+  onError,
   submitFollowUp,
   steerNow,
   onReload,
@@ -159,7 +162,7 @@ export function JobComposer({
   mcp: ReturnType<typeof useThreadComposerMcp>;
   ssh?: ComposerSsh;
   queue: ReturnType<typeof usePendingMessages>;
-  applyGoalObjective: (objective: string) => Promise<void>;
+  applyGoalObjective: (objective: string) => Promise<boolean>;
   composerRef: (element: HTMLElement | null) => void;
   followUpBox: MutableRefObject<HTMLTextAreaElement | null>;
   questionTurn: { id: string; attemptId?: number | null; active: boolean };
@@ -168,10 +171,10 @@ export function JobComposer({
   selectedSkills: SelectedSkillApi[];
   setChosenSkills: (skills: SelectedSkillApi[]) => void;
   mcpBlockedReason?: string;
-  /** What is being sent: the draft, or Watch PR's own message, which leaves the draft in place. */
+  /** What is out: the draft, a `/goal`, or a message of the page's own, which leaves the draft. */
   submitting: FollowUpSubmission | null;
-  actionError: string | null;
-  setActionError: (error: string | null) => void;
+  error: string | null;
+  onError: (error: string | null) => void;
   /** Each runs the `/goal` command it is given first: a draft that is one is not sent. */
   submitFollowUp: (
     event: FormEvent<HTMLFormElement>,
@@ -236,7 +239,7 @@ export function JobComposer({
     focusComposer: () => followUpBox.current?.focus(),
     setHint: setGoalHint,
     onApply: applyGoalObjective,
-    onError: setActionError,
+    onError,
     goals,
     onContext: openContext,
     actions,
@@ -248,7 +251,7 @@ export function JobComposer({
   const permissions = useMcpPermissionsDialog(job, followUpBox);
   const drop = useFileDrop({
     disabled: submitting,
-    onDrop: (files) => void attachments.addDropped(files, setActionError),
+    onDrop: (files) => void attachments.addDropped(files, onError),
   });
   const options = useComposerOptions(rewriting);
   const rest = useComposerRest({
@@ -433,7 +436,7 @@ export function JobComposer({
                       {...settings.rewrite}
                       value={followUp}
                       disabled={submitting}
-                      sending={submission === 'draft'}
+                      sending={takesDraft(submission)}
                       onApply={setFollowUp}
                       onActiveChange={setRewriting}
                       focusDraft={() => followUpBox.current?.focus()}
@@ -545,9 +548,9 @@ export function JobComposer({
             />
           </Suspense>
         ) : null}
-        {actionError ? (
+        {error ? (
           <ErrorText className="mt-2 text-center text-xs" role="alert">
-            {ownerFailureMessage(actionError)}
+            {ownerFailureMessage(error)}
           </ErrorText>
         ) : null}
       </div>

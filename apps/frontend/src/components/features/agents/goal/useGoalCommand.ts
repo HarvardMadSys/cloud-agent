@@ -44,7 +44,8 @@ interface GoalCommandWiring {
   focusComposer: () => void;
   /** Shows the hint under the box (the box held `/goal` and nothing else), or clears it. */
   setHint: (hint: string | null) => void;
-  onApply: (objective: string) => Promise<void>;
+  /** False if it was not sent after all: the text stays, and nothing is said. */
+  onApply: (objective: string) => Promise<boolean | void>;
   onError: (message: string) => void;
   /** False when the agent takes no goal: `/goal` is not offered, and one typed says why. */
   goals: boolean;
@@ -208,7 +209,7 @@ export function useGoalCommand({
     const submitted = value;
     await run(async () => {
       try {
-        await onApply(command.objective);
+        if ((await onApply(command.objective)) === false) return;
         // Only if the box still holds that command: the owner may have started the next message
         // during the write. On failure the text stays as the retry.
         setValue((current) => (current === submitted ? '' : current));
