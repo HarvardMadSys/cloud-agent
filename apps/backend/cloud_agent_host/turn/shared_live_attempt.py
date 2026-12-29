@@ -106,6 +106,7 @@ from cloud_agent_host.turn.startup_requests import (
     SNAPSHOT_LOAD_UNANSWERED,
     HandBack,
     ask_control_plane,
+    end_unreserved,
     fails_instead,
     release_to_queue,
     unanswered_goes_back,
@@ -225,12 +226,7 @@ def _run_shared_live_attempt(
         return 2
     except HandBack as unanswered:
         startup.fail(stopped=heart.cancel_requested)
-        if fails_instead(job, unanswered) and not heart.cancel_requested:
-            send_failure(job.job_id, finish_attempt, str(unanswered), heart=heart)
-            return 2
-        # The release takes back a reservation whose answer was lost, and ends a stopped
-        # turn as cancelled.
-        return 0 if release_to_queue(control, job, unanswered.reason, heart=heart) else 2
+        return end_unreserved(control, job, unanswered, finish_attempt, heart=heart)
     except LeaseLost:
         return 3
     return attempt.run()
