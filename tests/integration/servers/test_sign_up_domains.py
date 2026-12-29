@@ -1,0 +1,216 @@
+"""Who the domains that need no approval let in: each case signs up, proves its address, signs in.
+
+An administrator lists the domains and chooses the policy over HTTP, so a case holds whatever the
+domains are stored in.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING, Any
+
+import pytest
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from tests.support.local_accounts import LOCAL_SECRET, PASSWORD
+from tests.support.services import use_services
+
+from cloud_agent import settings
+from cloud_agent.accounts import config
+from cloud_agent.storage.assembly import Storage
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Sequence
+
+pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
+
+_ADMIN_TOKEN = "admin-token-for-tests-0123456789abcdef"
+_ADMIN = {"authorization": f"Bearer {_ADMIN_TOKEN}"}
+_DOMAINS = "/v1/admin/accounts/signup-domains"
+
+
+class _Mailer:
+    configured = True
+    carries_codes = True
+
+    def __init__(self) -> None:
+        self.sent: list[Any] = []
+
+    async def send(self, mail: Any) -> bool:
+        self.sent.append(mail)
+        return True
+
+    def token(self, kind: str) -> str:
+        link = next(mail.link for mail in reversed(self.sent) if mail.kind == kind)
+        match = re.search(r"#token=([A-Za-z0-9_-]{43})$", link)
+        assert match, link
+        return match.group(1)
+
+
+class _Deployment:
+    """One control plane with its settings saved, used by an administrator and by visitors."""
+
+    def __init__(self, app: Any, http: AsyncClient) -> None:
+        self.app, self.http = app, http
+        self.mailer: _Mailer = app.state.services.account_mailer
+
+    async def save(self, **changed: Any) -> None:
+        saved = await self.http.put(
+            "/admin/agent/settings",
+            json={"settings": {f"accounts.{key}": value for key, value in changed.items()}},
+            headers=_ADMIN,
+        )
+        assert saved.status_code == 200, saved.text
+
+    async def list_domains(self, *entries: str) -> None:
+        for entry in entries:
+            added = await self.http.post(_DOMAINS, json={"domain": entry}, headers=_ADMIN)
+            assert added.status_code == 201, added.text
+
+    async def sign_up(self, email: str) -> None:
+        """Sign up with an application, up to the mail that proves the address."""
+        body = {"email": email, "password": PASSWORD, "use_case": "Thesis", "accepted_tos": True}
+        signed_up = await self.http.post("/v1/auth/signup", json=body)
+        assert signed_up.status_code == 200, signed_up.text
+
+    async def follow(self, kind: str) -> None:
+        followed = await self.http.post(
+            "/v1/auth/verify-email", json={"token": self.mailer.token(kind)}
+        )
+        assert followed.status_code == 200, followed.text
+
+    async def let_in(self, email: str) -> bool:
+        """Whether the account may use agents, as its own sign-in says."""
+        signed_in = await self.http.post(
+            "/v1/auth/login", json={"identifier": email, "password": PASSWORD}
+        )
+        assert signed_in.status_code == 200, signed_in.text
+        return signed_in.json()["agent_access"]["allowed"]
+
+
+@pytest_asyncio.fixture(name="deployment")
+async def _deployment(pool, monkeypatch) -> AsyncIterator[_Deployment]:
+    monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
+    monkeypatch.setenv(config.ENV_WEB_BASE_URL, "https://agents.example/agents")
+    monkeypatch.setenv("ADMIN_TOKEN", _ADMIN_TOKEN)
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "settings-root-key-for-domain-tests-001")
+    config._derived.cache_clear()
+    from cloud_agent.app import create_app
+
+    app = create_app()
+    storage = Storage(pool)
+    use_services(app, storage=storage, account_mailer=_Mailer())
+    settings.reset_settings()
+    await settings.initialize_settings(storage.settings)
+    transport = ASGITransport(app=app, client=("203.0.113.9", 40001))
+    async with AsyncClient(transport=transport, base_url="https://test") as http:
+        yield _Deployment(app, http)
+    settings.reset_settings()
+
+
+@pytest.mark.parametrize(
+    ("listed", "email", "let_in"),
+    [
+        pytest.param(["lab.edu"], "ada@lab.edu", True, id="the domain"),
+        pytest.param(["lab.edu"], "ada@other.edu", False, id="another domain"),
+        pytest.param(["lab.edu"], "ada@cs.lab.edu", False, id="a subdomain of the domain"),
+        pytest.param(["lab.edu"], "ada@notlab.edu", False, id="a domain that ends like it"),
+        pytest.param(["lab.edu"], "ada@lab.edu.evil.org", False, id="a domain that begins like it"),
+        pytest.param(["*.lab.edu"], "ada@cs.lab.edu", True, id="a subdomain of the wildcard"),
+        pytest.param(["*.lab.edu"], "ada@ai.cs.lab.edu", True, id="a subdomain further down"),
+        pytest.param(["*.lab.edu"], "ada@lab.edu", False, id="the bare domain of the wildcard"),
+        pytest.param(["*.lab.edu"], "ada@notlab.edu", False, id="one that ends like the wildcard"),
+        pytest.param(["lab.edu", "*.lab.edu"], "ada@lab.edu", True, id="both, the domain"),
+        pytest.param(["lab.edu", "*.lab.edu"], "ada@cs.lab.edu", True, id="both, a subdomain"),
+        pytest.param(["a.edu", "lab.edu", "z.edu"], "ada@lab.edu", True, id="one of several"),
+        pytest.param(["lab.edu"], "Ada@LAB.Edu", True, id="capitals in the address"),
+        pytest.param(["Lab.EDU"], "ada@lab.edu", True, id="capitals in the entry"),
+        pytest.param(["*.Lab.EDU"], "ada@CS.lab.edu", True, id="capitals in both"),
+        pytest.param([" lab.edu. "], "ada@lab.edu", True, id="an entry with a space and a dot"),
+        pytest.param(["bücher.de"], "ada@bücher.de", True, id="an international domain"),
+        pytest.param(["bücher.de"], "ada@xn--bcher-kva.de", True, id="its ASCII address"),
+        pytest.param(["xn--bcher-kva.de"], "ada@Bücher.de", True, id="its ASCII entry"),
+        pytest.param([], "ada@anywhere.edu", True, id="an empty list"),
+    ],
+)
+async def test_the_policy_lets_in_a_proven_address_of_a_listed_domain(
+    deployment: _Deployment, listed: Sequence[str], email: str, let_in: bool
+) -> None:
+    await deployment.save(approval_policy="domains")
+    await deployment.list_domains(*listed)
+    await deployment.sign_up(email)
+    await deployment.follow("verify_email")
+    assert await deployment.let_in(email) is let_in
+
+
+@pytest.mark.parametrize("listed", [["lab.edu"], []])
+async def test_an_administrator_approves_everyone_under_the_manual_policy(
+    deployment: _Deployment, listed: Sequence[str]
+) -> None:
+    await deployment.list_domains(*listed)
+    await deployment.sign_up("ada@lab.edu")
+    await deployment.follow("verify_email")
+    assert await deployment.let_in("ada@lab.edu") is False
+
+
+@pytest.mark.parametrize(("listed", "let_in"), [(["lab.edu"], False), ([], True)])
+async def test_an_address_accepted_unproven_is_let_in_by_an_empty_list_alone(
+    deployment: _Deployment, listed: Sequence[str], let_in: bool
+) -> None:
+    await deployment.save(approval_policy="domains", require_email_verification=False)
+    await deployment.list_domains(*listed)
+    await deployment.sign_up("ada@lab.edu")
+    assert await deployment.let_in("ada@lab.edu") is let_in
+
+
+@pytest.mark.parametrize(
+    ("listed", "first", "then", "let_in"),
+    [
+        pytest.param("new.edu", "ada@old.edu", "ada@new.edu", True, id="to a listed domain"),
+        # Its address was at the domain before the domain was listed.
+        pytest.param("old.edu", "ada@old.edu", "ada@new.edu", False, id="from a listed domain"),
+    ],
+)
+async def test_the_address_an_account_has_now_decides(
+    deployment: _Deployment, listed: str, first: str, then: str, let_in: bool
+) -> None:
+    await deployment.list_domains(listed)
+    await deployment.sign_up(first)
+    await deployment.follow("verify_email")
+    assert await deployment.let_in(first) is False
+    await deployment.save(approval_policy="domains")
+    asked = await deployment.http.post(
+        "/v1/auth/account/email", json={"email": then, "password": PASSWORD}
+    )
+    assert asked.status_code == 200, asked.text
+    await deployment.follow("bind_email")
+    assert await deployment.let_in(then) is let_in
+
+
+async def test_a_domain_decides_as_soon_as_it_is_added_or_removed(deployment: _Deployment) -> None:
+    await deployment.save(approval_policy="domains")
+    await deployment.list_domains("other.edu")
+    await deployment.sign_up("ada@lab.edu")
+    await deployment.list_domains("lab.edu")
+    await deployment.follow("verify_email")
+    assert await deployment.let_in("ada@lab.edu") is True
+
+    await deployment.sign_up("ben@lab.edu")
+    removed = await deployment.http.delete(f"{_DOMAINS}/lab.edu", headers=_ADMIN)
+    assert [one["domain"] for one in removed.json()["domains"]] == ["other.edu"]
+    await deployment.follow("verify_email")
+    assert await deployment.let_in("ben@lab.edu") is False
+    # Who was let in stays in.
+    assert await deployment.let_in("ada@lab.edu") is True
+
+
+@pytest.mark.parametrize(
+    ("listed", "code_shown"), [(["lab.edu"], False), (["other.edu"], True), ([], True)]
+)
+async def test_an_address_that_a_listed_domain_lets_in_is_proven_by_its_link_alone(
+    deployment: _Deployment, listed: Sequence[str], code_shown: bool
+) -> None:
+    await deployment.save(approval_policy="domains")
+    await deployment.list_domains(*listed)
+    await deployment.sign_up("ada@lab.edu")
+    assert bool(deployment.mailer.sent[-1].code) is code_shown
