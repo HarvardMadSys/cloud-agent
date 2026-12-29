@@ -9,6 +9,7 @@ belongs to is read from the spans the log already adds up to, so it can go on fr
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -129,12 +130,16 @@ class EventReader:
             self._keep(span)
 
     def read(self, event: ReportedEvent, *, clock: Clock = "read") -> None:
-        """Add the records of ``event``. ``clock`` says what its time is."""
+        """Add the records of ``event``, at least one. ``clock`` says what its time is."""
         at = event.occurred_at
         # A time that no clock shows was made up, and is none.
         plausible = at is not None and at.tzinfo is not None and 1971 <= at.year < 9998
         self._at, self._clock = at if plausible else None, clock
-        self._read(event.event_type, event.payload or {})
+        payload, before = event.payload or {}, len(self.records)
+        self._read(event.event_type, payload)
+        if len(self.records) == before:
+            # It says nothing new. A line of it shows that the log lacks no event.
+            self._add("runtime_log", f"{json.dumps([event.event_type, payload])}\n")
 
     def set_aside(self, event: ReportedEvent) -> None:
         """Keep an event that :meth:`read` failed on, as it came."""

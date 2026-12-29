@@ -39,6 +39,8 @@ There are four, and every runtime's turn can be written with them.
 
 A thing without a length, such as a Stop, is one record: an `open` that carries its end. A process and a request found only afterwards are written the same way.
 
+All but `grow` can also have **`data`**: what the runtime said beside the text, as it said it. It stays in the log with the text. Facts are the few values that readers filter and add up, and no reader needs a key of `data`.
+
 Each record has `at`, when it happened, on the attempt's one clock. A record without a known time says so by leaving it empty.
 
 ## Spans
@@ -199,6 +201,22 @@ PostgreSQL 16 on a shared machine, with 5.8 million events against 2.6 million s
 - The stored size and the statistics of the last column are measured with the facts in the span rows, as designed here. Its other numbers are from a variant without them, which was also 5% smaller and faster from a cold disk (1.5 s). That variant is not used, because every note would have to repeat all earlier ones.
 - A cursor from one global sequence missed 19% of the changes when three attempts wrote at once. The counter on the attempt's row missed none.
 
+## From events to records
+
+`EventReader` (`cloud_agent/domain/trajectory_events.py`) makes the records that a host would have written, from the events it stored. It serves until hosts write records, and for the turns from before that.
+
+- **One reader serves every runtime.** Two short stages before it put the lines that hosts stored as they came, Codex's notifications and the bridge's lines of OpenCode and Kilo, into the words of the other events.
+- **It keeps no state of its own.** What is open, and which answer a block is part of, it reads from the spans. So a turn read upload by upload has the same log as one read whole, and a restart loses nothing.
+- **It runs in the transaction that stores the events, in a savepoint.** An event it cannot read is kept as it came, in a span named `unread`.
+- **Every event leaves a record, stored at the same time.** So the store sees when a log lacks an event, for example one that the control plane being replaced stored. A log with a hole looks whole, so the attempt then keeps none, and is read again once it is over. The same goes when the records cannot be written.
+
+What the events do not say, the records leave out:
+
+- An answer of Codex, OpenCode or Kilo counts its tokens only after its calls are over. Its end is taken as the start of its last call, so the length of an answer leaves out the time its tools ran.
+- Grok Build, Muse Code and Antigravity do not say where one answer ends. Their texts and calls belong to the attempt.
+- OpenCode and Kilo tell a text whole only at the end of the turn. Its length is then up to the end of its answer.
+- A background command that an older host saw no end of stays open.
+
 ## Boundaries that stay
 
 - Records from the sandbox can be forged. Nothing is decided, billed or limited by them.
@@ -232,7 +250,7 @@ Each step is one or a few pull requests, and leaves the product working. Until s
 
 1. **The model**: records, spans, their rules and the shared examples.
 2. **The log and the spans as tables**, and the store that appends and reads. The totals come with the statistics that read them, and the number of an upload with the hosts that send it.
-3. **From events to records.** A converter makes records of the events each runtime has stored. The control plane runs it in the transaction that stores a batch, so new turns have both. A worker converts finished turns, one attempt at a time.
+3. **From events to records**, as described above. New turns have both. The resource reports become notes and spans of processes, and a worker converts finished turns, one attempt at a time.
 4. **Readers move**, one at a time: resources and the admin pages, statistics and usage, context, commands and files, then the page and the stream with the web app. Each pull request compares old and new answers over the recorded turns and lists every figure that changes, with the reason.
 5. **Hosts write records**, one runtime at a time. What the control plane acts on gets its own requests. Runners that still send events are drained first.
 6. **The old tables and the converter go.** Before that, every attempt is checked: the number of tool calls, the tokens, the texts' fingerprints, and no event left without a place in the log.

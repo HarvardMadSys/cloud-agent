@@ -2049,8 +2049,12 @@ msgid "Tables for the trajectories of turns"
 msgstr "用于保存轮次轨迹的表"
 
 #: ../developer/upgrade-notes.md
-msgid "`0193_trajectory` adds `agent_records` and `agent_spans`, both empty. Nothing writes them in this release. The revision waits at most five seconds for the lock of `agent_attempts`, and the control plane being replaced serves on it. The downgrade drops both tables."
-msgstr "`0193_trajectory` 新增 `agent_records` 和 `agent_spans` 两张空表。本版本中没有代码写入它们。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这两张表。"
+msgid "`0193_trajectory` adds `agent_records` and `agent_spans`, both empty. The revision waits at most five seconds for the lock of `agent_attempts`, and the control plane being replaced serves on it. The downgrade drops both tables."
+msgstr "`0193_trajectory` 新增 `agent_records` 和 `agent_spans` 两张空表。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这两张表。"
+
+#: ../developer/upgrade-notes.md
+msgid "The control plane fills them for turns that start after the update, beside the events it stores as before. They take about as much space as the events of the same turns. A turn that ran during the update has no rows in them. No page reads them yet."
+msgstr "控制平面会为更新之后开始的轮次写入这两张表，同时照常存储事件。它们占用的空间与同一批轮次的事件大致相同。更新期间正在运行的轮次在这两张表中没有数据。目前还没有页面读取它们。"
 
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"

@@ -190,5 +190,9 @@ def test_events_of_any_shape_have_records_that_read_back() -> None:
             ReportedEvent(event.event_type, _damaged(event.payload, chance) or {}, number, NOON)
             for number, event in enumerate(chance.choices(_events(turn), k=8))
         ]
-        for _, record in _records(turn["runtime"], events):
-            assert read_record(write_record(record)) == record
+        reader = EventReader(turn["runtime"])
+        for event in events:
+            before = len(reader.records)
+            reader.read(event)
+            assert len(reader.records) > before, "each event leaves a record"
+        assert [read_record(write_record(record)) for record in reader.records] == reader.records

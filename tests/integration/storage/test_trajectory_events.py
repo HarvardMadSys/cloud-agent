@@ -13,7 +13,7 @@ from tests.support.agent_jobs import claim_job, create_job
 from cloud_agent.domain import trajectory_events
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.trajectory_events import EventReader
-from cloud_agent.storage._sql import trajectory_events as stored_events
+from cloud_agent.storage._sql import events as events_sql, trajectory_events as stored_events
 from cloud_agent.storage._sql.trajectory import read_records, read_spans
 from cloud_agent_shared.trajectory.spans import fold
 
@@ -121,18 +121,23 @@ async def test_records_that_cannot_be_written_cost_the_turn_nothing(
     assert await job_pool.fetchval("SELECT COUNT(*) FROM agent_spans") == 0
 
 
-async def test_no_log_begins_in_the_middle_of_a_turn(job_store, job_pool) -> None:
-    """A turn that ran before this release came is read whole, once it is over."""
+@pytest.mark.parametrize("missing", [1, 2])
+async def test_a_log_that_lacks_an_event_is_not_kept(
+    job_store, job_pool, monkeypatch, missing
+) -> None:
+    """While a release is replaced, the control plane before it can store some of a turn."""
     fence = await _fence(job_store)
-    for number, text in enumerate(("before", "after"), start=1):
-        await job_store.attempt_commands.append_events(
-            **fence, events=[ReportedEvent("message", {"text": text}, number, NOON)]
-        )
-        await job_pool.execute("DELETE FROM agent_spans")
-        await job_pool.execute("DELETE FROM agent_records")
 
-    await job_store.attempt_commands.append_events(
-        **fence, events=[ReportedEvent("message", {"text": "last"}, 3, NOON)]
-    )
+    async def none(*_: object, **__: object) -> None:
+        return None
 
+    for number in (1, 2, 3):
+        with monkeypatch.context() as earlier_release:
+            if number == missing:
+                earlier_release.setattr(events_sql, "record_events", none)
+            message = ReportedEvent("message", {"text": str(number)}, number, NOON)
+            await job_store.attempt_commands.append_events(**fence, events=[message])
+
+    assert await job_pool.fetchval("SELECT COUNT(*) FROM agent_job_events") == 3
     assert await job_pool.fetchval("SELECT COUNT(*) FROM agent_records") == 0
+    assert await job_pool.fetchval("SELECT COUNT(*) FROM agent_spans") == 0

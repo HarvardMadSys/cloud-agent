@@ -18,9 +18,9 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: What a reader of the events ``$2`` and later needs to know, unless the attempt has older events
-#: and no log: a log that began in its middle would look whole. Always one row, without a span when
-#: there is none.
+#: What a reader of the events ``$2`` and later needs to know: one row at least, without a span when
+#: there is none. No row if the log lacks an older event, which a control plane of an earlier
+#: release stored: each event leaves a record, stored at the same time.
 _KNOWN_SQL = """
     WITH running AS (
         SELECT no, parent, kind FROM agent_spans WHERE attempt_id = $1 AND ended IS NULL
@@ -37,8 +37,16 @@ _KNOWN_SQL = """
               OR s.facts->>'response_id' = ANY($3::text[])
               OR s.name = $4)
     WHERE a.id = $1
-      AND (EXISTS (SELECT FROM agent_records WHERE attempt_id = $1)
-           OR NOT EXISTS (SELECT FROM agent_job_events WHERE attempt_id = $1 AND id < $2))
+      AND COALESCE((SELECT created_at FROM agent_job_events
+                    WHERE attempt_id = $1 AND id < $2 ORDER BY seq DESC LIMIT 1), '-infinity')
+          <= COALESCE((SELECT stored_at FROM agent_records
+                       WHERE attempt_id = $1 ORDER BY seq DESC LIMIT 1), '-infinity')
+"""
+
+
+_FORGET_SQL = """
+    WITH spans AS (DELETE FROM agent_spans WHERE attempt_id = $1)
+    DELETE FROM agent_records WHERE attempt_id = $1
 """
 
 
@@ -48,15 +56,14 @@ async def record_events(
     """Add what ``events`` say to the attempt's log. ``first_id`` is the first one's id.
 
     The caller holds the attempt's row lock and has just stored them. Recording never fails a turn:
-    an attempt whose records cannot be written is left without a log, and its events say it all.
+    an attempt whose log would lack something is left without one, and its events say it all.
     """
     try:
         async with conn.transaction():
             await _record(conn, attempt_id, events, first_id)
     except Exception:
         logger.exception("Attempt %s is left without a log", attempt_id)
-        await conn.execute("DELETE FROM agent_spans WHERE attempt_id = $1", attempt_id)
-        await conn.execute("DELETE FROM agent_records WHERE attempt_id = $1", attempt_id)
+        await conn.execute(_FORGET_SQL, attempt_id)
 
 
 async def _record(
@@ -64,6 +71,7 @@ async def _record(
 ) -> None:
     rows = await conn.fetch(_KNOWN_SQL, attempt_id, first_id, named_ids(events), OWNER_STOPPED)
     if not rows:
+        await conn.execute(_FORGET_SQL, attempt_id)
         return
     spans = [span_of_row(row) for row in rows if row["no"] is not None]
     reader = EventReader(rows[0]["runtime"], spans, last_no=rows[0]["last_no"])

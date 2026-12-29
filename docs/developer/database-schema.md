@@ -293,7 +293,9 @@ as those machines' clocks.
 An attempt's trajectory is a log of records and the spans they add up to. The log
 is the source: a span is written in the transaction that stores its records, by
 the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from
-them. Nothing writes these two tables yet.
+them. Both are written in the transaction that stores the attempt's events in
+`agent_job_events`. An attempt whose log would lack one of its events has no log.
+No page reads these two tables yet.
 
 | Table | What a row is | Created in |
 |---|---|---|

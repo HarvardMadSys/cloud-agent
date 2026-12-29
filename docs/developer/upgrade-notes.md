@@ -1064,10 +1064,14 @@ affected.
 
 ### Tables for the trajectories of turns
 
-`0193_trajectory` adds `agent_records` and `agent_spans`, both empty. Nothing
-writes them in this release. The revision waits at most five seconds for the lock
-of `agent_attempts`, and the control plane being replaced serves on it. The
-downgrade drops both tables.
+`0193_trajectory` adds `agent_records` and `agent_spans`, both empty. The revision
+waits at most five seconds for the lock of `agent_attempts`, and the control plane
+being replaced serves on it. The downgrade drops both tables.
+
+The control plane fills them for turns that start after the update, beside the
+events it stores as before. They take about as much space as the events of the same
+turns. A turn that ran during the update has no rows in them. No page reads them
+yet.
 
 ### Records stored by earlier builds
 
