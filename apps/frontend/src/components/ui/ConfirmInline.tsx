@@ -3,6 +3,8 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 
+import { Button } from './Button';
+
 /**
  * One question asked where the control that raised it is, so the page around it stays in view. A
  * step that needs the whole page's attention asks in a `ConfirmDialog` instead.
@@ -80,28 +82,17 @@ export function ConfirmInline({
         </div>
       ) : null}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
+        <Button
+          look={danger ? 'danger' : 'primary'}
           disabled={held}
-          aria-disabled={busy}
-          onClick={() => {
-            if (!busy) onConfirm();
-          }}
-          className={`ui-button ui-button-held ${danger ? 'ui-button-danger' : 'ui-button-primary'}`}
+          held={busy}
+          onClick={() => onConfirm()}
         >
           {confirmLabel}
-        </button>
-        <button
-          ref={cancel}
-          type="button"
-          aria-disabled={busy}
-          onClick={() => {
-            if (!busy) onCancel();
-          }}
-          className="ui-button ui-button-secondary ui-button-held"
-        >
+        </Button>
+        <Button ref={cancel} held={busy} onClick={() => onCancel()}>
           {cancelLabel}
-        </button>
+        </Button>
       </div>
     </div>
   );
