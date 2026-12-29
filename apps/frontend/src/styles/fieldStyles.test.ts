@@ -22,6 +22,8 @@ const NOT_FIELDS: Record<string, string[]> = {
   'components/features/agents/mcp/McpCatalogBrowser.tsx': ['mcpAdd.directory.search'],
   // A file's name, in the bar over its editor.
   'components/features/agents/mcp/McpImportStep.tsx': ['mcp.json'],
+  // Names a setting beside its control, which is a switch or a button as often as a field.
+  'components/features/admin/values/SettingRow.tsx': ['{field.label}'],
 };
 
 /** Not a text field, or a search field, which has a look of its own. */

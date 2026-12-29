@@ -6,7 +6,7 @@ import asyncio
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.api._owner_auth import require_agent_owner
@@ -14,6 +14,7 @@ from cloud_agent.api._project_filter import (  # noqa: TC001 — FastAPI resolve
     ProjectIdFilter,
     TemporaryFilter,
 )
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.owner_usage import resolve_period, usage_unavailable
@@ -73,12 +74,7 @@ class _ContextStorage(Protocol):
     admin_usage: AdminUsageQueries
 
 
-def _no_store(response: Response) -> None:
-    """An owner's context must not outlive the read."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(prefix="/v1/agent", tags=["context"], dependencies=[Depends(_no_store)])
+router = APIRouter(prefix="/v1/agent", tags=["context"], dependencies=[Depends(never_cached)])
 
 
 @router.get("/jobs/{job_id}/thread/context", response_model=ThreadContextView)
