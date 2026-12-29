@@ -485,8 +485,8 @@ Inside `components/features/agents/`, each concern has its own folder:
 
 Feature areas such as `context/`, `environment/`, `fork/`, `goal/`, `mcp/` and
 `skills/` follow the same rule. The top level keeps what several folders share:
-`types.ts`, the job and conversation records, the read and push providers, and
-the job page. Tests sit next to the module they test.
+`types.ts`, the job and conversation records, and the read and push providers.
+Tests sit next to the module they test.
 
 An import goes down this order, or to a folder of the same layer from which no
 import leads back:
@@ -506,8 +506,8 @@ fails on a new one and on a line that is no longer needed. Do not add to the
 list: move what both sides need to a lower layer, or pass it in. A feature has
 no index file, so that a page loads only the modules it names.
 
-`components/features/agents/JobDetail.tsx` composes the job page from the
-modules under `job-detail/`:
+`JobDetail.tsx` in `job-detail/` composes the job page from the modules beside
+it:
 
 | Module | Responsibility |
 |---|---|

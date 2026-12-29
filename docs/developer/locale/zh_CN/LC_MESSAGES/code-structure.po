@@ -1792,17 +1792,15 @@ msgstr "工作区文件和标签页、终端、记录下来的 diff、临时工�
 msgid "Trajectory view, step inspector, and the protocol and step projections"
 msgstr "轨迹视图、步骤检查器，以及协议和步骤的投影"
 
-#: ../developer/code-structure.md:288
+#: ../developer/code-structure.md:486
 msgid ""
 "Feature areas such as `context/`, `environment/`, `fork/`, `goal/`, "
 "`mcp/` and `skills/` follow the same rule. The top level keeps what "
-"several folders share: `types.ts`, the job and conversation records, the "
-"read and push providers, and the job page. Tests sit next to the module "
-"they test."
+"several folders share: `types.ts`, the job and conversation records, and "
+"the read and push providers. Tests sit next to the module they test."
 msgstr ""
 "`context/`、`environment/`、`fork/`、`goal/`、`mcp/` 和 `skills/` "
-"这些功能区也照此组织。顶层只放几个目录共用的东西：`types.ts`、任务和对话记录、读取和推送 "
-"provider，以及任务页面。测试和被测模块放在一起。"
+"这些功能区也照此组织。顶层只放几个目录共用的东西：`types.ts`、任务和对话记录，以及读取和推送 provider。测试和被测模块放在一起。"
 
 #: ../developer/code-structure.md:384
 msgid ""
@@ -1824,11 +1822,11 @@ msgstr ""
 "会失败，某一行不再需要时也会失败。不要往列表里加：把两边都要用的代码移到更低的一层，或者作为参数传进去。功能文件夹不设 index "
 "文件，这样页面只加载它点名的模块。"
 
-#: ../developer/code-structure.md:293
+#: ../developer/code-structure.md:509
 msgid ""
-"`components/features/agents/JobDetail.tsx` composes the job page from the"
-" modules under `job-detail/`:"
-msgstr "`components/features/agents/JobDetail.tsx` 用 `job-detail/` 下的模块组装任务页面："
+"`JobDetail.tsx` in `job-detail/` composes the job page from the modules "
+"beside it:"
+msgstr "`job-detail/` 里的 `JobDetail.tsx` 用旁边的模块组装任务页面："
 
 #: ../developer/code-structure.md
 msgid "`JobDetailHeader`"
