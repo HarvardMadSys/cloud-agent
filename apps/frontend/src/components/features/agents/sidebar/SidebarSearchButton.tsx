@@ -2,7 +2,7 @@
 
 import type { RefObject } from 'react';
 import { useT } from '@/components/providers';
-import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { SearchIcon } from '@/components/ui/icons';
 import { shortcutAriaLabel, shortcutKeys, type ShortcutBinding } from '@/lib/keyboardShortcuts';

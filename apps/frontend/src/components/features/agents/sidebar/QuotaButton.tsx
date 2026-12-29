@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
-import { SUBSCRIPTIONS_HREF } from '@/components/features/settings/navigation';
+import { SUBSCRIPTIONS_HREF } from '@/lib/navigation';
 import {
   QuotaSummary,
   SubscriptionQuotaBars,

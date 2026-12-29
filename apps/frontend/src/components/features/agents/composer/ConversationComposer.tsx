@@ -1,7 +1,7 @@
 'use client';
 import { Spinner } from '@/components/ui/Spinner';
 import { useRef, type Ref, type TextareaHTMLAttributes } from 'react';
-import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
 import { Button } from '@/components/ui/Button';
 import { SwapFade } from '@/components/ui/SwapFade';
 import { Tooltip } from '@/components/ui/Tooltip';
