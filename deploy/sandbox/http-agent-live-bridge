@@ -294,6 +294,22 @@ def compacted_in_vain(rows: list[dict[str, Any]]) -> bool:
     return in_vain
 
 
+def _stopped_prompt(rows: list[dict[str, Any]], since: float, prompt_id: str | None) -> int | None:
+    """Where the last message is that the stopped turn asked the model with.
+
+    ``prompt_id`` names it if the bridge had the server go on behind summaries. The time
+    keeps the note from an earlier turn's prompt when the server never stored this one's.
+    """
+    for at in reversed(range(len(rows))):
+        info = rows[at]["info"]
+        if prompt_id is not None:
+            if info.get("id") == prompt_id:
+                return at
+        elif _asked([rows[at]]) and rows[at].get("parts"):
+            return at if info["time"]["created"] >= since else None
+    return None
+
+
 def visible_prompts(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The prompts, and the server's repetitions of them, that the model sees."""
     return _asked(carried_messages(rows))
@@ -1175,6 +1191,10 @@ MAX_CONTEXT_OVERFLOWS = 3
 #: Names the piece of the conversation that is being summarized, for the plugin in
 #: ``opencode-summary-pieces.ts`` and for a bridge started after a kill.
 PIECE_FILE = Path(data) / "summary-piece.json" if (data := os.environ.get("XDG_DATA_HOME")) else None
+#: The stopped turn whose prompt has yet to get its note. Kept for the next process too.
+STOP_FILE = Path(data) / "stopped-turn.json" if data else None
+#: How long each request for that note may take before the stopped turn settles without it.
+NOTE_LIMIT_S = 1.0
 
 
 def _beside(name: str) -> Path:
@@ -1530,7 +1550,6 @@ class Bridge:
                 time.sleep(0.2)
                 with contextlib.suppress(BridgeError):
                     self.request("POST", self._session_path("abort"), {}, timeout=5)
-            self._note_stop()
         except Exception as exc:
             self._log(f"stop: {type(exc).__name__}: {exc}")
 
@@ -1552,6 +1571,7 @@ class Bridge:
         stored = self._put_back(self._errors)
         if not stored or (not self._turn_saw_busy and self._prompt_is_missing()):
             settled["prompt_lost"] = True
+        self._note_stop()
         self._stop_processes(self._turn_processes())
         self.stop()
         self.emit(settled)
@@ -2577,7 +2597,6 @@ class Bridge:
                 body = self._prompt_body([GO_ON])
                 self.request("POST", self._session_path("prompt_async"), body)
                 errors.unanswered = True
-                errors.gone_on_with = prompt_id
                 return
             except Exception as exc:
                 self._log(f"summary in pieces: {exc!r}")
@@ -2629,8 +2648,8 @@ class Bridge:
             taken = next_piece(waiting, limit)
             until = [*waiting, rows[at]][taken]["info"]["id"]
             summarized = self._summarize_piece(errors, stale, until, limit)
-            if errors.stopped and (made or summarized):
-                self._note_stopped(prompt_id)
+            if made or summarized:
+                errors.gone_on_with = prompt_id
             if summarized is None or errors.stopped or errors.aborted or self._turn_failed:
                 return None
             if errors.piece_chars != 0:
@@ -2758,25 +2777,90 @@ class Bridge:
             self._log(f"unfinished compaction: {exc}")
         return {**body, "messageID": request_id, "parts": []}
 
+    def _keep_stop(self) -> None:
+        """Keep on disk that the active turn was stopped, until its prompt has the note."""
+        if STOP_FILE is None:
+            return
+        kept = {
+            "session": self.session_id,
+            "since": self._admitted_ms,
+            "prompt": self._errors.gone_on_with,
+        }
+        try:
+            STOP_FILE.write_text(json.dumps(kept))
+        except OSError as exc:
+            self._log(f"stop: {exc}")
+
+    def _forget_stop(self) -> None:
+        if STOP_FILE is not None:
+            with contextlib.suppress(OSError):
+                STOP_FILE.unlink(missing_ok=True)
+
     def _note_stop(self) -> None:
-        """Tell the agent that a prompt was stopped, where nothing else would.
+        """Tell the agent that the active turn's prompt was stopped, if the owner stopped it.
 
-        That is where the next prompt joins it, and behind the note on the summaries.
+        The servers send a stopped prompt again with the next one, and some leave nothing
+        that shows the stop. If this fails, the next command for the chat makes up for it.
         """
-        if self._errors.gone_on_with:
-            self._note_stopped(self._errors.gone_on_with)
+        if not self._errors.stopped:
             return
-        if self.runtime == "kilo" or not self._compaction_open:
-            return
-        left = unfinished_compaction(self.request("GET", self._session_path("message")))
-        if left is None or not self._will_join(left):
-            return
-        self._note_stopped(left.prompts[-1]["info"]["id"])
+        # The prompt that the server went on with may have been set since the Stop.
+        self._keep_stop()
+        self._try_note(self._admitted_ms, self._errors.gone_on_with, NOTE_LIMIT_S)
 
-    def _note_stopped(self, message_id: str) -> None:
-        note = {"type": "text", "text": STOPPED_NOTE, "metadata": {STOPPED: True}}
-        body = {**self._prompt_body([note]), "messageID": message_id, "noReply": True}
-        self.request("POST", self._session_path("message"), body)
+    def _note_earlier_stop(self) -> None:
+        """Write the note that a stopped turn, perhaps of an earlier process, is still due."""
+        if STOP_FILE is None or not STOP_FILE.exists():
+            return
+        try:
+            kept = json.loads(STOP_FILE.read_text())
+            session, since, prompt_id = kept["session"], float(kept["since"]), kept["prompt"]
+        except (LookupError, OSError, TypeError, ValueError) as exc:
+            self._log(f"stop: {exc}")
+            self._forget_stop()
+            return
+        if session == self.session_id:
+            self._try_note(since, prompt_id, 10 * NOTE_LIMIT_S)
+
+    def _try_note(self, since: float, prompt_id: str | None, limit_s: float) -> None:
+        try:
+            if self._note_stopped(since, prompt_id, limit_s):
+                self._forget_stop()
+        except Exception as exc:
+            self._log(f"stop: {type(exc).__name__}: {exc}")
+
+    def _note_stopped(self, since: float, prompt_id: str | None, limit_s: float) -> bool:
+        """Put the note behind the prompt of the turn that began at ``since``.
+
+        False if the server does not have the prompt. A turn that was answered in full just
+        before the Stop needs no note. The note is written as a part of its own: a request
+        that adds to the message also sets its time, and a Fork then moves it.
+        """
+        path = self._session_path("message")
+        for query in (f"?limit={PROMPT_LOOKBACK}", ""):
+            rows = _history(self.request("GET", path + query, timeout=limit_s))
+            at = _stopped_prompt(rows, since, prompt_id)
+            if at is not None:
+                break
+        else:
+            return False
+        if _finished(rows[-1]["info"]) and rows[-1]["info"].get("summary") is not True:
+            return True
+        info, parts = rows[at]["info"], rows[at]["parts"]
+        if _is_marked(parts[-1], STOPPED):
+            return True
+        note = {
+            # Parts are in the order of their ids.
+            "id": f"{max(part['id'] for part in parts)}0",
+            "messageID": info["id"],
+            "sessionID": self.session_id,
+            "type": "text",
+            "text": STOPPED_NOTE,
+            "metadata": {STOPPED: True},
+        }
+        path = self._session_path("message", info["id"], "part", note["id"])
+        self.request("PATCH", path, note, timeout=limit_s)
+        return True
 
     def _shorten(self, messages: list[dict[str, Any]], history: Any) -> None:
         """Cut what is too long in messages, and say so in them and in the chat."""
@@ -2924,6 +3008,8 @@ class Bridge:
             # Kilo keeps what its first run sets up. If that run is aborted before its first
             # answer begins, every later run of the same server ends at once, without one.
             settled["retire"] = True
+        # The host may send the next prompt as soon as it reads the line.
+        self._note_stop()
         self.emit(settled)
         self._turn_id = None
         self._turn_saw_busy = False
@@ -2940,6 +3026,8 @@ class Bridge:
             # A Stop still at work must not reach the next turn.
             self._stopper.join()
             self._stopper = None
+        if kind in {"turn", "fork"} and self._turn_id is None:
+            self._note_earlier_stop()
         if kind == "turn":
             prompt = command.get("prompt")
             if not isinstance(prompt, str):
@@ -2971,6 +3059,8 @@ class Bridge:
                         self._summarize_first_locked(command_id, body)
                     else:
                         self.request("POST", self._session_path("prompt_async"), body)
+                    # A note that still failed would be put behind this prompt later.
+                    self._forget_stop()
                 except Exception:
                     self._turn_id = None
                     self._turn_saw_busy = False
@@ -2986,6 +3076,7 @@ class Bridge:
                 if self._turn_id != command.get("turn_id"):
                     raise BridgeError("interrupt targets a stale turn")
                 self._errors.stopped = True
+                self._keep_stop()
                 started = self._run_started_locked()
             turn_id = str(command.get("turn_id"))
             if started:
