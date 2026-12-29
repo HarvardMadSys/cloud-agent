@@ -6,6 +6,7 @@ import type { RefObject } from 'react';
 import { SubagentPaneToggle } from '../conversation/SubagentPane';
 import { ThreadActions } from '../conversation/ThreadActions';
 import type { ForkKind } from '../fork/forkKinds';
+import { ForkedFrom } from '../fork/ForkedFrom';
 import { SharedWorkspaceBadge } from '../fork/ForkParent';
 import { isNamedProject, isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { projectLabel, projectTitle } from '../sidebar/conversations';
@@ -14,8 +15,8 @@ import {
   type TranscriptPresentationChange,
   type TranscriptPresentationState,
 } from '../conversation/transcriptPresentation';
+import { usePhone } from '@/lib/phoneScreen';
 import { isLiveRunState, type RunState } from '../runState';
-import { TaskLink } from '../taskMove';
 import type { AgentJob } from '../types';
 import { shownChangeCount } from '../workspace/changeCount';
 import type { TranslationKey } from '@/lib/i18n/translate';
@@ -33,50 +34,15 @@ import {
   WorkspaceToggle,
 } from './HeaderControls';
 import { ContextMeter } from './ContextMeter';
+import { PhoneTaskBar } from './PhoneTaskBar';
 import { RunStatusPill } from './RunStatusPill';
 import { useHeaderRows } from './useHeaderRows';
 import { useStopsBelow } from './useStopsBelow';
 
-function ForkedFrom({ source }: { source: AgentJob['forkedFrom'] }) {
-  const t = useT();
-  if (!source) return null;
-  return (
-    <span
-      className="agent-conversation-fork min-w-0 truncate text-xs text-secondary"
-      title={`${t('conversationPage.forkedFrom')} ${source.title}`}
-    >
-      {t('conversationPage.forkedFrom')}{' '}
-      <TaskLink
-        to={source}
-        className="ui-focus-ring rounded-sm hover:text-foreground hover:underline"
-      >
-        {source.title}
-      </TaskLink>
-    </span>
-  );
-}
-
 /** The turn a sent message is starting, before its row says when it was made. */
-const NEXT_TURN = { id: 'next' };
+export const NEXT_TURN = { id: 'next' };
 
-export function JobDetailHeader({
-  panels,
-  job,
-  title,
-  forkBlocked,
-  making,
-  onFork,
-  onRename,
-  presentation,
-  onPresentationChange,
-  activity,
-  activityToggleRef,
-  subagentPane,
-  run,
-  sending,
-  stopping,
-  onStop,
-}: {
+export interface JobDetailHeaderProps {
   panels: JobDetailPanels;
   job: AgentJob;
   title: string;
@@ -105,7 +71,30 @@ export function JobDetailHeader({
   sending: boolean;
   stopping: boolean;
   onStop: () => void;
-}) {
+}
+
+export function JobDetailHeader(props: JobDetailHeaderProps) {
+  return usePhone() ? <PhoneTaskBar {...props} /> : <TaskHeader {...props} />;
+}
+
+function TaskHeader({
+  panels,
+  job,
+  title,
+  forkBlocked,
+  making,
+  onFork,
+  onRename,
+  presentation,
+  onPresentationChange,
+  activity,
+  activityToggleRef,
+  subagentPane,
+  run,
+  sending,
+  stopping,
+  onStop,
+}: JobDetailHeaderProps) {
   const t = useT();
   const isArchived = Boolean(job.archivedAt);
   const { tab, setTab, openWorkspace, workspaceOpen, toggleWorkspace, workspaceShortcut } = panels;
@@ -155,7 +144,7 @@ export function JobDetailHeader({
                   {isNamedProject(job.repo) ? projectLabel(job.repo, t, job.projectName) : job.repo}
                 </span>
               )}
-              <ForkedFrom source={job.forkedFrom} />
+              <ForkedFrom source={job.forkedFrom} className="agent-conversation-fork text-xs" />
               <SharedWorkspaceBadge sandboxId={job.sandboxId} />
             </span>
           </div>

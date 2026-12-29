@@ -157,12 +157,55 @@ export async function outlineGone(page: Page) {
   await expect(page.locator('#agents-workspace > [data-exit-ghost]')).toHaveCount(0);
 }
 
+/** In an upright window, whether the page is drawn for a phone (`src/lib/phoneQuery.ts`). */
+const onPhone = (page: Page) => page.viewportSize()!.width < 640;
+
+export const taskActions = (page: Page) =>
+  page.getByRole('button', { name: 'Task actions', exact: true });
+
+/** What "..." opens on a phone: the task's parts, and what can be done with it. */
+export async function openTaskSheet(page: Page) {
+  await taskActions(page).click();
+  const sheet = page
+    .getByRole('dialog')
+    .filter({ has: page.getByRole('button', { name: /^Trajectory/i }) });
+  await expect(sheet).toBeVisible();
+  return sheet;
+}
+
+/** Opens a view of the task: by its tab, or on a phone by its tile in the sheet. */
+export async function openView(page: Page, name: 'trajectory' | 'context') {
+  if (!onPhone(page)) {
+    await page.getByRole('navigation', { name: 'Run views' }).getByRole('button', { name }).click();
+    return;
+  }
+  const sheet = await openTaskSheet(page);
+  await sheet.getByRole('button', { name: new RegExp(`^${name}`, 'i') }).click();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+}
+
+const WORKSPACE_TABS = {
+  Changes: /^Git/,
+  Files: 'Files',
+  Terminal: 'Terminal',
+  Environment: 'Environment',
+};
+
+/** Opens a part of the workspace: by its tab, or on a phone by its tile in the sheet. */
+export async function openWorkspace(page: Page, part: keyof typeof WORKSPACE_TABS) {
+  if (onPhone(page)) {
+    const sheet = await openTaskSheet(page);
+    await sheet.getByRole('button', { name: new RegExp(`^${part}`) }).click();
+  } else {
+    await page.getByRole('button', { name: 'Open workspace' }).click();
+    await page.getByRole('tab', { name: WORKSPACE_TABS[part] }).first().click();
+  }
+  await expect(page.locator('#job-workspace-pane')).toBeVisible();
+}
+
 export async function openTrajectory(page: Page) {
   await page.goto('/source');
-  await page
-    .getByRole('navigation', { name: 'Run views' })
-    .getByRole('button', { name: 'trajectory' })
-    .click();
+  await openView(page, 'trajectory');
 }
 
 /** The row under New task's box: its project, and the account the task uses. */
