@@ -41,6 +41,7 @@ const isSettled = (state: ComputeOperation['state']) =>
 export function OperationBody({
   operation,
   titleId,
+  server,
   open = false,
   onOperation,
   onRefused,
@@ -48,6 +49,8 @@ export function OperationBody({
   operation: ComputeOperation;
   /** The element that names it, for its buttons. */
   titleId: string;
+  /** The name of its server, where that has a record. */
+  server?: string;
   /** Its details start unfolded. */
   open?: boolean;
   onOperation: (operation: ComputeOperation) => void;
@@ -66,6 +69,7 @@ export function OperationBody({
       <OperationActions
         operation={operation}
         titleId={titleId}
+        server={server}
         onOperation={onOperation}
         onRefused={onRefused}
       />
