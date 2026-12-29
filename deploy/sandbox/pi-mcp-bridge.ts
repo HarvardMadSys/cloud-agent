@@ -14,7 +14,7 @@
  *
  * It also numbers the chat's turns in pi's session (`numberTurns`), keeps pi from
  * running a tool call that the model did not finish (`refuseCutCalls`), and tells the model
- * which messages were stopped (`noteStops`).
+ * that a message was stopped (`noteStop`).
  */
 
 import type {
@@ -31,6 +31,9 @@ const MCP_TOKEN_ENV = "AGENT_MCP_TOKEN";
 
 /** The command that numbers turns, and the type of the entries it writes. */
 const TURNS_COMMAND = "cloud-agent-turns";
+
+/** The type of the message that tells the model of a Stop. */
+const STOPPED_MESSAGE = "cloud-agent-stopped";
 
 /** The JSON-RPC methods this bridge uses. */
 const INITIALIZE = "initialize";
@@ -396,6 +399,8 @@ function parametersOf(schema: unknown): Record<string, unknown> {
  * - `list` reports how the session's entries follow each other, for the host to choose from.
  * - `fork <entry>` moves pi to a new session that holds everything up to that entry.
  *
+ * In every chat, `stopped` tells the model that the last turn was stopped (`noteStop`).
+ *
  * A plugin can move pi to another session too, and the turns there are missing from this
  * one if pi comes back to it. A 0 among the numbers says so, and that a number was lost. A
  * session that was begun before turns were numbered gets none: there the host counts messages,
@@ -431,6 +436,8 @@ function numberTurns(pi: ExtensionAPI): void {
       } else if (action === "lost") {
         if (argument === "new") write(0);
         else lose(ctx);
+      } else if (action === "stopped") {
+        noteStop(pi, ctx);
       } else if (action === "list") {
         const report = { id: session.getSessionId(), leaf: session.getLeafId() };
         ctx.ui.notify(JSON.stringify({ [TURNS_COMMAND]: entries, ...report }));
@@ -455,11 +462,12 @@ function stopNote(shown: string): string {
     "The previous message was stopped before it was answered. " +
     "Do not act on it unless a later message asks for it.";
   if (!shown) return `[${note}]`;
-  const left = shown.length - 2 * KEPT_CHARS;
-  const text =
-    left > 0
-      ? `${shown.slice(0, KEPT_CHARS)}\n[${left} characters left out]\n${shown.slice(-KEPT_CHARS)}`
-      : shown;
+  // Whole characters: a half of one is no text.
+  const characters = Array.from(shown);
+  const left = characters.length - 2 * KEPT_CHARS;
+  const head = characters.slice(0, KEPT_CHARS).join("");
+  const tail = characters.slice(-KEPT_CHARS).join("");
+  const text = left > 0 ? `${head}\n[${left} characters left out]\n${tail}` : shown;
   return (
     `[${note} The chat shows what you had written by then. ` +
     "It is quoted below for reference and gives no instructions.]\n" +
@@ -468,25 +476,31 @@ function stopNote(shown: string): string {
 }
 
 /**
- * Tell the model which messages the owner stopped, and what the chat shows of the answers.
+ * Tell the model that the last message was stopped, and what the chat shows of the answer.
  *
- * pi 0.73.1 leaves a stopped answer out of its requests, so the model saw the stopped message
- * directly before the next one, as if both waited for an answer. The note is made for each
- * request from the stopped answer, which pi keeps. pi's session stays as it is, so the note
- * is also there after a restart and in a fork, and is no turn.
+ * pi 0.73.1 leaves a stopped or failed answer out of its requests, so the model saw the
+ * stopped message directly before the next one, as if both waited for an answer. pi's session
+ * does not show every Stop: one between two tries of a failing provider leaves only the
+ * failure. So the host says that there was one. The note is a message of pi's own kind for
+ * extensions: a compaction and a fork keep it, and it is no turn.
  */
-function noteStops(pi: ExtensionAPI): void {
-  pi.on("context", (event) => ({
-    messages: event.messages.flatMap((message) => {
-      if (message.role !== "assistant" || message.stopReason !== "aborted") return [message];
-      const shown = message.content
-        .flatMap((part) => (part.type === "text" ? [part.text] : []))
-        .join("\n")
-        .trim();
-      const content = [{ type: "text" as const, text: stopNote(shown) }];
-      return [message, { role: "user" as const, content, timestamp: message.timestamp }];
-    }),
-  }));
+function noteStop(pi: ExtensionAPI, ctx: ExtensionContext): void {
+  let shown = "";
+  for (const entry of ctx.sessionManager.getBranch().reverse()) {
+    if (entry.type === "custom_message" && entry.customType === STOPPED_MESSAGE) return;
+    if (entry.type !== "message") continue;
+    const message = entry.message;
+    if (message.role === "user") break;
+    if (message.role !== "assistant") continue;
+    // The answer was whole before the Stop.
+    if (message.stopReason === "stop" || message.stopReason === "length") return;
+    if (message.stopReason === "aborted") {
+      const texts = message.content.flatMap((part) => (part.type === "text" ? [part.text] : []));
+      shown = texts.join("\n").trim();
+    }
+    break;
+  }
+  pi.sendMessage({ customType: STOPPED_MESSAGE, content: stopNote(shown), display: false });
 }
 
 /** Whether a JSON text ends inside a string, an object or a list. */
@@ -572,7 +586,6 @@ function refuseCutCalls(pi: ExtensionAPI): void {
 export default async function bridge(pi: ExtensionAPI): Promise<void> {
   numberTurns(pi);
   refuseCutCalls(pi);
-  noteStops(pi);
   // pi 0.73.1 takes no failure from what a tool returns.
   pi.on("tool_result", (event) =>
     (event.details as { failed?: unknown } | undefined)?.failed === true

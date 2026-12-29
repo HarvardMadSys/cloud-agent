@@ -189,6 +189,13 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         """Tell pi to abort what ``turn`` is doing now."""
         self._write_from(turn, {"id": self._request_id("abort"), "type": "abort"})
 
+    def note_stop(self, turn: PiTurn) -> str:
+        """Have the bridge tell the model that ``turn`` was stopped; returns the request's id."""
+        request_id = self._request_id("stopped")
+        message = f"/{TURNS_COMMAND} stopped"
+        self._write_from(turn, {"id": request_id, "type": "prompt", "message": message})
+        return request_id
+
     def _write_from(self, turn: PiTurn, command: dict[str, Any]) -> None:
         # A process whose input is gone says so by the end of its output.
         with contextlib.suppress(DriverError):

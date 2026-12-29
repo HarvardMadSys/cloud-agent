@@ -23,14 +23,15 @@ class PiProcess:
 
     An answer comes after every line written before the question, as the real program's does.
     A test gives the state it reports: idle unless ``state`` says otherwise. ``mute`` keeps it
-    from answering, and ``before_reading`` runs before it reads a command.
+    from answering, and ``before_reading`` runs before it reads a command. It also answers the
+    command that tells the model of a Stop, unless ``holds_note`` is set.
     """
 
     def __init__(self, session_id: str = "pi-a") -> None:
         self.sent: list[str] = []
         self.killed = False
         self.stdin_closed = False
-        self.mute = False
+        self.mute = self.holds_note = False
         self.before_reading: Callable[[str], None] = lambda _line: None
         self.state: dict[str, Any] = {
             "sessionId": session_id,
@@ -72,8 +73,12 @@ class PiProcess:
         self.before_reading(text)
         self.sent.append(text)
         command = json.loads(text)
-        if command["type"] == "get_state" and not self.mute:
+        if self.mute:
+            return
+        if command["type"] == "get_state":
             self.say(pi_answer("get_state", command["id"], **self.state))
+        elif command["id"].startswith("stopped-") and not self.holds_note:
+            self.say(pi_answer("prompt", command["id"]))
 
     def lines(self) -> Iterator[str]:
         while (line := self._stdout.get()) is not None:
