@@ -15,12 +15,13 @@ from cloud_agent_host.member_setup.runtime_install import ensure_downloaded_runt
 from cloud_agent_host.platform_instructions import platform_instructions
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
-    from cloud_agent_host.drivers import DialectRuntime
     from cloud_agent_host.launch.facet import PrepareContext
     from cloud_agent_host.launch.runtime import RuntimeFacet
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
-    from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
+    from cloud_agent_host.resident_transport import ResidentLaunch
     from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 
@@ -37,6 +38,9 @@ class MemberLaunch:
     #: Whether a native fork moves the live process itself onto the child, so the source is
     #: closed before the files the fork wrote are shared.
     fork_moves_process: ClassVar[bool] = False
+    #: Whether the source is closed before the fork is made, for a CLI that writes its history after
+    #: it reports the turn's end.
+    forks_closed_source: ClassVar[bool] = False
     #: Whether the launch gives the CLI the hooks that mark each tool call's boundaries, so a
     #: turn outside Kata reads the marks back from the sandbox's file.
     marks_tool_calls: ClassVar[bool] = False
@@ -156,33 +160,23 @@ class MemberLaunch:
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        source: ResidentTransport[DialectRuntime],
+        launch: ResidentLaunch,
+        ask_session: Callable[[], str],
         *,
-        operation_id: str,
         source_id: str,
         source_native_turn_no: int,
         numbered: NumberedTurns | None,
         prompt: ForkPrompt | None,
         baseline: set[str] | None,
     ) -> str:
-        """Ask the CLI for the fork's child session; return its id. By default, the live session.
+        """Make the fork's child session and return its id. By default, ``ask_session`` does.
 
+        ``launch`` is the source's, and ``ask_session`` asks its live session for the child.
         ``numbered`` is what the source's history is compared with to find the turn, or None if the
         control plane does not ask for it. ``prompt`` is the turn's, for an agent whose history is
         searched for it.
         """
-        fork = getattr(source.session, "fork_native", None)
-        if fork is None:
-            raise DriverError(f"runtime {source.launch.runtime_id!r} has no live native fork")
-        return str(
-            fork(
-                source_session_id=source_id,
-                operation_id=operation_id,
-                source_native_turn_no=source_native_turn_no,
-                numbered=numbered,
-            )
-            or ""
-        )
+        return ask_session()
 
     def release_fork_source(
         self, manager: ChatSandboxManager, spec: ChatSandboxSpec, launch: ResidentLaunch

@@ -1063,12 +1063,30 @@ class ResidentTransportFactory:
         prompt: ForkPrompt | None,
         baseline: set[str] | None,
     ) -> str:
-        """Ask the runtime for the fork's child session and return its id."""
-        return member_launch(source.launch.runtime_id).fork_child(
+        """Have the runtime make the fork's child session and return its id."""
+        steps = member_launch(source.launch.runtime_id)
+
+        def ask_session() -> str:
+            fork = getattr(source.session, "fork_native", None)
+            if fork is None:
+                raise DriverError(f"runtime {source.launch.runtime_id!r} has no live native fork")
+            return str(
+                fork(
+                    source_session_id=source_id,
+                    operation_id=operation_id,
+                    source_native_turn_no=source_native_turn_no,
+                    numbered=numbered,
+                )
+                or ""
+            )
+
+        if steps.forks_closed_source:
+            source.close()
+        return steps.fork_child(
             self._manager,
             spec,
-            source,
-            operation_id=operation_id,
+            source.launch,
+            ask_session,
             source_id=source_id,
             source_native_turn_no=source_native_turn_no,
             numbered=numbered,

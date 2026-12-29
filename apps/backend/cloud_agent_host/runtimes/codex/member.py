@@ -19,12 +19,13 @@ from cloud_agent_host.runtimes.codex.plugins import install_codex_plugins
 from cloud_agent_host.runtimes.member_launch import MemberLaunch
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
-    from cloud_agent_host.drivers import DialectRuntime
     from cloud_agent_host.launch.facet import PrepareContext
     from cloud_agent_host.launch.runtime import RuntimeFacet
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
-    from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
+    from cloud_agent_host.resident_transport import ResidentLaunch
     from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 
@@ -144,9 +145,9 @@ class CodexMember(MemberLaunch):
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        source: ResidentTransport[DialectRuntime],
+        launch: ResidentLaunch,
+        ask_session: Callable[[], str],
         *,
-        operation_id: str,
         source_id: str,
         source_native_turn_no: int,
         numbered: NumberedTurns | None,
@@ -154,17 +155,7 @@ class CodexMember(MemberLaunch):
         baseline: set[str] | None,
     ) -> str:
         try:
-            return super().fork_child(
-                manager,
-                spec,
-                source,
-                operation_id=operation_id,
-                source_id=source_id,
-                source_native_turn_no=source_native_turn_no,
-                numbered=numbered,
-                prompt=prompt,
-                baseline=baseline,
-            )
+            return ask_session()
         except Exception:
             if baseline is None:
                 raise
@@ -172,7 +163,7 @@ class CodexMember(MemberLaunch):
             # is recoverable when exactly one new child points at this source. Zero may mean
             # it is not visible yet: stay PREPARING for the idempotent HTTP retry.
             recovered = new_fork_children(
-                manager, spec, source.launch, source_id=source_id, baseline=baseline
+                manager, spec, launch, source_id=source_id, baseline=baseline
             )
             if len(recovered) != 1:
                 raise

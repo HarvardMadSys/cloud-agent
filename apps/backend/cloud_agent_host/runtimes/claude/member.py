@@ -21,10 +21,11 @@ from cloud_agent_host.runtimes.claude.plugins import install_claude_plugins
 from cloud_agent_host.runtimes.member_launch import MemberLaunch, append_system_prompt
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
-    from cloud_agent_host.drivers import DialectRuntime
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
-    from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
+    from cloud_agent_host.resident_transport import ResidentLaunch
     from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 
@@ -51,6 +52,9 @@ class ClaudeMember(MemberLaunch):
 
     reaps_before_preparation = True
     marks_tool_calls = True
+    # Its result can precede the asynchronous transcript write: the fork helper reads the turn's
+    # boundary only once the CLI has ended.
+    forks_closed_source = True
 
     @override
     def prepare_member(
@@ -113,20 +117,17 @@ class ClaudeMember(MemberLaunch):
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        source: ResidentTransport[DialectRuntime],
+        launch: ResidentLaunch,
+        ask_session: Callable[[], str],
         *,
-        operation_id: str,
         source_id: str,
         source_native_turn_no: int,
         numbered: NumberedTurns | None,
         prompt: ForkPrompt | None,
         baseline: set[str] | None,
     ) -> str:
-        # Claude's result can precede the asynchronous transcript write: EOF and reap the
-        # settled source before the helper reads its historical boundary.
-        source.close()
         return fork_session(
-            manager, spec, source_id, source.launch, source_native_turn_no, numbered, prompt
+            manager, spec, source_id, launch, source_native_turn_no, numbered, prompt
         )
 
 
