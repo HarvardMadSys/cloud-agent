@@ -342,33 +342,52 @@ async function manyWaiting(page: Page, count: number, left: (id: string) => bool
   return all;
 }
 
-test('Back from an account is at its row again, in a list of several pages', async ({ page }) => {
-  await asAdministrator(page, []);
-  const all = await manyWaiting(page, 130);
-  await page.route('**/api/v1/admin/accounts/u120', (route) => route.fulfill({ json: all[119] }));
-  await page.route('**/api/v1/admin/accounts/u120/credentials', (route) =>
-    route.fulfill({ json: { credentials: [] } }),
-  );
-  const names = page.getByRole('table', { name: 'People' }).getByRole('rowheader');
+/** Shows all 130 who wait and opens the 120th; where that row was. */
+async function openFromLaterPage(page: Page) {
   await page.goto('/admin/users?status=pending');
   for (const count of [100, 130]) {
     await page.getByRole('button', { name: 'Show more' }).click();
-    await expect(names).toHaveCount(count);
+    await expect(names(page)).toHaveCount(count);
   }
   const opened = page.getByRole('link', { name: 'Person u120', exact: true });
   await opened.scrollIntoViewIfNeeded();
-  const before = (await opened.boundingBox())!.y;
+  const { y } = (await opened.boundingBox())!;
   await opened.click();
   await expect(page).toHaveURL(/\/admin\/users\/u120/);
   await expect(backToUsers(page)).toBeVisible();
+  return y;
+}
+const names = (page: Page) => page.getByRole('table', { name: 'People' }).getByRole('rowheader');
 
+test('Back from an account is at its row again, in a list of several pages', async ({ page }) => {
+  await deciding(page, 130);
+  const before = await openFromLaterPage(page);
+  const opened = page.getByRole('link', { name: 'Person u120', exact: true });
   const again = page.waitForResponse((answer) => answer.url().includes('offset=100'));
   await page.goBack();
   await expect(opened).toBeFocused();
   await again;
-  await expect(names).toHaveCount(130);
+  await expect(names(page)).toHaveCount(130);
   await expect(opened).toBeFocused();
   expect(Math.abs((await opened.boundingBox())!.y - before)).toBeLessThan(2);
+});
+
+test('Back after a decision is at the same place, with the next person there', async ({ page }) => {
+  await deciding(page, 130);
+  const before = await openFromLaterPage(page);
+  await page.getByRole('button', { name: 'Approve access' }).click();
+  const question = page.getByRole('dialog', { name: 'Approve access' });
+  await question.getByRole('button', { name: 'Approve access' }).click();
+  const title = (name: string) => page.getByRole('heading', { level: 1, name });
+  await expect(title('Person u121')).toBeFocused();
+  await page.goBack();
+  await expect(title('Person u120')).toBeVisible();
+
+  await page.goBack();
+  const next = page.getByRole('link', { name: 'Person u121', exact: true });
+  await expect(next).toBeFocused();
+  await expect(names(page)).toHaveCount(129);
+  expect(Math.abs((await next.boundingBox())!.y - before)).toBeLessThan(2);
 });
 
 test('leaving while applications are decided stops after the one that is out', async ({ page }) => {
