@@ -724,6 +724,14 @@ class ComputeResourceRepository(Protocol):
         """Count the turns a Host is executing now."""
         ...
 
+    async def work_beside_turns(self, *, host: str) -> int:
+        """Count what else a stop of ``host`` would cut off now.
+
+        Environment runs, sign-ins before a task, and Forks being made in its sandboxes. One
+        whose lease has lapsed does not count.
+        """
+        ...
+
     async def recorded_containers(self, *, host: str) -> set[str]:
         """The ids of the containers of undeleted sandboxes that only this Host holds.
 
