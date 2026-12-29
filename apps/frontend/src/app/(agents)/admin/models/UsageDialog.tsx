@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
 import { About } from '@/components/ui/About';
+import { Button } from '@/components/ui/Button';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -169,15 +170,9 @@ function RangeForm({
           onChange={(event) => onChange({ from, to: event.target.value })}
         />
       </FormField>
-      <button
-        type="submit"
-        className="ui-button ui-button-secondary ui-button-held"
-        disabled={!valid}
-        aria-disabled={busy}
-        aria-busy={busy || undefined}
-      >
+      <Button type="submit" disabled={!valid} busy={busy}>
         {t(busy ? 'adminModels.usage.loading' : 'adminModels.usage.show')}
-      </button>
+      </Button>
       {valid ? null : (
         <p className="text-xs leading-5 text-status-error sm:col-span-3">
           {t('adminModels.usage.invalid')}

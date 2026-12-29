@@ -5,6 +5,7 @@ import { useCallback, useRef, useState } from 'react';
 
 import { GearIcon } from '@/components/features/settings/icons';
 import { useT } from '@/components/providers/LocaleProvider';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PlusIcon } from '@/components/ui/icons';
@@ -80,20 +81,19 @@ function ModelsView({ onDenied }: { onDenied: () => void }) {
         about={t('adminModels.description')}
         actions={
           <>
-            <Link href={MODEL_SETTINGS} prefetch={false} className="ui-button ui-button-secondary">
+            <Link href={MODEL_SETTINGS} prefetch={false} className={buttonClass('secondary')}>
               <GearIcon />
               {t('adminModels.settings')}
             </Link>
-            <button
-              type="button"
-              className="ui-button ui-button-primary"
+            <Button
+              look="primary"
               // The server refuses a new connection while model connections are off.
               disabled={featureOff}
               onClick={() => setEditing('new')}
             >
               <PlusIcon size={16} />
               {t('adminModels.add')}
-            </button>
+            </Button>
           </>
         }
       />

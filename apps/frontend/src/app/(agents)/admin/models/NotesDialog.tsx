@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { useT } from '@/components/providers/LocaleProvider';
 import { About } from '@/components/ui/About';
+import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { FormField } from '@/components/ui/FormField';
@@ -69,24 +70,12 @@ export function NotesDialog({
       }}
       footer={
         <>
-          <button
-            type="button"
-            aria-disabled={Boolean(busy)}
-            onClick={() => {
-              if (!busy) onClose();
-            }}
-            className="ui-button ui-button-secondary ui-button-held"
-          >
+          <Button held={Boolean(busy)} onClick={onClose}>
             {t('connections.cancel')}
-          </button>
-          <button
-            type="submit"
-            aria-disabled={Boolean(busy)}
-            aria-busy={Boolean(busy)}
-            className="ui-button ui-button-primary ui-button-held"
-          >
+          </Button>
+          <Button type="submit" look="primary" busy={Boolean(busy)}>
             {busy ? t('connections.busy') : t('connections.save')}
-          </button>
+          </Button>
         </>
       }
     >

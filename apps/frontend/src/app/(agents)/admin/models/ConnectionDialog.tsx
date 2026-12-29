@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { PasswordInput } from '@/components/features/auth/PasswordInput';
 import { ModelStatusList } from '@/components/features/settings/ModelStatusList';
 import { useT } from '@/components/providers/LocaleProvider';
+import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { FormField } from '@/components/ui/FormField';
@@ -157,23 +158,12 @@ export function ConnectionDialog({
       noValidate
       footer={
         <>
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={working}
-            className="ui-button ui-button-secondary"
-          >
+          <Button onClick={onCancel} disabled={working}>
             {t('connections.cancel')}
-          </button>
-          <button
-            type="submit"
-            disabled={incomplete}
-            aria-disabled={working}
-            aria-busy={working}
-            className="ui-button ui-button-primary ui-button-held"
-          >
+          </Button>
+          <Button type="submit" look="primary" disabled={incomplete} busy={working}>
             {actionLabel(!connection, working, verify, t)}
-          </button>
+          </Button>
         </>
       }
     >

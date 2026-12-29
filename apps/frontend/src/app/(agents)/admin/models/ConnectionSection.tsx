@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { Bone } from '@/components/ui/Bone';
+import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { RowMenu } from '@/components/ui/RowMenu';
@@ -218,14 +219,15 @@ export function ConnectionSection({
       title={<span className="break-words">{name}</span>}
       actions={
         <>
-          <button
-            type="button"
+          <Button
+            look="ghost"
+            size="sm"
             aria-label={t('adminModels.usage.of', { name })}
             onClick={() => setOpen('usage')}
-            className="ui-button ui-button-ghost px-2.5 text-[13px] [@media(pointer:fine)]:min-h-7"
+            className="px-2.5 [@media(pointer:fine)]:min-h-7"
           >
             {t('adminModels.usage.title')}
-          </button>
+          </Button>
           <RowMenu
             label={t('adminModels.card.actions', { name })}
             items={items}
