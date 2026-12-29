@@ -85,7 +85,9 @@ have started. The serving containers start helpers from their own image. Docker'
 containerd image store can [forget an image whose name a build takes
 over](https://github.com/moby/moby/issues/48907), and the sandbox manager's
 [network check](operations.md#the-sandbox-network) would then fail and stop every
-running sandbox. If `prepare` cannot keep an image, it stops before it builds.
+running sandbox. If `prepare` cannot keep an image, it stops before it builds. If
+Docker has already lost the image, it warns and goes on, because replacing the
+containers repairs that.
 
 The stop signal drains the host service: it stops claiming and waits for each
 turn child to finish its turn, without forwarding the signal to the children. A
