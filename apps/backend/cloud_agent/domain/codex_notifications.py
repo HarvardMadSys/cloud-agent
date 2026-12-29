@@ -119,7 +119,8 @@ def codex_event(payload: Mapping[str, Any]) -> Told | None:
     if method in _METHODS:
         found = _METHODS[method](params)
     elif stage in ("started", "updated", "completed"):
-        found = _call(stage, item) or _compaction(stage, item) or _text(stage, item)
+        call = _call(stage, item, cut=notification.get("lists_cut_by_host") is True)
+        found = call or _compaction(stage, item) or _text(stage, item)
     if found is not None:
         owner = {
             name: payload[name]
@@ -139,14 +140,17 @@ def _is_call(item: Mapping[str, Any]) -> bool:
     return str(item.get("type")) in _CALLS or item.get("type") == "collabAgentToolCall"
 
 
-def _call(stage: str, item: Mapping[str, Any]) -> Told | None:
-    """A call of a tool. One that is over tells all of it again, with what came of it."""
+def _call(stage: str, item: Mapping[str, Any], *, cut: bool) -> Told | None:
+    """A call of a tool. One that is over tells all of it again, with what came of it.
+
+    ``cut`` says that the host left out part of a list of it, such as the files of a large patch.
+    """
     kind, status = item.get("type"), item.get("status")
     name = _COLLABORATION.get(str(item.get("tool"))) if kind == "collabAgentToolCall" else kind
     if not _is_call(item) or kind in _MAPPED or name is None or not is_name(item.get("id")):
         return None
     told = {key: held for key, held in item.items() if key not in ("id", "type", "status")}
-    call = {"id": item["id"], "name": name, "input": told}
+    call = {"id": item["id"], "name": name, "input": told, **({"truncated": True} if cut else {})}
     if stage == "started":
         return "tool_use", call
     if stage == "updated":
