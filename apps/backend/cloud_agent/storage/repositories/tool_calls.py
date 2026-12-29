@@ -23,7 +23,7 @@ from cloud_agent.domain.tool_calls import (
     ToolCall,
 )
 from cloud_agent.storage._sql.rows import load_json
-from cloud_agent.storage._sql.trajectory import span_of_row
+from cloud_agent.storage._sql.trajectory import JOIN_LOG_SQL, OUTPUT_SQL, span_of_row
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -103,8 +103,7 @@ _COMMANDS_SQL: Final = f"""
     ORDER BY s.attempt_id DESC, s.opened DESC
 """
 
-#: The output of each call is that of its end, or else the text it has grown since the last reset.
-_OUTPUTS_SQL: Final = """
+_OUTPUTS_SQL: Final = f"""
     SELECT LEFT(gave.output, $4) AS text, COALESCE(LENGTH(gave.output), 0) AS chars
     FROM UNNEST($1::bigint[], $2::integer[]) WITH ORDINALITY AS asked(attempt_id, no, place)
     LEFT JOIN (
@@ -112,21 +111,8 @@ _OUTPUTS_SQL: Final = """
         JOIN agent_attempts a ON a.id = s.attempt_id
         JOIN agent_jobs j ON j.id = a.job_id AND j.user_id = $3
     ) ON s.attempt_id = asked.attempt_id AND s.no = asked.no
-    LEFT JOIN agent_records ending ON ending.attempt_id = s.attempt_id AND ending.seq = s.ended
-    CROSS JOIN LATERAL (
-        SELECT COALESCE(ending.value->>'output', (
-            SELECT STRING_AGG(piece.text, '' ORDER BY piece.seq) FILTER (WHERE piece.resets = 0)
-            FROM (
-                SELECT r.seq, r.value->>'text' AS text,
-                       COUNT(*) FILTER (WHERE r.value ? 'reset') OVER (
-                           ORDER BY r.seq ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING
-                       ) AS resets
-                FROM agent_records r
-                WHERE r.attempt_id = s.attempt_id AND r.no = s.no AND r.record = 'grow'
-                  AND r.seq > s.opened AND (s.ended IS NULL OR r.seq < s.ended)
-            ) AS piece
-        )) AS output
-    ) AS gave
+    {JOIN_LOG_SQL}
+    CROSS JOIN LATERAL (SELECT {OUTPUT_SQL} AS output) AS gave
     ORDER BY asked.place
 """
 

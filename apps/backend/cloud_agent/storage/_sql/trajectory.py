@@ -42,6 +42,25 @@ _SPAN_COLUMNS: Final = {
 }
 SPAN_COLUMNS_SQL: Final = ", ".join(_SPAN_COLUMNS)
 
+#: The records that opened and ended the span ``s``, which hold its texts.
+JOIN_LOG_SQL: Final = """
+    LEFT JOIN agent_records opening ON opening.attempt_id = s.attempt_id AND opening.seq = s.opened
+    LEFT JOIN agent_records ending ON ending.attempt_id = s.attempt_id AND ending.seq = s.ended
+"""
+#: What came out of ``s``: the output of its end, or else the text it has grown since the last reset.
+OUTPUT_SQL: Final = """COALESCE(ending.value->>'output', (
+    SELECT STRING_AGG(piece.text, '' ORDER BY piece.seq) FILTER (WHERE piece.resets = 0)
+    FROM (
+        SELECT r.seq, r.value->>'text' AS text,
+               COUNT(*) FILTER (WHERE r.value ? 'reset') OVER (
+                   ORDER BY r.seq ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING
+               ) AS resets
+        FROM agent_records r
+        WHERE r.attempt_id = s.attempt_id AND r.no = s.no AND r.record = 'grow'
+              AND r.seq > s.opened AND (s.ended IS NULL OR r.seq < s.ended)
+    ) AS piece
+))"""
+
 #: Adds the records ``$2`` to ``$5`` (numbers, names, times, values, in order) after the newest one,
 #: and answers with that one's place, whether the attempt is over and the spans ``$6`` as they were:
 #: always one row, without a span when there is none.
