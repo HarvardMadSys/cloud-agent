@@ -217,29 +217,64 @@ describe('Admin Database', () => {
     expect(screen.queryByText(/^Could not refresh/)).toBeNull();
   });
 
-  it('puts the table’s own order back, and lets go of the filters that match nothing', async () => {
-    query.mockResolvedValue({ ...result, rows: [], has_more: false });
-    render(<AdminDatabasePage />);
-    await screen.findByLabelText('Table');
-    fireEvent.click(screen.getByRole('button', { name: 'Sort' }));
-    expect(screen.getByRole('button', { name: 'Sort' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove sorting' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
-    expect(screen.queryByLabelText('Column 1')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
-    expect(query.mock.calls[1][0]).toMatchObject({ filters: [], order_by: null });
-  });
-
-  it('takes no more filters than the server does', async () => {
+  it('takes the focus along with a line of the query that comes or goes', async () => {
     render(<AdminDatabasePage />);
     const add = await screen.findByRole('button', { name: 'Add filter' });
-    for (let count = 0; count < 12; count += 1) fireEvent.click(add);
-    expect(screen.getByLabelText('Value 12')).toBeInTheDocument();
+    const sort = screen.getByRole('button', { name: 'Sort' });
+    press(sort);
+    expect(sort).toBeDisabled();
+    expect(screen.getByLabelText('Sort by')).toHaveFocus();
+    press(screen.getByRole('button', { name: 'Remove sorting' }));
+    expect(sort).toHaveFocus();
+
+    // No more than the server takes.
+    for (let count = 1; count <= 12; count += 1) {
+      press(add);
+      expect(screen.getByLabelText(`Column ${count}`)).toHaveFocus();
+    }
     expect(add).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove filter 12' }));
-    expect(add).toBeEnabled();
+    press(screen.getByRole('button', { name: 'Remove filter 1' }));
+    expect(add).toHaveFocus();
+    expect(screen.queryByLabelText('Column 12')).toBeNull();
+  });
+
+  it('runs the query without its filters where they match nothing', async () => {
+    query.mockResolvedValueOnce({ ...result, rows: [], has_more: false });
+    render(<AdminDatabasePage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sort' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
+    press(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(screen.queryByLabelText('Column 1')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Run query' })).toHaveFocus();
+    expect(await screen.findByText('job-one')).toBeInTheDocument();
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls[1][0]).toMatchObject({ filters: [], order_by: 'id', offset: 0 });
+  });
+
+  it('starts another table without the filters and the order of the last one', async () => {
+    render(<AdminDatabasePage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sort' }));
+    chooseOption(screen.getByLabelText('Sort by'), 'title');
+    chooseOption(screen.getByLabelText('Sort direction'), 'Descending');
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }));
+    chooseOption(screen.getByLabelText('Column 1'), 'title');
+    chooseOption(screen.getByLabelText('Rows per page'), '25 rows');
+    chooseOption(screen.getByLabelText('Table'), 'hosts');
+    expect(screen.queryByLabelText('Column 1')).toBeNull();
+    expect(screen.queryByLabelText('Sort by')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
+    expect(query).toHaveBeenCalledWith(
+      {
+        table: 'hosts',
+        filters: [],
+        order_by: null,
+        order_direction: 'asc',
+        limit: 25,
+        offset: 0,
+      },
+      expect.any(AbortSignal),
+    );
   });
 
   it('has one heading while nothing keeps its tools from working', async () => {

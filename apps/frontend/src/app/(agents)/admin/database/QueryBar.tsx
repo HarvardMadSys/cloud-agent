@@ -1,4 +1,12 @@
-import { useId, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
@@ -49,6 +57,23 @@ export function QueryBar({
   const listId = useId();
   const { filters, orderBy, direction, limit } = draft;
   const first = table.columns[0]?.name;
+  const addFilter = useRef<HTMLButtonElement>(null);
+  const lastFilter = useRef<HTMLButtonElement>(null);
+  const addSort = useRef<HTMLButtonElement>(null);
+  const sort = useRef<HTMLButtonElement>(null);
+  /**
+   * What is pressed to add or remove a line goes away with it, or takes no more presses. The focus
+   * goes to the first field of a new line, and back to the button from one that is removed.
+   */
+  const focusNext = useRef<RefObject<HTMLButtonElement | null> | null>(null);
+  useEffect(() => {
+    focusNext.current?.current?.focus();
+    focusNext.current = null;
+  }, [filters.length, orderBy]);
+  function changeLines(change: Partial<QueryDraft>, focus: RefObject<HTMLButtonElement | null>) {
+    focusNext.current = focus;
+    onChange(change);
+  }
   const setFilter = (index: number, next: DatabaseFilter) =>
     onChange({ filters: filters.map((filter, at) => (at === index ? next : filter)) });
   return (
@@ -64,23 +89,28 @@ export function QueryBar({
           />
         </label>
         <Button
+          ref={addFilter}
           look="ghost"
           size="sm"
           aria-label="Add filter"
           title={filters.length < MAX_FILTERS ? undefined : `At most ${MAX_FILTERS} filters`}
           disabled={!first || filters.length >= MAX_FILTERS}
           onClick={() =>
-            onChange({ filters: [...filters, { column: first, operator: 'eq', value: '' }] })
+            changeLines(
+              { filters: [...filters, { column: first, operator: 'eq', value: '' }] },
+              lastFilter,
+            )
           }
         >
           <PlusIcon size={14} />
           Filter
         </Button>
         <Button
+          ref={addSort}
           look="ghost"
           size="sm"
           disabled={!first || orderBy !== ''}
-          onClick={() => onChange({ orderBy: table.primary_key[0] ?? first })}
+          onClick={() => changeLines({ orderBy: table.primary_key[0] ?? first }, sort)}
         >
           Sort
         </Button>
@@ -122,7 +152,10 @@ export function QueryBar({
               filter={filter}
               index={index}
               onChange={(next) => setFilter(index, next)}
-              onRemove={() => onChange({ filters: filters.filter((_, at) => at !== index) })}
+              columnRef={index === filters.length - 1 ? lastFilter : undefined}
+              onRemove={() =>
+                changeLines({ filters: filters.filter((_, at) => at !== index) }, addFilter)
+              }
             />
           ))}
         </fieldset>
@@ -131,11 +164,12 @@ export function QueryBar({
         <Condition
           name="Sort by"
           remove="Remove sorting"
-          onRemove={() => onChange({ orderBy: '', direction: 'asc' })}
+          onRemove={() => changeLines({ orderBy: '', direction: 'asc' }, addSort)}
         >
           <label className="flex">
             <span className="sr-only">Sort by</span>
             <Select
+              ref={sort}
               className={`${INPUT} font-mono`}
               value={orderBy}
               onValueChange={(next) => onChange({ orderBy: next })}
@@ -224,12 +258,14 @@ function FilterFields({
   table,
   filter,
   index,
+  columnRef,
   onChange,
   onRemove,
 }: {
   table: DatabaseTable;
   filter: DatabaseFilter;
   index: number;
+  columnRef?: Ref<HTMLButtonElement>;
   onChange: (filter: DatabaseFilter) => void;
   onRemove: () => void;
 }) {
@@ -244,6 +280,7 @@ function FilterFields({
       <label className="flex">
         <span className="sr-only">Column {index + 1}</span>
         <Select
+          ref={columnRef}
           className={`${INPUT} font-mono`}
           value={filter.column}
           onValueChange={(next) => onChange(withColumn(filter, table, next))}

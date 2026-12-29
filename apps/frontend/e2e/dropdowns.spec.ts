@@ -111,7 +111,11 @@ for (const variant of [
     await page.getByRole('combobox', { name: 'Column 1', exact: true }).click();
     await page.getByRole('option', { name: 'title', exact: true }).click();
     await page.getByLabel('Value 1').fill('worker%_one');
-    await page.getByRole('button', { name: 'Sort', exact: true }).click();
+    await page.getByRole('button', { name: 'Sort', exact: true }).press('Enter');
+    await expect(page.getByRole('combobox', { name: 'Sort by', exact: true })).toBeFocused();
+    await page.getByRole('button', { name: 'Remove sorting', exact: true }).press('Enter');
+    await expect(page.getByRole('button', { name: 'Sort', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
     await page.getByRole('combobox', { name: 'Sort by', exact: true }).click();
     await page.getByRole('option', { name: 'id', exact: true }).click();
     await page.getByRole('combobox', { name: 'Sort direction', exact: true }).click();

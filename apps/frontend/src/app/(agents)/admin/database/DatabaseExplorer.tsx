@@ -140,6 +140,7 @@ export function DatabaseExplorer({
 function Tables({ tables, onDenied }: { tables: DatabaseTable[]; onDenied: () => void }) {
   const [chosen, setChosen] = useState('');
   const [draft, setDraft] = useState(NEW_DRAFT);
+  const form = useRef<HTMLFormElement>(null);
   const { rows, running, error, clear, run, again } = useRows(onDenied);
   const table = tables.find(({ name }) => name === chosen) ?? tables[0];
   if (!table) {
@@ -155,9 +156,16 @@ function Tables({ tables, onDenied }: { tables: DatabaseTable[]; onDenied: () =>
     clear();
     setDraft((current) => ({ ...current, ...next }));
   };
+  function clearFilters() {
+    change({ filters: [] });
+    void run(queryOf(table, { ...draft, filters: [] }));
+    // The button pressed goes away with the empty answer.
+    form.current?.querySelector<HTMLElement>('[type=submit]')?.focus();
+  }
   return (
     <div className="flex flex-col gap-3">
       <form
+        ref={form}
         onSubmit={(event) => {
           event.preventDefault();
           void run(queryOf(table, draft));
@@ -184,7 +192,7 @@ function Tables({ tables, onDenied }: { tables: DatabaseTable[]; onDenied: () =>
             result={rows.result}
             waiting={running}
             filtered={Boolean(rows.query.filters?.length)}
-            onClearFilters={() => change({ filters: [] })}
+            onClearFilters={clearFilters}
             onPage={(offset) => void run({ ...rows.query, offset })}
           />
         </>
