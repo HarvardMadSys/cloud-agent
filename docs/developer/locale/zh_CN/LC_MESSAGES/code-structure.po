@@ -1398,8 +1398,12 @@ msgstr "Agent CLI 适配器"
 #: ../developer/code-structure.md:272
 msgid ""
 "The adapters live in `cloud_agent_host/runtimes/`, one package per CLI or"
-" shared protocol:"
-msgstr "适配器位于 `cloud_agent_host/runtimes/`，每个 CLI 或共用协议一个包："
+" shared protocol. A package lists its CLIs in its `cli` module, each with"
+" its adapter, live session class and launch steps, and `registry.py` "
+"finds the packages by itself:"
+msgstr ""
+"适配器位于 `cloud_agent_host/runtimes/`，每个 CLI 或共用协议一个包。每个包在自己的 `cli` 模块中列出它的 "
+"CLI，各自写明适配器、常驻会话类和启动步骤；`registry.py` 会自行找到这些包："
 
 #: ../developer/code-structure.md
 msgid "Module"
@@ -1512,18 +1516,16 @@ msgid "`registry.py`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "Adapter lookup and construction"
-msgstr "查找和创建适配器"
+msgid "The CLIs that the packages list, and construction of their adapters"
+msgstr "各个包列出的 CLI，以及创建它们的适配器"
 
 #: ../developer/code-structure.md
 msgid "`live.py`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid ""
-"Each CLI's live session class, the driver that opens it, and its launch "
-"steps"
-msgstr "每种 CLI 的常驻会话类、打开它的驱动，以及它的启动步骤"
+msgid "The driver that opens a CLI's live session, and lookup of its launch steps"
+msgstr "打开 CLI 常驻会话的驱动，以及查找它的启动步骤"
 
 #: ../developer/code-structure.md:238
 msgid ""
@@ -1545,8 +1547,8 @@ msgstr ""
 #: ../developer/code-structure.md:247
 msgid ""
 "Callers import `cloud_agent_host.runtimes`, which exports the public "
-"dialect API; sessions, `live` and the `member` modules build on "
-"`drivers.py`, so import them by module name. Each CLI has one entry in "
+"dialect API; sessions, `live` and the `member` and `cli` modules build on"
+" `drivers.py`, so import them by module name. Each CLI has one entry in "
 "`cloud_agent_shared/runtime_catalog.py`, with every fact that the control"
 " plane or the host asks for, such as the API it speaks, its reasoning "
 "efforts, whether it reports on goals and its version in the image, which "
@@ -1555,8 +1557,8 @@ msgid ""
 "[`test_agent_cli_names.py`](../../tests/unit/test_agent_cli_names.py) "
 "lists the files that still name a CLI, and why."
 msgstr ""
-"调用方导入 `cloud_agent_host.runtimes`，它导出公开的方言 API；会话、`live` 和 `member` 模块建立在"
-" `drivers.py` 之上，所以要按模块名导入。每个 CLI 在 "
+"调用方导入 `cloud_agent_host.runtimes`，它导出公开的方言 API；会话、`live`、`member` 和 `cli`"
+" 模块建立在 `drivers.py` 之上，所以要按模块名导入。每个 CLI 在 "
 "`cloud_agent_shared/runtime_catalog.py` 中有一个条目，写明控制平面或主机需要的每一项信息，例如它使用的 "
 "API、推理强度、能否报告目标进度，以及它在镜像中的版本（镜像的构建参数写有同样的版本）。其他代码查询这个条目，不比较运行时 "
 "ID。[`test_agent_cli_names.py`](../../tests/unit/test_agent_cli_names.py) "
