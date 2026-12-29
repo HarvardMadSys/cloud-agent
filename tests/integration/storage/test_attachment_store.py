@@ -14,7 +14,7 @@ from tests.support.follow_ups import append_follow_up
 from tests.support.sandbox_restores import ARCHIVE_HOST, claim_on_host, settled_stopped_group
 from tests.support.uploads import thread_uploads
 
-from cloud_agent.attachments import models
+from cloud_agent.attachments import models, selection
 from cloud_agent.attachments.models import (
     MAX_ATTACHMENT_FILE_BYTES,
     AttachmentError,
@@ -58,12 +58,24 @@ async def test_uploads_of_a_page_that_was_lost_leave_room_for_the_next_message(
     job_store, monkeypatch
 ):
     """No page lists them, so their owner could not remove them to make room."""
-    monkeypatch.setattr(models, "attachment_max_total_bytes", lambda: 20)
+    monkeypatch.setattr(selection, "attachment_max_total_bytes", lambda: 20)
     monkeypatch.setattr(attachment_repository, "attachment_max_total_bytes", lambda: 20)
     for index in range(4):
         await stage(job_store, f"lost-{index}.bin", content=b"x" * 5)
-    kept = [await stage(job_store, f"{index}.bin", content=b"x" * 5) for index in range(4)]
-    assert len(await manifest(job_store, *kept)) == 4
+    kept = [await stage(job_store, f"{index}.bin", content=b"x" * 5) for index in range(5)]
+    assert len(await manifest(job_store, *kept[:4])) == 4
+    # One message is still bounded as before, when it is sent.
+    with pytest.raises(AttachmentError, match="must total"):
+        await manifest(job_store, *kept)
+
+
+async def test_a_message_with_too_many_staged_files_is_refused(job_store, monkeypatch):
+    for limits in (selection, attachment_repository):
+        monkeypatch.setattr(limits, "attachment_max_files", lambda: 2)
+    kept = [await stage(job_store, f"{index}.bin") for index in range(3)]
+    with pytest.raises(AttachmentError, match="Attach at most 2 files"):
+        await manifest(job_store, *kept)
+    assert len(await manifest(job_store, *kept[:2])) == 2
 
 
 async def test_the_staging_quota_counts_bytes_not_only_files(job_store, monkeypatch):

@@ -82,8 +82,8 @@ class PostgresAttachmentRepository(AttachmentRepository):
             await self._lock_uploads(conn, user_id)
             # The staging quota counts what is staged and no waiting message holds: a message can
             # wait behind a long turn, and its files are bounded as that message's own, when it is
-            # sent. What the owner keeps altogether is bounded too, because attached bytes stay until the
-            # conversation is deleted.
+            # sent. What the owner keeps altogether is bounded too, because attached bytes stay until
+            # the conversation is deleted.
             stored = await conn.fetchrow(
                 "SELECT count(*) FILTER (WHERE staged) AS files, "
                 "COALESCE(sum(size) FILTER (WHERE staged), 0) AS bytes, "
