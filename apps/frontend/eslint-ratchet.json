@@ -137,7 +137,7 @@
     },
     {
       "files": ["src/app/(agents)/admin/settings/ApplicationSettingGroup.tsx"],
-      "rules": { "complexity": ["error", 40] }
+      "rules": { "complexity": ["error", 39] }
     },
     {
       "files": ["src/components/features/agents/sidebar/AgentsSidebar.tsx"],

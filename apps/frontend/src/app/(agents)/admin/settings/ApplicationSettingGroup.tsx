@@ -183,6 +183,13 @@ function offersMultiline(field: AdminSettingDefinition, showInput: boolean): boo
   );
 }
 
+/** The usual limit of a text setting; one that may be longer holds paragraphs. */
+const USUAL_LENGTH = 4096;
+
+function startsMultiline(field: AdminSettingDefinition, value: string): boolean {
+  return value.includes('\n') || (!field.secret && (field.maximum_length ?? 0) > USUAL_LENGTH);
+}
+
 function savedIfChanged(
   field: AdminSettingDefinition,
   changed: AdminSettingDefinition[],
@@ -368,6 +375,7 @@ export function ApplicationSettingGroup({
           const showInput = editable && (!field.secret || replacing[key]);
           const value = drafts[key] ?? incoming(field);
           const options = selectOptions(field, value, incoming(field));
+          const severalLines = multiline[key] ?? startsMultiline(field, value);
           const error = fieldErrors[key];
           const about = `${field.description}${keySourceNote(key, configured)}`.trim();
           const warning = fieldWarning(key, value);
@@ -451,7 +459,7 @@ export function ApplicationSettingGroup({
                       />
                     ) : options ? (
                       <Select {...selectProps} options={options} />
-                    ) : field.kind === 'string' && (multiline[key] ?? value.includes('\n')) ? (
+                    ) : field.kind === 'string' && severalLines ? (
                       <textarea
                         {...inputProps}
                         rows={4}
@@ -514,7 +522,7 @@ export function ApplicationSettingGroup({
                   <label className="mt-2 flex min-h-9 cursor-pointer items-center gap-2 text-xs text-secondary">
                     <input
                       type="checkbox"
-                      checked={multiline[key] ?? value.includes('\n')}
+                      checked={severalLines}
                       disabled={busy}
                       onChange={(event) =>
                         setMultiline((previous) => ({ ...previous, [key]: event.target.checked }))

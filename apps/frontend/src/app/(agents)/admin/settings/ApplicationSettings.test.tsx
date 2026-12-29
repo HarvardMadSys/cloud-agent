@@ -885,6 +885,28 @@ describe('application settings', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  it('starts a text that may be long with several lines, and leaves a secret on one', async () => {
+    const saved = snapshot();
+    const limits: Record<string, number> = { token: 131072, title: 50_000 };
+    read.mockResolvedValue({
+      ...saved,
+      definitions: saved.definitions.map((definition) =>
+        definition.kind === 'string'
+          ? { ...definition, maximum_length: limits[definition.key] ?? 4096 }
+          : definition,
+      ),
+    });
+    render(<ApplicationSettings />);
+    expect((await loadedField('Product name')).tagName).toBe('TEXTAREA');
+    const toggle = screen.getByLabelText('Use multiple lines for Product name');
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    expect(editField('Product name').tagName).toBe('INPUT');
+    selectCategory('Connections');
+    editField('Service token');
+    expect(editField('Service token').tagName).toBe('INPUT');
+  });
+
   it('writes multiline secrets once and clears their draft after saving', async () => {
     write.mockResolvedValue(snapshot());
     render(<ApplicationSettings />);
