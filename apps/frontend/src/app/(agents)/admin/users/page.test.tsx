@@ -454,6 +454,23 @@ describe('deciding several applications', () => {
     expect(await screen.findByRole('checkbox', { name: 'Select all' })).toBeInTheDocument();
   });
 
+  it('says of whom somebody decided before, and why', async () => {
+    const again: AccountEntry = {
+      ...bo,
+      id: 'again',
+      reviewed_by: 'policy',
+      waitlist: { ...bo.waitlist, review_reason: 'Say which course.' },
+      identity: { ...bo.identity!, user_name: 'Dan', label: 'dan@example.test' },
+    };
+    await open([again, ada]);
+    await screen.findByRole('link', { name: 'Dan' });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    await choose('Approve');
+    const [first, second] = question().getAllByRole('listitem');
+    expect(first).toHaveTextContent(/Decided before by\s*policy\s*Say which course\./);
+    expect(second).not.toHaveTextContent('Decided before');
+  });
+
   it('names those ticked, and approves them and nobody else, each at the version ticked', async () => {
     vi.mocked(api.updateAccount).mockResolvedValue(ada);
     await open();

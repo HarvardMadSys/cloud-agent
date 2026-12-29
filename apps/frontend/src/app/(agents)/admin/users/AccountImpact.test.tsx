@@ -219,7 +219,14 @@ describe('the confirmation of an action that ends access', () => {
       await within(dialog).findByText('Could not count what this affects: Service unavailable'),
     ).toBeVisible();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close account' }));
-    await waitFor(() => expect(accounts.updateAccount).toHaveBeenCalledWith(base, 'delete', ''));
+    await waitFor(() =>
+      expect(accounts.updateAccount).toHaveBeenCalledWith(
+        base,
+        'delete',
+        '',
+        expect.any(AbortSignal),
+      ),
+    );
   });
   it('counts nothing for a step that ends no access', () => {
     render(<AccessActions account={{ ...base, is_admin: true }} {...heard()} />);

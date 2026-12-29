@@ -204,7 +204,12 @@ describe('account decisions', () => {
     rerender(<AccessActions account={other} {...events} />);
     fireEvent.click(apply('Approve access'));
     await waitFor(() => expect(events.onDone).toHaveBeenCalledOnce());
-    expect(accounts.updateAccount).toHaveBeenCalledExactlyOnceWith(pending, 'approve', '');
+    expect(accounts.updateAccount).toHaveBeenCalledExactlyOnceWith(
+      pending,
+      'approve',
+      '',
+      expect.any(AbortSignal),
+    );
     // The page may show somebody else by then.
     expect(said).toHaveBeenCalledWith('Approved user@example.edu');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -251,7 +256,12 @@ describe('account decisions', () => {
     });
     fireEvent.click(apply('Decline application'));
     await waitFor(() =>
-      expect(accounts.updateAccount).toHaveBeenCalledWith(pending, 'reject', 'Please add context'),
+      expect(accounts.updateAccount).toHaveBeenCalledWith(
+        pending,
+        'reject',
+        'Please add context',
+        expect.any(AbortSignal),
+      ),
     );
   });
 
@@ -310,7 +320,12 @@ describe('account decisions', () => {
     await waitFor(() => expectReady(apply('Close account')));
     fireEvent.click(apply('Close account'));
     await waitFor(() =>
-      expect(accounts.updateAccount).toHaveBeenCalledExactlyOnceWith(suspended, 'delete', ''),
+      expect(accounts.updateAccount).toHaveBeenCalledExactlyOnceWith(
+        suspended,
+        'delete',
+        '',
+        expect.any(AbortSignal),
+      ),
     );
   });
 
@@ -343,7 +358,7 @@ describe('account decisions', () => {
     await waitFor(() => expect(admin.getAccountImpact).toHaveBeenCalledTimes(2));
     fireEvent.click(erase);
     await waitFor(() => expect(events.onErased).toHaveBeenCalledWith(result));
-    expect(admin.eraseAccount).toHaveBeenLastCalledWith(base.id, base.id);
+    expect(admin.eraseAccount).toHaveBeenLastCalledWith(base.id, base.id, expect.any(AbortSignal));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

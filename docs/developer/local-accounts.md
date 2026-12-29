@@ -25,9 +25,16 @@ the address is verified, the reason given, whether the address's domain is on
 the [sign-up list](#identity-and-admission), and the other accounts that already
 have the name it gave, compared without case or extra spaces, administrators
 first, by the email, login name or phone each signs in with: a name is chosen
-freely at sign-up. The arrows go to the application before and after it, in the
-order of the view it was opened from and within the first 50. Once one is
-decided, the next one opens.
+freely at sign-up. For somebody who applies again it also names who decided the
+last time, and the Audit log has when and what. The arrows go to the application
+before and after it, in the order of the view it was opened from and within the
+first 50. Once one is decided, the next one opens, unless a note, the suspension
+message or the limit has been changed and not saved: leaving the page then asks
+first.
+
+If the answer to an action is lost, or does not come within 30 seconds, the
+account is read again and the question says what it is now. The action may have
+been done all the same.
 
 Under **Waiting**, applications can be ticked and approved or declined together.
 The question names each account ticked with the reason it gave, the accounts with

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import toast from 'react-hot-toast';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -15,6 +15,7 @@ import { deferred } from '@/test/deferred';
 import { openAbout } from '../../aboutTestFixtures';
 import { ask, offered } from '../accessTestFixtures';
 import { onDomainList } from '../AccountFacts';
+import { ANSWER_MS } from '../answer';
 import UserPage from './page';
 import { defaultRunningTurns } from '@/test/accounts';
 
@@ -238,7 +239,12 @@ describe('the page of one user', () => {
     });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Approve access' }));
     await waitFor(() =>
-      expect(accounts.updateAccount).toHaveBeenCalledWith(withdrawn, 'approve', ''),
+      expect(accounts.updateAccount).toHaveBeenCalledWith(
+        withdrawn,
+        'approve',
+        '',
+        expect.any(AbortSignal),
+      ),
     );
     expect(await within(screen.getByRole('banner')).findByText('Approved')).toBeInTheDocument();
     expect(admin.getAccount).toHaveBeenCalledTimes(2);
@@ -426,17 +432,25 @@ describe('the page of somebody who waits for a decision', () => {
     vi.mocked(accounts.updateAccount).mockResolvedValue(ada);
     const said = vi.spyOn(toast, 'success').mockReturnValue('');
     open('ada', 'status=pending');
+    // The name has the focus after a move from one person to the next, not on every opening.
+    expect(await heading('Person ada')).not.toHaveFocus();
     await screen.findByText('1 of 3 waiting');
     const dialog = ask('Approve access');
     expect(dialog).toHaveTextContent('Person ada ada@ada.example.test');
-    waiting([bo, cy]);
+    // The answer for the list is on its way: until it comes, whoever is decided is out of it.
+    vi.mocked(accounts.listAccounts).mockReturnValue(new Promise(() => {}));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Approve access' }));
     await waitFor(() =>
       expect(router.push).toHaveBeenCalledExactlyOnceWith(
         `/admin/users/bo?${new URLSearchParams({ from: 'status=pending' })}`,
       ),
     );
-    expect(accounts.updateAccount).toHaveBeenCalledExactlyOnceWith(ada, 'approve', '');
+    expect(accounts.updateAccount).toHaveBeenCalledExactlyOnceWith(
+      ada,
+      'approve',
+      '',
+      expect.any(AbortSignal),
+    );
     expect(said).toHaveBeenCalledWith('Approved Person ada');
     said.mockRestore();
     cleanup();
@@ -512,6 +526,190 @@ describe('the page of somebody who waits for a decision', () => {
     expect(router.push).not.toHaveBeenCalled();
     // Read again behind the question, for whoever closes it and looks once more.
     await waitFor(() => expect(admin.getAccount).toHaveBeenCalledTimes(2));
+  });
+
+  const approved = {
+    ...ada,
+    waitlist: { ...ada.waitlist, status: 'approved' as const, version: 2 },
+  };
+  const press = (name: string) =>
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }));
+
+  it('opens nobody once the page was left before the answer, which a message still tells', async () => {
+    waiting([ada, bo]);
+    const [said, failed] = [vi.spyOn(toast, 'success'), vi.spyOn(toast, 'error')];
+    for (const settle of [
+      (answer: ReturnType<typeof deferred<AccountEntry>>) => answer.resolve(approved),
+      (answer: ReturnType<typeof deferred<AccountEntry>>) =>
+        answer.reject(new APIError('last_admin', 'Refused for a reason', 409)),
+    ]) {
+      const answer = deferred<AccountEntry>();
+      vi.mocked(accounts.updateAccount).mockReturnValue(answer.promise);
+      open('ada', 'status=pending');
+      await screen.findByText('1 of 2 waiting');
+      ask('Approve access');
+      press('Approve access');
+      cleanup();
+      settle(answer);
+      await answer.promise.catch(() => undefined);
+    }
+    await waitFor(() => expect(failed).toHaveBeenCalledWith('Person ada: Refused for a reason'));
+    expect(said).toHaveBeenCalledExactlyOnceWith('Approved Person ada');
+    expect(router.push).not.toHaveBeenCalled();
+    said.mockRestore();
+    failed.mockRestore();
+  });
+
+  it('warns in the question too of others with the same name, without a way out while it is sent', async () => {
+    const same = { id: 'root', label: 'root@example.test', is_admin: true };
+    waiting([{ ...ada, same_name: { total: 1, accounts: [same] } }]);
+    vi.mocked(accounts.updateAccount).mockReturnValue(new Promise(() => {}));
+    open('ada', 'status=pending');
+    await heading('Person ada');
+    const dialog = ask('Approve access');
+    expect(dialog).toHaveTextContent(/Person ada.*root@example\.test/);
+    expect(within(dialog).getByRole('link', { name: 'root@example.test' })).toBeInTheDocument();
+    press('Approve access');
+    expect(within(dialog).queryByRole('link')).toBeNull();
+    expect(dialog).toHaveTextContent('root@example.test');
+  });
+
+  it('stays after a decision while something is not saved, with the others one press away', async () => {
+    waiting([ada, bo, cy]);
+    vi.mocked(accounts.updateAccount).mockResolvedValue(approved);
+    open('ada', 'status=pending');
+    await screen.findByText('1 of 3 waiting');
+    const note = screen.getByLabelText('Administrator note (never shown to the account)');
+    fireEvent.change(note, { target: { value: 'Met at the workshop' } });
+    ask('Approve access');
+    vi.mocked(admin.getAccount).mockResolvedValue(approved);
+    press('Approve access');
+    await screen.findByRole('button', { name: 'Change access' });
+    expect(router.push).not.toHaveBeenCalled();
+    expect(note).toHaveValue('Met at the workshop');
+    expect(screen.getByRole('navigation', { name: 'People waiting' })).toHaveTextContent(
+      '2 more waiting',
+    );
+    expect(step('Previous')).toHaveAttribute('href', expect.stringMatching(/\/cy\?/));
+
+    fireEvent.click(step('Next'));
+    const question = await screen.findByRole('dialog', { name: 'Leave without saving?' });
+    expect(question).toHaveTextContent('Not saved: Notes.');
+    press('Stay');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(note).toHaveValue('Met at the workshop');
+    // Written back as it was, there is nothing to lose.
+    fireEvent.change(note, { target: { value: '' } });
+    const followed = vi.fn((event: Event) => event.preventDefault());
+    step('Next').addEventListener('click', followed);
+    fireEvent.click(step('Next'));
+    expect(followed).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says who decided before, and why, for somebody who applies again', async () => {
+    const again = {
+      ...ada,
+      reviewed_by: 'policy',
+      waitlist: { ...ada.waitlist, review_reason: 'Say which course it is for.' },
+    };
+    waiting([again]);
+    open('ada', 'status=pending');
+    await heading('Person ada');
+    expect(fact('Application', 'Decided before')).toHaveTextContent(
+      /^by\s*policy\s*Say which course it is for\.$/,
+    );
+    const history = screen.getByRole('region', { name: 'History' });
+    const rows = within(history).getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringMatching(/^AppliedWhat ada is for/),
+      expect.stringMatching(/^Decided before.*policySay which course it is for\.$/),
+    ]);
+    cleanup();
+
+    // Without a new application the reason of the last one is still there to read.
+    waiting([{ ...again, waitlist: { ...again.waitlist, status: 'not_applied' } }]);
+    open('ada');
+    await heading('Person ada');
+    expect(screen.getByRole('region', { name: 'History' })).toHaveTextContent(
+      /Decided before.*Say which course/,
+    );
+    cleanup();
+    waiting([bo]);
+    open('bo', 'status=pending');
+    await heading('Person bo');
+    expect(document.body).not.toHaveTextContent('Decided before');
+  });
+
+  it('gives the focus to the name once the question closes, where a conflict took its button', async () => {
+    waiting([ada]);
+    vi.mocked(accounts.updateAccount).mockRejectedValue(
+      new APIError('version_conflict', 'Changed', 409),
+    );
+    open('ada', 'status=pending');
+    await heading('Person ada');
+    screen.getByRole('button', { name: 'Approve access' }).focus();
+    ask('Approve access');
+    vi.mocked(admin.getAccount).mockResolvedValue(approved);
+    press('Approve access');
+    await screen.findByRole('button', { name: 'Change access', hidden: true });
+    press('Cancel');
+    expect(await heading('Person ada')).toHaveFocus();
+  });
+
+  const lost = () => new APIError('NETWORK_ERROR', 'Failed to fetch');
+
+  it('says what the account is now once an answer was lost, and never that nothing was done', async () => {
+    waiting([ada]);
+    vi.mocked(accounts.updateAccount).mockRejectedValue(lost());
+    open('ada', 'status=pending');
+    await heading('Person ada');
+    ask('Approve access');
+    press('Approve access');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The answer was lost. Person ada is now: Waiting.',
+    );
+    // The first may arrive after that, and the second is refused because it did.
+    vi.mocked(accounts.updateAccount).mockRejectedValue(
+      new APIError('version_conflict', 'Changed', 409),
+    );
+    vi.mocked(admin.getAccount).mockResolvedValue(approved);
+    press('Approve access');
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'The answer was lost. Person ada is now: Approved.',
+      ),
+    );
+    expect(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Approve access' }),
+    ).toBeDisabled();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('waits 30 seconds for an answer, and says where the account cannot be read either', async () => {
+    waiting([ada]);
+    vi.mocked(accounts.updateAccount).mockImplementation(
+      (_account, _action, _reason, signal) =>
+        new Promise((_resolve, reject) =>
+          signal!.addEventListener('abort', () => reject(new Error('aborted'))),
+        ),
+    );
+    open('ada', 'status=pending');
+    await heading('Person ada');
+    ask('Approve access');
+    vi.useFakeTimers();
+    try {
+      press('Approve access');
+      vi.mocked(admin.getAccount).mockRejectedValue(lost());
+      await act(() => vi.advanceTimersByTimeAsync(ANSWER_MS - 1));
+      expect(screen.queryByRole('alert')).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent(
+        'The answer was lost, and the account cannot be read. It may have been done.',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('has Suspend and Close in the small menu, and no Approve for an unverified address', async () => {

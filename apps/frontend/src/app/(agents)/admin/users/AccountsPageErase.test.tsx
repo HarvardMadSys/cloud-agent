@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as admin from '@/lib/api/accountAdmin';
 import type { AccountEntry } from '@/lib/api/accounts';
+import { APIError } from '@/lib/utils/errors';
 import AccountPage from './[accountId]/page';
 import { ask } from './accessTestFixtures';
 import { defaultRunningTurns } from '@/test/accounts';
@@ -110,7 +111,7 @@ describe("erasing from the account's page", () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Erase account' }));
     await waitFor(() => expect(admin.getAccount).toHaveBeenCalledTimes(2));
-    // The question closed; the result is the page's.
+    // The question closed; the result is the page's, and the name has the focus of the menu.
     await waitFor(() =>
       expect(screen.queryByLabelText('Type the account id to confirm')).toBeNull(),
     );
@@ -118,6 +119,7 @@ describe("erasing from the account's page", () => {
     // Nothing more can be done to it, and the page says so.
     expect(await screen.findByText(/^This account was erased/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Change access' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
     expect(result).toHaveTextContent('1 sandbox archive remains');
     const archives = screen.getByRole('list', { name: 'Retained archives' });
     expect(within(archives).getByText('sandbox-archives/x/archive.tar.zst')).toBeInTheDocument();
@@ -126,5 +128,47 @@ describe("erasing from the account's page", () => {
     expect(within(snapshots).getByText('sandbox/env/z.tar')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(/Erased 3 rows/)).toBeNull();
+  });
+
+  const erase = () => {
+    ask('Erase permanently');
+    fireEvent.change(screen.getByLabelText('Type the account id to confirm'), {
+      target: { value: deleted.id },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Erase account' }));
+  };
+
+  it('reads the teams it owns again once it was refused', async () => {
+    vi.mocked(admin.getAccount).mockResolvedValue(deleted);
+    vi.mocked(admin.eraseAccount).mockRejectedValue(new Error('It owns teams others use.'));
+    render(<AccountPage />);
+    await screen.findByRole('heading', { level: 1, name: 'Unnamed user' });
+    await waitFor(() => expect(admin.listOwnedTeams).toHaveBeenCalledOnce());
+    erase();
+    expect(await screen.findByText('It owns teams others use.')).toBeInTheDocument();
+    await waitFor(() => expect(admin.listOwnedTeams).toHaveBeenCalledTimes(2));
+  });
+
+  it('says what the account is now once the answer was lost', async () => {
+    vi.mocked(admin.getAccount).mockResolvedValue(deleted);
+    vi.mocked(admin.eraseAccount).mockRejectedValue(
+      new APIError('NETWORK_ERROR', 'Failed to fetch'),
+    );
+    render(<AccountPage />);
+    await screen.findByRole('heading', { level: 1, name: 'Unnamed user' });
+    erase();
+    const button = screen.getByRole('button', { name: 'Erase account' });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The answer was lost. gone@example.edu is now: Closed and Withdrawn.',
+    );
+    await waitFor(() => expect(button).toBeEnabled());
+    vi.mocked(admin.getAccount).mockResolvedValue({
+      ...deleted,
+      email: null,
+      erased_at: '2026-11-01T00:00:00Z',
+    });
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/is now: Erased\.$/));
+    expect(button).toBeDisabled();
   });
 });

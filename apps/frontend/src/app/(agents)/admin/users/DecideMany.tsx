@@ -13,6 +13,7 @@ import { AUTH_EXPIRED_EVENT } from '@/lib/api/client';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { actionsFor } from './decisions';
+import { decidedBefore, EarlierDecision } from './AccountHistory';
 import { AccessState, AccountState, isWaiting } from './accountStates';
 import { decideEach, type Decision, type Outcome } from './decideEach';
 import { accountName, signInLabel } from './naming';
@@ -244,6 +245,11 @@ export function DecideMany({
                   <p className="whitespace-pre-wrap break-words text-secondary">
                     {account.waitlist.purpose}
                   </p>
+                )}
+                {decidedBefore(account) && (
+                  <div className="flex flex-wrap gap-x-1.5 text-secondary">
+                    {t('adminAccounts.history.before')} <EarlierDecision account={account} />
+                  </div>
                 )}
                 {/* Following a link would leave the rest undecided. */}
                 <SameNameNotice account={account} linked={!busy} />

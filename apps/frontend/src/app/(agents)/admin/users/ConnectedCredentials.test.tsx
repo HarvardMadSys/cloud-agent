@@ -87,7 +87,7 @@ describe("an account's connected credentials", () => {
     expect(admin.listAccountCredentials).toHaveBeenCalledWith('01OWNER', expect.any(AbortSignal));
 
     // A row for each kind: the name of a single one, else how many there are.
-    expect(row('Model API keys')).toHaveTextContent(/^Model API keys2$/);
+    expect(row('Model API keys')).toHaveTextContent(/^Model API keys2, 1 off$/);
     expect(row('Kept agent sign-ins')).toHaveTextContent('Codex');
     expect(row('GitHub')).toHaveTextContent('octo');
     expect(row('MCP connections')).toHaveTextContent('Linear');
