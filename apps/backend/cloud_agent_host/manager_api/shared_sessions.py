@@ -220,7 +220,8 @@ class SharedSessionRoutes:
         """Open or reuse one member's resident process.
 
         A probe's answer also carries ``launch_secrets``, what its turn masks for that process.
-        Every answer says which ``startup_stages`` this had, and so does a refusal.
+        Every answer says which ``startup_stages`` this had, also that to a call that failed,
+        except for a runtime's own refusal and an unexpected error.
         """
         stages = StageLog()
 
