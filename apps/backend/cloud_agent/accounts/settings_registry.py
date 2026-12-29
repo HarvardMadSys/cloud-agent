@@ -87,8 +87,8 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         "",
         env="AGENT_LOCAL_TERMS_TEXT",
         maximum_length=_TERMS_TEXT_LENGTH,
-        description="Shown on /terms and in the sign-up consent, when no Terms URL is set. Plain text "
-        f"of at most {_TERMS_TEXT_LENGTH:,} characters; blank lines separate paragraphs.",
+        description="Shown on /terms and at sign-up when no Terms URL is set. Plain text, at most "
+        f"{_TERMS_TEXT_LENGTH:,} characters; blank lines separate paragraphs.",
     ),
     Setting(
         "accounts.admin_emails",
