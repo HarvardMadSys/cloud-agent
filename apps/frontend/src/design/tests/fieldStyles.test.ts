@@ -9,7 +9,7 @@ import { GLOBAL_CSS } from './colorTestSupport';
  * `FormField`, so every form looks and behaves the same.
  */
 
-const SOURCE = join(__dirname, '..');
+const SOURCE = join(__dirname, '../..');
 
 /** Fields that are not drawn as a box of their own, by a part of their classes. */
 const NOT_INPUTS: Record<string, string[]> = {

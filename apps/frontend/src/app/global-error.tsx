@@ -1,6 +1,6 @@
 'use client';
 
-import '../styles/globals.css';
+import '../design/globals.css';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { RenderErrorFallback } from '@/components/RenderErrorFallback';
 

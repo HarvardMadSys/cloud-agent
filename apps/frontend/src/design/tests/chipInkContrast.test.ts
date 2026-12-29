@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHIP, CHIP_INK } from '@/components/features/agents/chipInks';
+import { CHIP, CHIP_INK } from '@/design/colors/chips';
 import { inkExpressions, inksUnderAA, splitClass } from './colorTestSupport';
 
 /**

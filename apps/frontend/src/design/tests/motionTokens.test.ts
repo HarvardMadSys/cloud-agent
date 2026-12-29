@@ -3,7 +3,7 @@ import postcss from 'postcss';
 import resolveConfig from 'tailwindcss/resolveConfig';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import config from '../../tailwind.config';
+import config from '../../../tailwind.config';
 import {
   UI_DURATION_ENTER_MS,
   UI_DURATION_EXIT_MS,
@@ -21,9 +21,9 @@ import {
 import { read, sources, STYLESHEET } from './colorTestSupport';
 
 /**
- * Fails on a duration or an easing that is not a motion token (tokens.css): in a stylesheet's
- * `transition`, `animation`, custom property or `@apply`, in a Tailwind class, in a style set from
- * script, and in a Web Animation.
+ * Fails on a duration or an easing that is not a motion token (tokens/motion.css): in a
+ * stylesheet's `transition`, `animation`, custom property or `@apply`, in a Tailwind class, in a
+ * style set from script, and in a Web Animation.
  *
  * Classes are read where they are classes: a prop or name ending in Class, Classes or ClassName,
  * the arguments of `cn`, `clsx` or `twMerge`, and the constants and functions those name, across
@@ -588,7 +588,7 @@ function stylesheetMotion(file: string): string[] {
     if (pacedRule(file, selectorsOf(decl.parent))) return;
     const at = `${file}:${decl.source?.start?.line}`;
     if (decl.prop.startsWith('--')) {
-      if (file === 'styles/tokens.css' && decl.prop in TOKENS) return;
+      if (file === 'design/tokens/motion.css' && decl.prop in TOKENS) return;
       const raw = rawTimings(decl.value);
       if (raw.length) found.push(`${at}: ${decl.prop} holds ${raw.join(', ')}`);
       return;
@@ -631,7 +631,7 @@ function tokenDefinitions(): Record<string, string> {
 }
 
 describe('motion tokens', () => {
-  it('defines each token in tokens.css as lib/motion.ts repeats it', () => {
+  it('defines each token in tokens/motion.css as lib/motion.ts repeats it', () => {
     expect(tokenDefinitions()).toEqual(TOKENS);
     expect(UI_DURATION_EXIT_MS / UI_DURATION_ENTER_MS).toBeGreaterThanOrEqual(0.65);
     expect(UI_DURATION_EXIT_MS / UI_DURATION_ENTER_MS).toBeLessThanOrEqual(0.75);

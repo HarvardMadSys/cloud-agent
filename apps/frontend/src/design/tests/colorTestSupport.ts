@@ -4,17 +4,17 @@ import { join, resolve } from 'node:path';
 import postcss, { type Root } from 'postcss';
 import tailwindcss from 'tailwindcss';
 import colors from 'tailwindcss/colors';
-import config from '../../tailwind.config';
+import config from '../../../tailwind.config';
 
-export const SRC = resolve(__dirname, '..');
+export const SRC = resolve(__dirname, '../..');
 
 export const read = (path: string) => readFileSync(join(SRC, path), 'utf8');
 
 /** The styles of every page: `globals.css` with the files it imports in their places. */
-export const GLOBAL_CSS = read('styles/globals.css').replace(
-  /^@import '(?:tailwindcss\/(\w+)|\.\/([\w-]+\.css))';$/gm,
+export const GLOBAL_CSS = read('design/globals.css').replace(
+  /^@import '(?:tailwindcss\/(\w+)|\.\/([\w/-]+\.css))';$/gm,
   (_, part: string | undefined, file: string) =>
-    part ? `@tailwind ${part};` : read(`styles/${file}`),
+    part ? `@tailwind ${part};` : read(`design/${file}`),
 );
 
 export type Rgb = [number, number, number];
@@ -83,7 +83,7 @@ export function themeColorOrNull(theme: Theme, name: string): Rgb | null {
 
 export function themeColor(theme: Theme, name: string): Rgb {
   const color = themeColorOrNull(theme, name);
-  if (color === null) throw new Error(`tokens.css sets no ${theme} --ui-${name} color`);
+  if (color === null) throw new Error(`tokens/colors.css sets no ${theme} --ui-${name} color`);
   return color;
 }
 
@@ -100,7 +100,7 @@ export const sources = (pattern = /\.tsx?$/): string[] =>
 export async function compiled(classes: string): Promise<Root> {
   const content = [{ raw: `<p class="${classes}">`, extension: 'html' }];
   const result = await postcss([tailwindcss({ ...config, content })]).process(GLOBAL_CSS, {
-    from: join(SRC, 'styles/globals.css'),
+    from: join(SRC, 'design/globals.css'),
   });
   return result.root;
 }

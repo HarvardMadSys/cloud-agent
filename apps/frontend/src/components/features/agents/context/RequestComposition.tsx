@@ -19,13 +19,13 @@ import {
   type ReconstructedCompositionApi,
   type RequestCompositionApi,
 } from '@/lib/api/agents';
+import { CATEGORY_COLOR } from '@/design/colors/context';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import { CardInfo } from './CardInfo';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import { ForkParentLink } from '../fork/ForkParent';
 import {
-  CATEGORY_COLOR,
   EXCLUDED_REASONS,
   barSegments,
   categoryLabel,
