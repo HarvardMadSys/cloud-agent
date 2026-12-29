@@ -286,15 +286,19 @@ def test_a_login_that_did_not_change(supervisor):
         (
             SessionBusy("another turn is active"),
             409,
-            {"x-sandbox-conflict": "busy", "x-sandbox-owner-readable": "1"},
+            {"x-refusal": "busy", "x-sandbox-owner-readable": "1"},
         ),
         (
             ActivationUnknown(),
             409,
-            {"x-sandbox-conflict": "activation_unknown", "x-sandbox-owner-readable": "1"},
+            {"x-refusal": "activation_unknown", "x-sandbox-owner-readable": "1"},
         ),
-        (RetainedChatLost("the chat is gone"), 410, {"x-sandbox-owner-readable": "1"}),
-        (SandboxError("docker did not answer"), 503, {}),
+        (
+            RetainedChatLost("the chat is gone"),
+            410,
+            {"x-refusal": "gone", "x-sandbox-owner-readable": "1"},
+        ),
+        (SandboxError("docker did not answer"), 503, {"x-refusal": "unavailable"}),
     ],
     ids=["busy", "activation unknown", "gone", "failed"],
 )
@@ -308,6 +312,8 @@ def test_a_step_that_is_refused(supervisor, step, failure, status, headers):
     assert refusal.owner_readable is ("x-sandbox-owner-readable" in headers)
     assert refusal.activation_unknown is isinstance(failure, ActivationUnknown)
     assert not refusal.not_served
+    assert refusal.refusal is not None
+    assert refusal.refusal.code == headers["x-refusal"]
     assert wire.last().status == status
     assert (
         wire.last().answer == json.dumps({"detail": str(failure)}, separators=(",", ":")).encode()

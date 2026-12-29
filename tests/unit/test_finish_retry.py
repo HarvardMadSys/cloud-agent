@@ -8,6 +8,7 @@ ran out.
 from __future__ import annotations
 
 import signal
+import time
 from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
@@ -28,6 +29,7 @@ from cloud_agent_host.service import attempt_lease, runner_stop
 from cloud_agent_host.service.attempt_lease import HEARTBEAT_INTERVAL_S, Heartbeater, send_finish
 from cloud_agent_host.turn import run_failure, shared_live_attempt
 from cloud_agent_host.turn.group_reservation import GroupRefused
+from cloud_agent_shared.contract.manager_members import ABANDON, SETTLE
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -342,7 +344,41 @@ def test_a_settlement_is_not_repeated_without_the_lease_or_the_session(monkeypat
 
     with pytest.raises(LeaseLost if lost else SandboxManagerError):
         attempt_lease._retry_lifecycle_receipt(
-            "settle", "ajob_1", settle, heart=lease_heart(lease_lost=lost)
+            "settle", "ajob_1", SETTLE, settle, heart=lease_heart(lease_lost=lost)
         )
 
     assert settle.call_count == (1 if lost else 3)
+
+
+def test_a_call_that_may_not_be_repeated_is_not_sent_at_all():
+    abandon = Mock()
+
+    with pytest.raises(ValueError, match="abandon may not be repeated"):
+        attempt_lease._retry_lifecycle_receipt(
+            "abandon", "ajob_1", ABANDON, abandon, heart=lease_heart()
+        )
+
+    abandon.assert_not_called()
+
+
+@pytest.mark.parametrize("status", [409, 503])
+def test_receipt_retry_is_bounded_and_does_not_retry_rejected_fences(monkeypatch, status):
+    sleep = Mock()
+    monkeypatch.setattr(time, "sleep", sleep)
+    error = SandboxManagerError(status, "rejected")
+    request = Mock(side_effect=error)
+    with pytest.raises(SandboxManagerError):
+        attempt_lease._retry_lifecycle_receipt(
+            "settle", "ajob", SETTLE, request, heart=Mock(lease_lost=0)
+        )
+    assert request.call_count == (3 if status == 503 else 1)
+    assert sleep.call_count == (2 if status == 503 else 0)
+
+
+def test_control_lease_rejection_never_retries_settlement():
+    request = Mock(side_effect=LeaseLost("superseded"))
+    with pytest.raises(LeaseLost):
+        attempt_lease._retry_lifecycle_receipt(
+            "settle", "ajob", SETTLE, request, heart=Mock(lease_lost=0)
+        )
+    request.assert_called_once()

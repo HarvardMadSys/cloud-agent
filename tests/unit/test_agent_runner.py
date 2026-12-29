@@ -27,7 +27,7 @@ from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.service import attempt_lease, host_capabilities, host_service
+from cloud_agent_host.service import host_capabilities, host_service
 from cloud_agent_host.turn import (
     group_reservation,
     run_failure,
@@ -925,27 +925,6 @@ def test_lost_lifecycle_ack_recovers_without_repeating_the_agent_turn(monkeypatc
     control.abandon_chat_sandbox.assert_not_called()
     finish.assert_called_once()
     assert finish.call_args.args[0] == "succeeded"
-
-
-@pytest.mark.parametrize("status", [409, 503])
-def test_receipt_retry_is_bounded_and_does_not_retry_rejected_fences(monkeypatch, status):
-
-    sleep = Mock()
-    monkeypatch.setattr(time, "sleep", sleep)
-    error = sandbox_manager_client.SandboxManagerError(status, "rejected")
-    request = Mock(side_effect=error)
-    with pytest.raises(sandbox_manager_client.SandboxManagerError):
-        attempt_lease._retry_lifecycle_receipt("settle", "ajob", request, heart=Mock(lease_lost=0))
-    assert request.call_count == (3 if status == 503 else 1)
-    assert sleep.call_count == (2 if status == 503 else 0)
-
-
-def test_control_lease_rejection_never_retries_settlement(monkeypatch):
-
-    request = Mock(side_effect=LeaseLost("superseded"))
-    with pytest.raises(LeaseLost):
-        attempt_lease._retry_lifecycle_receipt("settle", "ajob", request, heart=Mock(lease_lost=0))
-    request.assert_called_once()
 
 
 @pytest.mark.parametrize("stage", ["control_settle"])

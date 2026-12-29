@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
 import httpx
 import pytest
+from tests.support.sandbox_manager_stand_ins import session_descriptor
 
 from cloud_agent_host import sandbox_manager_client
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
@@ -86,7 +88,7 @@ _ORDINARY_REQUESTS = [
         "shared Session Supervisor returned invalid data",
         "POST",
         b"/shared-sandboxes/athr%2Frequest/interrupt",
-        5.0,
+        180,
         id="shared-lifecycle",
     ),
     pytest.param(
@@ -341,7 +343,7 @@ def test_clean_stop_allows_time_for_synchronous_final_archive():
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        return httpx.Response(200, json={"running": False})
+        return httpx.Response(200, json=asdict(session_descriptor()))
 
     client = _client(handler)
     try:

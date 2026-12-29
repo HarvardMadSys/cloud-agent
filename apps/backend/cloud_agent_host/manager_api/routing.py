@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from cloud_agent_host.session_lifecycle import CONFLICT_HEADER
 from cloud_agent_shared.contract.call import REFUSAL_HEADER, Call, NoFields, Refusal
 
 if TYPE_CHECKING:
@@ -40,7 +41,7 @@ class Refused(HTTPException):
     def __init__(
         self, refusal: Refusal, detail: str, headers: Mapping[str, str] | None = None
     ) -> None:
-        super().__init__(refusal.status, detail, dict(headers or {}))
+        super().__init__(refusal.status, detail, dict(headers) if headers else None)
         self.refusal = refusal
 
 
@@ -62,8 +63,7 @@ def serves[**Params, Answer: BaseModel](
             try:
                 built = await endpoint(*args, **kwargs)
             except Refused as exc:
-                if exc.refusal in call.refusals:
-                    exc.headers = {**(exc.headers or {}), REFUSAL_HEADER: exc.refusal.code}
+                exc.headers = _headers_naming(exc, call)
                 raise
             # A warning would quote a value of the answer.
             content = built.model_dump_json(exclude_unset=True, warnings=False)
@@ -73,6 +73,19 @@ def serves[**Params, Answer: BaseModel](
         return route(call.method, call.path)(answer)
 
     return declare
+
+
+def _headers_naming(exc: Refused, call: Call[Any, Any]) -> dict[str, str]:
+    """The headers of ``exc`` as the answer to ``call``.
+
+    They name the refusal if ``call`` declares it, in place of :data:`CONFLICT_HEADER`.
+    """
+    headers = {
+        name: value for name, value in (exc.headers or {}).items() if name != CONFLICT_HEADER
+    }
+    return (
+        {**headers, REFUSAL_HEADER: exc.refusal.code} if exc.refusal in call.refusals else headers
+    )
 
 
 def served_call(endpoint: object) -> Call[Any, Any] | None:

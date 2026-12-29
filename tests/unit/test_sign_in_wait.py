@@ -38,6 +38,7 @@ from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired, required_vendor
 from cloud_agent_host.supervisor import member_sign_ins
 from cloud_agent_host.turn import shared_live_attempt, sign_in_wait
+from cloud_agent_shared.contract.manager_members import ACTIVATION_UNKNOWN
 from cloud_agent_shared.kept_logins import (
     KEPT_LOGIN_MARKER,
     KEPT_LOGIN_NEW,
@@ -676,7 +677,7 @@ def test_an_unknown_chat_or_an_old_lease_is_a_lost_lease(manager) -> None:
         manager.supervisor.sign_in_wait("athr_gone", "lease")
     with pytest.raises(SandboxManagerError) as refused:
         manager.client.sign_in_wait("athr_gone", token="lease")
-    assert (refused.value.status_code, refused.value.conflict) == (409, "activation_unknown")
+    assert (refused.value.status_code, refused.value.refusal) == (409, ACTIVATION_UNKNOWN)
 
 
 def test_the_refusal_says_the_count_and_is_told_apart_from_any_other() -> None:

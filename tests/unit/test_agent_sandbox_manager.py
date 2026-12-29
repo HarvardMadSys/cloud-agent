@@ -60,7 +60,7 @@ from cloud_agent_host.drivers import TurnResult
 from cloud_agent_host.environment_tests import environment_run_spec
 from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.manager_api import archives as archives_mod, workspaces as workspaces_mod
-from cloud_agent_host.manager_api.models import SharedIdleStopRequest, SharedTurnRequest
+from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.manager_api.terminal_manager import (
     MAX_TERMINAL_SESSIONS_PER_WORKSPACE,
     _TerminalManager,
@@ -73,9 +73,7 @@ from cloud_agent_host.resident_transport import ResidentLaunch
 from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
-from cloud_agent_host.supervisor.group_archive_policy import (
-    ControllerArchivePolicy,
-)
+from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
 from cloud_agent_host.terminal_session import (
     MAX_TERMINAL_BUFFER_BYTES,
@@ -84,6 +82,7 @@ from cloud_agent_host.terminal_session import (
     _TerminalSession,
 )
 from cloud_agent_host.workspace_git import run_git
+from cloud_agent_shared.contract.manager_members import SharedIdleStopRequest
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 
 pytestmark = pytest.mark.usefixtures("no_docker_daemon")

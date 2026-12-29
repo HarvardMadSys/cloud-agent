@@ -28,6 +28,8 @@ from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from cloud_agent_shared.contract.call import Call
+
 logger = get_logger("cloud_agent_host.runner")
 
 HEARTBEAT_INTERVAL_S = 30.0
@@ -62,18 +64,28 @@ def pause_unless(seconds: float, stopped: Callable[[], bool]) -> bool:
 
 
 def _retry_lifecycle_receipt(
-    operation: str, job_id: str, call: Callable[[], Any], *, heart: Heartbeater
+    operation: str,
+    job_id: str,
+    call: Call[Any, Any],
+    send: Callable[[], Any],
+    *,
+    heart: Heartbeater,
 ) -> Any:
-    """Retry only idempotent lifecycle receipts, never prompt delivery.
+    """``send`` a ``call`` that may be repeated until it is answered; its answer.
 
     A sandbox manager that does not answer in time is busy and keeps the turn's session, so it is
     asked for one lease length. One that cannot be reached has stopped, and its session is gone:
     three tries.
+
+    Raises:
+        ValueError: ``call`` may not be repeated, as the delivery of a prompt may not.
     """
+    if not call.repeatable:
+        raise ValueError(f"{call.method} {call.path} may not be repeated")
     started = time.monotonic()
     for attempt in itertools.count(1):
         try:
-            return call()
+            return send()
         except (httpx.TransportError, httpx.HTTPStatusError, SandboxManagerError) as exc:
             status = (
                 exc.response.status_code

@@ -7,6 +7,7 @@ differs from what the call says.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import importlib
 import json
 import pkgutil
@@ -22,6 +23,7 @@ import pytest
 from fastapi import APIRouter, FastAPI, Query
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
+from tests.support.manager_members import MemberSupervisor
 from tests.support.manager_snapshots import CAPTURE, DELETIONS, SnapshotController, snapshot_manager
 from tests.support.manager_wire import ManagerWire, client_over
 
@@ -29,6 +31,7 @@ from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointCaptur
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.manager_api.routing import Refused, bind, served_call, serves
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
+from cloud_agent_host.supervisor.shared_session_state import SharedSessionDescriptor
 from cloud_agent_shared import contract
 from cloud_agent_shared.contract.call import (
     CONFLICT,
@@ -38,6 +41,19 @@ from cloud_agent_shared.contract.call import (
     Call,
     NoFields,
     Refusal,
+)
+from cloud_agent_shared.contract.manager_members import (
+    ABANDON,
+    FORGET_INSTALLATION,
+    INTERRUPT,
+    KEPT_LOGIN,
+    NATIVE_MEMORIES,
+    POINT_BEFORE_RUN,
+    RESIDENCY_LOST,
+    SETTLE,
+    SIGN_IN_WAIT,
+    STOP_IDLE,
+    MemberState,
 )
 from cloud_agent_shared.contract.manager_snapshots import (
     CAPTURE_SNAPSHOT,
@@ -72,10 +88,46 @@ SENT: dict[Call[Any, Any], Callable[[SandboxManagerClient], Any]] = {
     CAPTURE_SNAPSHOT: lambda client: client.capture_environment_snapshot(**CAPTURE),
     SNAPSHOT_IMAGES: lambda client: client.environment_snapshot_images(),
     DELETE_SNAPSHOTS: lambda client: client.delete_environment_snapshots(DELETIONS),
+    SETTLE: lambda client: client.settle_shared(
+        "athr_source", token="lease", job_id="ajob_1", context_status="live"
+    ),
+    ABANDON: lambda client: client.abandon_shared("athr_source", token="lease", lost=False),
+    INTERRUPT: lambda client: client.interrupt_shared("athr_source", token="lease"),
+    SIGN_IN_WAIT: lambda client: client.sign_in_wait("athr_source", token="lease"),
+    FORGET_INSTALLATION: lambda client: client.forget_installation("athr_source", token="lease"),
+    POINT_BEFORE_RUN: lambda client: client.restore_point(
+        "athr_source",
+        token="lease",
+        changed=False,
+        most_points=20,
+        asked_until=9,
+        unanswered=False,
+    ),
+    KEPT_LOGIN: lambda client: client.capture_kept_login("athr_source", token="lease"),
+    NATIVE_MEMORIES: lambda client: client.capture_native_memories("athr_source", token="lease"),
+    RESIDENCY_LOST: lambda client: client.shared_residency_lost("athr_source", generation=7),
+    STOP_IDLE: lambda client: client.stop_shared_idle(
+        "athr_source",
+        generation=3,
+        activation_generation=4,
+        reason="idle",
+        member_activation_generations=None,
+    ),
 }
 
 #: A value for each name that a path of the contract has.
-PATH_VALUES: dict[str, str] = {}
+PATH_VALUES = {"thread_id": "athr_source"}
+
+#: What the runner sends again today when an answer did not come, or each time it looks.
+REPEATED = {
+    SNAPSHOT_IMAGES,
+    DELETE_SNAPSHOTS,
+    SETTLE,
+    INTERRUPT,
+    SIGN_IN_WAIT,
+    RESIDENCY_LOST,
+    STOP_IDLE,
+}
 
 every_call = pytest.mark.parametrize("call", CALLS.values(), ids=CALLS.keys())
 
@@ -87,7 +139,12 @@ def controller() -> SnapshotController:
 
 @pytest.fixture
 def wire(controller: SnapshotController, monkeypatch: pytest.MonkeyPatch) -> ManagerWire:
-    return ManagerWire(snapshot_manager(controller, monkeypatch))
+    """The client over a manager that answers every call."""
+    wire = ManagerWire(snapshot_manager(controller, monkeypatch, supervisor=MemberSupervisor))
+    # Until it has its archive policy, it refuses what is about a chat.
+    wire.client.apply_sandbox_archive_settings({"enabled": False, "revision": 7})
+    wire.exchanges.clear()
+    return wire
 
 
 def test_no_two_calls_share_an_address():
@@ -98,6 +155,10 @@ def test_no_two_calls_share_an_address():
 
 def test_every_call_has_a_sender():
     assert set(SENT) == set(CALLS.values())
+
+
+def test_only_what_the_runner_repeats_is_declared_repeatable():
+    assert {call for call in CALLS.values() if call.repeatable} == REPEATED
 
 
 @every_call
@@ -122,7 +183,10 @@ def test_a_request_is_sent_and_answered_as_its_call_says(call, wire):
     SENT[call](wire.client)
 
     (exchange,) = wire.exchanges
-    assert (exchange.method, exchange.path) == (call.method, call.path)
+    path = call.url_path(
+        **{name: value for name, value in PATH_VALUES.items() if name in call.path}
+    )
+    assert (exchange.method, exchange.path) == (call.method, path)
     assert exchange.timeout_s == call.timeout_s
     assert exchange.status == 200
     call.request.model_validate_json(exchange.body)
@@ -141,7 +205,7 @@ def test_a_repeat_is_answered_as_the_first_request_was(name, wire):
 @every_call
 def test_a_caller_takes_an_answer_with_a_field_it_does_not_know(call, wire):
     SENT[call](wire.client)
-    known = call.answer.model_validate_json(wire.last().answer).model_dump(mode="json")
+    known = json.loads(wire.last().answer)
     newer = client_over(lambda _: httpx.Response(200, json={**known, "added_later": 1}))
 
     assert SENT[call](newer) == SENT[call](wire.client)
@@ -157,7 +221,7 @@ def test_an_answer_of_another_shape_is_refused_without_quoting_it(call):
         SENT[call](client)
 
     assert (raised.value.status_code, raised.value.refusal) == (502, None)
-    assert raised.value.message == "sandbox manager returned invalid data"
+    assert raised.value.message.endswith("returned invalid data")
     # What a log prints of the error leaves the validation's own text out.
     assert raised.value.__cause__ is None
     assert raised.value.__suppress_context__
@@ -408,6 +472,12 @@ def test_a_get_carries_its_request_in_the_query_and_no_body():
     with pytest.raises(SandboxManagerError) as raised:
         wire.client._send(_LIST_ROWS, _Rows.model_construct(of="a"))
     assert raised.value.status_code == 422
+
+
+def test_a_members_state_names_every_field_the_supervisor_holds():
+    assert list(MemberState.model_fields) == [
+        field.name for field in dataclasses.fields(SharedSessionDescriptor)
+    ]
 
 
 def test_the_receipt_names_every_field_the_archive_service_builds(monkeypatch):
