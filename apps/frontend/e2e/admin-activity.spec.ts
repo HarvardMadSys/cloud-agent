@@ -545,6 +545,9 @@ test('hours pressed in the chart hold the turns, and an address keeps them', asy
   const column = page.getByRole('option', {
     name: '16 Dec, 12:00 to 18:00 UTC, 40 turns, 9 failed',
   });
+  // The keyboard starts at the latest hours.
+  await page.getByRole('listbox', { name: 'Turns by time created' }).focus();
+  await expect(page.getByRole('option').last()).toHaveAttribute('data-at', 'true');
   await column.click();
   await expect(column).toHaveAttribute('aria-selected', 'true');
   await expect.poll(() => asked.at(-1)!.get('since')).toBe('2026-12-16T12:00:00.000Z');
@@ -585,6 +588,10 @@ test.describe('the chart on a phone', () => {
     expect(height).toBeGreaterThanOrEqual(44);
     await columns.nth(6).tap();
     await expect(columns.nth(6)).toHaveAttribute('aria-selected', 'true');
+    // Nothing but the pressed column is marked, though the press focused the chart.
+    await expect(page.locator('[role="option"][data-at]')).toHaveCount(0);
+    const [hours] = (await columns.nth(6).getAttribute('aria-label'))!.split(' UTC');
+    await expect(page.getByRole('region', { name: 'By time created' })).toContainText(hours);
     expect(await sideways(page)).toBe(0);
   });
 });

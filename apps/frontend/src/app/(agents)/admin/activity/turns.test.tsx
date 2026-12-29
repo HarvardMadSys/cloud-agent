@@ -585,9 +585,11 @@ describe('when the turns were created', () => {
   it('is one stop for the keyboard, and arrows and Enter do the rest', async () => {
     render(<ActivityPage />);
     const plot = await chart();
+    expect(plot).toHaveAttribute('aria-orientation', 'horizontal');
     act(() => plot.focus());
     const now = () => document.getElementById(plot.getAttribute('aria-activedescendant')!);
-    expect(now()).toHaveAccessibleName(/^10 Sep, 06:00/);
+    fireEvent.keyDown(plot, { key: 'ArrowLeft' });
+    expect(now()).toHaveAccessibleName(/^10 Sep, 00:00/);
     fireEvent.keyDown(plot, { key: 'Home' });
     fireEvent.keyDown(plot, { key: 'ArrowRight' });
     expect(now()).toHaveAccessibleName(/^3 Sep, 12:00/);
@@ -602,5 +604,25 @@ describe('when the turns were created', () => {
     expect(await screen.findByText('The times could not be read.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await chart()).toBeInTheDocument();
+  });
+
+  it('reads out the hours of an address that no one column stands for', async () => {
+    // Half of what one column holds, as after a press where there was more room.
+    search.value = `${link}&from=2026-09-05T12:00:00Z&to=2026-09-06T06:00:00Z`;
+    render(<ActivityPage />);
+    await chart();
+    expect(screen.getByRole('region', { name: 'By time created' })).toHaveTextContent(
+      '5 Sep to 6 Sep UTC · 50 turns · 3 failed',
+    );
+  });
+
+  it('marks counts that a Refresh could not renew', async () => {
+    render(<ActivityPage />);
+    await chart();
+    vi.mocked(getAdminRunCounts).mockRejectedValueOnce(new APIError('INTERNAL', 'down', 500));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/^Could not refresh/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText(/^Could not refresh/)).not.toBeInTheDocument());
   });
 });

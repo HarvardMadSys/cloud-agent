@@ -31,7 +31,7 @@ const NO_STEPS: TurnStep[] = [];
 /** Room under the baseline while hardly anything failed, for the word beside it. */
 const LEAST_BELOW_PX = 24;
 
-/** How wide the plot is, null until it is drawn. */
+/** How wide the plot is, null until it is drawn, and whether that is a phone's. */
 function useWidth() {
   const [width, setWidth] = useState<number | null>(null);
   const watch = useCallback((element: HTMLDivElement | null) => {
@@ -43,7 +43,8 @@ function useWidth() {
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  return { width, watch };
+  const size: 'narrow' | 'wide' = width !== null && width < NARROW_PX ? 'narrow' : 'wide';
+  return { width, size, watch };
 }
 
 /**
@@ -68,19 +69,22 @@ export function TurnsByTime({
     onDenied,
     error === null,
   );
-  const { width, watch } = useWidth();
-  const size = width !== null && width < NARROW_PX ? 'narrow' : 'wide';
+  const { width, size, watch } = useWidth();
   const [at, setAt] = useState<number | null>(null);
   const steps =
     read.data && width !== null
       ? turnSteps(read.data, Math.max(1, Math.floor(width / COLUMN_PX[size])))
       : NO_STEPS;
-  const step = steps[at ?? -1] ?? steps.find((one) => isPicked(one, picked)) ?? null;
   if (error !== null) return null;
   return (
     <Section title="By time created" className="relative">
-      <Reading step={step} counts={read.data} />
-      <div className={styles.plot}>
+      <Reading
+        step={steps[at ?? -1] ?? null}
+        picked={picked}
+        counts={read.data}
+        onRetry={read.stale ? read.retry : undefined}
+      />
+      <div className={styles.plot} data-stale={read.stale || undefined}>
         <div ref={watch} className={styles.area} style={{ height: PLOT_PX[size] }}>
           {steps.length ? (
             <Columns
@@ -116,11 +120,45 @@ export function TurnsByTime({
 const turnWords = (turns: number) => `${number(turns)} ${turns === 1 ? 'turn' : 'turns'}`;
 const failedWords = (failed: number) => (failed === 0 ? 'none failed' : `${number(failed)} failed`);
 
-/** The column pointed at, else the picked one, else all of them. */
-function Reading({ step, counts }: { step: TurnStep | null; counts: AdminRunCounts | null }) {
-  const sum = (key: 'turns' | 'failed') =>
-    (counts?.counts ?? []).reduce((total, one) => total + one[key], 0);
-  const { turns, failed } = step ?? { turns: sum('turns'), failed: sum('failed') };
+/** The turns that were created in the hours picked, however wide the columns are drawn. */
+function pickedCount(picked: Picked, { counts }: AdminRunCounts) {
+  const [since, until] = [Date.parse(picked.since), Date.parse(picked.until)];
+  const within = counts.filter((one) => {
+    const at = Date.parse(one.since);
+    return since <= at && at < until;
+  });
+  return { ...picked, ...total(within) };
+}
+
+const total = (counts: { turns: number; failed: number }[]) => ({
+  turns: counts.reduce((sum, { turns }) => sum + turns, 0),
+  failed: counts.reduce((sum, { failed }) => sum + failed, 0),
+});
+
+/** The column pointed at, else the hours picked, else all of the period. */
+function Reading({
+  step: pointed,
+  picked,
+  counts,
+  onRetry,
+}: {
+  step: TurnStep | null;
+  picked: Picked | null;
+  counts: AdminRunCounts | null;
+  /** Given while the counts are older than the rows, because a Refresh could not read them. */
+  onRetry?: () => void;
+}) {
+  if (onRetry)
+    return (
+      <p className={styles.reading}>
+        Could not refresh{' '}
+        <Button look="ghost" size="sm" onClick={onRetry} className="!px-2">
+          Try again
+        </Button>
+      </p>
+    );
+  const step = pointed ?? (picked && counts ? pickedCount(picked, counts) : null);
+  const { turns, failed } = step ?? total(counts?.counts ?? []);
   return (
     <p aria-hidden className={styles.reading}>
       {step ? (
@@ -177,7 +215,7 @@ function Columns({
   const above = height - 1 - below;
   const scale = Math.min(above / peak, below / Math.max(1, worst));
   const long = (turns: number) => (turns === 0 ? 0 : Math.max(2, turns * scale));
-  const any = steps.some((step) => step.turns > 0);
+  const any = steps.some((step) => step.turns > step.failed);
   const chosen = steps.findIndex((step) => isPicked(step, picked));
 
   const pick = (step: TurnStep) => onPick(isPicked(step, picked) ? null : pickedOf(step));
@@ -211,13 +249,16 @@ function Columns({
       <div
         role="listbox"
         aria-label="Turns by time created"
+        aria-orientation="horizontal"
         aria-activedescendant={at === null ? undefined : `turns-${at}`}
         tabIndex={0}
         data-picked={chosen >= 0 || undefined}
         className={`ui-focus-ring ${styles.columns}`}
         onKeyDown={press}
-        onFocus={() => {
-          if (at === null) onPoint(chosen < 0 ? steps.length - 1 : chosen);
+        onFocus={({ currentTarget }) => {
+          // A finger focuses it too, between leaving the column that it pressed and the press.
+          if (at === null && currentTarget.matches(':focus-visible'))
+            onPoint(chosen < 0 ? steps.length - 1 : chosen);
         }}
         onBlur={() => onPoint(null)}
         onPointerLeave={() => onPoint(null)}

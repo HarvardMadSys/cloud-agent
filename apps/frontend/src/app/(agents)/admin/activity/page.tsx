@@ -209,7 +209,8 @@ function Listing<Row>({
     listFilters.push(
       linkFilter({
         key: 'created',
-        label: 'Created',
+        // A task is listed for its turns, and may be older than they are.
+        label: level === 'turns' ? 'Created' : 'Turns created',
         applied: `${stepName(picked)} UTC`,
         onRemove: () => select((current) => withPicked(current, null)),
       }),
