@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { hashKey } from '@tanstack/react-query';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useRead } from '@/components/providers/useRead';
@@ -19,6 +19,13 @@ export function useTeamRead<T, A extends readonly unknown[]>(
   const key = hashKey(resource.keyOf(account ?? '', ...args));
   /** The key that was changed here, until an answer shows it. */
   const changedKey = useRef<string | null>(null);
+  // `useRead` reads another key itself, and this one again once it is back.
+  useEffect(
+    () => () => {
+      changedKey.current = null;
+    },
+    [key],
+  );
   /** The key whose read after a change has failed. */
   const [staleKey, setStaleKey] = useState<string | null>(null);
   const retried = useRef(false);
