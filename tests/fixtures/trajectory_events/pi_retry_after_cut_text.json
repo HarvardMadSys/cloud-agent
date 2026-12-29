@@ -1,0 +1,24 @@
+{
+  "why": "An answer fails part way through its text, which never gets an end, and pi asks again.",
+  "runtime": "pi",
+  "events": [
+    {"event_type": "lifecycle", "payload": {"phase": "init", "session_id": "pi-a"}, "at": "2026-01-01T12:00:00Z"},
+    {"event_type": "raw", "payload": {"protocol": "reply-preview", "preview_id": "message-1:0", "delta": "Partial te"}, "at": "2026-01-01T12:00:00.400000Z"},
+    {"event_type": "usage", "payload": {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "total_tokens": 0, "model": "m", "text": "0 in / 0 out tokens", "usage_id": "r1"}, "at": "2026-01-01T12:00:00.500000Z"},
+    {"event_type": "lifecycle", "payload": {"phase": "api_retry", "attempt": 1, "max_retries": 3, "retry_delay_ms": 100, "message": "500"}, "at": "2026-01-01T12:00:00.700000Z"},
+    {"event_type": "raw", "payload": {"protocol": "reply-preview", "preview_id": "message-2:0", "delta": "Whole."}, "at": "2026-01-01T12:00:01.100000Z"},
+    {"event_type": "message", "payload": {"text": "Whole.", "preview_id": "message-2:0", "usage_id": "r2"}, "at": "2026-01-01T12:00:01.200000Z"},
+    {"event_type": "usage", "payload": {"input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0, "cache_write_tokens": 0, "total_tokens": 15, "model": "m", "text": "10 in / 5 out tokens", "usage_id": "r2"}, "at": "2026-01-01T12:00:01.300000Z"},
+    {"event_type": "lifecycle", "payload": {"phase": "result"}, "at": "2026-01-01T12:00:01.500000Z"}
+  ],
+  "spans": [
+    {"no": 0, "kind": "attempt", "state": "open"},
+    {"no": 1, "kind": "event", "name": "init", "state": "done", "started_at": "2026-01-01T12:00:00+00:00"},
+    {"no": 2, "kind": "answer", "state": "failed", "started_at": "2026-01-01T12:00:00.400000+00:00", "duration_ms": 300, "facts": {"response_id": "r1", "model": "m", "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0}},
+    {"no": 3, "kind": "text", "parent": 2, "state": "failed", "started_at": "2026-01-01T12:00:00.400000+00:00", "duration_ms": 300, "facts": {"block_id": "message-1:0"}, "output": "Partial te"},
+    {"no": 4, "kind": "event", "name": "api_retry", "state": "done", "started_at": "2026-01-01T12:00:00.700000+00:00", "output": "500"},
+    {"no": 5, "kind": "answer", "state": "done", "started_at": "2026-01-01T12:00:01.100000+00:00", "duration_ms": 200, "facts": {"response_id": "r2", "model": "m", "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0, "cache_write_tokens": 0}},
+    {"no": 6, "kind": "text", "parent": 5, "state": "done", "started_at": "2026-01-01T12:00:01.100000+00:00", "duration_ms": 100, "facts": {"block_id": "message-2:0"}, "output": "Whole."},
+    {"no": 7, "kind": "event", "name": "result", "state": "done", "started_at": "2026-01-01T12:00:01.500000+00:00"}
+  ]
+}

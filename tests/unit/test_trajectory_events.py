@@ -1,0 +1,194 @@
+"""Stored events as records: whole turns of every runtime, and what no turn of them shows."""
+
+from __future__ import annotations
+
+import json
+import random
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from cloud_agent.domain.bridge_lines import bridge_event
+from cloud_agent.domain.codex_notifications import codex_event
+from cloud_agent.domain.execution import ReportedEvent
+from cloud_agent.domain.trajectory_events import EventReader, named_ids
+from cloud_agent_shared.trajectory.records import read_record, write_record
+from cloud_agent_shared.trajectory.spans import fold, outputs
+
+TURNS = sorted((Path(__file__).parents[1] / "fixtures" / "trajectory_events").glob("*.json"))
+NOON = datetime(2026, 12, 29, 12, tzinfo=UTC)
+
+
+def _events(turn: dict[str, Any]) -> list[ReportedEvent]:
+    return [
+        ReportedEvent(
+            event["event_type"],
+            event["payload"],
+            number,
+            datetime.fromisoformat(event["at"]) if event["at"] else None,
+        )
+        for number, event in enumerate(turn["events"], start=1)
+    ]
+
+
+def _records(runtime: str, events: list[ReportedEvent]) -> list[tuple[int, Any]]:
+    reader = EventReader(runtime)
+    for event in events:
+        reader.read(event)
+    return list(enumerate(reader.records, start=1))
+
+
+def spans_of(turn: dict[str, Any]) -> list[dict[str, Any]]:
+    """The spans of a turn, each with what it says beside a span's defaults."""
+    log = _records(turn["runtime"], _events(turn))
+    told = outputs(log)
+    spans = []
+    for span in fold(log).values():
+        shown = {
+            "no": span.no,
+            "kind": span.kind,
+            "name": span.name,
+            "parent": span.parent or None,
+            "agent": span.agent,
+            "state": span.state,
+            "started_at": span.started_at and span.started_at.isoformat(),
+            "duration_ms": span.duration_ms,
+            "facts": dict(span.facts) or None,
+            "output": told.get(span.no),
+        }
+        spans.append({name: value for name, value in shown.items() if value is not None})
+    return spans
+
+
+@pytest.mark.parametrize("path", TURNS, ids=lambda path: path.stem)
+def test_a_turn_reads_as_its_spans(path: Path) -> None:
+    turn = json.loads(path.read_text())
+    assert spans_of(turn) == turn["spans"]
+
+
+def _read(runtime: str, *events: tuple[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """The spans but the attempt's of events that came a second apart."""
+    turn = {
+        "runtime": runtime,
+        "events": [
+            {"event_type": name, "payload": payload, "at": str(NOON + timedelta(seconds=n))}
+            for n, (name, payload) in enumerate(events)
+        ],
+    }
+    return spans_of(turn)[1:]
+
+
+def test_work_that_ends_before_its_call_returns_ends_the_call_with_its_text() -> None:
+    launch = {"status": "async_launched", "agentId": "a"}
+    [_, call] = _read(
+        "claude-code",
+        ("tool_use", {"name": "Agent", "id": "t", "input": {}}),
+        ("lifecycle", {"phase": "background_task_ended", "tool_use_id": "t", "status": "failed"}),
+        ("tool_result", {"tool_use_id": "t", "content": "Off.", "structured_output": launch}),
+    )
+    assert (call["state"], call["output"], call["duration_ms"]) == ("failed", "Off.", 2000)
+
+
+def test_what_fails_after_the_owners_stop_was_stopped() -> None:
+    spans = _read(
+        "pi",
+        ("raw", {"protocol": "reply-preview", "preview_id": "p", "delta": "Half"}),
+        ("lifecycle", {"phase": "cancelled_by_owner"}),
+        ("error", {"text": "aborted"}),
+    )
+    states = {span.get("name", span["kind"]): span["state"] for span in spans}
+    assert states == {
+        "answer": "stopped",
+        "text": "stopped",
+        "cancelled_by_owner": "done",
+        "error": "stopped",
+    }
+
+
+def test_a_retry_while_a_subagent_works_leaves_the_answer_that_started_it() -> None:
+    """The bridge does not say whose request is sent again."""
+    [answer, *_] = _read(
+        "opencode",
+        ("tool_use", {"name": "task", "id": "t", "input": {}}),
+        ("lifecycle", {"phase": "api_retry", "message": "overloaded"}),
+    )
+    assert answer["state"] == "open"
+
+
+def test_a_subagent_without_a_known_call_is_not_the_main_agent() -> None:
+    [agent, answer, text] = _read(
+        "claude-code", ("message", {"text": "Hi.", "parent_tool_use_id": "earlier"})
+    )
+    assert (agent["name"], agent["facts"]) == ("agent", {"call_id": "earlier"})
+    assert answer["agent"] == text["agent"] == agent["no"]
+
+
+@pytest.mark.parametrize(
+    "at", [None, datetime.min.replace(tzinfo=UTC), datetime.max.replace(tzinfo=UTC)]
+)
+def test_a_time_or_length_that_was_made_up_is_none_or_cut(at: datetime | None) -> None:
+    reader = EventReader("claude-code")
+    for when in (at, NOON):
+        reader.read(ReportedEvent("message", {"text": "x", "block_ms": 10**15}, 1, when))
+    [_, first, second] = [record for record in reader.records if record.kind != "note"]
+    assert first.at is None and second.at == NOON - timedelta(days=7)
+
+
+def _bridge(part: dict[str, Any]) -> str:
+    event = {"type": "message.part.updated", "properties": {"part": part}}
+    return json.dumps({"bridge": "event", "event": event})
+
+
+def test_a_line_that_was_cut_to_size_still_says_what_a_command_printed() -> None:
+    state = {"status": "running", "metadata": {"output": 'a "quoted" \\ line\n' * 50}}
+    line = _bridge({"type": "tool", "callID": "c", "id": "p", "state": state})
+    found = bridge_event({"text": line[:400]})
+    assert found is not None
+    name, payload = found
+    assert name == "tool_output" and payload["tool_use_id"] == "c"
+    assert len(payload["text"]) > 100 and state["metadata"]["output"].startswith(payload["text"])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [_bridge({"type": "text"}), _bridge({})[:-9], "[" * 9000 + '"message.part.updated"', "x"],
+)
+def test_other_lines_of_the_bridge_stay_as_they_came(text: str) -> None:
+    assert bridge_event({"text": text}) is None
+
+
+def test_a_request_of_codex_stays_as_it_came() -> None:
+    notification = {"id": 1, "method": "item/started", "params": {"item": {"type": "webSearch"}}}
+    assert codex_event({"protocol": "codex-app-server", "notification": notification}) is None
+
+
+def test_ids_that_cannot_be_stored_are_not_looked_for() -> None:
+    events = [ReportedEvent("tool_result", {"tool_use_id": name}) for name in ("a\x00", "b", "")]
+    assert named_ids(events) == ["b"]
+
+
+_JUNK = [None, "", 0, -1, 10**30, True, [], {}, "\x00", "\ud800", 1.5, {"a": [1]}, "call_1"]
+
+
+def _damaged(value: Any, chance: random.Random) -> Any:
+    """``value`` with something else in one place of it."""
+    if not isinstance(value, dict) or not value:
+        return chance.choice(_JUNK)
+    name = chance.choice(list(value))
+    return {**value, name: _damaged(value[name], chance)}
+
+
+def test_events_of_any_shape_have_records_that_read_back() -> None:
+    """The sandbox can send anything."""
+    chance = random.Random(1)
+    turns = [json.loads(path.read_text()) for path in TURNS]
+    for _ in range(1500):
+        turn = chance.choice(turns)
+        events = [
+            ReportedEvent(event.event_type, _damaged(event.payload, chance) or {}, number, NOON)
+            for number, event in enumerate(chance.choices(_events(turn), k=8))
+        ]
+        for _, record in _records(turn["runtime"], events):
+            assert read_record(write_record(record)) == record

@@ -1,0 +1,25 @@
+{
+  "why": "Two answers whose whole texts arrive only at the turn's end, and a call id the provider used in both.",
+  "runtime": "opencode",
+  "events": [
+    {"event_type": "raw", "payload": {"protocol": "reply-preview", "preview_id": "prt_1", "delta": "I look."}, "at": "2026-01-01T12:00:00.200000Z"},
+    {"event_type": "tool_use", "payload": {"name": "bash", "id": "call_1", "input": {"command": "echo one"}}, "at": "2026-01-01T12:00:00.300000Z"},
+    {"event_type": "tool_result", "payload": {"tool_use_id": "call_1", "is_error": false, "content": "one\n", "exit_code": 0}, "at": "2026-01-01T12:00:00.700000Z"},
+    {"event_type": "raw", "payload": {"text": "{\"bridge\": \"event\", \"turn_id\": \"turn-1\", \"event\": {\"type\": \"message.part.updated\", \"properties\": {\"part\": {\"id\": \"sf-msg_1\", \"messageID\": \"msg_1\", \"type\": \"step-finish\", \"sessionID\": \"SID\", \"reason\": \"tool-calls\", \"tokens\": {\"input\": 10, \"output\": 5, \"reasoning\": 0, \"cache\": {\"read\": 0, \"write\": 0}}}}}}"}, "at": "2026-01-01T12:00:00.900000Z"},
+    {"event_type": "raw", "payload": {"protocol": "reply-preview", "preview_id": "prt_3", "delta": "Once more."}, "at": "2026-01-01T12:00:01.200000Z"},
+    {"event_type": "tool_use", "payload": {"name": "bash", "id": "prt_4", "input": {"command": "false"}}, "at": "2026-01-01T12:00:01.300000Z"},
+    {"event_type": "tool_result", "payload": {"tool_use_id": "prt_4", "is_error": true, "content": "", "exit_code": 1}, "at": "2026-01-01T12:00:01.500000Z"},
+    {"event_type": "raw", "payload": {"text": "{\"bridge\": \"event\", \"turn_id\": \"turn-1\", \"event\": {\"type\": \"message.part.updated\", \"properties\": {\"part\": {\"id\": \"sf-msg_2\", \"messageID\": \"msg_2\", \"type\": \"step-finish\", \"sessionID\": \"SID\", \"reason\": \"stop\", \"tokens\": {\"input\": 20, \"output\": 7, \"reasoning\": 0, \"cache\": {\"read\": 0, \"write\": 0}}}}}}"}, "at": "2026-01-01T12:00:01.600000Z"},
+    {"event_type": "message", "payload": {"text": "I look.", "preview_id": "prt_1"}, "at": "2026-01-01T12:00:02Z"},
+    {"event_type": "message", "payload": {"text": "Once more.", "preview_id": "prt_3"}, "at": "2026-01-01T12:00:02Z"}
+  ],
+  "spans": [
+    {"no": 0, "kind": "attempt", "state": "open"},
+    {"no": 1, "kind": "answer", "state": "done", "started_at": "2026-01-01T12:00:00.200000+00:00", "duration_ms": 100, "facts": {"response_id": "step:sf-msg_1", "stop_reason": "tool-calls", "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0}},
+    {"no": 2, "kind": "text", "parent": 1, "state": "done", "started_at": "2026-01-01T12:00:00.200000+00:00", "duration_ms": 100, "facts": {"block_id": "prt_1"}, "output": "I look."},
+    {"no": 3, "kind": "tool", "name": "bash", "parent": 1, "state": "done", "started_at": "2026-01-01T12:00:00.300000+00:00", "duration_ms": 400, "facts": {"call_id": "call_1", "exit_code": 0}, "output": "one\n"},
+    {"no": 4, "kind": "answer", "state": "done", "started_at": "2026-01-01T12:00:01.200000+00:00", "duration_ms": 100, "facts": {"response_id": "step:sf-msg_2", "stop_reason": "stop", "input_tokens": 20, "output_tokens": 7, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0}},
+    {"no": 5, "kind": "text", "parent": 4, "state": "done", "started_at": "2026-01-01T12:00:01.200000+00:00", "duration_ms": 100, "facts": {"block_id": "prt_3"}, "output": "Once more."},
+    {"no": 6, "kind": "tool", "name": "bash", "parent": 4, "state": "failed", "started_at": "2026-01-01T12:00:01.300000+00:00", "duration_ms": 200, "facts": {"call_id": "prt_4", "exit_code": 1}}
+  ]
+}

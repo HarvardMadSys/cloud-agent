@@ -1,0 +1,54 @@
+"""Lines of OpenCode's and Kilo's server that a host stored as they came, as events."""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import TYPE_CHECKING, Any, Final
+
+from cloud_agent_shared.step_usage import step_usage
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+_PART: Final = '"message.part.updated"'
+#: In a line that was cut to size: the call, and what it printed up to there. Quotes in a command
+#: or its output are escaped, so neither can look like one of these.
+_CALL_ID: Final = re.compile(r'"callID":\s*"([^"\\]+)"')
+_OUTPUT: Final = re.compile(r'"output":\s*"((?:[^"\\]|\\u[0-9a-fA-F]{4}|\\["\\/bfnrt])*)')
+
+
+def bridge_event(payload: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    """The type and payload of the event that a ``raw`` event's line stands for.
+
+    That is what a model request cost, and all that a running command has printed so far.
+    """
+    text = payload.get("text")
+    if "protocol" in payload or not isinstance(text, str) or _PART not in text:
+        return None
+    try:
+        part = json.loads(text)["event"]["properties"]["part"]
+        kind, state = part["type"], part.get("state")
+    except (ValueError, RecursionError):
+        return _cut_output(text)
+    except (AttributeError, KeyError, TypeError):
+        return None
+    if kind == "step-finish":
+        usage = step_usage(part)
+        told = {"stop_reason": part.get("reason"), "cost": part.get("cost")}
+        return ("usage", {**usage, **told}) if usage is not None else None
+    metadata = state.get("metadata") if isinstance(state, dict) else None
+    output = metadata.get("output") if isinstance(metadata, dict) else None
+    if not isinstance(output, str) or state.get("status") != "running":
+        return None
+    # The host names a call by its part where a call before it had the same id.
+    named = {"tool_use_id": part.get("callID"), "part_id": part.get("id")}
+    return "tool_output", {**named, "text": output, "reset": True}
+
+
+def _cut_output(text: str) -> tuple[str, dict[str, Any]] | None:
+    call, output = _CALL_ID.search(text), _OUTPUT.search(text)
+    if call is None or output is None:
+        return None
+    printed = json.loads(f'"{output[1]}"', strict=False)
+    return "tool_output", {"tool_use_id": call[1], "text": printed, "reset": True}

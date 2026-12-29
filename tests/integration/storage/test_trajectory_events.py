@@ -13,6 +13,7 @@ from tests.support.agent_jobs import claim_job, create_job
 from cloud_agent.domain import trajectory_events
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.trajectory_events import EventReader
+from cloud_agent.storage._sql import trajectory_events as stored_events
 from cloud_agent.storage._sql.trajectory import read_records, read_spans
 from cloud_agent_shared.trajectory.spans import fold
 
@@ -63,13 +64,14 @@ async def test_uploads_of_any_size_leave_the_log_of_the_whole_turn(
             assert await job_store.attempt_commands.append_events(**fence, events=batch)
 
     reader = EventReader(turn["runtime"])
-    whole = [record for event in events for record in reader.read(event)]
+    for event in events:
+        reader.read(event)
     log, spans = await _log(job_pool, fence["attempt_id"])
-    assert [record for _, record in log] == whole
+    assert [record for _, record in log] == reader.records
     assert spans == fold(log)
 
 
-async def test_an_event_that_cannot_be_read_is_stored_all_the_same(
+async def test_an_event_that_cannot_be_read_is_kept_as_it_came(
     job_store, job_pool, monkeypatch
 ) -> None:
     fence = await _fence(job_store)
@@ -87,8 +89,36 @@ async def test_an_event_that_cannot_be_read_is_stored_all_the_same(
     )
 
     assert appended is not None and len(appended.event_ids) == 2
-    _, spans = await _log(job_pool, fence["attempt_id"])
-    assert [span.kind for span in spans.values()] == ["attempt", "answer", "text"]
+    log, spans = await _log(job_pool, fence["attempt_id"])
+    assert [span.name or span.kind for span in spans.values()] == [
+        "attempt",
+        "unread",
+        "answer",
+        "text",
+    ]
+    assert log[0][1].data == {"event_type": "diff", "payload": {"text": "x"}}
+
+
+async def test_records_that_cannot_be_written_cost_the_turn_nothing(
+    job_store, job_pool, monkeypatch
+) -> None:
+    """The attempt is left without a log, for one with a hole in it would look whole."""
+    fence = await _fence(job_store)
+    messages = [ReportedEvent("message", {"text": str(n)}, n, NOON) for n in (1, 2, 3)]
+    await job_store.attempt_commands.append_events(**fence, events=messages[:1])
+
+    async def fail(conn, *_: object) -> None:
+        await conn.execute("SELECT 1 / 0")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(stored_events, "append_records", fail)
+        appended = await job_store.attempt_commands.append_events(**fence, events=messages[1:2])
+    assert appended is not None and len(appended.event_ids) == 1
+    await job_store.attempt_commands.append_events(**fence, events=messages[2:])
+
+    assert await job_pool.fetchval("SELECT COUNT(*) FROM agent_job_events") == 3
+    assert await job_pool.fetchval("SELECT COUNT(*) FROM agent_records") == 0
+    assert await job_pool.fetchval("SELECT COUNT(*) FROM agent_spans") == 0
 
 
 async def test_no_log_begins_in_the_middle_of_a_turn(job_store, job_pool) -> None:

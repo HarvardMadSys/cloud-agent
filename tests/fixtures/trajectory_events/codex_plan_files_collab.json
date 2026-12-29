@@ -1,0 +1,32 @@
+{
+  "why": "Reasoning as summary and full text, a plan update, a file change, a failed MCP call, a failed wait and a close reported only by its completion.",
+  "runtime": "codex",
+  "events": [
+    {"event_type": "raw", "payload": {"text": "item/started", "protocol": "codex-app-server", "notification": {"method": "item/started", "params": {"threadId": "thread-a", "turnId": "turn-a", "item": {"type": "reasoning", "id": "rs_1", "summary": [], "content": []}}}}, "at": "2026-12-29T12:00:01+00:00"},
+    {"event_type": "raw", "payload": {"text": "item/reasoning/summaryTextDelta", "protocol": "codex-app-server", "notification": {"method": "item/reasoning/summaryTextDelta", "params": {"threadId": "thread-a", "turnId": "turn-a", "itemId": "rs_1", "delta": "Summary.", "summaryIndex": 0}}}, "at": "2026-12-29T12:00:02+00:00"},
+    {"event_type": "raw", "payload": {"text": "item/reasoning/textDelta", "protocol": "codex-app-server", "notification": {"method": "item/reasoning/textDelta", "params": {"threadId": "thread-a", "turnId": "turn-a", "itemId": "rs_1", "delta": "Full reasoning.", "contentIndex": 0}}}, "at": "2026-12-29T12:00:03+00:00"},
+    {"event_type": "thinking", "payload": {"text": "Summary.", "native_item_id": "rs_1"}, "at": "2026-12-29T12:00:04+00:00"},
+    {"event_type": "raw", "payload": {"text": "turn/plan/updated", "protocol": "codex-app-server", "notification": {"method": "turn/plan/updated", "params": {"threadId": "thread-a", "turnId": "turn-a", "explanation": "Two steps", "plan": [{"step": "Read", "status": "completed"}, {"step": "Fix", "status": "inProgress"}]}}}, "at": "2026-12-29T12:00:05+00:00"},
+    {"event_type": "raw", "payload": {"text": "item/started", "protocol": "codex-app-server", "notification": {"method": "item/started", "params": {"threadId": "thread-a", "turnId": "turn-a", "item": {"type": "fileChange", "id": "fc1", "changes": [{"path": "a.py", "kind": {"type": "add"}, "diff": "+x = 1"}], "status": "inProgress"}}}}, "at": "2026-12-29T12:00:06+00:00"},
+    {"event_type": "raw", "payload": {"text": "item/completed", "protocol": "codex-app-server", "notification": {"method": "item/completed", "params": {"threadId": "thread-a", "turnId": "turn-a", "item": {"type": "fileChange", "id": "fc1", "changes": [{"path": "a.py", "kind": {"type": "add"}, "diff": "+x = 1"}], "status": "completed"}}}}, "at": "2026-12-29T12:00:07+00:00"},
+    {"event_type": "tool_use", "payload": {"name": "search", "id": "mc1", "input": {"q": "x"}, "mcp_server": "docs"}, "at": "2026-12-29T12:00:08+00:00"},
+    {"event_type": "tool_result", "payload": {"tool_use_id": "mc1", "is_error": true, "content": "not found", "exit_code": null}, "at": "2026-12-29T12:00:09+00:00"},
+    {"event_type": "raw", "payload": {"text": "item/started", "protocol": "codex-app-server", "notification": {"method": "item/started", "params": {"threadId": "thread-a", "turnId": "turn-a", "item": {"type": "collabAgentToolCall", "id": "w1", "tool": "wait", "status": "inProgress", "receiverThreadIds": ["thread-b"], "agentsStates": {}}}}}, "at": "2026-12-29T12:00:10+00:00"},
+    {"event_type": "raw", "payload": {"text": "item/completed", "protocol": "codex-app-server", "notification": {"method": "item/completed", "params": {"threadId": "thread-a", "turnId": "turn-a", "item": {"type": "collabAgentToolCall", "id": "w1", "tool": "wait", "status": "failed", "receiverThreadIds": ["thread-b"], "agentsStates": {}}}}}, "at": "2026-12-29T12:00:11+00:00"},
+    {"event_type": "raw", "payload": {"text": "item/completed", "protocol": "codex-app-server", "notification": {"method": "item/completed", "params": {"threadId": "thread-a", "turnId": "turn-a", "item": {"type": "collabAgentToolCall", "id": "x1", "tool": "closeAgent", "status": "completed", "receiverThreadIds": ["thread-b"], "agentsStates": {}}}}}, "at": "2026-12-29T12:00:12+00:00"},
+    {"event_type": "usage", "payload": {"input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_output_tokens": 0, "context_window": 200000, "usage_id": "codex:thread-a:15", "text": "10 in / 5 out tokens"}, "at": "2026-12-29T12:00:13+00:00"},
+    {"event_type": "lifecycle", "payload": {"phase": "result", "status": "completed"}, "at": "2026-12-29T12:00:14+00:00"}
+  ],
+  "spans": [
+    {"no": 0, "kind": "attempt", "state": "open"},
+    {"no": 1, "kind": "answer", "state": "done", "started_at": "2026-12-29T12:00:01+00:00", "duration_ms": 11000, "facts": {"response_id": "codex:thread-a:15", "context_window": 200000, "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0}},
+    {"no": 2, "kind": "thinking", "parent": 1, "state": "done", "started_at": "2026-12-29T12:00:01+00:00", "duration_ms": 3000, "facts": {"block_id": "rs_1", "summary": true}, "output": "Summary."},
+    {"no": 3, "kind": "thinking", "parent": 1, "state": "done", "started_at": "2026-12-29T12:00:03+00:00", "duration_ms": 1000, "facts": {"block_id": "rs_1:reasoning"}, "output": "Full reasoning."},
+    {"no": 4, "kind": "tool", "name": "update_plan", "parent": 1, "state": "done", "started_at": "2026-12-29T12:00:05+00:00", "facts": {"status": "completed"}},
+    {"no": 5, "kind": "tool", "name": "fileChange", "parent": 1, "state": "done", "started_at": "2026-12-29T12:00:06+00:00", "duration_ms": 1000, "facts": {"call_id": "fc1", "status": "completed"}, "output": {"changes": [{"path": "a.py", "kind": {"type": "add"}, "diff": "+x = 1"}]}},
+    {"no": 6, "kind": "tool", "name": "search", "parent": 1, "state": "failed", "started_at": "2026-12-29T12:00:08+00:00", "duration_ms": 1000, "facts": {"call_id": "mc1", "server": "docs"}, "output": "not found"},
+    {"no": 7, "kind": "tool", "name": "wait", "parent": 1, "state": "failed", "started_at": "2026-12-29T12:00:10+00:00", "duration_ms": 1000, "facts": {"call_id": "w1", "status": "failed"}, "output": {"receiverThreadIds": ["thread-b"], "agentsStates": {}}},
+    {"no": 8, "kind": "tool", "name": "close_agent", "parent": 1, "state": "done", "started_at": "2026-12-29T12:00:12+00:00", "facts": {"call_id": "x1", "status": "completed"}, "output": {"receiverThreadIds": ["thread-b"], "agentsStates": {}}},
+    {"no": 9, "kind": "event", "name": "result", "state": "done", "started_at": "2026-12-29T12:00:14+00:00"}
+  ]
+}
