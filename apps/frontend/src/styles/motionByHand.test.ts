@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { read, sources } from './colorTestSupport';
 
 /**
- * Fails when a movement is built by hand from what `lib` has for it: a fade, the copy of something
- * that left, a look at the page before React changes it, or a measurement.
+ * Fails when a movement is built by hand from what `lib` has for it: a fade, a slide, the copy of
+ * something that left, a look at the page before React changes it, or a measurement.
  */
 
 const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<string, string> }[] = [
@@ -15,8 +15,22 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       /\.animate(?:\?\.)?\((?!\s*\[\s*\{\s*(?:transform|translate|width|height):)|\.animate(?:\?\.)?\(\s*\[(?:[^\[\]]|\[[^\]]*\])*\bopacity\b/,
     allowed: {
       'lib/fade.ts': 'the fades',
-      'lib/inPlace.ts': 'a slide, whose frames `drawn` reads back',
+      'lib/slide.ts': 'the slide',
       'app/(agents)/pageEntrance.ts': 'a page starts half opaque and moves with its fade',
+    },
+  },
+  {
+    name: 'a slide',
+    use: 'playSlide or playSlideAcross',
+    pattern: /\.animate(?:\?\.)?\(\s*\[\s*\{\s*(?:transform|translate):/,
+    allowed: {
+      'lib/slide.ts': 'the slides',
+      'components/ui/travellingPill.tsx': 'three parts that stay where they end, and a width',
+      'components/features/agents/job-detail/ComposerMorph.tsx':
+        'the edge of the box ends off its place',
+      'components/features/agents/context/dashboard/trendCamera.ts': 'a camera, which also scales',
+      'components/features/agents/composer/nimbo/play.ts': 'Nimbo drifts back at its own pace',
+      'components/features/agents/composer/nimbo/tricks.ts': 'what Nimbo does',
     },
   },
   {

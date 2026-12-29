@@ -1,0 +1,46 @@
+/*
+ * The Context tab: a category pointed at anywhere stands out everywhere. Its row takes a ground, and
+ * the marks of every other category fade. `useCrossHighlight.ts` writes the key, and its test keeps
+ * these lists equal to the palette's.
+ */
+.agent-context-parts :is(polygon, rect)[data-part] {
+  transition: opacity var(--ui-duration-fast) var(--ui-ease);
+}
+
+.agent-context-parts [data-part-row] {
+  transition: background-color var(--ui-duration-fast) var(--ui-ease);
+}
+
+.agent-context-parts[data-lit] [data-part] {
+  opacity: 0.2;
+}
+
+.agent-context-parts[data-lit='system_prompt'] [data-part='system_prompt'],
+.agent-context-parts[data-lit='tool_schemas'] [data-part='tool_schemas'],
+.agent-context-parts[data-lit='user'] [data-part='user'],
+.agent-context-parts[data-lit='inject'] [data-part='inject'],
+.agent-context-parts[data-lit='skill'] [data-part='skill'],
+.agent-context-parts[data-lit='summary'] [data-part='summary'],
+.agent-context-parts[data-lit='assistant'] [data-part='assistant'],
+.agent-context-parts[data-lit='reasoning'] [data-part='reasoning'],
+.agent-context-parts[data-lit='tool_calls'] [data-part='tool_calls'],
+.agent-context-parts[data-lit='tool_results'] [data-part='tool_results'],
+.agent-context-parts[data-lit='other'] [data-part='other'],
+.agent-context-parts[data-lit='folded'] [data-part='folded'] {
+  opacity: 1;
+}
+
+.agent-context-parts[data-lit='system_prompt'] [data-part-row='system_prompt'],
+.agent-context-parts[data-lit='tool_schemas'] [data-part-row='tool_schemas'],
+.agent-context-parts[data-lit='user'] [data-part-row='user'],
+.agent-context-parts[data-lit='inject'] [data-part-row='inject'],
+.agent-context-parts[data-lit='skill'] [data-part-row='skill'],
+.agent-context-parts[data-lit='summary'] [data-part-row='summary'],
+.agent-context-parts[data-lit='assistant'] [data-part-row='assistant'],
+.agent-context-parts[data-lit='reasoning'] [data-part-row='reasoning'],
+.agent-context-parts[data-lit='tool_calls'] [data-part-row='tool_calls'],
+.agent-context-parts[data-lit='tool_results'] [data-part-row='tool_results'],
+.agent-context-parts[data-lit='other'] [data-part-row='other'],
+.agent-context-parts[data-lit='folded'] [data-part-row='folded'] {
+  background-color: rgb(var(--ui-surface-hover));
+}

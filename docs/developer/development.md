@@ -235,6 +235,54 @@ site identity, as `scripts/check-runtime-site-config.mjs` does, so the suite
 can also run in the root artifact that check leaves; the fixture's name and
 control-plane URL reach the app only when it starts.
 
+### Compare the look of two commits
+
+No test sees how a page looks: a class can go missing without one failing.
+Before a change that should alter nothing a reader sees, such as a shared part
+in place of copies, take a look of the app, and take another with the change:
+
+```bash
+cd apps/frontend
+npm run look -- /tmp/before
+# with the change
+npm run look -- /tmp/after
+npm run look:compare -- /tmp/before /tmp/after --allow 'type: added "button"'
+```
+
+`npm run look` builds the app and opens the signed-in screens with the browser
+tests' fixtures, in light, in dark and, for the main ones, at a phone's width.
+It writes each screen, and each menu, dialog and form it can open there, as a
+picture and as HTML with the attributes and classes in order. The folder must
+be a new one. The run fails if a screen does not show its answers, or if a
+button that `look.screens.ts` names is gone or does nothing. What follows the
+folder goes to Playwright, such as `--grep settings`, and
+`CLOUD_AGENT_E2E_SKIP_BUILD=1` keeps the last build unless the source is newer.
+
+`npm run look:compare` prints each difference once, with the number of places
+and the first of them, and exits with 1 if there is one that is not allowed. It
+refuses a folder whose run did not finish. `--allow` names what the change may
+do, in the words that the comparison prints: `type` allows every change of that
+attribute, `type: added` any value where there was none, and
+`type: added "button"` that value alone. Neither command runs in CI.
+
+The comparison does not see:
+
+- signed-out pages, empty lists, pages that failed to load, and what opens only
+  from inside a dialog;
+- a change that is only in a stylesheet, where the pictures do not reach: below
+  the window, which is 1800 pixels high, or out of view in a pane that scrolls.
+  The HTML has the elements and classes there, but not their styles;
+- up to 200 pixels of a picture that are off by at most 16 of 255, because the
+  browser draws a dotted underline in one of two ways;
+- the menus of a list's other rows: only the first control in each place of a
+  row is pressed;
+- other browsers, and the rules for a finger or for a pointer over a control.
+
+Menu buttons are found on the page and not named anywhere, so one that is gone
+does not fail the run: the comparison lists its menu as missing. Add a new
+page, or a form that no menu button opens, to
+`apps/frontend/e2e/look.screens.ts`.
+
 ### Run CI locally
 
 ```bash
