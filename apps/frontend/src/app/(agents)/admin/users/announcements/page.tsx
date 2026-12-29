@@ -40,7 +40,7 @@ function columnsOf(t: Translator, locale: Locale): ListColumn<MailEntry>[] {
       label: t('adminAccounts.mail.subject'),
       cell: (entry) => (
         <>
-          <RowName href={`/admin/users/announcements/${encodeURIComponent(entry.id)}`}>
+          <RowName reach href={`/admin/users/announcements/${encodeURIComponent(entry.id)}`}>
             {entry.subject}
           </RowName>
           <span className={`mt-1 ${PHONE_LINE}`}>

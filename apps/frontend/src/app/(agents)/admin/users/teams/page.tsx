@@ -132,7 +132,7 @@ function columnsOf(t: Translator): ListColumn<AdminTeamSummary>[] {
       cell: (team) => (
         <>
           <span className="flex flex-wrap items-baseline gap-x-3">
-            <RowName href={`/admin/users/teams/${encodeURIComponent(team.id)}`}>
+            <RowName reach href={`/admin/users/teams/${encodeURIComponent(team.id)}`}>
               {team.name}
             </RowName>
             {team.state === 'deleted' && <StatusText>{t('adminTeams.view.deleted')}</StatusText>}
