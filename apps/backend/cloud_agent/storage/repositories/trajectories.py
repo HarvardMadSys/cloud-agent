@@ -1,11 +1,10 @@
-"""Postgres implementation of the Trajectories port."""
+"""Reading what was recorded of the turns."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.trajectory import AttemptTime, AttemptTrajectory
-from cloud_agent.ports.trajectories import Trajectories
 from cloud_agent.storage._sql.trajectory import SPAN_COLUMNS_SQL, span_of_row
 
 if TYPE_CHECKING:
@@ -73,17 +72,21 @@ _SPANS_SQL = f"""
 """
 
 
-class PostgresTrajectoryRepository(Trajectories):
-    """Reads the spans that are kept with every record."""
+class PostgresTrajectoryRepository:
+    """Turns as the spans that were recorded of them."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    @override
     async def times(
         self, job_ids: Sequence[str], *, user_id: str, limit: int
     ) -> dict[str, list[AttemptTime]]:
+        """The attempts of each of the user's turns ``job_ids``, oldest first.
+
+        A turn that is not the user's, or that is in a deleted conversation, is left out. An
+        answer with ``limit`` attempts or more can lack some.
+        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(_TIMES_SQL, job_ids, user_id, limit)
         times: dict[str, list[AttemptTime]] = {}
@@ -93,10 +96,13 @@ class PostgresTrajectoryRepository(Trajectories):
                 attempts.append(_time_of_row(row))
         return times
 
-    @override
     async def attempt(
         self, *, job_id: str, attempt_id: int, kinds: Collection[Kind], limit: int
     ) -> AttemptTrajectory | None:
+        """The attempt with its first ``limit`` spans of ``kinds``, or None if the turn has no such.
+
+        The caller has checked who may read the turn.
+        """
         async with self._pool.acquire() as conn:
             # First, so that an attempt that ends meanwhile still reads as running, and is read
             # again.

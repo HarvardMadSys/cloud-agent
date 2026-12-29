@@ -13,7 +13,7 @@ from cloud_agent.workers.periodic import Pass, run_every
 
 if TYPE_CHECKING:
     from cloud_agent.ports.attempt_summaries import AttemptSummaries, SummaryPass
-    from cloud_agent.ports.trajectory_conversion import TrajectoryConversion
+    from cloud_agent.storage.assembly import Storage
 
 INTERVAL_S = 15.0
 #: Attempts one look covers.
@@ -68,12 +68,10 @@ async def keep_attempt_summaries(
     )
 
 
-async def convert_trajectories(
-    conversion: TrajectoryConversion, *, interval_seconds: float = INTERVAL_S
-) -> None:
+async def convert_trajectories(store: Storage, *, interval_seconds: float = INTERVAL_S) -> None:
     """Make the trajectories that ended attempts lack, a pass every ``interval_seconds``."""
     await _keep(
-        conversion.convert,
+        store.trajectory_conversion.convert,
         interval_seconds,
         "Trajectory conversion pass",
         "agent_trajectory_conversion",

@@ -130,8 +130,6 @@ if TYPE_CHECKING:
         SubscriptionLoginRepository,
         SubscriptionModelRepository,
         TeamAdminQueries,
-        Trajectories,
-        TrajectoryConversion,
         UserProfileRepository,
         WebSearchRepository,
     )
@@ -219,8 +217,8 @@ class Storage:
         """The runs of a turn: what drives them, and what is recorded and derived of them."""
         self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
         self.execution_queries: ExecutionQueries = PostgresExecutionQueries(pool)
-        self.trajectories: Trajectories = PostgresTrajectoryRepository(pool)
-        self.trajectory_conversion: TrajectoryConversion = PostgresTrajectoryConversion(pool)
+        self.trajectories = PostgresTrajectoryRepository(pool)
+        self.trajectory_conversion = PostgresTrajectoryConversion(pool)
         self.attempt_summaries: AttemptSummaries = PostgresAttemptSummaryRepository(pool)
 
     def _conversations(self, pool: asyncpg.Pool) -> None:
