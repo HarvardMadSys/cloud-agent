@@ -24,7 +24,7 @@ import type { LoadCell, ServerLoad } from './serverLoad';
 import { useServersAsTable } from './serversView';
 import {
   allocationHosts,
-  existingServers as listExistingServers,
+  existingServersInUse,
   existingServerStatus,
   hostsStatus,
   isBeingCreated,
@@ -336,7 +336,7 @@ function listedServers({
         nodes: groupNodes(allocation, hosts, loadOf),
       };
     }),
-    ...listExistingServers(current, inventory, serverGroups).map((server) => ({
+    ...existingServersInUse(current, inventory, serverGroups).map((server) => ({
       provider: 'unmanaged',
       words: [server.name, ...server.members.map((member) => member.host)].join(' '),
       id: server.host,
