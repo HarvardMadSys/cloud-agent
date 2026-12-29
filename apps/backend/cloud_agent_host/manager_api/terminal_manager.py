@@ -10,8 +10,6 @@ import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from typing import TYPE_CHECKING, Any
 
-from fastapi import HTTPException
-
 from cloud_agent_host.action_receipts import ActionReceipts
 from cloud_agent_host.bounded_output import ReadyThread
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
@@ -19,8 +17,11 @@ from cloud_agent_host.container.sandbox import SandboxError, SandboxSpec, Termin
 from cloud_agent_host.environment_process import tool_environment
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.loops import HostLoops
+from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.subscription_sign_in import sign_in_spec
 from cloud_agent_host.terminal_session import _TerminalLimits, _TerminalSession
+from cloud_agent_shared.contract.call import CONFLICT, INVALID, NOT_FOUND, UNAVAILABLE
+from cloud_agent_shared.contract.manager_workspaces import FAILED, TERMINAL_MISSING
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 from cloud_agent_shared.log_context import bind
 
@@ -219,9 +220,7 @@ class _TerminalManager:
             with self._serialized(workspace_id):
                 with self._lock:
                     if workspace_id in self._suspended_workspaces:
-                        raise HTTPException(
-                            status_code=409, detail="terminal workspace is not ready"
-                        )
+                        raise Refused(CONFLICT, "terminal workspace is not ready")
                     group = self._sessions.setdefault(workspace_id, {})
                     if terminal_id in group:
                         if on_closed is not None:
@@ -234,7 +233,7 @@ class _TerminalManager:
                         else None
                     )
                     if action_id and action is None:
-                        raise HTTPException(404, "Action not found in workspace binding")
+                        raise Refused(NOT_FOUND, "Action not found in workspace binding")
                     operation_uids = {session.operation_uid for session in group.values()}
                     self._spawning += 1
                 spawning = True
@@ -339,10 +338,10 @@ class _TerminalManager:
         if global_active >= self._max_sessions:
             if not group:
                 self._sessions.pop(workspace_id, None)
-            raise HTTPException(status_code=503, detail="sandbox manager terminal limit reached")
+            raise Refused(UNAVAILABLE, "sandbox manager terminal limit reached")
         active = sum(session.holds_process for session in group.values())
         if active >= self._max_sessions_per_workspace:
-            raise HTTPException(status_code=409, detail="workspace terminal limit reached")
+            raise Refused(CONFLICT, "workspace terminal limit reached")
 
     @staticmethod
     def _action_workdir(backend: SandboxBackend, action: EnvironmentAction) -> str:
@@ -357,12 +356,12 @@ class _TerminalManager:
                 timeout_s=10,
             )
             if resolved.returncode:
-                raise HTTPException(
-                    422, f"The action's folder {action.cwd!r} cannot be opened in the workspace"
+                raise Refused(
+                    INVALID, f"The action's folder {action.cwd!r} cannot be opened in the workspace"
                 )
             normalized = resolved.stdout.decode().strip()
             if not (normalized == "/workspace" or normalized.startswith("/workspace/")):
-                raise HTTPException(422, "Action directory escapes workspace")
+                raise Refused(INVALID, "Action directory escapes workspace")
             workdir = normalized
         return workdir
 
@@ -393,7 +392,7 @@ class _TerminalManager:
         try:
             return ReadyThread(f"workspace-terminal-{terminal_id[-8:]}")
         except RuntimeError as exc:
-            raise HTTPException(status_code=502, detail="terminal could not be started") from exc
+            raise Refused(FAILED, "terminal could not be started") from exc
 
     @staticmethod
     def _spawn_terminal_process(
@@ -403,12 +402,11 @@ class _TerminalManager:
         try:
             return backend.spawn_terminal(spec, rows=rows, cols=cols)
         except TerminalNotSupportedError as exc:
-            raise HTTPException(
-                status_code=409,
-                detail="Interactive terminals require the container or kata sandbox backend.",
+            raise Refused(
+                CONFLICT, "Interactive terminals require the container or kata sandbox backend."
             ) from exc
         except (OSError, SandboxError) as exc:
-            raise HTTPException(status_code=502, detail="terminal could not be started") from exc
+            raise Refused(FAILED, "terminal could not be started") from exc
 
     def _unlist_exited_locked(self, workspace_id: str) -> list[_TerminalSession]:
         """Unlist the oldest exited shells so one more terminal fits both limits.
@@ -462,9 +460,8 @@ class _TerminalManager:
                     for session in sessions:
                         session.suspend()
             except (SandboxError, OSError) as exc:
-                raise HTTPException(
-                    status_code=503,
-                    detail="terminal suspension could not be confirmed; retry suspension",
+                raise Refused(
+                    UNAVAILABLE, "terminal suspension could not be confirmed; retry suspension"
                 ) from exc
         return {"ok": True, "suspended": len(sessions)}
 
@@ -493,9 +490,8 @@ class _TerminalManager:
                             session.suspend()
                 with self._lock:
                     suspensions.add(job_id)
-                raise HTTPException(
-                    status_code=503,
-                    detail="terminal resume could not be confirmed; retry resume",
+                raise Refused(
+                    UNAVAILABLE, "terminal resume could not be confirmed; retry resume"
                 ) from exc
             with self._lock:
                 self._workspace_suspensions.pop(workspace_id, None)
@@ -522,7 +518,7 @@ class _TerminalManager:
         """The open terminal a request names; closing a lapsed one is the reaper's."""
         session = self._sessions.get(workspace_id, {}).get(terminal_id)
         if session is None or session.is_closed or self._lapsed_locked(session, time.monotonic()):
-            raise HTTPException(status_code=404, detail="terminal does not exist")
+            raise Refused(TERMINAL_MISSING, "terminal does not exist")
         return session
 
     def _lapsed_locked(self, session: _TerminalSession, now: float) -> bool:
@@ -534,8 +530,8 @@ class _TerminalManager:
         self.reap(workspace_id)
         try:
             session = self.get(workspace_id, terminal_id)
-        except HTTPException as exc:
-            if exc.status_code != 404:
+        except Refused as exc:
+            if exc.refusal is not TERMINAL_MISSING:
                 raise
             receipt = self._action_receipts.read(workspace_id, terminal_id)
             if receipt is None:
@@ -551,7 +547,7 @@ class _TerminalManager:
         with self._lock:
             session = self._find_locked(workspace_id, terminal_id)
             if workspace_id in self._suspended_workspaces:
-                raise HTTPException(status_code=409, detail="terminal workspace is not ready")
+                raise Refused(CONFLICT, "terminal workspace is not ready")
             return session
 
     def delete(
@@ -595,9 +591,8 @@ class _TerminalManager:
         try:
             descriptor = session.close()
         except (SandboxError, OSError) as exc:
-            raise HTTPException(
-                status_code=503,
-                detail="terminal cleanup could not be confirmed; retry kill",
+            raise Refused(
+                UNAVAILABLE, "terminal cleanup could not be confirmed; retry kill"
             ) from exc
         with self._lock:
             remaining = self._sessions.get(workspace_id)

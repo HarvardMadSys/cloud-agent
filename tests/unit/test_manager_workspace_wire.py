@@ -519,4 +519,7 @@ async def test_every_request_about_a_workspace_that_the_host_does_not_have(manag
     exchange = manager.wire.last()
     assert exchange.status == 404
     assert exchange.answer.decode() == f'{{"detail":"{sentence}"}}'
-    assert exchange.answered_as == {"content-type": "application/json"}
+    assert exchange.answered_as == {
+        "content-type": "application/json",
+        "x-refusal": "workspace_missing",
+    }

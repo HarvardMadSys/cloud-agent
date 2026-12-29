@@ -14,6 +14,8 @@ from cloud_agent.sandbox_manager import sandbox_manager_client
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import pytest
     from fastapi import FastAPI
 
@@ -53,10 +55,12 @@ class _Recorded(httpx.AsyncBaseTransport):
     def __init__(self, app: FastAPI, exchanges: list[Exchange]) -> None:
         self._app = httpx.ASGITransport(app=app, raise_app_exceptions=False)
         self._exchanges = exchanges
+        self.change: Callable[[httpx.Headers], object] = lambda _headers: None
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         assert request.headers["x-agent-workspace-token"] == TOKEN
         answer = await self._app.handle_async_request(request)
+        self.change(answer.headers)
         body = await answer.aread()
         answered_as = dict(answer.headers)
         answered_as.pop("content-length", None)
@@ -85,7 +89,7 @@ class ControlPlaneWire:
         self.app = app
         self.exchanges: list[Exchange] = []
         # Not entered: these tests need no lifespan, which would look for Docker.
-        transport = _Recorded(app, self.exchanges)
+        transport = self._transport = _Recorded(app, self.exchanges)
         # A stream opens a connection of its own.
         monkeypatch.setattr(sandbox_manager_client, "manager_transport", lambda: transport)
         self._http = httpx.AsyncClient(transport=transport, base_url="http://sandbox_manager")
@@ -96,6 +100,10 @@ class ControlPlaneWire:
         await self._http.request(
             method, path, json=body, headers={"x-agent-workspace-token": TOKEN}
         )
+
+    def change_answers(self, change: Callable[[httpx.Headers], object]) -> None:
+        """Let ``change`` make of each answer's headers what a host of another build sends."""
+        self._transport.change = change
 
     def last(self) -> Exchange:
         """The newest exchange."""

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.member_setup.history_program import run_history
-from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition
+from cloud_agent_host.session_lifecycle import RunsNotEnded, SessionBusy, SessionInTransition
 from cloud_agent_host.subscription_sign_in import member_login_dir
 from cloud_agent_host.supervisor.group_history import ToldRestores
 from cloud_agent_host.supervisor.group_lifecycle import Operation
@@ -31,7 +31,6 @@ from cloud_agent_host.supervisor.unresumed_writers import (
 )
 from cloud_agent_host.workspace_history.guest_files import HistoryError
 from cloud_agent_shared.log_context import bind
-from cloud_agent_shared.shared_protocol import RUNS_NOT_ENDED
 
 if TYPE_CHECKING:
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
@@ -460,7 +459,7 @@ def held_still(
                 or member.lost_run_closes > 0
                 for member in group.members.values()
             ):
-                raise SessionBusy(RUNS_NOT_ENDED)
+                raise RunsNotEnded("this waits for the workspace's runs to end")
             state.join_run_locked(group, start_seq)
             hold = group.life.begin_exclusive_locked(ExclusiveHolder.HISTORY)
             group.idle_deadline = None

@@ -14,8 +14,9 @@ from cloud_agent.application.conversation_access import Denied, Unknown, closed_
 from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.source_control.entitlement import RepoNotAllowed, RepoRenamed, project_refusal
+from cloud_agent_shared.contract.manager_workspaces import REPOSITORY_CLOSED
 from cloud_agent_shared.shared_protocol import CLOSED_REPOSITORIES_CAPABILITY
-from cloud_agent_shared.workspace_browser import CLOSED_REPOSITORY_STATUS, repository_folders
+from cloud_agent_shared.workspace_browser import repository_folders
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -67,7 +68,7 @@ class WorkspaceRepositories:
 
     def require_led_open(self, exc: SandboxManagerError) -> None:
         """Answer the host's refusal of a path that led into a closed repository's folder."""
-        if self.closed and exc.status_code == CLOSED_REPOSITORY_STATUS:
+        if self.closed and exc.status_code == REPOSITORY_CLOSED.status:
             _raise(_passing(self.closed), self.project)
 
     @property
