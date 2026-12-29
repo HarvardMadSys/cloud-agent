@@ -65,7 +65,6 @@ PORTS_TO_FOLD = {
     "local_accounts",
     "metrics",
     "model_connections",
-    "operation_measurements",
     "pending_messages",
     "sandbox",
     "session_fork",

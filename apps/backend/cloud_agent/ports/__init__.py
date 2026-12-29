@@ -33,10 +33,6 @@ from cloud_agent.ports.file_restores import FileRestoreRepository
 from cloud_agent.ports.goal_wakeups import GoalWakeupRepository
 from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.ports.model_connections import ModelConnectionRepository
-from cloud_agent.ports.operation_measurements import (
-    MeasurementWriteResult,
-    OperationMeasurements,
-)
 from cloud_agent.ports.pending_messages import PendingMessageRepository
 from cloud_agent.ports.sandbox import SandboxRepository
 from cloud_agent.ports.session_fork import SessionForkRepository
@@ -64,9 +60,7 @@ __all__ = [
     "GoalWakeupRepository",
     "HostPoolRepository",
     "LocalAccountRepository",
-    "MeasurementWriteResult",
     "ModelConnectionRepository",
-    "OperationMeasurements",
     "PendingMessageRepository",
     "SandboxRepository",
     "SessionForkRepository",

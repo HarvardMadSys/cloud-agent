@@ -101,7 +101,6 @@ if TYPE_CHECKING:
         HostPoolRepository,
         LocalAccountRepository,
         ModelConnectionRepository,
-        OperationMeasurements,
         PendingMessageRepository,
         SandboxRepository,
         SessionForkRepository,
@@ -151,9 +150,7 @@ class Storage:
         self.host_capacity = PostgresHostCapacityRepository(pool)
         self.host_pool: HostPoolRepository = PostgresHostPoolRepository(pool)
         self.mcp = PostgresMcpConnectionRepository(pool)
-        self.operation_measurements: OperationMeasurements = PostgresOperationMeasurementRepository(
-            pool
-        )
+        self.operation_measurements = PostgresOperationMeasurementRepository(pool)
         self.mcp_catalog = PostgresMcpCatalogRepository(pool)
         self.model_preferences = PostgresModelPreferenceRepository(pool)
         self.notification_maintenance = PostgresNotificationMaintenanceRepository(pool)

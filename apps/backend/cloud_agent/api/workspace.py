@@ -13,7 +13,7 @@ import binascii
 import contextlib
 import json
 import re
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
@@ -126,18 +126,11 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.execution import JobRow
     from cloud_agent.measurement.operation_measurement import Selection
-    from cloud_agent.ports import (
-        ConversationQueries,
-        OperationMeasurements,
-        SandboxRepository,
-        SourceControlRepository as SourceControlPort,
-    )
-    from cloud_agent.ports.environments import EnvironmentBindingRepository
-    from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
     from cloud_agent.sandbox_manager.sandbox_manager_client import (
         SandboxManagerClient,
         SandboxManagerStream,
     )
+    from cloud_agent.storage.assembly import Storage
 
 
 router = APIRouter(prefix="/v1/agent")
@@ -162,21 +155,6 @@ class _WriteFileRoute(AdmittedBodyRoute):
     text_limit: ClassVar[int | None] = MAX_WORKSPACE_WRITE_CHARACTERS
 
 
-class _WorkspaceStorage(Protocol):
-    """The six capabilities the workspace surface reaches for."""
-
-    conversation_queries: ConversationQueries
-    operation_measurements: OperationMeasurements
-    sandbox: SandboxRepository
-    source_control: SourceControlPort
-    subscription_logins: SubscriptionLoginRepository
-
-    @property
-    def environments(self) -> EnvironmentBindingRepository:
-        """Environment persistence needed by this flow."""
-        ...
-
-
 def terminal_access(request: Request) -> TerminalAccess:
     """What this server remembers of the access behind its open terminals."""
     return services_of(request.app, ApiServices).terminal_access
@@ -199,7 +177,7 @@ def _team_environment_revoked(refusal: EnvironmentAccessRevoked) -> HTTPExceptio
 async def _opened_terminals(
     job_id: str,
     user: dict[str, Any],
-    store: _WorkspaceStorage,
+    store: Storage,
     app_credentials: Any | None,
     **options: Any,
 ) -> tuple[JobRow, ChatWorkspace]:
@@ -250,7 +228,7 @@ async def _terminal_control(
     *,
     job_id: str,
     user: dict[str, Any],
-    store: _WorkspaceStorage | None,
+    store: Storage | None,
     app_credentials: Any | None,
     require_ready: bool,
     call: Callable[[SandboxManagerClient, str], Awaitable[dict[str, Any]]],
@@ -335,7 +313,7 @@ def _confirm_file_answer(measure: Selection, frame: str | None, body: dict[str, 
 
 
 def _settle_failed_file_read(
-    job_store: _WorkspaceStorage,
+    job_store: Storage,
     job: JobRow,
     measure: Selection | None,
     *,
@@ -367,7 +345,7 @@ async def get_agent_job_workspace_file(
         False, description="Open a file up to the size a save accepts, not a preview's."
     ),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> Response:
     """Browse the chat's retained workspace through its owning host sandbox manager."""
@@ -435,7 +413,7 @@ def _archive_filename(job: JobRow) -> tuple[str, str]:
 async def download_agent_job_workspace(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> StreamingResponse:
     """Download the chat's whole workspace as one gzipped tar.
@@ -522,7 +500,7 @@ async def get_agent_job_workspace_image(
     job_id: str,
     path: str = Query(..., min_length=1, max_length=4096),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> Response:
     """One PNG, JPEG, GIF or WebP file from the chat's workspace, as its own bytes."""
@@ -574,7 +552,7 @@ async def download_agent_job_workspace_file(
     job_id: str,
     path: str = Query(..., min_length=1, max_length=4096),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> Response:
     """One file from the chat's workspace, up to 10 MiB, as an attachment of its own bytes."""
@@ -600,7 +578,7 @@ async def list_agent_job_artifact_images(
     job_id: str,
     since: float = Query(0.0, ge=0.0),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> AgentWorkspaceImagesResponse:
     """The images saved under the artifacts directory since ``since`` (Unix time), newest first."""
@@ -626,7 +604,7 @@ async def write_agent_job_workspace_file(
     body: AgentWorkspaceWriteRequest,
     path: str = Query(..., min_length=1, max_length=4096),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> AgentWorkspaceResponse:
     """Save one text file directly into the retained chat workspace."""
@@ -686,7 +664,7 @@ async def _create_terminal(
     workspace: ChatWorkspace,
     body: AgentTerminalSessionCreateRequest,
     user: dict[str, Any],
-    store: _WorkspaceStorage | None,
+    store: Storage | None,
 ) -> tuple[dict[str, Any], str | None]:
     """Create one PTY in a workspace the caller authorized with ``require_ready``.
 
@@ -757,7 +735,7 @@ async def create_agent_job_terminal(
     request: Request,
     body: AgentTerminalSessionCreateRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
     access: TerminalAccess = Depends(terminal_access),
 ) -> Response:
@@ -785,7 +763,7 @@ async def create_agent_job_terminal(
 async def keep_agent_job_sign_in(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> AgentKeptSignInResponse:
     """Keep the sign-in the owner just made in this chat's Terminal for their other chats."""
@@ -822,7 +800,7 @@ async def list_agent_job_terminals(
     job_id: str,
     request: Request,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
     access: TerminalAccess = Depends(terminal_access),
 ) -> Response:
@@ -879,7 +857,7 @@ def _terminal_stream_guard(
     request: Request,
     user: dict[str, Any],
     job: JobRow,
-    store: _WorkspaceStorage | None,
+    store: Storage | None,
     app_credentials: Any | None,
 ) -> Callable[[], Awaitable[bool]]:
     """An owner stream's check that also ends once what the shell reaches is lost.
@@ -959,7 +937,7 @@ async def _attach_terminal_stream(
     workspace: ChatWorkspace,
     terminal_id: str,
     after: int,
-    store: _WorkspaceStorage | None,
+    store: Storage | None,
     continuing: str | None,
 ) -> tuple[SandboxManagerStream, dict[str, str]]:
     """Open an authorized terminal's stream at its sandbox manager.
@@ -1019,7 +997,7 @@ async def stream_agent_job_terminal(
     terminal_id: str = Path(..., pattern=_TERMINAL_ID_PATTERN),
     after: int = Query(0, ge=0, le=2**63 - 1),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
     access: TerminalAccess = Depends(terminal_access),
 ) -> StreamingResponse:
@@ -1080,7 +1058,7 @@ async def open_agent_job_terminal(
     request: Request,
     body: AgentTerminalSessionCreateRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
     access: TerminalAccess = Depends(terminal_access),
 ) -> StreamingResponse:
@@ -1141,7 +1119,7 @@ async def write_agent_job_terminal_input(
     body: AgentTerminalSessionInputRequest,
     terminal_id: str = Path(..., pattern=_TERMINAL_ID_PATTERN),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
     access: TerminalAccess = Depends(terminal_access),
 ) -> AgentTerminalSessionResponse:
@@ -1170,7 +1148,7 @@ async def resize_agent_job_terminal(
     body: AgentTerminalSessionResizeRequest,
     terminal_id: str = Path(..., pattern=_TERMINAL_ID_PATTERN),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
     access: TerminalAccess = Depends(terminal_access),
 ) -> AgentTerminalSessionResponse:
@@ -1198,7 +1176,7 @@ async def delete_agent_job_terminal(
     job_id: str,
     terminal_id: str = Path(..., pattern=_TERMINAL_ID_PATTERN),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> AgentTerminalSessionResponse:
     """Idempotently kill an interactive terminal, whoever may no longer open one."""
@@ -1221,7 +1199,7 @@ async def _agent_job_git_workspace(
     *,
     job_id: str,
     user: dict[str, Any],
-    store: _WorkspaceStorage | None,
+    store: Storage | None,
     app_credentials: Any | None,
     metadata: bool = False,
     changes_limit: int | None = None,
@@ -1262,7 +1240,7 @@ async def get_agent_job_git_workspace_metadata(
         "change is listed.",
     ),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> AgentGitWorkspaceMetadataResponse:
     """Read a cheap live-workspace revision and changed-path summary."""
@@ -1281,7 +1259,7 @@ async def get_agent_job_git_workspace_metadata(
 async def get_agent_job_git_workspace(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> AgentGitWorkspaceResponse:
     """Read live retained-workspace status, diff and recent commits."""
@@ -1299,7 +1277,7 @@ async def download_agent_job_base_file(
     job_id: str,
     path: str = Query(..., min_length=1, max_length=4096),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _WorkspaceStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> Response:
     """One file as it was before the changes the Git view shows, up to 10 MiB."""
