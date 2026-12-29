@@ -108,6 +108,11 @@ def is_administrator(actor: str | None) -> bool:
     )
 
 
+def is_named_token(actor: str) -> bool:
+    """Whether a named token asked."""
+    return actor.startswith(NAMED_TOKEN_ACTOR)
+
+
 def token_actor(token_id: str) -> str:
     """The audit actor of the named token ``token_id``."""
     return f"{NAMED_TOKEN_ACTOR}{token_id}"

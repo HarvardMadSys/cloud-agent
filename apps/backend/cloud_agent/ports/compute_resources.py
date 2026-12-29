@@ -396,14 +396,18 @@ class ComputeResourceRepository(Protocol):
         """Find recent operation state, including recovery by request ID.
 
         Newest first: the 200 newest matches, every match not yet settled
-        however old, and every failed or blocked acquisition of a server not
-        confirmed gone. Each live server is inspected every few minutes, so
+        however old, every failed or blocked acquisition of a server not
+        confirmed gone, and what failed or was blocked last of each other kind
+        on such a server, except an inspection, until an update or a
+        replacement of it succeeds later. Each live server is inspected every few minutes, so
         newer rows soon push an acquisition out of the window. One whose
         outcome is unknown holds its server until an administrator adopts or
         retries it, and one that stopped past its first step holds it until a
         retry or "Nothing was created" settles it; the Servers page reaches
-        either only through this listing. A server has one acquisition, so
-        this stays small, unlike its stream of inspections.
+        either only through this listing. A renewal that was refused leaves
+        the server to end with its lease. A server has one acquisition and a
+        few kinds of operation, so this stays small, unlike its stream of
+        inspections.
         """
         ...
 

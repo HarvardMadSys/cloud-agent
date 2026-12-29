@@ -229,7 +229,18 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             return [
                 _row(r)
                 for r in await conn.fetch(
-                    """SELECT * FROM agent_compute_operations
+                    """WITH newest AS (
+                    -- Of each kind on each live server but the inspections, which are nearly all
+                    -- rows and never far back. A request is looked up without them.
+                    SELECT DISTINCT ON (o.allocation_id,o.kind)
+                           o.id,o.allocation_id,o.kind,o.state,o.created_at
+                    FROM agent_compute_operations o
+                    JOIN agent_compute_allocations a ON a.id=o.allocation_id
+                    WHERE o.kind <> 'inspect'
+                      AND $2::text IS NULL AND ($1::text IS NULL OR o.allocation_id=$1)
+                      AND a.observed_state NOT IN ('terminated','absent')
+                    ORDER BY o.allocation_id,o.kind,o.created_at DESC)
+                SELECT * FROM agent_compute_operations
                 WHERE ($1::text IS NULL OR allocation_id=$1) AND ($2::text IS NULL OR request_id=$2)
                   AND ($3::text[] IS NULL OR kind=ANY($3::text[]))
                   AND (state IN ('pending','running','waiting','unknown')
@@ -237,6 +248,13 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                            AND allocation_id IN (
                                SELECT id FROM agent_compute_allocations
                                WHERE observed_state NOT IN ('terminated','absent')))
+                       OR id IN (
+                      SELECT id FROM newest stopped
+                      WHERE state IN ('failed','blocked') AND NOT EXISTS (
+                          SELECT 1 FROM newest later
+                          WHERE later.allocation_id=stopped.allocation_id
+                            AND later.created_at>stopped.created_at
+                            AND later.kind IN ('rotate','upgrade') AND later.state='succeeded'))
                        OR id IN (
                       SELECT id FROM agent_compute_operations
                       WHERE ($1::text IS NULL OR allocation_id=$1)

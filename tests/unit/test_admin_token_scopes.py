@@ -139,6 +139,7 @@ _ACCOUNT_NAME_FIELDS = frozenset(
         "phone",
         "user_name",
         "display_name",
+        "names",
         "actor_label",
         "subject_label",
         "target_label",
@@ -148,6 +149,7 @@ _ACCOUNT_NAME_FIELDS = frozenset(
 
 #: Reads open to a token although they name an account: the audit trail's rows, and the
 #: administrator who added a cloud account or SSH key, which the ``servers`` scope lists to use.
+#: The Overview names who waits for approval, but not to a token (``test_admin_overview.py``).
 _READS_THAT_NAME_ACCOUNTS = frozenset(
     {"/admin/agent/audit-log", "/admin/agent/overview", "/admin/agent/compute-connections"}
 )
