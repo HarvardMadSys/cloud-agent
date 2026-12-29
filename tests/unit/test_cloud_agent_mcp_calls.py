@@ -175,22 +175,32 @@ def test_a_call_that_is_given_up_does_not_hold_the_next(
     assert (tmp_path / "given-up").read_text() == "the caller left"
 
 
-def test_a_call_given_up_before_its_answer_began_has_no_answer(one_at_a_time, monkeypatch):
+@pytest.mark.parametrize("session", ["one", ""])
+def test_a_call_given_up_before_its_answer_began_has_no_answer(one_at_a_time, monkeypatch, session):
+    """Without a session the message may be about another CLI's call, so it ends none."""
     _admit(one_at_a_time, 0, _server("files", "pkg@1.0.0"))
 
     async def scenario() -> bytes:
         async with _gateway(one_at_a_time, monkeypatch) as (gw, connect):
             await _rpc(gw, "tools/list")
-            call = asyncio.create_task(_ask(connect, _call("slow", message_id=7)))
+            request = _call("slow", message_id=7, s=2, Mcp_Session_Id=session)
+            call = asyncio.create_task(_ask(connect, request))
             await asyncio.sleep(0.5)
-            await _ask(
-                connect, _request("notifications/cancelled", {"requestId": 7}, message_id=None)
+            cancel = _request(
+                "notifications/cancelled",
+                {"requestId": 7},
+                message_id=None,
+                Mcp_Session_Id=session,
             )
+            await _ask(connect, cancel)
             return await call
 
     answer = asyncio.run(scenario())
-    assert answer.startswith(b"HTTP/1.1 202 ")
-    assert answer.endswith(b"\r\n\r\n")
+    if session:
+        assert answer.startswith(b"HTTP/1.1 202 ")
+        assert answer.endswith(b"\r\n\r\n")
+    else:
+        assert b"slow is done" in answer
 
 
 def test_a_call_given_up_while_its_server_starts_leaves_the_start_alone(one_at_a_time, tmp_path):

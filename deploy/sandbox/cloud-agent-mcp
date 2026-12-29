@@ -1585,7 +1585,8 @@ class Gateway:
             return HttpResponse("202 Accepted")  # notifications, responses
         _log(f"slot {admission.slot}: {method if isinstance(method, str) else '?'}")
         call, task = (*caller, json.dumps(message["id"])), asyncio.current_task()
-        if method == "tools/call" and task is not None:
+        # Without a session, the ids of two CLIs may be the same.
+        if method == "tools/call" and task is not None and caller[1]:
             self.calls[call] = task
         try:
             response = self._json(await self.dispatch(admission, message, token))
@@ -1668,7 +1669,8 @@ class Gateway:
         """Write the answer to ``request``, or end the work on it when the caller leaves.
 
         One that takes long is sent as an event stream where the caller takes one, so that no
-        CLI ends the request for its silence.
+        CLI ends the request for its silence. A caller that takes none and closes its side in
+        order is not known to have left, and the work goes on.
         """
         answer = asyncio.create_task(self.handle(request))
         left = asyncio.create_task(_closed(reader))
@@ -1854,7 +1856,8 @@ async def _read_chunked(reader: asyncio.StreamReader) -> bytes | None:
         await reader.readexactly(2)
 
 
-#: How an answer that takes long begins. Its end is the end of the connection.
+#: How an answer that takes long begins. Its end is the end of the connection. Refusals and
+#: ``initialize``, which have a status or headers of their own, are answered at once.
 STREAM_HEAD = (
     b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
     b"Connection: close\r\nCache-Control: no-store\r\n\r\n"
