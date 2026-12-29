@@ -60,9 +60,7 @@ async def _turn(
         ],
     )
     if ended:
-        assert await store.attempt_commands.transition(
-            job_id=job["id"], **fence, from_states=("running",), to_state="failed"
-        )
+        assert await store.attempt_commands.transition(job_id=job["id"], **fence, to_state="failed")
 
 
 async def _follow_up(pool, job: dict[str, Any]) -> dict[str, Any]:
