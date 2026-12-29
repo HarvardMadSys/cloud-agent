@@ -62,10 +62,10 @@ async def _owner(store: Storage, name: str = "owner") -> str:
 async def _set_cap(store: Storage, account_id: str, cap: int | None, **changes: Any) -> Any:
     record = await store.local_accounts.get_account(account_id)
     assert record is not None
-    return await store.local_accounts.set_running_turns_cap(
+    return await store.local_accounts.set_account_values(
         **{
             "account_id": account_id,
-            "max_running_turns": cap,
+            "values": {"max_running_turns": cap},
             "expected_version": record.version,
             "actor_id": "admin-token",
             "actor_account_id": None,

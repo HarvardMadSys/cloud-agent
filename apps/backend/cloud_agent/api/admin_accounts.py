@@ -42,6 +42,7 @@ from cloud_agent.schemas.accounts import (
     AccountNotesRequest,
     AccountRunningTurnsRequest,
     AccountTeam,
+    AccountValuesRequest,
     AdminAccountsResponse,
     ConnectedCredential,
     ConnectedCredentialsResponse,
@@ -317,6 +318,49 @@ def _notify(
         )
 
 
+async def _set_values(
+    request: Request,
+    admin: str,
+    account_id: str,
+    body: AccountNotesRequest | AccountRunningTurnsRequest,
+    *,
+    note: str | None = None,
+) -> AccountEntry:
+    values = body.values()
+    if not values:
+        raise typed_error(422, "nothing_to_change", "Give a value to change.")
+    record = await local_accounts(request).set_account_values(
+        account_id=account_id,
+        values=values,
+        expected_version=body.expected_version,
+        actor_id=admin,
+        actor_account_id=_actor_account(admin),
+        admin_ip=get_client_ip(request),
+        note=note,
+    )
+    if values.get("max_running_turns") is not None:
+        running_turn_exception_saved()
+    return account_entry(record)
+
+
+@router.patch(
+    "/{account_id}/values", response_model=AccountEntry, dependencies=[Depends(require_json)]
+)
+async def change_account_values(
+    account_id: str,
+    body: AccountValuesRequest,
+    request: Request,
+    admin: str = Depends(verify_admin_access),
+) -> AccountEntry:
+    """Set the limit on running turns, the administrator note and the suspension message.
+
+    All of them or none, at the version the administrator read. A lower limit stops no
+    running turn.
+    """
+    note = (body.note or "").strip() or None
+    return await _set_values(request, admin, account_id, body, note=note)
+
+
 @router.patch(
     "/{account_id}/notes", response_model=AccountEntry, dependencies=[Depends(require_json)]
 )
@@ -327,20 +371,7 @@ async def annotate_account(
     admin: str = Depends(verify_admin_access),
 ) -> AccountEntry:
     """Set the administrator note and the suspension message; an omitted field is unchanged."""
-    fields = frozenset(body.model_fields_set & {"admin_note", "suspension_message"})
-    if not fields:
-        raise typed_error(422, "nothing_to_change", "Give admin_note or suspension_message.")
-    record = await local_accounts(request).annotate_account(
-        account_id=account_id,
-        admin_note=(body.admin_note or "").strip() or None,
-        suspension_message=(body.suspension_message or "").strip() or None,
-        fields=fields,
-        expected_version=body.expected_version,
-        actor_id=admin,
-        actor_account_id=_actor_account(admin),
-        admin_ip=get_client_ip(request),
-    )
-    return account_entry(record)
+    return await _set_values(request, admin, account_id, body)
 
 
 @router.patch(
@@ -355,18 +386,7 @@ async def set_account_running_turns(
     admin: str = Depends(verify_admin_access),
 ) -> AccountEntry:
     """Set the account's own cap on running turns; a lower one stops no running turn."""
-    stored = {"default": None, "unlimited": 0, "limited": body.limit}[body.mode]
-    record = await local_accounts(request).set_running_turns_cap(
-        account_id=account_id,
-        max_running_turns=stored,
-        expected_version=body.expected_version,
-        actor_id=admin,
-        actor_account_id=_actor_account(admin),
-        admin_ip=get_client_ip(request),
-    )
-    if stored is not None:
-        running_turn_exception_saved()
-    return account_entry(record)
+    return await _set_values(request, admin, account_id, body)
 
 
 @router.get("/{account_id}/login-events", response_model=LoginEventsResponse)

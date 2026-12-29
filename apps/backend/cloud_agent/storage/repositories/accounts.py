@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, override
 
 import asyncpg
@@ -73,7 +75,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Collection
     from datetime import datetime
 
-    from cloud_agent.domain.accounts import AdmissionEdit
+    from cloud_agent.domain.accounts import AccountValues, AdmissionEdit
     from cloud_agent.ports.accounts import IdentifierKind, ImportedIdentity
 
 #: Termination passes one process runs at once. Each holds one connection for
@@ -668,78 +670,56 @@ class PostgresLocalAccountRepository(
             return await read_account(conn, account_id)
 
     @override
-    async def annotate_account(
+    async def set_account_values(
         self,
         *,
         account_id: str,
-        admin_note: str | None,
-        suspension_message: str | None,
-        fields: frozenset[str],
+        values: AccountValues,
         expected_version: int,
         actor_id: str,
         actor_account_id: str | None,
         admin_ip: str,
+        note: str | None = None,
     ) -> AccountRecord:
         async with self._pool.acquire() as conn, conn.transaction():
             current = await _lock_target_and_actor(conn, account_id, actor_account_id)
             if current.version != expected_version:
                 raise AccountVersionConflict(current.version)
-            await conn.execute(
-                "UPDATE agent_local_accounts SET "
-                "admin_note = CASE WHEN $2 THEN $3 ELSE admin_note END, "
-                "suspension_message = CASE WHEN $4 THEN $5 ELSE suspension_message END, "
-                "version = version + 1, updated_at = NOW() WHERE id = $1",
-                account_id,
-                "admin_note" in fields,
-                admin_note,
-                "suspension_message" in fields,
-                suspension_message,
-            )
-            await write_audit(
-                conn,
-                action="agent.local_account.annotate",
-                actor_id=actor_id,
-                admin_ip=admin_ip,
-                account_id=account_id,
-                details={"fields": sorted(fields), "version": current.version + 1},
-            )
-            return await read_account(conn, account_id)
-
-    @override
-    async def set_running_turns_cap(
-        self,
-        *,
-        account_id: str,
-        max_running_turns: int | None,
-        expected_version: int,
-        actor_id: str,
-        actor_account_id: str | None,
-        admin_ip: str,
-    ) -> AccountRecord:
-        async with self._pool.acquire() as conn, conn.transaction():
-            current = await _lock_target_and_actor(conn, account_id, actor_account_id)
-            if current.version != expected_version:
-                raise AccountVersionConflict(current.version)
-            if current.erased_at is not None:
+            capped = "max_running_turns" in values
+            if capped and current.erased_at is not None:
                 raise AccountTransitionRefused("An erased account runs nothing to limit.")
+            after = replace(current, **values)
             await conn.execute(
-                "UPDATE agent_local_accounts SET max_running_turns = $2, "
-                "version = version + 1, updated_at = NOW() WHERE id = $1",
+                "UPDATE agent_local_accounts SET admin_note = $2, suspension_message = $3, "
+                "max_running_turns = $4, version = version + 1, updated_at = NOW() WHERE id = $1",
                 account_id,
-                max_running_turns,
+                after.admin_note,
+                after.suspension_message,
+                after.max_running_turns,
             )
-            await write_audit(
+            audit = partial(
+                write_audit,
                 conn,
-                action="agent.local_account.set_running_turns",
                 actor_id=actor_id,
                 admin_ip=admin_ip,
                 account_id=account_id,
-                details={
-                    "from": {"running_turns": _cap_in_words(current.max_running_turns)},
-                    "to": {"running_turns": _cap_in_words(max_running_turns)},
-                    "version": current.version + 1,
-                },
+                reason=note,
             )
+            version = current.version + 1
+            if notes := sorted(values.keys() - {"max_running_turns"}):
+                await audit(
+                    action="agent.local_account.annotate",
+                    details={"fields": notes, "version": version},
+                )
+            if capped:
+                await audit(
+                    action="agent.local_account.set_running_turns",
+                    details={
+                        "from": {"running_turns": _cap_in_words(current.max_running_turns)},
+                        "to": {"running_turns": _cap_in_words(after.max_running_turns)},
+                        "version": version,
+                    },
+                )
             return await read_account(conn, account_id)
 
     @override

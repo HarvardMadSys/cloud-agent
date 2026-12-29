@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, override
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -11,11 +11,15 @@ from cloud_agent.domain.accounts import (
     MAX_PURPOSE_CHARS,
     MAX_REASON_CHARS,
     MAX_RUNNING_TURNS,
+    AccountValues,
     AdminAction,
     PhonePurpose,
 )
 from cloud_agent.schemas._datetimes import (
     UtcDatetime,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
+from cloud_agent_shared.storable_fields import (
+    StorableName,
 )
 
 #: Longer than any address RFC 5321 allows, and than an emailed token; the password
@@ -436,19 +440,51 @@ class AccountNotesRequest(_Request):
     suspension_message: str | None = Field(default=None, max_length=MAX_REASON_CHARS)
     expected_version: int = Field(ge=1, le=2**62)
 
+    def values(self) -> AccountValues:
+        """What it changes. An omitted field stays as it is, and an empty one is cleared."""
+        values: AccountValues = {}
+        if "admin_note" in self.model_fields_set:
+            values["admin_note"] = (self.admin_note or "").strip() or None
+        if "suspension_message" in self.model_fields_set:
+            values["suspension_message"] = (self.suspension_message or "").strip() or None
+        return values
 
-class AccountRunningTurnsRequest(_Request):
-    """The account's cap on running turns: the deployment's, none, or a number of its own."""
+
+class RunningTurnsCap(_Request):
+    """An account's cap on running turns: the deployment's, none, or a number of its own."""
 
     mode: RunningTurnsMode
     limit: int | None = Field(default=None, ge=1, le=MAX_RUNNING_TURNS)
-    expected_version: int = Field(ge=1, le=2**62)
 
     @model_validator(mode="after")
     def _limit_belongs_to_limited(self) -> Self:
         if (self.mode == "limited") != (self.limit is not None):
             raise ValueError("limit is required with mode 'limited' and refused with any other")
         return self
+
+    def values(self) -> AccountValues:
+        """The cap as the account keeps it."""
+        return {
+            "max_running_turns": {"default": None, "unlimited": 0, "limited": self.limit}[self.mode]
+        }
+
+
+class AccountRunningTurnsRequest(RunningTurnsCap):
+    """A new cap on running turns, at the version the administrator read."""
+
+    expected_version: int = Field(ge=1, le=2**62)
+
+
+class AccountValuesRequest(AccountNotesRequest):
+    """An account's limit and notes, saved together or not at all. One left out stays."""
+
+    running_turns: RunningTurnsCap | None = None
+    note: StorableName | None = Field(None, max_length=300, description="Why, for the audit record")
+
+    @override
+    def values(self) -> AccountValues:
+        cap: AccountValues = self.running_turns.values() if self.running_turns else {}
+        return {**super().values(), **cap}
 
 
 class LoginEventEntry(BaseModel):
