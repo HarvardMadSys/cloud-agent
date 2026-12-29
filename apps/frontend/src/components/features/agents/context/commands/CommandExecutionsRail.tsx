@@ -154,7 +154,7 @@ export function Programs({
               </span>
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute bottom-0 left-1.5 h-px rounded bg-accent/40"
+                className="pointer-events-none absolute bottom-0 left-1.5 h-px rounded bg-data-turns"
                 style={{ width: `calc(${Math.max(2, program.share * 100)}% - 12px)` }}
               />
             </button>

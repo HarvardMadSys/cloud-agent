@@ -31,6 +31,7 @@ import type {
 
 import { Bone } from '@/components/ui/Bone';
 import type { AgentHostCapacityPoint, CapacityRange } from '@/lib/api/admin';
+import { RESOURCE_LINE } from '@/design/colors/charts';
 
 import { formatUtcAxisTick } from './capacity';
 import {
@@ -89,6 +90,7 @@ export default function CapacityChart({
   const summaryId = useId();
   const [selection, setSelection] = useState<{ key: string; index: number } | null>(null);
 
+  const ink = RESOURCE_LINE[stale ? 'stale' : metric];
   const series = useMemo(() => capacitySeries(points, metric), [points, metric]);
   const geometry = useMemo(
     () => chartGeometry(series, since, until, resolutionSeconds),
@@ -259,7 +261,7 @@ export default function CapacityChart({
                 cx={segment[0].x}
                 cy={segment[0].y}
                 r={2.5}
-                className={lineClass(stale)}
+                className={ink.line}
               />
             ) : (
               // The run is filled down to the baseline before it is stroked.
@@ -275,7 +277,7 @@ export default function CapacityChart({
                     `${segment[segment.length - 1].x},${geometry.plotBottom}`,
                     `${segment[0].x},${geometry.plotBottom}`,
                   ].join(' ')}
-                  className={areaClass(stale)}
+                  className={ink.area}
                 />
                 <polyline
                   points={segment.map((point) => `${point.x},${point.y}`).join(' ')}
@@ -283,7 +285,7 @@ export default function CapacityChart({
                   strokeWidth={1.5}
                   strokeLinejoin="round"
                   strokeLinecap="round"
-                  className={lineClass(stale)}
+                  className={ink.line}
                 />
               </g>
             ),
@@ -313,7 +315,7 @@ export default function CapacityChart({
                 strokeWidth={1}
                 strokeDasharray="3 3"
               />
-              <circle cx={selected.x} cy={selected.y} r={3.5} className="fill-ramp-6" />
+              <circle cx={selected.x} cy={selected.y} r={3.5} className={ink.dot} />
             </g>
           )}
         </svg>
@@ -419,15 +421,6 @@ export function ChartOutline({ title, children }: { title: string; children?: Re
       />
     </div>
   );
-}
-
-function lineClass(stale: boolean): string {
-  return stale ? 'stroke-status-warning-mark' : 'stroke-data-turns';
-}
-
-/** The wash under a stroked run. Same colour, low enough to read as ground. */
-function areaClass(stale: boolean): string {
-  return stale ? 'fill-status-warning-tint' : 'fill-ramp-1';
 }
 
 /**

@@ -5819,13 +5819,13 @@ msgstr "颜色和其他共用的值"
 
 #: ../developer/web-app.md
 msgid ""
-"Every colour, shadow, duration and typeface is in "
-"[`src/design`](../../apps/frontend/src/design), and no page writes one of "
-"its own (`oneHome.test.ts`). Its "
+"Colours, shadows, durations and typefaces are in "
+"[`src/design`](../../apps/frontend/src/design), and `oneHome.test.ts` "
+"refuses a colour written elsewhere. Its "
 "[`README.md`](../../apps/frontend/src/design/README.md) says which file "
 "holds what, what each colour means and how to change one."
 msgstr ""
-"所有颜色、阴影、时长和字体都放在 [`src/design`](../../apps/frontend/src/design)，页面不自己写这些值（`oneHome.test.ts`）。其中的 "
+"颜色、阴影、时长和字体都放在 [`src/design`](../../apps/frontend/src/design)，写在别处的颜色会被 `oneHome.test.ts` 拒绝。其中的 "
 "[`README.md`](../../apps/frontend/src/design/README.md) 说明每个文件放什么、每种颜色表示什么，以及怎样修改。"
 
 #: ../developer/web-app.md:2657

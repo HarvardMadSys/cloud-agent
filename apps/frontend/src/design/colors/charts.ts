@@ -5,8 +5,20 @@ export const RESOURCE_FILL = {
   turns: 'bg-data-turns',
   cpu: 'bg-data-cpu',
   memory: 'bg-data-memory',
+  storage: 'bg-data-lease',
 } as const;
 export type Resource = keyof typeof RESOURCE_FILL;
+
+/** The same as a thin line over time, which the lighter fills are too pale for. */
+export const RESOURCE_LINE = {
+  cpu: { line: 'stroke-hue-teal', area: 'fill-hue-teal-tint', dot: 'fill-hue-teal' },
+  memory: { line: 'stroke-hue-plum', area: 'fill-hue-plum-tint', dot: 'fill-hue-plum' },
+  stale: {
+    line: 'stroke-status-warning-line',
+    area: 'fill-status-warning-tint',
+    dot: 'fill-status-warning-line',
+  },
+} as const;
 
 /** A share close to its limit, whatever it is a share of. */
 export const HIGH_FILL = 'bg-status-warning-mark';

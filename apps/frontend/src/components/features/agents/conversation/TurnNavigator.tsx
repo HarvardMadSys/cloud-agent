@@ -67,8 +67,8 @@ function previewOffset(index: number, scrollTop: number, railHeight: number): nu
 
 function railMask(canScrollUp: boolean, canScrollDown: boolean): CSSProperties {
   if (!canScrollUp && !canScrollDown) return {};
-  const top = `transparent 0, #000 ${FADE_PX}px`;
-  const bottom = `#000 calc(100% - ${FADE_PX}px), transparent 100%`;
+  const top = `transparent 0, black ${FADE_PX}px`;
+  const bottom = `black calc(100% - ${FADE_PX}px), transparent 100%`;
   const gradient =
     canScrollUp && canScrollDown
       ? `linear-gradient(to bottom, ${top}, ${bottom})`
@@ -328,7 +328,7 @@ function TurnRailRail({
           }}
         >
           <div
-            className="rounded-xl bg-surface/95 px-3.5 py-2.5 text-left shadow-[0_4px_20px_rgba(15,23,42,0.08)] ring-1 ring-black/[0.06] backdrop-blur-sm dark:shadow-[0_4px_20px_rgba(0,0,0,0.2)] dark:ring-white/10"
+            className="rounded-xl bg-surface/95 px-3.5 py-2.5 text-left shadow-preview ring-1 ring-black/[0.06] backdrop-blur-sm dark:ring-white/10"
             style={{ width: PREVIEW_WIDTH_PX, maxWidth: PREVIEW_WIDTH_PX }}
           >
             <TurnPreview entry={preview} />

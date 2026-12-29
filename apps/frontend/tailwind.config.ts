@@ -69,6 +69,8 @@ export default {
         xl: 'var(--ui-shadow-xl)',
         '2xl': 'var(--ui-shadow-xl)',
         card: 'var(--ui-shadow-card)',
+        queue: 'var(--ui-shadow-queue)',
+        preview: 'var(--ui-shadow-preview)',
       },
       // A `transition-*` utility with no duration is a hover or a press.
       // design/tests/motionTokens.test.ts refuses any other duration or easing.

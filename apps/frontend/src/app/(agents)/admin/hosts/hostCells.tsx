@@ -3,7 +3,7 @@
 // A measured reading of a host, with its bar.
 
 import type { CapacityCell } from './capacity';
-import { RESOURCE_FILL } from '@/design/colors/charts';
+import { RESOURCE_FILL, type Resource } from '@/design/colors/charts';
 
 /**
  * A 0-100 reading as a bar beside its number.
@@ -14,12 +14,12 @@ import { RESOURCE_FILL } from '@/design/colors/charts';
  * measured — the same rule the number follows — and `aria-hidden`, because the
  * number beside it is the accessible reading and an unlabelled bar is not.
  */
-function Meter({ value, muted }: { value: number; muted: boolean }) {
+function Meter({ value, of, muted }: { value: number; of: Resource; muted: boolean }) {
   const width = Math.min(100, Math.max(0, value));
   return (
     <span aria-hidden className="block h-1 w-16 shrink-0 overflow-hidden rounded-full bg-border">
       <span
-        className={`block h-full rounded-full ${muted ? 'bg-border-strong' : RESOURCE_FILL.turns}`}
+        className={`block h-full rounded-full ${muted ? 'bg-border-strong' : RESOURCE_FILL[of]}`}
         style={{ width: `${width}%` }}
       />
     </span>
@@ -30,6 +30,7 @@ export function CapabilityCell({
   cell,
   muted = false,
   meter = null,
+  of = 'turns',
   className = '',
 }: {
   cell: CapacityCell;
@@ -37,6 +38,7 @@ export function CapabilityCell({
   muted?: boolean;
   /** The cell's own 0-100 reading, or null when nothing was measured. */
   meter?: number | null;
+  of?: Resource;
 }) {
   return (
     <div
@@ -47,7 +49,7 @@ export function CapabilityCell({
     >
       <span className="flex flex-wrap items-center gap-x-3">
         <span className="tabular-nums">{cell.text}</span>
-        {meter !== null && <Meter value={meter} muted={muted} />}
+        {meter !== null && <Meter value={meter} of={of} muted={muted} />}
       </span>
       {cell.note !== null && (
         <span className="mt-0.5 block text-xs text-secondary">{cell.note}</span>
