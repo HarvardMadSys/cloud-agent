@@ -12,17 +12,21 @@ from tests.support.row_records import recorder
 
 from cloud_agent.storage._sql.jobs import lock_conversation_by_job
 from cloud_agent.storage._sql.turn_ledger import (
+    RUNNING_TURN_SQL,
     Ended,
     Finished,
     HandedBack,
     LeaseExpired,
     end_attempt,
     end_turns,
+    running_turn,
 )
 from cloud_agent_shared.sandbox_restore import CHECKPOINT_INVALID_RELEASE_REASON
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
+
+_TURN = ("cancel_requested", "stop_reason", "detail")
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -82,9 +86,9 @@ def _finish(scene: _Scene, state: str, **other: Any) -> Callable[[Any], Awaitabl
 def _expire(scene: _Scene, **other: Any) -> Callable[[Any], Awaitable[Ended | None]]:
     async def end(conn: Any) -> Ended | None:
         row = await conn.fetchrow(
-            """
+            f"""
             SELECT j.id AS job_id, a.id AS attempt_id, j.thread_id, a.host_id, j.state,
-                   j.cancel_requested, j.current_attempt_id, m.sandbox_id,
+                   {RUNNING_TURN_SQL}, j.current_attempt_id, m.sandbox_id,
                    m.active_attempt_id AS member_attempt_id, m.admitted_job_id,
                    m.last_settled_job_id
             FROM agent_attempts a JOIN agent_jobs j ON j.id = a.job_id
@@ -93,7 +97,10 @@ def _expire(scene: _Scene, **other: Any) -> Callable[[Any], Awaitable[Ended | No
             """,
             scene.claim["attempt_id"],
         )
-        return await end_attempt(conn, LeaseExpired(**({"max_attempts": 3} | dict(row) | other)))
+        read = dict(row)
+        turn = running_turn({name: read.pop(name) for name in _TURN})
+        known = {"turn": turn, "attempts": 1, "max_attempts": 3}
+        return await end_attempt(conn, LeaseExpired(**(known | read | other)))
 
     return end
 

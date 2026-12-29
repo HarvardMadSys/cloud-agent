@@ -44,9 +44,8 @@ SITES = (
     (LEDGER, "_write_finished_turn", {RUNNING}, TERMINAL),
     # The reaper: one statement for every end -- an indeterminate or
     # settled-but-unfinished turn, a restore out of attempts, a cancel, a
-    # spent budget -- and one for a retry.
-    (LEDGER, "_write_outcome", UNFINISHED, {CANCELLED, FAILED}),
-    (LEDGER, "_write_outcome", UNFINISHED, {QUEUED}),
+    # spent budget -- and for a retry.
+    (LEDGER, "_write_expired_turn", UNFINISHED, {CANCELLED, FAILED, QUEUED}),
 )
 
 #: The statements that create a turn: ``(module, anchor, the states it may

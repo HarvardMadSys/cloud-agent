@@ -18,7 +18,9 @@ LeaseExpired  Queued, or failed after the last try,  Its membership names the tu
 
 An attempt that was restoring a sandbox gives it back to its checkpoint first, which takes the
 attempt off the membership: that never loses the chat, unless the checkpoint is given up.
-A turn whose prompt was admitted never goes back to the queue.
+A turn whose prompt was admitted never goes back to the queue. The rules are functions in
+:mod:`cloud_agent.domain.turn_endings`. What a membership or a group becomes stays with the
+statements of :mod:`cloud_agent.storage._sql.sandbox_transitions`.
 
 Both functions run in their caller's transaction and write the turn, its attempt, its chat's
 membership and group, the goal, the turns queued behind it, the messages sent into it, the host's
@@ -40,7 +42,7 @@ lists every statement that writes a turn's state.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, overload
 
 import asyncpg
@@ -56,6 +58,16 @@ from cloud_agent.domain.execution import (
     TERMINAL_STATES,
     ReportedEvent,
 )
+from cloud_agent.domain.turn_endings import (
+    Ending,
+    Goal,
+    Reached,
+    RunningTurn,
+    finished,
+    handed_back,
+    how_far,
+    lease_expired,
+)
 from cloud_agent.storage._sql.events import insert_events
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.goals import arm_finish_wakeup, goal_after_terminal
@@ -67,11 +79,7 @@ from cloud_agent.storage._sql.jobs import (
     lock_conversation_by_job,
 )
 from cloud_agent.storage._sql.pending_messages import HAND_OVER_AGAIN_SQL
-from cloud_agent.storage._sql.residency_ends import (
-    ended_detail,
-    release_due_residencies,
-    say_chat_lost,
-)
+from cloud_agent.storage._sql.residency_ends import release_due_residencies
 from cloud_agent.storage._sql.sandbox import release_restore
 from cloud_agent.storage._sql.sandbox_transitions import (
     REAP_ATTEMPT_GROUP_SQL,
@@ -138,10 +146,11 @@ class LeaseExpired:
     attempt_id: int
     thread_id: str
     host_id: str | None
-    #: How many attempts may run before the turn fails.
+    #: How many attempts of the turn ran, this one included, and how many may before it fails.
+    attempts: int
     max_attempts: int
     state: str
-    cancel_requested: bool
+    turn: RunningTurn
     #: Another one once the turn has moved on.
     current_attempt_id: int | None
     sandbox_id: str | None = None
@@ -175,11 +184,25 @@ async def end_turns(conn: Any, cause: Finished) -> Ended | None:
     :class:`~cloud_agent.domain.conversation_refusals.TurnNotSettled` for a success that never
     settled.
     """
-    job_id, attempt_id, detail = cause.job_id, cause.attempt_id, cause.detail
+    job_id, attempt_id = cause.job_id, cause.attempt_id
+    facts = await _read_facts(conn, job_id=job_id, attempt_id=attempt_id)
+    if facts is None:
+        return None
+
+    def decide(*, chat_lost: bool) -> Ending:
+        return finished(
+            facts.turn,
+            cause.state,
+            cause.detail,
+            terminals_left=cause.terminals_left,
+            chat_lost=chat_lost,
+        )
+
+    ending = decide(chat_lost=False)
     # A success without the native turn ordinal settlement assigns is a protocol violation, which
     # the schema refuses.
     try:
-        ended = await _write_finished_turn(conn, cause)
+        ended = await _write_finished_turn(conn, cause, ending)
     except asyncpg.CheckViolationError as exc:
         if "native_turn" not in str(exc):
             raise
@@ -202,48 +225,52 @@ async def end_turns(conn: Any, cause: Finished) -> Ended | None:
             cause.goal_report.reason,
             cause.goal_report.detail,
         )
-    # A turn that ends while its attempt was recreating the group admitted nothing: hand the group
-    # back to its checkpoint first, so the backstop below does not read the missing container as
-    # lost context.
     thread_id = ended["thread_id"]
-    await release_restore(conn, attempt_id, detail or "turn ended during sandbox restore")
+    if facts.restoring:
+        # The turn admitted nothing: hand the group back to its checkpoint first, so the backstop
+        # below does not read the missing container as lost context.
+        await release_restore(conn, attempt_id, cause.detail or "turn ended during sandbox restore")
     # Close the retained-sandbox turn boundary in the job outcome's transaction. Finishing before
     # settlement is either an admitted, ambiguous turn (LOST) or a pre-admission failure, which
     # leaves the chat its context. Also the crash backstop: the reaper no longer visits a terminal
     # job's ``active_attempt_id``.
-    member = await conn.fetchrow(TRANSITION_MEMBERS_SQL, job_id, attempt_id, thread_id, detail)
-    context_lost = member is not None and member["context_status"] == "lost"
+    member = await conn.fetchrow(
+        TRANSITION_MEMBERS_SQL, job_id, attempt_id, thread_id, cause.detail
+    )
+    chat_lost = member is not None and member["context_status"] == "lost"
     if member is not None:
         await conn.execute(
             TRANSITION_GROUP_SQL,
             member["sandbox_id"],
             bool(member["settled"]),
-            context_lost,
+            chat_lost,
             thread_id,
         )
     # Before the chat's next turn can be claimed, which must not borrow the process.
     await release_due_residencies(conn, thread_id)
-    if context_lost:
+    if chat_lost:
+        known, ending = ending, decide(chat_lost=True)
         await _lose_attempt_context(conn, attempt_id)
-        await say_chat_lost(conn, job_id)
-        failed = await fail_unrunnable_follow_ups(conn, thread_id=thread_id)
-    finished = await conn.fetchrow(
+        if ending.detail != known.detail:
+            await _write_detail(conn, job_id, ending)
+        failed = await _fail_turns_behind(conn, ending, job_id=job_id, thread_id=thread_id)
+    closed = await conn.fetchrow(
         "UPDATE agent_attempts SET status = 'finished', finished_at = NOW() "
         "WHERE id = $1 AND status = 'running' RETURNING host_id",
         attempt_id,
     )
     # Only the call that closed the attempt gives its slot back.
-    if finished is not None:
-        await _attempt_ended(conn, host_id=finished["host_id"])
+    if closed is not None:
+        await _attempt_ended(conn, host_id=closed["host_id"])
     await conn.execute(
         "UPDATE agent_jobs SET terminal_resume_pending = $2 WHERE id = $1",
         job_id,
-        cause.terminals_left,
+        ending.terminals_left,
     )
-    if not context_lost:
-        failed = await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
-    await arm_finish_wakeup(conn, ended, job_id=job_id)
-    return Ended(job_id, (ChangedTurn(job_id, thread_id, cause.state), *failed))
+    if not chat_lost:
+        failed = await _fail_turns_behind(conn, ending, job_id=job_id, thread_id=thread_id)
+    await _tell_goal(conn, ending, job_id=job_id, thread_id=thread_id, round_=ended)
+    return Ended(job_id, (ChangedTurn(job_id, thread_id, ending.state), *failed))
 
 
 @overload
@@ -261,13 +288,96 @@ async def end_attempt(conn: Any, cause: HandedBack | LeaseExpired) -> Ended | No
     return await _expire(conn, cause)
 
 
-async def _write_finished_turn(conn: Any, cause: Finished) -> Any:
+# -- what every cause shares --------------------------------------------------
+
+
+#: The columns of a turn ``j`` that :func:`running_turn` reads.
+RUNNING_TURN_SQL = "j.cancel_requested, j.stop_reason, j.detail"
+
+
+def running_turn(row: Any) -> RunningTurn:
+    """What the rules know of a turn, from its row."""
+    return RunningTurn(
+        cancel_requested=row["cancel_requested"],
+        stop_reason=row["stop_reason"],
+        detail=row["detail"],
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _Facts:
+    turn: RunningTurn
+    #: The attempt holds a group that it was to restore.
+    restoring: bool
+
+
+async def _read_facts(conn: Any, *, job_id: str, attempt_id: int) -> _Facts | None:
+    """The turn as its conversation's lock, which the caller holds, keeps it.
+
+    A Stop, a deletion and a report of a cut-short run all write it under that lock. Only the claim
+    that made the attempt gives it a group to restore.
+    """
+    row = await conn.fetchrow(
+        f"""
+        SELECT {RUNNING_TURN_SQL},
+               EXISTS (SELECT 1 FROM agent_sandboxes WHERE restore_attempt_id = $2) AS restoring
+        FROM agent_jobs j WHERE j.id = $1
+        """,
+        job_id,
+        attempt_id,
+    )
+    return None if row is None else _Facts(running_turn(row), restoring=row["restoring"])
+
+
+async def _fail_turns_behind(
+    conn: Any, ending: Ending, *, job_id: str, thread_id: str
+) -> list[ChangedTurn]:
+    """Fail the turns behind an ended one that can never run."""
+    if ending.chat_ends is not None:
+        return await fail_unrunnable_follow_ups(conn, thread_id=thread_id, cause=ending.chat_ends)
+    return await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
+
+
+async def _tell_goal(
+    conn: Any, ending: Ending, *, job_id: str, thread_id: str, round_: Any = None
+) -> None:
+    """``round_`` is the turn's row, which a cause has to read if its goal may have to judge it."""
+    if ending.goal is Goal.JUDGES:
+        assert round_ is not None, "a goal judges a turn by its row"
+        await arm_finish_wakeup(conn, round_, job_id=job_id)
+    elif ending.goal is Goal.PAUSES:
+        await goal_after_terminal(
+            conn,
+            job_id=job_id,
+            thread_id=thread_id,
+            state=ending.state,
+            detail=ending.goal_detail,
+        )
+
+
+async def _write_detail(conn: Any, job_id: str, ending: Ending) -> None:
+    await conn.execute(
+        "UPDATE agent_jobs SET detail = $2, updated_at = NOW() WHERE id = $1",
+        job_id,
+        ending.detail,
+    )
+
+
+async def _lose_attempt_context(conn: Any, attempt_id: int) -> None:
+    await conn.execute(
+        "UPDATE agent_attempts SET context_status = 'lost' WHERE id = $1", attempt_id
+    )
+
+
+# -- an end that was reported --------------------------------------------------
+
+
+async def _write_finished_turn(conn: Any, cause: Finished, ending: Ending) -> Any:
     """The turn's fenced UPDATE; ``None`` when fenced out."""
     return await conn.fetchrow(
         f"""
         UPDATE agent_jobs j
-        SET state = $4,
-            detail = {ended_detail("$4", "$5")},
+        SET state = $4, detail = $5,
             base_sha = COALESCE(j.base_sha, $7),
             updated_at = NOW()
         WHERE j.id = $1
@@ -283,8 +393,8 @@ async def _write_finished_turn(conn: Any, cause: Finished) -> Any:
         cause.job_id,
         cause.attempt_id,
         list(cause.from_states),
-        cause.state,
-        cause.detail,
+        ending.state,
+        ending.detail,
         cause.lease_generation,
         cause.base_sha,
     )
@@ -307,12 +417,6 @@ async def _store_event(
         job_id=job_id,
         attempt_id=attempt_id,
         events=[ReportedEvent.now(event_type, payload)],
-    )
-
-
-async def _lose_attempt_context(conn: Any, attempt_id: int) -> None:
-    await conn.execute(
-        "UPDATE agent_attempts SET context_status = 'lost' WHERE id = $1", attempt_id
     )
 
 
@@ -345,103 +449,73 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Ended | None:
     # The store's own job id, not the caller's: `agent_job_events.job_id` has no foreign key, so a
     # mismatched pair would write into another tenant's stream.
     await _store_event(conn, job_id, attempt_id, EVENT_ATTEMPT_ABORTED, {"reason": reason})
-    # Fenced on this attempt still being current. A cancelled owner gets `cancelled`: nothing
-    # would ever move a `queued` row with `cancel_requested` again.
-    state = await conn.fetchval(
+    facts = await _read_facts(conn, job_id=job_id, attempt_id=attempt_id)
+    assert facts is not None, "an attempt has a turn"
+    ending = handed_back(facts.turn, checkpoint_lost=False)
+    # Fenced on this attempt still being current.
+    current = await conn.fetchval(
         """
         UPDATE agent_jobs
-        SET state = CASE WHEN cancel_requested THEN 'cancelled' ELSE 'queued' END,
-            terminal_resume_pending = cancel_requested,
-            detail = CASE WHEN cancel_requested THEN COALESCE(stop_reason, detail)
-                          ELSE detail END,
+        SET state = $3, detail = $4, terminal_resume_pending = $5,
             current_attempt_id = NULL,
-            claim_retry_at = CASE WHEN cancel_requested OR $3::double precision = 0 THEN NULL
-                                 ELSE clock_timestamp() + make_interval(secs => $3) END,
+            claim_retry_at = CASE WHEN $3 <> 'queued' OR $6::double precision = 0 THEN NULL
+                                 ELSE clock_timestamp() + make_interval(secs => $6) END,
             updated_at = NOW()
         WHERE id = $1 AND current_attempt_id = $2 AND state = 'running'
-        RETURNING state
+        RETURNING TRUE
         """,
         job_id,
         attempt_id,
+        ending.state,
+        ending.detail,
+        ending.terminals_left,
         cause.retry_after_seconds,
     )
-    if state == QUEUED:
+    if current and ending.state == QUEUED:
         await conn.execute(HAND_OVER_AGAIN_SQL, job_id)
     # A member still naming the attempt would refuse every later reservation. The restore release
     # below reads a restoring group's reservation, so that one stays.
     await conn.execute(RELEASE_CLAIM_MEMBERS_SQL, attempt_id, thread_id)
-    # Spends one of the group's restore attempts only if the restore may have begun: its host
-    # reserved the group, or says the restore failed.
-    restored_state = await release_restore(
-        conn,
-        attempt_id,
-        f"sandbox restore released: {reason}",
-        reported_failed=reason
-        in (RESTORE_FAILED_RELEASE_REASON, CHECKPOINT_INVALID_RELEASE_REASON),
-        checkpoint_valid=False if reason == CHECKPOINT_INVALID_RELEASE_REASON else None,
-    )
     failed: list[ChangedTurn] = []
-    if restored_state == "lost":
-        # Its checkpoint is invalid: this turn and those behind it can never run.
-        if state == QUEUED:
-            # First, so that a goal whose own round this was says which round it is.
-            await goal_after_terminal(
-                conn,
-                job_id=job_id,
-                thread_id=thread_id,
-                state=FAILED,
-                detail="the automatic round could not run: its sandbox could not be restored",
-            )
-        failed = await fail_unrunnable_follow_ups(
-            conn, thread_id=thread_id, cause="the sandbox could not be restored"
-        )
-    if state == CANCELLED:
-        # As a cancel in the queue: an automatic round stops its goal with it, or the scheduling
-        # sweep would arm the goal again.
-        await goal_after_terminal(
+    checkpoint_lost = False
+    if facts.restoring:
+        # Spends one of the group's restore attempts only if the restore may have begun: its host
+        # reserved the group, or says the restore failed.
+        given_up = reason == CHECKPOINT_INVALID_RELEASE_REASON
+        restored_state = await release_restore(
             conn,
-            job_id=job_id,
-            thread_id=thread_id,
-            state=CANCELLED,
-            detail="the automatic round was cancelled before it ran",
+            attempt_id,
+            f"sandbox restore released: {reason}",
+            reported_failed=given_up or reason == RESTORE_FAILED_RELEASE_REASON,
+            checkpoint_valid=False if given_up else None,
         )
-        failed += await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
+        checkpoint_lost = restored_state == "lost"
+    if checkpoint_lost:
+        ending = handed_back(facts.turn, checkpoint_lost=True)
+        if current and ending.state == FAILED:
+            # First, so that a goal whose own round this was says which round it is.
+            await _tell_goal(conn, ending, job_id=job_id, thread_id=thread_id)
+        # This turn too, which is in the queue again unless a Stop waited.
+        failed = await _fail_turns_behind(conn, ending, job_id=job_id, thread_id=thread_id)
+    if current and ending.state == CANCELLED:
+        await _tell_goal(conn, ending, job_id=job_id, thread_id=thread_id)
+        if not checkpoint_lost:
+            failed = await _fail_turns_behind(conn, ending, job_id=job_id, thread_id=thread_id)
     # The slot last, as in :func:`_expire`: the host row comes after the group, which the restore
     # above may take. Hung off the guarded attempt UPDATE, so it runs once even when the job UPDATE
     # changed no row.
     await _attempt_ended(conn, host_id=aborted["host_id"])
     # The turn itself is among those that failed, if it was in the queue again.
-    if state is not None and all(turn.job_id != job_id for turn in failed):
-        failed.insert(0, ChangedTurn(job_id, thread_id, state))
+    if current and all(turn.job_id != job_id for turn in failed):
+        failed.insert(0, ChangedTurn(job_id, thread_id, ending.state))
     return Ended(job_id, tuple(failed))
 
 
 # -- a lease that expired -----------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class _LapsedTurn:
-    """What an expired attempt left behind in its chat's membership."""
-
-    #: The prompt was admitted and its turn never settled.
-    admitted: bool
-    #: The CLI may have run, or a container may exist, with nobody to say so.
-    indeterminate: bool
-    #: The turn settled; only its job's final transition is missing.
-    settled: bool
-
-
-@dataclass(frozen=True, slots=True)
-class _Outcome:
-    """What the turn becomes; ``detail`` is ``None`` to leave the turn's own."""
-
-    state: str
-    detail: str | None = None
-
-
 async def _expire(conn: Any, cause: LeaseExpired) -> Ended:
-    job_id, attempt_id = cause.job_id, cause.attempt_id
-    changed: list[ChangedTurn] = []
+    job_id, attempt_id, thread_id = cause.job_id, cause.attempt_id, cause.thread_id
     attempt_no = await conn.fetchval(
         "UPDATE agent_attempts SET status = 'superseded', finished_at = NOW() WHERE id = $1 "
         "RETURNING attempt_no",
@@ -449,57 +523,53 @@ async def _expire(conn: Any, cause: LeaseExpired) -> Ended:
     )
     superseded = {"attempt_no": attempt_no, "reason": "lease_expired"}
     await _store_event(conn, job_id, attempt_id, EVENT_ATTEMPT_SUPERSEDED, superseded)
-    lapsed = await _end_lapsed_restore(conn, cause, _lapsed_turn(cause))
-    lapsed, cleanup_residency = await _end_member_turn(conn, cause, lapsed, failed=changed)
-    state: str | None = None
+    got = how_far(
+        job_id=job_id,
+        attempt_id=attempt_id,
+        admitted_job_id=cause.admitted_job_id,
+        last_settled_job_id=cause.last_settled_job_id,
+        active_attempt_id=cause.member_attempt_id,
+    )
+    # A turn whose attempt was restoring a group admitted nothing: admission waits for the
+    # recreated container. The group goes back to its checkpoint and the turn to the queue: an
+    # expired lease says nothing of the checkpoint.
+    restored = await release_restore(conn, attempt_id, "sandbox restore lease expired")
+    if restored is not None and got.loses_chat:
+        got = Reached.NOTHING
+    changed: list[ChangedTurn] = []
+    got, cleanup_residency = await _end_member_turn(conn, cause, got, failed=changed)
     # Closing a stale attempt of an already-moved-on job is enough.
     if cause.current_attempt_id == attempt_id and cause.state not in TERMINAL_STATES:
-        outcome = _final_outcome(cause, lapsed) or await _retry_outcome(conn, cause)
-        await _write_outcome(conn, job_id, outcome)
-        state = outcome.state
-        changed.insert(0, ChangedTurn(job_id, cause.thread_id, state))
-    if state in TERMINAL_STATES:
-        # A reaped turn never reaches ``arm_finish_wakeup``, so its goal stops here.
-        await goal_after_terminal(conn, job_id=job_id, thread_id=cause.thread_id, state=state)
-        if lapsed.indeterminate:
-            await say_chat_lost(conn, job_id)
+        ending = lease_expired(
+            cause.turn, got, attempts=cause.attempts, max_attempts=cause.max_attempts
+        )
+        await _write_expired_turn(conn, job_id, ending)
+        changed.insert(0, ChangedTurn(job_id, thread_id, ending.state))
+        if ending.state == QUEUED:
+            await conn.execute(HAND_OVER_AGAIN_SQL, job_id)
         else:
-            # Ending an indeterminate turn has already failed every unrunnable descendant.
-            changed += await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
+            await _tell_goal(conn, ending, job_id=job_id, thread_id=thread_id)
+            if ending.chat_ends is None:
+                changed += await _fail_turns_behind(
+                    conn, ending, job_id=job_id, thread_id=thread_id
+                )
+            elif cause.turn.stop_reason is not None:
+                # Those behind have failed already. Written again, though nothing changes.
+                await _write_detail(conn, job_id, ending)
     # The slot last: claiming or finishing a sibling takes the group before the host row.
     await _attempt_ended(conn, host_id=cause.host_id)
     return Ended(job_id, tuple(changed), cleanup_residency)
 
 
-def _lapsed_turn(cause: LeaseExpired) -> _LapsedTurn:
-    """How far the attempt's turn got, by what the membership named."""
-    settled = cause.last_settled_job_id == cause.job_id
-    names_job = cause.admitted_job_id == cause.job_id
-    active = cause.member_attempt_id == cause.attempt_id
-    return _LapsedTurn(
-        admitted=names_job and not settled,
-        indeterminate=(names_job or active) and not settled,
-        settled=settled and names_job,
-    )
-
-
-async def _end_lapsed_restore(conn: Any, cause: LeaseExpired, lapsed: _LapsedTurn) -> _LapsedTurn:
-    """Give back the group the attempt was restoring, if it was restoring one."""
-    # It admitted nothing: admission waits for the recreated container. The group goes back to
-    # its checkpoint and the turn to the queue: an expired lease says nothing of the checkpoint.
-    restored_state = await release_restore(conn, cause.attempt_id, "sandbox restore lease expired")
-    return lapsed if restored_state is None else replace(lapsed, indeterminate=False)
-
-
 async def _end_member_turn(
-    conn: Any, cause: LeaseExpired, lapsed: _LapsedTurn, *, failed: list[ChangedTurn]
-) -> tuple[_LapsedTurn, dict[str, Any] | None]:
+    conn: Any, cause: LeaseExpired, got: Reached, *, failed: list[ChangedTurn]
+) -> tuple[Reached, dict[str, Any] | None]:
     """Take the turn off its chat's membership, losing the context it left unknown.
 
-    Returns what the membership then says of the turn, and the residency whose process the
-    host still has to clean up, if any. Adds the turns that fail with the context to ``failed``.
+    Returns how far the turn got by what the membership then says, and the residency whose process
+    the host still has to clean up, if any. Adds the turns that fail with the context to ``failed``.
     """
-    if lapsed.indeterminate:
+    if got.loses_chat:
         # Even before admission, an expired runner may have created a container without
         # reporting it, so every expired retained activation fails closed.
         lost_member = await conn.fetchrow(
@@ -512,21 +582,21 @@ async def _end_member_turn(
         if lost_member is None:
             # A writer that does not take the attempt released the activation since the
             # locking read: nothing was marked lost, so the turn ends as any expired one.
-            return replace(lapsed, indeterminate=False), None
-        return lapsed, await _lose_member_context(
+            return Reached.NOTHING, None
+        return got, await _lose_member_context(
             conn,
             cause,
             residency_generation=int(lost_member["residency_generation"] or 0),
             failed=failed,
         )
-    if lapsed.settled:
+    if got is Reached.SETTLED:
         # Only the final job transition was lost: never replay this prompt, nor relabel its
         # usable context lost. The job fails for its owner to review.
         await conn.execute(
             REAP_SETTLED_ATTEMPT_MEMBERS_SQL, cause.job_id, cause.attempt_id, cause.thread_id
         )
         await release_due_residencies(conn, cause.thread_id)
-    return lapsed, None
+    return got, None
 
 
 async def _lose_member_context(
@@ -546,60 +616,17 @@ async def _lose_member_context(
     return cleanup_residency
 
 
-def _final_outcome(cause: LeaseExpired, lapsed: _LapsedTurn) -> _Outcome | None:
-    """How the turn ends if it may not run again; ``None`` leaves it to the retry budget."""
-    cancelled = cause.cancel_requested
-    if lapsed.indeterminate:
-        if cancelled:
-            return _Outcome(CANCELLED, "cancelled after an indeterminate retained Agent CLI turn")
-        if lapsed.admitted:
-            return _Outcome(
-                FAILED, "retained Agent CLI turn became indeterminate after prompt admission"
-            )
-        return _Outcome(FAILED, "retained sandbox activation lease expired; context marked lost")
-    if lapsed.settled:
-        if cancelled:
-            return _Outcome(CANCELLED, "cancelled after the Agent CLI turn settled")
-        return _Outcome(
-            FAILED,
-            "Agent CLI context settled, but job finalization expired; the prompt was not replayed",
-        )
-    if cancelled:
-        return _Outcome(CANCELLED)
-    return None
-
-
-async def _retry_outcome(conn: Any, cause: LeaseExpired) -> _Outcome:
-    """The queue while the turn has a try left."""
-    # Only attempts that ran spend the budget: one the platform aborted before the agent started
-    # is free.
-    spent = await conn.fetchval(
-        "SELECT count(*) FROM agent_attempts WHERE job_id = $1 AND status <> $2",
-        cause.job_id,
-        ATTEMPT_ABORTED,
-    )
-    if spent < cause.max_attempts:
-        return _Outcome(QUEUED)
-    return _Outcome(FAILED, f"exhausted {cause.max_attempts} attempts (lease expired)")
-
-
-async def _write_outcome(conn: Any, job_id: str, outcome: _Outcome) -> None:
-    if outcome.state in TERMINAL_STATES:
-        await conn.execute(
-            f"""
-            UPDATE agent_jobs j
-            SET state = $2,
-                detail = {ended_detail("$2", "$3")},
-                terminal_resume_pending = TRUE,
-                updated_at = NOW()
-            WHERE j.id = $1
-            """,
-            job_id,
-            outcome.state,
-            outcome.detail,
-        )
-        return
+async def _write_expired_turn(conn: Any, job_id: str, ending: Ending) -> None:
     await conn.execute(
-        "UPDATE agent_jobs SET state = 'queued', updated_at = NOW() WHERE id = $1", job_id
+        """
+        UPDATE agent_jobs
+        SET state = $2, detail = $3,
+            terminal_resume_pending = terminal_resume_pending OR $4,
+            updated_at = NOW()
+        WHERE id = $1
+        """,
+        job_id,
+        ending.state,
+        ending.detail,
+        ending.terminals_left,
     )
-    await conn.execute(HAND_OVER_AGAIN_SQL, job_id)

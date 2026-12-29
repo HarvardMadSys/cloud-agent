@@ -9,6 +9,7 @@ import asyncpg
 
 from cloud_agent.domain.execution import EVENT_ATTEMPT_ABORTED, FAILED
 from cloud_agent.domain.sandbox_group import GroupState
+from cloud_agent.domain.turn_endings import CONTEXT_LOST, not_run_because
 from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.storage._sql.rows import job_row_to_dict
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
@@ -245,7 +246,7 @@ async def fail_unrunnable_follow_ups(
     conn: Any,
     *,
     thread_id: str,
-    cause: str = "an earlier turn lost the retained sandbox context",
+    cause: str = CONTEXT_LOST,
 ) -> list[ChangedTurn]:
     """Fail a chat's queued turns once its context is LOST: no claim ever takes them.
 
@@ -263,7 +264,7 @@ async def fail_unrunnable_follow_ups(
             RETURNING id
             """,
         thread_id,
-        f"not run because {cause}",
+        not_run_because(cause),
     )
     if failed:
         await conn.execute(
