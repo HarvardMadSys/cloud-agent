@@ -46,7 +46,6 @@ PORTS_DIR = PRODUCTION / "ports"
 #: the class in the assembly, then delete the port and its name here. ``teams``
 #: was the first.
 PORTS_TO_FOLD = {
-    "admin_overview",
     "admin_runs",
     "admin_sandboxes",
     "admin_usage",
