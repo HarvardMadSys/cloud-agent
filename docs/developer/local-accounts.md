@@ -837,11 +837,15 @@ each action checks again when it applies.
 
 ## Mail to accounts
 
-Administrators mail active or suspended accounts, chosen by account state and
-application state, with a ready-made message (maintenance, announcement) or a
-subject and a Markdown body (raw HTML is not rendered). They preview the
-recipient count and the message, send a test to themselves, then send now or
-at a chosen time, confirming the count. Any change asks for a new preview.
+Administrators mail active or suspended accounts under **Admin → Users →
+Announcements**, chosen by account state and application state, with a
+ready-made message (maintenance, new feature) or a subject and a Markdown body
+(raw HTML is not rendered). The page previews the message and counts its
+recipients as it is written. They send a test to themselves, then send now or
+at a chosen time: the page previews the message once more and asks them to
+confirm the count. A message that has not gone out yet can be cancelled on its
+own page, which also lists what became of it at each address.
+
 The recipients are fixed when the message is created, and only verified
 addresses receive it. A message the transport would refuse is refused at
 preview, with the reason: Tencent SES sends only approved templates, and a
