@@ -732,12 +732,16 @@ def _users(node: ast.AST, name: str, inside: str = "") -> Iterator[str]:
 async def test_every_function_that_gives_a_slot_back_is_run_below():
     """A new one is not in the documented order just because these are."""
     package = Path(storage.__file__).parent
-    found = {
-        f"{module.relative_to(package).as_posix()}:{user}"
+    trees = {
+        module.relative_to(package).as_posix(): ast.parse(module.read_text(encoding="utf-8"))
         for module in package.rglob("*.py")
-        for user in _users(ast.parse(module.read_text(encoding="utf-8")), "release_host_slot")
     }
-    assert found == set(_SLOT_GIVERS)
+
+    def found(name: str) -> set[str]:
+        return {f"{module}:{user}" for module, tree in trees.items() for user in _users(tree, name)}
+
+    assert found("release_host_slot") == {"_sql/turn_ledger.py:_attempt_ended"}
+    assert found("_attempt_ended") == set(_SLOT_GIVERS)
 
 
 @pytest.mark.parametrize("group", ["running", "restoring", "restoring, reserved"])

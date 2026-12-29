@@ -234,7 +234,7 @@ async def end_turns(conn: Any, cause: Finished) -> Ended | None:
     )
     # Only the call that closed the attempt gives its slot back.
     if finished is not None:
-        await release_host_slot(conn, finished["host_id"])
+        await _attempt_ended(conn, host_id=finished["host_id"])
     await conn.execute(
         "UPDATE agent_jobs SET terminal_resume_pending = $2 WHERE id = $1",
         job_id,
@@ -288,6 +288,14 @@ async def _write_finished_turn(conn: Any, cause: Finished) -> Any:
         cause.lease_generation,
         cause.base_sha,
     )
+
+
+async def _attempt_ended(conn: Any, *, host_id: str | None) -> None:
+    """Every attempt passes here once, whoever ended it, after its row and its group are written.
+
+    The host's row is the last in the lock order, so nothing here may lock one that comes before.
+    """
+    await release_host_slot(conn, host_id)
 
 
 async def _store_event(
@@ -401,7 +409,7 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Ended | None:
     # The slot last, as in :func:`_expire`: the host row comes after the group, which the restore
     # above may take. Hung off the guarded attempt UPDATE, so it runs once even when the job UPDATE
     # changed no row.
-    await release_host_slot(conn, aborted["host_id"])
+    await _attempt_ended(conn, host_id=aborted["host_id"])
     # The turn itself is among those that failed, if it was in the queue again.
     if state is not None and all(turn.job_id != job_id for turn in failed):
         failed.insert(0, ChangedTurn(job_id, thread_id, state))
@@ -459,7 +467,7 @@ async def _expire(conn: Any, cause: LeaseExpired) -> Ended:
             # Ending an indeterminate turn has already failed every unrunnable descendant.
             changed += await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
     # The slot last: claiming or finishing a sibling takes the group before the host row.
-    await release_host_slot(conn, cause.host_id)
+    await _attempt_ended(conn, host_id=cause.host_id)
     return Ended(job_id, tuple(changed), cleanup_residency)
 
 
