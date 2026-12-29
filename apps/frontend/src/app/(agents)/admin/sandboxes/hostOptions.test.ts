@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hostOptions } from './SandboxResults';
+import { hostOptions } from './sandboxListFilters';
 
 describe('hostOptions', () => {
   it('names hosts by server, sorted by name, with the id where two share a name', () => {

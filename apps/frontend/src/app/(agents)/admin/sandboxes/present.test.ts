@@ -152,6 +152,7 @@ describe('sandbox resource freshness and fleet totals', () => {
     ).toEqual({
       sandboxCount: 5,
       activeTurns: 3,
+      idle: 3,
       sessions: 7,
       hosts: 3,
       cpuCores: 1.5,
