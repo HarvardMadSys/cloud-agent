@@ -997,21 +997,8 @@ msgid "`agent_attempts`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid ""
-"One run of a turn on one host: the worker holding its lease, "
-"`lease_generation` and `lease_expires_at`, the context it ran with, the "
-"control plane's release when the attempt was claimed (`deployment_sha`), "
-"and how it ended: `finished`, `superseded` once its lease lapsed, or "
-"`aborted` before the agent started, with the reason in `release_reason`. "
-"An attempt aborted before `0193_release_reason.py`, or by an older "
-"control plane after it, has it only in its `attempt_aborted` event."
-msgstr ""
-"一轮在一台主机上的一次运行：持有租约的 worker、`lease_generation` 和 "
-"`lease_expires_at`、运行时的上下文、该 attempt "
-"被认领时控制平面的版本（`deployment_sha`），以及结束方式：正常结束为 `finished`；租约失效后为 "
-"`superseded`；agent 启动之前就中止的为 `aborted`，原因记在 `release_reason` 中。在 "
-"`0193_release_reason.py` 之前中止的 attempt，以及在它之后由旧版控制平面中止的 attempt，原因只在各自的 "
-"`attempt_aborted` 事件里。"
+msgid "One run of a turn on one host: the worker holding its lease, `lease_generation` and `lease_expires_at`, the context it ran with, the control plane's release when the attempt was claimed (`deployment_sha`), and how it ended: `finished`, `superseded` once its lease lapsed, or `aborted` before the agent started, with the reason in `release_reason`. An attempt aborted before `0193_release_reason.py`, or by an older control plane after it, has it only in its `attempt_aborted` event. `log_version` says which version of the event reader made its log in `agent_records`; the worker makes an older one again."
+msgstr "一轮在一台主机上的一次运行：持有租约的 worker、`lease_generation` 和 `lease_expires_at`、运行时的上下文、该 attempt 被认领时控制平面的版本（`deployment_sha`），以及结束方式：正常结束为 `finished`；租约失效后为 `superseded`；agent 启动之前就中止的为 `aborted`，原因记在 `release_reason` 中。在 `0193_release_reason.py` 之前中止的 attempt，以及在它之后由旧版控制平面中止的 attempt，原因只在各自的 `attempt_aborted` 事件里。`log_version` 说明 `agent_records` 中的日志由事件读取器的哪个版本生成，版本较旧的会由后台任务重新生成。"
 
 #: ../developer/database-schema.md
 msgid "`agent_job_events`"

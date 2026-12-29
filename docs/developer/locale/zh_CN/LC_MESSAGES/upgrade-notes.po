@@ -2382,22 +2382,6 @@ msgid "`0203_record_notes_index` indexes the notes in `agent_records`, which a p
 msgstr "`0203_record_notes_index` 为 `agent_records` 中的 note 建立索引，对话页面按 span 查找它们。它不修改任何行。索引以 `CONCURRENTLY` 方式建立：记录可以继续写入，建立过程会等待已在运行的事务结束。如果中途被打断，请重新应用该修订：它会删除无效的索引并重新建立。被替换的控制平面可以在此修订上运行，降级会删除该索引。"
 
 #: ../developer/upgrade-notes.md
-msgid "The Context view reads the trajectories"
-msgstr "Context 视图读取轨迹"
-
-#: ../developer/upgrade-notes.md
-msgid "`0205_context_totals` adds the sizes of texts to `agent_spans` and what each attempt's requests carried to `agent_attempt_totals`. It waits at most five seconds for each table, and it marks the newest record of every attempt, so that the worker converts the attempts again, the newest first. The control plane being replaced serves on it. The downgrade drops the columns."
-msgstr "`0205_context_totals` 在 `agent_spans` 中加入文本的长度，在 `agent_attempt_totals` 中加入每个 attempt 的请求携带了什么。它等待每张表的锁最多五秒，并标记每个 attempt 最新的记录，让 worker 重新转换这些 attempt，从最新的开始。被替换的控制平面可以在该修订上继续提供服务。降级会删除这些列。"
-
-#: ../developer/upgrade-notes.md
-msgid "Until the worker has come to an attempt, its texts count for nothing in Context and in Context insights. The sizes that its model reported are there at once. `agent_attempt_context_profiles` is no longer read or written, and a later revision drops it. The addresses of a request and of a carried text have changed, so pages that are open during the update have to be loaded again before they show either."
-msgstr "在 worker 处理到某个 attempt 之前，它的文本在 Context 和“上下文洞察”中不计入任何数字；它的模型报告的大小则立即可见。`agent_attempt_context_profiles` 不再读取，也不再写入，之后的一个修订会删除它。请求和所携带文本的地址已经改变，所以更新期间打开着的页面要重新加载后才能显示它们。"
-
-#: ../developer/upgrade-notes.md
-msgid "Some figures of earlier turns change. A model request is one answer of the agent, so a report that was repeated no longer counts as a second request, and an answer that was cut before its size was told is not counted. A request's own answer is no longer among what it carried. The time of a request goes up to the start of the next one."
-msgstr "较早轮次的一些数字会改变。一次模型请求对应智能体的一次回答，所以重复的报告不再算作第二次请求，在报告大小之前就中断的回答也不计入。请求自己的回答不再算在它所携带的内容中。一次请求的时间算到下一次请求开始为止。"
-
-#: ../developer/upgrade-notes.md
 msgid "Token counts and times come from the trajectories"
 msgstr "token 计数和时间来自轨迹"
 
@@ -2414,36 +2398,56 @@ msgid "`GET /v1/agent/jobs/{id}/usage` and the usage in a run's admin detail nam
 msgstr "`GET /v1/agent/jobs/{id}/usage` 和 Admin 运行详情中的用量把全部输入命名为 `prompt_tokens`，原来是 `normalized_input_tokens`。`GET /v1/agent/jobs/{id}/thread/stats` 只返回轮次数、token、未缓存的输入、缓存命中率和输出速度。"
 
 #: ../developer/upgrade-notes.md
-msgid "Conversations are read from the trajectories"
-msgstr "对话改从轨迹读取"
+msgid "Conversations, commands and Context are read from the trajectories"
+msgstr "对话、命令和 Context 从轨迹读取"
 
 #: ../developer/upgrade-notes.md
-msgid "The web app reads the steps of a conversation from `agent_records` and `agent_spans`. A turn from before the update shows its prompt and its reply at once, and its steps only once the worker has come to it. A turn that runs during the update shows no live steps, and gets its steps once it is over and the worker has come to it."
-msgstr "Web 应用从 `agent_records` 和 `agent_spans` 读取对话的步骤。更新之前的轮次会立即显示提示和回复，worker 处理到它之后才显示步骤。更新期间正在运行的轮次不显示实时步骤，要等它结束并由 worker 处理之后才有步骤。"
+msgid "The web app reads the steps of a conversation, its commands and file activity, and its Context from `agent_records` and `agent_spans`."
+msgstr "Web 应用从 `agent_records` 和 `agent_spans` 读取对话的步骤、命令、文件活动和 Context。"
 
 #: ../developer/upgrade-notes.md
-msgid "Pages open from the release before have to be loaded again: the reads they make are gone. These are `GET /v1/agent/jobs/{id}/thread/events`, `GET /v1/agent/jobs/{id}/events`, `GET /v1/agent/jobs/{id}/stream` and `POST /v1/agent/jobs/trajectory-telemetry`, and with them `attempt_telemetry` in a turn's row. An API client reads `GET /v1/agent/jobs/{id}/thread/trajectory`, `GET /v1/agent/jobs/{id}/trajectory/stream` and `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web app](web-app.md)). A proxy of your own must pass `/api/v1/agent/jobs/<job>/trajectory/stream` unbuffered ([the edge](operations.md#the-edge-and-request-logs))."
-msgstr "用上一版本打开的页面需要重新加载，因为它们使用的读取接口已经移除：`GET /v1/agent/jobs/{id}/thread/events`、`GET /v1/agent/jobs/{id}/events`、`GET /v1/agent/jobs/{id}/stream` 和 `POST /v1/agent/jobs/trajectory-telemetry`，轮次记录中的 `attempt_telemetry` 也一并移除。API 客户端改用 `GET /v1/agent/jobs/{id}/thread/trajectory`、`GET /v1/agent/jobs/{id}/trajectory/stream` 和 `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records`（见 [Web 应用](web-app.md)）。自己部署的代理必须不经缓冲地转发 `/api/v1/agent/jobs/<job>/trajectory/stream`（见 [edge](operations.md#the-edge-and-request-logs)）。"
+msgid "`0204_context_totals` adds columns to `agent_attempts`, `agent_spans` and `agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the lock of each table. The control plane being replaced serves on it, and the downgrade drops the columns."
+msgstr "`0204_context_totals` 为 `agent_attempts`、`agent_spans` 和 `agent_attempt_totals` 增加列，不重写任何行。它等待每张表的锁最多五秒。被替换的控制平面可以在该修订上继续提供服务，降级会删除这些列。"
 
 #: ../developer/upgrade-notes.md
-msgid "Commands and file activity come from the trajectories"
-msgstr "命令和文件活动来自轨迹"
+msgid "A worker then makes the logs of all ended turns again, newest first, as in the entry on [their tables](#tables-for-the-trajectories-of-turns). Until it has come to a turn:"
+msgstr "之后，一个后台任务会从最新的开始，重新生成所有已结束轮次的日志，方式与[这些表](#tables-for-the-trajectories-of-turns)一节所述相同。在它处理到某个轮次之前："
 
 #: ../developer/upgrade-notes.md
-msgid "The commands and the file activity in Context are read from the tables of `0194_trajectory`. Those of a turn from before the update are missing until the worker has come to it."
-msgstr "Context 中的命令和文件活动从 `0194_trajectory` 的表中读取。更新之前的轮次在 worker 处理到之前，它的命令和文件活动不会出现。"
+msgid "A turn from before `0194_trajectory` shows its prompt and its reply, and no steps, commands or files. One that runs during that update gets them after its end."
+msgstr "早于 `0194_trajectory` 的轮次只显示提示和回复，不显示步骤、命令和文件。在那次更新期间运行的轮次，要在结束之后才有这些内容。"
 
 #: ../developer/upgrade-notes.md
-msgid "Some rows of earlier turns change. A background command lasts until its work ended, and one with no recorded end reads **Left running**. A command that was stopped reads **Stopped** and does not count as failed. The commands of agents that speak ACP are listed, and the lines of very long edits are counted."
-msgstr "较早轮次的部分行会改变。后台命令的时长算到它的工作结束为止，没有记录结束的命令显示 **Left running**。被停止的命令显示 **Stopped**，不计为失败。使用 ACP 的 agent 的命令也会列出，很长的编辑也会统计行数。"
+msgid "Context and Context insights count the sizes that a turn's model reported, and none of its texts."
+msgstr "Context 和 “上下文洞察” 计入该轮次的模型所报告的大小，不计入它的任何文本。"
 
 #: ../developer/upgrade-notes.md
-msgid "`0204_background_work_ids` has the worker read the ended turns again that left a command or a subagent in the background, to add its id. Until then their run details do not list the commands left running. The revision reads `agent_spans` once and changes one row for each such turn. The control plane being replaced serves on it, and the downgrade changes nothing."
-msgstr "`0204_background_work_ids` 让后台任务重新读取那些已结束并在后台留下命令或子 agent 的轮次，以补上它们的 id。在此之前，这些轮次的运行详情不列出仍在运行的命令。该修订读取一次 `agent_spans`，每个这样的轮次改一行。被替换的控制平面可以在该修订上运行，降级不作任何改动。"
+msgid "Run details do not list the commands that a turn left running."
+msgstr "运行详情不列出该轮次结束时仍在运行的命令。"
 
 #: ../developer/upgrade-notes.md
-msgid "`GET /v1/agent/jobs/{id}/thread/context/commands` and `GET /v1/agent/jobs/{id}/thread/files/operations` name a call by `span_id`, its attempt and its number there, which was its call and event ids. The coverage of `GET /v1/agent/jobs/{id}/thread/files` counts calls, which were events."
-msgstr "`GET /v1/agent/jobs/{id}/thread/context/commands` 和 `GET /v1/agent/jobs/{id}/thread/files/operations` 用 `span_id` 标识一次调用，即它所属的尝试及其中的编号，以前用的是调用 ID 和事件 ID。`GET /v1/agent/jobs/{id}/thread/files` 的覆盖范围统计的是调用数，以前是事件数。"
+msgid "Load pages again that were open during the update: the reads they make are gone. These are `GET /v1/agent/jobs/{id}/thread/events`, `GET /v1/agent/jobs/{id}/events`, `GET /v1/agent/jobs/{id}/stream` and `POST /v1/agent/jobs/trajectory-telemetry`, and with them `attempt_telemetry` in a turn's row. An API client reads `GET /v1/agent/jobs/{id}/thread/trajectory`, `GET /v1/agent/jobs/{id}/trajectory/stream` and `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web app](web-app.md)). A proxy of your own must pass `/api/v1/agent/jobs/<job>/trajectory/stream` unbuffered ([the edge](operations.md#the-edge-and-request-logs))."
+msgstr "更新期间打开的页面需要重新加载，因为它们使用的读取接口已经移除：`GET /v1/agent/jobs/{id}/thread/events`、`GET /v1/agent/jobs/{id}/events`、`GET /v1/agent/jobs/{id}/stream` 和 `POST /v1/agent/jobs/trajectory-telemetry`，轮次记录中的 `attempt_telemetry` 也一并移除。API 客户端改用 `GET /v1/agent/jobs/{id}/thread/trajectory`、`GET /v1/agent/jobs/{id}/trajectory/stream` 和 `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records`（见 [Web 应用](web-app.md)）。自己部署的代理必须不经缓冲地转发 `/api/v1/agent/jobs/<job>/trajectory/stream`（见 [edge](operations.md#the-edge-and-request-logs)）。"
+
+#: ../developer/upgrade-notes.md
+msgid "`GET /v1/agent/jobs/{id}/thread/context/commands` and `GET /v1/agent/jobs/{id}/thread/files/operations` name a call by `span_id`, its attempt and its number there, which was its call and event ids. The coverage of `GET /v1/agent/jobs/{id}/thread/files` counts calls, which were events. Context, Context insights and commands answer 503 with `read_timed_out` when a read takes longer than ten seconds."
+msgstr "`GET /v1/agent/jobs/{id}/thread/context/commands` 和 `GET /v1/agent/jobs/{id}/thread/files/operations` 用 `span_id` 标识一次调用，即它所属的 attempt 及其中的编号，以前用的是调用 ID 和事件 ID。`GET /v1/agent/jobs/{id}/thread/files` 的覆盖范围统计的是调用数，以前是事件数。读取超过十秒时，Context、“上下文洞察” 和命令返回 503，代码为 `read_timed_out`。"
+
+#: ../developer/upgrade-notes.md
+msgid "Some figures of earlier turns change:"
+msgstr "更早轮次的一些数字会变化："
+
+#: ../developer/upgrade-notes.md
+msgid "A background command lasts until its work ended, and one with no recorded end reads **Left running**. A command that was stopped reads **Stopped** and does not count as failed. The commands of agents that speak ACP are listed, and the lines of very long edits are counted."
+msgstr "后台命令的时长算到它的工作结束为止，没有记录结束的命令显示 **Left running**。被停止的命令显示 **Stopped**，不计为失败。使用 ACP 的 agent 的命令也会列出，很长的编辑也会统计行数。"
+
+#: ../developer/upgrade-notes.md
+msgid "A model request is one answer of the agent, so a report that was repeated no longer counts as a second request, and an answer that was cut before its size was told is not counted. A request's own answer is no longer among what it carried. The time of a request goes up to the start of the next one."
+msgstr "一次模型请求对应 agent 的一次回答，所以重复的报告不再算作第二次请求，在报告大小之前就中断的回答也不计入。请求自己的回答不再算在它所携带的内容中。一次请求的时间算到下一次请求开始为止。"
+
+#: ../developer/upgrade-notes.md
+msgid "`agent_attempt_context_profiles` is no longer read or written, and a later revision drops it."
+msgstr "`agent_attempt_context_profiles` 不再读写，以后的修订会删除它。"
 
 
 #: ../developer/upgrade-notes.md
