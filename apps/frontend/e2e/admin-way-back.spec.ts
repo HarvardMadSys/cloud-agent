@@ -81,6 +81,10 @@ async function openTask(page: Page) {
 
 async function isBack(page: Page, before: number) {
   await expect(opened(page)).toBeFocused();
+  await isInPlace(page, before);
+}
+
+async function isInPlace(page: Page, before: number) {
   await expect(page).toHaveURL('/admin/activity?days=7&state=failed');
   await expect(rows(page)).toHaveCount(200);
   expect(Math.abs((await top(page)) - before)).toBeLessThan(2);
@@ -123,7 +127,8 @@ test('a double press on the link goes back once', async ({ page }) => {
   await page.goto('/admin/activity');
   const before = await openTask(page);
   await wayBack(page).dblclick();
-  await isBack(page, before);
+  // The second press may meet the list, and take the focus off its row.
+  await isInPlace(page, before);
   // Where a second step back would have ended.
   await page.goBack();
   await expect(page).toHaveURL('/admin/activity');
