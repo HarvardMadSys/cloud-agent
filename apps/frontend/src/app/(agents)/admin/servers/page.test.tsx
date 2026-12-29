@@ -2,6 +2,8 @@
 import '@testing-library/jest-dom/vitest';
 
 // Setup notices have their own tests; this page uses a configured deployment.
+// These read the table; ServerDials.test.tsx reads the dials.
+vi.mock('../hosts/serversView', () => ({ useServersAsTable: () => [true, () => undefined] }));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({
     revision: 1,

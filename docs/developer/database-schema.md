@@ -295,8 +295,7 @@ the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again fro
 them. Both are written in the transaction that stores the attempt's events in
 `agent_job_events`, or its resource report in the three tables below. An attempt
 whose log would lack something has none while it runs. Once it is over, a worker
-makes the log that it lacks from those tables. No page reads the trajectory's two
-tables yet.
+makes the log that it lacks from those tables.
 
 | Table | What a row is | Created in |
 |---|---|---|

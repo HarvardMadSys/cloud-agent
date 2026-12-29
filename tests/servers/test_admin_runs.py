@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -13,6 +14,7 @@ from tests.servers.test_owner_revalidation import _Directory
 from tests.support.owners import SESSIONS, use_session_secret
 from tests.support.services import use_services
 from tests.support.storage import OneFake
+from tests.support.trajectories import attempt
 from tests.support.usage import END, START
 
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
@@ -23,6 +25,13 @@ from cloud_agent.schemas.admin_observability import (
     AdminRunCounts,
     AdminRunList,
 )
+from cloud_agent_shared.trajectory.records import ATTEMPT
+from cloud_agent_shared.trajectory.spans import Span
+
+if TYPE_CHECKING:
+    from httpx import Response
+
+    from cloud_agent.domain.trajectory import AttemptTrajectory
 
 ADMIN = {"Authorization": "Bearer admin-observations-test"}
 PREFIX = "/admin/agent/runs"
@@ -30,7 +39,7 @@ PATHS = [
     ("GET", PREFIX),
     ("GET", PREFIX + "/counts"),
     ("GET", PREFIX + "/ajob_other"),
-    ("GET", PREFIX + "/ajob_other/attempts/10/resources"),
+    ("GET", PREFIX + "/ajob_other/attempts/10/trajectory"),
 ]
 
 
@@ -93,25 +102,9 @@ def setup(monkeypatch):
         usage_inputs=AsyncMock(
             return_value={"job_ids": [run["id"]], "attempts": [], "events": events}
         ),
-        resources=AsyncMock(
-            return_value={
-                "attempt_id": 10,
-                "attempt_no": 1,
-                "started_at": START,
-                "finished_at": END,
-                "sampler_version": "shared-member-v1",
-                "coverage": 0,
-                "tool_calls": [
-                    {
-                        "call_seq": 1,
-                        "tool_use_id": "t1",
-                        "tool_name": "Bash",
-                        "timing_source": "message",
-                        "duration_ms": 25,
-                    }
-                ],
-            }
-        ),
+    )
+    call = Span(
+        no=1, kind="tool", name="Bash", state="done", duration_ms=25, facts={"call_id": "t1"}
     )
 
     async def job_usage_reads(*, job_id: str, user_id: str) -> dict | None:
@@ -133,6 +126,7 @@ def setup(monkeypatch):
             get_job=AsyncMock(return_value=run),
             record_admin_action=AsyncMock(return_value=1),
             job_usage_reads=AsyncMock(side_effect=job_usage_reads),
+            trajectories=SimpleNamespace(attempt=AsyncMock(return_value=attempt(call, id=10))),
         )
     )
     store.local_accounts = SESSIONS
@@ -169,7 +163,7 @@ async def test_every_read_requires_current_admin_permission(setup, method, path,
             )
         response = await client.request(method, path, headers=headers)
     assert response.status_code == (403 if auth == "revoked" else 401)
-    for function in vars(queries).values():
+    for function in (*vars(queries).values(), store.trajectories.attempt):
         function.assert_not_awaited()
     store.record_admin_action.assert_not_awaited()
 
@@ -248,28 +242,38 @@ async def test_session_statistics_reuses_safe_usage_inputs_without_additional_re
     }
     assert "hashed-identity" not in response.text
     queries.usage_inputs.assert_awaited_once_with("ajob_other")
-    queries.resources.assert_not_awaited()
+    store.trajectories.attempt.assert_not_awaited()
     store.get_job.assert_not_awaited()
     store.job_usage_reads.assert_not_awaited()
     store.record_admin_action.assert_not_awaited()
     assert owners.asked == []
 
 
-async def test_resource_read_keeps_message_timing_and_unavailable_whole_turn(setup):
-    app, queries, store, _ = setup
+async def _read_attempt(app: FastAPI, attempt_id: int = 10) -> Response:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get(PREFIX + "/ajob_other/attempts/10/resources", headers=ADMIN)
+        return await client.get(
+            f"{PREFIX}/ajob_other/attempts/{attempt_id}/trajectory", headers=ADMIN
+        )
+
+
+async def test_an_attempt_nothing_measured_has_no_figures(setup):
+    app, _, store, _ = setup
+    response = await _read_attempt(app)
     assert response.status_code == 200
-    resource = response.json()["resources"]
-    assert resource["coverage"] == 0
-    assert resource["cpu_usec"] is None
-    assert resource["tool_calls"][0]["timing_source"] == "message"
-    assert resource["tool_calls"][0]["duration_ms"] == 25
-    queries.resources.assert_awaited_once_with("ajob_other", 10)
+    assert response.headers["cache-control"] == "no-store"
+    read = response.json()
+    assert read["member_window"] is None
+    assert read["tool_time_ms"] is None
+    [call] = read["spans"]
+    assert (call["clock"], call["duration_ms"]) == ("read", 25)
+    assert call["facts"] == {"call_id": "t1"}
+    store.trajectories.attempt.assert_awaited_once_with(
+        job_id="ajob_other", attempt_id=10, kinds=("attempt", "tool", "process"), limit=5_000
+    )
     store.get_job.assert_not_awaited()
 
 
-def _turn_summary_snapshot(*, state: str, observed_through_ms: int) -> dict[str, object]:
+def _member_window(*, state: str, observed_through_ms: int) -> dict[str, Any]:
     """One stored snapshot in the canonical shape the route reduces."""
     return {
         "schema_version": 1,
@@ -310,46 +314,50 @@ def _turn_summary_snapshot(*, state: str, observed_through_ms: int) -> dict[str,
     }
 
 
-async def test_a_terminal_attempt_reports_its_prefix_as_interrupted_not_final(setup):
-    """The derived state is the reason the reducer exists on this path."""
-    app, queries, _, _ = setup
-    queries.resources.return_value.update(
-        {
-            "attempt_terminal": True,
-            "turn_summary_received_at": END,
-            "turn_summary": _turn_summary_snapshot(state="collecting", observed_through_ms=12_000),
-        }
-    )
+def _measured(window: dict[str, Any], **time: Any) -> AttemptTrajectory:
+    return attempt(Span(no=ATTEMPT, kind="attempt", facts={"member_window": window}), **time)
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get(PREFIX + "/ajob_other/attempts/10/resources", headers=ADMIN)
+
+@pytest.mark.parametrize(
+    ("status", "state"), [("running", "collecting"), ("finished", "interrupted")]
+)
+async def test_an_attempt_that_ended_reports_its_prefix_as_interrupted_not_final(
+    setup, status, state
+):
+    """The derived state is the reason the reducer exists on this path."""
+    app, _, store, _ = setup
+    window = _member_window(state="collecting", observed_through_ms=12_000)
+    store.trajectories.attempt.return_value = _measured(window, status=status)
+
+    response = await _read_attempt(app)
 
     assert response.status_code == 200
-    turn = response.json()["resources"]["turn_summary"]
-    assert turn["state"] == "interrupted"
-    assert turn["window"]["observed_through_ms"] == 12_000
-    assert turn["window"]["duration_ms"] == 130_000
-    assert turn["cpu"]["usec"] == 80_000_000
+    shown = response.json()["member_window"]
+    assert shown["state"] == state
+    assert shown["window"]["observed_through_ms"] == 12_000
+    assert shown["window"]["duration_ms"] == 130_000
+    assert shown["cpu"]["usec"] == 80_000_000
 
 
 async def test_an_unreadable_snapshot_does_not_break_the_detail_view(setup):
     """A damaged row must not fail an admin page; it reports no summary."""
-    app, queries, _, _ = setup
-    queries.resources.return_value["turn_summary"] = {"schema_version": 99}
+    app, _, store, _ = setup
+    damaged = _member_window(state="final", observed_through_ms=130_000)
+    damaged["cpu"]["usec"] = None
+    for unreadable in ({"schema_version": 99}, damaged):
+        store.trajectories.attempt.return_value = _measured(unreadable)
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get(PREFIX + "/ajob_other/attempts/10/resources", headers=ADMIN)
+        response = await _read_attempt(app)
 
-    assert response.status_code == 200
-    assert response.json()["resources"]["turn_summary"] is None
+        assert response.status_code == 200
+        assert response.json()["member_window"] is None
 
 
 async def test_attempt_ids_are_scoped_to_the_requested_job(setup):
-    app, queries, store, _ = setup
-    queries.resources.return_value = None
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        resources = await client.get(PREFIX + "/ajob_other/attempts/11/resources", headers=ADMIN)
-    assert resources.status_code == 404
+    app, _, store, _ = setup
+    store.trajectories.attempt.return_value = None
+    response = await _read_attempt(app, 11)
+    assert response.status_code == 404
     store.record_admin_action.assert_not_awaited()
 
 
@@ -388,34 +396,24 @@ async def test_invalid_or_unbounded_queries_are_rejected_before_store_reads(setu
     queries.list_runs.assert_not_awaited()
 
 
-@pytest.mark.parametrize(
-    "method,path",
-    [
-        ("GET", f"/ajob_other/attempts/{2**63}/resources"),
-    ],
-)
-async def test_path_and_query_identity_overflow_never_reaches_sql(setup, method, path):
-    app, queries, _, _ = setup
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.request(method, PREFIX + path, headers=ADMIN)
-    assert response.status_code == 422
-    for function in vars(queries).values():
-        function.assert_not_awaited()
+async def test_an_attempt_id_no_column_holds_never_reaches_sql(setup):
+    app, _, store, _ = setup
+    assert (await _read_attempt(app, 2**63)).status_code == 422
+    store.trajectories.attempt.assert_not_awaited()
 
 
-async def test_resource_read_preserves_the_measured_cpu_quota_and_nested_window(setup):
-    """The frontend denominator is the recorded window and its captured quota."""
-    app, queries, _, _ = setup
-    stored = _turn_summary_snapshot(state="final", observed_through_ms=130_000)
-    stored["cpu"]["capacity_cores"] = 2.0
-    queries.resources.return_value.update({"attempt_terminal": True, "turn_summary": stored})
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get(PREFIX + "/ajob_other/attempts/10/resources", headers=ADMIN)
+async def test_the_measured_cpu_quota_and_window_are_shown_as_recorded(setup):
+    """The page's denominator is the recorded window and its captured quota."""
+    app, _, store, _ = setup
+    window = _member_window(state="final", observed_through_ms=130_000)
+    window["cpu"]["capacity_cores"] = 2.0
+    store.trajectories.attempt.return_value = _measured(window)
+    response = await _read_attempt(app)
     assert response.status_code == 200
-    summary = response.json()["resources"]["turn_summary"]
-    assert summary["cpu"]["capacity_cores"] == 2.0
-    assert summary["window"]["duration_ms"] == 130_000
-    assert "duration_ms" not in summary
+    shown = response.json()["member_window"]
+    assert shown["cpu"]["capacity_cores"] == 2.0
+    assert shown["window"]["duration_ms"] == 130_000
+    assert "duration_ms" not in shown
 
 
 async def test_admin_usage_preserves_the_turns_provider_source(setup):

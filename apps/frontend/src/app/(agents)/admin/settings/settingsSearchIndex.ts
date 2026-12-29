@@ -2,8 +2,8 @@ import type { HostSettingDefinition } from '@/lib/api/admin';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import type { Translator } from '@/lib/i18n/translate';
 
+import { agentName } from '../agents/agentNames';
 import { isAdvancedHostSetting } from '../hosts/HostSettings';
-import { agentName } from './AgentVersions';
 import {
   HOSTED_CATEGORIES,
   applicationCategory,
@@ -282,11 +282,10 @@ export function buildSettingsSearchItems({
     ...runtimes.map((runtime) => ({
       id: `runtime:${runtime}`,
       label: agentName(runtime),
-      description: 'Choose the default version for each agent.',
-      section: 'Agent versions',
-      tab: 'versions',
-      targetId: `agent-version-${runtime}`,
-      keywords: [runtime],
+      description: 'Choose the version for new tasks.',
+      section: 'Agents',
+      href: `/admin/agents#agent-version-${runtime}`,
+      keywords: [runtime, 'agent versions', 'update'],
     })),
     ...(archiveAvailable
       ? staticItems(ARCHIVE_FIELDS, 'archive', 'Sandbox archives', 'sandbox')

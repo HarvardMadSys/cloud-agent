@@ -3575,14 +3575,15 @@ msgstr "Trajectory 中 **Elapsed** 的组成部分，以及运行详情的 **Mea
 
 #: ../developer/web-app.md
 msgid ""
-"The tool windows the sandbox measured (`tool_time_ms`), overlapping calls"
-" once. Other work is the elapsed time minus it. The Trajectory's card "
+"The times of the tool calls (`tool_time_ms`), overlapping calls once: as the "
+"sandbox measured them, or for a call it did not measure, as the host read them "
+"from the agent's output. Other work is the elapsed time minus it. The Trajectory's card "
 "draws the two as shares of one bar under **Elapsed**; its folded strip "
 "names them in the tooltip of **Elapsed**. What a total leaves out, what "
 "`—` means, and that some tool calls are timed from messages, is in each "
 "number's tooltip."
 msgstr ""
-"沙箱测得的工具运行时段（`tool_time_ms`），重叠的调用只算一次。其他工作是耗时减去它。Trajectory 的卡片把两者画成 "
+"工具调用的时间（`tool_time_ms`），重叠的调用只算一次：沙箱测量了的调用用沙箱的时间，没有测量的用主机从智能体输出中读到的时间。其他工作是耗时减去它。Trajectory 的卡片把两者画成 "
 "**Elapsed** 下方同一根条上的份额；收起的窄条在 **Elapsed** 的悬停提示中写出它们。合计没有计入什么、`—` "
 "的含义，以及部分工具调用按消息时间计时这一点，写在每个数字的悬停提示中。"
 

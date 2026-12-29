@@ -13,7 +13,6 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.services import use_services
 from tests.support.storage import AllCapabilities, OneFake
 
-from cloud_agent.api import _mcp_relay_callers, mcp_relay as agent_mcp_router
 from cloud_agent.api.deps import get_storage
 from cloud_agent.domain.web_search import WebSearchAdmission
 from cloud_agent.mcp import protocol, runtime as mcp_runtime
@@ -22,6 +21,7 @@ from cloud_agent.mcp.protocol import Handshake
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.memory import memory_tool
 from cloud_agent.outbound.addresses import EgressPolicy
+from cloud_agent.relays.mcp import callers as _mcp_relay_callers, relay as agent_mcp_router
 from cloud_agent.tokens import mint_residency_mcp_token
 from cloud_agent.workers.process_services import ListenerServices
 

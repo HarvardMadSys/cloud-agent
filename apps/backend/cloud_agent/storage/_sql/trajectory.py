@@ -39,6 +39,7 @@ _SPAN_COLUMNS: Final = {
     "opened": "integer",
     "ended": "integer",
 }
+SPAN_COLUMNS_SQL: Final = ", ".join(_SPAN_COLUMNS)
 
 #: Adds the records ``$2`` to ``$5`` (numbers, names, times, values, in order) after the newest one,
 #: and answers with that one's place and the spans ``$6`` as they were: always one row, without a
@@ -57,7 +58,7 @@ _APPEND_SQL = """
 """
 
 _KEEP_SPANS_SQL = f"""
-    INSERT INTO agent_spans (attempt_id, {", ".join(_SPAN_COLUMNS)})
+    INSERT INTO agent_spans (attempt_id, {SPAN_COLUMNS_SQL})
     SELECT $1, span.*
     FROM unnest({", ".join(f"${n}::{kind}[]" for n, kind in enumerate(_SPAN_COLUMNS.values(), 2))})
          AS span
@@ -73,7 +74,7 @@ _RECORDS_SQL = """
 """
 
 _SPANS_SQL = f"""
-    SELECT {", ".join(_SPAN_COLUMNS)} FROM agent_spans WHERE attempt_id = $1 ORDER BY opened, no
+    SELECT {SPAN_COLUMNS_SQL} FROM agent_spans WHERE attempt_id = $1 ORDER BY opened, no
 """
 
 

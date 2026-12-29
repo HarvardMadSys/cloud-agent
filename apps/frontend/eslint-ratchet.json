@@ -32,6 +32,7 @@
         "src/app/(agents)/admin/measurements/present.ts",
         "src/components/features/agents/environment/EnvironmentDialog.tsx",
         "src/components/features/agents/environment/EnvironmentPicker.tsx",
+        "src/components/features/agents/trajectory/TrajectoryInspector.tsx",
         "src/lib/api/client.ts",
         "src/lib/workspaceLink.ts"
       ],
@@ -53,7 +54,6 @@
         "src/components/features/agents/AgentNotifications.tsx",
         "src/components/features/agents/sidebar/AccountMenu.tsx",
         "src/components/features/agents/trajectory/AssistantStepDetails.tsx",
-        "src/components/features/agents/trajectory/TrajectoryInspector.tsx",
         "src/lib/api/agents/events.ts"
       ],
       "rules": { "complexity": ["error", 21] }
@@ -70,10 +70,6 @@
       "rules": { "complexity": ["error", 23] }
     },
     {
-      "files": ["src/app/(agents)/admin/settings/AgentVersions.tsx"],
-      "rules": { "complexity": ["error", 24] }
-    },
-    {
       "files": ["src/app/(agents)/admin/hosts/CapacityPanel.tsx", "src/lib/api/agentChanges.ts"],
       "rules": { "complexity": ["error", 25] }
     },
@@ -86,7 +82,7 @@
     },
     {
       "files": ["src/app/(agents)/admin/settings/page.tsx"],
-      "rules": { "complexity": ["error", 29] }
+      "rules": { "complexity": ["error", 25] }
     },
     {
       "files": [

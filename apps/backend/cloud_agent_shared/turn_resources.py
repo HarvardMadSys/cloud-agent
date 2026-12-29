@@ -113,7 +113,6 @@ def summarize_turn_resources(
     stored: Mapping[str, Any] | None,
     *,
     attempt_terminal: bool,
-    received_at: Any = None,
 ) -> dict[str, Any] | None:
     """Project one stored snapshot into the response shape, or None.
 
@@ -134,7 +133,6 @@ def summarize_turn_resources(
         "measurement_id": stored["measurement_id"],
         "state": state,
         "source": stored["source"],
-        "received_at": received_at,
         "window": {
             "duration_ms": _int_or_none(window.get("duration_ms")) or 0,
             "observed_through_ms": _int_or_none(window.get("observed_through_ms")) or 0,
@@ -193,7 +191,6 @@ def summarize_run_resources(
     attempts: Sequence[Mapping[str, Any] | None],
     *,
     terminal_by_attempt: Sequence[bool] | None = None,
-    received_at_by_attempt: Sequence[Any] | None = None,
 ) -> dict[str, Any] | None:
     """Fold a run's attempts into the compact list projection, or None without a summary.
 
@@ -203,11 +200,9 @@ def summarize_run_resources(
     projected: list[dict[str, Any]] = []
     for index, attempt in enumerate(attempts):
         terminal = bool(terminal_by_attempt[index]) if terminal_by_attempt else True
-        received_at = received_at_by_attempt[index] if received_at_by_attempt else None
         summary = summarize_turn_resources(
             attempt,
             attempt_terminal=terminal,
-            received_at=received_at,
         )
         if summary is not None:
             projected.append(summary)

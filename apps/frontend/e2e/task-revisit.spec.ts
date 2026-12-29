@@ -400,7 +400,7 @@ test('moving down the list reads nothing; resting reads one task, and the open n
   await page.goto('/source');
   await shows(page, 'source');
   // The page's own read, and the one after the change stream's first word, which may come first.
-  const read = 'GET /api/v1/agent/jobs/source?include_resources=false';
+  const read = 'GET /api/v1/agent/jobs/source';
   await expect.poll(() => api.filter((line) => line === read).length).toBeGreaterThan(1);
   const reads = () => api.filter((line) => line.includes('/jobs/other')).sort();
 
@@ -412,14 +412,14 @@ test('moving down the list reads nothing; resting reads one task, and the open n
   expect(reads()).toEqual([]);
 
   const ahead = [
+    'GET /api/v1/agent/jobs/other',
     'GET /api/v1/agent/jobs/other/thread/events?after=0&limit=1000&replaced_pieces=false',
     'GET /api/v1/agent/jobs/other/thread?anchor=true',
-    'GET /api/v1/agent/jobs/other?include_resources=false',
   ];
   await row(page, 'other').hover();
   await expect.poll(reads).toEqual(ahead);
 
-  const again = hold(page, (url) => /\/jobs\/other(\?|\/thread$|\/thread\/)/.test(url.href));
+  const again = hold(page, (url) => /\/jobs\/other($|\/thread$|\/thread\/)/.test(url.href));
   await row(page, 'other').click();
   await shows(page, 'other');
   await expect(page.locator('[data-task-opening]')).toHaveCount(0);

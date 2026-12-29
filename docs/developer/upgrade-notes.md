@@ -1139,6 +1139,23 @@ waits at most five seconds for each lock. When it cannot get one it fails, and
 what it dropped until then stays dropped; the running control plane serves in
 that state too. Apply it again to drop the rest.
 
+### One save for several parts of the configuration
+
+`0201_settings_revision_start` starts the `settings_revision` of every server at
+a number of its own, a million apart, so that a server added again under an
+earlier name never repeats that server's revisions. It writes each row of
+`agent_runner_hosts` once and waits at most five seconds for the table's lock.
+The downgrade restores the default 0 and keeps the revisions, and a later upgrade
+starts above every number in the rows and the audit records.
+
+A setting returned to its default is no longer stored, so it follows the default
+of a later release, also when the stored value already was the default. After a
+rollback, an earlier release cannot refresh the MCP directory while the **MCP
+registry URL** is not stored: save an address there.
+
+A save of the application settings is refused with 409 only when one of the same
+settings was changed since the review. Before, any save in between refused it.
+
 ### Servers keep 5 GiB free for new sandboxes
 
 The default of **Free disk to keep** rises from 1024 to 5120 MiB.
@@ -1179,7 +1196,12 @@ those from before the update included, newest first: up to about 10,000 events e
 15 seconds, and one attempt per transaction. They take about as much space as the
 events of the same turns, so have that much free before the update. A turn that
 cannot be converted is logged as `agent_trajectory_conversion_failed` and left as it
-is until the control plane starts again. No page reads the tables yet.
+is until the control plane starts again.
+
+The measurements in a run's details, the time its tools took, and the resources of a
+run in Admin read the new tables. For a turn from before the update they stay empty
+until the worker has come to it, and so they do for one that runs during the update
+until it has ended.
 
 ### Hosts report whether their loops work
 

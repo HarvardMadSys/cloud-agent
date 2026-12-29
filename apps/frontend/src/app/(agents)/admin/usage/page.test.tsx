@@ -903,6 +903,132 @@ describe('admin usage page', () => {
     expect(second).toHaveTextContent('—');
   });
 
+  it('draws the estimated cost of each day, where the answer has it', async () => {
+    const provided: AdminUsageProvidedCost = {
+      first_day: '2026-09-03',
+      last_day: '2026-09-04',
+      cost_microusd: 5_004_200,
+      requests: 12,
+      estimated_requests: 0,
+      unpriced_requests: 0,
+      by_user: {},
+      by_model: {},
+      by_day: [
+        { date: '2026-09-03', cost_microusd: 5_000_000, requests: 9, unpriced_requests: 0 },
+        { date: '2026-09-04', cost_microusd: 4_200, requests: 3, unpriced_requests: 0 },
+      ],
+      previous: {
+        first_day: '2026-09-01',
+        last_day: '2026-09-02',
+        cost_microusd: 0,
+        requests: 0,
+        unpriced_requests: 0,
+      },
+    };
+    answer(usage({ provided_cost: provided }), usage());
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const chart = (name: string) => within(screen.getByRole('region', { name: `${name} per day` }));
+    fireEvent.click(chart('Turns').getByRole('button', { name: 'Cost' }));
+    const [first, second] = chart('Estimated cost').getAllByRole('link');
+    expect(first).toHaveTextContent('$5.00');
+    expect(first).toHaveAttribute('title', 'Sep 3: $5.00 estimated');
+    expect(second).toHaveTextContent('<$0.01');
+    expect(second).toHaveAttribute('title', 'Sep 4: $0.0042 estimated');
+    expect(
+      chart('Estimated cost').getByText('Sep 4 (whole UTC day) · <$0.01 estimated · 3 requests'),
+    ).toBeInTheDocument();
+
+    // A server older than this page sends the cost without its days.
+    const { by_day: _days, ...older } = provided;
+    answer(usage({ provided_cost: older as AdminUsageProvidedCost }), usage());
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => chart('Turns'));
+    expect(chart('Turns').queryByRole('button', { name: 'Cost' })).toBeNull();
+    expect(chart('Turns').getByRole('button', { name: 'Turns' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(headline('Estimated cost')).toHaveTextContent('$5.00');
+  });
+
+  describe('with requests that no price is known for', () => {
+    /** So many of 12 requests, and of the 10 of the days before. */
+    async function open(unpriced: number, before = 0) {
+      const provided: AdminUsageProvidedCost = {
+        first_day: '2026-09-03',
+        last_day: '2026-09-10',
+        cost_microusd: unpriced === 12 ? 0 : 1_250_000,
+        requests: 12,
+        estimated_requests: 0,
+        unpriced_requests: unpriced,
+        by_user: {},
+        by_model: {},
+        by_day: [],
+        previous: {
+          first_day: '2026-08-26',
+          last_day: '2026-09-02',
+          cost_microusd: before === 10 ? 0 : 1_000_000,
+          requests: 10,
+          unpriced_requests: before,
+        },
+      };
+      answer(usage({ provided_cost: provided }), usage());
+      render(<AdminUsagePageComponent />);
+      await loaded();
+      const figure = headline('Estimated cost');
+      return { figure, note: figure.nextElementSibling as HTMLElement };
+    }
+
+    it('says that the cost is unknown where none has one, not that it is nothing', async () => {
+      const { figure, note } = await open(12);
+      expect(figure).toHaveTextContent(/^—$/);
+      expect(note).toHaveTextContent('12 requests, no price');
+      expect(note).toHaveTextContent('provided models');
+      expect(note).not.toHaveTextContent('previous');
+      expect(screen.queryByText(/^Not in the cost/)).toBeNull();
+    });
+
+    it('says how many the cost leaves out', async () => {
+      const { figure, note } = await open(3);
+      expect(figure).toHaveTextContent('$1.25');
+      expect(note).toHaveTextContent('+25% from the previous 8 UTC days');
+      expect(screen.getByText('Not in the cost: 3 requests without a price.')).toBeInTheDocument();
+      expect(screen.getByText('Estimated cost')).toHaveAttribute(
+        'title',
+        expect.stringMatching(
+          / 3 requests were for models without a listed price and add nothing\.$/,
+        ),
+      );
+    });
+
+    it('says in each ranking that its costs can be of a part, and only then', async () => {
+      await open(3);
+      for (const [title, noun] of [
+        ['Users', 'user'],
+        ['Models', 'model'],
+      ]) {
+        const ranking = within(screen.getByRole('region', { name: title }));
+        fireEvent.click(ranking.getByRole('button', { name: `About ${title}` }));
+        expect(await screen.findByRole('dialog')).toHaveTextContent(
+          `The estimated cost of a ${noun} leaves out requests without a price`,
+        );
+        fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      }
+      cleanup();
+      await open(0);
+      expect(screen.queryByRole('button', { name: 'About Users' })).toBeNull();
+    });
+
+    it('compares it with no days before whose cost is unknown', async () => {
+      const { figure, note } = await open(0, 10);
+      expect(figure).toHaveTextContent('$1.25');
+      expect(note).not.toHaveTextContent('previous');
+      expect(note).toHaveTextContent('whole UTC days');
+    });
+  });
+
   it('shows no cost where the deployment recorded no provided-model request', async () => {
     vi.mocked(getAdminUsage).mockResolvedValue(
       usage({
@@ -930,6 +1056,7 @@ describe('admin usage page', () => {
     await loaded();
     expect(screen.queryByText('Estimated cost')).not.toBeInTheDocument();
     expect(screen.queryByText('Est. cost')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cost' })).not.toBeInTheDocument();
   });
 
   it('downloads each ranking as CSV, and says when the file holds only the rows shown', async () => {

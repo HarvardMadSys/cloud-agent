@@ -6,12 +6,13 @@ import { useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { getAgentAttemptTelemetry } from '@/lib/api/agents';
+import { getAgentAttemptTrajectory } from '@/lib/api/agents';
 import type { AgentJobApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { jobRow } from '@/test/agentJobs';
 import { event as storedEvent } from '@/test/storedEvents';
+import { attemptTrajectory, span } from '@/test/trajectories';
 
 import { TrajectoryInspector } from './TrajectoryInspector';
 import type { InspectorSelection, RunTab, StepTab } from './trajectoryInspectorTabs';
@@ -20,21 +21,13 @@ import { buildTrajectorySteps, type StoredEvent } from './trajectorySteps';
 import type { AgentJob } from '../types';
 
 vi.mock('@/lib/api/agents', () => ({
-  getAgentAttemptTelemetry: vi.fn(),
+  getAgentAttemptTrajectory: vi.fn(),
   getAgentJobUsage: vi.fn(),
 }));
 
 beforeEach(() => {
-  vi.mocked(getAgentAttemptTelemetry).mockReset();
-  vi.mocked(getAgentAttemptTelemetry).mockResolvedValue({
-    attempt_id: 1,
-    attempt_no: 1,
-    continuity_mode: null,
-    context_status: null,
-    started_at: null,
-    duration_ms: null,
-    resources: null,
-  });
+  vi.mocked(getAgentAttemptTrajectory).mockReset();
+  vi.mocked(getAgentAttemptTrajectory).mockResolvedValue(attemptTrajectory());
 });
 
 afterEach(cleanup);
@@ -127,62 +120,13 @@ function toolKeyOf(events: StoredEvent[]): string {
   return step?.key ?? '';
 }
 
-/** One sandbox measurement of the fixture's call, as the attempt records it. */
-function measuredCall(durationMs: number) {
-  return {
-    call_seq: 1,
-    tool_use_id: 't1',
-    tool_name: 'Bash',
-    timing_source: 'exact',
-    started_at: null,
-    duration_ms: durationMs,
-    sample_count: 0,
-    overlap_n: 1,
-    measured_span_ms: null,
-    cpu_usec_exclusive: null,
-    cpu_usec_shared: null,
-    mem_peak_exclusive_bytes: null,
-    mem_peak_shared_bytes: null,
-    process_count: 0,
-    process_cpu_usec: null,
-    process_mem_peak_bytes: null,
-    process_io_read_bytes: null,
-    process_io_write_bytes: null,
-    process_resources_partial: false,
-  };
-}
-
-function attemptTelemetry(toolCalls: Array<ReturnType<typeof measuredCall>>) {
-  return {
-    attempt_id: 1,
-    attempt_no: 1,
-    continuity_mode: null,
-    context_status: null,
-    started_at: null,
-    duration_ms: null,
-    resources: {
-      cpu_usec: null,
-      mem_peak_bytes: null,
-      mem_avg_bytes: null,
-      io_read_bytes: null,
-      io_write_bytes: null,
-      net_rx_bytes: null,
-      net_tx_bytes: null,
-      sample_count: 0,
-      coverage: 1,
-      sampler_version: null,
-      tool_time_ms: null,
-      tool_calls: toolCalls,
-      tool_calls_truncated: false,
-      process_observer: null,
-      process_observation_complete: false,
-      process_events_lost: 0,
-      processes_truncated: false,
-      processes: [],
-      turn_summary: null,
-    },
-  };
-}
+/** The attempt, in which the sandbox measured the fixture's call once for each of `lengths`. */
+const measured = (...lengths: number[]) =>
+  attemptTrajectory(1, {
+    spans: lengths.map((duration_ms, index) =>
+      span(index + 1, 'tool', { clock: 'exact', duration_ms, facts: { call_id: 't1' } }),
+    ),
+  });
 
 /** One call id stored twice in the same attempt, answered twice. */
 const REUSED_CALL = [
@@ -353,7 +297,7 @@ describe('TrajectoryInspector', () => {
   });
 
   it('prefers the sandbox hooks when the attempt recorded exact timing', async () => {
-    vi.mocked(getAgentAttemptTelemetry).mockResolvedValue(attemptTelemetry([measuredCall(350)]));
+    vi.mocked(getAgentAttemptTrajectory).mockResolvedValue(measured(350));
     const key = toolKeyOf(ASSISTANT_WITH_TOOL);
     render(
       <Harness
@@ -372,9 +316,7 @@ describe('TrajectoryInspector', () => {
   });
 
   it('measures a call only when the attempt recorded one measurement for it', async () => {
-    vi.mocked(getAgentAttemptTelemetry).mockResolvedValue(
-      attemptTelemetry([measuredCall(350), measuredCall(900)]),
-    );
+    vi.mocked(getAgentAttemptTrajectory).mockResolvedValue(measured(350, 900));
     const key = toolKeyOf(ASSISTANT_WITH_TOOL);
     render(
       <Harness
@@ -385,25 +327,23 @@ describe('TrajectoryInspector', () => {
 
     // Two readings for one call id name no single duration: the stored records' interval shows
     // instead.
-    await waitFor(() => expect(getAgentAttemptTelemetry).toHaveBeenCalled());
+    await waitFor(() => expect(getAgentAttemptTrajectory).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByText('Agent session timestamps')).toBeInTheDocument());
     expect(screen.getByText('Duration').nextElementSibling).toHaveTextContent('2s');
     expect(screen.queryByText('350ms')).not.toBeInTheDocument();
     expect(screen.queryByText('900ms')).not.toBeInTheDocument();
   });
 
-  it('attributes no measurement to a call whose records disagree', async () => {
-    vi.mocked(getAgentAttemptTelemetry).mockResolvedValue(attemptTelemetry([measuredCall(350)]));
+  it('attributes no measurement to a call whose records disagree', () => {
     const key = toolKeyOf(REUSED_CALL);
     render(
       <Harness events={REUSED_CALL} initial={{ kind: 'step', stepKey: key, tab: 'timing' }} />,
     );
 
-    // The projection claims no duration here, so the sandbox's cannot put one back.
-    await waitFor(() => expect(getAgentAttemptTelemetry).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getAllByText('Not recorded').length).toBeGreaterThan(1));
+    // The projection claims no duration here, so the sandbox's is not even asked for.
+    expect(getAgentAttemptTrajectory).not.toHaveBeenCalled();
+    expect(screen.getAllByText('Not recorded').length).toBeGreaterThan(1);
     expect(screen.getByText('Duration').nextElementSibling).toHaveTextContent('Not recorded');
-    expect(screen.queryByText('350ms')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'About Timing source' }));
     expect(screen.getByRole('dialog', { name: 'About Timing source' })).toHaveTextContent(
       /records for this call disagree/,

@@ -21,8 +21,12 @@ export interface LoadCell {
   title: string | null;
 }
 
+/** From this share on, a machine has little CPU or memory left for another sandbox. */
+export const HIGH_SHARE = 0.8;
+
 export interface ServerLoad {
-  slots: { text: string; title: string | null };
+  /** `limit` is null where a host has none. */
+  slots: { text: string; title: string | null; running: number; limit: number | null };
   cpu: LoadCell;
   memory: LoadCell;
   /** The reading is older than the page calls current. */
@@ -36,10 +40,13 @@ function slotsOf(hosts: AgentRunnerHost[]): ServerLoad['slots'] {
   const notes = hosts
     .map((host) => executionSlotsCell(host))
     .map((cell) => cell.title ?? cell.note);
+  const limit = limits.every((each): each is number => each !== null)
+    ? limits.reduce((total, each) => total + each, 0)
+    : null;
   return {
-    text: limits.every((limit): limit is number => limit !== null)
-      ? `${running} / ${limits.reduce((total, limit) => total + limit, 0)}`
-      : `${running} in use`,
+    text: limit === null ? `${running} in use` : `${running} / ${limit}`,
+    running,
+    limit,
     title: hosts.length === 1 ? notes[0] : null,
   };
 }

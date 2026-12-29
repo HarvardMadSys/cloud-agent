@@ -23,7 +23,8 @@ from tests.unit.test_claude_turn_settlement import _INIT, _RESULT, _read, _Resid
 from tests.unit.test_member_launch_census import _context as _launch_context
 
 from cloud_agent import app as control_plane
-from cloud_agent.api.services import ApiServices, ModelRelayServices
+from cloud_agent.api.services import ApiServices
+from cloud_agent.relays.model.services import ModelRelayServices
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient as ControlPlaneClient,
 )

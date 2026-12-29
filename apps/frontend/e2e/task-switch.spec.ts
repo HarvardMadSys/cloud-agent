@@ -36,7 +36,7 @@ test('a task opened from the sidebar replaces the one on screen at the click', a
     .poll(() => api)
     .toEqual(
       expect.arrayContaining([
-        'GET /api/v1/agent/jobs/other?include_resources=false',
+        'GET /api/v1/agent/jobs/other',
         'GET /api/v1/agent/jobs/other/thread?anchor=true',
       ]),
     );
@@ -50,7 +50,7 @@ test('a task opened from the sidebar replaces the one on screen at the click', a
   expect(routes).toEqual([]);
   await expect.poll(() => api.filter((line) => line.includes('/git/metadata'))).toHaveLength(1);
   for (const read of [
-    'GET /api/v1/agent/jobs/other?include_resources=false',
+    'GET /api/v1/agent/jobs/other',
     'GET /api/v1/agent/jobs/other/thread?anchor=true',
     'GET /api/v1/agent/threads/thread-other/messages',
   ]) {
@@ -65,7 +65,7 @@ async function pointAtOther(page: Page) {
   const api = recordApi(page);
   const sidebar = page.locator('#agents-sidebar');
   const row = sidebar.getByRole('link', { name: 'Other conversation', exact: true });
-  const reads = () => api.filter((line) => /\/jobs\/other(\?|\/thread\?anchor)/.test(line)).sort();
+  const reads = () => api.filter((line) => /\/jobs\/other($|\/thread\?anchor)/.test(line)).sort();
   return { api, sidebar, row, reads };
 }
 
@@ -79,15 +79,12 @@ test('a mouse resting on a row reads its task ahead, once, and the open reads it
   // The stream's hello has the page read its task again, and drops reads made before it. It is held
   // until the reads are recorded, or that read could be over before they are.
   changes.release();
-  await expect.poll(() => api).toContain('GET /api/v1/agent/jobs/source?include_resources=false');
+  await expect.poll(() => api).toContain('GET /api/v1/agent/jobs/source');
 
   await row.hover();
   await expect
     .poll(reads)
-    .toEqual([
-      'GET /api/v1/agent/jobs/other/thread?anchor=true',
-      'GET /api/v1/agent/jobs/other?include_resources=false',
-    ]);
+    .toEqual(['GET /api/v1/agent/jobs/other', 'GET /api/v1/agent/jobs/other/thread?anchor=true']);
   await sidebar.getByRole('link', { name: 'Source conversation', exact: true }).hover();
   await row.hover();
   await page.waitForTimeout(400);
@@ -114,10 +111,10 @@ test('without pushed changes, an open reads its task again once the read ahead h
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeEnabled();
   await expect.poll(() => api.some((line) => line.includes('/jobs/other/git/metadata'))).toBe(true);
   expect(reads()).toEqual([
+    'GET /api/v1/agent/jobs/other',
+    'GET /api/v1/agent/jobs/other',
     'GET /api/v1/agent/jobs/other/thread?anchor=true',
     'GET /api/v1/agent/jobs/other/thread?anchor=true',
-    'GET /api/v1/agent/jobs/other?include_resources=false',
-    'GET /api/v1/agent/jobs/other?include_resources=false',
   ]);
 });
 

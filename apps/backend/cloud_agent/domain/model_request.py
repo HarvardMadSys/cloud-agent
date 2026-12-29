@@ -1,6 +1,6 @@
 """What the model relay reads of an inference request's body before it forwards it unchanged.
 
-A large body is read in a process of its own (``api._model_relay_limits``), so only
+A large body is read in a process of its own (``relays.limits``), so only
 :class:`ModelRequest` comes back, never the decoded body.
 """
 

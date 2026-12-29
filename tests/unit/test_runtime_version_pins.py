@@ -2,7 +2,7 @@
 
 The six defaults are a source-level shared-protocol contract, and the image
 carries exactly them: another version of an agent is downloaded at runtime
-from Admin → Settings → Agent versions, never baked in by one host's build.
+from Admin → Agents, never baked in by one host's build.
 Three things have to stay true, and each otherwise fails silently:
 
 * **Not overridable.** `sandbox_host.sh` passes no runtime build argument and
@@ -236,7 +236,7 @@ def test_a_per_host_default_override_is_refused_before_build(tmp_path: Path) -> 
     # The refusal names both ways forward: the reviewed source change, and the
     # runtime update that needs no rebuild at all.
     assert "update the Dockerfile and SHARED_SANDBOX_RUNTIME_PINS together" in result.stderr
-    assert "Admin -> Settings -> Agent versions" in result.stderr
+    assert "Admin -> Agents" in result.stderr
     assert "EXTRA_VERSIONS" not in result.stderr
     assert not any(line.startswith("build ") for line in docker_log.read_text().splitlines())
 

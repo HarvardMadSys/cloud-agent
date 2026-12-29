@@ -17,12 +17,12 @@ from tests.servers.test_mcp_relay_host import (
 )
 from tests.unit.test_mcp_upstream_sessions import SessionServer
 
-from cloud_agent.api import mcp_relay
 from cloud_agent.mcp import host as host_module, runtime as mcp_runtime
 from cloud_agent.mcp.host import HostError, McpHost
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.mcp.transports import connect_streamable
 from cloud_agent.outbound.addresses import EgressPolicy
+from cloud_agent.relays.mcp import relay as mcp_relay
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
