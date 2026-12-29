@@ -2358,7 +2358,7 @@ sharding.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. `process` (no isolation) refuses to start unless `AGENT_SANDBOX_ALLOW_UNISOLATED=1` |
+| `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. |
 | `AGENT_SANDBOX_IMAGE` | required | Image built from `Dockerfile.agent-sandbox`, or an equivalent deployment-owned image |
 | `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off and `/bin/false` as its script shell, or, for a vendor's release such as Muse Code, `curl`, which fetches only the HTTPS file pinned by digest: under the sandboxes' runtime on `bridge`, and on Docker's default runtime on any other network, which a Kata guest may not be able to use; the scripts and the check run with no network, under the sandboxes' runtime |
 | `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Agent package registry** in Admin → Settings → Agent versions. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |

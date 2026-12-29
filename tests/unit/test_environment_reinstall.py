@@ -7,10 +7,11 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 from tests.support.archive_policy import hooked_supervisor
+from tests.support.process_backend import ProcessBackend
 from tests.unit.test_repository_environments import _Backend
 from tests.unit.test_shared_session_supervisor import _Manager, _members, _spec
 
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError

@@ -1117,7 +1117,7 @@ def setup_status(values: Mapping[str, SettingValue]) -> dict[str, Any]:
     }
 
 
-def get_setting(key: str, fallback: SettingValue | None = None) -> SettingValue:
+def get_setting(key: str) -> SettingValue:
     """Read the current snapshot, or a pre-startup/test default."""
     setting = SETTINGS_BY_KEY[key]
     with _lock:
@@ -1133,12 +1133,12 @@ def get_setting(key: str, fallback: SettingValue | None = None) -> SettingValue:
             if setting.kind == "boolean":
                 return raw.lower() in {"true", "1", "yes"}
             return raw
-    return setting.default if fallback is None else fallback
+    return setting.default
 
 
-def integer_setting(key: str, fallback: int | None = None) -> int:
+def integer_setting(key: str) -> int:
     """Read an integer setting."""
-    return int(get_setting(key, fallback))
+    return int(get_setting(key))
 
 
 def number_setting(key: str) -> float:
@@ -1146,9 +1146,9 @@ def number_setting(key: str) -> float:
     return float(get_setting(key))
 
 
-def text_setting(key: str, fallback: str | None = None) -> str:
+def text_setting(key: str) -> str:
     """Read a text setting."""
-    return str(get_setting(key, fallback))
+    return str(get_setting(key))
 
 
 def boolean_setting(key: str) -> bool:
