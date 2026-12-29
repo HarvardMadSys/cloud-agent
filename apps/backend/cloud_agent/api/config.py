@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any, Protocol
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query
 
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import (
     get_github_app_state,
     get_storage,
@@ -62,12 +63,7 @@ if TYPE_CHECKING:
     )
 
 
-def _no_store(response: Response) -> None:
-    """The owner's repositories and models are read again each time, and never kept."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(prefix="/v1/agent", dependencies=[Depends(_no_store)])
+router = APIRouter(prefix="/v1/agent", dependencies=[Depends(never_cached)])
 
 logger = get_logger("cloud_agent.api.routes")
 

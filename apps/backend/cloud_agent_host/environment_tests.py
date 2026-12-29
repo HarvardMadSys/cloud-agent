@@ -19,7 +19,7 @@ from cloud_agent_host.container.chat_sandbox import (
 from cloud_agent_host.container.chat_sandbox_models import ENVIRONMENT_TEST_LABEL
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.control_plane_client import keepalive_client
+from cloud_agent_host.control_plane_client import worker_client
 from cloud_agent_host.environment_preparation import (
     RUNNING_PROGRESS_INTERVAL_S,
     EnvironmentPreparation,
@@ -697,7 +697,7 @@ class EnvironmentTestWorker:
         if self._client is None or credential != self._credential:
             if self._client is not None:
                 self._client.close()
-            self._client = keepalive_client(
+            self._client = worker_client(
                 base_url=self._base_url.rstrip("/"),
                 headers={"Authorization": f"Bearer {credential}"},
                 timeout=30,

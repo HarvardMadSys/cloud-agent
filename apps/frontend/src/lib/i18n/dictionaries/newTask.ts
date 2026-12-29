@@ -38,6 +38,7 @@ export const newTaskEn = {
   'composer.workflowReview': 'Follow progress, review the changes, and continue the task.',
   'composer.loadConfigFailed': 'could not load config',
   'composer.startFailed': 'could not start the task',
+  'composer.environmentChanged': 'The environment has changed. Check it, then run again.',
 
   'connect.bodyUnreachable': 'Some of your repositories may be missing.',
   'connect.bodyWithheld':

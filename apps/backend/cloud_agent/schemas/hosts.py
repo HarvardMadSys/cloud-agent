@@ -265,8 +265,8 @@ class HostHeartbeatRequest(BaseModel):
         None,
         max_length=HOST_LAUNCH_ERROR_MAX_CHARS,
         description=(
-            "Why this host takes only turns of sandboxes it holds, such as low storage. Left out "
-            "or empty, it takes new sandboxes too."
+            "Why this host takes only turns of sandboxes it holds, such as low storage or memory. Left "
+            "out or empty, it takes new sandboxes too."
         ),
     )
     runner_version: ReportedText | None = Field(None, max_length=128)

@@ -27,13 +27,13 @@ from tests.integration.servers.test_fork_source_release import (
 )
 from tests.integration.servers.test_pending_message_queue import api as api
 from tests.support.archive_policy import hooked_supervisor
+from tests.support.process_backend import ProcessBackend
 from tests.support.supervisor_stand_ins import StandInManager, StandInTransportFactory
 
 from cloud_agent.application import session_fork
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
-from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.driver_errors import DriverError
 from cloud_agent_host.sandbox_manager import create_app
 

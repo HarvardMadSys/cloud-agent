@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useT } from '@/components/providers';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { GitHubMark } from '@/components/ui/icons';
 import '@/lib/i18n/dictionaries/sourceControlNotice';
 
@@ -49,7 +50,6 @@ export function ConnectSourceControl({
 }) {
   const t = useT();
   const copy = COPY[needs];
-  const actionClass = 'ui-button ui-button-primary shrink-0 text-[13px]';
   const arrow = (
     <svg
       className="h-3.5 w-3.5"
@@ -67,7 +67,7 @@ export function ConnectSourceControl({
       role="status"
       className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3.5 sm:flex-row sm:items-center dark:border-white/10 dark:bg-gray-950"
     >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300 shadow-sm ring-1 ring-gray-200 dark:ring-white/10">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface text-gray-700 dark:text-gray-300 shadow-sm ring-1 ring-gray-200 dark:ring-white/10">
         <GitHubMark />
       </span>
       <div className="min-w-0 flex-1">
@@ -75,19 +75,18 @@ export function ConnectSourceControl({
         <p className="mt-0.5 text-[13px] leading-relaxed text-secondary">{t(copy.body)}</p>
       </div>
       {!('action' in copy) ? null : onAction ? (
-        <button
-          type="button"
-          onClick={() => {
-            if (!pending) onAction();
-          }}
-          aria-disabled={pending}
-          className={`${actionClass} ui-button-held`}
+        <Button
+          look="primary"
+          size="sm"
+          busy={pending}
+          onClick={() => onAction()}
+          className="shrink-0"
         >
           {t(pending ? copy.pending : copy.action)}
           {needs === 'repositories' ? arrow : null}
-        </button>
+        </Button>
       ) : (
-        <Link href="/settings/integrations" className={actionClass}>
+        <Link href="/settings/integrations" className={`${buttonClass('primary', 'sm')} shrink-0`}>
           {t(copy.action)}
           {arrow}
         </Link>

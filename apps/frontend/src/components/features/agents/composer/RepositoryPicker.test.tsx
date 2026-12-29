@@ -4,6 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RepositoryPicker } from './RepositoryPicker';
+import './RepositoryPanel';
 
 vi.mock('@/components/providers', async () => {
   const { translate } = await import('@/lib/i18n/translate');

@@ -14,9 +14,11 @@ import time
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.member_setup.history_program import run_history
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition
+from cloud_agent_host.subscription_sign_in import member_login_dir
 from cloud_agent_host.supervisor.group_history import ToldRestores
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
@@ -25,8 +27,10 @@ from cloud_agent_host.supervisor.unresumed_writers import (
     finish_thaw,
     freeze_writers,
     thaw_writers,
+    wait_for_capture,
 )
 from cloud_agent_host.workspace_history.guest_files import HistoryError
+from cloud_agent_shared.shared_protocol import RUNS_NOT_ENDED
 
 if TYPE_CHECKING:
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
@@ -336,9 +340,19 @@ class WorkspaceHistory:
             if last is not None and last[0] == request_id:
                 return {**last[1], "repeated": True}
         answer: dict[str, Any] = {}
-        with held_still(self._state, self._lifecycle, thread_id, start_seq=start_seq) as held:
+        ended: list[_Member] = []
+        with held_still(
+            self._state,
+            self._lifecycle,
+            thread_id,
+            start_seq=start_seq,
+            before_stop=lambda group: ended.extend(self._end_lost_runs(group)),
+        ) as held:
             group, container_id = held
             try:
+                for member in ended:
+                    self._reap_lost(group, member, only_look=True)
+                    member.lost_runs_ended = True
                 answer = self._program(
                     self._state.manager,
                     group.spec,
@@ -367,6 +381,48 @@ class WorkspaceHistory:
                         group.history.saved(answer["now"], group.history.uses, container_id)
         return answer
 
+    def _end_lost_runs(self, group: _Group) -> list[_Member]:
+        """End what the lost runs of the group left running, their CLI included, or raise.
+
+        The next start of a member's CLI ends such processes, and a lost member has none. They
+        would go on writing into the restored files. The owner's open sign-ins stay. Returns the
+        members it did this for: not those of which an earlier restore found nothing left.
+        """
+        with self._state.lock:
+            members = [(m, m.context_status == "lost") for m in group.members.values()]
+        # A freed slot may be another chat's by now.
+        in_use = {member.resident_slot_id for member, lost in members if not lost}
+        left = [
+            member
+            for member, lost in members
+            if lost and not member.lost_runs_ended and member.resident_slot_id not in in_use
+        ]
+        for member in left:
+            self._reap_lost(group, member)
+        return left
+
+    def _reap_lost(self, group: _Group, member: _Member, *, only_look: bool = False) -> None:
+        manager = self._state.manager
+        slot = member.resident_slot_id
+        try:
+            manager.reap_lost_member(
+                group.spec,
+                slot_id=slot,
+                user_uid=MEMBER_UID_BASE + slot,
+                user_gid=manager.backend.gid,
+                login_dir=member_login_dir(slot, member.thread_id),
+                only_look=only_look,
+            )
+        except SandboxError as exc:
+            logger.warning(
+                "sandbox_lost_run_not_ended: sandbox_id=%s slot=%d stopped=%s: %s",
+                group.spec.sandbox_id,
+                slot,
+                only_look,
+                exc,
+            )
+            raise
+
 
 @contextlib.contextmanager
 def held_still(
@@ -376,6 +432,7 @@ def held_still(
     *,
     start_seq: int | None,
     forking: bool = False,
+    before_stop: Callable[[_Group], None] | None = None,
 ) -> Iterator[tuple[_Group, str]]:
     """The member's group and its container, running, with nothing in it changing the workspace.
 
@@ -383,44 +440,53 @@ def held_still(
     Raises ``not_started`` when they could not be stopped, before the caller did anything.
     With ``forking`` the caller is a fork that holds the group's ``fork_mutex``: the requests of
     other forks only wait for it, and are not waited for.
+    ``before_stop`` runs when no run can start any more and nothing is stopped yet: a stopped
+    process cannot clean up before it ends.
     """
     with state.lock:
         group, _member = state.member(thread_id)
-    finish_thaw(state, group)
-    lifecycle.ensure_running(group, start_seq=start_seq)
-    with state.lock:
-        group, _member = state.member(thread_id)
-        group.lifecycle.admit(Operation.MUTATION)
-        if not group.inspection.running:
-            raise SessionInTransition("the sandbox has just stopped")
-        if any(
-            member.lease_token is not None or member.current_turn is not None
-            for member in group.members.values()
-        ):
-            raise SessionBusy("this waits for the workspace's runs to end")
-        state.join_run_locked(group, start_seq)
-        hold = group.life.begin_exclusive_locked(ExclusiveHolder.HISTORY)
-        group.idle_deadline = None
-        container_id = group.inspection.container_id
-        slots = [member.resident_slot_id for member in group.members.values()]
-        try:
-            state.wait_while_locked(
-                lambda: (
-                    "the workspace is still in use"
-                    if any(
-                        not (forking and token.startswith(FORK_TOKEN))
-                        for token in group.operation_tokens
-                    )
-                    else None
-                ),
-                deadline=time.monotonic() + DRAIN_S,
-            )
-        except BaseException:
-            group.life.end_exclusive_locked(hold)
-            state.arm_idle_if_quiescent(group)
-            raise
+    with state.admitting(group.spec.sandbox_id):
+        finish_thaw(state, group)
+        lifecycle.ensure_running(group, start_seq=start_seq)
+        with state.lock:
+            group, _member = state.member(thread_id)
+            group.lifecycle.admit(Operation.MUTATION)
+            if not group.inspection.running:
+                raise SessionInTransition("the sandbox has just stopped")
+            if any(
+                member.lease_token is not None
+                or member.current_turn is not None
+                or member.lost_run_closes > 0
+                for member in group.members.values()
+            ):
+                raise SessionBusy(RUNS_NOT_ENDED)
+            state.join_run_locked(group, start_seq)
+            hold = group.life.begin_exclusive_locked(ExclusiveHolder.HISTORY)
+            group.idle_deadline = None
+            container_id = group.inspection.container_id
+            slots = [member.resident_slot_id for member in group.members.values()]
+            try:
+                state.wait_while_locked(
+                    lambda: (
+                        "the workspace is still in use"
+                        if any(
+                            not (forking and token.startswith(FORK_TOKEN))
+                            for token in group.operation_tokens
+                        )
+                        else None
+                    ),
+                    deadline=time.monotonic() + DRAIN_S,
+                )
+            except BaseException:
+                group.life.end_exclusive_locked(hold)
+                state.arm_idle_if_quiescent(group)
+                raise
     try:
         try:
+            if before_stop is not None:
+                # A program of the history runs as a member too.
+                wait_for_capture(state, group)
+                before_stop(group)
             manifest = freeze_writers(
                 state, group, group.spec, slots=slots, expected_container_id=container_id
             )

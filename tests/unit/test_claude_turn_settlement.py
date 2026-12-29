@@ -86,7 +86,7 @@ class _ResidentProcess:
     def stderr_text(self) -> str:
         return ""
 
-    def request_prefixes(self) -> list[dict]:
+    def meter_records(self) -> list[Any]:
         """No request meter runs beside this stand-in."""
         return []
 
@@ -1260,7 +1260,7 @@ def test_a_completed_resident_turn_finishes_the_platform_attempt(resident, monke
     assert frame["final_output"] == "All 214 tests pass."
     assert owner.completed == [owner.turn] and owner.aborted == []
     assert exit_code == 0
-    supervisor.settle_shared.assert_called_once()
+    supervisor.send_step.assert_called_once()
     supervisor.abandon_shared.assert_not_called()
     supervisor.interrupt_shared.assert_not_called()
     finish.assert_called_once()

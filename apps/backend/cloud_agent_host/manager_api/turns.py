@@ -163,6 +163,9 @@ class _TurnStream:
             # and normalizes shared writes, and if either fails the runner must see an error
             # frame.
             telemetry = self.close_boundary(completed=True)
+            # The meter's word of the last request can come just after the CLI's own last one.
+            for late in turn.metered_events():
+                yield _event_frame(late, recorder.observe(late), turn.saved_session_id)
             resources = recorder.report(telemetry)
             yield _frame(
                 {

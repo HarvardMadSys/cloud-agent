@@ -15,36 +15,37 @@ export const landingEn = english({
   'landing.flow1': 'Give it a task',
   'landing.flow2': 'Follow the work',
   'landing.flow3': 'Review the result',
-  'landing.examplesLabel': 'Watch a feature',
-  'landing.featureMemory': 'Auto-memory',
-  'landing.featureMemoryDetail': 'Say a rule once. Every later task follows it.',
-  'landing.featureAgentability': 'Agentability',
-  'landing.featureAgentabilityDetail': 'Your portrait tells you what your requests miss.',
   'landing.demoLabel':
     'The {app_name} workspace: a task list, the chat with the agent, and the changes it made',
   'landing.agentsLabel': 'Supported agents',
-  'landing.agentsTitleLead': 'Eight agents.',
-  'landing.agentsTitleTail': 'One workspace.',
-  'landing.agentsDetail': 'Real CLIs, with their own tools and sessions. Pick one for each task.',
-  'landing.continueTitleLead': 'Close the tab.',
-  'landing.continueTitleTail': 'Keep the sandbox.',
-  'landing.continueLede':
-    'Each task keeps its own sandbox: the workspace, what you installed and the agent’s own session. No timeout deletes it, so you can come back days later, from any device, and carry on.',
-  'landing.learnTitleLead': 'Say it once.',
-  'landing.learnTitleTail': 'It remembers.',
-  'landing.learnLede':
-    'Agents save your rules as memories and keep them current. Every later task starts with them, on any of the five agents that share memory.',
-  'landing.agentabilityTitleLead': 'Get better at',
-  'landing.agentabilityTitleTail': 'directing agents.',
-  // One sentence around a link; each part carries its own spacing.
-  'landing.agentabilityLedeBefore':
-    'Agents do their best work on complete requests. Drawing on lessons from ',
-  'landing.courseLink': 'Harvard CS2680',
-  'landing.agentabilityLedeAfter': ', your portrait shows what yours leave out.',
   'landing.freeTitleLead': 'Free sandboxes.',
   'landing.freeTitleTail': 'Free LLM inference.',
   'landing.freeLede':
-    'Bring a browser and a repository. The deployment brings the sandbox and, where it provides models, the inference too.',
+    'Your sandbox is free, and so are the models included here. Have a subscription or API key of your own? Use that too.',
+  'landing.agentsTitleLead': 'Eight agents.',
+  'landing.agentsTitleTail': 'One workspace.',
+  'landing.agentsDetail':
+    'The same agents you would run in your own terminal, together in your browser. Pick one for each task. Some need a subscription of your own.',
+  'landing.teachTitleLead': 'Learn to get more',
+  'landing.teachTitleTail': 'from your agents.',
+  // One paragraph around a link; each part carries its own spacing.
+  'landing.teachLedeBefore':
+    'Clear requests get better results. Tips on your recent requests show you what to add next time, and Improve prompt turns a rough draft into a clear one. To go deeper, see ',
+  'landing.courseLink': 'Harvard CS2680',
+  'landing.teachLedeAfter': ', a course on using and building agents.',
+  'landing.teachDraft': 'Your draft',
+  'landing.teachImproved': 'After Improve prompt',
+  'landing.anywhereTitleLead': 'Work from anywhere.',
+  'landing.anywhereTitleTail': 'It’s all in the cloud.',
+  'landing.anywhereLede':
+    'Your code, tools and conversation stay together in a secure sandbox in the cloud, separate from every other task. Start on your laptop, check in from your phone, and pick up days later where you left off.',
+  'landing.memoryTitleLead': 'One memory,',
+  'landing.memoryTitleTail': 'shared across agents.',
+  'landing.memoryLede':
+    'Tell Claude Code how your project does things, and Codex, pi, OpenCode and Kilo Code will know it too. Have a rule for every project? Just say so.',
+  'landing.memoryTold': 'You tell Claude Code',
+  'landing.memoryRule': 'Always run the tests before you commit.',
+  'landing.memoryShared': 'These agents know it too',
   'landing.closingTitle': 'What’s next on your list?',
   'landing.acknowledgementsTitle': 'With thanks for the support of',
 
@@ -126,20 +127,19 @@ export const landingEn = english({
     'Add tests for the CSV export, including empty files. Always run make check before you commit.',
   'landing.demo.memory.answer':
     'An empty file dropped the header row. Fixed in `csv.ts`, and `make check` passes. I saved your rule as a memory for later tasks.',
-  'landing.demo.memory.caption1': 'The task states a rule: run make check before every commit.',
-  'landing.demo.memory.caption2': 'It saves the rule as a memory, then follows it.',
-  'landing.demo.memory.caption3':
-    'Review the diff and open a draft PR. Later tasks follow the rule too.',
+  'landing.demo.memory.caption1': 'Describe the task in your own words.',
+  'landing.demo.memory.caption2':
+    'The agent remembers your rule, writes the code and runs the tests.',
+  'landing.demo.memory.caption3': 'Look over the changes, then ask for a pull request.',
   'landing.demo.agentability.title': 'Share one retry helper',
   'landing.demo.agentability.draft': 'pull the duplicated retry logic into one helper',
   'landing.demo.agentability.prompt':
-    'Objective: pull the duplicated retry logic into one shared helper.\nRequirements: every caller keeps its current behavior.\nSuccess criteria: tests show the helper gives up after 3 attempts.',
+    'Objective: pull the duplicated retry logic into one shared helper.\nRequirements: every caller keeps its current behavior.\nSuccess criteria: tests show when it recovers and when it gives up.',
   'landing.demo.agentability.answer':
-    'Three callers now share `withRetry` and behave as before. Tests show it gives up after 3 attempts, and as your memory asks, `make check` passes.',
+    'Three callers now share `withRetry` and behave as before. Tests show it recovers from two failures and gives up after 3 attempts. As your memory asks, `make check` passes.',
   'landing.demo.agentability.caption1':
-    'Your portrait’s tip asks for a success check. Improve prompt adds it to the draft.',
+    'Start with a rough draft. Improve prompt turns it into a clear request.',
   'landing.demo.agentability.caption2':
-    'OpenCode runs make check unasked: it follows the rule Claude Code saved.',
-  'landing.demo.agentability.caption3':
-    'The tests prove the success check the improved prompt asked for.',
+    'This time it’s OpenCode, and it already knows the rule you gave Claude Code.',
+  'landing.demo.agentability.caption3': 'Check the result against what you asked for.',
 } as const);

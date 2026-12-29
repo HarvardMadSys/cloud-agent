@@ -22,13 +22,15 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import AgentVersions, { agentName } from './AgentVersions';
 import {
   ApplicationSettingsCategory,
+  ApplicationSettingsEditing,
   ApplicationSettingsFeedback,
+  ApplicationSettingsOutline,
+  countIn,
   RefreshSettingsButton,
   useApplicationSettings,
   type ApplicationSettingsState,
 } from './ApplicationSettings';
 import GitHubAppSetupCard, { GITHUB_APP_CATEGORY } from './GitHubAppSetupCard';
-import { ProvidedModelsPanel } from './ProvidedModels';
 import type { ReviewOutcome } from './ReviewChangesDialog';
 import SandboxDefaults from './SandboxDefaults';
 import { AdminTokensPanel } from './AdminTokens';
@@ -63,8 +65,9 @@ import { runnerPool } from '../reads/servers';
 import { archiveSettings as archiveSettingsRead } from '../reads/settings';
 import type { NamedHost } from '../hosts/HostSettings';
 import { runtimeMenu, serverInventory } from '../hosts/format';
-import { Below, GroupOutline, Outlined } from '../outlines';
+import { Below, Outlined } from '../outlines';
 import { accessDenied, AdminRequired } from '../shared';
+import '@/lib/i18n/dictionaries/providedModels';
 
 const OTHER_SETTINGS_TABS = [
   { id: 'compute', label: 'Compute' },
@@ -76,7 +79,6 @@ const OTHER_SETTINGS_TABS = [
 /** The tabs an address may ask for before the settings are read. */
 const EXPECTED_TABS = new Set<string | null>([
   null,
-  'models',
   ...OTHER_SETTINGS_TABS.map(({ id }) => id),
   ...EXPECTED_CATEGORIES.map(categoryTabKey),
 ]);
@@ -139,6 +141,16 @@ function categoriesShown(
 ): readonly string[] {
   if (!snapshot && EXPECTED_TABS.has(queryTab)) return EXPECTED_CATEGORIES;
   return [...groups.keys()].filter((category) => !HOSTED_CATEGORIES.has(category));
+}
+
+/** How many application settings are not saved, by the tab that shows them. */
+function unsavedInTabs(settings: ApplicationSettingsState): ReadonlyMap<string, number> {
+  const tabs = new Map<string, number>();
+  for (const category of settings.groups.keys()) {
+    const tab = applicationCategoryTab(category);
+    tabs.set(tab, (tabs.get(tab) ?? 0) + countIn(settings, category).unsaved);
+  }
+  return tabs;
 }
 
 /** Another page may have read the settings already: a read that is under way then hides nothing. */
@@ -207,8 +219,6 @@ function useKeptServerSettings() {
 /** Unmounted once a read or a save says admin access is gone, which stops every poll. */
 function SettingsView({ onDenied }: { onDenied: () => void }) {
   const { locale, t } = useLocale();
-  // The page is English; the Models tab is in the administrator's language.
-  const modelsLang = LOCALE_HTML_LANG[locale];
   const queryTab = useSearchParams().get('tab');
   const content = useRef<HTMLDivElement>(null);
   const [searchTarget, setSearchTarget] = useState<string | null>(null);
@@ -260,16 +270,8 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   const categoryTabs = applicationCategories.length
     ? applicationCategories.map((category) => ({ id: categoryTabKey(category), label: category }))
     : [{ id: 'application', label: 'Application' }];
-  const settingsTabs = orderSettingsTabs([
-    ...categoryTabs,
-    ...OTHER_SETTINGS_TABS,
-    {
-      id: 'models',
-      label: t('adminModels.tab'),
-      lang: modelsLang,
-    },
-  ]);
-  // Never a tab such as Models that reads the server when it is shown.
+  const settingsTabs = orderSettingsTabs([...categoryTabs, ...OTHER_SETTINGS_TABS]);
+  // Never a tab such as Admin tokens that reads the server when it is shown.
   const firstApplicationTab = settingsTabs.find(({ id }) =>
     categoryTabs.some((tab) => tab.id === id),
   )!;
@@ -414,6 +416,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   const definitions = pool?.host_setting_definitions ?? [];
   const showHostStatus = selectedTab === 'versions' || selectedTab === 'sandbox';
   const versionMenu = runtimeMenu(servers.map(({ host }) => host));
+  const appliedSettings = new Set(applicationSettings.editor.fields.map(({ key }) => key));
   const searchItems = [
     ...buildSettingsSearchItems({
       snapshot: applicationSettings.snapshot,
@@ -425,12 +428,13 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
         ]),
       ],
       archiveAvailable: archiveSettings !== null,
-      isSettingVisible: applicationSettings.isSettingVisible,
+      isSettingVisible: (key) => appliedSettings.has(key),
     }),
-    providedModelsSearchItem(t, modelsLang),
+    providedModelsSearchItem(t, LOCALE_HTML_LANG[locale]),
   ];
 
   const selectSearchResult = (item: SettingsSearchItem) => {
+    if (item.href !== undefined) return;
     if (item.applicationKey) {
       setSearchTarget(null);
       applicationSettings.revealSetting(item.applicationKey);
@@ -487,6 +491,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
         <div className="lg:sticky lg:top-5 lg:w-40 lg:shrink-0">
           <SettingsSectionNav
             tabs={settingsTabs}
+            unsaved={unsavedInTabs(applicationSettings)}
             selected={selectedTab}
             onSelect={selectTab}
             nav={sectionNav}
@@ -539,7 +544,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
               name="admin:settings"
               loading={isUnread(applicationSettings)}
               label="Loading application settings…"
-              outline={<GroupOutline rows={4} row="h-[53px]" />}
+              outline={<ApplicationSettingsOutline />}
               mounted
             >
               <ApplicationSettingsFeedback settings={applicationSettings} />
@@ -691,13 +696,6 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
             </Below>
           </div>
           <AdminTokensPanel selected={selectedTab === 'admin-tokens'} onAccessDenied={fail} />
-          <ProvidedModelsPanel selected={selectedTab === 'models'} onAccessDenied={fail}>
-            <HostedApplicationSettings
-              settings={applicationSettings}
-              tab="models"
-              selected={selectedTab === 'models'}
-            />
-          </ProvidedModelsPanel>
           <div
             role="tabpanel"
             id="admin-settings-panel-compute"
@@ -717,6 +715,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
               }
             />
           </div>
+          <ApplicationSettingsEditing settings={applicationSettings} />
         </div>
       </div>
     </AdminPage>

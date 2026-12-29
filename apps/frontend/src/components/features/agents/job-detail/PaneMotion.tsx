@@ -17,16 +17,10 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { AroundChange } from '@/lib/aroundChange';
 import { playFadeIn } from '@/lib/fade';
-import { menuOpenIn } from '@/lib/geometry';
 import { afterLayout } from '@/lib/glide';
 import { drawnNow, leaveItself, type Drawn, type Leaving } from '@/lib/leaveItself';
-import {
-  fadeAllowed,
-  motionAllowed,
-  UI_DURATION_SMOOTH_MS,
-  UI_SHIFT_LG_PX,
-  UI_SPRING_SMOOTH,
-} from '@/lib/motion';
+import { fadeAllowed, motionAllowed, UI_SHIFT_LG_PX } from '@/lib/motion';
+import { playSlide, playSlideAcross } from '@/lib/slide';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
 /** Names a pane of the row, so that this finds it: a child of the row, whose value is its name. */
@@ -203,14 +197,7 @@ class PaneMotionController {
     const animations = parts.map((part) => playFadeIn(part, { from }));
     if (motionAllowed(pane)) {
       const x = was?.x ?? UI_SHIFT_LG_PX;
-      for (const part of parts) {
-        animations.push(
-          part.animate([{ transform: `translateX(${x}px)` }, { transform: 'translateX(0)' }], {
-            duration: UI_DURATION_SMOOTH_MS,
-            easing: UI_SPRING_SMOOTH,
-          }),
-        );
-      }
+      for (const part of parts) animations.push(playSlide(part, { x }));
     }
     this.track(pane, animations);
   }
@@ -263,19 +250,12 @@ class PaneMotionController {
   private slideColumn(column: HTMLElement, scroller: HTMLElement, from: number) {
     const box = column.getBoundingClientRect();
     const by = from - box.left;
-    // A popup open in the column is placed against the window, which a column
-    // with a transform would take the place of.
-    if (Math.abs(by) < 1 || menuOpenIn(column)) return;
+    if (Math.abs(by) < 1) return;
     const opened: HTMLElement[] = [];
     const view = scroller.getBoundingClientRect();
     const inner = isTall(box, view) ? partsInView(column, view, opened) : null;
     const parts = inner ?? [column];
-    const animations = parts.map((part) =>
-      part.animate([{ translate: `${by}px` }, { translate: '0px' }], {
-        duration: UI_DURATION_SMOOTH_MS,
-        easing: UI_SPRING_SMOOTH,
-      }),
-    );
+    const animations = parts.map((part) => playSlideAcross(part, by));
     const glide = { scroller, parts, animations, opened };
     this.glide = glide;
     scroller.setAttribute(GLIDING, '');
@@ -304,18 +284,6 @@ class PaneMotionController {
     glide.scroller.removeAttribute(GLIDING);
     for (const part of glide.opened) part.style.removeProperty('overflow-clip-margin');
     for (const animation of glide.animations) animation.cancel();
-  }
-
-  /**
-   * Ends what moves `target`, before it opens something. A popup is placed
-   * against the window, and an ancestor with a transform would take the
-   * window's place for as long as it moved.
-   */
-  settleAround(target: Element) {
-    if (this.column()?.contains(target)) this.settleColumn();
-    for (const pane of [...this.entering.keys()]) {
-      if (pane.contains(target)) this.cancelEntrance(pane);
-    }
   }
 
   /** Ends everything where it was going. */
@@ -372,15 +340,9 @@ export function PaneMotion({
     if (!row) return undefined;
     const motion = new PaneMotionController(row);
     controller.current = motion;
-    const onPress = (event: Event) => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('[aria-haspopup]')) motion.settleAround(target);
-    };
     const stop = () => motion.stop();
-    row.addEventListener('click', onPress, true);
     window.addEventListener('resize', stop);
     return () => {
-      row.removeEventListener('click', onPress, true);
       window.removeEventListener('resize', stop);
       motion.stop();
       controller.current = null;

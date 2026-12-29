@@ -20,6 +20,8 @@ def _emails(value: str) -> bool:
     return all("@" in item and " " not in item.strip() for item in value.split(",") if item.strip())
 
 
+_TERMS_TEXT_LENGTH = 50_000
+
 ACCOUNT_SETTINGS: tuple[Setting, ...] = (
     Setting(
         "accounts.signup_enabled",
@@ -84,8 +86,9 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         CATEGORY,
         "",
         env="AGENT_LOCAL_TERMS_TEXT",
-        description="Shown on the /terms page and in the sign-up consent step, when no Terms URL is "
-        "set. Plain text; blank lines separate paragraphs.",
+        maximum_length=_TERMS_TEXT_LENGTH,
+        description="Shown on /terms and at sign-up when no Terms URL is set. Plain text, at most "
+        f"{_TERMS_TEXT_LENGTH:,} characters; blank lines separate paragraphs.",
     ),
     Setting(
         "accounts.admin_emails",
@@ -190,7 +193,9 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         CATEGORY,
         "smtp",
         env="AGENT_LOCAL_EMAIL_PROVIDER",
-        description="smtp or tencent_ses. No fallback between them.",
+        choices=("smtp", "tencent_ses"),
+        keep_refused_saved_value=True,
+        description="Mail that one cannot send never goes through the other.",
     ),
     Setting("accounts.smtp_host", "SMTP host", CATEGORY, "", env="AGENT_SMTP_HOST"),
     Setting(
@@ -222,8 +227,9 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         CATEGORY,
         "starttls",
         env="AGENT_SMTP_SECURITY",
-        description="starttls, tls (implicit) or none (a local relay). Anything else leaves "
-        "mail unconfigured rather than falling back to plain SMTP.",
+        choices=("starttls", "tls", "none"),
+        keep_refused_saved_value=True,
+        description="tls is implicit TLS. none sends unencrypted, for a local relay.",
     ),
     Setting(
         "accounts.tencent_ses_region",

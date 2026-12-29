@@ -1,0 +1,13 @@
+{
+  "why": "A Stop has no length, and a process is found after it ended. Each is one record.",
+  "records": [
+    {"record": "open", "no": 1, "kind": "event", "name": "stopped_by_owner", "at": "2026-12-29T10:00:05.000000+00:00", "state": "done"},
+    {"record": "open", "no": 2, "kind": "process", "name": "/usr/bin/make", "at": "2026-12-29T10:00:01.000000+00:00", "clock": "exact", "state": "failed", "duration_ms": 420, "facts": {"pid": 71, "exit_code": 2, "calls": []}}
+  ],
+  "spans": [
+    {"no": 0, "kind": "attempt", "name": null, "parent": 0, "agent": null, "state": "open", "started_at": null, "duration_ms": null, "clock": "read", "facts": {}, "opened": 0, "ended": null},
+    {"no": 1, "kind": "event", "name": "stopped_by_owner", "parent": 0, "agent": null, "state": "done", "started_at": "2026-12-29T10:00:05.000000+00:00", "duration_ms": null, "clock": "read", "facts": {}, "opened": 1, "ended": 1},
+    {"no": 2, "kind": "process", "name": "/usr/bin/make", "parent": 0, "agent": null, "state": "failed", "started_at": "2026-12-29T10:00:01.000000+00:00", "duration_ms": 420, "clock": "exact", "facts": {"pid": 71, "exit_code": 2, "calls": []}, "opened": 2, "ended": 2}
+  ],
+  "outputs": {}
+}

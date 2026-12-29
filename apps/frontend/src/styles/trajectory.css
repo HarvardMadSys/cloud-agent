@@ -1,0 +1,21 @@
+/*
+ * In a narrow column the folded overview's heading keeps only its chevron, and the lanes take the
+ * width that is left.
+ */
+.trajectory-overview-strip {
+  container: overview-strip / inline-size;
+}
+@container overview-strip (width < 22rem) {
+  .trajectory-strip-title {
+    @apply sr-only;
+  }
+}
+
+.trajectory-toolbar {
+  container: trajectory-toolbar / inline-size;
+}
+@container trajectory-toolbar (width < 54rem) {
+  .trajectory-toolbar-word {
+    @apply sr-only;
+  }
+}

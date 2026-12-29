@@ -150,14 +150,12 @@ async def test_a_fork_of_an_earlier_turn_copies_the_files_that_turn_left(
 
     class SandboxManager(_RegisteringManager):
         def __init__(self) -> None:
-            self.native_turns: list[tuple[int, int | None]] = []
+            self.native_turns: list[tuple[int, Any]] = []
             self.copies: list[dict[str, Any] | None] = []
 
         async def fork_shared_session(self, source_thread_id: str, **kwargs: Any):
             self.copies.append(kwargs["copy_to"])
-            self.native_turns.append(
-                (kwargs["source_native_turn_no"], kwargs["latest_native_turn_no"])
-            )
+            self.native_turns.append((kwargs["source_native_turn_no"], kwargs["numbered"]))
             return {
                 "operation_id": kwargs["operation_id"],
                 "sandbox_id": kwargs["identity"]["sandbox_id"],

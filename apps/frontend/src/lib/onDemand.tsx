@@ -1,11 +1,27 @@
 'use client';
 
-import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
+import { whenIdle } from './whenIdle';
+
+interface Arrival {
+  /** Whether the code is there. */
+  arrived: () => boolean;
+  /** Calls `tell` when it comes, until the function returned is called. */
+  onArrival: (tell: () => void) => () => void;
+}
 
 type OnDemand<P> = ComponentType<P> & {
   /** Download the code before the component is needed. After a failure it may be called again. */
   load: () => Promise<void>;
-};
+  /** Take the component from a page that brings its code itself, which then never waits for it. */
+  provide: (component: ComponentType<P>) => void;
+} & Arrival;
 
 export interface Waiting {
   failed: boolean;
@@ -27,20 +43,32 @@ export function onDemand<P extends object>(
   waiting: (props: P, state: Waiting) => ReactNode,
 ): OnDemand<P> {
   let Loaded: ComponentType<P> | undefined;
+  const waits = new Set<() => void>();
+  const provide = (component: ComponentType<P>) => {
+    Loaded = component;
+    waits.forEach((tell) => tell());
+  };
   const load = async () => {
-    Loaded ??= await importer();
+    if (Loaded) return;
+    const component = await importer();
+    // A page may have brought it meanwhile.
+    if (!Loaded) provide(component);
+  };
+  const arrival: Arrival = {
+    arrived: () => Loaded !== undefined,
+    onArrival: (tell) => {
+      waits.add(tell);
+      return () => waits.delete(tell);
+    },
   };
   function OnDemandComponent(props: P) {
-    const [ready, setReady] = useState(Loaded !== undefined);
+    const ready = useArrived(arrival);
     const [attempt, setAttempt] = useState(1);
     const [failures, setFailures] = useState(0);
     useEffect(() => {
       if (ready) return undefined;
       let current = true;
-      load().then(
-        () => current && setReady(true),
-        () => current && setFailures(attempt),
-      );
+      load().catch(() => current && setFailures(attempt));
       return () => {
         current = false;
       };
@@ -49,7 +77,13 @@ export function onDemand<P extends object>(
     const retry = failures > 0 ? () => setAttempt(failures + 1) : undefined;
     return <>{waiting(props, { failed: failures === attempt, retry })}</>;
   }
-  return Object.assign(OnDemandComponent, { load });
+  return Object.assign(OnDemandComponent, { load, provide, ...arrival });
+}
+
+/** Whether a part's code is there, for what stands around it: both are drawn as it comes. */
+export function useArrived({ arrived, onArrival }: Arrival): boolean {
+  // The server too draws what a page brought itself.
+  return useSyncExternalStore(onArrival, arrived, arrived);
 }
 
 /** Download `component`'s code once the reader could ask for it. */
@@ -58,4 +92,38 @@ export function useLoadWhen(reachable: boolean, component: { load: () => Promise
     // Opening it downloads again, and shows a failure then.
     if (reachable) component.load().catch(() => undefined);
   }, [reachable, component]);
+}
+
+const ASK_AGAIN_MS = 60_000;
+
+/** Asks again after a minute, and when the network is back or the page is hidden or shown. */
+function AskAgain({ retry }: { retry: () => void }) {
+  useEffect(() => {
+    const timer = setTimeout(retry, ASK_AGAIN_MS);
+    window.addEventListener('online', retry);
+    document.addEventListener('visibilitychange', retry);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', retry);
+      document.removeEventListener('visibilitychange', retry);
+    };
+  }, [retry]);
+  return null;
+}
+
+/** A part that nobody can see is missing: after a failed download it asks again by itself. */
+export function onDemandUnseen(importer: () => Promise<ComponentType<object>>): OnDemand<object> {
+  return onDemand<object>(importer, (_, { failed, retry }) =>
+    failed && retry ? <AskAgain retry={retry} /> : null,
+  );
+}
+
+/** Such a part, downloaded and mounted once the page has opened and is idle. */
+export function onceIdle(importer: () => Promise<ComponentType<object>>): ComponentType {
+  const Part = onDemandUnseen(importer);
+  return function OnceIdle() {
+    const [idle, setIdle] = useState(false);
+    useEffect(() => whenIdle(() => setIdle(true)), []);
+    return idle ? <Part /> : null;
+  };
 }

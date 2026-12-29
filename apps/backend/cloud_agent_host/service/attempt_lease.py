@@ -28,6 +28,11 @@ from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from pydantic import BaseModel
+
+    from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
+    from cloud_agent_shared.contract.call import Call
+
 logger = get_logger("cloud_agent_host.runner")
 
 HEARTBEAT_INTERVAL_S = 30.0
@@ -61,19 +66,31 @@ def pause_unless(seconds: float, stopped: Callable[[], bool]) -> bool:
     return False
 
 
-def _retry_lifecycle_receipt(
-    operation: str, job_id: str, call: Callable[[], Any], *, heart: Heartbeater
-) -> Any:
-    """Retry only idempotent lifecycle receipts, never prompt delivery.
+def _retry_lifecycle_receipt[Request: BaseModel](
+    operation: str,
+    job_id: str,
+    supervisor: SandboxManagerClient,
+    call: Call[Request, Any],
+    thread_id: str,
+    request: Request,
+    *,
+    heart: Heartbeater,
+) -> dict[str, Any]:
+    """Send ``call`` about ``thread_id``, a step that may be repeated, until it is answered.
 
     A sandbox manager that does not answer in time is busy and keeps the turn's session, so it is
     asked for one lease length. One that cannot be reached has stopped, and its session is gone:
     three tries.
+
+    Raises:
+        ValueError: ``call`` may not be repeated, as the delivery of a prompt may not.
     """
+    if not call.repeatable:
+        raise ValueError(f"{call.method} {call.path} may not be repeated")
     started = time.monotonic()
     for attempt in itertools.count(1):
         try:
-            return call()
+            return supervisor.send_step(call, thread_id, request)
         except (httpx.TransportError, httpx.HTTPStatusError, SandboxManagerError) as exc:
             status = (
                 exc.response.status_code

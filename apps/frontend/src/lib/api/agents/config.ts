@@ -12,14 +12,8 @@ export type ModelConnectionOptionApi = Sent<ApiSchemas['ModelConnectionOption']>
 export type ProvidedModelNoteApi = Sent<ApiSchemas['ProvidedModelNote']>;
 
 /**
- * Millionths of a US dollar per million tokens. Zero is a listed price; a model with none listed
- * has no entry.
- */
-export type ProvidedModelPriceApi = Sent<ApiSchemas['ProvidedModelPrice']>;
-
-/**
  * A connection the deployment provides to every admitted owner (`oconn_…`); lists only models that
- * an agent can use.
+ * an agent can use. `model_prices`: zero is a listed price; a model with none listed has no entry.
  */
 export type ProvidedModelSourceApi = Sent<ApiSchemas['ProvidedModelSource']>;
 

@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from tests.support.process_backend import ProcessBackend, on_processes
 from tests.unit.test_runner_host_service import (
     FakeHandle,
     _delivered_job,
@@ -22,7 +23,6 @@ from tests.unit.test_runner_host_service import (
 )
 
 from cloud_agent_host import runner
-from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.service import host_service, runner_stop, turn_launch
 from cloud_agent_host.service.host_runtime import (
     LAUNCH_NOT_STARTED,
@@ -577,16 +577,18 @@ def test_a_service_given_its_own_launcher_starts_no_spare(service, monkeypatch):
 # ── Real children ──────────────────────────────────────────────────────
 
 
-def test_a_real_spare_retired_without_a_turn_runs_nothing_the_canary_runs(monkeypatch):
+def test_a_real_spare_retired_without_a_turn_runs_nothing_the_canary_runs():
     """The same command with and without ``--spare``, given empty input."""
-    monkeypatch.setenv("AGENT_SANDBOX_BACKEND", "process")
-    monkeypatch.delenv("AGENT_SANDBOX_ALLOW_UNISOLATED", raising=False)
     outcomes: dict[bool, tuple[int, str]] = {}
     for spare in (False, True):
         read_fd, write_fd = os.pipe()
         try:
             argv = turn_launch.turn_argv(write_fd, worker_id="runner-a", spare=spare, **_CONFIG)
-            process = subprocess.Popen(argv, stdin=subprocess.PIPE, pass_fds=(write_fd,))
+            process = subprocess.Popen(
+                on_processes(argv, acknowledged_unsafe=False),
+                stdin=subprocess.PIPE,
+                pass_fds=(write_fd,),
+            )
         finally:
             os.close(write_fd)
         assert process.stdin is not None
@@ -604,15 +606,13 @@ def test_a_real_spare_retired_without_a_turn_runs_nothing_the_canary_runs(monkey
 
 def test_a_real_spare_takes_its_turn_and_the_next_one_waits(monkeypatch):
     """Answered as a cold child would answer, with no cold child started."""
-    monkeypatch.setenv("AGENT_SANDBOX_BACKEND", "process")
-    monkeypatch.setenv("AGENT_SANDBOX_ALLOW_UNISOLATED", "1")
     # However slowly a loaded machine imports, the retired spare exits by itself.
     monkeypatch.setattr(turn_launch, "SPARE_RETIRE_WAIT_S", 120.0)
     real = subprocess.Popen
     started: list[tuple[list[str], subprocess.Popen[bytes]]] = []
 
     def recorded(argv: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
-        process = real(argv, **kwargs)
+        process = real(on_processes(argv, acknowledged_unsafe=True), **kwargs)
         started.append((list(argv), process))
         return process
 

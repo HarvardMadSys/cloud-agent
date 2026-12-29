@@ -811,8 +811,9 @@ gives the reason.
 - **A server without a confirmed slot limit** that still reports delays growth for
   the same 15 minutes, then no longer does while another server has one. It keeps
   counting toward the minimum.
-- **A server short of storage.** Below its
-  [storage reserve](operations.md#how-full-is-the-sandbox-storage) a server runs
+- **A server short of storage or memory.** Below its
+  [storage reserve](operations.md#how-full-is-the-sandbox-storage), or
+  [short of memory](operations.md#when-a-server-runs-short-of-memory), a server runs
   its own chats and takes no new sandbox. The pool sizes it like the others and
   keeps it while chats are on it. Its free slots do not count for new chats and
   restores, so these make the pool grow.

@@ -14,14 +14,15 @@ from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.chat_sandbox_exec import install_once
 from cloud_agent_host.container.chat_sandbox_models import RuntimeNotDownloaded
-from cloud_agent_host.container.sandbox import runtime_bin_dir
+from cloud_agent_host.container.sandbox import runtime_bin_dir, runtime_menus
 from cloud_agent_host.member_setup.tree_copy import has_root_marker, staged_tree
 from cloud_agent_host.runtime_images import discover, image_id, short_id
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 
 if TYPE_CHECKING:
-    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
 
 #: Written last, so a copy interrupted half-way is never mistaken for a whole.
 MARKER = ".freeinference-runtime"
@@ -59,14 +60,19 @@ os.replace(path + ".tmp", path)
 """
 
 
-def _source_image(manager: ChatSandboxManager, runtime_id: str, version: str) -> str:
-    """This host's build of the version, on today's sandbox image if there is one."""
-    backend = manager.backend
+def _source_image(commands: SandboxCommands, runtime_id: str, version: str) -> str:
+    """An image of this host that holds the version: a build of it, or today's sandbox image.
+
+    Of several builds, the one on today's sandbox image.
+    """
+    backend = commands.backend
     builds = [
         image
         for image in discover(backend.docker_binary, backend.sandbox_namespace)
         if (image.runtime, image.version) == (runtime_id, version)
     ]
+    if not builds and version in backend.image_menu().get(runtime_id, []):
+        return backend.image
     if not builds:
         raise RuntimeNotDownloaded(
             f"{runtime_id} {version} is not downloaded on this host; "
@@ -79,52 +85,68 @@ def _source_image(manager: ChatSandboxManager, runtime_id: str, version: str) ->
     return builds[0].ref
 
 
-def _marker(manager: ChatSandboxManager, runtime_id: str, version: str) -> str | None:
-    """Where a chat's copy of ``version`` is marked whole; ``None`` for one it needs no copy of."""
+def _marker(
+    commands: SandboxCommands, spec: ChatSandboxSpec, runtime_id: str, version: str
+) -> str | None:
+    """Where a chat's copy of ``version`` is marked whole; ``None`` for one it needs no copy of.
+
+    That is for the chat's own container to say, whose image can be older than the host's: the
+    version it was made with has no marker, and the host may hold it nowhere else. The container
+    that the start proved is held in memory; only one not proven yet is inspected.
+    """
     if runtime_id not in downloadable_runtimes():
         return None
-    if version in manager.backend.image_menu().get(runtime_id, []):
+    container = commands.exact.proven.get(spec) or commands.exact.require(spec)
+    if version in runtime_menus(container.labels).get(runtime_id, []):
         return None
     return f"{runtime_bin_dir(runtime_id, version).removesuffix('/bin')}/{MARKER}"
 
 
 def ensure_downloaded_runtime_once(
-    manager: ChatSandboxManager, spec: ChatSandboxSpec, runtime_id: str, version: str
+    commands: SandboxCommands, spec: ChatSandboxSpec, runtime_id: str, version: str
 ) -> None:
-    """Run :func:`ensure_downloaded_runtime` under the chat's install lock, once per container.
+    """Do :func:`ensure_downloaded_runtime` under the chat's install lock, once per container.
 
     No member can change or remove a copy or its marker, so one found holds for
     the container's life.
     """
-    marker = _marker(manager, runtime_id, version)
+    marker = _marker(commands, spec, runtime_id, version)
     if marker is not None:
         install_once(
-            manager,
+            commands,
             spec,
             marker,
-            lambda: ensure_downloaded_runtime(manager, spec, runtime_id, version),
+            lambda: _install(commands, spec, runtime_id, version, marker),
         )
 
 
 def ensure_downloaded_runtime(
-    manager: ChatSandboxManager, spec: ChatSandboxSpec, runtime_id: str, version: str
+    commands: SandboxCommands, spec: ChatSandboxSpec, runtime_id: str, version: str
 ) -> None:
     """Make ``version`` runnable in this chat; a no-op when it already is."""
-    marker = _marker(manager, runtime_id, version)
-    if marker is None or has_root_marker(manager, spec, marker, version):
+    marker = _marker(commands, spec, runtime_id, version)
+    if marker is not None:
+        _install(commands, spec, runtime_id, version, marker)
+
+
+def _install(
+    commands: SandboxCommands, spec: ChatSandboxSpec, runtime_id: str, version: str, marker: str
+) -> None:
+    """Copy ``version`` into this chat unless ``marker`` says that a whole copy is there."""
+    if has_root_marker(commands, spec, marker, version):
         return
     prefix = marker.removesuffix(f"/{MARKER}")
     stage = f"/opt/runtimes/{runtime_id}/.install-{secrets.token_hex(8)}"
     with staged_tree(
-        manager,
+        commands,
         spec,
-        image=lambda: _source_image(manager, runtime_id, version),
+        image=lambda: _source_image(commands, runtime_id, version),
         source=prefix,
         stage=stage,
         what=f"{runtime_id} {version}",
         copy_timeout_s=_COPY_TIMEOUT_S,
     ):
-        activated = manager.exec_capture(
+        activated = commands.exec_capture(
             spec,
             ["/usr/bin/python3", "-I", "-c", _ACTIVATE, stage, prefix, version, MARKER],
             workdir="/",

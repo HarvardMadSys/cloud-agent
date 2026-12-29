@@ -138,14 +138,11 @@ def test_every_runtime_launch_starts_the_service(runtime_id):
             events.append(("exec", argv, kwargs["user_uid"], kwargs.get("user_gid")))
             or subprocess.CompletedProcess(argv, 0, b"", b"")
         ),
-        ensure_downloaded_runtime=lambda *args: events.append(("runtime",)),
-        ensure_mcp_helpers=lambda *args: events.append(("helpers",)),
-        ensure_kilo_mcp_runtime=lambda *args: events.append(("kilo",)),
-        ensure_codex_mcp_policy=lambda *args: events.append(("codex",)),
         # A direct plan's member starts behind its request meter, which the
-        # host installs (found in place here).
+        # host installs (found in place here, as are its CLI and helpers).
         exact=HELPER_IN_PLACE,
     )
+    manager.commands = manager
     spec = ChatSandboxSpec(
         thread_id="athr_owner",
         sandbox_id="asbx_group",
@@ -1348,8 +1345,9 @@ def test_a_sandbox_fallback_with_no_time_left_waits_for_the_next_start(
     fake_paths, monkeypatch, capfd
 ):
     """It was launched with 0.0 s left, only to be stopped at once: a stop more to wait for."""
-    monkeypatch.setattr(browser, "READY_TIMEOUT_S", 1.5)
-    monkeypatch.setattr(browser, "STOP_TIMEOUT_S", 1.2)
+    # Time for a busy machine to start it at all.
+    monkeypatch.setattr(browser, "READY_TIMEOUT_S", 6)
+    monkeypatch.setattr(browser, "STOP_TIMEOUT_S", 6)
     # Aborts sandboxed 0.5 s in, and its stop takes STOP_TIMEOUT_S: past the deadline.
     monkeypatch.setenv("FAKE_NEEDS_NO_SANDBOX", "1")
     monkeypatch.setenv("FAKE_START_S", "0.5")

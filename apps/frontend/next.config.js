@@ -28,6 +28,11 @@ const SECURITY_HEADERS = [
 // release image or a local `npm run build` keeps them.
 const skipBuildChecks = process.env.CLOUD_AGENT_BUILD_SKIP_CHECKS === '1';
 
+// VS Code takes more than half of a build's time. CI builds a pull request without it when the
+// change is to none of its files (`scripts/ci_affected.py`). Where the editor would open, such a
+// build says that the page could not be displayed.
+const withoutVsCode = process.env.CLOUD_AGENT_BUILD_WITHOUT_VSCODE === '1';
+
 const SHELL = 'app/(agents)/layout';
 
 /**
@@ -137,6 +142,16 @@ const VSCODE_WORKER_RULE = {
   loader: require.resolve('./scripts/vscode-worker-loader.js'),
 };
 
+/**
+ * Keeps VS Code out of both server compiles, for Node.js and for the edge. It runs in the browser
+ * alone (`ssr: false`), and was more than half of the modules compiled for the server. A module
+ * that needs it throws if a server ever loads it. The page of the extensions' frame is asked for
+ * by a name of its own (`serveExtensionHost`), so the route that serves it still gets it.
+ */
+function leaveOutVsCode(config, webpack) {
+  config.plugins.push(new webpack.IgnorePlugin({ resourceRegExp: /^@codingame\// }));
+}
+
 /** The page of the frame that extensions run in, as the route that serves it reads it. */
 const EXTENSION_HOST_PAGE = require
   .resolve('@codingame/monaco-vscode-extensions-service-override')
@@ -172,6 +187,7 @@ const nextConfig = {
   typescript: { ignoreBuildErrors: skipBuildChecks },
   webpack(config, { dev, isServer, webpack }) {
     leaveOutNodeParts(config, webpack);
+    if (isServer || withoutVsCode) leaveOutVsCode(config, webpack);
     if (!dev && !isServer) {
       sendShellOnce(config);
       sendVsCodeAsOne(config);
@@ -190,11 +206,25 @@ const nextConfig = {
   async headers() {
     return [{ source: '/:path*', headers: SECURITY_HEADERS }];
   },
-  // Where the Usage page was. Not a page that calls `redirect()`: that one moves the reader in the
-  // browser, and a section the link names is then not scrolled to. Temporary, so that no browser
-  // keeps it for good.
+  // Where the Usage page and the mail to accounts were. Not a page that calls `redirect()`: that
+  // one moves the reader in the browser, and a section the link names is then not scrolled to.
+  // Temporary, so that no browser keeps it for good.
   async redirects() {
-    return [{ source: '/settings/usage', destination: '/usage', permanent: false }];
+    return [
+      { source: '/settings/usage', destination: '/usage', permanent: false },
+      {
+        source: '/admin/users/mail',
+        destination: '/admin/users/announcements',
+        permanent: false,
+      },
+      // A tab of the settings until it got a page.
+      {
+        source: '/admin/settings',
+        has: [{ type: 'query', key: 'tab', value: 'models' }],
+        destination: '/admin/models',
+        permanent: false,
+      },
+    ];
   },
 };
 

@@ -12,15 +12,16 @@ from typing import Any
 import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.archive_policy import hooked_supervisor
+from tests.support.process_backend import ProcessBackend
 from tests.unit.test_chat_group_network import _NAMESPACE, FakeDocker, FakeGuard, _config
 
-from cloud_agent_host.container import chat_sandbox_members
+from cloud_agent_host.container import sandbox_commands
 from cloud_agent_host.container.chat_sandbox import (
     CHAT_NAMESPACE_LABEL,
     ChatSandboxManager,
     ChatSandboxSpec,
 )
-from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, ProcessBackend
+from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.network.guest_network_check import _GUEST_NETWORK_CHECK
 from cloud_agent_host.sandbox_manager import create_app
@@ -75,7 +76,7 @@ def _hot_kata_workspace(monkeypatch, *, stopped_groups: int = 0):
 
     monkeypatch.setattr(subprocess, "run", exec_run)
     monkeypatch.setattr(subprocess, "Popen", exec_popen)
-    monkeypatch.setattr(chat_sandbox_members, "capture_bounded", exec_run)
+    monkeypatch.setattr(sandbox_commands, "capture_bounded", exec_run)
     # Ready for the running boot, which this Docker model starts without a StartedAt.
     ready = {"ready": True, "container_id": "sandbox-container", "boot_id": ""}
     monkeypatch.setattr(EnvironmentPreparation, "status", lambda *_args: ready)

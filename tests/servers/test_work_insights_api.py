@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, create_autospec
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.storage import capability_mock, partial_storage
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import work_insights
@@ -22,16 +22,15 @@ def app(monkeypatch):
     use_session_secret(monkeypatch)
     application = FastAPI()
     application.include_router(work_insights.router)
-    repository = create_autospec(work_insights.RecentRequests, instance=True)
+    repository = capability_mock("work_insights")
     repository.recent_requests.return_value = ["Fix the login crash in the React frontend"]
     gateway = AsyncMock()
     gateway.agent_access.side_effect = lambda owner: AgentAccess(
         allowed=True, permissions=["agent.use"]
     )
     application.dependency_overrides[get_owner_directory] = lambda: gateway
-    application.dependency_overrides[get_storage] = lambda: SimpleNamespace(
-        local_accounts=SESSIONS, work_insights=repository
-    )
+    store = partial_storage(local_accounts=SESSIONS, work_insights=repository)
+    application.dependency_overrides[get_storage] = lambda: store
     application.state.repository = repository
     return application
 

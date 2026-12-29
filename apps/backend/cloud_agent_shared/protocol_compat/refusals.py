@@ -23,6 +23,13 @@ from typing import Any
 
 from . import ANTHROPIC_MESSAGES
 
+#: Error codes of a 429 that no short wait ends: the account behind the key has nothing left to
+#: spend. The last is a gateway's, for its limit of a day or a month.
+_QUOTA_USED_UP = (
+    b'"insufficient_quota"',
+    b'"exceeded_current_quota_error"',
+    b'"budget_exceeded"',
+)
 #: The statuses a provider refuses a request's size with.
 STATUSES = frozenset({400, 413, 422})
 CODE = "context_length_exceeded"
@@ -258,6 +265,11 @@ def full_context(answer: Any) -> FullContext | None:
 def full_context_in(payload: dict[str, Any] | None) -> FullContext | None:
     """The same of one payload of a stream."""
     return full_context(payload) if payload and payload.get("error") is not None else None
+
+
+def quota_used_up(answer: bytes) -> bool:
+    """Whether a 429 says that the account has nothing left to spend."""
+    return any(code in answer for code in _QUOTA_USED_UP)
 
 
 def takes_no_images(answer: bytes) -> bool:

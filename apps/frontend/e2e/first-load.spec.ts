@@ -1,4 +1,6 @@
-import { firstLoad, part } from './buildParts';
+import type { Page } from '@playwright/test';
+import { routeAdmin } from './adminTabFixtures';
+import { fileList, firstLoad, part } from './buildParts';
 import { expect, test } from './network-change';
 import { NO_SESSION } from './session';
 
@@ -9,13 +11,20 @@ import { NO_SESSION } from './session';
 
 // In bytes, so that a limit can move by less than a kilobyte.
 for (const [name, page, limit] of [
-  ['New task', '/(agents)/page', 335_584],
-  ['a task', '/(agents)/[jobId]/page', 532_499],
+  ['New task', '/(agents)/page', 327_786],
+  ['a task', '/(agents)/[jobId]/page', 523_154],
 ] as const) {
   test(`${name} loads at most ${limit.toLocaleString('en-US')} bytes of scripts first`, () => {
     expect(firstLoad(page)).toBeLessThanOrEqual(limit);
   });
 }
+
+// VS Code's files take some 220 bytes of it, more or less with their names. A build without them
+// has the lower limit, so that what passes there passes with them too.
+const list = process.env.CLOUD_AGENT_BUILD_WITHOUT_VSCODE === '1' ? 4_700 : 5_000;
+test(`the list of files that load later is at most ${list.toLocaleString('en-US')} bytes`, () => {
+  expect(fileList()).toBeLessThanOrEqual(list);
+});
 
 test("a signed-in reader gets the visitors' home page with signing out, not before", async ({
   page,
@@ -37,6 +46,146 @@ test("a signed-in reader gets the visitors' home page with signing out, not befo
   await page.getByRole('button', { name: /^Account menu/ }).click();
   await page.getByRole('menuitem', { name: 'Log out', exact: true }).click();
   await expect.poll(() => landing.filter((file) => !requested.has(file))).toEqual([]);
+});
+
+const nextStep = (page: Page) =>
+  page.locator('#agents-sidebar').getByRole('region', { name: 'Getting started' });
+
+/** Somebody without a task, whose steps are known after `until`. Counts the reads of them. */
+async function routeNewcomer(page: Page, until: Promise<void> = Promise.resolve()) {
+  let reads = 0;
+  await page.route('**/api/v1/agent/conversations?*', (route) =>
+    route.fulfill({ json: { conversations: [], next_cursor: null } }),
+  );
+  await page.route('**/api/v1/agent/config', async (route) => {
+    reads += 1;
+    await until;
+    const config = await (await route.fetch()).json();
+    const github = { github_connected: false, github_install_url: 'https://github.com/apps/a' };
+    await route.fulfill({ json: { ...config, repos: [], ...github } });
+  });
+  return () => reads;
+}
+
+test('notifications come once the page is open, and the next step only for a newcomer', async ({
+  page,
+}) => {
+  const notifications = part('AgentNotifications');
+  const row = part('GettingStarted');
+  const requested = new Set<string>();
+  page.on('request', (request) => {
+    const file = [...notifications, ...row].find((name) => request.url().endsWith(name));
+    if (file) requested.add(file);
+  });
+  const missing = (files: string[]) => files.filter((file) => !requested.has(file));
+
+  await page.goto('/');
+  await expect.poll(() => missing(notifications)).toEqual([]);
+  // Nor a little later, with what the page fetches ahead.
+  await page.waitForTimeout(1_000);
+  expect(missing(row)).toEqual(row);
+
+  let answer = () => {};
+  const coming = new Promise<void>((resolve) => (answer = resolve));
+  const asked = await routeNewcomer(page, coming);
+  requested.clear();
+  await page.goto('/usage');
+  // Asked for beside the read that brings the steps, so that it does not come later than them.
+  await expect.poll(asked).toBeGreaterThan(0);
+  await expect.poll(() => missing(row)).toEqual([]);
+  answer();
+  await expect(nextStep(page)).toBeVisible();
+});
+
+test('the next step that could not be downloaded comes once the network is back', async ({
+  page,
+}) => {
+  const row = part('GettingStarted');
+  let offline = true;
+  let refused = 0;
+  await page.route('**/_next/static/chunks/**', (route) => {
+    if (!offline || !row.some((file) => route.request().url().endsWith(file))) {
+      return route.fallback();
+    }
+    refused += 1;
+    return route.abort('internetdisconnected');
+  });
+  await routeNewcomer(page);
+  await page.goto('/usage');
+  // Asked for ahead, and again once its place is on the page.
+  await expect.poll(() => refused).toBeGreaterThan(1);
+  await expect(nextStep(page)).toHaveCount(0);
+  offline = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(nextStep(page)).toBeVisible();
+});
+
+test.describe("the admin console's sidebar", () => {
+  const frame = () => [...part('AdminSidebar'), ...part('AdminOutline')];
+  const sections = (page: Page) => page.getByRole('navigation', { name: 'Admin sections' });
+
+  test('is downloaded for an administrator before Admin is opened, and for nobody else', async ({
+    page,
+  }) => {
+    const files = frame();
+    const requested = new Set<string>();
+    page.on('request', (request) => {
+      const file = files.find((name) => request.url().endsWith(name));
+      if (file) requested.add(file);
+    });
+    const message = page.getByRole('textbox', { name: 'What shall we build?' });
+    const menu = page.getByRole('button', { name: /^Account menu/ });
+    const admin = page.getByRole('menuitem', { name: 'Admin', exact: true });
+    await page.goto('/');
+    await expect(message).toBeVisible();
+    await menu.click();
+    await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
+    await expect(admin).toHaveCount(0);
+    // Nor a little later, with what the page fetches ahead.
+    await page.waitForTimeout(1_000);
+    expect([...requested]).toEqual([]);
+
+    await routeAdmin(page);
+    await page.reload();
+    await expect(message).toBeVisible();
+    await expect.poll(() => files.filter((file) => !requested.has(file))).toEqual([]);
+    // Drawn whole by the click, with nothing left to fetch.
+    await menu.click();
+    const links = await admin.evaluate(async (item) => {
+      (item as HTMLElement).click();
+      await new Promise(requestAnimationFrame);
+      return document.querySelectorAll('[aria-label="Admin sections"] a').length;
+    });
+    expect(links).toBeGreaterThan(0);
+    await expect(sections(page).getByRole('link')).toHaveCount(links);
+  });
+
+  test('comes with an admin page that is opened by its address', async ({ page }) => {
+    const files = frame();
+    await routeAdmin(page);
+    await page.route('**/_next/static/chunks/**', (route) =>
+      files.some((file) => route.request().url().endsWith(file))
+        ? route.abort('internetdisconnected')
+        : route.fallback(),
+    );
+    // From the first time the sidebar is drawn.
+    await page.addInitScript(() => {
+      new MutationObserver(() => {
+        const sidebar = document.getElementById('agents-sidebar');
+        if (!sidebar || 'linksAtFirst' in window) return;
+        Object.assign(window, { linksAtFirst: sidebar.querySelectorAll('nav a').length });
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await page.goto('/admin/usage');
+    await expect(sections(page).getByRole('link', { name: 'Usage' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    const drawn = await sections(page).getByRole('link').count();
+    expect(
+      await page.evaluate(() => (window as unknown as { linksAtFirst: number }).linksAtFirst),
+    ).toBe(drawn);
+  });
 });
 
 test('the environment editor says that its download failed, over the page, and tries again', async ({

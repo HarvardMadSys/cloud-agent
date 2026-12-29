@@ -1,0 +1,204 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+
+import { Editor, field, saver, type Values } from './editorTestFixture';
+import { SettingRow } from './SettingRow';
+import type { SettingField } from './types';
+
+afterEach(cleanup);
+
+const editor = (fields: SettingField[], initial: Values = {}) =>
+  render(<Editor fields={fields} initial={initial} server={saver()} />);
+const row = (of: SettingField, over: Partial<ComponentProps<typeof SettingRow>> = {}) => {
+  const said = { onChange: vi.fn(), onUndo: vi.fn() };
+  render(<SettingRow field={of} value={of.default} id="one" {...said} {...over} />);
+  return said;
+};
+const about = async (label: string) => {
+  fireEvent.click(screen.getByRole('button', { name: `About ${label}` }));
+  return screen.findByRole('dialog', { name: `About ${label}` });
+};
+
+describe('the control of a setting', () => {
+  it('is a switch where it is on or off', () => {
+    editor([field('mail', 'boolean', { label: 'Tell administrators' })], { mail: true });
+    const control = screen.getByRole('switch', { name: 'Tell administrators' });
+    expect(control).toBeChecked();
+    fireEvent.click(control);
+    expect(control).not.toBeChecked();
+    expect(screen.getByText('Was on')).toBeVisible();
+  });
+
+  it('is a menu of names, and keeps a saved value that is none of them', () => {
+    const choices = [
+      { value: 'smtp', label: 'SMTP' },
+      { value: 'ses', label: 'Amazon SES' },
+    ];
+    editor([field('service', 'choice', { label: 'Service', default: 'smtp', choices })], {
+      service: 'relay',
+    });
+    const menu = screen.getByRole('combobox', { name: 'Service' });
+    expect(menu).toHaveTextContent('relay');
+    expect(screen.getByText('Default SMTP')).toBeVisible();
+    expect(optionNames(menu)).toEqual(['SMTP', 'Amazon SES', 'relay']);
+    chooseOption(menu, 'Amazon SES');
+    expect(menu).toHaveTextContent('Amazon SES');
+    expect(screen.getByText('Was relay')).toBeVisible();
+  });
+
+  it('is an amount in its unit', () => {
+    editor([field('longest', 'number', { label: 'Longest turn', unit: 'seconds' })], {
+      longest: 14_400,
+    });
+    expect(screen.getByRole('textbox', { name: 'Longest turn' })).toHaveValue('4');
+    expect(screen.getByRole('combobox', { name: 'Unit of Longest turn' })).toHaveTextContent(
+      'hours',
+    );
+  });
+
+  it('is a list with its entries', () => {
+    editor([field('branches', 'list', { label: 'Branches', default: [] })], {
+      branches: ['main'],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove main' }));
+    expect(screen.getByText('Was main')).toBeVisible();
+  });
+
+  it('keeps the lines of a text that is pasted with several', () => {
+    editor([field('key', 'text', { label: 'Private key' })]);
+    const input = screen.getByRole('textbox', { name: 'Private key' });
+    expect(input.tagName).toBe('INPUT');
+    expect(input).toHaveAttribute('placeholder', 'Not set');
+    fireEvent.paste(input, {
+      clipboardData: { getData: () => '-----BEGIN KEY-----\r\nabc\r\n-----END KEY-----\r\n' },
+    });
+    const area = screen.getByRole('textbox', { name: 'Private key' });
+    expect(area.tagName).toBe('TEXTAREA');
+    expect(area).toHaveValue('-----BEGIN KEY-----\nabc\n-----END KEY-----');
+    expect(area).toHaveFocus();
+  });
+
+  it('only says its value where it cannot be changed', () => {
+    row(field('bucket', 'text', { label: 'Bucket', readOnly: 'Holds copies' }), {
+      value: 'example-archives',
+    });
+    expect(screen.getByText('example-archives')).toBeVisible();
+    expect(screen.getByText('Holds copies')).toBeVisible();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+});
+
+describe('a secret', () => {
+  const password = field('password', 'secret', { label: 'Mail password' });
+
+  it('says whether it is set, and opens its field on a press', () => {
+    editor([password], { password: true });
+    expect(screen.getByText('Set')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Replace Mail password' }));
+    const input = screen.getByLabelText('Mail password');
+    expect(input).toHaveFocus();
+    expect(input).toHaveAttribute('type', 'password');
+    expect(input).toHaveValue('');
+    // Nothing is entered yet, so nothing is unsaved.
+    expect(screen.queryByText(/^Was/)).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: 'new' } });
+    expect(screen.getByText('Was set')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(input).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Replace Mail password' })).toHaveFocus();
+  });
+
+  it('is removed from its notes, and there is nothing to remove where none is set', async () => {
+    const said = row(password, { value: true });
+    fireEvent.click(within(await about('Mail password')).getByRole('button', { name: 'Remove' }));
+    expect(said.onChange).toHaveBeenCalledWith(password, null);
+    cleanup();
+    row(password, { value: false });
+    expect(screen.getByRole('button', { name: 'Add Mail password' })).toBeVisible();
+    expect(
+      within(await about('Mail password')).queryByRole('button', { name: 'Remove' }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe('the line under a name', () => {
+  const turns = field('turns', 'number', { label: 'Running turns', default: 4 });
+
+  it('says one thing: what it was, why it is fixed, what is missing, or the default', () => {
+    row(turns, { value: 6, draft: 8, missing: true });
+    expect(screen.getByText('Was 6')).toBeVisible();
+    expect(screen.queryByText('Not set up')).not.toBeInTheDocument();
+    cleanup();
+    row(turns, { value: 6, missing: true });
+    expect(screen.getByText('Not set up')).toBeVisible();
+    expect(screen.queryByText('Default 4')).not.toBeInTheDocument();
+    cleanup();
+    row(turns, { value: 6 });
+    expect(screen.getByText('Default 4')).toBeVisible();
+    cleanup();
+    row(turns, { value: 4 });
+    expect(screen.queryByText('Default 4')).not.toBeInTheDocument();
+  });
+
+  it('describes the control, with the warning and the refusal', () => {
+    row({ ...turns, warn: () => 'That is many.' }, { value: 6, draft: 8, refusal: 'At most 7.' });
+    const control = screen.getByRole('textbox', { name: 'Running turns' });
+    expect(control).toHaveAccessibleDescription(/Was 6.*Undo.*That is many\. At most 7\./);
+    expect(control).toBeInvalid();
+    expect(screen.getByRole('alert')).toHaveTextContent('At most 7.');
+  });
+});
+
+describe('the notes of a setting', () => {
+  it('say what it does, what it may be, and its key', async () => {
+    row(
+      field('longest', 'number', {
+        label: 'Longest turn',
+        description: 'Longer turns are stopped.',
+        unit: 'seconds',
+        default: 7200,
+        minimum: 60,
+        maximum: 86_400,
+        appliesTo: 'New turns',
+      }),
+      { value: 14_400, everyServer: 10_800 },
+    );
+    const notes = await about('Longest turn');
+    for (const said of [
+      'Longer turns are stopped.',
+      '2 hours',
+      '3 hours',
+      '1 minute to 1 day',
+      'New turns',
+      'longest',
+    ]) {
+      expect(within(notes).getByText(said)).toBeVisible();
+    }
+  });
+
+  it('offer the default, a link and nothing that does not work', async () => {
+    const turns = field('turns', 'number', { label: 'Running turns', default: 4 });
+    const said = row(turns, { value: 6, link: 'https://agent.example.org/admin/settings#one' });
+    const notes = await about('Running turns');
+    expect(within(notes).getByRole('button', { name: 'Copy link' })).toBeVisible();
+    expect(within(notes).queryByRole('button', { name: 'History' })).not.toBeInTheDocument();
+    fireEvent.click(within(notes).getByRole('button', { name: 'Use default' }));
+    expect(said.onChange).toHaveBeenCalledWith(turns, null);
+    expect(notes).not.toBeInTheDocument();
+    cleanup();
+
+    const onHistory = vi.fn();
+    row(turns, { onHistory });
+    fireEvent.click(within(await about('Running turns')).getByRole('button', { name: 'History' }));
+    expect(onHistory).toHaveBeenCalledWith(turns);
+    cleanup();
+
+    row(turns);
+    expect(within(await about('Running turns')).queryAllByRole('button')).toEqual([]);
+  });
+});

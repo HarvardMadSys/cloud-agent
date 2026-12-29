@@ -1,0 +1,20 @@
+{
+  "why": "A tool call starts a subagent, which works on after an answer of the main agent. Each of its spans names the call.",
+  "records": [
+    {"record": "open", "no": 1, "kind": "tool", "name": "Agent", "at": "2026-12-29T10:00:00.000000+00:00", "input": {"prompt": "look"}},
+    {"record": "open", "no": 2, "kind": "text", "at": "2026-12-29T10:00:01.000000+00:00", "state": "done", "output": "It is looking."},
+    {"record": "open", "no": 3, "kind": "answer", "parent": 1, "agent": 1, "at": "2026-12-29T10:00:02.000000+00:00"},
+    {"record": "open", "no": 4, "kind": "tool", "name": "Grep", "parent": 3, "agent": 1, "at": "2026-12-29T10:00:02.500000+00:00", "input": {"pattern": "x"}},
+    {"record": "end", "no": 4, "at": "2026-12-29T10:00:02.600000+00:00", "output": "none"},
+    {"record": "end", "no": 3, "at": "2026-12-29T10:00:02.700000+00:00"},
+    {"record": "end", "no": 1, "at": "2026-12-29T10:00:03.000000+00:00", "output": "Nothing found."}
+  ],
+  "spans": [
+    {"no": 0, "kind": "attempt", "name": null, "parent": 0, "agent": null, "state": "open", "started_at": null, "duration_ms": null, "clock": "read", "facts": {}, "opened": 0, "ended": null},
+    {"no": 1, "kind": "tool", "name": "Agent", "parent": 0, "agent": null, "state": "done", "started_at": "2026-12-29T10:00:00.000000+00:00", "duration_ms": 3000, "clock": "read", "facts": {}, "opened": 1, "ended": 7},
+    {"no": 2, "kind": "text", "name": null, "parent": 0, "agent": null, "state": "done", "started_at": "2026-12-29T10:00:01.000000+00:00", "duration_ms": null, "clock": "read", "facts": {}, "opened": 2, "ended": 2},
+    {"no": 3, "kind": "answer", "name": null, "parent": 1, "agent": 1, "state": "done", "started_at": "2026-12-29T10:00:02.000000+00:00", "duration_ms": 700, "clock": "read", "facts": {}, "opened": 3, "ended": 6},
+    {"no": 4, "kind": "tool", "name": "Grep", "parent": 3, "agent": 1, "state": "done", "started_at": "2026-12-29T10:00:02.500000+00:00", "duration_ms": 100, "clock": "read", "facts": {}, "opened": 4, "ended": 5}
+  ],
+  "outputs": {"1": "Nothing found.", "2": "It is looking.", "4": "none"}
+}

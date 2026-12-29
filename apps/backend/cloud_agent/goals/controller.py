@@ -7,9 +7,11 @@ one next to the round it created. That round is an ordinary queued turn.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.application.detached_work import start_detached
 from cloud_agent.application.owner_access import (
     AGENT_ACCESS_WITHDRAWN,
     AgentAccessUnavailable,
@@ -46,6 +48,9 @@ logger = logging.getLogger(__name__)
 _OWNER_HAS_SPOKEN = "the owner has spoken since"
 #: How many wakeups one pass consumes at most.
 WAKEUPS_PER_PASS = 8
+#: How long setting or resuming a goal waits for its first round. The check of the owner's access
+#: to the repository may ask GitHub.
+START_WAIT_S = 5.0
 
 
 def client_request_id_for(*, thread_id: str, goal_id: str, trigger_ref: str) -> str:
@@ -143,6 +148,50 @@ async def continue_after_finish(
     return await run_goal_wakeups(
         store=store, github_app=github_app, owners=owners, thread_id=thread_id
     )
+
+
+#: The start under way of each chat, so that requests in quick succession do not start one each.
+_starts: dict[str, asyncio.Task[None]] = {}
+#: The chats whose goal was written since their start last looked for a wakeup.
+_written: set[str] = set()
+
+
+async def start_goal(
+    *,
+    store: Any,
+    thread_id: str,
+    github_app: GitHubAppSource | None,
+    owners: Any,
+) -> None:
+    """Consume the wakeup that setting or resuming a goal has just stored.
+
+    Waits up to :data:`START_WAIT_S`, so that the caller's answer finds the round, and goes on
+    without the caller after that. The wakeup is durable and leased: a pass at the same moment
+    takes it or finds it taken, and one that fails here is left to the pass. A chat has one start
+    at a time, which looks again for a write that came meanwhile.
+    """
+
+    async def consume() -> None:
+        try:
+            while thread_id in _written:
+                _written.discard(thread_id)
+                await run_goal_wakeups(
+                    store=store, github_app=github_app, owners=owners, thread_id=thread_id
+                )
+        except Exception:
+            logger.warning(
+                "agent_goal_start_failed",
+                extra={"event": "agent_goal_start_failed", "thread_id": thread_id},
+                exc_info=True,
+            )
+        finally:
+            _written.discard(thread_id)
+            del _starts[thread_id]
+
+    _written.add(thread_id)
+    if thread_id not in _starts:
+        _starts[thread_id] = start_detached(consume())
+    await asyncio.wait({_starts[thread_id]}, timeout=START_WAIT_S)
 
 
 async def consume_wakeup(
@@ -585,4 +634,5 @@ __all__ = [
     "consume_wakeup",
     "continue_after_finish",
     "run_goal_wakeups",
+    "start_goal",
 ]

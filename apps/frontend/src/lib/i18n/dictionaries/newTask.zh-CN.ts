@@ -39,6 +39,7 @@ export const newTaskZhCN: Record<keyof typeof newTaskEn, string> = {
   'composer.workflowReview': '查看进度、审查改动，并继续任务。',
   'composer.loadConfigFailed': '无法加载配置',
   'composer.startFailed': '无法启动任务',
+  'composer.environmentChanged': '环境已更改。请检查后重新运行。',
 
   'connect.bodyUnreachable': '你的部分仓库可能没有列出。',
   'connect.bodyWithheld': 'GitHub 限制了对你部分仓库的访问，原因见“设置”中的“集成”。',
