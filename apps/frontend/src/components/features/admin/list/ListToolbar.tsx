@@ -69,7 +69,7 @@ function Search({ value, onChange, ...field }: ListSearch) {
 }
 
 /** Room for a number of three digits, so that the views after it stand still when it arrives. */
-const COUNT = 'inline-block min-w-[3ch] text-left';
+const COUNT = 'inline-block min-w-[3.25ch] text-left';
 
 function Views<T extends string>({ items, current, onChange }: ListViews<T>) {
   const words = useListWords();

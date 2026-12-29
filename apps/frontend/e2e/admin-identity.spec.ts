@@ -156,7 +156,7 @@ test.describe('at the width an administrator reads it', () => {
 
     await actor.focus();
 
-    const card = page.getByRole('group', { name: 'About Ada Example' });
+    const card = page.getByRole('group', { name: 'About Ada Example', exact: true });
     await expect(card).toBeVisible();
     await expect(card).toContainText(ADA);
     await expect(card.getByRole('link', { name: 'other@example.test' })).toHaveAttribute(
@@ -213,7 +213,7 @@ test.describe('at the width an administrator reads it', () => {
     await search.focus();
     const actor = page.getByRole('link', { name: 'Ada Example ada@example.test' }).first();
     await actor.hover();
-    const card = page.getByRole('group', { name: 'About Ada Example' });
+    const card = page.getByRole('group', { name: 'About Ada Example', exact: true });
     await expect(card).toBeVisible();
 
     await page.keyboard.press('Escape');
@@ -238,9 +238,9 @@ test.describe('at the width an administrator reads it', () => {
     await expect(name).toBeVisible();
     await expect(page.getByRole('img', { name: 'Same name as another account' })).toHaveCount(2);
 
-    await page.getByRole('button', { name: 'About Ada Example' }).click();
+    await page.getByRole('button', { name: 'About Ada Example', exact: true }).click();
 
-    const card = page.getByRole('group', { name: 'About Ada Example' });
+    const card = page.getByRole('group', { name: 'About Ada Example', exact: true });
     await expect(card).toBeVisible();
     await expect(card).toContainText(ADA);
     const placed = await cardPlacement(page);
@@ -257,9 +257,9 @@ test.describe('on a phone', () => {
   test('a tap on the initial opens the card, and another tap closes it', async ({ page }) => {
     await asAdministrator(page);
     await page.goto('/admin/audit');
-    const initial = page.getByRole('button', { name: 'About Ada Example' }).first();
+    const initial = page.getByRole('button', { name: 'About Ada Example', exact: true }).first();
     await initial.tap();
-    const card = page.getByRole('group', { name: 'About Ada Example' });
+    const card = page.getByRole('group', { name: 'About Ada Example', exact: true });
     await expect(card).toBeVisible();
     await expect(card).toContainText(ADA);
     await initial.tap();
@@ -271,7 +271,7 @@ test.describe('on a phone', () => {
     await page.goto('/admin/audit');
     const actor = page.getByRole('link', { name: 'Ada Example ada@example.test' }).first();
     await actor.focus();
-    await expect(page.getByRole('group', { name: 'About Ada Example' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'About Ada Example', exact: true })).toBeVisible();
     const placed = await cardPlacement(page);
     expect(placed.onTop).toBe(true);
     expect(placed.left).toBeGreaterThanOrEqual(0);

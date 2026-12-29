@@ -56,11 +56,13 @@ for (const width of [390, 700, 1084]) {
     await page.goto('/admin/sandboxes');
     const table = page.getByRole('region', { name: 'Sandboxes table' });
     await expect(table.getByRole('columnheader', { name: 'Host heartbeat' })).toBeAttached();
-    /** What shows beside the pinned column, in distances along the table. */
+    /** What shows, beside a first column that stays there, in distances along the table. */
     const shown = () =>
       table.evaluate((box) => {
-        const user = box.querySelector('th')!.getBoundingClientRect().width;
-        return [box.scrollLeft + user, box.scrollLeft + box.clientWidth, box.scrollWidth];
+        const first = box.querySelector('th')!;
+        const pinned = getComputedStyle(first).position === 'sticky';
+        const stays = pinned ? first.getBoundingClientRect().width : 0;
+        return [box.scrollLeft + stays, box.scrollLeft + box.clientWidth, box.scrollWidth];
       });
     const next = page.getByRole('button', { name: /^Show the (next|remaining) columns$/ });
     const [, first, end] = await shown();
@@ -147,13 +149,13 @@ test('a window widened until the table fits leaves the focus with the table', as
   for (const read of readsOf('/admin/sandboxes')) await reads.answer(read);
   await page.goto('/admin/sandboxes');
   await page.getByRole('button', { name: 'Show the remaining columns' }).focus();
-  await page.setViewportSize({ width: 1600, height: 760 });
+  await page.setViewportSize({ width: 2400, height: 760 });
   await expect(page.getByTestId('columns-strip')).toHaveCount(0);
   const table = page.getByRole('region', { name: 'Sandboxes table' });
   await expect(table).toBeFocused();
   await page.setViewportSize({ width: 1084, height: 760 });
   await expect(page.getByTestId('columns-strip')).toBeVisible();
-  await page.setViewportSize({ width: 1600, height: 760 });
+  await page.setViewportSize({ width: 2400, height: 760 });
   await expect(page.getByTestId('columns-strip')).toHaveCount(0);
   await expect(table).toBeFocused();
 });

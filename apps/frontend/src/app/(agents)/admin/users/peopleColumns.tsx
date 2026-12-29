@@ -109,7 +109,7 @@ const joined = (t: Translator): ListColumn<AccountEntry> => ({
   end: true,
   width: 'w-[14%]',
   cell: (account) => (
-    <span className="text-muted">
+    <span className="text-secondary">
       <ListedDay value={account.created_at} />
     </span>
   ),
