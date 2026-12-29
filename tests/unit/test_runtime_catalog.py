@@ -5,13 +5,17 @@ from __future__ import annotations
 import copy
 import subprocess
 import sys
-from typing import get_type_hints
+from typing import TYPE_CHECKING, get_type_hints
 
 import pytest
 
 from cloud_agent_host import runtimes
 from cloud_agent_host.driver_errors import session_gone
+from cloud_agent_host.runtimes.registry import agent_clis
 from cloud_agent_shared import runtime_catalog
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_public_runtime_factory_annotations_remain_resolvable() -> None:
@@ -36,6 +40,37 @@ def test_shared_catalog_matches_the_host_registry() -> None:
     for definition in definitions:
         adapter = runtimes.get_runtime(definition.name)
         assert adapter.definition is definition
+
+
+def test_the_host_knows_where_each_cli_keeps_its_notes() -> None:
+    """Without the directory the host would import no notes, and say nothing."""
+    keeps = {entry.name for entry in runtime_catalog.RUNTIME_CATALOG if entry.keeps_notes}
+    assert keeps == {name for name, cli in agent_clis().items() if cli.notes_dir}
+
+
+def _add_package(monkeypatch: pytest.MonkeyPatch, parent: Path, name: str) -> Path:
+    """An empty package beside the CLIs' own, for this test."""
+    package = parent / name
+    package.mkdir()
+    (package / "__init__.py").touch()
+    monkeypatch.setattr(runtimes, "__path__", [*runtimes.__path__, str(parent)])
+    return package
+
+
+def test_a_package_without_a_cli_module_stops_the_host(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _add_package(monkeypatch, tmp_path, "shared_code")
+    with pytest.raises(ImportError, match=r"runtimes\.shared_code has no cli module"):
+        agent_clis.__wrapped__()
+
+
+def test_two_packages_cannot_list_one_cli(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    package = _add_package(monkeypatch, tmp_path, "zz_copy")
+    source = "from cloud_agent_host.runtimes.pi.cli import CLIS as CLIS\n"
+    (package / "cli.py").write_text(source, encoding="utf-8")
+    with pytest.raises(ValueError, match=r"runtimes\.pi and .*runtimes\.zz_copy both list .*'pi'"):
+        agent_clis.__wrapped__()
 
 
 def test_discovery_returns_independent_mutable_projections() -> None:

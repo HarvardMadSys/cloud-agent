@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, FastAPI, Response
 from fastapi.dependencies.utils import get_typed_return_annotation
 from fastapi.routing import APIRoute
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api._sensitive_routes import SensitiveRoute, never_cached
@@ -92,7 +93,9 @@ def served_app():
 
     with pytest.MonkeyPatch.context() as patch:
         patch.delenv("ADMIN_TOKEN", raising=False)
-        yield create_app()
+        app = create_app()
+        use_services(app)
+        yield app
 
 
 def test_every_admin_route_authenticates_the_admin_gate(served_app):
@@ -168,6 +171,7 @@ async def test_an_admin_router_guards_and_marks_a_new_route():
         return {"ok": True}
 
     app = FastAPI()
+    use_services(app)
     app.include_router(router)
     app.include_router(sensitive)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
@@ -245,6 +249,7 @@ def test_nested_includes_preserve_the_served_path_and_guard():
     parent = APIRouter()
     parent.include_router(leaf, prefix="/agent")
     app = FastAPI()
+    use_services(app)
     app.include_router(parent, prefix="/admin", dependencies=[Depends(verify_admin_access)])
 
     routes = _flatten(app.routes)
@@ -261,6 +266,7 @@ def test_an_unguarded_route_under_an_include_prefix_is_detected():
         return {}
 
     app = FastAPI()
+    use_services(app)
     app.include_router(leaf, prefix="/admin")
     routes = _admin_routes(app)
     assert len(routes) == 1
@@ -274,6 +280,7 @@ def test_a_dependency_named_like_the_guard_does_not_count():
 
     impostor.__name__ = verify_admin_access.__name__
     app = FastAPI()
+    use_services(app)
 
     @app.get("/admin/probe", dependencies=[Depends(impostor)])
     async def probe():

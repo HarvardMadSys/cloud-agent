@@ -120,30 +120,8 @@ TO_MOVE: dict[str, dict[str, set[str]]] = {
         "cloud_agent_host/member_setup/member_homes.py": {CODEX, KILO, OPENCODE},
         "cloud_agent_host/member_setup/member_preparation.py": {CLAUDE},
         "cloud_agent_host/member_setup/other_plugins.py": {KILO, OPENCODE, PI},
-        "cloud_agent_host/native_memories.py": {CLAUDE},
         "cloud_agent_host/resident_transport.py": {CODEX, KILO, OPENCODE},
         "cloud_agent_host/runtimes/__init__.py": {CLAUDE, CODEX, GROK, KILO, OPENCODE, PI},
-        "cloud_agent_host/runtimes/base.py": {CLAUDE},
-        "cloud_agent_host/runtimes/live.py": {
-            ANTIGRAVITY,
-            CLAUDE,
-            CODEX,
-            GROK,
-            KILO,
-            MUSE,
-            OPENCODE,
-            PI,
-        },
-        "cloud_agent_host/runtimes/registry.py": {
-            ANTIGRAVITY,
-            CLAUDE,
-            CODEX,
-            GROK,
-            KILO,
-            MUSE,
-            OPENCODE,
-            PI,
-        },
         "cloud_agent_host/subscription_sign_in.py": {ANTIGRAVITY, CLAUDE, GROK, MUSE},
     },
     "a list that is read from the catalog or the image": {
@@ -278,7 +256,7 @@ def test_the_scan_skips_comment_lines_outside_python() -> None:
     assert _names(_without_comment_lines(script)) == {KILO, GROK}
 
 
-#: Adds a CLI to the catalog before anything reads it, and asks each owner of a fact.
+#: Adds a CLI to the catalog before anything reads it.
 _MADE_UP = """
 from cloud_agent_shared import runtime_catalog as catalog
 
@@ -304,7 +282,11 @@ catalog.RUNTIME_CATALOG += (
         vendor_keys=("MADE_API_KEY",),
     ),
 )
+cli = "made-up"
+"""
 
+#: Asks each owner of a fact in the control plane and the shared package.
+_FACTS = """
 from cloud_agent.application.session_fork import _numbers_to_count
 from cloud_agent.context.command_executions import runtime_command_tools
 from cloud_agent.context.context_events import event_capabilities
@@ -318,7 +300,6 @@ from cloud_agent_shared.model_connections import protocol_plan, runtime_plans
 from cloud_agent_shared.native_memories import keeps_native_memory
 from cloud_agent_shared.plugins import supported_plugin_runtimes, validate_sandbox_plugins
 
-cli = "made-up"
 assert cli in catalog.registered_runtimes()
 assert cli in catalog.runtimes_supporting_mcp()
 assert cli in catalog.downloadable_runtimes()
@@ -343,10 +324,72 @@ assert _numbers_to_count({"runtime_id": cli, "latest_native_turn_no": 3}).latest
 assert "MADE_" in RESERVED_PREFIXES and "MADE_API_KEY" in INFERENCE_NAMES
 """
 
+#: The ``cli`` module of the package that runs it.
+_PACKAGE = """
+from cloud_agent_host.runtimes import AgentRuntime
+from cloud_agent_host.runtimes.member_launch import MemberLaunch
+from cloud_agent_host.runtimes.registry import AgentCli
+from cloud_agent_shared.runtime_catalog import runtime_definition
+
+
+class MadeUpRuntime(AgentRuntime):
+    name = "made-up"
+    binary = "made"
+    definition = runtime_definition(name)
+    vendor_host = "api.made-up.example"
+
+
+class MadeUpSession:
+    def __init__(self, driver, context, *, resume_session_id=None):
+        self.driver = driver
+
+
+LAUNCH = MemberLaunch()
+CLIS = (
+    AgentCli(MadeUpRuntime, MadeUpSession, LAUNCH, mid_turn=True, notes_dir="/agent-state/notes"),
+)
+"""
+
+#: Asks the host for it, once its package is beside the others.
+_HOST = """
+import sys
+
+from cloud_agent_host import runtimes
+
+runtimes.__path__.append(sys.argv[1])
+
+from cloud_agent_host.native_memories import NATIVE_MEMORY_DIRS
+from cloud_agent_host.runtimes.live import get_driver, member_launch
+from cloud_agent_host.runtimes.made_up import cli as package
+
+assert runtimes.registered_runtimes() == catalog.registered_runtimes()
+assert type(runtimes.get_runtime(cli)) is package.MadeUpRuntime
+driver = get_driver(cli)
+assert driver.mid_turn
+assert type(driver.launch_live(None)) is package.MadeUpSession
+assert member_launch(cli) is package.LAUNCH
+assert not runtimes.meters_direct_plan(cli, "https://api.made-up.example/v1")
+assert runtimes.meters_direct_plan(cli, "https://api.provider.example/v1")
+assert NATIVE_MEMORY_DIRS[cli] == "/agent-state/notes"
+"""
+
+
+def _run(program: str, *args: str) -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", program, *args], capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+
 
 def test_a_made_up_cli_needs_only_its_catalog_entry_outside_the_host() -> None:
     """The control plane and the shared rules take every fact of a new CLI from its entry."""
-    result = subprocess.run(
-        [sys.executable, "-c", _MADE_UP], capture_output=True, text=True, check=False
-    )
-    assert result.returncode == 0, result.stderr
+    _run(_MADE_UP + _FACTS)
+
+
+def test_the_host_finds_a_made_up_cli_by_its_package(tmp_path: Path) -> None:
+    """The host takes a new CLI's adapter, session and launch steps from its package alone."""
+    package = tmp_path / "made_up"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    (package / "cli.py").write_text(_PACKAGE, encoding="utf-8")
+    _run(_MADE_UP + _HOST, str(tmp_path))
