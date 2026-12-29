@@ -301,6 +301,18 @@ async def test_the_tools_time_is_exact_only_if_every_calls_is(
     assert (await _attempt(job_pool, job_store, *calls, other)).tools_exact is exact
 
 
+@pytest.mark.parametrize("measured", [True, False])
+async def test_the_time_of_background_work_is_exact_if_its_launch_was_measured(
+    job_pool, job_store: Storage, measured
+) -> None:
+    """The clock of the call says how the end of its work is known, which counts for no time."""
+    facts = {"returned_ms": 7} | ({"returned_exact": True} if measured else {})
+    attempt = await _attempt(
+        job_pool, job_store, _call(0, 900, facts=facts), _call(20, 5, 2, clock="exact")
+    )
+    assert (attempt.tools_ms, attempt.tools_exact) == (12, measured)
+
+
 async def test_the_tools_time_is_that_of_counting_the_milliseconds_one_by_one(
     job_pool, job_store: Storage
 ) -> None:

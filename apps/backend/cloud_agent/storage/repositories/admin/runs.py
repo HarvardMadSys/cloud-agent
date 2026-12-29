@@ -16,6 +16,7 @@ from cloud_agent.storage._sql.admin_workplace import ADMIN_WORKPLACE_SQL, works_
 from cloud_agent.storage._sql.attempt_totals import JOIN_TOTALS_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.server_names import server_name_sql
+from cloud_agent.storage._sql.trajectory_events import whole_sql
 from cloud_agent.storage.repositories.admin._common import filter_values, read_view
 from cloud_agent_shared.turn_resources import summarize_run_resources
 
@@ -42,7 +43,8 @@ _RUN_COLUMNS = f"""
           FROM agent_attempts a LEFT JOIN agent_runner_hosts h ON h.host = a.host_id
           WHERE a.job_id = j.id AND a.host_id IS NOT NULL
           ORDER BY 1) AS physical_hosts,
-    (SELECT COALESCE(SUM(totals.tool_calls), 0)::integer
+    (SELECT CASE WHEN COALESCE(BOOL_AND({whole_sql("a.id")}), TRUE)
+                 THEN COALESCE(SUM(totals.tool_calls), 0)::integer END
      FROM agent_attempts a {JOIN_TOTALS_SQL} WHERE a.job_id = j.id) AS tool_calls,
     (SELECT jsonb_agg(jsonb_build_object(
                 'window', s.facts->'member_window',

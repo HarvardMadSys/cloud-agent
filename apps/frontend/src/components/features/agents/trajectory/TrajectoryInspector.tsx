@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { getAgentAttemptTrajectory, type AgentJobApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
-import { callDuration } from '@/lib/trajectory/spans';
+import { callDuration, isMeasured } from '@/lib/trajectory/spans';
 
 import { AssistantStepDetails } from './AssistantStepDetails';
 import { HarnessDetails } from './HarnessDetails';
@@ -65,7 +65,7 @@ function useMeasuredMs(jobId?: string, attemptId?: number, callId?: string): num
       .then(({ spans }) => {
         if (controller.signal.aborted) return;
         const calls = spans.filter(({ facts }) => facts.call_id === callId);
-        const exact = calls.length === 1 && calls[0].clock === 'exact';
+        const exact = calls.length === 1 && isMeasured(calls[0]);
         setMeasured({ key, ms: exact ? callDuration(calls[0]) : null });
       })
       .catch(() => undefined);

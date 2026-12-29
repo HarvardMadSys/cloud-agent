@@ -11,6 +11,12 @@ export function callDuration(call: Span): number | null {
   return call.facts.returned_ms ?? call.duration_ms;
 }
 
+/** Whether the sandbox measured {@link callDuration}, and the host did not only read it. */
+export function isMeasured(call: Span): boolean {
+  const { returned_ms: returned, returned_exact: exact } = call.facts;
+  return returned == null ? call.clock === 'exact' : exact === true;
+}
+
 /** Whether a process started while the call ran. It has a list of calls when there were several. */
 function startedDuring(process: Span, call: Span): boolean {
   return process.parent === call.no || process.facts.calls?.includes(call.no) === true;

@@ -30,7 +30,7 @@ _SUMS: Final = {
     "tools_ms": """(SELECT COALESCE(SUM(UPPER(busy) - LOWER(busy)), 0)::bigint
                     FROM UNNEST(RANGE_AGG(s.ran) FILTER (WHERE s.is_tool)) AS busy)""",
     "tools_exact": """COALESCE(
-        BOOL_AND(s.clock = 'exact') FILTER (WHERE s.is_tool AND s.ran IS NOT NULL), FALSE)""",
+        BOOL_AND(s.is_exact) FILTER (WHERE s.is_tool AND s.ran IS NOT NULL), FALSE)""",
     # Without processes, which can outlive everything else, and the attempt's own start-up.
     "recorded_ms": """COALESCE(MAX(s.started + COALESCE(s.duration_ms, 0)) - MIN(s.started), 0)""",
     "first_output_at": f"""MIN(CASE
@@ -67,6 +67,8 @@ _SUMS_SQL: Final = f"""
         FROM (
             SELECT no, kind, state, clock, facts, started_at, duration_ms, opened, ended,
                    COALESCE((facts->'returned_ms')::bigint, duration_ms) AS returned_ms,
+                   CASE WHEN facts ? 'returned_ms' THEN facts ? 'returned_exact'
+                        ELSE clock = 'exact' END AS is_exact,
                    CASE WHEN kind NOT IN ('process', 'stage')
                         THEN FLOOR(EXTRACT(EPOCH FROM started_at) * 1000)::bigint END AS started,
                    MAX((facts->'counted_through')::bigint) FILTER (WHERE no = 0) OVER () AS covered

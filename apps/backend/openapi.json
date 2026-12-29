@@ -1972,9 +1972,16 @@
             "title": "Title"
           },
           "tool_calls": {
-            "default": 0,
-            "title": "Tool Calls",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while an attempt is not converted from its events.",
+            "title": "Tool Calls"
           },
           "turn_no": {
             "title": "Turn No",
@@ -2197,9 +2204,16 @@
             "title": "Title"
           },
           "tool_calls": {
-            "default": 0,
-            "title": "Tool Calls",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while an attempt is not converted from its events.",
+            "title": "Tool Calls"
           },
           "turn_no": {
             "title": "Turn No",
@@ -31366,6 +31380,10 @@
           "response_id": {
             "title": "Response Id",
             "type": "string"
+          },
+          "returned_exact": {
+            "title": "Returned Exact",
+            "type": "boolean"
           },
           "returned_ms": {
             "title": "Returned Ms",
