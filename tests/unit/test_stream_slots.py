@@ -28,6 +28,7 @@ from cloud_agent.api._stream_slots import (
     StreamSlots,
     max_streams_per_user,
 )
+from cloud_agent.domain.conversation_refusals import JobNotFound
 from cloud_agent.domain.execution import JobStreamState
 from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
 
@@ -204,9 +205,8 @@ async def test_the_job_stream_route_shares_the_same_count():
         await _job_stream("ajob_3")
     assert refused.value.status_code == 429
     # Ownership is decided first: someone else's job is still a 404, not a 429.
-    with pytest.raises(HTTPException) as hidden:
+    with pytest.raises(JobNotFound):
         await _job_stream("ajob_4", user_id="stream-slots-intruder")
-    assert hidden.value.status_code == 404
     for stream in (first, second):
         await stream.aclose()
     gc.collect()

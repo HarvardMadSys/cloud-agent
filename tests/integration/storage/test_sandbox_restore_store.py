@@ -7,7 +7,6 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from fastapi import HTTPException
 from tests.support.agent_jobs import (
     create_job as _create_job,
 )
@@ -33,11 +32,10 @@ from tests.support.sandbox_restores import (
 from tests.support.session_forks import refused_fork
 from tests.unit.test_sandbox_restore import _RestoringManager
 
-from cloud_agent.api._workspace_access import (
-    _fenced_sandbox_manager,
-    _registered_sandbox_manager,
-    _sandbox_manager_for_job,
-)
+from cloud_agent.api.errors import as_http_exception
+from cloud_agent.application.chat_workspace import ChatWorkspace, registered_host
+from cloud_agent.application.workspace_repositories import every_repository
+from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.sandbox_group import (
     SandboxMemberRow,
     SandboxRestoreRow,
@@ -729,6 +727,10 @@ class _HostManager:
         self.start_seq = await self._count_start()
 
 
+async def _open(store: Storage, job: Any) -> ChatWorkspace:
+    return await ChatWorkspace.at_host(job, every_repository(job), store)
+
+
 async def test_a_chat_opened_while_its_host_is_down_still_moves_to_another(
     job_pool, job_store: Storage, monkeypatch
 ):
@@ -744,9 +746,9 @@ async def test_a_chat_opened_while_its_host_is_down_still_moves_to_another(
     opened = await job_store.conversation_queries.get_job(job["id"])
     assert opened is not None
 
-    with pytest.raises(HTTPException) as refused:
-        await _sandbox_manager_for_job(job_store, opened)
-    assert refused.value.status_code == 503
+    with pytest.raises(Unavailable) as refused:
+        await _open(job_store, opened)
+    assert as_http_exception(refused.value).status_code == 503
 
     async with job_pool.acquire() as conn:
         await conn.execute(
@@ -809,21 +811,18 @@ async def test_a_request_to_the_host_a_chat_just_left_starts_nothing_there(
         assert group is not None and group["host"] == "runner-b"
         counted.append(group["start_seq"])
 
-    with pytest.raises(HTTPException) as refused:
-        if taken_during == "registration":
-            await _sandbox_manager_for_job(job_store, opened)
-        else:
+    with pytest.raises(Refused) as refused:
+        assert (await _open(job_store, opened)).host is manager
+        if taken_during == "preparation":
             # Opening a terminal reads its environment between the two steps, and the request may
             # wait for the chat's earlier ones.
-            assert await _registered_sandbox_manager(job_store, opened) is manager
-            _fenced_sandbox_manager(job_store, opened, manager)  # type: ignore[arg-type]
             await taken()
             await count()
         await manager.request()
     await count()
 
-    assert refused.value.status_code == 409
-    assert refused.value.detail["error"]["type"] == refusal
+    assert as_http_exception(refused.value).status_code == 409
+    assert refused.value.type == refusal
     assert manager.start_seq is None, "the old host was sent a start"
     # Only the claiming turn counted starts; the refused request added none.
     assert len(set(counted)) == 1
@@ -840,9 +839,9 @@ async def test_a_run_whose_terminals_were_listed_is_covered_by_its_checkpoint(
     opened = await job_store.conversation_queries.get_job(job["id"])
     assert opened is not None
 
-    assert await _sandbox_manager_for_job(job_store, opened) is manager
+    assert (await _open(job_store, opened)).host is manager
     await manager.request()
-    assert await _registered_sandbox_manager(job_store, opened) is manager
+    assert await registered_host(job_store, opened) is manager
     assert manager.start_seq == group["start_seq"] + 1
 
     assert await job_store.sandbox.record_sandbox_checkpoint(
