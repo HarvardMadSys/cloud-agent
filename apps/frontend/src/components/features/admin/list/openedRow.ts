@@ -16,7 +16,7 @@ import { ROW_OPENER } from './listKeyboard';
 const OPENED_ROW = 'openedRow';
 
 export interface OpenedRow {
-  /** The `name` of the `ListTable`: the page it leads to may be drawn before it has an entry. */
+  /** The `name` of its `ListTable`: its page may be drawn while this entry is current. */
   list: string;
   key: string;
   /** The rows over and under it. */

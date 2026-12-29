@@ -118,6 +118,17 @@ for (const [name, viewport] of [
     });
   });
 
+test('a double press on the link goes back once', async ({ page }) => {
+  await answerTasks(page);
+  await page.goto('/admin/activity');
+  const before = await openTask(page);
+  await wayBack(page).dblclick();
+  await isBack(page, before);
+  // Where a second step back would have ended.
+  await page.goBack();
+  await expect(page).toHaveURL('/admin/activity');
+});
+
 test('the link opens the list in a tab that came from elsewhere, and in another tab', async ({
   page,
   context,

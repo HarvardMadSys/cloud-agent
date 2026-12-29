@@ -42,6 +42,7 @@ function mount(first: First, unreadable?: string, kept: Page | null = null) {
   const hook = renderHook(
     ({ view }: { view: AdminView<Page> }) =>
       useCursorPages({
+        name: 'letters',
         first: view,
         unreadable,
         next,

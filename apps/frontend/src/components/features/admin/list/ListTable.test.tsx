@@ -200,6 +200,7 @@ describe('the rows', () => {
       for (const [shown, hasMore, focused] of [
         [without(5), true, 'server-6'],
         [without(5, 6), true, 'server-7'],
+        [without(4, 5), true, 'server-6'],
         // Read to the end, the list has none of the three.
         [without(4, 5, 6), false, 'server-8'],
         [rows.slice(0, 3), false, 'server-2'],

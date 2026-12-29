@@ -1,5 +1,5 @@
-import Link from 'next/link';
-import type { ReactNode } from 'react';
+import Link, { type LinkProps } from 'next/link';
+import { useRef, type ReactNode } from 'react';
 import { BackIcon } from './icons';
 
 const LOOK =
@@ -11,13 +11,15 @@ interface Pages {
   entries: () => { url: string | null }[];
 }
 
+const pagesOfTab = () => (window as { navigation?: Pages }).navigation;
+
 /**
  * Whether the tab was at the page of `href` before this one. That page may have filters the link
  * does not name; one that both name has to be the same.
  */
 function cameFrom(href: string): boolean {
-  const { navigation } = window as { navigation?: Pages };
-  const url = navigation?.entries()[(navigation.currentEntry?.index ?? 0) - 1]?.url;
+  const pages = pagesOfTab();
+  const url = pages?.entries()[(pages.currentEntry?.index ?? 0) - 1]?.url;
   if (!url) return false;
   const before = new URL(url);
   const page = new URL(href, window.location.href);
@@ -27,6 +29,25 @@ function cameFrom(href: string): boolean {
       [null, value].includes(before.searchParams.get(name)),
     )
   );
+}
+
+/** How long the browser has to begin going back. */
+const LEAVING_MS = 1_000;
+
+/** Goes back to `href` where the tab came from it, once however often the link is pressed. */
+function useWayBack(href: string): LinkProps['onNavigate'] {
+  const left = useRef<{ from: number | undefined; at: number } | null>(null);
+  return (event) => {
+    const from = pagesOfTab()?.currentEntry?.index;
+    // This page stays on screen until the one before is drawn.
+    const going =
+      left.current && (left.current.from !== from || Date.now() - left.current.at < LEAVING_MS);
+    if (!going && !cameFrom(href)) return;
+    event.preventDefault();
+    if (going) return;
+    left.current = { from, at: Date.now() };
+    window.history.back();
+  };
 }
 
 /**
@@ -42,6 +63,7 @@ export function BackLink({
   | { href: string; onClick?: undefined }
   | { href?: undefined; onClick: () => void }
 )) {
+  const goBack = useWayBack(href ?? '');
   const content = (
     <>
       <BackIcon size={14} />
@@ -53,15 +75,7 @@ export function BackLink({
       {content}
     </button>
   ) : (
-    <Link
-      href={href}
-      onNavigate={(event) => {
-        if (!cameFrom(href)) return;
-        event.preventDefault();
-        window.history.back();
-      }}
-      className={LOOK}
-    >
+    <Link href={href} onNavigate={goBack} className={LOOK}>
       {content}
     </Link>
   );
