@@ -1,4 +1,4 @@
-The loop finds a message behind a turn that the reaper failed.
+The sweep finds a message behind a turn that the reaper failed.
 
 starts nothing
 

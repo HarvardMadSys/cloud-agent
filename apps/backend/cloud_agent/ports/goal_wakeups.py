@@ -47,28 +47,20 @@ class GoalWakeupRepository(Protocol):
     async def claim_wakeups(
         self,
         *,
-        thread_id: str | None = None,
-        max_queued_turns_per_user: int = 0,
+        thread_id: str,
         limit: int = 8,
         unchanged_since: datetime | None = None,
     ) -> list[dict[str, Any]]:
-        """Lease up to ``limit`` due wakeups, the longest due first, and return them.
+        """Lease and return up to ``limit`` of the chat's due wakeups, the longest due first.
 
-        ``thread_id`` takes only that conversation's, which is what a finished
-        turn drains; ``None`` takes the deployment's, which is the reaper's
-        pass. The lease lasts two minutes. The decision under it commits in one
+        The lease lasts two minutes. The decision under it commits in one
         transaction, but its consumer may first ask the account directory and
         GitHub whether the owner and the repository still allow the work, so a
         lease can be held across network calls. Each claim spends one attempt,
         which stays spent only if the consumer backs off or its lease expires.
         One put back by a backoff is due from its retry time.
 
-        With ``max_queued_turns_per_user`` (0: no limit) the deployment's pass
-        takes no more of an owner's wakeups than they may still queue turns,
-        and none of an owner's at the limit. The rest wait where they are, so
-        they never take the place of another owner's.
-
-        ``unchanged_since`` leaves out what was armed or put back after it. A pass
+        ``unchanged_since`` leaves out what was armed or put back after it. A caller
         that claims one at a time gives its first claim's ``updated_at``, so it
         takes only what was already due when it began.
         """

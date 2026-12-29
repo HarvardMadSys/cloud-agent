@@ -1,16 +1,14 @@
 """Sending the owner's pending messages, in order, as the turns in front of them end.
 
-:func:`settle_queue` serves every place a queue can move. A request does not call it but
-`application.turns.advance`, which looks at the chat's goal too. The settlement is one
-transaction in the store. Checking the first message against the turn it would follow
-can reach the source-control provider, which a thread's lock must not be held across, so
-it happens here, and applies only if made for exactly the message and turn the
-transaction then finds.
+:func:`settle_queue` is the messages' half of `application.turns.advance`, which every place
+that can move a queue calls. The settlement is one transaction in the store. Checking the first
+message against the turn it would follow can reach the source-control provider, which a thread's
+lock must not be held across, so it happens here, and applies only if made for exactly the
+message and turn the transaction then finds.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.conversation_access import (
@@ -26,11 +24,8 @@ from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import integer_setting
 from cloud_agent.source_control.entitlement import RepoAccessUnavailable
-from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
-from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
-    from cloud_agent.source_control.source_control_runtime import GitHubAppSource
     from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
@@ -153,8 +148,10 @@ async def settle_queue(
 ) -> SettleOutcome:
     """Act on the newest turn's ending, and send the first waiting message if it may go.
 
-    Idempotent under the thread's lock. ``prepared`` is a check the caller already made. A message
-    that is due but could not be checked, or changed at every look, is reported as ``unchecked``.
+    Idempotent under the thread's lock. ``prepared`` is a check the caller already made. With
+    :data:`APP_UNAVAILABLE` for ``app_credentials`` no other message goes: without the App the
+    repository check would hold one that its owner may send. A message that is due but could not be
+    checked, or changed at every look, is reported as ``unchecked``.
     """
     for _ in range(_SETTLE_ROUNDS):
         outcome = await store.pending_messages.settle_queue(
@@ -174,6 +171,8 @@ async def settle_queue(
                     },
                 )
             return outcome
+        if app_credentials is APP_UNAVAILABLE:
+            break
         prepared = await prepare_message(
             store,
             message=outcome.head,
@@ -184,104 +183,3 @@ async def settle_queue(
         if prepared is None:
             break
     return SettleOutcome(unchecked=True)
-
-
-def app_credentials_now(github_app: GitHubAppSource | None) -> Any:
-    """The App's credentials now, ``None`` without an App, or the unavailable marker."""
-    try:
-        return github_app.get() if github_app is not None else None
-    except SourceControlUnavailable:
-        return APP_UNAVAILABLE
-
-
-async def settle_queue_with(
-    store: Storage,
-    *,
-    thread_id: str,
-    owners: Any,
-    app_credentials: Any,
-    prepared: PreparedHead | None = None,
-) -> SettleOutcome:
-    """:func:`settle_queue` with what :func:`app_credentials_now` answered."""
-    if app_credentials is APP_UNAVAILABLE:
-        # Only a message that ``prepared`` is about can go, and the ending is recorded. Without the
-        # App the repository check would hold a message its owner may send.
-        return await store.pending_messages.settle_queue(
-            thread_id=thread_id,
-            prepared=prepared,
-            max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
-        )
-    return await settle_queue(
-        store,
-        thread_id=thread_id,
-        owners=owners,
-        app_credentials=app_credentials,
-        prepared=prepared,
-    )
-
-
-@dataclass
-class QueueSweep:
-    """Where the next periodic sweep starts: past the last queue that one began with."""
-
-    after: str | None = None
-
-
-async def settle_waiting_queues(
-    store: Storage,
-    *,
-    owners: Any,
-    github_app: GitHubAppSource | None,
-    limit: int = 50,
-    sweep: QueueSweep | None = None,
-) -> int:
-    """Settle every queue a settlement could move or pause; return how many were settled.
-
-    For the endings that reach no route: the reaper failing an attempt, a control plane
-    restarted between a turn's end and its settlement, a message that waited while the
-    GitHub App could not be loaded. A queue whose owner is at the limit on queued turns
-    does not count toward ``limit``, so it holds up no other owner's.
-    """
-    if limit < 1:
-        raise ValueError("limit must be at least 1")
-    app_credentials = app_credentials_now(github_app)
-    settled = 0
-    after = sweep.after if sweep is not None else None
-    left = limit
-    while left:
-        page = await store.pending_messages.threads_to_settle(
-            limit=left,
-            after=after,
-            max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
-        )
-        reached_end = len(page) < left
-        for thread_id in page:
-            after = thread_id
-            if sweep is not None:
-                # Before the queue is settled: one that outlasts the pass would come first in every
-                # pass after it, and no other queue would get a turn.
-                sweep.after = thread_id
-            over_limit = False
-            with bind(thread_id=thread_id):
-                try:
-                    outcome = await settle_queue_with(
-                        store, thread_id=thread_id, owners=owners, app_credentials=app_credentials
-                    )
-                    over_limit = outcome.over_limit
-                    settled += 1
-                except Exception:
-                    logger.warning(
-                        "agent_pending_queue_settle_failed",
-                        extra={
-                            "event": "agent_pending_queue_settle_failed",
-                            "thread_id": thread_id,
-                        },
-                        exc_info=True,
-                    )
-            if not over_limit:
-                left -= 1
-        if reached_end:
-            if sweep is not None:
-                sweep.after = None
-            break
-    return settled

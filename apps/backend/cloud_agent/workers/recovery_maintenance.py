@@ -1,12 +1,11 @@
-"""Run queue and goal recovery outside the attempt lease reaper."""
+"""Recover waiting messages and goals outside the attempt lease reaper."""
 
 from __future__ import annotations
 
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.goals.controller import run_goal_wakeups
-from cloud_agent.application.pending_messages import QueueSweep, settle_waiting_queues
+from cloud_agent.application.turns.sweep import SweepCursor, advance_due_chats
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import number_setting
 from cloud_agent.workers.attempts import REAP_INTERVAL_S
@@ -36,18 +35,16 @@ async def run_queued_follow_up_maintenance(store: Storage) -> None:
     await run_every(REAP_INTERVAL_S, _recovery("queued_follow_up_maintenance", sweep, 30.0))
 
 
-async def run_goal_wakeup_maintenance(
-    store: Storage, *, github_app: GitHubAppSource, owners: Any
+async def run_conversation_advance(
+    store: Storage, *, github_app: GitHubAppSource | None, owners: Any
 ) -> None:
-    """Consume durable goal wakeups independently of attempt lease recovery."""
-    consume = partial(run_goal_wakeups, store=store, github_app=github_app, owners=owners)
-    await run_every(REAP_INTERVAL_S, _recovery("goal_wakeup_maintenance", consume, 90.0))
+    """Start the next turns that no request started.
 
+    Goals that nothing would look at again are first given a wakeup, or paused. The cursor outlives
+    a pass, so that the next one goes on where one was cut short.
+    """
 
-async def run_goal_scheduling_maintenance(store: Storage) -> None:
-    """Recover or pause goals whose scheduling obligation is missing."""
-
-    async def sweep() -> None:
+    async def repair_goals() -> None:
         result = await store.goals.sweep_goal_scheduling(
             arm_after_seconds=number_setting("goals.arm_after_seconds"),
             stalled_after_seconds=number_setting("goals.stalled_after_seconds"),
@@ -63,25 +60,11 @@ async def run_goal_scheduling_maintenance(store: Storage) -> None:
                 },
             )
 
-    await run_every(REAP_INTERVAL_S, _recovery("goal_scheduling_maintenance", sweep, 30.0))
-
-
-async def run_pending_message_maintenance(
-    store: Storage,
-    *,
-    github_app: GitHubAppSource | None = None,
-    owners: Any | None = None,
-    interval_seconds: float = REAP_INTERVAL_S,
-    deadline_seconds: float = 90.0,
-) -> None:
-    """Settle owners' waiting queues, whose checks can wait on GitHub.
-
-    The cursor outlives a pass, so the one after a pass that the deadline cut short goes on with
-    the queue after the one that it was on.
-    """
-    settle = partial(
-        settle_waiting_queues, store, owners=owners, github_app=github_app, sweep=QueueSweep()
+    sweep = partial(
+        advance_due_chats, store, owners=owners, github_app=github_app, cursor=SweepCursor()
     )
     await run_every(
-        interval_seconds, _recovery("pending_message_maintenance", settle, deadline_seconds)
+        REAP_INTERVAL_S,
+        _recovery("goal_scheduling_maintenance", repair_goals, 30.0),
+        _recovery("conversation_advance", sweep, 90.0),
     )

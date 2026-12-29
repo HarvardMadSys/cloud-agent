@@ -268,3 +268,18 @@ class ConversationQueries(Protocol):
     async def get_thread(self, thread_id: str) -> dict[str, Any] | None:
         """Read a visible thread for the owner's MCP selection surface."""
         ...
+
+    async def chats_to_advance(
+        self, *, limit: int, after: str | None = None, max_queued_turns_per_user: int = 0
+    ) -> list[str]:
+        """Chats that may have a turn to start or a queue to pause, though no request looks at them.
+
+        For the periodic sweep. A turn can end without its finish route, a process can stop between
+        that end and what follows, and a wakeup of a goal can become due later. In the order of
+        their ids, from past ``after`` when given, so that a sweep can page through all of them.
+
+        While an owner has ``max_queued_turns_per_user`` queued turns (0: no limit), their chats
+        that could only start one are left out. Of their goals only as many are named as there is
+        room for, the longest due first.
+        """
+        ...

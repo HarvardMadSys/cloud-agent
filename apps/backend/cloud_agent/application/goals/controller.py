@@ -38,21 +38,14 @@ from cloud_agent.source_control.entitlement import (
     RepoRenamed,
     RepoWithheld,
 )
-from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
-from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
-    from datetime import datetime
-
     from cloud_agent.domain.pending_messages import SettleOutcome
-    from cloud_agent.source_control.source_control_runtime import GitHubAppSource
 
 logger = logging.getLogger(__name__)
 
 #: The one stale reason that leaves the goal owing a decision afterwards.
 _OWNER_HAS_SPOKEN = "the owner has spoken since"
-#: How many wakeups one pass consumes at most.
-WAKEUPS_PER_PASS = 8
 #: How often one wakeup is judged again because the turn it was to wait for has ended meanwhile, or
 #: a message has come that goes first.
 _JUDGE_ROUNDS = 3
@@ -64,44 +57,6 @@ def client_request_id_for(*, thread_id: str, goal_id: str, trigger_ref: str) -> 
     Not after a round number, which repeats when a queued round is cancelled.
     """
     return f"goal:{thread_id}:{goal_id}:work:{trigger_ref}"
-
-
-async def run_goal_wakeups(
-    *,
-    store: Any,
-    github_app: GitHubAppSource | None = None,
-    owners: Any | None = None,
-) -> int:
-    """Consume a bounded batch of everyone's due wakeups; return how many.
-
-    A GitHub App this process cannot load stops the pass before it claims: a
-    claim spends one of a wakeup's attempts, and without credentials the
-    entitlement check would pause the goal for a deployment fault. A failed
-    access lookup gives the attempt back for the same reason.
-
-    Each wakeup is claimed just before it is consumed, so a pass cut short by its
-    deadline spends no attempt or lease of one it never reached.
-    """
-    try:
-        app_credentials = github_app.get() if github_app is not None else None
-    except SourceControlUnavailable:
-        return 0
-    began: datetime | None = None
-    for consumed in range(WAKEUPS_PER_PASS):
-        claimed = await store.goal_wakeups.claim_wakeups(
-            max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
-            limit=1,
-            unchanged_since=began,
-        )
-        if not claimed:
-            return consumed
-        # One armed or put back from here on is for the next pass.
-        began = began or claimed[0]["updated_at"]
-        with bind(thread_id=claimed[0].get("thread_id")):
-            await consume_or_retry(
-                store=store, wakeup=claimed[0], app_credentials=app_credentials, owners=owners
-            )
-    return WAKEUPS_PER_PASS
 
 
 async def consume_or_retry(
@@ -634,5 +589,4 @@ __all__ = [
     "client_request_id_for",
     "consume_or_retry",
     "consume_wakeup",
-    "run_goal_wakeups",
 ]
