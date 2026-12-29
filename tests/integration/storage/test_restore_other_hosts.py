@@ -55,7 +55,7 @@ async def _moving(pool: Any, store: Storage, *hosts: str, user_id: str = "user-1
         pool, parent_job_id=job["id"], user_id=user_id, prompt="continue"
     )
     assert message is not None
-    assert await store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     for host in hosts:
         await enrol_host(store, host, RESTORE_HOST)
     return message

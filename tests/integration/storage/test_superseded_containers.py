@@ -90,7 +90,7 @@ async def _handed_over(pool, store: Storage) -> tuple[dict, dict]:
         pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     assert (await _state(pool))["state"] == "cold"
     return job, follow_up
 
@@ -479,7 +479,7 @@ async def test_a_handed_over_group_without_a_restore_point_still_holds_its_machi
     job_pool, job_store: Storage, monkeypatch
 ):
     await _covered(job_pool, job_store)
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     r, allocation = await _machine_of_runner_a(job_pool, job_store, monkeypatch)
     async with job_pool.acquire() as conn:
         await conn.execute("UPDATE agent_sandbox_checkpoints SET state = 'deleted'")
@@ -586,7 +586,7 @@ async def test_a_release_removes_what_a_group_never_resumed_left_behind(
     confirms the removal anyway.
     """
     job, _ = await _covered(job_pool, job_store)
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     assert (await _state(job_pool))["state"] == "cold"
     r, allocation = await _machine_of_runner_a(job_pool, job_store, monkeypatch)
     impact = await r.repo.retirement_impact(allocation["id"])
@@ -720,7 +720,7 @@ async def test_a_release_refuses_a_node_whose_deploy_root_holds_something_else(
 ):
     """The node's own deploy root, not the test machine's, decides; and nothing is released."""
     await _covered(job_pool, job_store)
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     r, allocation = await _machine_of_runner_a(job_pool, job_store, monkeypatch)
     # The rig profile's deploy root, on the node, holds a file without the identity marker.
     stray = tmp_path / "machine/opt/cloud-agent/stray"

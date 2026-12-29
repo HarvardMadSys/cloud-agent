@@ -502,7 +502,7 @@ async def test_a_chat_with_no_settled_turn_moves_to_another_host(job_pool, job_s
     await _finish(job_store, job, claim, "failed")
     await _stopped_with_a_checkpoint(job_pool, job_store, job, job)
     after = await append_follow_up(job_pool, parent_job_id=job["id"], user_id="user-1", prompt="on")
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await restores.enrol_host(job_store, "runner-c", restores.RESTORE_HOST)
 
     moved = await restores.claim_on_host(job_store, "runner-c", restores.RESTORE_HOST)
@@ -531,7 +531,7 @@ async def test_a_chat_with_an_interrupted_run_moves_to_another_host(job_pool, jo
     await _finish(job_store, job, claim, "failed")
     await _stopped_with_a_checkpoint(job_pool, job_store, first, job)
     after = await append_follow_up(job_pool, parent_job_id=job["id"], user_id="user-1", prompt="on")
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await restores.enrol_host(job_store, "runner-c", restores.RESTORE_HOST)
 
     moved = await restores.claim_on_host(job_store, "runner-c", restores.RESTORE_HOST)
@@ -574,7 +574,7 @@ async def test_a_chat_given_up_after_an_interrupted_run_does_not_hold_its_sandbo
     assert (kept["context_status"], kept["native_session_id"]) == ("lost", "native-restore")
     await _stopped_with_a_checkpoint(job_pool, job_store, first, job)
 
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
 
     group = await job_store.sandbox.thread_sandbox(thread_id=first["thread_id"])
     assert group["state"] == "cold"

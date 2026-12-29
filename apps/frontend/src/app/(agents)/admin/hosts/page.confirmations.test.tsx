@@ -123,7 +123,10 @@ const CASES: Case[] = [
     host: {},
     button: 'Remove from pool',
     title: 'Remove server',
-    asks: 'Removing it anyway leaves them on it, and their chats cannot continue until it returns. Remove anyway?',
+    asks:
+      'Add another server first, then remove this one: chats whose sandbox has a checkpoint go on there. If you ' +
+      'remove it now, they wait until another server joins, also when this one is enrolled again, and the other ' +
+      'chats wait until it returns. Remove anyway?',
     before: 1,
     sent: remove,
     arguments: ['runner-a', false, true],

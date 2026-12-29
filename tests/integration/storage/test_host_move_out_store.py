@@ -182,10 +182,11 @@ async def test_a_host_never_restores_its_own_cold_group(job_pool, job_store: Sto
     follow_up = await append_follow_up(
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     assert (await _state(job_pool))["state"] == "cold"
 
-    # The same name enrolled again, now able to restore, is not a target.
+    # The same name enrolled again, now able to restore, is not a target. The message waits
+    # until another host is there.
     await _host(job_store, "runner-a", _RESTORE_HOST)
     assert await _claim(job_store, "runner-a", _RESTORE_HOST) is None
 
@@ -273,6 +274,139 @@ async def test_removing_a_host_whose_groups_cannot_move_needs_consent(job_pool, 
     assert await job_store.host_pool.remove_host(host="runner-a") == "no_move_target"
     assert (await job_store.host_pool.get_host(host="runner-a"))["enrolled"]
 
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
+    assert (await _state(job_pool))["host"] == "runner-a"
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        None,
+        "status = 'draining'",
+        "last_heartbeat_at = NOW() - INTERVAL '5 minutes'",
+        """capabilities = '["codex"]'""",
+        """runtime_versions = '{"claude-code": "0.0.1"}'""",
+        "sandbox_archive_settings_applied_revision = 0",
+    ],
+    ids=["none", "draining", "silent", "not shared", "older release", "old settings"],
+)
+async def test_removing_a_host_of_stopped_groups_no_other_restores_needs_consent(
+    job_pool, job_store: Storage, other
+):
+    """They would wait in their checkpoints, and the host could not take them back itself."""
+    await _covered(job_pool, job_store)
+    if other:
+        await _host(job_store, "runner-c", _RESTORE_HOST)
+        await job_pool.execute(f"UPDATE agent_runner_hosts SET {other} WHERE host = 'runner-c'")
+
+    assert await job_store.host_pool.remove_host(host="runner-a") == "no_move_target"
+    assert (await job_store.host_pool.get_host(host="runner-a"))["enrolled"]
+    assert (await _state(job_pool))["state"] == "stopped"
+
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
+    assert (await _state(job_pool))["state"] == "cold"
+
+
+@pytest.mark.parametrize(
+    ("change", "refusal"),
+    [
+        (
+            "UPDATE agent_runner_policy SET sandbox_archive_settings = sandbox_archive_settings "
+            """|| '{"checkpoints_enabled": false}'""",
+            "checkpoints_off",
+        ),
+        (
+            "UPDATE agent_runner_policy SET sandbox_archive_settings = sandbox_archive_settings "
+            """|| '{"enabled": false}'""",
+            "checkpoints_off",
+        ),
+        (
+            "UPDATE agent_runner_hosts SET sandbox_archive_settings_applied_revision = 0 "
+            "WHERE host = 'runner-a'",
+            "settings_not_applied",
+        ),
+    ],
+    ids=["checkpoints off", "archives off", "settings not applied"],
+)
+async def test_a_removal_names_why_running_groups_cannot_move(
+    job_pool, job_store: Storage, change, refusal
+):
+    _, group = await _settled_stopped_group(job_pool, job_store)
+    await _running(job_pool, group["sandbox_id"])
+    await _host(job_store, "runner-c", _RESTORE_HOST)
+    await job_pool.execute(change)
+
+    assert await job_store.host_pool.remove_host(host="runner-a") == refusal
+    assert (await job_store.host_pool.get_host(host="runner-a"))["enrolled"]
+
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
+
+
+async def test_removing_the_last_host_that_restores_waiting_groups_needs_consent(
+    job_pool, job_store: Storage
+):
+    """Their chats left a host removed before, and this one has no sandbox of its own."""
+    await _covered(job_pool, job_store)
+    await _host(job_store, "runner-c", _RESTORE_HOST)
+    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert (await _state(job_pool))["state"] == "cold"
+
+    # The host it left does not take it back.
+    await _host(job_store, "runner-a", _RESTORE_HOST)
+    assert await job_store.host_pool.remove_host(host="runner-c") == "no_move_target"
+    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    await _host(job_store, "runner-d", _RESTORE_HOST)
+    assert await job_store.host_pool.remove_host(host="runner-c") == "ok"
+
+    # A host without the runtime of the sandbox loses it nothing.
+    await job_pool.execute("UPDATE agent_sandboxes SET execution_profile = 'untrusted-kata-v1'")
+    assert await job_store.host_pool.remove_host(host="runner-d") == "ok"
+
+
+async def test_a_host_without_the_sandbox_runtime_is_no_target(job_pool, job_store: Storage):
+    await _covered(job_pool, job_store)
+    await _host(job_store, "runner-c", _RESTORE_HOST)
+    await job_pool.execute("UPDATE agent_sandboxes SET execution_profile = 'untrusted-kata-v1'")
+
+    assert await job_store.host_pool.remove_host(host="runner-a") == "no_move_target"
+
+    await job_pool.execute(
+        "UPDATE agent_runner_hosts SET sandbox_runtime = 'io.containerd.kata.v2' "
+        "WHERE host = 'runner-c'"
+    )
+    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+
+
+async def _only_host_dies(pool) -> None:
+    await pool.execute(
+        "UPDATE agent_runner_hosts SET status = 'offline', "
+        "last_heartbeat_at = NOW() - INTERVAL '1 day' WHERE host = 'runner-a'"
+    )
+
+
+async def test_the_chats_of_a_dead_only_host_go_on_on_a_new_one(job_pool, job_store: Storage):
+    job, _ = await _covered(job_pool, job_store)
+    follow_up = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
+    )
+    await _only_host_dies(job_pool)
+    assert await job_store.host_pool.remove_host(host="runner-a") == "no_move_target"
+
+    await _host(job_store, "runner-c", _RESTORE_HOST)
+
+    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
+    assert claim is not None and claim["id"] == follow_up["id"]
+
+
+async def test_a_dead_host_names_the_groups_that_ran_when_it_died(job_pool, job_store: Storage):
+    """Another host is there, but these have no checkpoint of their last work."""
+    _, group = await _settled_stopped_group(job_pool, job_store)
+    await _running(job_pool, group["sandbox_id"])
+    await _host(job_store, "runner-c", _RESTORE_HOST)
+    await _only_host_dies(job_pool)
+
+    assert await job_store.host_pool.remove_host(host="runner-a") == "cannot_move"
     assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     assert (await _state(job_pool))["host"] == "runner-a"
 
@@ -492,7 +626,7 @@ async def test_removing_a_host_while_it_restores_a_group_moves_that_group_out(
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
     claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
     assert claim is not None and claim["id"] == follow_up["id"]
@@ -932,7 +1066,7 @@ async def test_a_removed_hosts_covered_group_whose_deletion_failed_is_handed_ove
     )
     assert follow_up is not None
 
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
 
     assert (await _state(job_pool))["state"] == "cold"
     await _host(job_store, "runner-c", _RESTORE_HOST)
@@ -1142,7 +1276,7 @@ async def test_queue_health_lets_any_restore_host_take_a_removed_hosts_cold_grou
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     assert (await _state(job_pool))["state"] == "cold"
     await _waiting(job_pool, follow_up["id"])
 

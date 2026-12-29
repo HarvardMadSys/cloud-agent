@@ -182,7 +182,7 @@ async def _failed_restores(
         pool, parent_job_id=job["id"], user_id=user_id, prompt="continue"
     )
     assert follow_up is not None
-    assert await store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await enrol_host(store, "runner-c", RESTORE_HOST)
     for attempt in range(failures):
         if attempt:

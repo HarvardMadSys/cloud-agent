@@ -112,13 +112,26 @@ function sameTarget(a: HistoryTarget | null, b: HistoryTarget | null): boolean {
   );
 }
 
-// Why a removal would leave sandboxes on the host, by the server's refusal.
+// Why a removal would leave chats that cannot go on, by the server's refusal.
 const UNMOVED_REASONS: Record<string, (host: string) => string> = {
   no_move_target: (host) =>
-    `No other server can take the sandboxes on ${host} now, or checkpoints are off.`,
+    `No other server can take the sandboxes on ${host} now, or the ones that wait since an ` +
+    'earlier removal. Add another server first, then remove this one: chats whose sandbox has a checkpoint go on there. If you ' +
+    'remove it now, they wait until another server joins, also when this one is enrolled again, ' +
+    'and the other chats wait until it returns.',
+  checkpoints_off: (host) =>
+    `Checkpoints are off, so the sandboxes on ${host} cannot move to another server. Turn them on ` +
+    'first, then remove it. If you remove it now, some of their chats wait until this server ' +
+    'returns, the others until checkpoints are on and another server is there.',
+  settings_not_applied: (host) =>
+    `${host} has not applied the latest checkpoint settings yet, so its sandboxes cannot move. ` +
+    'Try again in a minute. Removing it now leaves them on it, and their chats cannot continue ' +
+    'until it returns.',
   cannot_move: (host) =>
     `Some sandboxes on ${host} have no checkpoint another server can restore, for example ` +
-    'because a checkpoint failed, so they cannot move. The others still move first.',
+    'because a checkpoint failed or the server fell silent while they ran, so they cannot move. ' +
+    'The others still move first. Removing it anyway leaves them on it, and their chats cannot ' +
+    'continue until it returns.',
 };
 
 function HostsView() {
@@ -440,9 +453,7 @@ function HostsView() {
             title: 'Remove server',
             danger: true,
             confirmLabel: 'Remove anyway',
-            children:
-              `${why(host)} Removing it anyway leaves them on it, and their chats cannot ` +
-              'continue until it returns. Remove anyway?',
+            children: `${why(host)} Remove anyway?`,
           });
           return anyway ? removeAgentRunnerHost(host, false, true) : getAgentRunnerHosts();
         }
