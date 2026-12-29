@@ -24,6 +24,7 @@ import type { Question } from './conflicts';
 import type { Change, ChangedDestination, SettingField, SettingValue } from './types';
 import type { Unsaved, ValueEditor } from './useValueEditor';
 import {
+  AS_EVERY_SERVER,
   agoInWords,
   appliesInWords,
   countOf,
@@ -63,13 +64,18 @@ function Arrow() {
 }
 
 /** Both values, the first lines of each where a text is long. */
-function OldAndNew({ unsaved: { field, change, after } }: { unsaved: Unsaved }) {
+function OldAndNew({ unsaved: { field, saved, change, after } }: { unsaved: Unsaved }) {
   const [open, setOpen] = useState(false);
   const [cut, setCut] = useState(false);
   const values = useRef<HTMLDivElement>(null);
   const secret = field.kind === 'secret';
-  const before = valueInWords(field, change.from);
-  const next = !secret ? valueInWords(field, after) : change.to !== null ? 'New value' : 'Removed';
+  const { everyServer } = saved;
+  const shared = everyServer !== undefined;
+  const followed = shared && !saved.own && sameValue(change.from, everyServer);
+  const follows = shared && change.to === null;
+  const before = `${valueInWords(field, change.from)}${followed ? AS_EVERY_SERVER : ''}`;
+  const entered = `${valueInWords(field, after)}${follows ? AS_EVERY_SERVER : ''}`;
+  const next = !secret ? entered : change.to !== null ? 'New value' : 'Removed';
   useLayoutEffect(() => {
     if (open) return;
     const parts = [...(values.current?.querySelectorAll('[data-value]') ?? [])];

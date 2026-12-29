@@ -16,6 +16,8 @@ interface SettingInfoProps {
   /** Its address in the console, for a link to give to somebody. */
   link?: string;
   onReset: () => void;
+  /** Gives the server a value of its own, the one that it has from every server. */
+  onKeep?: () => void;
   /** Opens every value it had. */
   onHistory?: () => void;
   className?: string;
@@ -27,6 +29,7 @@ function InfoActions({
   saved,
   link,
   onReset,
+  onKeep,
   onHistory,
   close,
 }: SettingInfoProps & { close: () => void }) {
@@ -54,6 +57,11 @@ function InfoActions({
           className={secret ? `${SMALL} !text-status-error` : SMALL}
         >
           {reset}
+        </Button>
+      ) : null}
+      {onKeep ? (
+        <Button look="ghost" onClick={act(onKeep)} className={SMALL}>
+          Keep this value here
         </Button>
       ) : null}
       {link ? (
@@ -93,10 +101,10 @@ function OnServers({ field, saved }: Pick<SettingInfoProps, 'field' | 'saved'>) 
  * The (i) beside a setting's name: what it does, what it may be, and what is seldom done with it.
  */
 export function SettingInfo(props: SettingInfoProps) {
-  const { field, saved, link, onHistory, className } = props;
+  const { field, saved, link, onKeep, onHistory, className } = props;
   const { description, guide } = field;
   const allowed = allowedInWords(field);
-  const acts = canReset(field, saved) || link || onHistory;
+  const acts = canReset(field, saved) || link || onKeep || onHistory;
   return (
     <About
       name={field.label}

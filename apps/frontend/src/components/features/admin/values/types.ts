@@ -147,8 +147,10 @@ export interface OwnValue {
 export interface Saved {
   /** Whether it is set, for a secret. */
   value: SettingValue;
-  /** What every server has, for a server that has a value of its own. */
+  /** What every server has, for a setting of one server that has a value for all of them. */
   everyServer?: SettingValue;
+  /** Whether this server has a value of its own in place of `everyServer`. */
+  own?: boolean;
   /** Why the stored value cannot be used. `value` is what is used in its place. */
   problem?: string;
   /** The servers with a value of their own, by name. */

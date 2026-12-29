@@ -10,7 +10,16 @@ import { SettingControl } from './SettingControl';
 import { SettingInfo } from './SettingInfo';
 import { SETTING_FIELD_ROW, SETTING_ROW_BOX } from './SettingRowsOutline';
 import type { Rollout, Saved, SettingField, SettingValue } from './types';
-import { defaultInLine, idOf, isChange, valueInLine, valueInWords, valueWithout } from './words';
+import {
+  AS_EVERY_SERVER,
+  defaultInLine,
+  followsAll,
+  idOf,
+  isChange,
+  valueInLine,
+  valueInWords,
+  valueWithout,
+} from './words';
 
 /** Switches and amounts take only their own width, so they stand beside the name on a phone too. */
 const BESIDE = {
@@ -73,6 +82,7 @@ function lineUnder({
       <>
         <span className="min-w-0 truncate font-medium text-status-info">
           Was {valueInLine(field, saved.value)}
+          {followsAll(saved) ? AS_EVERY_SERVER : null}
         </span>
         <span aria-hidden="true">·</span>
         <button
@@ -96,6 +106,8 @@ function lineUnder({
     );
   }
   if (missing) return 'Not set up';
+  // A server that has the value of every server says so by the section it is in.
+  if (followsAll(saved)) return null;
   if (saved.everyServer !== undefined) {
     return (
       <>
@@ -117,8 +129,10 @@ export interface SettingRowProps {
   field: SettingField;
   /** What is saved, or whether it is set, for a secret. */
   value: SettingValue;
-  /** What every server has, for a server that has a value of its own. */
+  /** What every server has, for a setting of one server that has a value for all of them. */
   everyServer?: SettingValue;
+  /** Whether this server has a value of its own in place of `everyServer`. */
+  own?: boolean;
   /** Why the stored value cannot be used. */
   problem?: string;
   /** The servers with a value of their own. The same array while they are the same. */
@@ -141,12 +155,14 @@ export interface SettingRowProps {
   former?: string;
   onChange: (field: SettingField, value: SettingValue | null) => void;
   onUndo: (field: SettingField) => void;
+  /** Makes what every server has the server's own value, for one that has none. */
+  onKeep?: (field: SettingField) => void;
   onHistory?: (field: SettingField) => void;
 }
 
 function useRow(row: SettingRowProps) {
-  const { field, value, everyServer, problem, ownOn, rollout, draft, onChange, onUndo } = row;
-  const saved: Saved = { value, everyServer, problem, ownOn, rollout };
+  const { field, value, everyServer, own, problem, ownOn, rollout, draft, onChange, onUndo } = row;
+  const saved: Saved = { value, everyServer, own, problem, ownOn, rollout };
   const unsaved = draft !== undefined && isChange(field, saved, draft);
   const shown = draft === undefined ? value : (draft ?? valueWithout(field, saved));
   return {
@@ -248,7 +264,8 @@ function RowName({
   /** On a phone the name stands over the field, and the line beside it: it adds no height. */
   over: boolean;
 }) {
-  const { field, link, refusal, onHistory } = row;
+  const { field, link, refusal, draft, onKeep, onHistory } = row;
+  const keeps = onKeep && followsAll(saved) && draft === undefined && field.readOnly === undefined;
   let place = '';
   if (field.kind === 'longText') place = 'self-start pt-1.5';
   // Where it stood before the refusal, however long that is.
@@ -271,6 +288,7 @@ function RowName({
           saved={saved}
           link={link}
           onReset={onReset}
+          onKeep={keeps ? () => onKeep(field) : undefined}
           onHistory={onHistory && (() => onHistory(field))}
           className="-ml-6 !align-top [@media(pointer:coarse)]:-ml-11"
         />

@@ -719,18 +719,126 @@ describe('Undo after a save', () => {
       await screen.findByText('Not changed back. Running turns changed again since.'),
     ).toBeVisible();
   });
+});
 
-  it('gives a server back its value for every server', async () => {
-    const own = { fields: [FIELDS[0]], initial: { turns: 6 }, everyServer: { turns: 6 } };
-    const server = editor(own);
-    expect(screen.getByText('Every server: 6')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Use here too' }));
-    const dialog = await openReview();
+describe('the settings of one server', () => {
+  const turns = () => screen.getByRole('textbox', { name: 'Running turns' });
+  const server = (own?: number, everyServer = 6) => ({
+    fields: [FIELDS[0]],
+    initial: { turns: own },
+    everyServer: { turns: everyServer },
+  });
+  const about = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'About Running turns' }));
+    return within(await screen.findByRole('dialog', { name: 'About Running turns' }));
+  };
+  const keep = async () =>
+    fireEvent.click((await about()).getByRole('button', { name: 'Keep this value here' }));
+  /** Saves, takes it back, and says what was sent both times. */
+  const saveAndUndo = async (dialog: HTMLElement, { sent }: ReturnType<typeof saver>) => {
     saveIn(dialog);
     await screen.findByText('1 setting saved');
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await screen.findByText('Changed back');
-    expect(server.sent.map(({ changes }) => changes[0].to)).toEqual([null, 6]);
+    return sent.map(({ changes: [{ from, to }] }) => [from, to]);
+  };
+
+  it.each([
+    ['another value than its own', 9, 'From9to6, as every server'],
+    ['the same as its own', 6, 'From6to6, as every server'],
+    ['another value than the default, its own', 4, 'From4to6, as every server'],
+  ])('go back to %s for every server, and Undo gives it its own', async (_, own, said) => {
+    const saves = editor(server(own));
+    expect(screen.getByText('Every server: 6')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Use here too' }));
+    expect(turns()).toHaveValue('6');
+    const dialog = await openReview();
+    expect(dialog).toHaveTextContent(said);
+    expect(await saveAndUndo(dialog, saves)).toEqual([
+      [own, null],
+      [6, own],
+    ]);
+    expect(screen.getByText('Every server: 6')).toBeVisible();
+  });
+
+  it('take a value of their own, and Undo gives them back that of every server', async () => {
+    const saves = editor(server());
+    type('Running turns', '9');
+    expect(screen.getByText('Was 6, as every server')).toBeVisible();
+    const dialog = await openReview();
+    expect(dialog).toHaveTextContent(/From6, as every serverto9(?!,)/);
+    expect(await saveAndUndo(dialog, saves)).toEqual([
+      [6, 9],
+      [9, null],
+    ]);
+    expect(screen.queryByText('Every server: 6')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['its own value', 9, 9],
+    ['the default', undefined, null],
+  ])('without one for every server go back to %s', async (_, own, before) => {
+    const lease = { ...FIELDS[0], document: 'lease', host: 'elm' };
+    const revision = 2;
+    const saved = [{ document: 'lease', host: 'elm', revision }];
+    const saves = saver([{ saved }, { saved }]);
+    editor({ fields: [lease], initial: { turns: own }, server: saves });
+    type('Running turns', '12');
+    const dialog = await openReview();
+    expect(dialog).not.toHaveTextContent('as every server');
+    expect((await saveAndUndo(dialog, saves))[1]).toEqual([12, before]);
+  });
+
+  it('without one for every server go back to the default', async () => {
+    editor({ ...server(9), everyServer: {} });
+    fireEvent.click((await about()).getByRole('button', { name: 'Use default' }));
+    const dialog = await openReview();
+    expect(within(dialog).getByText('4')).toBeVisible();
+    expect(dialog).not.toHaveTextContent('as every server');
+  });
+
+  it('keep what every server has, once that is asked for', async () => {
+    const saves = editor(server());
+    // Entering it is no change.
+    type('Running turns', '9');
+    type('Running turns', '6');
+    expect(saveBar()).toHaveAttribute('inert');
+    await keep();
+    expect(screen.getByText('Was 6, as every server')).toBeVisible();
+    const dialog = await openReview();
+    expect(dialog).toHaveTextContent(/From6, as every serverto6(?!,)/);
+    expect(await saveAndUndo(dialog, saves)).toEqual([
+      [6, 6],
+      [6, null],
+    ]);
+  });
+
+  it('ask whether to keep it where every server got another value meanwhile', async () => {
+    const saves = saver();
+    const { rerender } = render(<Editor {...server()} server={saves} />);
+    await keep();
+    rerender(<Editor {...server(undefined, 12)} server={saves} />);
+    const dialog = await openReview();
+    expect(within(dialog).getByText('This was changed to 12 meanwhile.')).toBeVisible();
+    expect(dialog).toHaveTextContent(/From6to6/);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep mine' }));
+    saveIn(dialog);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(saves.sent[0].changes[0]).toMatchObject({ from: 12, to: 6 });
+  });
+
+  it('ask nothing where every server got the value that this one was to have', async () => {
+    const saves = saver();
+    const { rerender } = render(<Editor {...server()} server={saves} />);
+    type('Running turns', '12');
+    rerender(<Editor {...server(undefined, 12)} server={saves} />);
+    const dialog = await openReview();
+    expect(within(dialog).queryByRole('button', { name: 'Keep mine' })).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    // What I enter next, I enter over theirs.
+    type('Running turns', '9');
+    expect(await openReview()).toHaveTextContent('From12, as every serverto9');
+    expect(screen.queryByRole('button', { name: 'Keep mine' })).not.toBeInTheDocument();
   });
 });
 

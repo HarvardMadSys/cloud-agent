@@ -87,7 +87,8 @@ describe('what is allowed', () => {
 });
 
 describe('a change', () => {
-  const own: Saved = { value: 8, everyServer: 8 };
+  const own: Saved = { value: 8, everyServer: 8, own: true };
+  const follows: Saved = { value: 8, everyServer: 8 };
 
   it.each<[string, SettingField, Saved, SettingValue | null, boolean]>([
     ['another value', turn, { value: 7200 }, 3600, true],
@@ -95,6 +96,9 @@ describe('a change', () => {
     ['the default, which it has', turn, { value: 7200 }, null, false],
     ['the default, which it has not', turn, { value: 3600 }, null, true],
     ['a server giving up its own value, though it is the same', field({}), own, null, true],
+    ['a server giving up a value that it has not', field({}), follows, null, false],
+    ['a server keeping its own value', field({}), own, 8, false],
+    ['a server making the shared value its own', field({}), follows, 8, true],
     ['an open and empty secret', secret, { value: true }, '', false],
     ['a new secret', secret, { value: true }, 'new', true],
     ['removing a secret', secret, { value: true }, null, true],
@@ -124,6 +128,8 @@ describe('a change', () => {
     const off = field({ kind: 'boolean', consequence: { when: { to: false }, text: 'Off.' } });
     expect(hasConsequence(off, change(true, false), false)).toBe(true);
     expect(hasConsequence(off, change(false, true), true)).toBe(false);
+    // A server may take as its own what it has already.
+    expect(hasConsequence(off, change(false, false), false)).toBe(false);
     const issuer = field({ kind: 'text', consequence: { when: 'changed', count: 'links' } });
     expect(hasConsequence(issuer, change('a', 'b'), 'b')).toBe(true);
     expect(hasConsequence(issuer, change('a', ''), '')).toBe(false);

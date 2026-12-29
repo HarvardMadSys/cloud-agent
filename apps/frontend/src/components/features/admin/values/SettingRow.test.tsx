@@ -145,6 +145,26 @@ describe('the line under a name', () => {
     expect(screen.queryByText('Default 4')).not.toBeInTheDocument();
   });
 
+  it('says what every server has where this one differs, and the way back to it', () => {
+    const said = row(turns, { value: 6, everyServer: 5, own: true });
+    expect(screen.getByText('Every server: 5')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Use here too' }));
+    expect(said.onChange).toHaveBeenCalledWith(turns, null);
+  });
+
+  it('says nothing where a server has what every server has, not even the default', () => {
+    row(turns, { value: 5, everyServer: 5 });
+    expect(
+      screen.getByRole('textbox', { name: 'Running turns' }),
+    ).not.toHaveAccessibleDescription();
+    cleanup();
+    row(turns, { value: 5, everyServer: 5, draft: 7 });
+    expect(screen.getByText('Was 5, as every server')).toBeVisible();
+    cleanup();
+    row(turns, { value: 6, everyServer: 5, own: true, draft: 7 });
+    expect(screen.getByText('Was 6')).toBeVisible();
+  });
+
   it('describes the control, with the warning and the refusal', () => {
     row({ ...turns, warn: () => 'That is many.' }, { value: 6, draft: 8, refusal: 'At most 7.' });
     const control = screen.getByRole('textbox', { name: 'Running turns' });
@@ -166,7 +186,7 @@ describe('the notes of a setting', () => {
         maximum: 86_400,
         appliesTo: 'New turns',
       }),
-      { value: 14_400, everyServer: 10_800 },
+      { value: 14_400, everyServer: 10_800, own: true },
     );
     const notes = await about('Longest turn');
     for (const said of [
@@ -200,5 +220,42 @@ describe('the notes of a setting', () => {
 
     row(turns);
     expect(within(await about('Running turns')).queryAllByRole('button')).toEqual([]);
+  });
+
+  describe('of one server', () => {
+    const turns = field('turns', 'number', { label: 'Running turns', default: 4 });
+    const actions = async (over: Partial<ComponentProps<typeof SettingRow>>) => {
+      const onKeep = vi.fn();
+      const said = row(turns, { value: 5, everyServer: 5, onKeep, ...over });
+      const buttons = within(await about('Running turns')).queryAllByRole('button');
+      return { ...said, onKeep, buttons, names: buttons.map((button) => button.textContent) };
+    };
+
+    it('offer to keep what every server has', async () => {
+      const { names, buttons, onKeep } = await actions({});
+      expect(names).toEqual(['Keep this value here']);
+      fireEvent.click(buttons[0]);
+      expect(onKeep).toHaveBeenCalledWith(turns);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('offer the way back from a value of its own', async () => {
+      const { names, buttons, onChange } = await actions({ value: 5, own: true });
+      expect(names).toEqual(['Use the value for every server']);
+      fireEvent.click(buttons[0]);
+      expect(onChange).toHaveBeenCalledWith(turns, null);
+    });
+
+    it.each<[string, Partial<ComponentProps<typeof SettingRow>>]>([
+      ['is entered and not saved', { draft: 7 }],
+      ['has no editor that can keep it', { onKeep: undefined }],
+    ])('offer nothing where the value %s', async (_, over) => {
+      expect((await actions(over)).names).toEqual([]);
+    });
+
+    it('offer nothing where the value cannot be changed', async () => {
+      row({ ...turns, readOnly: 'Set by auto-scaling' }, { everyServer: 5, onKeep: vi.fn() });
+      expect(within(await about('Running turns')).queryAllByRole('button')).toEqual([]);
+    });
   });
 });

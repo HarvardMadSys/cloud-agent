@@ -43,13 +43,26 @@ export function valueInLine(field: SettingField, value: SettingValue): string {
 export const valueWithout = (field: SettingField, { everyServer }: Saved): SettingValue =>
   field.kind === 'secret' ? false : (everyServer ?? field.default);
 
-/** Whether `draft` differs from what is saved. */
+/** Whether this is a server's setting that has no value of its own, but the one of every server. */
+export const followsAll = ({ everyServer, own }: Saved) => everyServer !== undefined && !own;
+
+/** Whether `draft` is what such a server has from all of them. */
+export const isShared = (saved: Saved, draft: SettingValue | null) =>
+  followsAll(saved) && draft !== null && sameValue(draft, saved.value);
+
+/** Said after a value that a server has because every server has it. */
+export const AS_EVERY_SERVER = ', as every server';
+
+/** Whether saving `draft` would change what is stored. */
 export function isChange(field: SettingField, saved: Saved, draft: SettingValue | null): boolean {
   // What is used now is not what is stored, so saving the same replaces it.
   if (saved.problem !== undefined) return field.kind !== 'secret' || draft !== '';
   if (field.kind === 'secret') return draft === null ? saved.value === true : draft !== '';
-  // On a server, giving up its own value counts even where the two are the same now.
-  if (draft === null && saved.everyServer !== undefined) return true;
+  // Whether a server has a value of its own counts, even where it is the one of every server now.
+  if (saved.everyServer !== undefined) {
+    if (draft === null) return saved.own === true;
+    if (!saved.own) return true;
+  }
   return !sameValue(draft ?? valueWithout(field, saved), saved.value);
 }
 
@@ -113,7 +126,7 @@ export function hasConsequence(
   after: SettingValue,
 ) {
   const when = field.consequence?.when;
-  if (!when) return false;
+  if (!when || sameValue(from, after)) return false;
   if (when === 'lowered') return typeof from === 'number' && Number(after) < from;
   // Secrets say only whether they were set, and a new one is another one.
   if (when === 'changed') {

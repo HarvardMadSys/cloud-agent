@@ -19,7 +19,16 @@ import type {
   SettingValue,
   ValueRef,
 } from './types';
-import { countOf, idOf, isChange, refusalOf, sameValue, valueInWords, valueWithout } from './words';
+import {
+  countOf,
+  idOf,
+  isChange,
+  isShared,
+  refusalOf,
+  sameValue,
+  valueInWords,
+  valueWithout,
+} from './words';
 
 /** What an administrator has entered and not saved. */
 interface Draft {
@@ -153,6 +162,8 @@ export function useValueEditor(options: ValueEditorOptions) {
       const one = known.get(idOf({ document, host, key: place }));
       return one ? [{ field: one, value: valueOf(one) ?? one.default }] : [];
     });
+    // Every server has got meanwhile what I entered for this one: there is nothing to ask.
+    const from = isShared(saved, draft.to) ? saved.value : draft.from;
     return [
       {
         id,
@@ -160,7 +171,7 @@ export function useValueEditor(options: ValueEditorOptions) {
         saved,
         change: { document, ...(host ? { host } : {}), key, ...draft },
         after: draft.to ?? valueWithout(field, saved),
-        conflict: questionAt(field, draft.from, saved, conflicts[id], savedAt),
+        conflict: questionAt(field, from, saved, conflicts[id], savedAt),
         destinations,
       },
     ];
@@ -218,16 +229,33 @@ export function useValueEditor(options: ValueEditorOptions) {
     (field: SettingField, to: SettingValue | null) => {
       const id = idOf(field);
       const saved = latest.current.options.savedOf(field);
+      // What every server has, entered again, leaves the server with that. `keepHere` does not.
+      const isNew = (value: SettingValue | null) =>
+        isChange(field, saved, value) && !isShared(saved, value);
       // The field of a secret stays open while it is empty.
-      const keep = isChange(field, saved, to) || (field.kind === 'secret' && to === '');
+      const keep = isNew(to) || (field.kind === 'secret' && to === '');
       setDrafts((all) => {
         if (!keep) return without(all, [id]);
         const draft = all[id];
         // One that somebody else has saved meanwhile is no change, and this starts from theirs.
-        const goesOn = draft && (field.kind === 'secret' || isChange(field, saved, draft.to));
+        const goesOn = draft && (field.kind === 'secret' || isNew(draft.to));
         const { from, revision } = goesOn ? draft : { from: saved.value, revision: saved.revision };
         return { ...all, [id]: { from, to, revision } };
       });
+      answered(id);
+    },
+    [answered],
+  );
+
+  /**
+   * Makes what every server has the value of this server, so that a later change for every server
+   * leaves it as it is.
+   */
+  const keepHere = useCallback(
+    (field: SettingField) => {
+      const id = idOf(field);
+      const { value, revision } = latest.current.options.savedOf(field);
+      setDrafts((all) => ({ ...all, [id]: { from: value, to: value, revision } }));
       answered(id);
     },
     [answered],
@@ -367,6 +395,7 @@ export function useValueEditor(options: ValueEditorOptions) {
     refusalAt,
     edit,
     undo,
+    keepHere,
     keepMine,
     isStillTheirs,
     discard,

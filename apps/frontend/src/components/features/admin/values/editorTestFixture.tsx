@@ -8,7 +8,7 @@ import type { Change, Save, SaveOutcome, SettingField, SettingValue } from './ty
 import { useValueEditor, type ValueEditorOptions } from './useValueEditor';
 import { ValueEditing } from './ValueEditing';
 import type { ConsequenceCounts } from './ValueReview';
-import { idOf, valueWithout } from './words';
+import { idOf } from './words';
 
 export const field = (
   key: string,
@@ -24,7 +24,7 @@ export const field = (
   ...over,
 });
 
-export type Values = Record<string, SettingValue>;
+export type Values = Record<string, SettingValue | undefined>;
 
 /** Saves as a server would, unless `answers` holds another outcome. */
 export function saver(answers: SaveOutcome[] = []) {
@@ -54,6 +54,7 @@ export function Editor({
   fields: SettingField[];
   initial: Values;
   server: ReturnType<typeof saver>;
+  /** What every server has: the editor is of one server, whose own values are `initial`. */
   everyServer?: Values;
   counts?: ConsequenceCounts;
   takesNote?: boolean;
@@ -64,9 +65,10 @@ export function Editor({
   const setValues = (next: (all: Values) => Values) =>
     setSaved((all) => ({ values: next(all.values), revision: all.revision + 1 }));
   const savedOf = (one: SettingField) => ({
-    value: values[one.key] ?? one.default,
+    value: values[one.key] ?? everyServer[one.key] ?? one.default,
     revision,
     everyServer: everyServer[one.key],
+    own: values[one.key] !== undefined,
   });
   server.store.set = (changes) => {
     setValues((all) => ({
@@ -75,7 +77,7 @@ export function Editor({
         changes.map(({ key, to }) => {
           const of = fields.find((one) => one.key === key)!;
           const secret = of.kind === 'secret' && to !== null;
-          return [key, secret ? true : (to ?? valueWithout(of, savedOf(of)))];
+          return [key, secret ? true : (to ?? undefined)];
         }),
       ),
     }));
@@ -94,12 +96,14 @@ export function Editor({
           field={one}
           value={savedOf(one).value}
           everyServer={savedOf(one).everyServer}
+          own={savedOf(one).own}
           draft={editor.draftOf(one)}
           refusal={editor.refusalAt(one)}
           id={`control-${one.key}`}
           link={`https://agent.example.org/admin/settings#control-${one.key}`}
           onChange={editor.edit}
           onUndo={editor.undo}
+          onKeep={editor.keepHere}
         />
       ))}
       <ValueEditing editor={editor} counts={counts} takesNote={takesNote} />

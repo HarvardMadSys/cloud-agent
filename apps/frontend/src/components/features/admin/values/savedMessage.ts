@@ -6,7 +6,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { focusAfterToast } from './focusSetting';
 import type { Change, Replaced, Save, SavedDocument, SettingValue } from './types';
 import type { Unsaved } from './useValueEditor';
-import { countOf, idOf, sameValue } from './words';
+import { countOf, followsAll, idOf, sameValue } from './words';
 
 /** What the server recorded, or the editor's own `from` where that is the text it had to cut. */
 function recordedIn({ previous, final, cut }: Replaced, from: SettingValue) {
@@ -18,12 +18,15 @@ function recordedIn({ previous, final, cut }: Replaced, from: SettingValue) {
 
 /** The value from before a save, null for the default, or undefined where it is not to be had. */
 function valueBefore({ field, saved, change }: Unsaved, was: Replaced | undefined) {
-  const { from, host } = change;
+  const { from } = change;
   if (field.kind === 'secret') return (was ? was.previous : from) ? undefined : null;
   if (saved.problem !== undefined) return undefined;
-  const value = was ? recordedIn(was, from) : host && saved.everyServer === undefined ? null : from;
+  const value = was ? recordedIn(was, from) : followsAll(saved) ? null : from;
+  // A server's own value stays its own, also where it is the default.
   const isDefault =
-    !host && value !== undefined && sameValue(value ?? field.default, field.default);
+    saved.everyServer === undefined &&
+    value !== undefined &&
+    sameValue(value ?? field.default, field.default);
   return isDefault ? null : value;
 }
 
