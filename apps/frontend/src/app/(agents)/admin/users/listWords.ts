@@ -26,3 +26,13 @@ export function useUsersListWords(): ListWords {
     [t],
   );
 }
+
+/** The words of the button that reads more rows (`LoadMore`). */
+export function useMoreWords(what: string) {
+  const t = useT();
+  return {
+    more: t('adminAccounts.list.more', { what }),
+    loading: t('adminAccounts.list.loading', { what }),
+    retry: t('adminAccounts.list.retry'),
+  };
+}

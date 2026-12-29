@@ -1,67 +1,70 @@
 'use client';
-
-// Admin → Users → Teams → one team: its members past and present, the
-// requests waiting on its owner, its invitation links and its audit history.
-// Read-only. Each person is named as every admin page names an account. A member
-// who can no longer use Agent shows why in place of the plain membership, and
-// an owner who cannot is said first.
-
-import { StatusText } from '@/components/ui/StatusText';
+// Admin → Users → Teams → one team: its members past and present, the requests waiting on its
+// owner, its invitation links and its history. Nothing is changed here. A member who can no longer
+// use Agent shows why in place of the plain membership, and an owner who cannot is said first.
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useState } from 'react';
-
+import { ListArea } from '@/components/features/admin/list/ListHead';
+import { ListTable, RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
+import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
+import { ListWordsProvider } from '@/components/features/admin/list/listWords';
+import { useLocale, useT } from '@/components/providers/LocaleProvider';
+import { BackLink } from '@/components/ui/BackLink';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Fact, Facts } from '@/components/ui/Facts';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { RefreshButton } from '@/components/ui/RefreshButton';
+import { Section } from '@/components/ui/Section';
+import { StatusText } from '@/components/ui/StatusText';
 import {
   listAdminTeamAudit,
-  personLabel,
   personName,
+  type AdminTeamAuditEvent,
   type AdminTeamDetail,
   type AdminTeamMember,
   type AdminTeamPerson,
   type AdminTeamSummary,
 } from '@/lib/api/adminTeams';
-import { LoadingLine } from '@/components/ui/LoadingLine';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { Section } from '@/components/ui/Section';
-import { Fact, Facts } from '@/components/ui/Facts';
-import { BackLink } from '@/components/ui/BackLink';
-import { PageHeader } from '@/components/ui/PageHeader';
-import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
-import { TableScroll } from '@/components/ui/TableScroll';
-
-import { LoadMore } from '../../../CursorList';
-import { ReadNotice } from '../../../ReadNotice';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { AccountName } from '../../../accountNames';
-import { useAdminView } from '../../../adminKept';
-import { team as teamRead, type TeamRead } from '../../../reads/teams';
-import { describeTeamEvent } from '../describe';
-import { cannotAct, OwnerNotice, OwnerStanding, StandingPill } from '../standing';
 import { AdminPage } from '../../../AdminPage';
-import { DETAIL_COLUMN, DETAIL_LINK, FINE_PRINT, DetailLines } from '../../../console';
+import { useAdminView } from '../../../adminKept';
+import { DETAIL_COLUMN, DETAIL_LINK, DetailLines, FINE_PRINT } from '../../../console';
+import { LoadMore } from '../../../CursorList';
+import { GroupOutline, Outlined } from '../../../outlines';
+import { ReadNotice } from '../../../ReadNotice';
+import { team as teamRead, type TeamRead } from '../../../reads/teams';
 import { AdminRequired, Time } from '../../../shared';
-import { useCursorPages } from '../../../useCursorPages';
+import { useCursorPages, type CursorPages } from '../../../useCursorPages';
+import { ListedTime } from '../../ListedTime';
+import { useMoreWords, useUsersListWords } from '../../listWords';
+import { describeTeamEvent } from '../describe';
+import { cannotAct, OwnerNotice, OwnerStanding, Standing } from '../standing';
 
-/** A cell of the members table that stays on one line; the table scrolls sideways instead. */
-const CELL = `${DATA_TD} whitespace-nowrap`;
-const ROLE_LABELS = { owner: 'Owner', admin: 'Admin', member: 'Member' } as const;
-const STATE_LABELS = { active: 'Member', left: 'Left', removed: 'Removed' } as const;
+const ROLES: Record<AdminTeamMember['role'], TranslationKey> = {
+  owner: 'adminTeams.role.owner',
+  admin: 'adminTeams.role.admin',
+  member: 'adminTeams.role.member',
+};
 
-/** A membership's status: why an active member's account cannot act, else its own state. */
-function MemberStatus({ member }: { member: AdminTeamMember }) {
+/** A membership's state: why an active member's account cannot act, else its own. */
+function MemberState({ member }: { member: AdminTeamMember }) {
+  const t = useT();
   if (member.state !== 'active')
     return (
       <span className="text-secondary">
-        {STATE_LABELS[member.state]} <Time value={member.departed_at} />
+        {t(member.state === 'left' ? 'adminTeams.left' : 'adminTeams.removed')}{' '}
+        <ListedTime value={member.departed_at} />
       </span>
     );
-  if (cannotAct(member.standing)) return <StandingPill standing={member.standing} />;
-  return <span className="text-foreground">{STATE_LABELS.active}</span>;
+  if (cannotAct(member.standing)) return <Standing standing={member.standing} />;
+  return t('adminTeams.role.member');
 }
 
 /**
- * Someone in the team, as every admin page names an account. Until the account
- * is read, the name the team page has for them stands in. `withState` is off
- * where the page says why they cannot act itself.
+ * Someone in the team. Until the account is read, the name the team has for them stands in.
+ * `withState` is off where the page says why they cannot act itself.
  */
 function Person({ person, withState = true }: { person: AdminTeamPerson; withState?: boolean }) {
   return (
@@ -69,109 +72,239 @@ function Person({ person, withState = true }: { person: AdminTeamPerson; withSta
       id={person.user_id}
       recorded={personName(person) ?? person.email}
       withState={withState}
+      localized
     />
   );
 }
 
-/** The team's current members in the People view; a deleted team has none. */
-function ShowInPeople({ team }: { team: AdminTeamSummary }) {
-  if (team.state !== 'active') return null;
-  return (
-    <Link
-      href={`/admin/users?team=${encodeURIComponent(team.id)}`}
-      className={`text-sm ${DETAIL_LINK}`}
-    >
-      Show in People
-    </Link>
-  );
+const memberKey = (member: AdminTeamMember) => member.user_id;
+
+function memberColumns(t: Translator): ListColumn<AdminTeamMember>[] {
+  return [
+    {
+      key: 'user',
+      label: t('adminTeams.user'),
+      cell: (member) => (
+        <>
+          <Person person={member} withState={member.state !== 'active'} />
+          <RowLine className={PHONE_LINE}>
+            {t(ROLES[member.role])} · {t('adminTeams.joined')}{' '}
+            <ListedTime value={member.joined_at} />
+          </RowLine>
+        </>
+      ),
+    },
+    {
+      key: 'role',
+      label: t('adminTeams.role'),
+      folds: 'phone',
+      width: 'w-[16%]',
+      cell: (member) => t(ROLES[member.role]),
+    },
+    {
+      key: 'state',
+      label: t('adminTeams.state'),
+      width: 'w-[26%] list-phone:w-[40%]',
+      cell: (member) => <MemberState member={member} />,
+    },
+    {
+      key: 'joined',
+      label: t('adminTeams.joined'),
+      folds: 'phone',
+      end: true,
+      width: 'w-[20%]',
+      cell: (member) => (
+        <span className="text-muted">
+          <ListedTime value={member.joined_at} />
+        </span>
+      ),
+    },
+  ];
 }
 
-/** The team's members, those still in it first, then those who left or were removed. */
-function Members({ team, detail }: { team: AdminTeamSummary; detail: AdminTeamDetail }) {
-  const active = detail.members.filter((member) => member.state === 'active');
-  const departed = detail.members.filter((member) => member.state !== 'active');
+/** Those still in the team first, then those who left or were removed. */
+function Members({ detail }: { detail: AdminTeamDetail }) {
+  const t = useT();
+  const { team, members, departed_member_count: gone } = detail;
+  const active = members.filter((member) => member.state === 'active');
+  const departed = members.filter((member) => member.state !== 'active');
   return (
     <Section
       id="team-members"
-      title={`Members (${active.length})`}
-      actions={<ShowInPeople team={team} />}
+      title={t('adminTeams.membersTitle', { count: active.length })}
+      actions={
+        // A deleted team has none in People.
+        team.state === 'active' && (
+          <Link
+            href={`/admin/users?team=${encodeURIComponent(team.id)}`}
+            className={`text-sm ${DETAIL_LINK}`}
+          >
+            {t('adminTeams.showInPeople')}
+          </Link>
+        )
+      }
     >
-      <TableScroll label="Members table">
-        <table className={`${DATA_TABLE} min-w-[560px]`}>
-          <thead>
-            <tr>
-              {['Person', 'Role', 'Joined', 'Status'].map((column) => (
-                <th key={column} scope="col" className={`${DATA_TH} first:pl-0`}>
-                  {column}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {[...active, ...departed].map((member) => (
-              <tr key={member.user_id} className={DATA_ROW}>
-                <td className={`${DATA_TD} pl-0`}>
-                  <Person person={member} withState={member.state !== 'active'} />
-                </td>
-                <td className={CELL}>{ROLE_LABELS[member.role]}</td>
-                <td className={`${CELL} text-xs text-muted`}>
-                  <Time value={member.joined_at} />
-                </td>
-                <td className={CELL}>
-                  <MemberStatus member={member} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableScroll>
-      {detail.departed_member_count > departed.length && (
+      <ListArea>
+        <ListTable
+          name="admin:team-members"
+          label={t('adminTeams.members')}
+          what={t('adminTeams.what.members')}
+          columns={memberColumns(t)}
+          rowKey={memberKey}
+          rows={[...active, ...departed]}
+          loading={false}
+          empty={<p>{t('adminTeams.none.members')}</p>}
+        />
+      </ListArea>
+      {gone > departed.length && (
         <p className={`pt-2 ${FINE_PRINT}`}>
-          Showing the latest {departed.length} of {detail.departed_member_count} people who left or
-          were removed.
+          {t('adminTeams.departedShown', { shown: departed.length, count: gone })}
         </p>
       )}
     </Section>
   );
 }
 
-/**
- * The requests waiting on the team's owner. The list holds the oldest ones
- * only; `waiting` is the team's count of all of them.
- */
-function JoinRequests({ detail, waiting }: { detail: AdminTeamDetail; waiting: number }) {
-  const listed = detail.join_requests.length;
+const ROW =
+  'flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b border-border/60 py-2.5 text-sm leading-5';
+
+/** The list holds the oldest requests only; the team's count is of all of them. */
+function JoinRequests({ detail }: { detail: AdminTeamDetail }) {
+  const t = useT();
+  const { join_requests: requests } = detail;
+  const waiting = detail.team.pending_request_count;
   return (
-    <Section id="team-requests" title={`Waiting to join (${waiting})`}>
-      {listed ? (
+    <Section id="team-requests" title={t('adminTeams.waitingTitle', { count: waiting })}>
+      {requests.length ? (
         <ul>
-          {detail.join_requests.map((request) => (
-            <li
-              key={request.id}
-              className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-border/60 py-2.5 text-sm leading-5 last:border-b-0"
-            >
+          {requests.map((request) => (
+            <li key={request.id} className={ROW}>
               <Person person={request} />
-              <p className="text-xs text-muted">
-                Asked <Time value={request.created_at} /> · expires{' '}
-                <Time value={request.expires_at} />
-              </p>
+              <span className="text-muted">
+                {t('adminTeams.asked')} <ListedTime value={request.created_at} /> ·{' '}
+                {t('adminTeams.expires')} <ListedTime value={request.expires_at} />
+              </span>
             </li>
           ))}
         </ul>
       ) : (
-        <EmptyState>No open requests.</EmptyState>
+        <EmptyState>{t('adminTeams.none.requests')}</EmptyState>
       )}
-      {listed > 0 && waiting > listed && (
+      {requests.length > 0 && waiting > requests.length && (
         <p className={`pt-2 ${FINE_PRINT}`}>
-          Showing the oldest {listed} of {waiting}.
+          {t('adminTeams.requestsShown', { shown: requests.length, count: waiting })}
         </p>
       )}
     </Section>
+  );
+}
+
+const eventKey = (event: AdminTeamAuditEvent) => String(event.id);
+
+function eventColumns(t: Translator): ListColumn<AdminTeamAuditEvent>[] {
+  return [
+    {
+      key: 'event',
+      label: t('adminTeams.change'),
+      cell: (event) => (
+        <>
+          {describeTeamEvent(event, t)}
+          <span className={`mt-1 ${PHONE_LINE}`}>
+            <Person person={event.actor} />
+          </span>
+        </>
+      ),
+    },
+    {
+      key: 'by',
+      label: t('adminTeams.by'),
+      folds: 'phone',
+      width: 'w-[32%]',
+      cell: (event) => <Person person={event.actor} />,
+    },
+    {
+      key: 'when',
+      label: t('adminTeams.when'),
+      end: true,
+      width: 'w-[20%] list-phone:w-[42%]',
+      cell: (event) => (
+        <span className="text-muted">
+          <ListedTime value={event.created_at} />
+        </span>
+      ),
+    },
+  ];
+}
+
+function History({ page, list }: { page: TeamRead; list: CursorPages<TeamRead> }) {
+  const t = useT();
+  const words = useMoreWords(t('adminTeams.what.events'));
+  return (
+    <Section id="team-history" title={t('adminTeams.history')}>
+      <ListArea>
+        <ListTable
+          name="admin:team-history"
+          label={t('adminTeams.history')}
+          what={t('adminTeams.what.events')}
+          columns={eventColumns(t)}
+          rowKey={eventKey}
+          rows={page.events}
+          loading={false}
+          empty={<p>{t('adminTeams.none.events')}</p>}
+          more={<LoadMore list={list} what="events" words={words} className="mt-3" />}
+        />
+      </ListArea>
+    </Section>
+  );
+}
+
+function TeamState({ team }: { team: AdminTeamSummary }) {
+  const t = useT();
+  if (team.state === 'active')
+    return <StatusText tone="success">{t('adminTeams.view.active')}</StatusText>;
+  return (
+    <StatusText>
+      <span>
+        {t('adminTeams.view.deleted')} <ListedTime value={team.deleted_at} />
+      </span>
+    </StatusText>
+  );
+}
+
+function TeamFacts({ detail: { team, invitations } }: { detail: AdminTeamDetail }) {
+  const { locale, t } = useLocale();
+  return (
+    <Facts look="columns" label={t('adminTeams.summary')}>
+      <Fact label={t('adminTeams.owner')}>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Person person={team.owner} withState={team.state !== 'active'} />
+          <OwnerStanding team={team} />
+        </span>
+      </Fact>
+      <Fact label={t('adminTeams.created')}>
+        <Time value={team.created_at} locale={locale} />
+      </Fact>
+      <Fact label={t('adminTeams.admins')}>
+        <span className="tabular-nums">{team.admin_count}</span>
+      </Fact>
+      <Fact label={t('adminTeams.links')}>
+        <span className="tabular-nums">
+          {t('adminTeams.linkCounts', {
+            open: invitations.open,
+            used: invitations.claimed,
+            expired: invitations.expired,
+            withdrawn: invitations.revoked,
+          })}
+        </span>
+      </Fact>
+    </Facts>
   );
 }
 
 export default function AdminTeamPage() {
   const { teamId } = useParams<{ teamId: string }>();
+  const t = useT();
+  const words = useUsersListWords();
   const [denied, setDenied] = useState(false);
   const list = useCursorPages<TeamRead>({
     first: useAdminView(teamRead, teamId),
@@ -182,90 +315,41 @@ export default function AdminTeamPage() {
     merge: (previous, older) => ({ ...older, events: [...previous.events, ...older.events] }),
     onDenied: useCallback(() => setDenied(true), []),
   });
-  const { page, loading, error, stale, retry } = list;
-  const detail = page?.detail ?? null;
-  const missing = page !== null && detail === null;
-
+  const { page, loading, reading, error, stale, retry, reload } = list;
   if (denied) return <AdminRequired />;
-
-  const team = detail?.team;
-
+  const detail = page?.detail;
+  const missing = detail === null;
   return (
-    <AdminPage section="users">
+    <AdminPage section="users" translated>
       <PageHeader
-        back={<BackLink href="/admin/users/teams">Admin · Users · Teams</BackLink>}
-        title={team?.name ?? (missing ? 'Team not found' : 'Team')}
+        back={<BackLink href="/admin/users/teams">{t('adminAccounts.view.teams')}</BackLink>}
+        title={detail?.team.name ?? t(missing ? 'adminTeams.notFound' : 'adminTeams.team')}
+        actions={
+          <RefreshButton label={t('adminAccounts.refresh')} busy={reading} onClick={reload} />
+        }
       >
-        <DetailLines
-          states={
-            team?.state === 'deleted' && (
-              <StatusText tone="neutral">
-                <span>
-                  Deleted <Time value={team.deleted_at} />
-                </span>
-              </StatusText>
-            )
-          }
-          id={teamId}
-        />
+        <DetailLines states={detail && <TeamState team={detail.team} />} id={teamId} />
       </PageHeader>
-      <OwnerNotice detail={detail} />
-
-      <ReadNotice error={error} stale={stale} onRetry={retry} />
-      {missing && <EmptyState>There is no team with this id.</EmptyState>}
-      {loading && <LoadingLine>Loading…</LoadingLine>}
-
-      {page && detail && team && (
-        <div className={DETAIL_COLUMN}>
-          <Section id="team-summary" title="Summary">
-            <Facts look="columns">
-              <Fact label="Owner">
-                <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <Person person={team.owner} withState={team.state !== 'active'} />
-                  <OwnerStanding team={team} />
-                </span>
-              </Fact>
-              <Fact label="Created">
-                <Time value={team.created_at} />
-              </Fact>
-              <Fact label="Admins">
-                <span className="tabular-nums">{team.admin_count}</span>
-              </Fact>
-              <Fact label="Links">
-                <span className="tabular-nums">
-                  {detail.invitations.open} open · {detail.invitations.claimed} claimed ·{' '}
-                  {detail.invitations.expired} expired · {detail.invitations.revoked} revoked
-                </span>
-              </Fact>
-            </Facts>
-          </Section>
-
-          <Members team={team} detail={detail} />
-          <JoinRequests detail={detail} waiting={team.pending_request_count} />
-
-          <Section id="team-history" title="History">
-            {page.events.length > 0 ? (
-              <ul>
-                {page.events.map((event) => (
-                  <li
-                    key={event.id}
-                    className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border/60 py-2.5 text-sm leading-5 last:border-b-0"
-                  >
-                    <span className="font-medium text-foreground">{personLabel(event.actor)}</span>
-                    <span className="min-w-0 flex-1 basis-48 text-foreground">
-                      {describeTeamEvent(event)}
-                    </span>
-                    <Time value={event.created_at} className="text-xs text-muted" />
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EmptyState>Nothing recorded yet.</EmptyState>
-            )}
-            <LoadMore list={list} what="events" className="mt-4" />
-          </Section>
-        </div>
-      )}
+      {detail && <OwnerNotice detail={detail} />}
+      <ReadNotice translated error={error} stale={stale} onRetry={retry} />
+      {missing && <EmptyState>{t('adminTeams.missing')}</EmptyState>}
+      <Outlined
+        name="admin:team"
+        loading={loading}
+        label={t('adminAccounts.list.loading', { what: t('adminTeams.what.team') })}
+        outline={<GroupOutline rows={6} />}
+      >
+        {page && detail && (
+          <ListWordsProvider value={words}>
+            <div className={DETAIL_COLUMN}>
+              <TeamFacts detail={detail} />
+              <Members detail={detail} />
+              <JoinRequests detail={detail} />
+              <History page={page} list={list} />
+            </div>
+          </ListWordsProvider>
+        )}
+      </Outlined>
     </AdminPage>
   );
 }

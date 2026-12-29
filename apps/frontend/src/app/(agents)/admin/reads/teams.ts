@@ -12,7 +12,8 @@ import { orNone } from './orNone';
 
 export const teams = adminKept('teams', async (signal, q: string, state: AdminTeamStateFilter) => {
   const page = await listAdminTeams({ q, state, before: null }, signal);
-  return { teams: page.teams, next_cursor: page.next_before };
+  // `read_at` says how old the rows are once a later read fails.
+  return { teams: page.teams, next_cursor: page.next_before, read_at: Date.now() };
 });
 /** A team with the newest of its history. `detail` is null where there is no such team. */
 export interface TeamRead {

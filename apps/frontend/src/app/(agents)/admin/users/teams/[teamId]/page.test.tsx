@@ -14,6 +14,9 @@ vi.mock('@/lib/api/adminSettings', () => ({
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import {
@@ -150,7 +153,7 @@ describe('Admin → Teams → one team', () => {
     expect(await screen.findByText('Platform')).toBeInTheDocument();
     const members = screen.getByRole('region', { name: 'Members (2)' });
     const rows = within(members).getAllByRole('row').slice(1);
-    expect(rows.map((row) => within(row).getAllByRole('cell')[1].textContent)).toEqual([
+    expect(rows.map((row) => within(row).getAllByRole('cell')[0].textContent)).toEqual([
       'Owner',
       'Admin',
       'Member',
@@ -159,7 +162,7 @@ describe('Admin → Teams → one team', () => {
     // Every departure is listed, so none is counted.
     expect(members).not.toHaveTextContent(/Showing the latest/);
     expect(screen.getByRole('region', { name: 'Waiting to join (1)' })).toHaveTextContent('Dave');
-    expect(screen.getByText('1 open · 3 claimed · 2 expired · 0 revoked')).toBeInTheDocument();
+    expect(screen.getByText('1 open, 3 used, 2 expired, 0 withdrawn')).toBeInTheDocument();
     expect(within(members).getByRole('link', { name: 'Show in People' })).toHaveAttribute(
       'href',
       '/admin/users?team=ateam_1',
@@ -178,7 +181,7 @@ describe('Admin → Teams → one team', () => {
       'href',
       '/admin/users/carol',
     );
-    const summary = screen.getByRole('region', { name: 'Summary' });
+    const summary = document.querySelector<HTMLElement>('dl')!;
     expect(within(summary).getByRole('link', { name: 'Alice alice@example.com' })).toHaveAttribute(
       'href',
       '/admin/users/alice',
@@ -190,14 +193,14 @@ describe('Admin → Teams → one team', () => {
     );
 
     const history = screen.getByRole('region', { name: 'History' });
-    expect(history).toHaveTextContent('removed carol@example.com');
-    expect(history).toHaveTextContent('approved bob@example.com’s request to join');
-    fireEvent.click(within(history).getByRole('button', { name: 'Show more events' }));
-    await waitFor(() => expect(history).toHaveTextContent('created the team'));
-    expect(history).toHaveTextContent('created a team environment');
+    expect(history).toHaveTextContent('Removed carol@example.com');
+    expect(history).toHaveTextContent('Approved bob@example.com’s request to join');
+    fireEvent.click(within(history).getByRole('button', { name: 'Show more changes' }));
+    await waitFor(() => expect(history).toHaveTextContent('Created the team'));
+    expect(history).toHaveTextContent('Created a team environment');
     expect(listAdminTeamAudit).toHaveBeenLastCalledWith('ateam_1', 8, expect.any(AbortSignal));
     expect(
-      within(history).queryByRole('button', { name: 'Show more events' }),
+      within(history).queryByRole('button', { name: 'Show more changes' }),
     ).not.toBeInTheDocument();
   });
 
@@ -217,15 +220,15 @@ describe('Admin → Teams → one team', () => {
     render(<AdminTeamPage />);
     const history = await screen.findByRole('region', { name: 'History' });
     const press = (name: string) => fireEvent.click(within(history).getByRole('button', { name }));
-    press('Show more events');
-    await waitFor(() => expect(history).toHaveTextContent('created a team environment'));
-    press('Show more events');
+    press('Show more changes');
+    await waitFor(() => expect(history).toHaveTextContent('Created a team environment'));
+    press('Show more changes');
     expect(await within(history).findByRole('alert')).toHaveTextContent('Service unavailable');
 
-    press('Retry');
-    await waitFor(() => expect(history).toHaveTextContent('created the team'));
+    press('Try again');
+    await waitFor(() => expect(history).toHaveTextContent('Created the team'));
     expect(listAdminTeamAudit).toHaveBeenLastCalledWith('ateam_1', 8, expect.any(AbortSignal));
-    expect(history).toHaveTextContent('created a team environment');
+    expect(history).toHaveTextContent('Created a team environment');
     expect(getAdminTeam).toHaveBeenCalledTimes(1);
   });
 
@@ -285,14 +288,18 @@ describe('Admin → Teams → one team', () => {
     const rows = within(screen.getByRole('region', { name: 'Members (2)' }))
       .getAllByRole('row')
       .slice(1);
-    expect(rows.map((row) => within(row).getAllByRole('cell')[3].textContent)).toEqual([
+    expect(rows.map((row) => within(row).getAllByRole('cell')[1].textContent)).toEqual([
       'Suspended',
       'Access withdrawn',
       expect.stringMatching(/^Removed /),
     ]);
-    expect(screen.getByRole('region', { name: 'Summary' })).toHaveTextContent('Suspended');
-    // Only a deleted owner's account offers the hand-over.
-    expect(screen.queryByRole('link', { name: 'Open the owner’s account' })).toBeNull();
+    expect(document.querySelector('dl')).toHaveTextContent('Suspended');
+    // Only a closed owner's account offers the hand-over.
+    expect(screen.getByRole('link', { name: 'Open the owner’s account' })).toHaveAttribute(
+      'href',
+      '/admin/users/alice',
+    );
+    expect(screen.queryByText(/^Hand the team to one of its members/)).toBeNull();
   });
 
   it('sends an administrator to a closed owner’s account to hand the team over', async () => {
@@ -313,6 +320,7 @@ describe('Admin → Teams → one team', () => {
       '/admin/users/alice',
     );
     expect(screen.getByText(/^The owner’s account is closed\./)).toBeInTheDocument();
+    expect(screen.getByText(/^Hand the team to one of its members/)).toBeInTheDocument();
     // The owner's row says Closed, as People does.
     expect(screen.getAllByText('Closed').length).toBeGreaterThan(0);
     // bob is an admin who can still run the team.
@@ -364,6 +372,48 @@ describe('Admin → Teams → one team', () => {
       expect(screen.queryByText(label)).toBeNull();
   });
 
+  it('keeps what it shows when Refresh fails, and says so', async () => {
+    vi.mocked(getAdminTeam).mockResolvedValue(detail());
+    vi.mocked(listAdminTeamAudit).mockResolvedValue({ events: [event(9)], next_before: null });
+    render(<AdminTeamPage />);
+    await screen.findByRole('region', { name: 'Members (2)' });
+    vi.mocked(getAdminTeam).mockRejectedValueOnce(new Error('Out of reach'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(
+      await screen.findByText('Out of reach. What follows is from the previous read.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Members (2)' })).toBeInTheDocument();
+  });
+
+  it('says when a deleted team went, and offers none of its people in People', async () => {
+    const team = detail();
+    vi.mocked(getAdminTeam).mockResolvedValue({
+      ...team,
+      team: { ...team.team, state: 'deleted', deleted_at: AT, owner_standing: 'deleted' },
+    });
+    vi.mocked(listAdminTeamAudit).mockResolvedValue({ events: [], next_before: null });
+    render(<AdminTeamPage />);
+    expect(await screen.findByText(/^Deleted/)).toHaveTextContent(/^Deleted 15 Oct/);
+    expect(screen.queryByRole('link', { name: 'Show in People' })).toBeNull();
+    expect(screen.queryByText(/^The owner/)).toBeNull();
+  });
+
+  it('is in the administrator’s language', async () => {
+    await loadDictionary('zh-CN');
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    vi.mocked(getAdminTeam).mockResolvedValue(detail());
+    vi.mocked(listAdminTeamAudit).mockResolvedValue({ events: [event(9)], next_before: null });
+    render(
+      <LocaleProvider>
+        <AdminTeamPage />
+      </LocaleProvider>,
+    );
+    expect(await screen.findByText('移除了 carol@example.com')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '成员（2）' })).toBeInTheDocument();
+    expect(screen.getByText(/^1 个有效，3 个已使用/)).toBeInTheDocument();
+    localStorage.clear();
+  });
+
   it('says when there is no such team', async () => {
     vi.mocked(getAdminTeam).mockRejectedValue(new APIError('not_found', 'No such team.', 404));
     vi.mocked(listAdminTeamAudit).mockRejectedValue(
@@ -372,6 +422,6 @@ describe('Admin → Teams → one team', () => {
 
     render(<AdminTeamPage />);
 
-    expect(await screen.findByText('There is no team with this id.')).toBeInTheDocument();
+    expect(await screen.findByText('There is no team with this ID.')).toBeInTheDocument();
   });
 });
