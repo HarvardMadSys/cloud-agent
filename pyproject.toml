@@ -68,12 +68,13 @@ prepend_sys_path = ["apps/backend"]
 pythonpath = ["."]
 asyncio_mode = "auto"
 testpaths = ["tests"]
-timeout = 300
+timeout = 150
+faulthandler_timeout = 120
 addopts = [
   "-ra",
   "--strict-markers",
   "--strict-config",
-  "--maxfail=10",
+  "--maxfail=1",
 ]
 markers = [
   "external: tests that hit external/local servers",
