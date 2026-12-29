@@ -1,15 +1,19 @@
 'use client';
 
-import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import Link from 'next/link';
 
+import { Disclosure } from '@/components/ui/Disclosure';
+import { SECTION_HEADING } from '@/components/ui/Section';
+import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import type { AdminSecurityChecks, SecurityCheckStatus } from '@/lib/api/adminOverview';
 
-import { DETAIL_LINK } from '../console';
+import { DETAIL_LINK, FINE_PRINT } from '../console';
 import { dateTime } from '../shared';
-import { SECURITY_ID } from './attention';
-import { OverviewSection, type AreaRead } from './OverviewSection';
 import { checklistSummary, checkRow, type CheckFix, type CheckRow } from './security';
+import type { PartRead } from './useOverview';
+
+/** The heading's id, for a link that lands on it. */
+export const SECURITY_ID = 'overview-security';
 
 const STATUS: Record<SecurityCheckStatus, { label: string; tone: StatusTone }> = {
   failed: { label: 'Failed', tone: 'error' },
@@ -19,23 +23,41 @@ const STATUS: Record<SecurityCheckStatus, { label: string; tone: StatusTone }> =
 
 const FIX_LINK = `w-fit ${DETAIL_LINK}`;
 
-export function SecurityChecklist({ read }: { read: AreaRead<AdminSecurityChecks> }) {
+/** Every check, folded under one line that counts them: a failed one is also said at the top. */
+export function SecurityChecklist({ read }: { read: PartRead<AdminSecurityChecks> }) {
+  const { data, error } = read;
+  const heading = (
+    <h2 id={SECURITY_ID} className={SECTION_HEADING}>
+      Security checklist
+    </h2>
+  );
   return (
-    <OverviewSection
-      id={SECURITY_ID}
-      title="Security checklist"
-      scope={read.data ? checklistSummary(read.data.checks) : undefined}
-      scopeTitle={read.data ? `Checked ${dateTime(read.data.generated_at)}` : undefined}
-      read={read}
-    >
-      {({ checks, generated_at: generatedAt }) => (
-        <ul aria-label="Security checks">
-          {checks.map((check) => (
-            <Check key={check.id} row={checkRow(check, generatedAt)} />
-          ))}
-        </ul>
+    <section aria-labelledby={SECURITY_ID} className="border-t border-border pt-2">
+      {data === null ? (
+        <div className="flex min-h-8 items-center gap-3">
+          {heading}
+          {error !== null && <span className={FINE_PRINT}>Could not load.</span>}
+        </div>
+      ) : (
+        <Disclosure
+          summaryClassName="min-h-8 items-center"
+          summary={
+            <>
+              {heading}
+              <span className={FINE_PRINT} title={`Checked ${dateTime(data.generated_at)}`}>
+                {checklistSummary(data.checks)}
+              </span>
+            </>
+          }
+        >
+          <ul aria-label="Security checks">
+            {data.checks.map((check) => (
+              <Check key={check.id} row={checkRow(check, data.generated_at)} />
+            ))}
+          </ul>
+        </Disclosure>
       )}
-    </OverviewSection>
+    </section>
   );
 }
 

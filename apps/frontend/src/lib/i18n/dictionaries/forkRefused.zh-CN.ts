@@ -11,7 +11,7 @@ export const forkRefusedZhCN: Record<keyof typeof forkRefusedEn, string> = {
   'fork.refused.notWritable':
     '无法将文件恢复到该消息时的状态，因为其中一个文件无法替换。请改为在最新的消息处 Fork，或在同一工作区中开始新对话。',
   'fork.refused.slots':
-    '这个任务的工作区中的对话数（包括侧聊）已达上限。请删除一个使用同一工作区的对话，或开始新任务。',
+    '这个任务的工作区中的对话数（包括侧聊）已达上限。请在工作区面板的“侧聊”中删除一个，或删除另一个使用同一工作区的对话，或开始新任务。',
   'fork.refused.workspaceBusy':
     '另一个对话正在这个沙箱中运行，因此现在无法复制文件。请等它结束后再试。',
   'fork.refused.copyUnavailable':

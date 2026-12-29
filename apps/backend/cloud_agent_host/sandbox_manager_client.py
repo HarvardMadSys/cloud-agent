@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from cloud_agent_host.bounded_output import MAX_PROTOCOL_LINE_BYTES, protocol_lines
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.manager_api.models import SharedTurnRequest
+from cloud_agent_host.manager_api.models import SharedTurnRequest, SharedUnusedRequest
 from cloud_agent_host.session_lifecycle import (
     CHECKPOINT_VALID_HEADER,
     CONFLICT_HEADER,
@@ -31,6 +31,7 @@ from cloud_agent_host.session_lifecycle import (
     resident_start_timeout_s,
 )
 from cloud_agent_host.shared_client import SharedClient
+from cloud_agent_shared import log_context
 from cloud_agent_shared.contract.call import REFUSAL_HEADER, NoFields
 from cloud_agent_shared.contract.manager_host import (
     APPLY_ARCHIVE_SETTINGS,
@@ -158,6 +159,13 @@ class SandboxManagerError(RuntimeError):
         if isinstance(self.__cause__, httpx.TransportError):
             return not self.timed_out
         return self.status_code == 503 and self.message in (MANAGER_NOT_READY, MANAGER_STOPPING)
+
+    @property
+    def not_begun(self) -> bool:
+        """The manager did nothing of the request: it was not reached, or serves no chat."""
+        if isinstance(self.__cause__, (httpx.ConnectError, httpx.ConnectTimeout)):
+            return True
+        return self.__cause__ is None and self.not_served
 
     @property
     def activation_unknown(self) -> bool:
@@ -305,6 +313,11 @@ _SANDBOX_MANAGER_LIMITS = httpx.Limits(
 _SUPERVISOR = "shared Session Supervisor"
 
 
+def _name_its_work(request: httpx.Request) -> None:
+    """Give the sandbox manager the ids of the work this request belongs to, for its log."""
+    request.headers.update(log_context.request_headers())
+
+
 class SandboxManagerClient:
     """Use the sandbox manager credential without ever exposing it to a chat container."""
 
@@ -314,6 +327,7 @@ class SandboxManagerClient:
             timeout=timeout,
             headers={"X-Agent-Workspace-Token": token},
             limits=_SANDBOX_MANAGER_LIMITS,
+            event_hooks={"request": [_name_its_work]},
         )
 
     def ready(self) -> bool:
@@ -945,6 +959,11 @@ class SandboxManagerClient:
             # The caller's turn waits for it. The manager goes on without the caller.
             timeout=_FULL_STOP_TIMEOUT_S,
         )
+
+    def require_unmade_sandbox(self, thread_id: str, *, sandbox_id: str) -> None:
+        """Raise unless this host has no container of a chat's sandbox and makes none."""
+        body = SharedUnusedRequest.model_construct(sandbox_id=sandbox_id)
+        self._shared_request(thread_id, "unused", _body(body), timeout=60.0)
 
 
 def sandbox_manager_from_env(*, timeout: float = 180) -> SandboxManagerClient:

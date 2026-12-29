@@ -210,7 +210,7 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
     ),
     Loop(
         name="capacity_task",
-        run=lambda needs: capacity_history.prune_host_capacity_history(needs.storage.host_capacity),
+        run=lambda needs: capacity_history.prune_host_capacity_history(needs.storage),
         interval=capacity_history.PRUNE_INTERVAL_S,
         stop_place=14,
         shares=None,
@@ -220,6 +220,13 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
         run=lambda needs: attempt_summaries.keep_attempt_summaries(needs.storage.attempt_summaries),
         interval=attempt_summaries.INTERVAL_S,
         stop_place=15,
+        shares=None,
+    ),
+    Loop(
+        name="trajectory_conversion_task",
+        run=lambda needs: attempt_summaries.convert_trajectories(needs.storage),
+        interval=attempt_summaries.INTERVAL_S,
+        stop_place=24,
         shares=None,
     ),
     Loop(

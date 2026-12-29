@@ -14,6 +14,7 @@ from tests.support.services import use_services
 
 from cloud_agent.api import admin_operator_models
 from cloud_agent.api.deps import get_storage
+from cloud_agent.application import operator_model_connections
 from cloud_agent.application.model_connection_check import CheckResult, CheckStop, ListedModel
 from cloud_agent.application.model_connection_save import (
     VerificationRefused,
@@ -243,8 +244,8 @@ class _Harness:
                 raise VerificationRefused(statuses, results)
             return results
 
-        monkeypatch.setattr(admin_operator_models, "discover_listing", discover_listing)
-        monkeypatch.setattr(admin_operator_models, "verify_endpoint", verify_endpoint)
+        monkeypatch.setattr(operator_model_connections, "discover_listing", discover_listing)
+        monkeypatch.setattr(operator_model_connections, "verify_endpoint", verify_endpoint)
         self.app = FastAPI()
         use_services(self.app)
         self.app.include_router(admin_operator_models.router)

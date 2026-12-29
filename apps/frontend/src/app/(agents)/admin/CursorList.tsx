@@ -16,11 +16,14 @@ import type { CursorPage, CursorPages } from './useCursorPages';
 export function LoadMore({
   list: { hasMore, moreLoading, moreError, loadMore },
   what,
+  words = { more: `Show more ${what}`, loading: 'Loading…', retry: 'Retry' },
   className = '',
 }: {
   list: Pick<CursorPages<CursorPage>, 'hasMore' | 'moreLoading' | 'moreError' | 'loadMore'>;
   /** What the list has, such as `sessions`. */
   what: string;
+  /** For a page in the administrator's language. */
+  words?: { more: string; loading: string; retry: string };
   className?: string;
 }) {
   if (!hasMore) return null;
@@ -37,7 +40,7 @@ export function LoadMore({
         onClick={() => void loadMore()}
         className="shrink-0"
       >
-        {moreLoading ? 'Loading…' : moreError === null ? `Show more ${what}` : 'Retry'}
+        {moreLoading ? words.loading : moreError === null ? words.more : words.retry}
       </ShowMore>
     </div>
   );

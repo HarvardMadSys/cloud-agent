@@ -2,16 +2,12 @@
 
 // How a message, its people and its times are said, in the administrator's language.
 
-import type { ReactNode } from 'react';
-import { listTime } from '@/components/features/admin/list/listTime';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import type { WaitlistStatus } from '@/lib/api/accounts';
 import type { MailEntry, MailMessage, MailRecipient } from '@/lib/api/accountAdmin';
 import { LOCALE_HTML_LANG, type Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { Time } from '../../shared';
-import { useListTimeWords } from '../listWords';
 
 type State<T> = Record<T extends string ? T : never, { label: TranslationKey; tone: StatusTone }>;
 
@@ -99,16 +95,6 @@ export function audience(
     named(STATUSES, target_statuses).map((word) => word.toLocaleLowerCase(locale)),
   );
   return t('adminAccounts.mail.audienceAccounts', { who, accounts });
-}
-
-/** A time in a list, short; its zone and UTC are on hover. */
-export function ListedTime({ value }: { value: string }): ReactNode {
-  const words = useListTimeWords();
-  return (
-    <Time value={value} locale={words.locale}>
-      {listTime(value, undefined, words)}
-    </Time>
-  );
 }
 
 /** When it went out, goes out or, until then, was written. */

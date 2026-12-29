@@ -4,6 +4,7 @@ import { Switch } from '@/components/ui/Switch';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Fragment, useRef, useState } from 'react';
 import { useAuth, useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import {
   DEFAULT_KEYBOARD_SHORTCUTS,
   SHORTCUT_ACTIONS,
@@ -175,18 +176,18 @@ function ShortcutRow({
           )}
         </button>
       )}
-      <button
-        type="button"
+      <Button
+        look="ghost"
         disabled={disabled || !binding}
         aria-label={t('settings.shortcuts.disableAction', { action: label })}
         onClick={() => {
           onChange(null);
           finish();
         }}
-        className="ui-button ui-button-ghost ui-ghost-end disabled:cursor-not-allowed disabled:opacity-40"
+        className="ui-ghost-end disabled:cursor-not-allowed disabled:opacity-40"
       >
         {t('settings.shortcuts.disable')}
-      </button>
+      </Button>
     </SettingsRow>
   );
 }
@@ -207,17 +208,17 @@ export function KeyboardShortcutsSettings() {
         title={t('settings.shortcuts.navigation')}
         about={t('settings.shortcuts.recordingHelp', { modifier: modifierName(apple) })}
         action={
-          <button
-            type="button"
+          <Button
+            look="ghost"
             disabled={!userId || !customized}
             onClick={() => {
               update(DEFAULT_KEYBOARD_SHORTCUTS);
               setSingleKeys(true);
             }}
-            className="ui-button ui-button-ghost ui-ghost-end disabled:opacity-50"
+            className="ui-ghost-end disabled:opacity-50"
           >
             {t('settings.shortcuts.reset')}
-          </button>
+          </Button>
         }
       >
         <SettingsGroup>

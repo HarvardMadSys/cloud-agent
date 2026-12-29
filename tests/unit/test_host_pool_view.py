@@ -15,13 +15,14 @@ from cloud_agent.domain.host_pool import HOST_ONLINE
     "row",
     [
         # The optional display fields may be absent from a hand-built row, but
-        # the protocol generation never is: the column is NOT NULL.
+        # the protocol generation and the revision never are: their columns are NOT NULL.
         {
             "host": "hand-built",
             "first_seen_at": datetime.now(UTC),
             "last_seen_at": datetime.now(UTC),
             "is_active": False,
             "drain_fence_epoch": uuid4(),
+            "settings_revision": 0,
         }
     ],
 )

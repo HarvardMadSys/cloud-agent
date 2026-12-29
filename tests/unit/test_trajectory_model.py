@@ -13,6 +13,7 @@ import pytest
 
 from cloud_agent_shared.trajectory.facts import MAX_COUNT
 from cloud_agent_shared.trajectory.records import (
+    ATTEMPT,
     End,
     Grow,
     InvalidRecordError,
@@ -166,6 +167,19 @@ def test_a_record_that_could_not_be_read_cannot_be_made(make: Any) -> None:
 def test_an_exit_code_can_name_a_signal() -> None:
     record = End(no=1, state="failed", facts={"exit_code": -9})
     assert read_record(write_record(record)) == record
+
+
+def test_a_measurement_is_a_fact_in_the_form_it_came_in_unless_it_is_too_long() -> None:
+    window = {"state": "final", "cpu": {"usec": 5, "said": "a\x00b"}}
+
+    note = Note(no=ATTEMPT, facts={"member_window": window})
+    long = Note(no=ATTEMPT, facts={"member_window": {"said": "x" * 5_000}})
+
+    assert note.facts == {
+        "member_window": {"state": "final", "cpu": {"usec": 5, "said": "a\ufffdb"}}
+    }
+    assert read_record(write_record(note)) == note
+    assert long.facts == {}
 
 
 def test_a_record_keeps_only_what_is_a_fact() -> None:

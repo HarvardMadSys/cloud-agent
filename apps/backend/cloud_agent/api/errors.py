@@ -63,6 +63,7 @@ _STATUS_BY_KIND = {
     "not_found": 404,
     "conflict": 409,
     "limited": 429,
+    "unprocessable": 422,
 }
 
 #: The refusals and outages answered with another status than their kind's.
@@ -75,6 +76,8 @@ _STATUS_BY_TYPE = {
     "invalid_native_fork_receipt": 502,
     "invalid_rewrite": 502,
     "rewrite_provider_failed": 502,
+    # A model provider did not answer in time.
+    "model_connection_verification_timeout": 504,
 }
 
 #: Said to be uncacheable on every route, not only on those that say so of all their answers.
