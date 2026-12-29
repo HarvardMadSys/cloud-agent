@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.servers.test_model_sign_in_api import FakeOAuthStates
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.api import admin_github_app as api
@@ -398,7 +399,7 @@ async def test_both_routes_need_an_administrator(monkeypatch, github):
     app = FastAPI()
     app.include_router(api.router)
     install_domain_errors(app)
-    app.state.storage = store
+    use_services(app, storage=store)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         for path, body in ((START, {"name": "Agents"}), (FINISH, {"code": "c", "state": "s"})):
             response = await client.post(path, json=body)

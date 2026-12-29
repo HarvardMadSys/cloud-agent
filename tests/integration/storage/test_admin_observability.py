@@ -12,6 +12,7 @@ from tests.support.admin_observability import safe_title as _safe_title
 from tests.support.admin_sandboxes import member as _member, seed as _seed_sandbox
 from tests.support.agent_jobs import claim_job, create_job as _create_job
 from tests.support.attempt_ledger import seed_attempt as _seed_attempt
+from tests.support.services import use_services
 from tests.support.usage import END, START, job_usage_inputs
 
 from cloud_agent.api import admin_runs
@@ -220,6 +221,7 @@ async def test_a_failed_turn_names_its_reason_and_never_its_message(
     assert (run["failure_reason"], run["failure_exit_code"]) == (reason, exit_code)
     monkeypatch.setenv("ADMIN_TOKEN", "db-admin-observation-test")
     app = FastAPI()
+    use_services(app)
     app.include_router(admin_runs.router)
     app.dependency_overrides[get_storage] = lambda: ledger_store
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -269,6 +271,7 @@ async def test_admin_metadata_routes_hide_prompt_fallback_titles(
             )
     monkeypatch.setenv("ADMIN_TOKEN", "db-admin-observation-test")
     app = FastAPI()
+    use_services(app)
     app.include_router(admin_runs.router)
     app.dependency_overrides[get_storage] = lambda: ledger_store
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -305,6 +308,7 @@ async def test_run_status_filters_exact_states_before_pagination(
             )
     monkeypatch.setenv("ADMIN_TOKEN", "db-admin-observation-test")
     app = FastAPI()
+    use_services(app)
     app.include_router(admin_runs.router)
     app.dependency_overrides[get_storage] = lambda: ledger_store
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

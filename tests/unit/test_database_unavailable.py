@@ -29,6 +29,7 @@ from httpx import ASGITransport, AsyncClient
 from starlette.requests import Request
 from tests.support.fake_postgres import ADMIN_SHUTDOWN, FakePostgres
 from tests.support.owners import use_session_secret
+from tests.support.services import use_services
 
 from cloud_agent.api import model_relay
 from cloud_agent.api._database_unavailable import (
@@ -491,7 +492,7 @@ async def test_a_host_that_meets_a_restart_is_told_to_retry(
 ) -> None:
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "database-unavailable-test-secret")
     app = create_app()
-    app.state.storage = SimpleNamespace(host_pool=_RestartingHostPool(failure))
+    use_services(app, storage=SimpleNamespace(host_pool=_RestartingHostPool(failure)))
     token = mint_host_token(host="runner-1")
 
     response = await _call(
@@ -606,7 +607,7 @@ async def test_sign_in_that_cannot_count_its_attempts_says_when_to_retry(
             raise asyncpg.CannotConnectNowError("the database system is starting up")
 
     app = FastAPI()
-    app.state.storage = SimpleNamespace(local_accounts=Restarting())
+    use_services(app, storage=SimpleNamespace(local_accounts=Restarting()))
     request = Request({"type": "http", "app": app, "headers": [], "method": "POST", "path": "/"})
 
     with pytest.raises(HTTPException) as refused:

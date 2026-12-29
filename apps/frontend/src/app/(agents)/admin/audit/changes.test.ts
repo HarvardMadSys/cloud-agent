@@ -132,7 +132,7 @@ describe('a change as the page shows it', () => {
     expect(changeValue(undefined, 'x', [])).toBe('Not recorded');
     expect(changeValue(null, 'x', [])).toBe('Not set');
     expect(changeValue('', 'x', [])).toBe('Empty');
-    expect(changeValue(false, 'x', [])).toBe('false');
+    expect(changeValue(false, 'x', [])).toBe('Off');
     expect(changeValue(['a', 'b'], 'x', [])).toBe('["a","b"]');
   });
 });

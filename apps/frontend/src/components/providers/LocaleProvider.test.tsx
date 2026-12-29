@@ -169,7 +169,7 @@ describe('LocaleProvider', () => {
     const { LocaleProvider, useAdminDictionary, useLocale } = await import('./LocaleProvider');
     function UserProbe() {
       const { t } = useLocale();
-      return <p data-testid="admin-key">{t('adminAccounts.tools')}</p>;
+      return <p data-testid="admin-key">{t('adminAccounts.tool.policy')}</p>;
     }
     function AdminProbe() {
       useAdminDictionary();
@@ -182,14 +182,14 @@ describe('LocaleProvider', () => {
     );
     await chunk.deliver();
     expect(adminRequests).toBe(0);
-    expect(screen.getByTestId('admin-key')).toHaveTextContent('Account tools');
+    expect(screen.getByTestId('admin-key')).toHaveTextContent('Sign-up rules');
 
     view.rerender(
       <LocaleProvider>
         <AdminProbe />
       </LocaleProvider>,
     );
-    await waitFor(() => expect(screen.getByTestId('admin-key')).toHaveTextContent('账号工具'));
+    await waitFor(() => expect(screen.getByTestId('admin-key')).toHaveTextContent('注册规则'));
     expect(adminRequests).toBe(1);
   });
 
@@ -278,7 +278,7 @@ describe('LocaleProvider', () => {
       return (
         <main data-locale={locale} data-requested={requestedLocale} data-settling={settling}>
           <h1>{t('settings.title')}</h1>
-          <p data-testid="admin-key">{t('adminAccounts.tools')}</p>
+          <p data-testid="admin-key">{t('adminAccounts.tool.policy')}</p>
           {showAdmin ? <AdminConsumer /> : null}
         </main>
       );
@@ -296,7 +296,7 @@ describe('LocaleProvider', () => {
     await chunk.deliver();
     expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
     expectSettling(false);
-    expect(screen.getByTestId('admin-key')).toHaveTextContent('Account tools');
+    expect(screen.getByTestId('admin-key')).toHaveTextContent('Sign-up rules');
 
     // A later admin mount retries the admin chunk and applies the admin translations in place.
     failAdmin = false;
@@ -305,7 +305,7 @@ describe('LocaleProvider', () => {
         <AdminProbe showAdmin />
       </LocaleProvider>,
     );
-    await waitFor(() => expect(screen.getByTestId('admin-key')).toHaveTextContent('账号工具'));
+    await waitFor(() => expect(screen.getByTestId('admin-key')).toHaveTextContent('注册规则'));
     expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
   });
 });

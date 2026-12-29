@@ -24,7 +24,7 @@ vi.mock('@/components/providers', async (original) => ({
 vi.mock('@/components/features/agents/useAgentJob', () => ({
   useAgentJob: () => ({ ...chat, error: null, events: [], reload: vi.fn() }),
 }));
-vi.mock('@/components/features/agents/JobDetail', () => ({ JobDetail: () => null }));
+vi.mock('@/components/features/agents/job-detail/JobDetail', () => ({ JobDetail: () => null }));
 vi.mock('@/components/features/agents/composer/TaskComposer', () => ({
   TaskComposer: () => null,
 }));

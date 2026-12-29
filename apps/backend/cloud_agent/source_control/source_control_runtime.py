@@ -371,7 +371,7 @@ class GitLabOAuthLoad:
 
 
 class SourceControlRuntime:
-    """Both providers, as the lifespan builds them into ``app.state.source_control``."""
+    """Both providers, which the lifespan builds once for each listener that needs them."""
 
     def __init__(self, *, github: GitHubAppProvider, gitlab: GitLabOAuthLoad) -> None:
         self.github = github

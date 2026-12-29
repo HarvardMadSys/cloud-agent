@@ -5,9 +5,9 @@ locks, in order
   - agent_threads chat-1: no key update
   - agent_jobs turn-2: no key update
     agent_notification_changes turn-2 job: no key update
-  - agent_runner_hosts runner-c: no key update
   - agent_admin_sandbox_changes asbx_restore sandbox: no key update
     agent_sandboxes asbx_restore: no key update
+  - agent_runner_hosts runner-c: no key update
 
 rows
 agent_admin_sandbox_changes asbx_restore sandbox: renewed change_xid, changed_at

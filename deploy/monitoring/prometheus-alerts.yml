@@ -90,6 +90,25 @@ groups:
             New turns wait until a running one ends. If this happens often, add a host or
             raise the slots of one with spare memory and CPU.
 
+      # A turn counts for the host of its last attempt; one that ended without an attempt has an empty `host` and is left
+      # out. At least 5 failures, so one or two on a quiet host do not alert, and more than half of the turns that ended
+      # there, so some failures on a busy host do not either. 30 minutes of turns are the wait, so there is no `for`.
+      - alert: CloudAgentHostTurnsFailing
+        expr: |
+          sum by (job, host) (increase(cloud_agent_turns_finished_total{host!="", result="failed"}[30m]))
+          / sum by (job, host) (increase(cloud_agent_turns_finished_total{host!=""}[30m]))
+          > 0.5
+          and sum by (job, host) (increase(cloud_agent_turns_finished_total{host!="", result="failed"}[30m])) >= 5
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the turns that ended on {{ $labels.host }} in 30 minutes failed"
+          description: >-
+            First look on the dashboard whether turns fail on other hosts too: then the cause
+            is probably a model provider. Then look whether the failed turns are all of one
+            chat: then it is probably that chat's model key. If neither is so, look for the
+            cause on {{ $labels.host }}, in the logs of its runner and sandbox manager.
+
   - name: cloud-agent-api
     rules:
       # More than 5% failing, and at least 10 failures in 10 minutes, so a few errors on a quiet deployment do not alert.
