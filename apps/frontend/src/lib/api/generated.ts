@@ -293,6 +293,8 @@ export interface ApiSchemas {
     conversation: ApiSchemas['AdminConversation'];
     next_cursor?: string | null;
     turns: ApiSchemas['AdminConversationTurn'][];
+    /** Why the newest turn has not begun, as its own page says it. Null when it does not wait, and on every page of turns but the first. */
+    wait?: ApiSchemas['AdminTurnWait'] | null;
   };
   /** Conversations ordered by their newest matching turn, then identity. */
   AdminConversationList: {
@@ -792,6 +794,8 @@ export interface ApiSchemas {
     retry_at: string | null;
     /** With `account_limit`: how many turns the account runs. */
     running_turns: number | null;
+    /** The turn's sandbox, with `sandbox_busy`, `archives_off`, `restore_failed` and `restoring`. */
+    sandbox_id: string | null;
     /** With `server_full`: how many slots there are. */
     slots: number | null;
     /** With `server_full`: the slots in use on that server, or on all of them. */

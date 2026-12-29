@@ -45,7 +45,7 @@ _READ_TIMEOUT_S = 5
 #: chat lost its sandbox or its context is failed by a sweep, and none is ever handed out.
 _WAITING_TURN_SQL = f"""
     SELECT {_WAITING_COLUMNS_SQL},
-           j.state, j.user_id, j.claim_retry_at,
+           j.state, j.user_id, j.claim_retry_at, g.id AS sandbox_id,
            COALESCE(j.claim_retry_at > clock_timestamp(), FALSE) AS backing_off,
            {runnable_queued_turn("j", including_backoff=True)}
                AND NOT COALESCE(g.state = {GroupState.LOST.sql} OR m.context_status = 'lost'
@@ -187,6 +187,7 @@ class TurnWaitsMixin(HostPoolBase, HostPoolRepository):
             turn_limit=row["turn_limit"],
             own_limit=row["own_limit"],
             needs_new_sandbox=row["owner"] is None or row["cold"],
+            sandbox_id=row["sandbox_id"],
             cold=row["cold"],
             archives_on=archives_on,
             restore_waits=row["restore_waits"],

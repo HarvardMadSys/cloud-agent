@@ -463,6 +463,36 @@ function taskOfTurns() {
   };
 }
 
+test('the page of a task says the same of its newest turn', async ({ page }) => {
+  const { turns, ...task } = taskOfTurns();
+  await page.route('**/api/admin/agent/conversations/thread_0', (route) =>
+    route.fulfill({
+      json: {
+        ...task,
+        turns: [{ ...turns[0], state: 'queued' }, ...turns.slice(1)],
+        wait: { cause: 'server_offline', host: 'runner-host-a', physical_host: 'atlas' },
+      },
+    }),
+  );
+  await page.goto('/admin/sessions/thread_0');
+  const line = page.getByRole('group', { name: 'Why it waits' });
+  await expect(line).toHaveText('Turn 3 waits. Only atlas can run this turn, and it is offline.');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await sideways(page)).toBe(0);
+    const { x, y, height } = (await line.boundingBox())!;
+    const title = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
+    const facts = (await page.getByText('Repository', { exact: true }).boundingBox())!;
+    expect(x).toBe(title.x);
+    expect(y).toBeGreaterThan(title.y + title.height);
+    expect(y + height).toBeLessThan(facts.y);
+  }
+  await expect(line.getByRole('link', { name: 'Turn 3' })).toHaveAttribute(
+    'href',
+    '/admin/runs/ajob_3',
+  );
+});
+
 for (const phone of [false, true])
   test.describe(phone ? 'the pages behind it on a phone' : 'the pages behind it', () => {
     test.use(

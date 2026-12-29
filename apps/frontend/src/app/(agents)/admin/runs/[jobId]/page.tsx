@@ -241,7 +241,7 @@ function TurnBody({
     <div className={DETAIL_COLUMN}>
       <div className="flex min-w-0 flex-col gap-5 empty:hidden">
         {detail.failure && <TurnFailure failure={detail.failure} />}
-        {detail.wait && <TurnWaiting wait={detail.wait} detail={detail} />}
+        {detail.wait && <TurnWaiting wait={detail.wait} run={detail.run} />}
         {restarted && (
           <p className={WARNING_TEXT} title={RESTART_SCOPE}>
             {restarted}

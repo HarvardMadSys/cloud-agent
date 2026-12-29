@@ -20,7 +20,7 @@ from cloud_agent.application.conversation_access import (
     require_allowed,
 )
 from cloud_agent.domain.errors import Refused
-from cloud_agent.domain.execution import QUEUED
+from cloud_agent.domain.execution import QUEUED, RUNNING
 from cloud_agent.domain.turn_wait import UNKNOWN_WAIT, TurnWait, why_turn_waits
 from cloud_agent.sandbox_manager.sandbox_manager_routing import lately_refused_our_credential
 from cloud_agent.settings import integer_setting
@@ -72,8 +72,11 @@ async def turn_wait(
 ) -> TurnWait | None:
     """What this turn, last seen in ``state``, waits for; ``None`` when it does not wait.
 
-    A read that fails or takes too long leaves the cause unknown, and never fails the page.
+    Nothing is read of a turn that has ended. A read that fails or takes too long leaves the cause
+    unknown, and never fails the page.
     """
+    if state not in (QUEUED, RUNNING):
+        return None
     try:
         async with asyncio.timeout(READ_TIMEOUT_S):
             turn = await host_pool.waiting_turn(

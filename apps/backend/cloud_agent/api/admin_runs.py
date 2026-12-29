@@ -18,7 +18,6 @@ from cloud_agent.api.deps import (
 from cloud_agent.application.turn_wait import turn_wait
 from cloud_agent.domain.attempt_totals import session_statistics, sum_tokens
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
-from cloud_agent.domain.execution import QUEUED, RUNNING
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.admin_observability import (
     AdminAttempt,
@@ -135,9 +134,7 @@ async def get_admin_run(
     run = await _run(store.admin_runs, job_id)
     attempts = await store.trajectories.turn(job_id)
     reason = run.get("failure_reason")
-    wait = None
-    if run["state"] in (QUEUED, RUNNING):
-        wait = await turn_wait(store.host_pool, owners, job_id=job_id, state=run["state"])
+    wait = await turn_wait(store.host_pool, owners, job_id=job_id, state=run["state"])
     return AdminRunDetail(
         run=AdminRun.model_validate(run),
         attempts=[

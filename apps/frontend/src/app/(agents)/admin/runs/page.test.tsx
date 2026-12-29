@@ -481,6 +481,7 @@ describe('admin run observation', () => {
       cause: 'server_offline',
       host: 'runner-a',
       physical_host: 'oak',
+      sandbox_id: null,
       slots_used: null,
       slots: null,
       earlier: null,

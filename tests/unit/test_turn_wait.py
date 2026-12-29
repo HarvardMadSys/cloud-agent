@@ -60,6 +60,7 @@ NEW = WaitingTurn(
     turn_limit=None,
     own_limit=False,
     needs_new_sandbox=True,
+    sandbox_id=None,
     cold=False,
     archives_on=True,
     restore_waits=False,
@@ -203,6 +204,24 @@ def test_a_turn_that_has_begun_waits_only_for_its_owner_to_sign_in():
     assert _cause(replace(begun, waits_for_sign_in=True)) == "sign_in"
 
 
+@pytest.mark.parametrize(
+    ("kept", "cause"),
+    [
+        ({"cold": True, "archives_on": False}, "archives_off"),
+        ({"cold": True, "restore_waits": True}, "restore_failed"),
+        ({"sandbox_busy": True}, "sandbox_busy"),
+        ({"state": "running", "restoring": True, "tried_host": "runner-a"}, "restoring"),
+    ],
+)
+def test_a_cause_about_its_sandbox_names_it(kept: dict[str, Any], cause: TurnWaitCause):
+    wait = why_turn_waits(replace(LATER_TURN, sandbox_id="asbx_1", **kept))
+    assert wait == TurnWait(cause, sandbox_id="asbx_1", host=kept.get("tried_host"))
+    full = replace(LATER_TURN, sandbox_id="asbx_1", servers=[replace(FREE, slots_used=4)])
+    assert why_turn_waits(full) == TurnWait(
+        "server_full", host="runner-a", physical_host="oak", slots_used=4, slots=4
+    )
+
+
 # What is asked beside the read.
 
 
@@ -237,6 +256,13 @@ async def test_an_empty_signing_key_comes_before_everything(monkeypatch):
     assert await _asked(LATER_TURN, _Owners(allowed=False)) == TurnWait("not_set_up")
     running = replace(NEW, state="running", tried_host="runner-a")
     assert await _asked(running) == TurnWait("starting", host="runner-a")
+
+
+@pytest.mark.parametrize("state", ["succeeded", "failed", "cancelled"])
+async def test_nothing_is_read_of_a_turn_that_ended(state: str):
+    pool: Any = SimpleNamespace(waiting_turn=AsyncMock())
+    assert await answer.turn_wait(pool, _Owners(), job_id="job", state=state) is None
+    pool.waiting_turn.assert_not_awaited()
 
 
 async def test_an_account_out_of_use_comes_before_its_turns():

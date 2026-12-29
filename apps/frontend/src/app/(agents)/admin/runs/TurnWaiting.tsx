@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
-import type { AdminRunDetail, AdminTurnWait } from '@/lib/api/adminRuns';
+import type { AdminRun, AdminTurnWait } from '@/lib/api/adminRuns';
 import { Callout } from '@/components/ui/Callout';
 import { WarningIcon } from '@/components/ui/icons';
 
@@ -18,7 +18,7 @@ type Cause = AdminTurnWait['cause'];
 /** What a cause is said of. */
 interface Waiting {
   wait: AdminTurnWait;
-  detail: AdminRunDetail;
+  run: Pick<AdminRun, 'user_id' | 'runtime'>;
 }
 
 function Server({ wait: { host, physical_host: name } }: Waiting) {
@@ -26,8 +26,8 @@ function Server({ wait: { host, physical_host: name } }: Waiting) {
   return <ServerName host={host} reported={name} link className={LINK} />;
 }
 
-function Owner({ detail }: Waiting) {
-  return <AccountName id={detail.run.user_id} />;
+function Owner({ run }: Waiting) {
+  return <AccountName id={run.user_id} />;
 }
 
 function Servers({ children }: { children: ReactNode }) {
@@ -38,10 +38,10 @@ function Servers({ children }: { children: ReactNode }) {
   );
 }
 
-function Sandbox({ detail }: Waiting) {
-  if (!detail.sandbox_id) return <>sandbox</>;
+function Sandbox({ wait }: Waiting) {
+  if (!wait.sandbox_id) return <>sandbox</>;
   return (
-    <Link href={adminSandboxHref(detail.sandbox_id)} className={LINK}>
+    <Link href={adminSandboxHref(wait.sandbox_id)} className={LINK}>
       sandbox
     </Link>
   );
@@ -137,8 +137,8 @@ const WORDS: Record<Exclude<Cause, 'unknown'>, (of: Waiting) => ReactNode> = {
   not_set_up: () => (
     <>
       No turn can start: the{' '}
-      <Link href="/admin/settings" className={LINK}>
-        host and worker signing key
+      <Link href={settingHref('control_signing_secret')} className={LINK}>
+        server signing key
       </Link>{' '}
       is empty.
     </>
@@ -195,7 +195,7 @@ const WORDS: Record<Exclude<Cause, 'unknown'>, (of: Waiting) => ReactNode> = {
   ),
   sign_in: (of) => (
     <>
-      <Owner {...of} /> has to sign in to {agentName(of.detail.run.runtime)} first.
+      <Owner {...of} /> has to sign in to {agentName(of.run.runtime)} first.
     </>
   ),
   restoring: (of) => (
@@ -223,12 +223,18 @@ const ORDINARY: ReadonlySet<Cause> = new Set<Cause>([
 
 /**
  * Why a turn has not begun, where a failed one says why it failed. Nothing is said of a cause that
- * is not known, or that this release has no words for.
+ * is not known, or that this release has no words for. `lead` comes first where the page is not the
+ * turn's own.
  */
-export function TurnWaiting({ wait, detail }: Waiting) {
+export function TurnWaiting({ wait, run, lead }: Waiting & { lead?: ReactNode }) {
   const Words = wait.cause === 'unknown' ? undefined : WORDS[wait.cause];
   if (!Words) return null;
-  const words = <Words wait={wait} detail={detail} />;
+  const words = (
+    <>
+      {lead}
+      <Words wait={wait} run={run} />
+    </>
+  );
   if (ORDINARY.has(wait.cause)) {
     return (
       <p role="group" aria-label="Why it waits" className="text-sm leading-5 text-secondary">

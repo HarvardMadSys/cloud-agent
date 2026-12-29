@@ -168,20 +168,17 @@ async def test_admin_reads_another_owner_but_owner_routes_are_unchanged(setup):
     store.audit_log.record_admin_action.assert_not_awaited()
 
 
-async def test_only_a_turn_that_has_not_ended_is_asked_what_it_waits_for(setup, monkeypatch):
+async def test_a_turn_says_what_it_waits_for(setup, monkeypatch):
     app, queries, store, _ = setup
+    queries.get_run.return_value = {**queries.get_run.return_value, "state": "queued"}
     answered = AsyncMock(
         return_value=TurnWait("earlier_turn", earlier=EarlierTurn("ajob_before", 1, "running"))
     )
     monkeypatch.setattr(admin_runs, "turn_wait", answered)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        ended = await client.get(PREFIX + "/ajob_other", headers=ADMIN)
-        answered.assert_not_awaited()
-        queries.get_run.return_value = {**queries.get_run.return_value, "state": "queued"}
         waiting = await client.get(PREFIX + "/ajob_other", headers=ADMIN)
         answered.return_value = None
         begun = await client.get(PREFIX + "/ajob_other", headers=ADMIN)
-    assert ended.json()["wait"] is None
     wait = waiting.json()["wait"]
     assert {name: value for name, value in wait.items() if value is not None} == {
         "cause": "earlier_turn",

@@ -34,6 +34,8 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
+#: The sandbox that the helpers make for a chat.
+SANDBOX = "asbx_restore"
 LOW = "new sandbox allocation declined: 900 MiB available"
 
 
@@ -109,7 +111,9 @@ async def test_a_chat_waits_for_its_own_server(job_pool, job_store: Storage, cau
 
     await _sql(job_pool, happens)
     said = {"cause": cause}
-    if cause != "sandbox_busy":
+    if cause == "sandbox_busy":
+        said |= {"sandbox_id": SANDBOX}
+    else:
         said |= {"host": "runner-a", "physical_host": "runner-a"}
     if cause == "server_full":
         said |= {"slots_used": 8, "slots": 8}
@@ -232,7 +236,10 @@ async def test_a_saved_sandbox_waits_for_its_next_restore(job_pool, job_store: S
         "UPDATE agent_sandboxes SET state = 'cold', container_id = NULL, restore_attempts = 1, "
         "last_activity_at = NOW()",
     )
-    assert await _wait(job_store, message) == {"cause": "restore_failed"}
+    assert await _wait(job_store, message) == {
+        "cause": "restore_failed",
+        "sandbox_id": SANDBOX,
+    }
     assert await claim_on_host(job_store, "runner-b", RESTORE_HOST) is None
 
     await _sql(job_pool, "UPDATE agent_sandboxes SET last_activity_at = NOW() - INTERVAL '1 day'")
@@ -243,7 +250,7 @@ async def test_a_saved_sandbox_waits_for_its_next_restore(job_pool, job_store: S
         "UPDATE agent_runner_policy SET sandbox_archive_settings = "
         "jsonb_set(sandbox_archive_settings, '{enabled}', 'false') WHERE id",
     )
-    assert await _wait(job_store, message) == {"cause": "archives_off"}
+    assert await _wait(job_store, message) == {"cause": "archives_off", "sandbox_id": SANDBOX}
     assert await claim_on_host(job_store, "runner-b", RESTORE_HOST) is None
 
 
@@ -368,6 +375,7 @@ async def test_a_restore_is_told_from_a_start(job_pool, job_store: Storage):
         "cause": "restoring",
         "host": "runner-a",
         "physical_host": "runner-a",
+        "sandbox_id": SANDBOX,
     }
 
 

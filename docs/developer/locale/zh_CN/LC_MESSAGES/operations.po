@@ -7818,16 +7818,17 @@ msgstr ""
 "容器：扩容会让同一台主机注册两次。队列是全局先进先出：主机能接的轮次里，最早排队的先开始，不管属于哪个用户。[每个用户同时运行的轮次数"
 "](#running-turns-per-user)可以限制一个用户同时运行多少个轮次。"
 
-#: ../developer/operations.md:3436
+#: ../developer/operations.md:3460
 msgid ""
 "The page of a turn that has not begun says why, and links to what causes "
-"it. The answer comes from what a claim reads, in the order a claim "
-"decides, and only the first cause that applies is shown:"
-msgstr "尚未开始的轮次，其页面会说明原因，并链接到造成等待的对象。答案来自认领时读取的内容，按认领判断的顺序排列，只显示第一个成立的原因："
+"it. The page of a task says it for its newest turn. The answer comes from"
+" what a claim reads, in the order a claim decides, and only the first "
+"cause that applies is shown:"
+msgstr "尚未开始的轮次，其页面会说明原因，并链接到造成等待的对象。任务页面会说明其最新轮次的原因。答案来自认领时读取的内容，按认领判断的顺序排列，只显示第一个成立的原因："
 
-#: ../developer/operations.md:3440
-msgid "The host and worker signing key is empty, so no turn starts."
-msgstr "主机与 worker 签名密钥为空，因此没有轮次会开始。"
+#: ../developer/operations.md:3465
+msgid "The server signing key is empty, so no turn starts."
+msgstr "服务器签名密钥为空，因此没有轮次会开始。"
 
 #: ../developer/operations.md:3441
 msgid "The user may not use agents any more, and the turn will be cancelled."
@@ -7865,17 +7866,19 @@ msgstr "它的服务器已被移除、离线、需要更新、因租约或某项
 msgid "Its sandbox is being stopped, deleted or copied."
 msgstr "它的沙箱正在停止、删除或复制。"
 
-#: ../developer/operations.md:3454
+#: ../developer/operations.md:3479
 msgid ""
 "A turn that a server has taken shows that it is starting, that its "
 "sandbox is being restored, or that its user has to sign in to the agent "
 "first. Two causes are not known to the page, which then shows only "
 "\"Waiting\": the limit on restores at once, and a server that ran short "
 "of storage after its last heartbeat. The answer is `wait` in `GET "
-"/v1/admin/agent/runs/<job>`."
+"/v1/admin/agent/runs/<job>`, and in `GET "
+"/v1/admin/agent/conversations/<thread>` for the newest turn."
 msgstr ""
 "已被服务器接走的轮次会显示正在启动、正在恢复沙箱，或用户需要先登录智能体。有两种原因页面无法得知，此时只显示“Waiting”：同时恢复的数量上限，以及服务器在上一次心跳之后才出现的存储不足。答案是"
-" `GET /v1/admin/agent/runs/<job>` 中的 `wait`。"
+" `GET /v1/admin/agent/runs/<job>` 中的 `wait`；最新轮次的答案也在 `GET "
+"/v1/admin/agent/conversations/<thread>` 中。"
 
 #: ../developer/operations.md:3306
 msgid "Running turns per user"

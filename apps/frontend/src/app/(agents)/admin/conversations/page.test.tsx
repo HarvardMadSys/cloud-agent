@@ -131,6 +131,54 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+describe('a task whose newest turn waits', () => {
+  const wait: NonNullable<AdminConversationDetail['wait']> = {
+    cause: 'server_offline',
+    host: 'runner-a',
+    physical_host: 'oak',
+    sandbox_id: null,
+    slots_used: null,
+    slots: null,
+    earlier: null,
+    running_turns: null,
+    turn_limit: null,
+    own_limit: null,
+    retry_at: null,
+    reason: null,
+  };
+  const line = () => screen.queryByRole('group', { name: 'Why it waits' });
+
+  it('says which turn waits and why, and still does with older turns below', async () => {
+    const { turns } = detail();
+    vi.mocked(getAdminConversation)
+      .mockResolvedValueOnce({ ...detail(), turns: turns.slice(0, 1), next_cursor: 'older', wait })
+      .mockResolvedValueOnce({ ...detail(), turns: turns.slice(1), wait: null });
+    render(<Detail />);
+    await screen.findByText('Turn 3', { selector: 'p a' });
+    const words = 'Turn 3 waits. Only oak can run this turn, and it is offline.';
+    expect(line()).toHaveTextContent(words);
+    expect(
+      within(line()!)
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')),
+    ).toEqual(['/admin/runs/job-3', '/admin/servers/runner-a']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show more turns' }));
+    await screen.findByRole('link', { name: 'Turn 1' });
+    expect(line()).toHaveTextContent(words);
+  });
+
+  it.each([null, undefined, { ...wait, cause: 'unknown' as const }])(
+    'says nothing for %o',
+    async (none) => {
+      vi.mocked(getAdminConversation).mockResolvedValue({ ...detail(), wait: none });
+      render(<Detail />);
+      await screen.findByRole('link', { name: 'Turn 3' });
+      expect(line()).not.toBeInTheDocument();
+    },
+  );
+});
+
 describe('the head of a task', () => {
   it('heads a task with its title and its ID once, which a button copies', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);

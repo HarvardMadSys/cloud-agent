@@ -1650,6 +1650,17 @@
             },
             "title": "Turns",
             "type": "array"
+          },
+          "wait": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminTurnWait"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the newest turn has not begun, as its own page says it. Null when it does not wait, and on every page of turns but the first."
           }
         },
         "required": [
@@ -4762,6 +4773,18 @@
             "description": "With `account_limit`: how many turns the account runs.",
             "title": "Running Turns"
           },
+          "sandbox_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The turn's sandbox, with `sandbox_busy`, `archives_off`, `restore_failed` and `restoring`.",
+            "title": "Sandbox Id"
+          },
           "slots": {
             "anyOf": [
               {
@@ -4803,6 +4826,7 @@
           "cause",
           "host",
           "physical_host",
+          "sandbox_id",
           "slots_used",
           "slots",
           "earlier",

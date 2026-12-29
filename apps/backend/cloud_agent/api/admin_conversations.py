@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, HTTPException, Path, Query
 from pydantic import AwareDatetime  # noqa: TC002 — FastAPI resolves annotations at runtime.
 
 from cloud_agent.api._admin_router import admin_router
-from cloud_agent.api.deps import get_required_storage
+from cloud_agent.api.deps import get_owner_directory, get_required_storage
+from cloud_agent.application.turn_wait import turn_wait
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
 from cloud_agent.schemas.admin_conversations import (
     AdminConversationDetail,
@@ -17,7 +18,7 @@ from cloud_agent.schemas.admin_conversations import (
     ConversationTurnsCursor,
     turns_scope,
 )
-from cloud_agent.schemas.admin_observability import RunFilters, resolve_run_window
+from cloud_agent.schemas.admin_observability import AdminTurnWait, RunFilters, resolve_run_window
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -61,6 +62,7 @@ async def get_admin_conversation(
     cursor: str | None = Query(None, max_length=2048),
     limit: int = Query(50, ge=1, le=200),
     store: Storage = Depends(get_required_storage),
+    owners: Any = Depends(get_owner_directory),
 ) -> AdminConversationDetail:
     """Read a conversation's full turn history with an optional match context."""
     try:
@@ -78,4 +80,8 @@ async def get_admin_conversation(
     )
     if detail is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
+    if parsed is None and detail.turns:
+        newest = detail.turns[0]
+        wait = await turn_wait(store.host_pool, owners, job_id=newest.id, state=newest.state)
+        detail.wait = None if wait is None else AdminTurnWait.model_validate(wait)
     return detail

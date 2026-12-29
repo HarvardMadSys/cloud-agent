@@ -123,6 +123,8 @@ class WaitingTurn:
     own_limit: bool
     #: It starts a new chat, or its sandbox is only in its checkpoint.
     needs_new_sandbox: bool
+    #: ``None`` before its task has a sandbox.
+    sandbox_id: str | None
     cold: bool
     archives_on: bool
     #: A restore failed, and the next one is not due.
@@ -145,6 +147,8 @@ class TurnWait:
     #: The one host it waits for, or that gave it back.
     host: str | None = None
     physical_host: str | None = None
+    #: Its sandbox, when the cause is about that.
+    sandbox_id: str | None = None
     #: The slots of that host, or of every host that could run the turn.
     slots_used: int | None = None
     slots: int | None = None
@@ -237,6 +241,7 @@ def _on_its_host(turn: WaitingTurn) -> TurnWait | None:
         cause,
         host=turn.tried_host,
         physical_host=turn.tried_physical_host,
+        sandbox_id=turn.sandbox_id if turn.restoring else None,
     )
 
 
@@ -244,13 +249,13 @@ def _of_the_hosts(turn: WaitingTurn) -> TurnWait | None:
     """What keeps the hosts from a turn that nothing else keeps back."""
     if turn.cold:
         if not turn.archives_on:
-            return TurnWait("archives_off")
+            return TurnWait("archives_off", sandbox_id=turn.sandbox_id)
         if turn.restore_waits:
-            return TurnWait("restore_failed")
+            return TurnWait("restore_failed", sandbox_id=turn.sandbox_id)
+    busy = TurnWait("sandbox_busy", sandbox_id=turn.sandbox_id) if turn.sandbox_busy else None
     if turn.only_host is None:
-        return TurnWait("sandbox_busy") if turn.sandbox_busy else _of_any_server(turn)
-    kept = _of_one_server(turn, turn.only_host)
-    return TurnWait("sandbox_busy") if kept is None and turn.sandbox_busy else kept
+        return busy or _of_any_server(turn)
+    return _of_one_server(turn, turn.only_host) or busy
 
 
 def why_turn_waits(turn: WaitingTurn) -> TurnWait | None:

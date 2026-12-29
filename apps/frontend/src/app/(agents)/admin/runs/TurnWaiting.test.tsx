@@ -6,18 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AccountEntry } from '@/lib/api/accounts';
-import type { AdminRunDetail, AdminTurnWait } from '@/lib/api/adminRuns';
+import type { AdminTurnWait } from '@/lib/api/adminRuns';
 
 import { TurnWaiting } from './TurnWaiting';
 
-const DETAIL = {
-  run: { id: 'job-3', user_id: 'user-ada', runtime: 'claude-code' },
-  sandbox_id: 'asbx_1',
-} as AdminRunDetail;
+const RUN = { user_id: 'user-ada', runtime: 'claude-code' };
 
 const NOTHING: Omit<AdminTurnWait, 'cause'> = {
   host: null,
   physical_host: null,
+  sandbox_id: null,
   slots_used: null,
   slots: null,
   earlier: null,
@@ -27,10 +25,11 @@ const NOTHING: Omit<AdminTurnWait, 'cause'> = {
   retry_at: null,
   reason: null,
 };
+const ITS_SANDBOX = { sandbox_id: 'asbx_1' };
 const ON_OAK = { host: 'runner-a', physical_host: 'oak' };
 
 function line(wait: Partial<AdminTurnWait> & Pick<AdminTurnWait, 'cause'>) {
-  render(<TurnWaiting wait={{ ...NOTHING, ...wait }} detail={DETAIL} />);
+  render(<TurnWaiting wait={{ ...NOTHING, ...wait }} run={RUN} />);
   return screen.getByRole('group', { name: 'Why it waits' });
 }
 
@@ -63,8 +62,8 @@ describe('why a turn waits', () => {
   it.each<[Partial<AdminTurnWait> & Pick<AdminTurnWait, 'cause'>, string, string[]]>([
     [
       { cause: 'not_set_up' },
-      'No turn can start: the host and worker signing key is empty.',
-      ['/admin/settings'],
+      'No turn can start: the server signing key is empty.',
+      ['/admin/settings#application-setting-control_signing_secret'],
     ],
     [
       { cause: 'handed_back', ...ON_OAK, reason: 'sandbox_disk_full' },
@@ -137,18 +136,26 @@ describe('why a turn waits', () => {
       'Every server that could run this turn is full, with 24 of 24 places taken.',
       [SERVERS],
     ],
-    [{ cause: 'sandbox_busy' }, 'Its sandbox is being stopped, deleted or copied.', [SANDBOX]],
     [
-      { cause: 'archives_off' },
+      { cause: 'sandbox_busy', ...ITS_SANDBOX },
+      'Its sandbox is being stopped, deleted or copied.',
+      [SANDBOX],
+    ],
+    [
+      { cause: 'archives_off', ...ITS_SANDBOX },
       'Its sandbox is only in its S3 checkpoint, and Sandbox archives is off.',
       [SANDBOX, '/admin/settings?tab=sandbox'],
     ],
     [
-      { cause: 'restore_failed' },
+      { cause: 'restore_failed', ...ITS_SANDBOX },
       'The last restore of its sandbox failed. The next one waits a while.',
       [SANDBOX],
     ],
-    [{ cause: 'restoring', ...ON_OAK }, 'oak is restoring its sandbox.', [OAK, SANDBOX]],
+    [
+      { cause: 'restoring', ...ON_OAK, ...ITS_SANDBOX },
+      'oak is restoring its sandbox.',
+      [OAK, SANDBOX],
+    ],
     [{ cause: 'starting', ...ON_OAK }, 'oak is starting it.', [OAK]],
   ])('says %o', (wait, words, hrefs) => {
     const shown = line(wait);
@@ -189,7 +196,7 @@ describe('why a turn waits', () => {
 
   it('guesses nothing for a cause that is not known, or that is new to this release', () => {
     for (const cause of ['unknown', 'a_later_cause' as AdminTurnWait['cause']] as const) {
-      const { container } = render(<TurnWaiting wait={{ ...NOTHING, cause }} detail={DETAIL} />);
+      const { container } = render(<TurnWaiting wait={{ ...NOTHING, cause }} run={RUN} />);
       expect(container).toBeEmptyDOMElement();
     }
   });
