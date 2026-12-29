@@ -104,6 +104,7 @@ from cloud_agent.tokens import (
 )
 from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 from cloud_agent.workers.work_signal import WorkSignal  # noqa: TC001 — FastAPI resolves it.
+from cloud_agent_shared import log_context
 from cloud_agent_shared.shared_protocol import CLAIM_REQUEST_TIMEOUT_S
 from cloud_agent_shared.subscriptions import is_subscription_source
 
@@ -221,6 +222,7 @@ def _worker_claims(authorization: str | None, job_id: str) -> dict[str, Any]:
         raise credentials_unverifiable("worker") from exc
     if claims["job_id"] != job_id:
         raise _lease_lost()
+    log_context.add(job_id=job_id, attempt_id=claims["attempt_id"])
     return {key: claims[key] for key in ("attempt_id", "lease_generation")}
 
 
@@ -430,6 +432,9 @@ async def worker_claim(
         )
     if claim is None:
         return None
+    log_context.add(
+        job_id=claim["id"], attempt_id=claim.get("attempt_id"), thread_id=claim.get("thread_id")
+    )
     try:
         async with asyncio.timeout_at(deadline):
             answer = await hand_over_claim(
@@ -1017,6 +1022,7 @@ async def worker_abandon_thread_sandbox(
         detail=body.detail,
         idle_timeout_seconds=body.idle_timeout_seconds,
         checkpoint_valid=body.checkpoint_valid,
+        unused_start_seq=body.unused_start_seq,
     )
     if row is None:
         raise _lease_lost()

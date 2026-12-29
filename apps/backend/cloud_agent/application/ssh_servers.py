@@ -33,6 +33,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerErr
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 from cloud_agent.settings import setting_env
 from cloud_agent_shared.egress import SandboxNetworkError, protected_cidrs
+from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.ssh_access import (
     HOST_KEY_ALGORITHMS,
     HOST_KEY_TYPES,
@@ -490,42 +491,43 @@ async def _push_ssh_host(
     for group in groups:
         if host in unavailable:
             return
-        try:
-            origin = str(group["origin_thread_id"])
-            state = states.get(origin)
-            # Only the group's own state goes to it.
-            if state is None or state["sandbox_id"] != group["sandbox_id"]:
-                continue
-            access = build_ssh_access(state, cipher)
-            client = sandbox_manager_for_host(group)
-            if client is None:
-                continue
-            chats = [origin]
-            if group.get("resident_thread_id"):
-                chats.append(str(group["resident_thread_id"]))
-            async with semaphore, asyncio.timeout(_PUSH_GROUP_TIMEOUT_S):
-                for chat in chats:
-                    try:
-                        await client.sync_ssh_access(chat, access)
-                        break
-                    except SandboxManagerError as exc:
-                        # The origin may be absent from a post-restart manifest.
-                        if exc.status_code != 404 or chat == chats[-1]:
-                            raise
-        except (
-            SandboxManagerError,
-            CredentialCipherError,
-            httpx.HTTPError,
-            ValueError,
-            TimeoutError,
-        ) as exc:
-            if isinstance(exc, (httpx.HTTPError, TimeoutError)):
-                unavailable.add(host)
-            logger.warning(
-                "agent_ssh_push_failed",
-                extra={
-                    "event": "agent_ssh_push_failed",
-                    "sandbox_id": group.get("sandbox_id"),
-                    "detail": str(exc)[:200],
-                },
-            )
+        with bind(sandbox_id=group.get("sandbox_id")):
+            try:
+                origin = str(group["origin_thread_id"])
+                state = states.get(origin)
+                # Only the group's own state goes to it.
+                if state is None or state["sandbox_id"] != group["sandbox_id"]:
+                    continue
+                access = build_ssh_access(state, cipher)
+                client = sandbox_manager_for_host(group)
+                if client is None:
+                    continue
+                chats = [origin]
+                if group.get("resident_thread_id"):
+                    chats.append(str(group["resident_thread_id"]))
+                async with semaphore, asyncio.timeout(_PUSH_GROUP_TIMEOUT_S):
+                    for chat in chats:
+                        try:
+                            await client.sync_ssh_access(chat, access)
+                            break
+                        except SandboxManagerError as exc:
+                            # The origin may be absent from a post-restart manifest.
+                            if exc.status_code != 404 or chat == chats[-1]:
+                                raise
+            except (
+                SandboxManagerError,
+                CredentialCipherError,
+                httpx.HTTPError,
+                ValueError,
+                TimeoutError,
+            ) as exc:
+                if isinstance(exc, (httpx.HTTPError, TimeoutError)):
+                    unavailable.add(host)
+                logger.warning(
+                    "agent_ssh_push_failed",
+                    extra={
+                        "event": "agent_ssh_push_failed",
+                        "sandbox_id": group.get("sandbox_id"),
+                        "detail": str(exc)[:200],
+                    },
+                )

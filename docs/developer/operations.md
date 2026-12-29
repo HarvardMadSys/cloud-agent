@@ -396,6 +396,15 @@ model provider, an MCP server or the alert webhook. Such a line names the method
 the scheme and host, and the status of the answer. The path and the query are
 left out, because they can hold a credential.
 
+A line also names the work that caused it, where the control plane knows it:
+`job_id`, `attempt_id`, `thread_id` (the conversation) and `sandbox_id`. Search
+for one of them to find what a turn or a conversation caused, for example
+`docker compose logs control-plane | grep thread_id=athr_0123456789abcdef`. A
+request that is refused because its caller may not use an id does not get that
+id. One that is refused later, for another reason, has it. An access line
+contains the address that the caller wrote, which can hold any id: read the
+fields after the status, or in JSON the object's own fields.
+
 Docker keeps each service's log in json-file files of at most 100 MB, five per
 service, and deletes the oldest. `docker compose logs` shows only what is still
 kept, so ship the logs elsewhere to keep them longer. A service's own `logging`
@@ -3131,6 +3140,8 @@ permissions, and each object is written once.
 - A receipt covers its group only while the group's start fence (`start_seq`) is
   still the one its stop ended. Every path that can start the container advances
   the fence first, and a stale request is refused with 409 and retried.
+  A turn whose request the Sandbox Manager never received, because it refused the
+  connection, takes its advance back when it returns to the queue.
 - A workspace request (Files, Terminal, Git or an environment retry) advances the
   fence only after the host's Sandbox Manager has answered its registration, so
   opening a chat whose host is down leaves its checkpoint usable. If another

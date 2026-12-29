@@ -341,8 +341,8 @@ class _SharedLiveAttempt:
         self.terminals_suspended = False
         self.context_invalid = False
         self.failure_detail: str | None = None
-        #: What a failed restore found out about the stored checkpoint.
-        self.checkpoint_valid: bool | None = None
+        self.checkpoint_valid: bool | None = None  # what a failed restore found out about it
+        self.unasked = False  # The acquire never reached the sandbox manager.
         self.base_sha: str | None = None  # until the workspace is prepared or resumed
         self.repository_bases: dict[str, str] = {}
         self.imported_base: str | None = None
@@ -459,8 +459,7 @@ class _SharedLiveAttempt:
                 self.measurement, SANDBOX_MANAGER_PRODUCER, "supervisor_acquire"
             )
             acquire_calls.append(acquire_call)
-            # Before each request, so a proof made during it is never taken for
-            # younger than it is.
+            # Before each request, so a proof made during it is never taken for younger than it is.
             self.acquire_started = time.monotonic()
             return supervisor.acquire_shared(
                 spec,
@@ -503,6 +502,7 @@ class _SharedLiveAttempt:
                     else RESTORE_FAILED_RELEASE_REASON,
                     with_reason("sandbox restore failed", owner_text(exc)),
                 ) from exc
+            self.unasked = exc.never_sent and not refusals
             if self.snapshot is not None and exc.timed_out:
                 raise HandBack(SNAPSHOT_LOAD_UNANSWERED, SANDBOX_NOT_PREPARED) from exc
             if exc.status_code == 409:
