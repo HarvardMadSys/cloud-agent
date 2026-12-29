@@ -40,6 +40,8 @@ class Refusal:
 
 NOT_FOUND: Final = Refusal("not_found", 404)
 CONFLICT: Final = Refusal("conflict", 409)
+#: The receiver takes the request's type and not its value.
+INVALID: Final = Refusal("invalid", 422)
 UNAVAILABLE: Final = Refusal("unavailable", 503)
 
 

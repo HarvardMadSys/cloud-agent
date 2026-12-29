@@ -28,8 +28,8 @@ from cloud_agent_host.driver_errors import (
 )
 from cloud_agent_host.environment_preparation import EnvironmentPreparation, EnvironmentScriptFailed
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.manager_api.routing import Refused
 from cloud_agent_host.operation_call import SandboxManagerCall
+from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.retained_workspace import NOT_BEGUN, SAVE_S, RetainedWorkspaceError
 from cloud_agent_host.session_lifecycle import (
     CHECKPOINT_VALID_HEADER,
@@ -46,8 +46,8 @@ from cloud_agent_host.session_lifecycle import (
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
-from cloud_agent_shared.contract.call import NOT_FOUND, UNAVAILABLE
-from cloud_agent_shared.contract.manager_members import GONE, INVALID, RESTORE_FAILED
+from cloud_agent_shared.contract.call import INVALID, NOT_FOUND, UNAVAILABLE
+from cloud_agent_shared.contract.manager_members import GONE, RESTORE_FAILED
 from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER, parse_start_fence
 from cloud_agent_shared.secret_redaction import SecretRedactor
