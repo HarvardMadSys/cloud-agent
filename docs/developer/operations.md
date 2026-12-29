@@ -1843,6 +1843,14 @@ Chrome DevTools presets drive that browser.
   only 10 seconds. It is recorded as `mcp_server_failed`
   ([Sandbox incidents](#sandbox-incidents)), so the chat shows it and the agent's
   next prompt says it.
+- **Long calls and Stop.** A tool call may take 25 minutes. An answer that takes
+  longer than 15 seconds is sent as an event stream with a comment every 15
+  seconds, because OpenCode ends a request that has received nothing for five
+  minutes. When the CLI gives a call up, as after Stop, the server is sent
+  `notifications/cancelled`; a server that is still starting goes on. A gateway or
+  runner of an earlier version that is still up does neither. When a server says
+  that its tools changed, the gateway asks for them again the next time a CLI
+  lists them.
 - **Pictures.** A CLI sends every picture of its chat again with each model
   request, and the model relay takes 32 MB. So the gateway sends a tool's picture
   of more than 256 KiB in base64 to the MCP relay (`cloud_agent/smaller_picture`),
