@@ -187,6 +187,45 @@ describe('provider-aware application settings', () => {
     expect(write.mock.calls[0][0]).toEqual({ 'accounts.email_provider': 'tencent_ses' });
   });
 
+  it('replaces a mistyped SMTP security saved earlier once the password is entered again', async () => {
+    const snapshot = accountProviderSnapshot(
+      { 'accounts.smtp_security': 'startls' },
+      { secret_configured: { 'accounts.smtp_password': true } },
+    );
+    snapshot.definitions.find(({ key }) => key === 'accounts.smtp_password')!.sent_to = [
+      'accounts.smtp_host',
+      'accounts.smtp_security',
+    ];
+    snapshot.definitions.push({
+      key: 'accounts.smtp_security',
+      label: 'SMTP security',
+      description: '',
+      category: 'Accounts',
+      kind: 'string',
+      default: 'starttls',
+      secret: false,
+      choices: ['starttls', 'tls', 'none'],
+    });
+    read.mockResolvedValue(snapshot);
+    render(<ApplicationSettings />);
+    await screen.findByRole('heading', { name: 'Account email' });
+    expect(field('accounts.smtp_security')).toHaveTextContent(/^startls$/);
+
+    const security = screen.getByRole('combobox', { name: 'SMTP security' });
+    expect(optionNames(security)).toEqual(['starttls', 'tls', 'none', 'startls']);
+    chooseOption(security, 'starttls');
+    fireEvent.click(within(saveBar()).getByRole('button', { name: 'Review' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Enter SMTP password again, or remove it, to change SMTP security',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Replace SMTP password' }));
+    fireEvent.change(field('accounts.smtp_password')!, { target: { value: 'entered-again' } });
+    const dialog = await openReview();
+    expect(within(dialog).getByText('startls')).toBeInTheDocument();
+    expect(within(dialog).getByText('starttls')).toBeInTheDocument();
+  });
+
   it('brings back a hidden draft when switching back, and drops all of them with Discard', async () => {
     await renderWith({ 'accounts.smtp_host': 'smtp.example.org' });
     fireEvent.change(field('accounts.smtp_host')!, { target: { value: 'draft.example.org' } });
