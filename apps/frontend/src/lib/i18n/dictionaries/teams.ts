@@ -67,13 +67,14 @@ export const teamsEn = english({
   'teams.leave.action': 'Leave team',
   'teams.leave.short': 'Leave',
   'teams.leave.confirm': 'Leave {team}?',
-  'teams.leave.help': 'You lose access right away. To come back you need a new invitation.',
+  'teams.leave.help':
+    'You lose access right away, and your chats on its environments stop for good. To come back you need a new invitation.',
   'teams.leave.ownerHelp': 'To leave a team you own, make another member the owner first.',
   'teams.delete.action': 'Delete team',
   'teams.delete.short': 'Delete',
   'teams.delete.confirm': 'Delete {team}?',
   'teams.delete.help':
-    'Every member loses access and open invitation links stop working. This cannot be undone.',
+    'Every member loses access, chats on its environments stop for good, and open invitation links stop working. This cannot be undone.',
   'teams.error.alreadyMember': 'You are already a member of this team.',
   'teams.error.alreadyOwner': 'You already own this team.',
   'teams.error.applicantNotAdmitted': 'This account cannot use Agent right now, so it cannot join.',
