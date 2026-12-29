@@ -224,7 +224,7 @@ export function JobDetail({
     tab: column,
     showingSubagent,
     navigationEntries,
-    sending: outgoing.shown !== null,
+    sending: outgoing !== null,
     scroll,
   });
   const composerHeight = scroll.viewport.composerHeight;
@@ -253,7 +253,7 @@ export function JobDetail({
         activityToggleRef={activityToggleRef}
         subagentPane={subagentPane}
         run={run}
-        sending={outgoing.shown !== null}
+        sending={outgoing !== null && !outgoing.waiting}
         stopping={stopping}
         onStop={() => void stop()}
       />
@@ -317,7 +317,7 @@ export function JobDetail({
                     inPane={subagentPane.inPane}
                     laterTurn={parentTurn !== undefined}
                     recovery={recovery}
-                    outgoing={outgoing.shown}
+                    outgoing={outgoing}
                     run={run}
                     atEnd={scroll.mode === 'following'}
                   />
@@ -344,6 +344,7 @@ export function JobDetail({
                 mcpBlockedReason={mcpBlockedReason(config, job.runtime, t)}
                 submitting={submitting}
                 error={action.error}
+                waiting={send.waiting}
                 onError={action.fail}
                 submitFollowUp={submitFollowUp}
                 steerNow={steerNow}

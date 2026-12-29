@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setPageHidden } from '@/test/pageVisibility';
@@ -16,9 +17,14 @@ import {
   QUIET_MS,
   readAnswered,
   readFailed,
+  readsUnanswered,
   resetServerReach,
   RETRY_MAX_MS,
   RETRY_MIN_MS,
+  sendOnceReached,
+  TakenBack,
+  useConnectionLost,
+  useNetworkWatch,
 } from './serverReach';
 
 const noAnswer = () => new APIError('NETWORK_ERROR', 'Failed to fetch');
@@ -205,5 +211,131 @@ describe('an answer', () => {
     expect(isReconnecting()).toBe(false);
     expect(fetch).toHaveBeenCalledTimes(2);
     stop();
+  });
+});
+
+describe('the browser’s own word on its network', () => {
+  const network = (up: boolean) => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(up);
+    window.dispatchEvent(new Event(up ? 'online' : 'offline'));
+  };
+  const lost = () =>
+    renderHook(() => {
+      useNetworkWatch();
+      return useConnectionLost();
+    }).result;
+  let answers = false;
+  beforeEach(() => {
+    answers = false;
+    resetServerReach(async () => answers);
+  });
+  afterEach(() => {
+    resetServerReach();
+    vi.restoreAllMocks();
+  });
+
+  it('starts an outage on a page that reads nothing, and says what is lost', async () => {
+    const said = lost();
+    network(false);
+    expect(readsUnanswered()).toBe(true);
+    expect(said.current).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(QUIET_MS));
+    expect(said.current).toBe('offline');
+    act(() => network(true));
+    expect(said.current).toBe('reconnecting');
+    act(() => network(false));
+    expect(said.current).toBe('offline');
+  });
+
+  it('says nothing when the server answers all the same', async () => {
+    const said = lost();
+    answers = true;
+    network(false);
+    await act(() => vi.advanceTimersByTimeAsync(QUIET_MS + RETRY_MIN_MS));
+    expect(readsUnanswered()).toBe(false);
+    expect(said.current).toBeNull();
+  });
+
+  it('asks soon after the network is back, however long it was away', async () => {
+    lost();
+    network(false);
+    await vi.advanceTimersByTimeAsync(10 * RETRY_MAX_MS);
+    answers = true;
+    network(true);
+    await vi.advanceTimersByTimeAsync(RETRY_MIN_MS);
+    expect(readsUnanswered()).toBe(false);
+  });
+});
+
+describe('a send that waits for the server', () => {
+  const waitFor = (send: () => Promise<string>) => {
+    const back = new AbortController();
+    const onWaiting = vi.fn();
+    const ended = vi.fn();
+    void sendOnceReached(send, { onWaiting, takenBack: back.signal }).then(ended, ended);
+    return { back, onWaiting, ended };
+  };
+  const flush = () => vi.advanceTimersByTimeAsync(0);
+
+  it('goes again once a read is answered, and not before', async () => {
+    const send = vi.fn().mockRejectedValueOnce(noAnswer()).mockResolvedValue('sent');
+    const { onWaiting, ended } = waitFor(send);
+    await flush();
+    expect(onWaiting.mock.calls).toEqual([[true]]);
+    expect(send).toHaveBeenCalledOnce();
+    readAnswered();
+    await flush();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(onWaiting.mock.calls).toEqual([[true], [false]]);
+    expect(ended).toHaveBeenCalledWith('sent');
+  });
+
+  it('is not sent again once it is taken back', async () => {
+    const send = vi.fn().mockRejectedValue(noAnswer());
+    const { back, ended } = waitFor(send);
+    await flush();
+    back.abort();
+    await flush();
+    expect(ended.mock.calls[0][0]).toBeInstanceOf(TakenBack);
+    readAnswered();
+    await flush();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('is not sent again when it was taken back during a try that failed', async () => {
+    let fail = (_cause: unknown) => {};
+    const send = vi.fn(() => new Promise<string>((_resolve, reject) => (fail = reject)));
+    const { back, ended } = waitFor(send);
+    back.abort();
+    fail(noAnswer());
+    await flush();
+    expect(ended.mock.calls[0][0]).toBeInstanceOf(TakenBack);
+    readAnswered();
+    await flush();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['the server refused', new APIError('conflict', 'No.', 409)],
+    ['timed out, since it may still be running', new APIError('TIMEOUT_ERROR', 'HTTP 504', 504)],
+  ])('is not repeated when %s', async (_why, cause) => {
+    const send = vi.fn().mockRejectedValue(cause);
+    const { onWaiting, ended } = waitFor(send);
+    await flush();
+    expect(ended).toHaveBeenCalledWith(cause);
+    expect(onWaiting).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('fails when reads are answered and it still is not', async () => {
+    const send = vi.fn().mockRejectedValue(noAnswer());
+    const { ended } = waitFor(send);
+    for (let outage = 0; outage < 10; outage += 1) {
+      await flush();
+      readAnswered();
+    }
+    await flush();
+    expect(ended).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledTimes(6);
   });
 });

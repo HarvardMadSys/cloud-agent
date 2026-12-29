@@ -22,6 +22,8 @@ export function SideChatComposer({
   attachments,
   onError,
   draft,
+  box,
+  waiting,
   text,
   userId,
   ready,
@@ -48,6 +50,9 @@ export function SideChatComposer({
   >;
   onError: (error: string | null) => void;
   draft: ComposerDraftStore;
+  box: MutableRefObject<HTMLTextAreaElement | null>;
+  /** What the box holds goes once the server is back. */
+  waiting: boolean;
   /** What the draft says now. */
   text: string;
   userId?: string;
@@ -71,7 +76,7 @@ export function SideChatComposer({
   status: string;
 }) {
   const t = useT();
-  const box = useDraftTextBox(draft);
+  const boxRef = useDraftTextBox(draft, box);
   const touch = useTouchScreen();
   /** Whether a paste or a drop attaches its files. */
   const takesFiles = ready && !unavailable && Boolean(userId) && !submitting;
@@ -94,7 +99,8 @@ export function SideChatComposer({
         aria-label={t('sideChat.message')}
         placeholder={t('sideChat.message')}
         rows={2}
-        textareaRef={box}
+        textareaRef={boxRef}
+        readOnly={waiting}
         disabled={unavailable || !userId}
         onChange={(event) => draft.setValue(event.target.value)}
         onPaste={(event) => {
