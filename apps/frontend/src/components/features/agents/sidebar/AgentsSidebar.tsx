@@ -21,7 +21,7 @@ import { createProjectRefreshTracker } from './sidebarProjectRefresh';
 import { createSidebarReadQueue } from './sidebarReadQueue';
 import { sidebarFolders } from './sidebarFolders';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
-import { GettingStarted } from './GettingStarted';
+import { DeferredGettingStarted } from './DeferredGettingStarted';
 import { PaneResizer } from '../PaneResizer';
 import { useSectionPath } from '../sectionOpening';
 import { useStaleFade } from '../ReconnectingNotice';
@@ -591,7 +591,7 @@ export function AgentsSidebar({
           </span>
         </div>
 
-        {shown && <GettingStarted />}
+        {shown && <DeferredGettingStarted />}
 
         <div className="shrink-0 px-2 pb-2">
           <ArchivedTasksLink current={marked === ARCHIVED_ROW} />

@@ -19,6 +19,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
 from cloud_agent_shared.secret_redaction import MASKED
 from cloud_agent_shared.subscriptions import (
     SUBSCRIPTION_REVISION,
@@ -45,11 +46,7 @@ ANTHROPIC_VERSION = "2023-06-01"
 
 #: The protocol each runtime's adapter speaks; one missing here runs on no connection.
 RUNTIME_PROTOCOLS: dict[str, str] = {
-    "opencode": CHAT_COMPLETIONS,
-    "kilo": CHAT_COMPLETIONS,
-    "pi": CHAT_COMPLETIONS,
-    "codex": RESPONSES,
-    "claude-code": ANTHROPIC_MESSAGES,
+    entry.name: entry.protocol for entry in RUNTIME_CATALOG if entry.protocol
 }
 
 #: The translated plans: a client protocol, and the only upstream one it is run on.

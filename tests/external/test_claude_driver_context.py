@@ -9,8 +9,10 @@ from __future__ import annotations
 import json
 import os
 import runpy
+import shutil
 import subprocess
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -273,6 +275,50 @@ def test_driver_flushes_last_reply_before_immediate_resume_and_failed_turn_retry
     assert retried.status == "completed"
     assert session.runtime.session_id == session_id
     _assert_history(gateway.requests[-1], expected)
+
+
+@pytest.mark.parametrize("settled", [0, 1], ids=["first-run", "later-run"])
+def test_a_copy_of_the_files_goes_on_after_a_run_that_was_killed(native_driver, settled):
+    """A checkpoint of the stopped container carries the chat to another server."""
+    gateway, open_session, config = native_driver
+    session = open_session()
+    prompts = [f"Prompt {index}, which has to survive the move." for index in range(settled + 1)]
+    gateway.reply_text = "A settled reply."
+    for prompt in prompts[:settled]:
+        assert _turn(session, prompt)[0].status == "completed"
+    # The CLI waits between retries of a refused request when its container is stopped.
+    gateway.response_status = 503
+    turn = session.start_turn(drivers.TurnInput(prompt=prompts[-1], model=MODEL))
+    events = turn.iter_events()
+    seen = []
+    while not _retry_records(seen):
+        seen.append(next(events))
+    # What the runner reports of a first run, whose chat has no session recorded yet.
+    saved = turn.saved_session_id
+    assert saved
+    # It writes the prompt a moment later. A run cut short before that loses it on any server.
+    deadline = time.monotonic() + 10
+    while not any(prompts[-1] in path.read_text() for path in config.rglob(f"{saved}.jsonl")):
+        assert time.monotonic() < deadline, "the CLI never saved the prompt"
+        time.sleep(0.05)
+    session._process._process.kill()
+    list(events)
+    session.close()
+
+    checkpoint = config.parent / "checkpoint"
+    shutil.copytree(config, checkpoint)
+    shutil.rmtree(config)
+    shutil.copytree(checkpoint, config)
+    gateway.response_status = 200
+    moved = open_session(saved)
+    result, _ = _turn(moved, "Go on.")
+
+    assert result.status == "completed"
+    assert moved.runtime.session_id == saved
+    replies = [("assistant", gateway.reply_text)] * settled
+    before = [item for pair in zip(prompts[:settled], replies, strict=True) for item in pair]
+    expected = [("user", item) if isinstance(item, str) else item for item in before]
+    _assert_history(gateway.requests[-1], [*expected, ("user", prompts[-1]), ("user", "Go on.")])
 
 
 @pytest.mark.parametrize("source_native_turn_no", [1, 2])

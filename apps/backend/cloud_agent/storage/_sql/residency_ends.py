@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.execution import CANCELLED, FAILED
 from cloud_agent.ports.residency import EndedResidencies
+from cloud_agent.storage._sql.hosts import INTERRUPTED_JOB_SQL
 from cloud_agent.storage._sql.sandbox_transitions import (
     MARK_MEMBERS_SQL,
     MARK_STALE_MEMBERS_SQL,
@@ -22,7 +23,6 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     RELEASE_MEMBERS_SQL,
     RELEASE_STALE_MEMBERS_SQL,
 )
-from cloud_agent_shared.interrupted_runs import RUN_INTERRUPTED
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -44,14 +44,11 @@ _CHAT_LOST = "The agent did not end its turn properly, so this chat cannot go on
 #: that it was stopped, and names the owner.
 STOP_REASON_FIRST = "COALESCE(j.stop_reason, {detail}, j.detail)"
 
-#: Whether the turn of job ``j`` was cut short: its ``stop_reason`` says so whoever ends it.
-_INTERRUPTED = f"COALESCE(POSITION('{RUN_INTERRUPTED}' IN j.stop_reason), 0) > 0"
-
 
 def ended_detail(state: str, detail: str) -> str:
     """The detail a turn ends with, of the SQL ``state`` it ends in and the ``detail`` given."""
     return (
-        f"CASE WHEN {state} = '{CANCELLED}' OR {_INTERRUPTED} "
+        f"CASE WHEN {state} = '{CANCELLED}' OR {INTERRUPTED_JOB_SQL} "
         f"THEN {STOP_REASON_FIRST.format(detail=detail)} ELSE COALESCE({detail}, j.detail) END"
     )
 

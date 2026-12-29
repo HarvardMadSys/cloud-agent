@@ -62,7 +62,7 @@ vi.mock('@/components/features/auth/ProtectedRoute', () => ({
 
 // What the layout tells the first-run answer: whether the page is out of sight.
 const firstRun = vi.hoisted(() => ({ pageHidden: undefined as boolean | undefined }));
-vi.mock('@/components/features/agents/firstRun', () => ({
+vi.mock('@/components/features/agents/composer/firstRun', () => ({
   FirstRunProvider: ({
     children,
     pageHidden,

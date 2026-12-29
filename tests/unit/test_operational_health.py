@@ -117,6 +117,29 @@ async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(
     ]
 
 
+async def test_a_queue_that_cannot_be_read_is_logged_with_its_cause_once(monkeypatch, caplog):
+    down = OSError("the database is away")
+    refused = PermissionError("the database refuses the account")
+    healthy = {"queued": 0, "unavailable": 0, "running": 0}
+    samples = [down, down, refused, refused, healthy, refused, asyncio.CancelledError]
+    store = SimpleNamespace(
+        hosts_waited_for=AsyncMock(return_value=[]), queue_health=AsyncMock(side_effect=samples)
+    )
+    monkeypatch.setattr(health, "deliver_alert", AsyncMock())
+
+    with pytest.raises(asyncio.CancelledError):
+        await health.monitor_queue(store, interval_seconds=0)
+
+    read_failed = [
+        record
+        for record in caplog.records
+        if getattr(record, "event", None) == "queue_monitor_read_failed"
+    ]
+    # One for each time that it begins or gets another cause, whatever the number of passes.
+    assert [record.exc_info[1] for record in read_failed] == [down, refused, refused]
+    assert store.queue_health.await_count == len(samples)
+
+
 def test_an_empty_signing_key_comes_before_the_queue(monkeypatch):
     monkeypatch.delenv(ENV_SIGNING_SECRET)
     missing = health.execution_configuration()
