@@ -8,7 +8,8 @@ import { Fragment, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
-import { callDuration, processCount, type Span } from '@/lib/trajectory/spans';
+import type { Span } from '@/lib/api/agents/spans';
+import { callDuration, processCount } from '@/lib/trajectory/spans';
 import type { ToolTiming } from './toolTimings';
 
 /**

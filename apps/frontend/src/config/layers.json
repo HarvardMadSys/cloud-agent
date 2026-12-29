@@ -44,6 +44,7 @@
       "lib/i18n",
       "lib/query",
       "lib/server",
+      "lib/trajectory",
       "lib/utils",
       "styles"
     ]

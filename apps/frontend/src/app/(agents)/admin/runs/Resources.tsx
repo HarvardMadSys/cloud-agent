@@ -4,13 +4,13 @@ import { Disclosure } from '@/components/ui/Disclosure';
 
 import { formatBinaryBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
 import type { AdminAttemptTrajectory, TurnResourceSummaryApi } from '@/lib/api/adminRuns';
+import type { Span } from '@/lib/api/agents/spans';
 import {
   callDuration,
   callPlaces,
   processObservation,
   sawExit,
   spansOfKind,
-  type Span,
 } from '@/lib/trajectory/spans';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING, Section } from '@/components/ui/Section';

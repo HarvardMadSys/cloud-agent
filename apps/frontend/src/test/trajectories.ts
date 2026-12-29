@@ -1,5 +1,5 @@
 import type { AgentAttemptTrajectoryApi } from '@/lib/api/agents';
-import type { Span } from '@/lib/trajectory/spans';
+import type { Span } from '@/lib/api/agents/spans';
 
 import { attemptSummary } from './agentJobs';
 
