@@ -305,6 +305,14 @@ The Sandbox Manager's allowed hosts, which earlier releases saved as
 allowlist** in Admin → Settings: until then, the control plane accepts any
 hostname.
 
+### Mail settings take only the values they list
+
+**Email provider** and **SMTP security** in **Admin → Settings → Accounts** no
+longer take any text. A wrong value saved earlier stays, and keeps account mail
+off as before, until a listed one replaces it. A value that differs from a
+listed one only in case or surrounding space now stands for it: a provider saved
+as `SMTP`, which kept account mail off, sends mail after the upgrade.
+
 ### Each host has its own sandbox manager credential
 
 One `AGENT_SANDBOX_MANAGER_TOKEN` used to be saved in Admin → Settings and held

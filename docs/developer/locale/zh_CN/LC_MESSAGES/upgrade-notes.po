@@ -591,6 +591,23 @@ msgstr ""
 "**Sandbox manager host allowlist**：在此之前，控制平面接受任何主机名。"
 
 #: ../developer/upgrade-notes.md:308
+msgid "Mail settings take only the values they list"
+msgstr "邮件设置只接受列出的值"
+
+#: ../developer/upgrade-notes.md:310
+msgid ""
+"**Email provider** and **SMTP security** in **Admin → Settings → "
+"Accounts** no longer take any text. A wrong value saved earlier stays, "
+"and keeps account mail off as before, until a listed one replaces it. A "
+"value that differs from a listed one only in case or surrounding space "
+"now stands for it: a provider saved as `SMTP`, which kept account mail "
+"off, sends mail after the upgrade."
+msgstr ""
+"**Admin → Settings → Accounts** 中的 **Email provider** 和 **SMTP "
+"security** 不再接受任意文本。以前保存的错误值会保留，并且和以前一样不发送账户邮件，直到换成列出的值为止。只在大小写或首尾空格上与列出的值不同的值，现在视为那个值：保存为 "
+"`SMTP` 的邮件服务商以前会使账户邮件无法发送，升级后会发送邮件。"
+
+#: ../developer/upgrade-notes.md:308
 msgid "Each host has its own sandbox manager credential"
 msgstr "每台主机都有自己的 sandbox manager 凭据"
 

@@ -814,6 +814,20 @@ def test_a_saved_mail_setting_its_reader_took_stays_in_use(caplog, key, value, m
     settings.validate_settings_update(stored, {**stored, **settings.encode_changes({key: meant})})
 
 
+@pytest.mark.parametrize(
+    "definition",
+    [definition for definition in settings.SETTINGS if definition.choices],
+    ids=lambda definition: definition.key,
+)
+def test_a_saved_choice_may_differ_in_case_and_space_but_a_new_one_may_not(definition):
+    assert definition.validate("", saved=True) == definition.default
+    for choice in definition.choices:
+        for text in (f" {choice} ", choice.swapcase()):
+            assert definition.validate(text, saved=True) == choice
+            with pytest.raises(settings.InvalidSetting):
+                definition.validate(text)
+
+
 def test_a_first_start_takes_a_mail_setting_in_any_case_and_refuses_a_mistyped_one(monkeypatch):
     monkeypatch.setenv("AGENT_SMTP_SECURITY", "TLS")
     assert settings.initial_settings()["accounts.smtp_security"] == "tls"

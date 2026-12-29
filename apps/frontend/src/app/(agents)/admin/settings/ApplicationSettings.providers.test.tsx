@@ -201,8 +201,15 @@ describe('provider-aware application settings', () => {
     expect(write.mock.calls[0][0]).toEqual({ 'accounts.email_provider': 'tencent_ses' });
   });
 
-  it('shows a mistyped SMTP security saved earlier, with the choices that replace it', async () => {
-    const snapshot = accountProviderSnapshot({ 'accounts.smtp_security': 'startls' });
+  it('replaces a mistyped SMTP security saved earlier once the password is entered again', async () => {
+    const snapshot = accountProviderSnapshot(
+      { 'accounts.smtp_security': 'startls' },
+      { secret_configured: { 'accounts.smtp_password': true } },
+    );
+    snapshot.definitions.find(({ key }) => key === 'accounts.smtp_password')!.sent_to = [
+      'accounts.smtp_host',
+      'accounts.smtp_security',
+    ];
     snapshot.definitions.push({
       key: 'accounts.smtp_security',
       label: 'SMTP security',
@@ -222,7 +229,14 @@ describe('provider-aware application settings', () => {
     const security = screen.getByRole('combobox', { name: 'SMTP security' });
     expect(optionNames(security)).toEqual(['startls', 'starttls', 'tls', 'none']);
     chooseOption(security, 'starttls');
-    fireEvent.click(screen.getByRole('button', { name: 'Review Account email changes' }));
+    const review = screen.getByRole('button', { name: 'Review Account email changes' });
+    fireEvent.click(review);
+    expect(within(group('Account email')).getByRole('alert')).toHaveTextContent(
+      'Enter SMTP password again, or clear it, to change SMTP security',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Replace SMTP password' }));
+    fireEvent.change(field('accounts.smtp_password')!, { target: { value: 'entered-again' } });
+    fireEvent.click(review);
     const dialog = screen.getByRole('dialog', { name: 'Review changes' });
     expect(within(dialog).getByText('startls')).toBeInTheDocument();
     expect(within(dialog).getByText('starttls')).toBeInTheDocument();

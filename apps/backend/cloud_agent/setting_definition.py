@@ -147,7 +147,8 @@ class Setting:
         """The choice a saved text stands for, or the text itself.
 
         A setting may have taken any text before its choices were listed, and readers of such a
-        text ignored case or surrounding space and took an empty one as the default.
+        text ignored case or surrounding space and took an empty one as the default. A new value
+        must be a choice as it is written.
         """
         if value in self.choices:
             return value
