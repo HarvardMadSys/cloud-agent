@@ -835,14 +835,15 @@ async def _forward_as_owner(
         if response.status_code == 401 and await _token_refused(http, token.value):
             # Forgotten, so the owner reconnects.
             await forget_revoked_token(str(caller["user_id"]), token, store=store.source_control)
+        if host == API_HOST and decision.repo is not None and "link" in response.headers:
+            # The one there is: ``_downstream_headers`` joins several of GitHub's.
+            response.headers["link"] = links_by_name(
+                response.headers["link"], _sent_path(request).decode("latin-1")
+            )
     except BaseException:
         if isinstance(response, RelayedAnswer):
             await response.close()
         raise
-    if host == API_HOST and decision.repo is not None and "link" in response.headers:
-        response.headers["link"] = links_by_name(
-            response.headers["link"], _sent_path(request).decode("latin-1")
-        )
     target_repo = str(decision.repo or caller.get("repo") or "")
     if decision.lfs and 300 <= response.status_code < 400:
         return await _lfs_moved(response, target_repo)

@@ -886,6 +886,51 @@ def test_any_other_link_is_left_as_it_is(link):
     assert links_by_name(link, "/repos/owner/repo/issues") == link
 
 
+_COMMIT = "19a8e684264c8e5c7e89949c0363c4b9b86fbf06"
+
+
+@pytest.mark.parametrize(
+    ("asked", "pages"),
+    [
+        ("commits/main/check-runs", f"commits/{_COMMIT}/check-runs"),
+        ("commits/a%2fb/check-suites", f"commits/{_COMMIT}/check-suites"),
+        ("commits/heads/main/check-runs", "commits/heads/main/check-runs"),
+        ("commits/main/statuses", "statuses/main"),
+        ("commits/refs%2fheads%2Fmain/status", "status/refs%2fheads%2Fmain"),
+        ("commits/heads/main/status", "status/heads/main"),
+    ],
+)
+def test_the_pages_of_a_commits_lists_are_known_where_github_puts_them(asked, pages):
+    link = f'<https://api.github.com/repositories/77/{pages}?page=2>; rel="next"'
+    named = f'<https://api.github.com/repos/owner/repo/{pages}?page=2>; rel="next"'
+    assert links_by_name(link, f"/repos/owner/repo/{asked}") == named
+
+
+@pytest.mark.parametrize(
+    ("asked", "pages"),
+    [
+        ("commits/main/check-runs", f"commits/{_COMMIT}/check-suites"),
+        ("commits/main/check-runs", f"commits/{_COMMIT[:7]}/check-runs"),
+        ("commits/main/check-runs", f"commits/{_COMMIT}/x/check-runs"),
+        ("commits/main/check-runs", "commits/other/check-runs"),
+        ("commits/main/check-runs", "check-runs/main"),
+        ("commits/main/statuses", "statuses/other"),
+        ("commits/main/statuses", "status/main"),
+        ("commits/main/statuses", f"commits/{_COMMIT}/statuses"),
+        ("commits/m.in/statuses", "statuses/main"),
+        ("commits/main/comments", f"commits/{_COMMIT}/comments"),
+        ("commits/main", f"commits/{_COMMIT}"),
+        # Two branches: ``a/b`` in one escaped segment, and ``a``.
+        ("commits/a%2fb/check-runs", "commits/a/b/check-runs"),
+        ("commits/a%2fb", "commits/a/b"),
+        ("commits/a%252fb", "commits/a%2fb"),
+    ],
+)
+def test_another_list_of_a_commit_is_left_as_it_is(asked, pages):
+    link = f"<https://api.github.com/repositories/77/{pages}?page=2>"
+    assert links_by_name(link, f"/repos/owner/repo/{asked}") == link
+
+
 def test_a_link_beside_the_page_of_a_list_is_left_as_it_is():
     link = (
         '<https://example.com/repositories/77/issues>; rel="help", '
