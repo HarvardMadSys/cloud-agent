@@ -75,6 +75,8 @@ test.describe('beside the task list at 1,100px', () => {
 
   test('reads a change from a near-zero week as the week before', async ({ page }) => {
     await page.goto('/admin/usage');
+    // The outline has places of the same names until it has faded.
+    await expect(page.locator('[data-outline]')).toHaveCount(0);
     await expect(under(page, 'Turns')).toHaveText('from 7 in the previous 7 days');
     await expect(under(page, 'Estimated cost')).toContainText('from $0.12');
     await expect(under(page, 'Estimated cost')).toContainText('provided models');
@@ -214,7 +216,8 @@ for (const { width, touch } of [
             [within, words],
           );
         await page.goto('/admin/usage');
-        await expect(page.locator('[data-outline]')).toBeVisible();
+        // One for the figures in all, and one for the days and the rankings.
+        await expect(page.locator('[data-outline]')).toHaveCount(2);
         const before = await places('[data-outline]');
         release();
         await expect(users(page)).toBeVisible();
@@ -553,5 +556,43 @@ test.describe('on a phone', () => {
     await expect(users(page).getByText('Est. cost', { exact: true })).toBeHidden();
     await expect(page.locator('dt', { hasText: /^Estimated cost$/ })).toBeVisible();
     await expectNoSpill(page);
+  });
+});
+
+test.describe('held to one user, on a phone', () => {
+  test.use({ viewport: { width: 390, height: 600 }, hasTouch: true });
+
+  test('keeps the pressed row in place, and the user in sight over the figures', async ({
+    page,
+  }) => {
+    await page.goto('/admin/usage');
+    const row = users(page).locator('button[data-ranked]').first();
+    await row.scrollIntoViewIfNeeded();
+    const before = (await row.boundingBox())!.y;
+    await row.tap();
+    await expect(page.locator('[data-part]').first()).toBeVisible();
+    expect((await row.boundingBox())!.y).toBeCloseTo(before, 0);
+    // The header is over the scrolled page, and the chip right under it.
+    const chip = page.getByRole('button', { name: 'Remove the filter User' });
+    await page.getByRole('region', { name: 'Models' }).scrollIntoViewIfNeeded();
+    await expect(chip).toBeInViewport();
+    await chip.tap();
+    await expect(row).toHaveAttribute('aria-pressed', 'false');
+    await expect(row).toBeFocused();
+  });
+
+  test('keeps a pressed model in place, though the users over it get fewer', async ({ page }) => {
+    await routeAdminUsage(page, (answer) => {
+      if (new URL(page.url()).searchParams.get('model')) answer.by_user.groups.splice(1);
+    });
+    await page.goto('/admin/usage');
+    const models = page.getByRole('region', { name: 'Models' });
+    const row = models.locator('button[data-ranked]').first();
+    await row.scrollIntoViewIfNeeded();
+    const before = (await row.boundingBox())!.y;
+    await row.tap();
+    await expect(ranked(users(page))).toHaveCount(2);
+    await expect(row).toHaveAttribute('aria-pressed', 'true');
+    expect(Math.abs((await row.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
   });
 });

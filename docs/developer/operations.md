@@ -1191,6 +1191,12 @@ shows:
   as every admin page names an account ([Local accounts](local-accounts.md)).
   The name opens the account's page, and the rest of the row narrows the page
   to that user.
+- **One user or model.** Held to one user or one model and nothing else, the
+  page also reads all turns of the same window. Each day then shows the
+  selection's part of all turns, and the ranking it was chosen from keeps every
+  row with the chosen one marked. If all turns cannot be read, the part is
+  drawn alone and the page says so. With more filters, only the selection is
+  shown.
 - **Estimated cost.** What the model relay recorded for provided models: each
   request's tokens at the model's listed prices then, added up over the whole
   UTC days the window touches and narrowed by the user and model filters (the
