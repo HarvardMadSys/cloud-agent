@@ -2078,6 +2078,14 @@ msgstr ""
 "`AGENT_STORAGE_MIN_AVAILABLE_MIB` 传给 "
 "runner，此前没有传递。与那里的其他值一样，它只在服务器首次上报之前有效。首次上报的 1024 会被视为旧的默认值，不会保存。"
 
+#: ../developer/upgrade-notes.md
+msgid "Tables for the trajectories of turns"
+msgstr "用于保存轮次轨迹的表"
+
+#: ../developer/upgrade-notes.md
+msgid "`0193_trajectory` adds `agent_records` and `agent_spans`, both empty. Nothing writes them in this release. The revision waits at most five seconds for the lock of `agent_attempts`, and the control plane being replaced serves on it. The downgrade drops both tables."
+msgstr "`0193_trajectory` 新增 `agent_records` 和 `agent_spans` 两张空表。本版本中没有代码写入它们。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这两张表。"
+
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"

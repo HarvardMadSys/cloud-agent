@@ -165,13 +165,13 @@ Three tables take the place of six.
 
 | Table | One row is | Written |
 |---|---|---|
-| `agent_records` | One record: `(attempt_id, seq)`, the span's number, what it says, `at`, when it was stored, its facts and its text | Once, never changed |
+| `agent_records` | One record: `(attempt_id, seq)`, the span's number, which record it is, `at`, when it was stored, and the rest of it as one JSON value | Once, never changed |
 | `agent_spans` | One span: `(attempt_id, no)`, the fields of `Span`, no text | When it opens, when it ends, when it is noted on |
 | `agent_attempt_totals` | What one attempt adds up to: tokens, tools, times, resources, context, what was cut | Once, in the transaction that ends the attempt |
 
-- **`seq` counts the records of one attempt**, without gaps, on the attempt's own row, which every writer locks first. Only one attempt of a turn can write at a time, so `(attempt, seq)` is a complete cursor.
+- **`seq` counts the records of one attempt**, without gaps, under the lock of the attempt's row, which every writer takes first. Only one attempt of a turn can write at a time, so `(attempt, seq)` is a complete cursor.
 - **An upload has a number, and the attempt's row holds the last one stored.** A repeated upload is one comparison. A repeated upload is sent unchanged.
-- **An upload that only grows texts touches no span**, and it is most of them. Any other upload reads the spans it names, applies its records in Python and writes the spans back. The rules therefore exist once on the server, and not a second time in SQL.
+- **An upload that only grows texts touches no span**, and it is most of them. The statement that adds the records of any other upload also reads the spans they name. The records are applied in Python, and a second statement writes the spans that changed. The rules therefore exist once on the server, and not a second time in SQL.
 - **The control plane numbers its own spans downwards from -1**, so it never waits for the host's numbers. A number below 0 from a host is refused. Spans are shown in the order of `opened`, which both share.
 - **The totals are final when written**, because a closed attempt refuses every upload. They need no version, no saved state and no worker. A running turn is summed as it is read.
 - **Both tables refer to the attempt and not to the turn.** A reference to the turn would lock it before its conversation, against the order every writer keeps.
@@ -231,7 +231,7 @@ What is shown today stays: every figure, step, drill-down, the records behind a 
 Each step is one or a few pull requests, and leaves the product working. Until step 5 the old tables are complete, so each step can be taken back.
 
 1. **The model**: records, spans, their rules and the shared examples.
-2. **The tables**, and the store that appends and reads.
+2. **The log and the spans as tables**, and the store that appends and reads. The totals come with the statistics that read them, and the number of an upload with the hosts that send it.
 3. **From events to records.** A converter makes records of the events each runtime has stored. The control plane runs it in the transaction that stores a batch, so new turns have both. A worker converts finished turns, one attempt at a time.
 4. **Readers move**, one at a time: resources and the admin pages, statistics and usage, context, commands and files, then the page and the stream with the web app. Each pull request compares old and new answers over the recorded turns and lists every figure that changes, with the reason.
 5. **Hosts write records**, one runtime at a time. What the control plane acts on gets its own requests. Runners that still send events are drained first.

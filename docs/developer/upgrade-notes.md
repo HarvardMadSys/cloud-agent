@@ -1079,6 +1079,13 @@ that server or for all. Host Compose now also passes
 other values there, it counts until the server's first report. A first report of
 1024 is taken for the old default and not saved.
 
+### Tables for the trajectories of turns
+
+`0193_trajectory` adds `agent_records` and `agent_spans`, both empty. Nothing
+writes them in this release. The revision waits at most five seconds for the lock
+of `agent_attempts`, and the control plane being replaced serves on it. The
+downgrade drops both tables.
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older

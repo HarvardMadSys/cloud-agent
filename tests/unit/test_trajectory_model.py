@@ -7,7 +7,7 @@ import json
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -23,6 +23,9 @@ from cloud_agent_shared.trajectory.records import (
     write_record,
 )
 from cloud_agent_shared.trajectory.spans import UNOPENED, Span, apply, fold, outputs
+
+if TYPE_CHECKING:
+    from cloud_agent_shared.trajectory.records import Record
 
 EXAMPLES = sorted((Path(__file__).parents[1] / "fixtures" / "trajectory").glob("*.json"))
 NOON = datetime(2026, 12, 29, 12, tzinfo=UTC)
@@ -95,6 +98,8 @@ def test_empty_and_zero_are_not_nothing(record: Any) -> None:
         {"record": "open", "no": -9, "kind": "event", "agent": 7},
         {"record": "open", "no": 1, "kind": "tool", "agent": 0},
         {"record": "end", "no": 1, "at": "0001-01-01T00:00:00+01:00"},
+        {"record": "end", "no": 1, "at": "9999-12-31T23:59:59.999999Z"},
+        {"record": "note", "no": 1, "window": {"started_at": "1969-01-01Z", "duration_ms": 1}},
         {"record": ["open"], "no": 1, "kind": "tool"},
         {"record": "open", "no": 1, "kind": ["tool"]},
         {"record": "open", "no": 1, "kind": "tool", "extra": 1},
@@ -124,11 +129,13 @@ def test_anything_else_is_no_record_and_the_error_does_not_repeat_it(value: Any)
     "make",
     [
         lambda: Open(no=0, kind="event"),
+        lambda: Note(no=2**31),
         lambda: Open(no=1, kind="attempt"),
         lambda: Open(no=2, kind="tool", parent=2),
         lambda: Open(no=2, kind="tool", agent=3),
         lambda: Open(no=-5, kind="event", parent=3),
         lambda: Open(no=1, kind="tool", output="x"),
+        lambda: Open(no=1, kind="tool", state="done", duration_ms=-1),
         lambda: Open(no=1, kind="tool", at=NOON.replace(tzinfo=None)),
         lambda: Grow(no=0, text="x"),
         lambda: Note(no=1, window=Window(NOON, -1)),
@@ -154,6 +161,22 @@ def test_a_record_keeps_only_what_is_a_fact() -> None:
 def test_a_record_holds_only_what_postgres_can_store() -> None:
     value = {"record": "end", "no": 1, "output": ["a\x00b\ud800", float("nan"), float("inf")]}
     assert read_record(value) == End(no=1, output=["a\ufffdb\ufffd", None, None])
+
+
+def test_a_record_is_what_is_read_back_of_it_whoever_made_it() -> None:
+    deep: Any = "end"
+    for _ in range(100):
+        deep = [deep]
+    values = {"model": "a\x00", "exit_code": -9, "colour": "red"}
+    made: list[Record] = [
+        Open(no=1, kind="tool", name="\ud800" * 2000, input=deep, facts=values),
+        Open(no=2, kind="tool", name=""),
+        Grow(no=1, text="a\x00"),
+        Note(no=1, facts=values),
+        End(no=1, output={"\x00": [float("inf"), 10**400]}, facts=values),
+    ]
+    assert [read_record(json.loads(json.dumps(write_record(record)))) for record in made] == made
+    assert made[3] == Note(no=1, facts={"model": "a\ufffd", "exit_code": -9})
 
 
 def test_a_time_is_read_as_utc() -> None:
