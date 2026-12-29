@@ -18,7 +18,7 @@ vi.mock('@/lib/api/insights', () => ({ getInsights: vi.fn() }));
 import { getUserProfile } from '@/lib/api/userProfile';
 vi.mock('@/lib/api/userProfile', () => ({ getUserProfile: vi.fn() }));
 
-import { FirstRunProvider } from '../firstRun';
+import { FirstRunProvider } from './firstRun';
 import { requestGitHubAccess } from '../githubReturn';
 import { TaskComposer } from './TaskComposer';
 

@@ -336,6 +336,8 @@ describe('capacity panel', () => {
     await vi.waitFor(() =>
       expect(mocked.history).toHaveBeenCalledWith('box-b', '1h', expect.anything()),
     );
+    // A read that has not been drawn counts as under way, and the poll waits for it.
+    await act(async () => {});
 
     mocked.history.mockClear();
     answerPool(
@@ -349,15 +351,16 @@ describe('capacity panel', () => {
         }),
       ]),
     );
-    await vi.advanceTimersByTimeAsync(30_000);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
 
     await vi.waitFor(() =>
       expect(mocked.history).toHaveBeenCalledWith('box-a', '1h', expect.anything()),
     );
+    await act(async () => {});
     // The history is read as often as the list, so the read due with this answer may still name
     // the removed source. The next one does not.
     mocked.history.mockClear();
-    await vi.advanceTimersByTimeAsync(30_000);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(mocked.history).toHaveBeenCalledWith('box-a', '1h', expect.anything());
     expect(mocked.history).not.toHaveBeenCalledWith('box-b', '1h', expect.anything());
     expect(screen.queryByLabelText('Curve source')).not.toBeInTheDocument();

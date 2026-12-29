@@ -18,7 +18,7 @@ import { useAgentChangeStream } from '@/components/features/agents/agentPush';
 import { DeferredAgentNotifications } from '@/components/features/agents/DeferredAgentNotifications';
 import { DeferredNewVersionNotice } from '@/components/features/agents/DeferredNewVersionNotice';
 import { ReconnectingNotice } from '@/components/features/agents/ReconnectingNotice';
-import { FirstRunProvider } from '@/components/features/agents/firstRun';
+import { FirstRunProvider } from '@/components/features/agents/composer/firstRun';
 import { OpeningContext, useOpening, type Opening } from '@/components/features/agents/opening';
 import { AgentReadProvider } from '@/components/features/agents/AgentReadProvider';
 import { returnToPage, useSectionPath } from '@/components/features/agents/sectionOpening';

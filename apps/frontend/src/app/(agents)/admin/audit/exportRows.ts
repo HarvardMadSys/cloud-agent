@@ -6,7 +6,7 @@ import type {
 import { listAdminAuditLog } from '@/lib/api/admin';
 
 import { csvCell } from '../csv';
-import { describeAuditEntry } from './describe';
+import { describeAuditEntry, type ServerNames } from './describe';
 
 /** 50 pages of the largest page the server serves. */
 export const EXPORT_LIMIT = 5_000;
@@ -36,17 +36,24 @@ export async function collectAuditRows(
   }
 }
 
-function exported(entry: AdminAuditLogEntry, definitions: HostSettingDefinition[]) {
+/** The sentence names a server as the page does; its id is in `target_id` and `details`. */
+function exported(
+  entry: AdminAuditLogEntry,
+  definitions: HostSettingDefinition[],
+  servers: ServerNames,
+) {
   const { id, created_at, action, ...rest } = entry;
-  return { id, created_at, action, description: describeAuditEntry(entry, definitions), ...rest };
+  const description = describeAuditEntry(entry, definitions, servers);
+  return { id, created_at, action, description, ...rest };
 }
 
 /** A byte-order mark first, so a spreadsheet reads non-English names as UTF-8. */
 export function auditCsv(
   entries: AdminAuditLogEntry[],
   definitions: HostSettingDefinition[],
+  servers: ServerNames,
 ): string {
-  const rows = entries.map((entry) => exported(entry, definitions));
+  const rows = entries.map((entry) => exported(entry, definitions, servers));
   const columns = rows.length > 0 ? Object.keys(rows[0]) : ['id', 'created_at', 'action'];
   const lines = [
     columns.join(','),
@@ -61,6 +68,7 @@ export function auditJson(
   collected: CollectedRows,
   query: AdminAuditLogQuery,
   definitions: HostSettingDefinition[],
+  servers: ServerNames,
   exportedAt: Date = new Date(),
 ): string {
   const filters = Object.fromEntries(
@@ -73,7 +81,7 @@ export function auditJson(
       limit: EXPORT_LIMIT,
       truncated: collected.truncated,
       count: collected.entries.length,
-      entries: collected.entries.map((entry) => exported(entry, definitions)),
+      entries: collected.entries.map((entry) => exported(entry, definitions, servers)),
     },
     null,
     2,

@@ -1,25 +1,11 @@
 import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
 import { browserTestWorkers, refuseWorkersFlag } from './browser-test-ports.mjs';
+import { freePorts } from './free-ports.mjs';
 
 const args = process.argv.slice(2);
 refuseWorkersFlag(args);
 
-// The reservations stay open until all are made, so that no two workers get the same port.
-const reservations = await Promise.all(
-  Array.from({ length: browserTestWorkers() }, async () => {
-    const reservation = createServer();
-    await new Promise((resolve, reject) => {
-      reservation.once('error', reject);
-      reservation.listen(0, '127.0.0.1', resolve);
-    });
-    return reservation;
-  }),
-);
-const ports = reservations.map((reservation) => reservation.address().port);
-await Promise.all(
-  reservations.map((reservation) => new Promise((resolve) => reservation.close(resolve))),
-);
+const ports = await freePorts(browserTestWorkers());
 const child = spawn(process.execPath, ['node_modules/@playwright/test/cli.js', 'test', ...args], {
   stdio: 'inherit',
   env: { ...process.env, CLOUD_AGENT_E2E_PORTS: ports.join(',') },
