@@ -163,7 +163,7 @@ of one commit. There are no versioned releases yet, so configuration and APIs
 can change between commits. The [upgrade notes](docs/developer/upgrade-notes.md)
 say what an existing deployment must do to upgrade.
 [FreeInference](https://freeinference.org) runs a hosted deployment at
-[agents.freeinference.org](https://agents.freeinference.org).
+[agent.freeinference.org](https://agent.freeinference.org).
 
 ## Quick start
 
