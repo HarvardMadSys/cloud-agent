@@ -164,7 +164,7 @@ async def _confirm_force_delete_stopped(
         if exc.status_code in {401, 403}:
             message = (
                 "The owning host's sandbox manager rejected the control plane's credential. "
-                "Check in Admin > Servers that its update has finished. If the host and worker signing key "
+                "Check in Admin > Servers that its update has finished. If the server signing key "
                 "was replaced, set the server up again."
             )
         elif isinstance(exc.__cause__, httpx.TimeoutException):

@@ -600,7 +600,7 @@ async function createAdministrator() {
   fireEvent.submit(screen.getByRole('button', { name: 'Create administrator' }).closest('form')!);
   await screen.findByRole('heading', { name: 'Confirm the site address' });
 }
-const siteField = () => screen.getByLabelText('Web app URL') as HTMLInputElement;
+const siteField = () => screen.getByLabelText('Web address') as HTMLInputElement;
 const saveButton = () => screen.getByRole('button', { name: 'Save and continue' });
 const readySaveButton = () => screen.findByRole('button', { name: 'Save and continue' });
 
@@ -631,7 +631,7 @@ describe('first-run setup', () => {
     await waitFor(() => expect(adminSettings.getAgentAdminSettings).toHaveBeenCalled());
     expect(siteField().value).toBe('https://agent.example.edu');
     expect(screen.queryByText(/already saved/)).toBeNull();
-    fill('Web app URL', ' https://lab.example.edu ');
+    fill('Web address', ' https://lab.example.edu ');
     fireEvent.click(await readySaveButton());
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
     expect(adminSettings.setAgentAdminSettings).toHaveBeenCalledWith(

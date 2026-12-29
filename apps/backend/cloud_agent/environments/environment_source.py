@@ -58,7 +58,7 @@ async def _read(repo: str, suffix: str, credentials: Any, *, accept: str) -> byt
     api_base = text_setting("github_api_url") or GITHUB_API
     if not github_api_url_is_usable(api_base):
         # Checked before a repository token is read for it; the App refuses this URL too.
-        raise Unavailable(None, "Repository metadata is unavailable; check the GitHub API URL")
+        raise Unavailable(None, "Repository metadata is unavailable; check the GitHub API address")
     api_base = api_base.rstrip("/")
     headers = {"Accept": accept}
     token = await read_repository_token(repo, credentials)

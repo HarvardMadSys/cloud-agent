@@ -62,15 +62,15 @@ async def guard_webhook(url: str) -> NormalizedEndpoint:
         raise WebhookRefused("the webhook's host was not resolved in time") from None
 
 
-#: The deployment cannot hand any turn to a host: its host and worker signing key is empty, and
+#: The deployment cannot hand any turn to a host: its server signing key is empty, and
 #: every claim is refused.
 EXECUTION_UNCONFIGURED = "execution_unconfigured"
 
 
 #: What an operator is told to do about it, in the log line.
 _UNCONFIGURED_FIX = (
-    "no agent turn can start: the host and worker signing key is empty; save it in "
-    "Admin > Settings (Host and worker signing key)"
+    "no agent turn can start: the server signing key is empty; save it in "
+    "Admin > Settings (Server signing key)"
 )
 
 
@@ -106,12 +106,18 @@ def queue_alarm(snapshot: dict[str, int]) -> str:
         return "queued_without_storage"
     if snapshot.get("restore_failing"):
         return "sandbox_restore_failing"
+    # Last: it lasts until somebody acts, and must not hide a fault of the pool.
+    if snapshot.get("host_removed"):
+        return "queued_for_removed_host"
     return ""
 
 
-#: What an alarm's end is reported as when it says nothing of the queue. This one ends too when the
-#: waiting messages are cancelled, with the sandbox still in its checkpoint.
-_RECOVERY_EVENTS = {"sandbox_restore_failing": "sandbox_restore_not_waited_for"}
+#: What an alarm's end is reported as when it says nothing of the queue. These end too when the
+#: waiting messages are cancelled, with the sandbox still in its checkpoint or on the removed host.
+_RECOVERY_EVENTS = {
+    "sandbox_restore_failing": "sandbox_restore_not_waited_for",
+    "queued_for_removed_host": "removed_host_not_waited_for",
+}
 
 #: How long one look at the queue answers every reader: it takes the runner policy's lock.
 QUEUE_STATUS_TTL_S = 15.0
@@ -133,6 +139,8 @@ class QueueStatus:
     checked_at: datetime
     #: Those that turns wait for and that take none until their update.
     servers_to_update: tuple[str, ...] = ()
+    #: Those that turns wait for and that were removed.
+    removed_servers: tuple[str, ...] = ()
 
 
 class QueueStatusReader:
@@ -195,6 +203,22 @@ async def _refusing_hosts(store: HostPoolRepository) -> tuple[str, ...]:
     return tuple(str(h["host"]) for h, refuses in zip(hosts, refused, strict=True) if refuses)
 
 
+async def _removed_hosts(store: HostPoolRepository, snapshot: dict[str, int]) -> tuple[str, ...]:
+    """The removed servers that the counted turns wait for; none when they cannot be read."""
+    if not snapshot.get("host_removed"):
+        return ()
+    try:
+        async with asyncio.timeout(15):
+            return tuple(
+                await store.removed_hosts_waited_for(
+                    queue_alert_after_s=number_setting("queue_alert_after_s")
+                )
+            )
+    except Exception:
+        logger.warning("queue_removed_servers_read_failed", exc_info=True)
+        return ()
+
+
 async def _look(store: HostPoolRepository | None, refusing_hosts: tuple[str, ...]) -> QueueStatus:
     configuration = execution_configuration()
     try:
@@ -211,6 +235,7 @@ async def _look(store: HostPoolRepository | None, refusing_hosts: tuple[str, ...
         queue=snapshot,
         checked_at=datetime.now(UTC),
         servers_to_update=refusing_hosts if snapshot.get("update_outstanding") else (),
+        removed_servers=() if store is None else await _removed_hosts(store, snapshot),
     )
 
 
@@ -272,7 +297,7 @@ async def send_test_alert() -> AlertAnswer:
         status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
         return AlertAnswer(False, f"Not delivered: {delivery_failure(exc)}.", status)
     if response is None:
-        return AlertAnswer(False, "Nothing was sent: no alert webhook URL is saved.")
+        return AlertAnswer(False, "Nothing was sent: no alert webhook is saved.")
     return AlertAnswer(
         True,
         f"Delivered: the receiver answered {_status_words(response.status_code)}.",
@@ -375,6 +400,7 @@ async def monitor_queue(
             not event or time.monotonic() - last_sent < number_setting("queue_alert_cooldown_s")
         ):
             continue
+        removed = await _removed_hosts(store, snapshot)
         notification = event or _RECOVERY_EVENTS.get(previous, "queue_recovered")
         logger.log(
             logging.ERROR if event else logging.INFO,
@@ -385,6 +411,7 @@ async def monitor_queue(
                 "event": notification,
                 "queue": snapshot,
                 "servers_to_update": list(refusing) if snapshot.get("update_outstanding") else [],
+                "removed_servers": list(removed),
             },
         )
         try:

@@ -170,7 +170,7 @@ export function AdministratorList({
         <Link
           href={SETTING}
           prefetch={false}
-          aria-label="Administrator email addresses setting"
+          aria-label="Always administrators setting"
           className={`text-sm ${LINK_REACH} ${DETAIL_LINK}`}
         >
           Setting

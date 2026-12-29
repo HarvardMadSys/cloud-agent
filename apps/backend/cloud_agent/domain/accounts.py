@@ -406,7 +406,7 @@ def refuse_undone_by_admin_list(record: AccountRecord, action: str, listed: set[
     """Refuse withdrawing what the administrator address list would grant back at sign-in."""
     if action in UNDONE_BY_ADMIN_LIST and kept_admin_by_list(record, listed):
         raise AccountTransitionRefused(
-            "This account's email is in Administrator email addresses (Admin → Settings → "
+            "This account's email is under Always administrators (Admin → Settings → "
             "Accounts), which makes it an administrator again when it signs in. Remove the "
             "address from that list first, or suspend the account.",
             code="listed_admin_address",

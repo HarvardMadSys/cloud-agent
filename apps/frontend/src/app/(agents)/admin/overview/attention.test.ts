@@ -67,6 +67,7 @@ const queue = (alarm: string, counts: Record<string, number> = {}): AdminQueueSt
   alarm,
   queue: counts,
   servers_to_update: [],
+  removed_servers: [],
   checked_at: iso(NOW),
 });
 
@@ -427,7 +428,7 @@ describe('settings, checks and the audit log', () => {
       queue: queue('execution_unconfigured'),
       settings: settings({ groups }),
     });
-    expect(alarm).toMatch(/^error: Turns are not starting \| No turn can start: the host and/);
+    expect(alarm).toMatch(/^error: Turns are not starting \| No turn can start: the server/);
     expect(rest).toEqual([github]);
     expect(
       said({ settings: settings({ bootstrap_missing: [{ key: 'K', label: 'Root key' }] }) }),
@@ -439,6 +440,9 @@ describe('settings, checks and the audit log', () => {
       /^error: It is not known whether turns are starting/,
     );
     expect(said({ queue: queue('queued_for_server_update') })[0]).toMatch(
+      /^error: Some turns are not starting/,
+    );
+    expect(said({ queue: queue('queued_for_removed_host') })[0]).toMatch(
       /^error: Some turns are not starting/,
     );
   });

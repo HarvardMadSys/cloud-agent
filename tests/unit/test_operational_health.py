@@ -88,6 +88,7 @@ def test_queue_alarm(snapshot, expected):
         ({"queued": 1, "unavailable": 1}, "queued_without_host", "queue_recovered"),
         # Its end may be a cancelled message, so it does not say that anything recovered.
         ({"restore_failing": 1}, "sandbox_restore_failing", "sandbox_restore_not_waited_for"),
+        ({"host_removed": 1}, "queued_for_removed_host", "removed_host_not_waited_for"),
     ],
 )
 async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(
@@ -97,7 +98,9 @@ async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(
     healthy = {"queued": 0, "unavailable": 0, "running": 0}
     samples = [failed, failed, failed, failed, healthy, healthy]
     store = SimpleNamespace(
-        hosts_waited_for=AsyncMock(return_value=[]), queue_health=AsyncMock(side_effect=samples)
+        hosts_waited_for=AsyncMock(return_value=[]),
+        queue_health=AsyncMock(side_effect=samples),
+        removed_hosts_waited_for=AsyncMock(return_value=["runner-a"]),
     )
     send = AsyncMock(side_effect=[RuntimeError("receiver down"), None, None])
     monkeypatch.setattr(health, "deliver_alert", send)
@@ -183,8 +186,8 @@ async def test_startup_names_the_empty_signing_key_and_where_to_save_it(monkeypa
     (record,) = caplog.records
     assert record.levelname == "ERROR"
     assert record.getMessage() == (
-        "execution_unconfigured: no agent turn can start: the host and worker signing key is "
-        "empty; save it in Admin > Settings (Host and worker signing key)"
+        "execution_unconfigured: no agent turn can start: the server signing key is "
+        "empty; save it in Admin > Settings (Server signing key)"
     )
     assert record.control_signing_key_missing == 1
 
@@ -364,6 +367,29 @@ async def test_the_log_names_the_servers_whose_update_turns_wait_for(monkeypatch
         "queued_for_server_update",
         {"queued": 1, "unavailable": 0, "running": 5, "update_outstanding": 1},
     )
+
+
+@pytest.mark.parametrize("readable", [True, False])
+async def test_the_log_names_the_removed_servers_that_turns_wait_for(monkeypatch, caplog, readable):
+    counts = {"queued": 0, "unavailable": 0, "running": 5, "host_removed": 2}
+    names = AsyncMock(return_value=["runner-a"])
+    if not readable:
+        names.side_effect = RuntimeError("database down")
+    store = SimpleNamespace(
+        queue_health=AsyncMock(return_value=counts),
+        hosts_waited_for=AsyncMock(return_value=[]),
+        removed_hosts_waited_for=names,
+    )
+    sent = AsyncMock(side_effect=asyncio.CancelledError)
+    monkeypatch.setattr(health, "deliver_alert", sent)
+
+    with pytest.raises(asyncio.CancelledError):
+        await health.monitor_queue(store, interval_seconds=0)
+
+    (record,) = [r for r in caplog.records if r.message == "queued_for_removed_host"]
+    assert record.removed_servers == (["runner-a"] if readable else [])
+    # The webhook gets counts only.
+    sent.assert_awaited_once_with("queued_for_removed_host", counts)
 
 
 def _receiver(monkeypatch: pytest.MonkeyPatch, answer: Any) -> list[httpx.Request]:

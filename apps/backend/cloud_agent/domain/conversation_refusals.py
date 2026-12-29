@@ -20,6 +20,13 @@ class ConversationNotFound(Refused):
         super().__init__("not_found", "not_found", f"No such task: {thread_id}")
 
 
+class JobNotFound(Refused):
+    """A turn this owner does not have, answered like a missing one."""
+
+    def __init__(self, job_id: str) -> None:
+        super().__init__("not_found", "not_found", f"No such agent job: {job_id}")
+
+
 class ClientRequestConflict(Refused):
     """An Idempotency-Key reused with a different submission."""
 

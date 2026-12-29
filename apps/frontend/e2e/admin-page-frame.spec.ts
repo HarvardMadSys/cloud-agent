@@ -23,7 +23,7 @@ const SETTINGS_TABS = [
   { tab: 'models-category', answered: 'Model sign-in setting 0' },
   { tab: 'integrations', answered: 'Source control setting 0' },
   { tab: 'compute', answered: 'Compute setting 0' },
-  { tab: 'sandbox', answered: 'Turn time limit' },
+  { tab: 'sandbox', answered: 'Longest turn' },
   { tab: 'operations', answered: 'Operations setting 0' },
 ];
 
@@ -42,7 +42,7 @@ async function routeLongSettings(page: Page) {
       host_setting_definitions: [
         {
           key: 'agent_timeout_s',
-          label: 'Turn time limit',
+          label: 'Longest turn',
           env: 'AGENT_TIMEOUT_S',
           description: 'How long one turn may run.',
           unit: 'seconds',

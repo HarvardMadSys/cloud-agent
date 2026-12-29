@@ -10,12 +10,11 @@ import { McpServerIcon } from './McpServerIcon';
 import { listMcpCatalog, type McpCatalogApi, type McpCatalogEntryApi } from '@/lib/api/mcp';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { useLocale, useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import '@/lib/i18n/dictionaries/mcpAdd';
 import '@/lib/i18n/dictionaries/mcpServers';
-
-const BUTTON = 'ui-button ui-button-secondary text-[13px]';
 
 type DirectoryView = 'recommended' | 'all';
 
@@ -132,14 +131,9 @@ export function McpCatalogBrowser({
       canUseToken && useToken ? JSON.stringify(config, null, 2) : configuration?.json;
     return (
       <div>
-        <button
-          type="button"
-          disabled={blocked}
-          onClick={() => setSelected(null)}
-          className={BUTTON}
-        >
+        <Button size="sm" disabled={blocked} onClick={() => setSelected(null)}>
           {t('mcpAdd.directory.back')}
-        </button>
+        </Button>
         <h3 className="mt-4 flex items-center gap-3 text-base font-semibold text-foreground">
           <McpServerIcon name={selected.name} label={selected.label} iconUrl={selected.icon_url} />
           <span>{selected.label}</span>
@@ -274,9 +268,9 @@ export function McpCatalogBrowser({
             className="mb-4 flex items-center justify-between gap-3 text-xs text-secondary"
           >
             <span>{t(error ? 'mcpAdd.directory.unavailable' : 'mcpAdd.directory.waiting')}</span>
-            <button type="button" className={BUTTON} onClick={() => setRetry((value) => value + 1)}>
+            <Button size="sm" onClick={() => setRetry((value) => value + 1)}>
               {t('mcpAdd.directory.retry')}
-            </button>
+            </Button>
           </div>
           {fallback}
         </div>
@@ -321,22 +315,20 @@ export function McpCatalogBrowser({
           ) : null}
           {offset > 0 || data?.next_offset != null ? (
             <div className="mt-4 flex justify-between gap-3">
-              <button
-                type="button"
-                className={BUTTON}
+              <Button
+                size="sm"
                 disabled={!offset || blocked}
                 onClick={() => setOffset(Math.max(0, offset - 24))}
               >
                 {t('mcpAdd.directory.previous')}
-              </button>
-              <button
-                type="button"
-                className={BUTTON}
+              </Button>
+              <Button
+                size="sm"
                 disabled={data?.next_offset == null || blocked}
                 onClick={() => setOffset(data?.next_offset ?? 0)}
               >
                 {t('mcpAdd.directory.next')}
-              </button>
+              </Button>
             </div>
           ) : null}
         </>

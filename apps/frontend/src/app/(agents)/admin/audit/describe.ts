@@ -1,4 +1,4 @@
-import type { AdminAuditActor, AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import type { AdminAuditActor, AdminAuditLogEntry } from '@/lib/api/admin';
 import type { ServerName } from '@/lib/api/serverNames';
 import { asRecord } from '@/lib/record';
 import { shortId } from '@/lib/shortId';
@@ -6,7 +6,13 @@ import { shortId } from '@/lib/shortId';
 import { formatSettingValue } from '../hosts/settings';
 import { agentName } from '../agents/agentNames';
 import { countOf } from '../shared';
-import { auditChanges, changeField, changeValue, settingChanges } from './changes';
+import {
+  auditChanges,
+  changeField,
+  changeValue,
+  settingChanges,
+  type NamedSetting,
+} from './changes';
 
 type Details = Record<string, unknown>;
 
@@ -24,7 +30,7 @@ function count(value: unknown): number | null {
  */
 function hostSettingChanges(
   details: Details,
-  definitions: HostSettingDefinition[],
+  definitions: NamedSetting[],
   scope: { where: string; inherited: string },
 ): string[] {
   return settingChanges(details).map(({ field, before, after: value }) => {
@@ -157,7 +163,7 @@ export function actionWords(action: string): string {
 type Sentence = (row: {
   details: Details;
   host: string;
-  definitions: HostSettingDefinition[];
+  definitions: NamedSetting[];
   entry: AdminAuditLogEntry;
 }) => string;
 
@@ -431,7 +437,7 @@ function withServerNames(details: Details, servers?: ServerNames): Details {
 
 export function describeAuditEntry(
   entry: AdminAuditLogEntry,
-  definitions: HostSettingDefinition[] = [],
+  definitions: NamedSetting[] = [],
   servers?: ServerNames,
 ): string {
   const sentence = SENTENCES[entry.action];
@@ -453,7 +459,7 @@ const SETTING_SAVES: Record<string, { cleared: string; where: (host: string) => 
 };
 
 /** A setting's name, or the key of one that has none, read as words. */
-function fieldName(field: string, definitions: HostSettingDefinition[]): string {
+function fieldName(field: string, definitions: NamedSetting[]): string {
   const name = changeField(field, definitions);
   return name === field ? field.replace(/[._]/g, ' ') : name;
 }
@@ -461,7 +467,7 @@ function fieldName(field: string, definitions: HostSettingDefinition[]): string 
 /** The values an entry changed, each with its field. */
 export function recordedChanges(
   entry: AdminAuditLogEntry,
-  definitions: HostSettingDefinition[],
+  definitions: NamedSetting[],
 ): { field: string; before: string; after: string }[] {
   const save = SETTING_SAVES[entry.action];
   const show = (value: unknown, field: string) =>
@@ -488,7 +494,7 @@ export interface ListedEntry {
  */
 export function describeRow(
   entry: AdminAuditLogEntry,
-  definitions: HostSettingDefinition[] = [],
+  definitions: NamedSetting[] = [],
   servers?: ServerNames,
 ): ListedEntry {
   const { host } = withServerNames(asRecord(entry.details), servers);

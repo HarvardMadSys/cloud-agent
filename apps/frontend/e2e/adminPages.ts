@@ -484,7 +484,7 @@ const MAIL_SETUP = {
   label: 'Account mail links',
   required: true,
   needs_setup: true,
-  missing: [{ key: 'web_base_url', label: 'Web app URL' }],
+  missing: [{ key: 'web_base_url', label: 'Web address' }],
 };
 
 export const settings = (required = false) => {

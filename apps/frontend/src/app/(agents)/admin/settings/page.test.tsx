@@ -219,7 +219,7 @@ describe('admin Settings', () => {
       definitions: [
         {
           key: 'site.app_name',
-          label: 'Application name',
+          label: 'Service name',
           description: 'Name shown in the application.',
           category: 'Appearance',
           kind: 'string',
@@ -231,19 +231,19 @@ describe('admin Settings', () => {
       secret_configured: {},
     });
     renderSettings();
-    fireEvent.change(await loadedField('Application name'), {
+    fireEvent.change(await loadedField('Service name'), {
       target: { value: 'My agent' },
     });
     selectSettingsTab('Sandbox');
-    fireEvent.change(await loadedField('Turn time limit for all servers'), {
+    fireEvent.change(await loadedField('Longest turn for all servers'), {
       target: { value: '2' },
     });
 
     selectSettingsTab('General');
-    expect(screen.getByLabelText('Application name')).toHaveValue('My agent');
+    expect(screen.getByLabelText('Service name')).toHaveValue('My agent');
     expect(saveBar()).toHaveTextContent('1 unsaved change');
     selectSettingsTab('Sandbox');
-    expect(screen.getByLabelText('Turn time limit for all servers')).toHaveValue(2);
+    expect(screen.getByLabelText('Longest turn for all servers')).toHaveValue(2);
     expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
     expect(list).toHaveBeenCalledTimes(1);
     expect(setAgentAdminSettings).not.toHaveBeenCalled();
@@ -256,7 +256,7 @@ describe('admin Settings', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Service unavailable');
     expect(screen.queryByText('No sandbox settings are available.')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await screen.findByLabelText('Turn time limit');
+    await screen.findByLabelText('Longest turn');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -321,8 +321,8 @@ describe('application category tabs', () => {
         expect(document.getElementById(otherTab.getAttribute('aria-controls')!)).not.toBeVisible();
       }
     }
-    expect(screen.getByLabelText('Application name')).toBeInTheDocument();
-    expect(screen.getByLabelText('Registration enabled')).toBeInTheDocument();
+    expect(screen.getByLabelText('Service name')).toBeInTheDocument();
+    expect(screen.getByLabelText('Public sign-up')).toBeInTheDocument();
     expect(screen.getByLabelText('Future limit')).toBeInTheDocument();
     selectSettingsTab('Compute');
     expect(
@@ -471,9 +471,9 @@ describe('application category tabs', () => {
     renderSettings();
     await settingsRead();
     selectSettingsTab('Accounts');
-    fireEvent.click(screen.getByRole('switch', { name: 'Registration enabled' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Public sign-up' }));
     selectSettingsTab('General');
-    fireEvent.change(screen.getByLabelText('Application name'), {
+    fireEvent.change(screen.getByLabelText('Service name'), {
       target: { value: 'Saved application' },
     });
     expect(screen.getByRole('tab', { name: 'Accounts' })).toHaveTextContent('Accounts1');
@@ -487,7 +487,7 @@ describe('application category tabs', () => {
     ]);
     expect(screen.getByRole('tab', { name: 'Accounts' })).toHaveTextContent(/^Accounts$/);
     selectSettingsTab('Accounts');
-    expect(screen.getByRole('switch', { name: 'Registration enabled' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Public sign-up' })).not.toBeChecked();
   });
 
   it('removes every settings panel when the application API revokes access', async () => {
@@ -500,8 +500,8 @@ describe('application category tabs', () => {
     await screen.findByRole('heading', { name: 'Admin access required' });
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     expect(screen.queryByRole('tabpanel', { hidden: true })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Application name')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Registration enabled')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Service name')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Public sign-up')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Future limit')).not.toBeInTheDocument();
   });
 
@@ -527,7 +527,7 @@ describe('application category tabs', () => {
       await act(async () => vi.advanceTimersByTimeAsync(90_000));
       expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-      expect(screen.queryByLabelText('Application name')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Service name')).not.toBeInTheDocument();
     },
   );
 
@@ -540,7 +540,7 @@ describe('application category tabs', () => {
     await settingsRead();
     selectSettingsTab('Compute');
     selectSettingsTab('General');
-    fireEvent.change(screen.getByLabelText('Application name'), {
+    fireEvent.change(screen.getByLabelText('Service name'), {
       target: { value: 'Saved application' },
     });
     saveIn(await openReview());
@@ -550,14 +550,14 @@ describe('application category tabs', () => {
     await act(async () => pendingSave.resolve(applicationSnapshot({ revision: 2 })));
     expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
     expect(setAgentAdminSettings).toHaveBeenCalledTimes(1);
-    expect(screen.queryByLabelText('Application name')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Service name')).not.toBeInTheDocument();
   });
 });
 
 describe('global limits', () => {
   it.each([
-    ['Container CPU', 'sandbox_cpu_millicores', 'vCPU', '1.25', 1250],
-    ['Container memory', 'sandbox_memory_mib', 'GiB', '8', 8192],
+    ['CPU', 'sandbox_cpu_millicores', 'vCPU', '1.25', 1250],
+    ['Memory', 'sandbox_memory_mib', 'GiB', '8', 8192],
   ] as const)(
     'saves %s in the API unit and tracks application separately',
     async (label, key, unit, amount, value) => {
@@ -592,20 +592,20 @@ describe('global limits', () => {
     setLimit.mockResolvedValueOnce({ ...resourcePool, host_settings: {} });
     renderSettings('Sandbox');
 
-    const input = await loadedField('Container disk for all servers');
+    const input = await loadedField('Disk for all servers');
     fireEvent.change(input, { target: { value: '0' } });
     submit(input);
     await waitFor(() => expect(setLimit).toHaveBeenCalledWith({ sandbox_disk_mib: 0 }));
-    await screen.findByLabelText('Container disk');
-    editField('Container disk for all servers');
+    await screen.findByLabelText('Disk');
+    editField('Disk for all servers');
     fireEvent.click(screen.getByRole('button', { name: 'Use deployment default' }));
-    submit(screen.getByLabelText('Container disk for all servers'));
+    submit(screen.getByLabelText('Disk for all servers'));
     await waitFor(() => expect(setLimit).toHaveBeenCalledWith({ sandbox_disk_mib: null }));
   });
 
   it('rejects an out-of-range value without sending it', async () => {
     renderSettings('Sandbox');
-    const input = await loadedField('Turn time limit for all servers');
+    const input = await loadedField('Longest turn for all servers');
     fireEvent.change(input, { target: { value: '30' } });
     submit(input);
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter a value from 1 min to 1 d.');
@@ -616,9 +616,9 @@ describe('global limits', () => {
     setLimit.mockRejectedValueOnce(new Error('Could not save'));
     setLimit.mockResolvedValueOnce(pool({ host_settings: { agent_timeout_s: 7200 } }));
     renderSettings('Sandbox');
-    const input = await loadedField('Turn time limit for all servers');
+    const input = await loadedField('Longest turn for all servers');
     expect(screen.getAllByText('Deployment default: 1 h')).toHaveLength(1);
-    expect(screen.getByLabelText('Turn time limit for all servers unit')).toHaveTextContent('h');
+    expect(screen.getByLabelText('Longest turn for all servers unit')).toHaveTextContent('h');
     fireEvent.change(input, { target: { value: '2' } });
     submit(input);
     expect(await refusedReview()).toContain('Could not save');
@@ -633,7 +633,7 @@ describe('global limits', () => {
 
   it('warns before a shorter terminal lifetime closes open terminals', async () => {
     renderSettings('Sandbox');
-    const input = await advancedField('Terminal max lifetime for all servers');
+    const input = await advancedField('Close any terminal after for all servers');
     expect(input).toBeVisible();
     fireEvent.change(input, { target: { value: '4' } });
     expect(screen.getByText('Open terminals older than 4 h will close.')).toBeInTheDocument();

@@ -1,7 +1,8 @@
 'use client';
 import { Spinner } from '@/components/ui/Spinner';
 import { useRef, type Ref, type TextareaHTMLAttributes } from 'react';
-import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
+import { Button } from '@/components/ui/Button';
 import { SwapFade } from '@/components/ui/SwapFade';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { chordAriaLabel } from '@/lib/keyboardShortcuts';
@@ -138,16 +139,15 @@ export function ComposerMessageActions({
       <div ref={buttons} className="flex items-center gap-1.5">
         {onSteer ? (
           <Tooltip content={steerTitle}>
-            <button
-              type="button"
+            <Button
               onClick={onSteer}
               disabled={disabled || busy}
               aria-keyshortcuts={chordAriaLabel('Enter', apple)}
-              className="ui-button ui-button-secondary rounded-full border-border px-3 py-1 text-xs"
+              className="rounded-full border-border px-3 py-1 text-xs"
             >
               {steerLabel}
               {labelled ? <KeyHint keys={apple ? '⌘⏎' : 'Ctrl ⏎'} /> : null}
-            </button>
+            </Button>
           </Tooltip>
         ) : null}
         <Tooltip content={title}>

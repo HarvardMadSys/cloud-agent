@@ -1,6 +1,6 @@
 // What the settings pages read. A page shows the last answer the account got at once and reads
 // again behind it, so moving between the pages waits for the server at most once. Opening Settings
-// reads the pages' first answers ahead (`settingsPreload.ts`).
+// reads the pages' first answers ahead (`features/settings/settingsPreload.ts`).
 
 import { getAgentIntegrations } from '@/lib/api/agents';
 import { getMemories, getMemoryProjects } from '@/lib/api/agentMemory';
@@ -29,7 +29,7 @@ export const memoryProjects = keptRead('memory-projects', (signal) => getMemoryP
 export const integrations = keptRead('integrations', () => getAgentIntegrations());
 export const sshServers = keptRead('ssh-servers', () => listSshServers());
 export const environments = keptRead('environments', () => listEnvironments());
-export { subscriptionState } from '../agents/subscriptionState';
+export { subscriptionState } from './subscriptionState';
 
 export const ownTeams = keptRead('own-teams', async (signal) => {
   const [teams, requests] = await Promise.all([listTeams(signal), listOwnJoinRequests(signal)]);

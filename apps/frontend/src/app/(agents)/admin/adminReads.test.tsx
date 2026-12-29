@@ -91,7 +91,7 @@ async function reviewName(value: string) {
 }
 /** For the tests with a clock of their own, in which nothing can be waited for. */
 async function saveName(value: string) {
-  fireEvent.change(screen.getByLabelText('Application name'), { target: { value } });
+  fireEvent.change(screen.getByLabelText('Service name'), { target: { value } });
   fireEvent.click(within(saveBar()).getByRole('button', { name: 'Review' }));
   await settle();
   saveIn(screen.getByRole('dialog', { name: 'Review 1 change' }));
@@ -104,6 +104,7 @@ beforeEach(() => {
     alarm: 'queue_not_starting',
     queue: { queued: 1 },
     servers_to_update: [],
+    removed_servers: [],
     checked_at: CHECKED,
   });
   saveSettings.mockReset();
@@ -149,6 +150,7 @@ describe('the reads every admin page shares', () => {
       alarm: '',
       queue: {},
       servers_to_update: [],
+      removed_servers: [],
       checked_at: CHECKED,
     });
 

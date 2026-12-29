@@ -21,6 +21,8 @@ type SearchPlace =
 export type SettingsSearchItem = SearchPlace & {
   id: string;
   label: string;
+  /** The name it had before, which finds it as the present one does. */
+  formerLabel?: string;
   description: string;
   section: string;
   /** Its name as a search result, for an item whose words follow the interface's language. */
@@ -236,12 +238,15 @@ export function buildSettingsSearchItems({
       if (!isSettingVisible(definition.key)) return [];
       const category = applicationCategory(definition);
       const tab = applicationCategoryTab(category);
+      const section = HOSTED_CATEGORIES.get(category)?.section ?? category;
+      const group = applicationSettingGroup(definition);
       return {
         id: `application:${definition.key}`,
         label: definition.label,
+        formerLabel: definition.former_label,
         description: definition.description,
         section: sectionName(
-          HOSTED_CATEGORIES.get(category)?.section ?? category,
+          group === section ? section : `${section} · ${group}`,
           isAdvancedSetting(definition),
         ),
         tab,
@@ -250,7 +255,6 @@ export function buildSettingsSearchItems({
         keywords: [
           definition.key,
           definition.category,
-          applicationSettingGroup(definition),
           ...(GOVERNING_SEARCH_KEYWORDS.get(definition.key) ?? []),
           ...(APPLICATION_SEARCH_KEYWORDS.get(definition.key) ?? []),
         ],
@@ -259,6 +263,7 @@ export function buildSettingsSearchItems({
     ...hostDefinitions.map((definition) => ({
       id: `host:${definition.key}`,
       label: definition.label,
+      formerLabel: definition.former_label ?? undefined,
       description: definition.description,
       section: sectionName('Sandbox', isAdvancedHostSetting(definition.key)),
       tab: 'sandbox',
@@ -330,7 +335,7 @@ function normalizeSearch(text: string): string {
 
 /**
  * Searches setting metadata only, never saved values, defaults or drafts. The setting whose name is
- * exactly the query comes first, because Enter opens the first result.
+ * exactly the query, or was before, comes first, because Enter opens the first result.
  */
 export function searchSettingsItems(
   items: SettingsSearchItem[],
@@ -340,14 +345,20 @@ export function searchSettingsItems(
   if (!normalizedQuery) return [];
   const terms = normalizedQuery.split(/\s+/);
   const rank = (item: SettingsSearchItem) => {
-    const label = normalizeSearch(item.label);
-    if (label === normalizedQuery) return 0;
-    return terms.every((term) => label.includes(term)) ? 1 : 2;
+    const names = [item.label, item.formerLabel ?? ''].map(normalizeSearch);
+    if (names.includes(normalizedQuery)) return 0;
+    return names.some((name) => terms.every((term) => name.includes(term))) ? 1 : 2;
   };
   return items
     .filter((item) => {
       const text = normalizeSearch(
-        [item.label, item.description, item.section, ...(item.keywords ?? [])].join(' '),
+        [
+          item.label,
+          item.formerLabel ?? '',
+          item.description,
+          item.section,
+          ...(item.keywords ?? []),
+        ].join(' '),
       );
       return terms.every((term) => text.includes(term));
     })

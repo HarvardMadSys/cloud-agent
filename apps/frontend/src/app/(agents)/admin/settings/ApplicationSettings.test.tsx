@@ -134,7 +134,7 @@ function organizedSnapshot(): AgentAdminSettings {
     'string' | 'boolean' | 'integer',
     string | number | boolean,
   ][] = [
-    ['site.app_name', 'Appearance', 'Application name', 'string', 'Cloud Agent'],
+    ['site.app_name', 'Appearance', 'Service name', 'string', 'Cloud Agent'],
     [
       'gateway_authorize_url',
       'Sign-in',
@@ -142,10 +142,10 @@ function organizedSnapshot(): AgentAdminSettings {
       'string',
       'https://gateway.example/authorize',
     ],
-    ['trust_proxy_headers', 'Security', 'Trust forwarded client addresses', 'boolean', false],
-    ['github_app_id', 'Source control', 'GitHub App ID', 'string', '123'],
-    ['github_coauthor', 'Source control', 'Agent commit co-author', 'string', 'Agent'],
-    ['github_request_timeout_s', 'Source control', 'GitHub request timeout', 'integer', 30],
+    ['trust_proxy_headers', 'Security', 'Trust client addresses from the proxy', 'boolean', false],
+    ['github_app_id', 'Source control', 'App ID', 'string', '123'],
+    ['github_coauthor', 'Source control', 'Commit co-author', 'string', 'Agent'],
+    ['github_request_timeout_s', 'Source control', 'GitHub timeout', 'integer', 30],
   ];
   const definitions: AdminSettingDefinition[] = fields.map(
     ([key, category, label, kind, value]) => ({
@@ -402,17 +402,17 @@ describe('application settings', () => {
   it('merges related categories while keeping settings from each original category', async () => {
     const categoryFields = [
       ['gateway_authorize_url', 'Sign-in', 'Sign-in authorization URL'],
-      ['session_cookie_secure', 'Security', 'Require HTTPS session cookies'],
-      ['github_app_id', 'Source control', 'GitHub App ID'],
-      ['github_coauthor', 'Source control', 'Agent commit co-author'],
-      ['attachments.max_files', 'Attachments', 'Maximum upload file count'],
-      ['skills.max_selected', 'Skills', 'Maximum selected skills'],
-      ['attachments.staged_retention_hours', 'Attachments', 'Abandoned upload retention (hours)'],
-      ['alert_webhook_url', 'Operations', 'Alert webhook URL'],
-      ['goals.stalled_after_seconds', 'Goals', 'Goal stall timeout'],
-      ['pgadmin_url', 'Database tools', 'Private pgAdmin URL'],
-      ['compute.cloudlab_api_url', 'Compute', 'CloudLab API URL'],
-      ['default_execution_profile', 'Execution', 'New session isolation policy'],
+      ['session_cookie_secure', 'Security', 'HTTPS only'],
+      ['github_app_id', 'Source control', 'App ID'],
+      ['github_coauthor', 'Source control', 'Commit co-author'],
+      ['attachments.max_files', 'Attachments', 'Files per upload'],
+      ['skills.max_selected', 'Skills', 'Skills per task'],
+      ['attachments.staged_retention_hours', 'Attachments', 'Keep unsent uploads for'],
+      ['alert_webhook_url', 'Operations', 'Webhook'],
+      ['goals.stalled_after_seconds', 'Goals', 'Stalled after'],
+      ['pgadmin_url', 'Database tools', 'pgAdmin, private address'],
+      ['compute.cloudlab_api_url', 'Compute', 'API address'],
+      ['default_execution_profile', 'Execution', 'Isolation'],
     ];
     read.mockResolvedValue(
       snapshot({
@@ -441,19 +441,11 @@ describe('application settings', () => {
     expect(screen.getByRole('heading', { name: 'Sign-in', level: 4 })).toBeVisible();
     for (const [category, labels, advanced] of [
       ['General', ['Sign-in authorization URL'], []],
-      ['Integrations', ['GitHub App ID', 'Agent commit co-author'], []],
-      [
-        'Content',
-        ['Maximum upload file count', 'Maximum selected skills'],
-        ['Abandoned upload retention (hours)'],
-      ],
-      [
-        'Operations',
-        ['Alert webhook URL', 'Private pgAdmin URL'],
-        ['Goal stall timeout', 'Require HTTPS session cookies'],
-      ],
-      ['Sandbox', ['New session isolation policy'], []],
-      ['CloudLab', ['CloudLab API URL'], []],
+      ['Integrations', ['App ID', 'Commit co-author'], []],
+      ['Content', ['Files per upload', 'Skills per task'], ['Keep unsent uploads for']],
+      ['Operations', ['Webhook', 'pgAdmin, private address'], ['Stalled after', 'HTTPS only']],
+      ['Sandbox', ['New sandboxes'], []],
+      ['CloudLab', ['API address'], []],
     ] as const) {
       selectCategory(category);
       const region = screen.getByRole('region', { name: category });
@@ -477,22 +469,22 @@ describe('application settings', () => {
   it('shows related fields together and keeps drafts across category changes', async () => {
     read.mockResolvedValue(organizedSnapshot());
     render(<ApplicationSettings />);
-    await loadedField('Application name');
+    await loadedField('Service name');
     selectCategory('Integrations');
-    const appId = screen.getByLabelText('GitHub App ID');
+    const appId = screen.getByLabelText('App ID');
     expect(appId).toBeVisible();
-    expect(screen.getByLabelText('Agent commit co-author')).toBeVisible();
+    expect(screen.getByLabelText('Commit co-author')).toBeVisible();
     // The request timeout is tuning, in the same category under Advanced.
     const region = screen.getByRole('region', { name: 'Integrations' });
-    const timeout = screen.getByLabelText('GitHub request timeout');
+    const timeout = screen.getByLabelText('GitHub timeout');
     expect(timeout).not.toBeVisible();
     fireEvent.click(within(region).getByText('All at default'));
     expect(timeout).toBeVisible();
-    type('GitHub App ID', '456');
-    type('GitHub request timeout', '180');
+    type('App ID', '456');
+    type('GitHub timeout', '180');
     selectCategory('General');
     selectCategory('Integrations');
-    expect(screen.getByLabelText('GitHub request timeout')).toBe(timeout);
+    expect(screen.getByLabelText('GitHub timeout')).toBe(timeout);
     expect(timeout).toBeVisible();
     expect(timeout).toHaveValue('180');
     expect(appId).toHaveValue('456');

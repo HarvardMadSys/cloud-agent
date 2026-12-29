@@ -177,15 +177,17 @@ minutes old:
 
 | Event | Meaning |
 | --- | --- |
-| `execution_unconfigured` | The host and worker signing key the control plane reads is empty, so every claim is refused and no turn can start, queued or not. It is also logged once, as an error, when the monitor starts, and shown on every admin page. The saved setting is the one read: a value only in `AGENT_CONTROL_TOKEN_SECRET` does not count, and the alert's `control_signing_key_in_environment` says when that is the case. Save it in Admin → Settings. |
+| `execution_unconfigured` | The server signing key the control plane reads is empty, so every claim is refused and no turn can start, queued or not. It is also logged once, as an error, when the monitor starts, and shown on every admin page. The saved setting is the one read: a value only in `AGENT_CONTROL_TOKEN_SECRET` does not count, and the alert's `control_signing_key_in_environment` says when that is the case. Save it in Admin → Settings. |
 | `queued_without_host` | Waiting work has no enrolled, fresh, compatible host, accounting for retained ownership and the new-chat placement pin. A turn of a `cold` sandbox counts any Host that restores, but not the Host it left while that one still holds its container. |
 | `queue_not_starting` | Old queue heads remain, not counting those in `storage_low`, and no job is running, even if host heartbeats look healthy. |
 | `queued_for_server_update` | Some of the waiting turns can only run on a host that is online and takes no turn until it is updated, because it refuses its new sandbox manager credential. `update_outstanding` counts them. The log and the notice in Admin name the hosts. Other hosts go on. |
 | `queued_without_storage` | Some of the waiting turns need a new sandbox, for a new chat or a restore, and every host that could run them is below its [storage reserve](operations.md#how-full-is-the-sandbox-storage) or [short of memory](operations.md#when-a-server-runs-short-of-memory). `storage_low` counts them. Turns of sandboxes those hosts hold go on. |
 | `sandbox_restore_failing` | Restores of at least one `cold` sandbox that a turn waits for have failed three times or more. `restore_failing` counts these sandboxes. The queue goes on; see [Restores on another host](operations.md#restoring-a-removed-hosts-sandboxes). |
+| `queued_for_removed_host` | At least one waiting turn belongs to a chat whose sandbox is on a host that was removed before the sandbox was saved. `host_removed` counts these turns, and no other count includes them. The admin console and the log line (`removed_servers`) name the hosts. Such a turn starts only if that host is enrolled again, and its owner is told so. Other alarms are reported first. |
 | `queue_health_unavailable` | Repeated database observations failed. |
 | `queue_recovered` | A reported problem cleared. |
 | `sandbox_restore_not_waited_for` | `sandbox_restore_failing` ended: no turn waits for such a sandbox any more. A restore worked, its checkpoint was found invalid, or the waiting messages were cancelled. In the last case the sandbox is still `cold`, and its page still shows the failed restores. |
+| `removed_host_not_waited_for` | `queued_for_removed_host` ended: no turn waits for a removed host any more. The host was enrolled again, or the waiting messages were cancelled. |
 
 Follow-ups waiting behind an earlier turn are excluded, and occupied slots with
 running work are normal backpressure. So is a turn held back by its user's limit
@@ -198,7 +200,7 @@ its user runs. The monitor only reports: it never claims jobs, restarts hosts,
 changes scheduling or relaxes isolation. A dead API cannot monitor itself, so
 keep external process and HTTP monitoring.
 
-Events are always logged. For notifications, set **Alert webhook URL** in
+Events are always logged. For notifications, set **Webhook** in
 Admin → Settings → Operations (initially `AGENT_ALERT_WEBHOOK_URL`) to a receiver
 you own; the alert timings are under Advanced there. Queue alerts send JSON with
 `text`, `event`, `deployment_sha` and aggregate `queue` counts, never prompts,
@@ -226,9 +228,9 @@ A host that has sent no heartbeat for 90 seconds is marked `offline` and logged
 as `agent_hosts_offline`. If the next check, 30 seconds later, still finds it
 offline, the alert webhook receives the event `host_offline` with the host's
 name in `details`. Each time a host goes offline is reported once, and a host at
-most once per alert reminder interval: one that goes offline again sooner is
-reported when the interval ends, if it is offline then. A failed delivery is
-tried again at the next check. If the control plane restarts between the two
+most once in the time that **Remind every** sets: one that goes offline again
+sooner is reported when that time ends, if it is offline then. A failed delivery
+is tried again at the next check. If the control plane restarts between the two
 checks, the event is not sent.
 
 These hosts send no event:
@@ -245,7 +247,7 @@ These hosts send no event:
 
 ### An empty signing key
 
-The control plane starts without a host and worker signing key, and an
+The control plane starts without a server signing key, and an
 administrator can clear it while turns run. Until one is saved, nothing it signs
 can be verified, and every request that needs it is refused:
 
@@ -273,7 +275,7 @@ check fails, or 200 when none does:
 | --- | --- |
 | `database` | The database gave no answer within two seconds, the wait for a free connection of the API's pool included. |
 | `background_loops` | `reaper_task` (ends the attempts of hosts that went away), `settings_task` (applies saved settings to this process) or `account_access_task` (stops the work of an owner whose access ended) is not running, crashed more than once in a row and has not yet run for five minutes since, or runs without a successful pass for longer than [its limit](#loops-that-run-and-fail). |
-| `execution` | The host and worker signing key is empty, so every claim is refused and no turn can start. The log event `agent_not_ready` names it, and the alert `execution_unconfigured` says where to save it. This holds however the deployment was rolled out, `deploy.sh` or not. |
+| `execution` | The server signing key is empty, so every claim is refused and no turn can start. The log event `agent_not_ready` names it, and the alert `execution_unconfigured` says where to save it. This holds however the deployment was rolled out, `deploy.sh` or not. |
 
 ```json
 {"status": "unavailable", "failed": ["database"]}
@@ -301,8 +303,9 @@ five minutes before it crashed starts again at 1 second. Each crash is logged as
 `agent_background_task_failed` with its traceback and each restart as
 `agent_background_task_restarted`. The alert webhook described above receives
 the event `background_loop_failed` with the loop's name in `details`, and never
-the error. Each process sends it for a loop at most once per alert reminder
-interval. A loop that keeps crashing needs its cause fixed: read the traceback.
+the error. Each process sends it for a loop at most once in the time that
+**Remind every** sets. A loop that keeps crashing needs its cause fixed: read the
+traceback.
 
 ### Loops that run and fail
 
