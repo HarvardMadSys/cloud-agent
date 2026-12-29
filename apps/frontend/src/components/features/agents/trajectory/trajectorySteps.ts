@@ -139,7 +139,7 @@ export interface TrajectoryStep {
    * from the step list unless it is `listed`.
    */
   diagnostic?: boolean;
-  /** A `diagnostic` step the list shows all the same (`platformRecords.ts`). */
+  /** A `diagnostic` step the list shows all the same: what the platform did, or a retry. */
   listed?: boolean;
   /** Event steps: the stages of the sandbox's setup, on the step that gathers them. */
   setup?: SandboxSetup;

@@ -60,7 +60,7 @@ export const server = {
 };
 
 let instead: Partial<Record<Part, Answer>> = {};
-let once: { part: Part; answer: Answer }[] = [];
+let once: { part: Part; answer?: Answer }[] = [];
 
 /** Starts a test from a server with nothing on it. */
 export function resetServer(): void {
@@ -86,13 +86,13 @@ export function forgetAsked(): void {
   server.requests = [];
 }
 
-/** From now on the part is answered so. */
-export function answerWith(part: Part, answer: Answer): void {
+/** From now on the part is answered so, or as usual again. */
+export function answerWith(part: Part, answer?: Answer): void {
   instead[part] = answer;
 }
 
-/** The part's next request is answered so. */
-export function answerOnce(part: Part, answer: Answer): void {
+/** The part's next request is answered so, or as usual, and the ones after it as before. */
+export function answerOnce(part: Part, answer?: Answer): void {
   once.push({ part, answer });
 }
 
@@ -205,6 +205,20 @@ export function endedTurn(turnNo: number, fields: Partial<AgentJobApi> = {}): Ag
   });
 }
 
+/** A turn of the conversation `thread` that is running. */
+export function runningTurn(turnNo: number, fields: Partial<AgentJobApi> = {}): AgentJobApi {
+  return endedTurn(turnNo, { state: 'running', conversation_state: 'running', ...fields });
+}
+
+/** A turn of the conversation `thread` that no attempt has claimed yet. */
+export function waitingTurn(turnNo: number): AgentJobApi {
+  return endedTurn(turnNo, {
+    state: 'queued',
+    conversation_state: 'queued',
+    current_attempt_id: null,
+  });
+}
+
 /** The log of the turn's current attempt, in which the agent wrote `texts`. */
 export function logOf(
   job: AgentJobApi,
@@ -233,17 +247,20 @@ const logsOf = (jobId: string) => server.attempts.filter((log) => log.job_id ===
 /** How the server answers a part. */
 const usual: Record<Part, Answer> = {
   row: ({ jobId }) => server.jobs.find(({ id }) => id === jobId) ?? refusal(404)(),
-  thread: ({ jobId }) => {
+  // Read on from where it was, a conversation has the last two turns of then and those since.
+  thread: ({ jobId, query }) => {
     const threadId = threadOf(jobId);
     if (threadId === undefined) return refusal(404)();
-    const jobs = turnsOf(threadId);
+    const turns = turnsOf(threadId);
+    const { id: newest, turn_no: turnNo } = turns[turns.length - 1];
+    const jobs = turns.filter((job) => job.turn_no >= Number(query.get('after') ?? 0));
     return {
       ...threadFields(threadId),
       jobs,
       messages: server.messages.filter(({ job_id: id }) => jobs.some((job) => job.id === id)),
-      current_job_id: jobs[jobs.length - 1].id,
+      current_job_id: newest,
       next_cursor: null,
-      sync_cursor: 'as-of-now',
+      sync_cursor: String(Math.max(1, turnNo - 1)),
     } satisfies AgentThreadApi;
   },
   steps: ({ jobId, query }) => {
@@ -311,11 +328,15 @@ async function answer(path: string, signal?: AbortSignal | null): Promise<Respon
   const part = rest === undefined ? 'row' : PARTS[rest];
   server.requests.push([part, jobId, search].filter(Boolean).join(' '));
   const index = once.findIndex((next) => next.part === part);
-  const respond = index < 0 ? (instead[part] ?? usual[part]) : once.splice(index, 1)[0].answer;
+  const own = index < 0 ? instead[part] : once.splice(index, 1)[0].answer;
+  const respond = own ?? usual[part];
   const left = new Promise<never>((_, reject) => {
     signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
   });
   signal?.throwIfAborted();
-  const said = await Promise.race([respond({ jobId, query: new URLSearchParams(search), signal }), left]);
+  const said = await Promise.race([
+    respond({ jobId, query: new URLSearchParams(search), signal }),
+    left,
+  ]);
   return said instanceof Response ? said : jsonResponse(said);
 }

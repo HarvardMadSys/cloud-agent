@@ -59,10 +59,12 @@ function StepDuration({ step, inspectorOpen }: { step: TrajectoryStep; inspector
   const t = useT();
   const className = durationTone(inspectorOpen);
   if (step.setup) return <SetupDuration setup={step.setup} className={className} />;
-  if (step.timing.durationMs === null) return null;
+  const { durationMs, clock } = step.timing;
+  if (durationMs === null) return null;
+  const title = t(clock === 'exact' ? 'stepDetails.duration' : 'stepDetails.callToResult');
   return (
-    <span data-step-duration title={t('stepDetails.callToResult')} className={className}>
-      {formatDuration(step.timing.durationMs)}
+    <span data-step-duration title={title} className={className}>
+      {formatDuration(durationMs)}
     </span>
   );
 }

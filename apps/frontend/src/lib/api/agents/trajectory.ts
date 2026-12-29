@@ -66,8 +66,10 @@ export async function readTrajectory(
   const read: AttemptLog[] = [];
   let before: string | null = null;
   for (let left = pages; left > 0; left -= 1) {
-    signal?.throwIfAborted();
-    const ask = () => readTrajectoryPage(jobId, { after, before, signal });
+    const ask = () => {
+      signal?.throwIfAborted();
+      return readTrajectoryPage(jobId, { after, before, signal });
+    };
     const page: TrajectoryPage = await (first && before === null ? first.catch(ask) : ask());
     signal?.throwIfAborted();
     const attempts = [...page.attempts];

@@ -92,9 +92,9 @@ export function TrajectoryToolbar({
         <button
           type="button"
           onClick={onDownload}
-          disabled={downloading}
+          aria-disabled={downloading || undefined}
           title={t('trajectory.downloadLogTitle')}
-          className={BUTTON}
+          className={`${BUTTON} ui-button-held`}
         >
           <DownloadIcon size={14} />
           <span className="trajectory-toolbar-word">

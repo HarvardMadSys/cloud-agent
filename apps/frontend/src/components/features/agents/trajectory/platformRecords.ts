@@ -57,16 +57,15 @@ function phaseOf({ kind, spans }: TrajectoryStep): string | null {
 
 /** The attempt's setup: what it did from its first stage until the agent's first step. */
 function setupOf(steps: readonly TrajectoryStep[]): Setup {
-  const setup: Setup = { records: [], stages: [], acted: false };
+  const records: TrajectoryStep[] = [];
+  let acted = false;
   for (const step of steps) {
-    const phase = phaseOf(step);
     const isAgents = (step.kind === 'assistant' || step.kind === 'tool') && !step.diagnostic;
-    if (isAgents && setup.stages.length > 0) return { ...setup, acted: true };
-    if (!isStagePhase(phase)) continue;
-    setup.records.push(step);
-    setup.stages.push(...stagesOf(step.spans[0], phase));
+    acted = isAgents && records.length > 0;
+    if (acted) break;
+    if (isStagePhase(phaseOf(step))) records.push(step);
   }
-  return setup;
+  return { records, stages: stagesOf(records.map(({ spans }) => spans[0])), acted };
 }
 
 function stateOf(

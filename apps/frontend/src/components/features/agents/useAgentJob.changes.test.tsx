@@ -1,5 +1,18 @@
 // @vitest-environment jsdom
-import { liveTurn, serveTurn } from '@/test/turnReads';
+import {
+  ENDED as OVER,
+  endedTurn,
+  hold,
+  liveTurn,
+  resetServer,
+  rowFrame,
+  runningTurn,
+  serve,
+  server,
+  settle,
+  tell,
+  waitingTurn,
+} from '@/test/turnReads';
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,7 +20,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getAgentJobGit,
   getAgentJobGitMetadata,
-  streamAgentJob,
   type AgentGitWorkspaceApi,
   type AgentGitWorkspaceMetadataApi,
 } from '@/lib/api/agents';
@@ -23,11 +35,7 @@ import { gitStatus, gitView } from '@/test/workspace';
 
 // The Changes count in the task header and the Git panel beside it are of one workspace.
 
-const ENDED = liveTurn({
-  state: 'succeeded',
-  conversation_state: 'idle',
-  repo: 'owner/repo',
-});
+const ENDED = liveTurn({ ...OVER, repo: 'owner/repo' });
 const JOB = ENDED.id;
 const DEPLOYING = new APIError('workspace_unavailable', 'The host is not reachable.', 503);
 
@@ -63,7 +71,6 @@ function Page({ panel }: { panel: boolean }) {
 
 const badge = () => screen.getByLabelText('Badge');
 const files = () => screen.queryAllByRole('heading', { level: 3 }).map((name) => name.textContent);
-const settle = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 async function open(panel = false) {
   const page = render(<Page panel={panel} />);
@@ -81,7 +88,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   setPageHidden(false);
   clearWorkspaceGitCache();
-  serveTurn(ENDED);
+  resetServer();
+  serve([ENDED]);
 });
 
 afterEach(() => {
@@ -392,8 +400,7 @@ describe('the end of a turn whose status was read before it had a workspace', ()
   /** Open the running turn, end it, and return every count drawn, in order. */
   async function endTurn(answer: () => Promise<AgentGitWorkspaceMetadataApi>) {
     const running = liveTurn({ repo: 'owner/repo' });
-    serveTurn(running);
-    vi.mocked(streamAgentJob).mockClear();
+    serve([running]);
     vi.mocked(getAgentJobGitMetadata).mockResolvedValue(NONE);
     const drawn: ShownChangeCount[] = [];
     renderHook(() => {
@@ -409,9 +416,8 @@ describe('the end of a turn whose status was read before it had a workspace', ()
       await new Promise((resolve) => setTimeout(resolve, 200));
       return answer();
     });
-    serveTurn({ ...ENDED, revision: 2 });
-    const stream = vi.mocked(streamAgentJob).mock.calls[0][1];
-    act(() => stream.onFinished?.({ state: 'succeeded', published_pr_url: null }));
+    serve([{ ...ENDED, revision: 2 }]);
+    await tell(rowFrame(ENDED));
     await settle(100);
     // The row says that the turn has ended, and no status has answered since.
     expect(drawn).toEqual([COUNTING, NOT_YET, COUNTING]);
@@ -452,4 +458,60 @@ it('reads the status again when a terminal may have changed the files, and keeps
   answer.resolve(status('r2', 'bg.txt', 'extra.txt'));
   await settle();
   expect(badge()).toHaveTextContent('2');
+});
+
+describe('the changes of a conversation, in its next turn', () => {
+  /** What the server answers for a turn no host has taken: no workspace to ask. */
+  const served = async (id: string) =>
+    server.jobs.find((job) => job.id === id)?.state === 'queued' ? NONE : status('r1', 'a.py');
+
+  async function followUp() {
+    vi.mocked(getAgentJobGitMetadata).mockImplementation(served);
+    serve([endedTurn(1)]);
+    const page = renderHook(({ id }) => useAgentJob(id), { initialProps: { id: 'job-1' } });
+    await settle();
+    expect(page.result.current.job?.diffFiles).toEqual(['a.py']);
+    server.jobs = [endedTurn(1), waitingTurn(2)];
+    return page;
+  }
+
+  it('are those of the turn before it while it waits for a host', async () => {
+    const { result, rerender } = await followUp();
+    const row = hold('row');
+    rerender({ id: 'job-2' });
+    await settle();
+    expect(result.current.job?.id).toBe('job-1');
+    expect(result.current.job?.diffFiles).toEqual(['a.py']);
+    await row.release();
+    expect(result.current.job?.id).toBe('job-2');
+    expect(getAgentJobGitMetadata).toHaveBeenLastCalledWith('job-2');
+    expect(result.current.job?.diffFiles).toEqual(['a.py']);
+    expect(result.current.job?.workspaceGitMetadataPending).toBeUndefined();
+  });
+
+  it('are read again once it runs, and are what that read says', async () => {
+    const { result, rerender } = await followUp();
+    rerender({ id: 'job-2' });
+    await settle();
+    server.jobs = [endedTurn(1), runningTurn(2)];
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(status('r2', 'a.py', 'b.py'));
+    await tell(rowFrame(runningTurn(2)));
+    expect(result.current.job?.diffFiles).toEqual(['a.py', 'b.py']);
+
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(NONE);
+    server.jobs = [endedTurn(1), endedTurn(2)];
+    await tell(rowFrame(endedTurn(2)));
+    expect(result.current.job?.diffFiles).toEqual([]);
+  });
+
+  it('are not those of another conversation', async () => {
+    const { result, rerender } = await followUp();
+    server.jobs = [endedTurn(1), { ...waitingTurn(1), id: 'other', thread_id: 'elsewhere' }];
+    vi.mocked(getAgentJobGitMetadata).mockReturnValue(new Promise(() => undefined));
+    rerender({ id: 'other' });
+    await settle();
+    expect(result.current.job?.id).toBe('other');
+    expect(result.current.job?.diffFiles).toEqual([]);
+    expect(result.current.job?.workspaceGitMetadataPending).toBe(true);
+  });
 });

@@ -53,7 +53,6 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'transcript.callReceived': '已收到结果',
   'transcript.callWaiting': '等待结果',
   'transcript.callNotRecorded': '未记录结果',
-  'transcript.callUnknown': '结果配对未知',
   'transcript.callCancelled': '已取消',
   'transcript.callStopped': '已由你停止',
   'transcript.callFailed': '调用失败',

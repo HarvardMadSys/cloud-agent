@@ -25,7 +25,7 @@ export const AGENT_START: ReadonlySet<string> = new Set(['init']);
 export const READY_PHASES: ReadonlySet<string> = new Set(['workspace_ready', 'init']);
 
 /** Whether the milestone says that the sandbox was ready, as the end of its preparation does. */
-function isReady({ text, endedAt }: LifecycleEvent): boolean {
+export function isReady({ text, endedAt }: LifecycleEvent): boolean {
   return READY_PHASES.has(text) || (text === 'workspace_preparing' && Boolean(endedAt));
 }
 

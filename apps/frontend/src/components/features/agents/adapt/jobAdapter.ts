@@ -58,18 +58,11 @@ export function createDisplayJobAdapter(): (job: AgentJobApi, options?: AdaptOpt
         known.loading === loading &&
         known.attempts === attempts &&
         sameItems(known.messages, messages);
-      next.set(
-        job.id,
-        same
-          ? known
-          : {
-              job,
-              messages,
-              attempts,
-              loading,
-              turn: displayHistoryTurn(job, messages, attempts, loading),
-            },
-      );
+      if (same) next.set(job.id, known);
+      else {
+        const turn = displayHistoryTurn(job, messages, attempts, loading);
+        next.set(job.id, { job, messages, attempts, loading, turn });
+      }
     }
     turns = next;
     const shown = [...next.values()].map(({ turn }) => turn);

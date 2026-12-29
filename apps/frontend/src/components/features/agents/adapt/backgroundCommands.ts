@@ -1,6 +1,6 @@
 // The commands a turn's agent left in the background. Only Claude Code records enough to tell: the
-// `Bash` result names the task (`backgroundTaskId`), and its end is recorded with the call or is the
-// agent's own stop or read of it. A `&` or `nohup` in a command proves nothing.
+// `Bash` result names the task (`backgroundTaskId`), and its end is recorded with the call or is
+// the agent's own stop or read of it. A `&` or `nohup` in a command proves nothing.
 
 import { asRecord } from '@/lib/record';
 import type { AgentEvent, ToolUseEvent } from '../types';

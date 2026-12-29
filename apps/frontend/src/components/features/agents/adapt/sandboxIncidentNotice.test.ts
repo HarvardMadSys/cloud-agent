@@ -1,23 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AgentJobEventApi } from '@/lib/api/agents';
-import { toDisplayEvent } from './events';
 import { sandboxIncidentMessage, sandboxIncidentText } from './sandboxIncidentNotice';
 
 const line = (payload: Record<string, unknown>) =>
   sandboxIncidentText(sandboxIncidentMessage(payload));
-
-function incident(payload: Record<string, unknown>): AgentJobEventApi {
-  const fields = { phase: 'sandbox_incident', ...payload };
-  return {
-    id: 9,
-    attempt_id: 1,
-    seq: 9,
-    event_type: 'lifecycle',
-    payload: fields,
-    created_at: null,
-  };
-}
 
 describe('sandbox incident lines', () => {
   it('say what broke the turn in plain words', () => {
@@ -59,14 +45,5 @@ describe('sandbox incident lines', () => {
   it('read generically for a kind this release does not know', () => {
     expect(line({ incident: 'something_new' })).toBe('Something went wrong in the environment.');
     expect(line({ incident: '__proto__' })).toBe('Something went wrong in the environment.');
-  });
-
-  it('show in the conversation as a lifecycle line', () => {
-    expect(toDisplayEvent(incident({ incident: 'out_of_memory' }))).toEqual({
-      kind: 'lifecycle',
-      text: 'The environment ran out of memory, and some processes were stopped.',
-      message: { key: 'sandboxIncident.outOfMemory' },
-      sourceEventId: 9,
-    });
   });
 });

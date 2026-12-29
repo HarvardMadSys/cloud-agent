@@ -5,7 +5,7 @@ import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { asRecord } from '@/lib/record';
 import { endOf, type ToldSpan } from '@/lib/trajectory/spans';
 
-import { setupSpans, type SetupSpans } from '../conversation/transcriptStatus';
+import { AGENT_START, setupSpans, type SetupSpans } from '../conversation/transcriptStatus';
 import { asText } from './payload';
 
 const STAGE_LABEL = {
@@ -87,19 +87,33 @@ function scriptsOf({ steps }: ToldSpan['data']): SetupScript[] {
   });
 }
 
-/** What a span says of a setup: one stage, or two where it is the workspace's preparation. */
-export function stagesOf(span: ToldSpan, phase: StagePhase): SetupStage[] {
-  const { data, started_at: at } = span;
-  const stage: SetupStage = {
-    phase,
-    label: stageLabel(phase, data),
-    at,
-    ...(typeof data.ran === 'boolean' ? { ran: data.ran } : {}),
-    scripts: scriptsOf(data),
-  };
-  if (phase !== 'workspace_preparing' || span.state !== 'done') return [stage];
-  const ready = { phase: 'workspace_ready', label: STAGE_LABEL.workspace_ready } as const;
-  return [stage, { ...ready, at: endOf(span), scripts: [] }];
+function stageOf(span: ToldSpan): SetupStage[] {
+  const { name: phase, data, started_at: at } = span;
+  if (!isStagePhase(phase)) return [];
+  const ran = typeof data.ran === 'boolean' ? { ran: data.ran } : {};
+  return [{ phase, label: stageLabel(phase, data), at, ...ran, scripts: scriptsOf(data) }];
+}
+
+/**
+ * The stages that the spans of a setup tell of, in order. The end of the workspace's preparation is
+ * a stage of its own: it stands before those that are known to be later, and before the agent's
+ * start.
+ */
+export function stagesOf(spans: readonly ToldSpan[]): SetupStage[] {
+  const stages = spans.flatMap(stageOf);
+  for (const span of spans) {
+    if (span.name !== 'workspace_preparing' || span.state !== 'done') continue;
+    const at = endOf(span);
+    const next = stages.findIndex((stage) =>
+      at === null || stage.at === null
+        ? AGENT_START.has(stage.phase)
+        : Date.parse(stage.at) > Date.parse(at),
+    );
+    const place = next < 0 ? stages.length : next;
+    const phase = 'workspace_ready';
+    stages.splice(place, 0, { phase, label: STAGE_LABEL[phase], at, scripts: [] });
+  }
+  return stages;
 }
 
 /** What a setup's line says before the last stage it recorded, unless it is ready. */

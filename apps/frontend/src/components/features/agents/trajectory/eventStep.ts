@@ -63,9 +63,17 @@ function actorOf({ name, data }: ToldSpan): StepActor {
 }
 
 /** The events that count as steps of the turn. Of the others, only one that failed does. */
-const COUNTED: ReadonlySet<string> = new Set(['error', 'attempt_superseded', 'diff']);
+const COUNTED: ReadonlySet<string> = new Set([
+  'error',
+  'attempt_aborted',
+  'attempt_superseded',
+  'diff',
+]);
+/** The model's provider was asked again. It is listed, and is no failure of the turn's. */
+const RETRY = 'api_retry';
 /** Bookkeeping, however it came out. */
 const NEVER_COUNTED: ReadonlySet<string> = new Set([
+  RETRY,
   'unread',
   'unopened',
   'agent',
@@ -79,17 +87,21 @@ function isCounted({ name, state, data }: ToldSpan): boolean {
   return state === 'failed' || COUNTED.has(name ?? '') || 'notification' in data;
 }
 
-/** An event's words, then its plain facts. The words of a `result` are the answer's own. */
+const PLAIN: ReadonlySet<string> = new Set(['string', 'number', 'boolean']);
+
+/** An event's words, or else its plain facts. The words of a `result` are the answer's own. */
 function detailOf({ name, output, data }: ToldSpan): string {
-  const params = asRecord(asRecord(data.notification).params);
   if ('notification' in data) {
+    const params = asRecord(asRecord(data.notification).params);
     return preview(params.summary ?? params.message ?? params.error ?? params);
   }
-  const words = name === 'result' ? '' : readableValue(output);
+  const words = name === 'result' ? '' : preview(output);
   const facts = Object.entries(data).flatMap(([key, value]) =>
-    ['string', 'number', 'boolean'].includes(typeof value) ? [`${key}: ${String(value)}`] : [],
+    PLAIN.has(typeof value) && value !== '' && key !== 'usage_scope'
+      ? [`${key}: ${String(value)}`]
+      : [],
   );
-  return preview([words, ...facts].filter(Boolean).join(' · '));
+  return words || preview(facts.join(' · '));
 }
 
 type EventFields = Pick<TrajectoryStep, 'kind' | 'lane' | 'actor' | 'label' | 'detail' | 'status'> &
@@ -133,14 +145,17 @@ export function eventFields(span: ToldSpan, outcome: RunOutcome | null): EventFi
   const toolErrors = span.name === 'error' ? toolErrorCount(readableValue(span.output)) : null;
   if (toolErrors !== null) return endOfRun(toolErrors, outcome);
   const harness = harnessOf(span.data);
+  const isRetry = span.name === RETRY;
+  const failed = !isRetry && (span.state === 'failed' || span.name === 'error');
   return {
     kind: 'event',
     lane: span.name === 'diff' ? 'tools' : 'other',
     actor: actorOf(span),
     ...(span.name === 'runtime_log' ? stepName('runtimeRecords') : { label: span.name ?? 'event' }),
     detail: detailOf(span),
-    status: span.state === 'failed' || span.name === 'error' ? 'failed' : 'recorded',
+    status: failed ? 'failed' : 'recorded',
     ...(harness ? { harness } : {}),
     ...(isCounted(span) ? {} : { diagnostic: true }),
+    ...(isRetry ? { listed: true } : {}),
   };
 }

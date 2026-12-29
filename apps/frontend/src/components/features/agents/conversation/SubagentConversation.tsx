@@ -11,7 +11,7 @@ import {
 } from './activityOverview';
 import { EventList } from './ChatMessages';
 import { UserMessage } from './MessageBubbles';
-import type { InspectEvent } from './steps/types';
+import type { InspectCall } from './steps/types';
 import { ToolIcon } from './activityIcons';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
 import type { TranscriptPresentation } from './transcriptPresentation';
@@ -31,7 +31,7 @@ export function SubagentConversation({
   job,
   presentation,
   onBack,
-  onInspectEvent,
+  onInspectCall,
 }: {
   agent: OverviewSubagent;
   events: AgentEvent[];
@@ -40,7 +40,7 @@ export function SubagentConversation({
   job?: AgentJob;
   presentation?: TranscriptPresentation;
   onBack: () => void;
-  onInspectEvent?: InspectEvent;
+  onInspectCall?: InspectCall;
 }) {
   const t = useT();
   const { activity, reply } = agent;
@@ -125,7 +125,7 @@ export function SubagentConversation({
           completed={status === 'completed'}
           live={now !== null}
           now={now}
-          onInspectEvent={onInspectEvent}
+          onInspectCall={onInspectCall}
           jobId={jobId}
           finalMessage={subagentFinalMessage(agent, events)}
         />

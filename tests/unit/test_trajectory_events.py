@@ -14,7 +14,7 @@ from cloud_agent.domain.bridge_lines import bridge_event
 from cloud_agent.domain.codex_notifications import codex_event
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.trajectory_events import EventReader, named_ids
-from cloud_agent_shared.trajectory.records import Note, read_record, write_record
+from cloud_agent_shared.trajectory.records import Note, Open, read_record, write_record
 from cloud_agent_shared.trajectory.spans import contents, fold
 
 TURNS = sorted((Path(__file__).parents[1] / "fixtures" / "trajectory_events").glob("*.json"))
@@ -453,6 +453,37 @@ def test_an_agent_told_of_before_its_call_is_one_agent() -> None:
     )
     [agent] = [span for span in spans if span.get("name") == "agent"]
     assert {span["agent"] for span in spans if "agent" in span} == {agent["no"]}
+
+
+def test_a_text_an_agent_is_writing_names_its_thread() -> None:
+    """Of two agents that start at once, only the thread tells whose text it is."""
+    piece = _codex_item(
+        "started", {"type": "agentMessage", "id": "m", "text": ""}, agent_thread_id="t"
+    )
+    events = [_collaboration("started", "s1"), _collaboration("started", "s2"), piece]
+    log = _records("codex", [ReportedEvent(*event, n, NOON) for n, event in enumerate(events, 1)])
+    [text] = [record for _, record in log if isinstance(record, Open) and record.kind == "text"]
+    assert text.data == {"agent_thread_id": "t"}
+
+
+def test_a_call_returns_after_the_clock_was_set_back() -> None:
+    call = {"name": "Bash", "id": "c", "input": {"command": "make"}}
+    returned = {
+        "tool_use_id": "c",
+        "content": "Running in the background",
+        "structured_output": {"backgroundTaskId": "b"},
+    }
+    ended = {"phase": "background_task_ended", "tool_use_id": "c", "status": "completed"}
+    told = [("tool_use", call), ("tool_result", returned), ("lifecycle", ended)]
+    turn = {
+        "runtime": "claude-code",
+        "events": [
+            {"event_type": name, "payload": payload, "at": str(NOON - timedelta(seconds=n))}
+            for n, (name, payload) in enumerate(told)
+        ],
+    }
+    [tool] = _of("tool", spans_of(turn))
+    assert (tool["state"], tool["facts"]["returned_ms"]) == ("done", 0)
 
 
 def test_the_attempts_own_count_says_which_answers_it_covers() -> None:

@@ -2,21 +2,23 @@
 
 import { callDuration, endOf, type AttemptLog, type ToldSpan } from '@/lib/trajectory/spans';
 import { isOver } from '@/lib/trajectory/trajectory';
+import { startsTask } from '../adapt/backgroundCommands';
 import { readableValue } from '../adapt/events';
-import { spanIdOf } from '../adapt/turnRows';
+import { isBeingWritten, spanIdOf } from '../adapt/turnRows';
 import { eventFields } from './eventStep';
 import { withPlatformRecords } from './platformRecords';
 import { runOutcomeOf, type RunOutcome } from './runOutcome';
 import { preview } from './stepLine';
 import type {
   AssistantBlock,
+  AssistantUsage,
   StepStatus,
   StepTiming,
   ToolResultView,
   TrajectoryStep,
   TurnToRead,
 } from './trajectorySteps';
-import { stepName } from './trajectoryStepText';
+import { stepName, type StepLabel } from './trajectoryStepText';
 
 const UNTIMED: StepTiming = {
   clock: null,
@@ -63,6 +65,16 @@ function baseOf({ attempt }: AttemptToRead, span: ToldSpan): StepBase {
   };
 }
 
+const lines = new WeakMap<ToldSpan, string>();
+
+/** What was said, asked or answered, as one line. A running turn is read again for all its news. */
+function lineOf(span: ToldSpan): string {
+  const isAsked = span.kind === 'tool' || span.kind === 'message';
+  const line = lines.get(span) ?? preview(isAsked ? span.input : span.output);
+  lines.set(span, line);
+  return line;
+}
+
 function promptStep(jobId: string, turnNo: number, text: string, at: string | null) {
   return {
     key: `user:${jobId}`,
@@ -87,15 +99,14 @@ function promptStep(jobId: string, turnNo: number, text: string, at: string | nu
 
 /** A message the owner sent into the running turn, where the turn took it. */
 function steerStep(read: AttemptToRead, span: ToldSpan): TrajectoryStep {
-  const text = readableValue(span.input);
   return {
     ...baseOf(read, span),
     kind: 'user',
     lane: 'input',
     actor: 'user',
     ...stepName('steer'),
-    detail: preview(text),
-    inputText: text,
+    detail: lineOf(span),
+    inputText: readableValue(span.input),
     status: 'recorded',
     steer: { duringStep: null },
   };
@@ -107,52 +118,55 @@ function blockOf({ kind, output }: ToldSpan): AssistantBlock {
   return { type: kind === 'text' ? 'text' : 'thinking', text: readableValue(output) };
 }
 
+function usageOf(facts: ToldSpan['facts']): AssistantUsage {
+  return {
+    outputTokens: facts.output_tokens ?? null,
+    reasoningTokens: facts.reasoning_tokens ?? null,
+  };
+}
+
+function labelOfAnswer(agent: number | null, isEmpty: boolean, isThinking: boolean): StepLabel {
+  if (isEmpty) return 'emptyAssistant';
+  if (agent !== null) return 'subagent';
+  return isThinking ? 'thinking' : 'assistant';
+}
+
 /**
- * What the model wrote in one answer. `spans` are the answer and its blocks, or one block of a
- * runtime that does not tell its answers apart.
+ * What the model wrote in one answer, with `parts`, its blocks and its calls in order. A block of a
+ * runtime that does not tell its answers apart is both.
  */
 function assistantStep(
   read: AttemptToRead,
-  spans: readonly ToldSpan[],
-  calls: number,
+  answer: ToldSpan,
+  parts: readonly ToldSpan[],
 ): TrajectoryStep {
-  const [first] = spans;
-  const { facts } = first;
-  const written = spans.filter(isBlock);
-  const blocks = written.map(blockOf);
-  const texts = blocks.filter((block) => block.type === 'text' && block.text.trim());
-  const isOpen = ({ state }: ToldSpan) => state === 'open';
-  const streaming =
-    read.running && (written.some(isOpen) || (first.kind === 'answer' && isOpen(first) && !calls));
-  const isEmpty = !streaming && !calls && !blocks.some((block) => block.text.trim());
-  const isSaid = written.some(({ kind, state }) => kind === 'text' && state === 'done');
-  const words = texts.length > 0 ? texts : blocks;
+  const { facts, agent } = answer;
+  const written = parts.filter(isBlock);
+  const said = written.filter(({ output }) => readableValue(output).trim() !== '');
+  const texts = said.filter(({ kind }) => kind === 'text');
+  // One that ends with a call waits for it, if it is not over.
+  const streaming = read.running && isBeingWritten(answer) && parts.at(-1)?.kind !== 'tool';
+  const isCalling = parts.length > written.length;
+  const isEmpty = !streaming && !isCalling && said.length === 0;
+  const isThinking =
+    texts.length === 0 && (streaming ? written : said).some(({ kind }) => kind === 'thinking');
+  // OpenCode and Kilo tell a text whole only as the turn ends.
+  const isWhole = texts.some(({ state }) => (state === 'open' ? answer.state : state) === 'done');
   const messageId =
     facts.response_id ?? written.find((block) => block.facts.block_id)?.facts.block_id;
   return {
-    ...baseOf(read, first),
+    ...baseOf(read, answer),
     kind: 'assistant',
-    spans,
+    spans: answer.kind === 'answer' ? [answer, ...written] : [answer],
     lane: 'model',
     actor: 'assistant',
-    ...stepName(
-      isEmpty
-        ? 'emptyAssistant'
-        : first.agent !== null
-          ? 'subagent'
-          : texts.length === 0 && blocks.length > 0
-            ? 'thinking'
-            : 'assistant',
-    ),
-    detail: preview(words.map(({ text }) => text).join(' ')),
-    status: streaming ? 'waiting' : isSaid ? 'completed' : 'recorded',
+    ...stepName(labelOfAnswer(agent, isEmpty, isThinking)),
+    detail: preview((texts.length > 0 ? texts : written).map(lineOf).join(' ')),
+    status: streaming ? 'waiting' : isWhole ? 'completed' : 'recorded',
     truncated: written.some((block) => block.facts.output_truncated === true),
-    blocks,
+    blocks: written.map(blockOf),
     toolKeys: [],
-    usage: {
-      outputTokens: facts.output_tokens ?? null,
-      reasoningTokens: facts.reasoning_tokens ?? null,
-    },
+    usage: usageOf(facts),
     ...(messageId === undefined ? {} : { messageId }),
     ...(streaming ? { streaming } : {}),
     ...(isEmpty ? { diagnostic: true } : {}),
@@ -160,8 +174,8 @@ function assistantStep(
 }
 
 /** Whether a call came back. Work that goes on in the background after that leaves it open. */
-const hasReturned = ({ state, facts }: ToldSpan) =>
-  state !== 'open' || facts.returned_ms !== undefined;
+const hasReturned = ({ state, data }: ToldSpan) =>
+  state !== 'open' || startsTask(data.structured_output);
 
 function statusOfCall(span: ToldSpan, running: boolean): StepStatus {
   const { state, facts } = span;
@@ -209,7 +223,7 @@ function toolStep(read: AttemptToRead, span: ToldSpan): TrajectoryStep {
       : name
         ? { label: name }
         : stepName('unnamedTool')),
-    detail: preview(input),
+    detail: lineOf(span),
     status: statusOfCall(span, read.running),
     timing: timingOfCall(span),
     // Only a name the call has: a view names an unnamed call itself.
@@ -221,39 +235,41 @@ function toolStep(read: AttemptToRead, span: ToldSpan): TrajectoryStep {
   };
 }
 
-/** The spans that belong to each answer: its blocks, and the calls it made. */
-function answersOf(spans: readonly ToldSpan[]) {
-  const answers = new Map<number, { blocks: ToldSpan[]; calls: ToldSpan[] }>();
+/** What belongs to each answer, by the answer's number: its blocks and the calls it made. */
+function partsOfAnswers(spans: readonly ToldSpan[]): ReadonlyMap<number, ToldSpan[]> {
+  const parts = new Map<number, ToldSpan[]>();
   for (const span of spans) {
-    if (span.kind === 'answer') answers.set(span.no, { blocks: [], calls: [] });
-    const answer = answers.get(span.parent);
-    if (isBlock(span)) answer?.blocks.push(span);
-    if (span.kind === 'tool') answer?.calls.push(span);
+    if (span.kind === 'answer') parts.set(span.no, []);
+    else if (isBlock(span) || span.kind === 'tool') parts.get(span.parent)?.push(span);
   }
-  return answers;
+  return parts;
+}
+
+function eventStep(read: AttemptToRead, span: ToldSpan): TrajectoryStep {
+  const fields = eventFields(span, read.outcome);
+  // A result whose call is not known came at a time all the same.
+  const timing = fields.kind === 'tool' ? timingOfCall(span) : UNTIMED;
+  return { ...baseOf(read, span), ...fields, timing };
 }
 
 function stepOfSpan(
   read: AttemptToRead,
   span: ToldSpan,
-  answers: ReturnType<typeof answersOf>,
+  answers: ReturnType<typeof partsOfAnswers>,
 ): TrajectoryStep | null {
   const { kind, parent, no } = span;
-  if (kind === 'answer') {
-    const { blocks, calls } = answers.get(no)!;
-    return assistantStep(read, [span, ...blocks], calls.length);
-  }
-  if (isBlock(span)) return answers.has(parent) ? null : assistantStep(read, [span], 0);
+  if (kind === 'answer') return assistantStep(read, span, answers.get(no)!);
+  if (isBlock(span)) return answers.has(parent) ? null : assistantStep(read, span, [span]);
   if (kind === 'tool') return toolStep(read, span);
   if (kind === 'message') return steerStep(read, span);
-  if (kind === 'event') return { ...baseOf(read, span), ...eventFields(span, read.outcome) };
+  if (kind === 'event') return eventStep(read, span);
   // The stages, the processes and the requests of an attempt have views of their own.
   return null;
 }
 
 function stepsOfAttempt(read: AttemptToRead): TrajectoryStep[] {
   const { attempt } = read;
-  const answers = answersOf(attempt.spans);
+  const answers = partsOfAnswers(attempt.spans);
   const steps = attempt.spans.flatMap((span) => stepOfSpan(read, span, answers) ?? []);
   const byKey = new Map(steps.map((step) => [step.key, step]));
   for (const step of steps) {

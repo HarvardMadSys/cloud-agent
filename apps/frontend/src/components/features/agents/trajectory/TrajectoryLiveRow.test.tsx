@@ -4,49 +4,56 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentThreadEventApi } from '@/lib/api/agents';
-import { stored as storedEvent } from '@/test/storedEvents';
-import type { RunState } from '../runState';
-import type { AgentJob } from '../types';
-import { createTurnLogProjector } from '../adapt/turnLog';
+import type { ToldSpan } from '@/lib/trajectory/spans';
+import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
 import { jobRow } from '@/test/agentJobs';
+import { answer, attemptLog, call, happened, text } from '@/test/trajectories';
+import { stepsOf } from '@/test/trajectoryHarness';
+import { toDisplayJob } from '../adapt/jobAdapter';
+import { runState } from '../runState';
 import { TrajectoryView } from './TrajectoryView';
-import { buildTrajectorySteps } from './trajectorySteps';
 
 afterEach(cleanup);
 
-const stored = (id: number, type: string, payload: Record<string, unknown>) =>
-  storedEvent(id, type, payload, { created_at: new Date(Date.now() - 20_000).toISOString() });
+const secondsAgo = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
 
-const CALL = stored(2, 'tool_use', { id: 't1', name: 'Bash', input: { command: 'make' } });
-const EVENTS = [stored(1, 'message', { text: 'Building it.', usage_id: 'm1' }), CALL];
+const JOB = jobRow({
+  id: 'ajob_1',
+  turn_no: 1,
+  state: 'running',
+  runtime: 'claude-code',
+  current_attempt_id: 1,
+  task_prompt: 'Build it',
+});
 
-function show(events: AgentThreadEventApi[], query = '', phase: RunState = 'thinking') {
-  const live = createTurnLogProjector()(
-    jobRow({ id: 'job-1', state: 'running', runtime: 'claude-code', current_attempt_id: 1 }),
-    events,
-  ).liveStatus;
-  const run = live?.tool ? 'runningTool' : phase;
-  const job = {
-    id: 'job-1',
-    state: 'running',
-    runtime: 'claude-code',
-    liveNote: live?.note,
-    liveNoteStartedAt: live?.startedAt,
-    liveTool: live?.tool,
-  } as AgentJob;
-  return render(
+/** The answer that called `make`, which is span 3. */
+const building = (fields: Partial<ToldSpan> = {}) =>
+  answer(1, [
+    text('Building it.', { started_at: secondsAgo(25), duration_ms: 1000 }),
+    call('Bash', { command: 'make' }, null, {
+      state: 'open',
+      started_at: secondsAgo(20),
+      ...fields,
+    }),
+  ]);
+const BUILT = building({ state: 'done', output: 'ok', duration_ms: 5000 });
+
+function show(spans: Parameters<typeof attemptLog>[0], query = '') {
+  const attempt = attemptLog(spans, { status: 'running' });
+  const job = toDisplayJob(JOB, { trajectory: withRead(NO_TRAJECTORY, [attempt]) });
+  const none = vi.fn();
+  render(
     <TrajectoryView
-      events={events}
-      steps={buildTrajectorySteps(events, { isAttemptActive: () => true })}
+      jobId="ajob_1"
+      steps={stepsOf([attempt], [JOB])}
       query={query}
-      onQueryChange={vi.fn()}
+      onQueryChange={none}
       filter={null}
-      onFilterChange={vi.fn()}
+      onFilterChange={none}
       selectedKey={null}
-      onSelectStep={vi.fn()}
-      onOpenRun={vi.fn()}
-      live={{ job, run }}
+      onSelectStep={none}
+      onOpenRun={none}
+      live={{ job, run: runState(job, { latest: true }) }}
     />,
   );
 }
@@ -56,12 +63,12 @@ const liveRow = () => status().closest('[data-live-row]');
 
 describe('the step in progress', () => {
   it('counts its time on the running call’s own row, and says it once to screen readers', () => {
-    show(EVENTS);
+    show(building());
 
     expect(status()).toHaveTextContent('Running make');
     expect(liveRow()).toHaveAttribute('data-live-row', 'step');
     // The row shows the time; its name for screen readers leaves it out.
-    const row = document.querySelector('[data-step-key="tool:job-1:1:t1"]')!;
+    const row = document.querySelector('[data-step-key="1:3"]')!;
     expect(row).toHaveTextContent(/20s|21s/);
     expect(screen.getByRole('button', { name: /make.*Waiting$/ })).toBe(row);
     expect(screen.getAllByRole('timer', { name: 'Elapsed activity time' })).toHaveLength(1);
@@ -71,8 +78,16 @@ describe('the step in progress', () => {
     );
   });
 
+  it('counts its time on the row of an answer being written', () => {
+    show([...BUILT, text('It is bu', { state: 'open', started_at: secondsAgo(3) })]);
+
+    expect(liveRow()).toHaveAttribute('data-live-row', 'step');
+    const row = screen.getByText('It is bu').closest('button')!;
+    expect(row).toHaveTextContent(/Generating[34]s$/);
+  });
+
   it('is a row of its own, last in the list, while the agent thinks', () => {
-    show([...EVENTS, stored(3, 'tool_result', { tool_use_id: 't1', content: 'ok' })]);
+    show(BUILT);
 
     expect(status()).toHaveTextContent('Thinking…');
     expect(liveRow()).toHaveAttribute('data-live-row', 'own');
@@ -80,16 +95,17 @@ describe('the step in progress', () => {
   });
 
   it('names the agent while its CLI starts, before the first step', () => {
-    show([stored(1, 'lifecycle', { phase: 'workspace_ready' })], '', 'starting');
+    show([happened('workspace_ready', {}, { started_at: secondsAgo(2) })]);
 
     expect(status()).toHaveTextContent('Starting Claude Code…');
     expect(liveRow()).toHaveAttribute('data-live-row', 'own');
   });
 
   it('is a row of its own when the search leaves the running call out', () => {
-    show([...EVENTS, stored(3, 'user_message', { text: 'Use release.' })], 'building');
+    show(building(), 'build it');
 
-    expect(document.querySelectorAll('[data-step-key]')).toHaveLength(2);
+    expect(document.querySelector('[data-step-key="1:3"]')).toBeNull();
     expect(status()).toHaveTextContent('Running make');
+    expect(liveRow()).toHaveAttribute('data-live-row', 'own');
   });
 });

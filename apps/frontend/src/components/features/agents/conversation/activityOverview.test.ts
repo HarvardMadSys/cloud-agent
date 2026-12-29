@@ -7,17 +7,27 @@ import {
   subagentStatus,
   turnActivityOverview,
 } from './activityOverview';
-import { EMPTY_TOOL_OUTPUT } from '../adapt/events';
-import type { AgentEvent } from '../types';
+import type { AgentEvent, ToolUseEvent } from '../types';
 
-type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
+let lastSpan = 100;
 
+/** A call that returned, unless `overrides` say otherwise. */
 function tool(name: string, input: unknown, overrides: Partial<ToolUseEvent> = {}): ToolUseEvent {
-  return { kind: 'tool_use', tool: name, detail: name, input, attemptNo: 1, ...overrides };
+  lastSpan += 1;
+  return {
+    kind: 'tool_use',
+    tool: name,
+    detail: name,
+    input,
+    attemptNo: 1,
+    spanId: `1:${lastSpan}`,
+    resultState: 'received',
+    ...overrides,
+  };
 }
 
-function result(value: unknown): Pick<ToolUseEvent, 'resultState' | 'output'> {
-  return { resultState: 'received', output: [JSON.stringify(value)] };
+function result(value: unknown): Pick<ToolUseEvent, 'output'> {
+  return { output: [JSON.stringify(value)] };
 }
 
 describe('task overview', () => {
@@ -83,7 +93,7 @@ describe('task overview', () => {
       tool(
         'TaskCreate',
         { subject: 'Run checks', description: 'Validate the settings JSON.' },
-        { resultState: 'received', output: ['Task #9 created successfully: Run checks'] },
+        { output: ['Task #9 created successfully: Run checks'] },
       ),
       tool('TaskUpdate', { taskId: '9', status: 'completed' }),
     ]);
@@ -108,7 +118,6 @@ describe('task overview', () => {
           'TaskCreate',
           { subject: 'Run checks' },
           {
-            resultState: 'received',
             structuredOutput: { task: { id: '7', status: 'pending' } },
             output: ['Task #9 created successfully: Run checks'],
           },
@@ -126,7 +135,7 @@ describe('task overview', () => {
     'Task #9 [completed] Run checks',
   ])('does not guess task identity from an unrecognized acknowledgement: %s', (output) => {
     const overview = buildActivityOverview([
-      tool('TaskCreate', { subject: 'Run checks' }, { resultState: 'received', output: [output] }),
+      tool('TaskCreate', { subject: 'Run checks' }, { output: [output] }),
       tool('TaskUpdate', { taskId: '9', status: 'completed' }),
     ]);
     expect(overview.taskActivity?.tasks).toMatchObject([
@@ -230,7 +239,7 @@ describe('task overview', () => {
     ]);
   });
 
-  it('ignores errored output but displays waiting requests without consuming their output', () => {
+  it('displays a waiting request without consuming its output, and ignores a failed one', () => {
     const overview = buildActivityOverview([
       tool(
         'TodoWrite',
@@ -240,7 +249,7 @@ describe('task overview', () => {
           output: [JSON.stringify({ todos: [] })],
         },
       ),
-      tool('TaskUpdate', { taskId: '1', status: 'completed' }, { outputIsError: true }),
+      tool('TaskUpdate', { taskId: '1', status: 'completed' }, { resultState: 'failed' }),
     ]);
     expect(overview.taskActivity?.tasks).toMatchObject([{ subject: 'Request', status: 'pending' }]);
   });
@@ -248,7 +257,7 @@ describe('task overview', () => {
   it('does not promote child plans or invent a list from opaque and malformed data', () => {
     const overview = buildActivityOverview([
       tool('TodoWrite', { todos: [{ content: 'Main task' }] }),
-      tool('TodoWrite', { todos: [{ content: 'Child task' }] }, { parentToolUseId: 'delegate' }),
+      tool('TodoWrite', { todos: [{ content: 'Child task' }] }, { starter: '1:9' }),
       tool('TaskList', {}, { ...result('All tasks completed') }),
       tool('update_plan', { plan: 'Nothing left' }),
       tool('TaskGet', {}, result({ tasks: [null, { status: 'completed' }] })),
@@ -285,13 +294,13 @@ describe('subagent overview', () => {
         model: 'review-model',
         prompt: 'Inspect the request schema.',
       },
-      { sourceEventId: 10, ...result({ agent_id: 'reviewer' }) },
+      { spanId: '1:10', ...result({ agent_id: 'reviewer' }) },
     );
     const wait = tool(
       'wait',
       { ids: ['reviewer'] },
       {
-        sourceEventId: 11,
+        spanId: '1:11',
         ...result({ status: { reviewer: { completed: 'No issues found.' } } }),
       },
     );
@@ -334,7 +343,7 @@ describe('subagent overview', () => {
   it('never derives agent completion from a successful launch or wait call', () => {
     const overview = buildActivityOverview([
       tool('spawn_agent', { prompt: 'Review' }, result({ agent_id: 'a' })),
-      tool('wait', { ids: ['a'] }, { resultState: 'received', output: ['Success'] }),
+      tool('wait', { ids: ['a'] }, { output: ['Success'] }),
     ]);
     expect(overview.subagents).toHaveLength(1);
     expect(overview.subagents[0].activity.states).toEqual([]);
@@ -355,7 +364,7 @@ describe('subagent overview', () => {
     });
   });
 
-  it('ignores unknown subagent updates', () => {
+  it('ignores what a failed update says of a subagent', () => {
     const overview = buildActivityOverview([
       tool('spawn_agent', {
         receiverThreadIds: ['a'],
@@ -365,7 +374,7 @@ describe('subagent overview', () => {
         'close_agent',
         { id: 'a' },
         {
-          resultState: 'unknown',
+          resultState: 'failed',
           output: [JSON.stringify({ status: { a: 'shutdown' } })],
         },
       ),
@@ -386,7 +395,7 @@ describe('subagent overview', () => {
           'spawn_agent',
           { prompt: 'Failed launch', agentsStates: { b: { status: 'running' } } },
           {
-            sourceEventId: 2,
+            spanId: '1:2',
             resultState,
             output: [JSON.stringify({ agent_id: 'b' })],
           },
@@ -401,20 +410,12 @@ describe('subagent overview', () => {
     },
   );
 
-  it('ignores a launch whose records disagree', () => {
-    const overview = buildActivityOverview([
-      tool('Agent', { prompt: 'Review' }, { resultState: 'unknown', output: ['Reviewed'] }),
-    ]);
-    expect(overview.subagents).toEqual([]);
-  });
-
   it('reads a delegated answer as the text of the content blocks its call returned', () => {
     const overview = buildActivityOverview([
       tool(
         'Agent',
         { description: 'Inspect the workspace', subagent_type: 'Explore', prompt: 'Inspect.' },
         {
-          resultState: 'received',
           output: [
             JSON.stringify([
               { type: 'text', text: '## Findings' },
@@ -440,7 +441,7 @@ describe('subagent overview', () => {
       tool(
         'task',
         { description: 'Review', prompt: 'Review the change.' },
-        { resultState: 'received', output: ['First line', '[not, blocks]'] },
+        { output: ['First line', '[not, blocks]'] },
       ),
     ]);
     expect(overview.subagents[0].reply).toEqual({
@@ -455,14 +456,13 @@ describe('subagent overview', () => {
       tool(
         'Agent',
         { description: 'Requested', prompt: 'Review.', run_in_background: true },
-        { sourceEventId: 1, resultState: 'received', output: [notice] },
+        { spanId: '1:1', output: [notice] },
       ),
       tool(
         'Agent',
         { description: 'Reported', prompt: 'Review.' },
         {
-          sourceEventId: 2,
-          resultState: 'received',
+          spanId: '1:2',
           output: [notice],
           structuredOutput: { isAsync: true, status: 'async_launched' },
         },
@@ -474,16 +474,16 @@ describe('subagent overview', () => {
     ]);
   });
 
-  it('says when a reply is still pending or was never recorded', () => {
+  it('says when a reply is still pending, was never recorded or came without words', () => {
     const overview = buildActivityOverview([
-      tool('Agent', { prompt: 'Live' }, { sourceEventId: 1, resultState: 'waiting' }),
-      tool('Agent', { prompt: 'Ended' }, { sourceEventId: 2, resultState: 'not_recorded' }),
-      tool('Agent', { prompt: 'Unpaired' }, { sourceEventId: 3 }),
+      tool('Agent', { prompt: 'Live' }, { spanId: '1:1', resultState: 'waiting' }),
+      tool('Agent', { prompt: 'Ended' }, { spanId: '1:2', resultState: 'not_recorded' }),
+      tool('Agent', { prompt: 'Wordless' }, { spanId: '1:3' }),
     ]);
     expect(overview.subagents.map((row) => row.reply)).toEqual([
       { state: 'waiting' },
       { state: 'not_recorded' },
-      { state: 'not_recorded' },
+      { state: 'received' },
     ]);
   });
 
@@ -493,18 +493,14 @@ describe('subagent overview', () => {
         'Agent',
         { prompt: 'Review' },
         {
-          sourceEventId: 1,
+          spanId: '1:1',
           resultState: 'failed',
           outputIsError: true,
           output: ['Agent type not found'],
         },
       ),
-      tool(
-        'Agent',
-        { prompt: 'Quiet' },
-        { sourceEventId: 2, resultState: 'received', output: [EMPTY_TOOL_OUTPUT] },
-      ),
-      tool('Agent', { prompt: 'Blank' }, { sourceEventId: 3, ...result([]) }),
+      tool('Agent', { prompt: 'Quiet' }, { spanId: '1:2' }),
+      tool('Agent', { prompt: 'Blank' }, { spanId: '1:3', ...result([]) }),
     ]);
     expect(overview.subagents.map((row) => row.reply)).toEqual([
       { state: 'failed', text: 'Agent type not found' },
@@ -515,8 +511,8 @@ describe('subagent overview', () => {
 
   it('keeps unidentified launches separate rather than merging equal descriptions', () => {
     const overview = buildActivityOverview([
-      tool('Agent', { description: 'Review', prompt: 'Check the change.' }, { sourceEventId: 1 }),
-      tool('Agent', { description: 'Review', prompt: 'Check the change.' }, { sourceEventId: 2 }),
+      tool('Agent', { description: 'Review', prompt: 'Check the change.' }, { spanId: '1:1' }),
+      tool('Agent', { description: 'Review', prompt: 'Check the change.' }, { spanId: '1:2' }),
     ]);
     expect(overview.subagents).toHaveLength(2);
     expect(new Set(overview.subagents.map((row) => row.key)).size).toBe(2);
@@ -641,17 +637,16 @@ describe('subagentLaunches', () => {
   }
 
   it('assigns a Claude subagent the calls that name the call that started it', () => {
-    const child = (parent: string, sourceEventId: number) =>
-      tool('Read', { file_path: `${parent}.ts` }, { parentToolUseId: parent, sourceEventId });
+    const child = (starter: string) => tool('Read', { file_path: `${starter}.ts` }, { starter });
     const events = [
-      tool('Agent', { description: 'Review the backend', prompt: 'Review.' }, { id: 'be' }),
-      tool('Agent', { description: 'Review the frontend', prompt: 'Review.' }, { id: 'fe' }),
+      tool('Agent', { description: 'Review the backend', prompt: 'Review.' }, { spanId: 'be' }),
+      tool('Agent', { description: 'Review the frontend', prompt: 'Review.' }, { spanId: 'fe' }),
       // Both work at once, so their calls interleave in the record.
-      child('be', 3),
-      child('fe', 4),
-      child('be', 5),
-      tool('Bash', { command: 'npm test' }, { sourceEventId: 6 }),
-      child('fe', 7),
+      child('be'),
+      child('fe'),
+      child('be'),
+      tool('Bash', { command: 'npm test' }),
+      child('fe'),
     ];
 
     expect(owned(events)).toEqual({ 0: [2, 4], 1: [3, 6] });
@@ -663,12 +658,10 @@ describe('subagentLaunches', () => {
       tool(
         'spawn_agent',
         { task_name: 'Review the API', prompt: 'Review.' },
-        {
-          id: 'call_1',
-          ...result({ agent_id: 'thread_1' }),
-        },
+        result({ agent_id: 'thread_1' }),
       ),
-      tool('exec_command', { cmd: 'rg api' }, { parentToolUseId: 'thread_1' }),
+      // It names the record that told of the thread, which has no row.
+      tool('exec_command', { cmd: 'rg api' }, { starter: '1:9', thread: 'thread_1' }),
       tool('wait', { ids: ['thread_1'] }, result({ status: { thread_1: { completed: 'Done.' } } })),
     ];
 
@@ -677,31 +670,30 @@ describe('subagentLaunches', () => {
     expect(subagentStatus(launches.get(0)!.agent!)).toBe('completed');
   });
 
-  it('leaves a call where it was recorded unless its owner started earlier in its attempt', () => {
-    const launch = tool('Task', { description: 'Review', prompt: 'Review.' }, { id: 'task_1' });
+  it('leaves a call where it was recorded when no launch of its attempt started its subagent', () => {
+    const start = result({ agent_id: 'thread_1' });
     const events = [
-      tool('Read', { file_path: 'early.ts' }, { parentToolUseId: 'task_1' }),
-      launch,
-      tool('Read', { file_path: 'other.ts' }, { parentToolUseId: 'task_1', attemptNo: 2 }),
-      tool('Read', { file_path: 'stranger.ts' }, { parentToolUseId: 'unknown' }),
-      tool('Read', { file_path: 'own.ts' }, { parentToolUseId: 'task_1' }),
+      tool('spawn_agent', { task_name: 'Review', prompt: 'Review.' }, { spanId: '1:1', ...start }),
+      tool('Read', { file_path: 'other.ts' }, { starter: '2:9', thread: 'thread_1', attemptNo: 2 }),
+      tool('Read', { file_path: 'stranger.ts' }, { starter: '1:9', thread: 'thread_2' }),
+      tool('Read', { file_path: 'own.ts' }, { starter: '1:1' }),
     ];
 
-    expect(owned(events)).toEqual({ 1: [4] });
+    expect(owned(events)).toEqual({ 0: [3] });
   });
 
   it("starts nothing from a subagent's own start, an MCP tool or a call that waits", () => {
     const events = [
-      tool('Agent', { description: 'Lead', prompt: 'Lead.' }, { id: 'lead' }),
+      tool('Agent', { description: 'Lead', prompt: 'Lead.' }, { spanId: 'lead' }),
       tool(
         'Agent',
         { description: 'Helper', prompt: 'Help.' },
-        { id: 'helper', parentToolUseId: 'lead' },
+        { spanId: 'helper', starter: 'lead' },
       ),
-      tool('Read', { file_path: 'a.ts' }, { parentToolUseId: 'helper' }),
-      tool('mcp__tracker__task', { description: 'File it' }, { id: 'mcp' }),
-      tool('Read', { file_path: 'b.ts' }, { parentToolUseId: 'mcp' }),
-      tool('wait', { ids: ['lead'] }, { id: 'wait' }),
+      tool('Read', { file_path: 'a.ts' }, { starter: 'helper' }),
+      tool('mcp__tracker__task', { description: 'File it' }, { spanId: 'mcp' }),
+      tool('Read', { file_path: 'b.ts' }, { starter: 'mcp' }),
+      tool('wait', { ids: ['lead'] }),
     ];
 
     // The helper's start is the lead's call; the helper's own calls stay put.
@@ -709,17 +701,17 @@ describe('subagentLaunches', () => {
   });
 
   it('reads nothing when no call starts a subagent', () => {
-    expect(
-      subagentLaunches([tool('Read', { file_path: 'a.ts' }, { parentToolUseId: 'x' })]),
-    ).toEqual(new Map());
+    expect(subagentLaunches([tool('Read', { file_path: 'a.ts' }, { starter: '1:1' })])).toEqual(
+      new Map(),
+    );
   });
 });
 
 describe('turnActivityOverview', () => {
   const say = (text: string): AgentEvent => ({ kind: 'message', text, attemptNo: 1 }) as AgentEvent;
-  const plan = tool('TaskCreate', { id: '1', subject: 'Write the parser' }, { id: 'todo_1' });
-  const start = tool('Agent', { description: 'Look around' }, { id: 'agent_1' });
-  const own = tool('Grep', { pattern: 'x' }, { id: 'grep_1', parentToolUseId: 'agent_1' });
+  const plan = tool('TaskCreate', { id: '1', subject: 'Write the parser' }, { spanId: 'todo_1' });
+  const start = tool('Agent', { description: 'Look around' }, { spanId: 'agent_1' });
+  const own = tool('Grep', { pattern: 'x' }, { starter: 'agent_1' });
 
   it('keeps the overview while only text streams, for the whole list and for the one without a subagent', () => {
     const whole = turnActivityOverview([plan, start, own, say('I')]);
@@ -733,8 +725,8 @@ describe('turnActivityOverview', () => {
     const without = turnActivityOverview([plan, start, say('I')]);
     const calls: AgentEvent[] = [];
 
-    for (const id of ['read_1', 'read_2', 'read_3']) {
-      calls.push(tool('Read', { file_path: 'a' }, { id, parentToolUseId: 'agent_1' }));
+    for (const file_path of ['a', 'b', 'c']) {
+      calls.push(tool('Read', { file_path }, { starter: 'agent_1' }));
       turnActivityOverview([plan, start, ...calls, say('I')]);
       expect(turnActivityOverview([plan, start, say('I')])).toBe(without);
     }
@@ -743,7 +735,7 @@ describe('turnActivityOverview', () => {
   it('reads the calls again when one starts, changes or moves', () => {
     turnActivityOverview([plan, start, say('I')]);
     const answered: ToolUseEvent = { ...start, ...result({ agent_id: 'a1' }) };
-    const second = tool('TaskCreate', { id: '2', subject: 'Test it' }, { id: 'todo_2' });
+    const second = tool('TaskCreate', { id: '2', subject: 'Test it' }, { spanId: 'todo_2' });
 
     for (const events of [
       [plan, answered, say('I')],
