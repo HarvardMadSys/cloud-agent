@@ -642,6 +642,47 @@ pull_published_sandbox_image() {
   docker pull "$SANDBOX_IMAGE"
 }
 
+# A rebuild or pull moves the tag the serving containers were started from, and
+# Docker's containerd image store then forgets the image it named. The sandbox
+# manager and the runner start network guard helpers from their own image, by id,
+# until they are replaced: without it their next check fails and stops every
+# running sandbox. So each image keeps a tag of its own until then.
+running_image_repository() { printf '%s' "${COMPOSE_PROJECT}-running"; }
+
+keep_running_images() {
+  local service ids container image
+  for service in runner sandbox-manager; do
+    ids="$(compose ps -q "$service")" \
+      || die "could not resolve the running ${service} containers; refusing to replace the image they use"
+    while IFS= read -r container; do
+      [[ -n "$container" ]] || continue
+      image="$(docker container inspect --format '{{.Image}}' "$container")" \
+        || die "could not read the image of ${service} container ${container}; refusing to replace it"
+      if ! docker image inspect "$image" >/dev/null 2>&1; then
+        # Lost to an earlier rollout: refusing would block the one that repairs it.
+        warn "the image of ${service} container ${container} is already gone (${image}); its network guard fails until 'activate' replaces it"
+        continue
+      fi
+      docker image tag "$image" "$(running_image_repository):${image#sha256:}" \
+        || die "could not keep the image of ${service} container ${container}; refusing to replace it"
+    done <<< "$ids"
+  done
+}
+
+# Once nothing runs from them. A failure only leaves an image on the disk, which
+# the next rollout removes.
+release_replaced_images() {
+  local tags tag
+  if ! tags="$(docker image ls --format '{{.Repository}}:{{.Tag}}' "$(running_image_repository)")"; then
+    warn "could not list the images kept for the replaced containers"
+    return 0
+  fi
+  while IFS= read -r tag; do
+    [[ -n "$tag" ]] || continue
+    docker image rm "$tag" >/dev/null || warn "could not remove the kept image ${tag}"
+  done <<< "$tags"
+}
+
 # Everything a rollout does while the generation it replaces is still serving,
 # so a deployer can put something between the two halves.
 cmd_prepare() {
@@ -657,6 +698,7 @@ cmd_prepare() {
   require_kata_host
 
   resolve_host_identity
+  keep_running_images
 
   if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
     log "pulling sandbox image (${SANDBOX_IMAGE})"
@@ -751,6 +793,7 @@ cmd_activate() {
      the probe output above). Fix the reported tunnel, sandbox manager, retained-storage
      or shared-live attestation error, then re-run 'check'."
   fi
+  release_replaced_images
   if [[ "${DEFER_SHARED_READY_MARKER:-0}" != "1" ]]; then
     printf '%s\n' "${AGENT_DEPLOYMENT_SHA}" > .deployed-sha \
       || die "could not record shared-live target ${AGENT_DEPLOYMENT_SHA} in .deployed-sha"
@@ -801,6 +844,7 @@ cmd_down() {
   fi
   drain_runners_then_sandbox_manager
   compose down
+  release_replaced_images
   log "stopped after runners settled and the sandbox manager finished cleanup."
 }
 
