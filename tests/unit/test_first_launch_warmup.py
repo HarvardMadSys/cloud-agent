@@ -12,7 +12,7 @@ from tests.unit.test_guest_observer_warmup import _CONTAINER, _proven_manager, _
 
 from cloud_agent_host.container.chat_sandbox_exec import install_once
 from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET
-from cloud_agent_host.member_setup import first_launch_warmup as warmup
+from cloud_agent_host.member_setup import first_launch_warmup as warmup, runtime_install
 from cloud_agent_host.member_setup.compat_helper import helper_key, install_compat_helper
 
 
@@ -26,13 +26,13 @@ def guest(monkeypatch):
         execs.append((list(argv), kwargs.get("user_uid")))
         return subprocess.CompletedProcess(argv, 0, b"", b"")
 
-    monkeypatch.setattr(manager, "exec_capture", capture)
+    monkeypatch.setattr(manager.commands, "exec_capture", capture)
     monkeypatch.setattr(manager.exact, "require", lambda _spec: manager.exact.proven.get(_spec))
 
     def refuse(*_args):
         raise AssertionError("a large copy would hold the container's lock during the checkout")
 
-    monkeypatch.setattr(manager, "ensure_downloaded_runtime", refuse)
+    monkeypatch.setattr(runtime_install, "_marker", refuse)
     return manager, execs
 
 
@@ -51,7 +51,7 @@ def test_the_first_launch_finds_its_files_and_binary_ready(guest, caplog):
     # Root only: the archive's census of workspace writers must neither stop nor count it.
     assert {uid for _argv, uid in execs} == {0}
     before = len(execs)
-    install_compat_helper(manager, spec)
+    install_compat_helper(manager.commands, spec)
     assert len(execs) == before, "the launch repeats none of it"
 
 
@@ -93,12 +93,12 @@ def test_a_launch_that_waited_for_an_install_does_not_repeat_it(guest):
         assert release.wait(60)
 
     warm = threading.Thread(
-        target=install_once, args=(manager, _spec(), "/helper", lambda: install("warm-up"))
+        target=install_once, args=(manager.commands, _spec(), "/helper", lambda: install("warm-up"))
     )
     warm.start()
     assert installing.wait(30)
     launch = threading.Thread(
-        target=install_once, args=(manager, _spec(), "/helper", lambda: install("launch"))
+        target=install_once, args=(manager.commands, _spec(), "/helper", lambda: install("launch"))
     )
     launch.start()
     launch.join(0.1)

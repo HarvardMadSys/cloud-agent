@@ -2,6 +2,7 @@
 
 import pytest
 from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
+from tests.support.audit import BY_ADMIN
 
 from cloud_agent.storage.repositories.admin.sandboxes import PostgresAdminSandboxQueries
 
@@ -12,7 +13,7 @@ async def test_disk_limit_is_immutable_and_admin_inventory_reads_the_reserved_va
     job_pool, job_store
 ):
     job, claim, sandbox = await _reserve_shared_chat(job_store, disk_limit_mib=16384)
-    await job_store.host_pool.set_host_settings(changes={"sandbox_disk_mib": 32768})
+    await job_store.host_pool.set_host_settings(changes={"sandbox_disk_mib": 32768}, **BY_ADMIN)
     assert (await job_store.host_pool.host_settings())["sandbox_disk_mib"] == 32768
     reserve = {
         "thread_id": job["thread_id"],

@@ -8,6 +8,7 @@ import { memo, useCallback, useEffect, useId, useRef, useState, type CSSProperti
 import { ExitGhost } from '@/lib/exitGhost';
 import { useT } from '@/components/providers';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
+import { useEscape } from '@/components/ui/escapeLayers';
 
 import type { ConversationTurnNavigationEntry } from './conversationTurnNavigation';
 import { stepTarget } from '@/components/ui/listKeys';
@@ -209,16 +210,7 @@ function TurnRailRail({
 
   // Escape closes a preview wherever focus is, since a hovered mark never takes focus, and claims
   // the key so that it does not also stop the running task. A panel that has taken it closes alone.
-  useEffect(() => {
-    if (previewKey === null) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      setPreviewKey(null);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [previewKey]);
+  useEscape(previewKey !== null, 'preview', () => setPreviewKey(null));
 
   if (entries.length < 2) return null;
 
@@ -309,7 +301,7 @@ function TurnRailRail({
                     aria-hidden="true"
                     className={`block h-0.5 rounded-full transition-[width,background-color] motion-reduce:transition-none ${
                       active
-                        ? 'bg-gray-900 dark:bg-gray-100'
+                        ? 'bg-foreground'
                         : previewing
                           ? 'bg-gray-600 dark:bg-gray-400'
                           : 'bg-gray-300 group-focus-within/rail:bg-gray-500 group-hover/rail:bg-gray-500 dark:bg-white/25 dark:group-focus-within/rail:bg-white/40 dark:group-hover/rail:bg-white/40'
@@ -336,7 +328,7 @@ function TurnRailRail({
           }}
         >
           <div
-            className="rounded-xl bg-white/95 px-3.5 py-2.5 text-left shadow-[0_4px_20px_rgba(15,23,42,0.08)] ring-1 ring-black/[0.06] backdrop-blur-sm dark:bg-zinc-900/95 dark:shadow-[0_4px_20px_rgba(0,0,0,0.2)] dark:ring-white/10"
+            className="rounded-xl bg-surface/95 px-3.5 py-2.5 text-left shadow-[0_4px_20px_rgba(15,23,42,0.08)] ring-1 ring-black/[0.06] backdrop-blur-sm dark:shadow-[0_4px_20px_rgba(0,0,0,0.2)] dark:ring-white/10"
             style={{ width: PREVIEW_WIDTH_PX, maxWidth: PREVIEW_WIDTH_PX }}
           >
             <TurnPreview entry={preview} />
@@ -379,7 +371,7 @@ export function BackToBottom({
         <span
           aria-hidden="true"
           title={t('turnNavigation.newContent')}
-          className="absolute right-0 top-0 h-1.5 w-1.5 rounded-full bg-crimson ring-2 ring-white dark:bg-crimson-light dark:ring-zinc-800"
+          className="absolute right-0 top-0 h-1.5 w-1.5 rounded-full bg-accent ring-2 ring-white dark:ring-zinc-800"
         />
       ) : null}
       <svg

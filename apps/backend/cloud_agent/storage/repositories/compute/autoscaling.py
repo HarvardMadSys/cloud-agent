@@ -8,12 +8,14 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
+from cloud_agent.domain.audited_changes import audited_changes
 from cloud_agent.domain.compute import move_out_window_seconds, provisioned_storage_path
 from cloud_agent.domain.slot_limit import desired_slots_v1
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
-from cloud_agent.schemas.compute import RenewalPolicy
+from cloud_agent.schemas.compute import CloudLabAutoscalingPolicy, RenewalPolicy
+from cloud_agent.storage._sql.admin_audit import insert_audit_row
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
@@ -439,7 +441,8 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
         expected_revision: int,
         policy: dict[str, Any],
         profile_snapshots: dict[str, dict[str, Any]],
-        requested_by: str | None,
+        actor_id: str,
+        admin_ip: str,
     ) -> dict[str, Any]:
         selected = list(policy["deployment_profiles"])
         async with self._pool.acquire() as conn, conn.transaction():
@@ -554,11 +557,27 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 policy["scale_down_idle_seconds"],
                 policy["cooldown_seconds"],
                 policy["scale_down_enabled"],
-                requested_by,
+                actor_id,
                 provider,
             )
             if updated is None:
                 raise StorageConflict(ConflictCode.REVISION_CONFLICT)
+            await insert_audit_row(
+                conn,
+                action="agent.compute.cloudlab_autoscaling.set",
+                actor_id=actor_id,
+                admin_ip=admin_ip,
+                details={
+                    "revision": updated["revision"],
+                    "changes": audited_changes(
+                        {key: current[key] for key in CloudLabAutoscalingPolicy.model_fields},
+                        policy,
+                        unset=CloudLabAutoscalingPolicy().model_dump(mode="json"),
+                        # Free-form parameters of the provider's template can hold a credential.
+                        secrets={"configuration.bindings"},
+                    ),
+                },
+            )
             renewal_policy = _json(policy.get("renewal_policy", {}))
             await conn.execute(
                 """UPDATE agent_compute_allocations a

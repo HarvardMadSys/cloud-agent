@@ -56,7 +56,7 @@ function mark(runtime: string, id: string) {
   if (runtime === 'muse') {
     return (
       <path
-        className="text-blue-600 dark:text-blue-400"
+        className="text-focus"
         strokeWidth={2.8}
         d="M2 16C2 7 6 4 9 8L16 17C20 21 23 17 21 12C19 4 15 4 12 10L8 17Q2 22 2 16Z"
       />
