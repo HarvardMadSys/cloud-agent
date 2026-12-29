@@ -236,8 +236,9 @@ def test_only_the_listed_places_name_an_agent_cli() -> None:
         "These files name an agent CLI. Ask its entry in runtime_catalog.py for the fact, or put "
         "the step in its package under cloud_agent_host/runtimes/."
     )
-    # Nothing on ``dev`` itself, where a failure would stop everybody.
-    changed = set(_git("diff", "--name-only", "--merge-base", "origin/dev"))
+    # Nothing on ``dev`` itself, where a failure would stop everybody. A renamed file counts by
+    # its old path too, which is the one in the list.
+    changed = set(_git("diff", "--name-only", "--no-renames", "--merge-base", "origin/dev"))
     gone = _missing(listed, found)
     assert not {name: names for name, names in gone.items() if name in changed}, (
         "These files no longer name these CLIs. Take them out of the lists in this test."
