@@ -27,4 +27,30 @@ describe('describeTeamEvent', () => {
       'Removed Unnamed user (…ER0001)',
     );
   });
+
+  it('names a person by profile name, then email, then unnamed with the id', () => {
+    const removed = (change: Partial<AdminTeamPerson>) =>
+      describeTeamEvent(
+        {
+          action: 'member_removed',
+          actor: person('actor'),
+          target_user: { ...person('u1'), ...change },
+        } as AdminTeamAuditEvent,
+        english,
+      );
+    expect(removed({ display_name: 'Ada', email: 'ada@example.com' })).toBe('Removed Ada');
+    expect(removed({ email: 'ada@example.com' })).toBe('Removed ada@example.com');
+    expect(removed({})).toBe('Removed Unnamed user (u1)');
+    expect(removed({ email: '' })).toBe('Removed Unnamed user (u1)');
+  });
+
+  it('says an action it has no words for as the server names it, and nobody as someone', () => {
+    const event = { actor: person('actor'), target_user: null } as AdminTeamAuditEvent;
+    expect(describeTeamEvent({ ...event, action: 'team_frozen' as 'team_created' }, english)).toBe(
+      'team_frozen',
+    );
+    expect(describeTeamEvent({ ...event, action: 'member_removed' }, english)).toBe(
+      'Removed someone',
+    );
+  });
 });

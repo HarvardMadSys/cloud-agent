@@ -135,8 +135,8 @@ test.describe('on a phone', () => {
       ['/admin/users/teams/ateam_archive', 'Open the owner’s account'],
     ]) {
       await page.goto(path);
-      await expect(page.getByText(ready).first()).toBeVisible();
       const main = page.locator('#agents-workspace');
+      await expect(main.getByRole('link', { name: ready, exact: true })).toBeVisible();
       expect(await main.evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0);
       const low = await main
         .locator('.ui-button:visible')
