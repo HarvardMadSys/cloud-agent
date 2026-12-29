@@ -99,6 +99,7 @@ export function TeamDetails({
     () => teamDetails.last(account, team.id, manager) ?? UNREAD,
   );
   const [loadFailed, setLoadFailed] = useState(false);
+  const [reading, setReading] = useState(true);
   const [reload, setReload] = useState(0);
   /** A change made here has gone through since the details on screen were read. */
   const outdated = useRef(false);
@@ -111,11 +112,12 @@ export function TeamDetails({
 
   useEffect(() => {
     let current = true;
-    setLoadFailed(false);
+    setReading(true);
     void (reload === 0 ? teamDetails.read : teamDetails.reread)(account, team.id, manager)
       .then((answer) => {
         if (!current) return;
         outdated.current = false;
+        setLoadFailed(false);
         setDetails(answer);
       })
       .catch((cause) => {
@@ -127,6 +129,9 @@ export function TeamDetails({
         // The role or membership this team was opened with is out of date: re-read the list, since
         // a retry here would ask again as that role.
         if (refused) onChanged();
+      })
+      .finally(() => {
+        if (current) setReading(false);
       });
     return () => {
       current = false;
@@ -165,6 +170,7 @@ export function TeamDetails({
     <RetryNotice
       className="text-sm"
       message={t('teams.loadFailed')}
+      busy={reading}
       onRetry={() => setReload((v) => v + 1)}
     />
   );

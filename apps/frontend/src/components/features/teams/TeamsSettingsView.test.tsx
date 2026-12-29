@@ -26,6 +26,7 @@ import {
 } from '@/lib/api/teams';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
+import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { TeamsSettingsView } from './TeamsSettingsView';
 
 vi.mock('@/components/providers/AuthProvider', () => ({
@@ -184,7 +185,18 @@ describe('TeamsSettingsView', () => {
     view();
     expect(await screen.findByRole('alert')).toHaveTextContent('Teams could not be loaded.');
     expect(screen.getByRole('region', { name: 'Members' })).toHaveTextContent('Alice');
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    // Retry keeps its focus while the team is read, and when it still cannot be.
+    const again = held<TeamMember[]>();
+    vi.mocked(listMembers).mockReturnValueOnce(again.promise);
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    press(retry);
+    expectWaiting(retry, listMembers, 3);
+    await again.refuse(new Error('offline'));
+    expectReady(retry);
+    expect(retry).toHaveFocus();
+
+    press(retry);
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     expect(screen.getByRole('region', { name: 'Members' })).toHaveTextContent('Alice');
   });
