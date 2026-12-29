@@ -81,9 +81,13 @@ function pollRow(
   );
 }
 
-/** The turn's row with how its stream says that it goes on. */
+/** The turn's row with how its stream says that it goes on, unless the row has a later attempt. */
 function withStreamed(row: AgentJobApi, turn: StreamedTurn): AgentJobApi {
-  return { ...row, ...turn, conversation_state: turn.state === 'queued' ? 'queued' : 'running' };
+  const { state, current_attempt_id: told } = turn;
+  if (told !== null && (row.current_attempt_id ?? 0) > told) return row;
+  // A turn that waits still says nothing of the one before it, which may be running.
+  if (state === row.state) return { ...row, ...turn };
+  return { ...row, ...turn, conversation_state: state === 'queued' ? 'queued' : 'running' };
 }
 
 /** What is unread of a conversation that is held as it was in its `loaded` turn. */
@@ -233,7 +237,7 @@ export function useAgentJob(
       signal.throwIfAborted();
       // What was done is read beside the row, and not after it. What came before the attempts that
       // are held says nothing of a turn that turns out to be another conversation's.
-      const after = held ? readThrough(log.now()) : 0;
+      const after = held ? (held.after ?? readThrough(log.now())) : 0;
       const begun = readSteps(reads, jobId, { after, signal });
       const [row, conversation] = await Promise.all([
         reads.getAgentJob(jobId),
@@ -248,7 +252,7 @@ export function useAgentJob(
       }
       const goesOn = held?.threadId === row.thread_id;
       const steps = goesOn || after === 0 ? begun : readSteps(reads, jobId, { after: 0, signal });
-      const isShown = goesOn && held.jobId === jobId;
+      const isShown = goesOn && held.jobId === jobId && held.after === undefined;
       if (!isShown) await within(STEPS_WAIT_MS, steps.begun);
       if (stale()) return;
       // The owner has clicked another task and the route has not moved yet. This page draws that
@@ -265,6 +269,7 @@ export function useAgentJob(
         // turn before it goes from the live view to the history once.
         const turns = new Set(conversation?.jobs.map(({ id }) => id)).add(jobId);
         if (!goesOn) log.start(ofTurns(log.now(), turns));
+        loaded.current = goesOn ? { ...held, after } : null;
         setUnread(goesOn ? unreadSince(held, conversation) : ALL_UNREAD);
         setApi((current) =>
           current?.id === jobId ? current : preserveResolvedTaskTitle(current, overlayPushed(row)),
@@ -354,8 +359,10 @@ export function useAgentJob(
     onTurn: (turn) => {
       if (reading.current?.jobId === jobId) reading.current.turn = turn;
       // With the records that came before it.
-      log.now();
+      const held = log.now();
       setApi((current) => (current?.id === jobId ? withStreamed(current, turn) : current));
+      // It waited for the turn before it, whose end this stream does not tell.
+      if (!hasAllOf(held, { id: jobId, ...turn })) reload();
     },
     onOver: () => {
       if (loaded.current?.jobId === jobId) loaded.current.ended = true;
@@ -363,11 +370,11 @@ export function useAgentJob(
       reload();
     },
     // The turn's row alone, rather than all that was done, on every refusal.
-    onCapped: () => {
+    onCapped: (signal) => {
       const version = generation.current;
       void getAgentJob(jobId)
         .then((latest) => {
-          if (generation.current === version) applyRow(latest);
+          if (!signal.aborted && generation.current === version) applyRow(latest);
         })
         .catch(() => undefined);
     },

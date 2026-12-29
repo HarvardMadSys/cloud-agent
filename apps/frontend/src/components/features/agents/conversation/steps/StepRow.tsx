@@ -25,14 +25,13 @@ import {
   StepHeader,
 } from './StepHeader';
 import { readStep, type StepReading } from './stepReading';
-import type { InspectEvent, StepChatRow } from './types';
+import type { InspectCall, StepChatRow } from './types';
 
 export interface StepRowProps {
   row: StepChatRow;
   /** Open unless the reader closed it: the Detailed level. */
   openByDefault: boolean;
-  jobId: string;
-  onInspectEvent?: InspectEvent;
+  onInspectCall?: InspectCall;
   /** The running call, when it is this row's. */
   liveTool?: LiveTool;
   /** Drawn after the row's own words, outside its toggle. */
@@ -108,8 +107,7 @@ function stepTime({ running, durationMs }: StepReading, startedAt?: string): Rea
 function StepRowView({
   row,
   openByDefault,
-  jobId,
-  onInspectEvent,
+  onInspectCall,
   liveTool,
   actions,
   nested = false,
@@ -157,7 +155,7 @@ function StepRowView({
             calls={row.calls}
             rowKey={row.key}
             title={reading.title}
-            {...{ jobId, onInspectEvent }}
+            onInspectCall={onInspectCall}
           />
         ) : null}
       </div>
@@ -184,8 +182,7 @@ export const StepRow = memo(
   StepRowView,
   (previous, next) =>
     previous.openByDefault === next.openByDefault &&
-    previous.jobId === next.jobId &&
-    previous.onInspectEvent === next.onInspectEvent &&
+    previous.onInspectCall === next.onInspectCall &&
     previous.liveTool === next.liveTool &&
     previous.nested === next.nested &&
     sameRow(previous.row, next.row) &&

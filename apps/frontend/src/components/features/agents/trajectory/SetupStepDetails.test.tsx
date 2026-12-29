@@ -5,115 +5,121 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, it, vi } from 'vitest';
 
 import type { AgentJobApi } from '@/lib/api/agents';
+import type { AttemptLog, ToldSpan } from '@/lib/trajectory/spans';
 import { jobRow } from '@/test/agentJobs';
-import { storedOnClock as record } from '@/test/storedEvents';
-import type { AgentJob } from '../types';
-import { TrajectoryInspector } from './TrajectoryInspector';
-import type { InspectorSelection } from './trajectoryInspectorTabs';
-import type { RunOutcome } from './runOutcome';
-import { buildTrajectorySteps, type StoredEvent } from './trajectorySteps';
-import { TrajectoryView } from './TrajectoryView';
-
-vi.mock('@/lib/api/agents', () => ({
-  AGENT_TRAJECTORY_TIMING_BATCH_SIZE: 100,
-  getAgentAttemptTrajectory: vi.fn(),
-  getAgentTrajectoryTimings: vi.fn().mockRejectedValue(new Error('not measured')),
-}));
+import { attemptLog, happened, text } from '@/test/trajectories';
+import { Harness, InspectorHarness } from '@/test/trajectoryHarness';
 
 afterEach(cleanup);
 
-const phase = (id: number, name: string, facts: Record<string, unknown> = {}) =>
-  record(id, 'lifecycle', { phase: name, ...facts });
+const at = (second: number) => new Date(Date.UTC(2026, 7, 19, 10, 0, second)).toISOString();
 
-const STAGES = [phase(3, 'started'), phase(5, 'checked_out'), phase(9, 'workspace_ready')];
-const ANSWER = record(12, 'message', { text: 'Done.' });
-const CLAIMED = '2026-08-19T10:00:01.000Z';
+const stage = (name: string, second: number, fields: Partial<ToldSpan> = {}) =>
+  happened(name, fields.data, { started_at: at(second), ...fields });
 
-const job = (started_at: string | null, fields: Partial<AgentJobApi> = {}): AgentJobApi => ({
-  ...jobRow({ id: 'job-1', repo: 'acme/widgets', ...fields }),
-  turn_no: 1,
-  started_at,
-});
+/** The workspace is prepared from the fourth second to the ninth. */
+const STAGES = [
+  stage('started', 3),
+  stage('workspace_preparing', 4, { duration_ms: 5000 }),
+  stage('checked_out', 5),
+];
+/** The same, cut off before the workspace was ready. */
+const CUT_OFF = [STAGES[0], stage('workspace_preparing', 4, { state: 'open' }), STAGES[2]];
+const ANSWER = text('Done.', { started_at: at(12) });
 
-function open(
-  events: StoredEvent[],
-  {
-    tab = 'summary',
-    outcome = 'completed',
-    startedAt = CLAIMED,
-    detail = null,
-  }: {
-    tab?: 'summary' | 'raw';
-    outcome?: RunOutcome | null;
-    startedAt?: string | null;
-    detail?: string | null;
-  } = {},
-) {
-  const steps = buildTrajectorySteps(events, {
-    isAttemptActive: () => false,
-    attemptOutcome: () => outcome,
+const row = (fields: Partial<AgentJobApi> = {}): AgentJobApi =>
+  jobRow({
+    id: 'ajob_1',
+    repo: 'acme/widgets',
+    turn_no: 1,
+    state: 'succeeded',
+    current_attempt_id: 1,
+    task_prompt: 'Fix it',
+    created_at: at(0),
+    ...fields,
   });
-  const selection: InspectorSelection = { kind: 'step', stepKey: 'setup:job-1:1', tab };
-  const none = vi.fn();
-  render(
-    <TrajectoryInspector
-      {...{ selection, steps, events }}
-      jobs={[job(startedAt, { state: outcome === 'failed' ? 'failed' : 'succeeded', detail })]}
-      currentJob={{ id: 'job-1', turnNo: 1 } as AgentJob}
-      query=""
-      onClearQuery={none}
-      filter={null}
-      onClearFilter={none}
-      onSelectTab={none}
-      onSelectStep={none}
-      onClose={none}
-      onOpenGitDiff={none}
-    />,
-  );
+
+/** An attempt at the turn that a host claimed at the first second. */
+const attempt = (spans: Parameters<typeof attemptLog>[0], fields: Partial<AttemptLog> = {}) =>
+  attemptLog(spans, { started_at: at(1), ...fields });
+
+function open(log: AttemptLog, job = row(), tab: 'summary' | 'raw' = 'summary') {
+  const selection = { kind: 'step', stepKey: 'setup:1', tab } as const;
+  render(<InspectorHarness attempts={[log]} jobs={[job]} selection={selection} />);
 }
 
 const cells = () =>
   within(screen.getByRole('table', { name: 'Setup stages' }))
     .getAllByRole('row')
     .slice(1)
-    .map((row) =>
-      within(row)
+    .map((line) =>
+      within(line)
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
     );
 
-it('lists each stage with its offset from the claim and its duration', () => {
-  open([...STAGES, ANSWER]);
+const fact = (name: string) => screen.getByText(name, { selector: 'dt' }).nextElementSibling;
+
+function expectAbout(words: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'About Setup stages' }));
+  expect(screen.getByRole('dialog', { name: 'About Setup stages' })).toHaveTextContent(words);
+}
+
+it('lists each stage in the order it came, with its offset from the claim and its duration', () => {
+  open(attempt([...STAGES, ANSWER]));
 
   expect(cells()).toEqual([
     ['Container started', '+2s', '2s'],
-    ['Repository ready', '+4s', '2s'],
+    ['Preparing workspace', '+3s', '1s'],
+    ['Repository ready', '+4s', '1s'],
     ['Workspace ready', '+8s', '4s'],
   ]);
-  fireEvent.click(screen.getByRole('button', { name: 'About Setup stages' }));
-  expect(screen.getByRole('dialog', { name: 'About Setup stages' })).toHaveTextContent(
-    'Times count from the host taking the run.',
-  );
+});
+
+it('says how long the setup took, and which attempt it was of', () => {
+  open(attempt([...STAGES, ANSWER], { attempt_no: 2 }));
+
+  expectAbout('Times count from the host taking the run.');
+  expect(fact('Container')).toHaveTextContent(/^2s$/);
+  expect(fact('Workspace')).toHaveTextContent(/^6s$/);
+  expect(fact('Attempt')).toHaveTextContent(/^2$/);
   expect(screen.getByRole('heading', { name: 'Sandbox setup' })).toBeInTheDocument();
   // It has no step number to say.
   expect(screen.getByText('Event · Run 1')).toBeInTheDocument();
 });
 
 it('counts from the first stage when the claim is not recorded', () => {
-  open([...STAGES, ANSWER], { startedAt: null });
+  open(attempt([...STAGES, ANSWER], { started_at: null }));
 
   expect(cells()[0]).toEqual(['Container started', '+0ms', '—']);
-  fireEvent.click(screen.getByRole('button', { name: 'About Setup stages' }));
-  expect(screen.getByRole('dialog', { name: 'About Setup stages' })).toHaveTextContent(
-    'Times count from the first recorded stage.',
-  );
+  expectAbout('Times count from the first recorded stage.');
+});
+
+it('shows the result, the time and the words of each script', () => {
+  const prepared = stage('environment_prepared', 7, {
+    data: {
+      steps: [
+        { phase: 'setup', state: 'succeeded', duration_seconds: 1.5, detail: 'npm ci' },
+        { phase: 'start', state: 'skipped', ran: false, duration_seconds: 0 },
+      ],
+    },
+  });
+  open(attempt([STAGES[0], prepared, ANSWER]));
+
+  expect(cells().slice(1)).toEqual([
+    ['Environment scripts', '+6s', '4s'],
+    ['Setup scriptCompletednpm ci', '1.5s'],
+    ['Start scriptSkipped', '—'],
+  ]);
+  expectAbout('A script that ran in an earlier run keeps its result and time from then.');
 });
 
 /** The recorded reason of a failure that is not a script's own. */
 const FAILURE = 'sandbox could not be prepared for this message';
+const failed = (output: string) => happened('error', {}, { output, state: 'failed' });
 
 it('says after which stage the setup failed, and the reason the attempt recorded', () => {
-  open([...STAGES.slice(0, 2), record(7, 'error', { text: FAILURE })], { outcome: 'failed' });
+  open(attempt([...CUT_OFF, failed(FAILURE)]), row({ state: 'failed' }));
 
   expect(cells().at(-1)).toEqual([
     `The attempt failed after this stage, before the sandbox was ready.${FAILURE}`,
@@ -123,10 +129,7 @@ it('says after which stage the setup failed, and the reason the attempt recorded
 it('names the script that failed, with the end of its output', () => {
   const said = 'Environment setup failed (3): npm ci\nnpm ERR! 401';
   const shown = 'The environment’s setup script failed with exit code 3.\nnpm ci\nnpm ERR! 401';
-  open([...STAGES.slice(0, 2), record(7, 'error', { text: said })], {
-    outcome: 'failed',
-    detail: said,
-  });
+  open(attempt([...CUT_OFF, failed(said)]), row({ state: 'failed', detail: said }));
 
   expect(cells().at(-1)).toEqual([
     `The attempt failed after this stage, before the sandbox was ready.${shown}`,
@@ -134,7 +137,7 @@ it('names the script that failed, with the end of its output', () => {
 });
 
 it('gives the run’s own reason when the attempt recorded none', () => {
-  open(STAGES.slice(0, 2), { outcome: 'failed', detail: 'The disk is full.' });
+  open(attempt(CUT_OFF), row({ state: 'failed', detail: 'The disk is full.' }));
 
   expect(cells().at(-1)).toEqual([
     'The attempt failed after this stage, before the sandbox was ready.The disk is full.',
@@ -142,8 +145,9 @@ it('gives the run’s own reason when the attempt recorded none', () => {
 });
 
 it('says plainly that an attempt did not finish', () => {
-  const ended = record(7, 'attempt_superseded', { reason: 'lease_expired' });
-  open([...STAGES.slice(0, 2), ended], { outcome: null });
+  const superseded = happened('attempt_superseded', { reason: 'lease_expired' });
+  const log = attempt([...CUT_OFF, superseded], { status: 'superseded' });
+  open(log, row({ state: 'running', current_attempt_id: 2 }));
 
   expect(screen.getByText('Did not finish')).toBeInTheDocument();
   expect(cells().at(-1)).toEqual([
@@ -152,34 +156,28 @@ it('says plainly that an attempt did not finish', () => {
 });
 
 it('keeps every stored record in Raw', () => {
-  open([...STAGES, ANSWER], { tab: 'raw' });
+  open(attempt([...STAGES, ANSWER]), row(), 'raw');
 
-  expect(screen.getAllByRole('button', { name: /· lifecycle ·/ })).toHaveLength(3);
+  expect(screen.getByText(/^3 stored records compose this step\./)).toBeInTheDocument();
+  expect(
+    screen.getAllByRole('button', { name: /^#\d · event · / }).map((button) => button.textContent),
+  ).toEqual([
+    '#1 · event · started',
+    '#2 · event · workspace_preparing',
+    '#3 · event · checked_out',
+  ]);
 });
 
 it('is a row of the list that no count of steps includes', () => {
-  const events = [record(1, 'input', { text: 'Fix it' }), ...STAGES, ANSWER];
   const onSelectStep = vi.fn();
-  render(
-    <TrajectoryView
-      events={events}
-      steps={buildTrajectorySteps(events)}
-      jobs={[job(CLAIMED)]}
-      query=""
-      onQueryChange={vi.fn()}
-      filter={null}
-      onFilterChange={vi.fn()}
-      selectedKey={null}
-      onSelectStep={onSelectStep}
-      onOpenRun={vi.fn()}
-    />,
-  );
+  const log = attempt([...STAGES, ANSWER]);
+  render(<Harness attempts={[log]} rows={[row()]} onSelectStep={onSelectStep} />);
 
-  const row = screen.getByRole('button', { name: /Sandbox setup/ });
-  expect(row).toHaveTextContent('3 stages');
+  const setup = screen.getByRole('button', { name: /Sandbox setup/ });
+  expect(setup).toHaveTextContent('4 stages');
   // The figure of Chat's own setup row.
-  expect(row.querySelector('[data-step-duration]')).toHaveTextContent('8s');
+  expect(setup.querySelector('[data-step-duration]')).toHaveTextContent('8s');
   expect(screen.getByText('2 steps')).toBeInTheDocument();
-  fireEvent.click(row);
-  expect(onSelectStep).toHaveBeenCalledWith('setup:job-1:1');
+  fireEvent.click(setup);
+  expect(onSelectStep).toHaveBeenCalledWith('setup:1');
 });

@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AgentJobEventApi } from '@/lib/api/agents';
-
+import { attemptsOf, NO_TRAJECTORY, withRead, withRecords } from '@/lib/trajectory/trajectory';
+import type { AttemptLog } from '@/lib/trajectory/spans';
 import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
-import { lifecyclePhaseLabel, toDisplayEvent } from './events';
 import { ownerFailureMessage, siteMisconfiguredReason, toDisplayState } from './jobState';
-import { toDiffFileDetails } from './diff';
-import { attemptSummary, goalView, RUNNING_JOB as JOB, threadFields } from '@/test/agentJobs';
+import { goalView, RUNNING_JOB as JOB, threadFields } from '@/test/agentJobs';
+import { attemptLog, call, happened, ownerMessage, text } from '@/test/trajectories';
 
 const FIRST_TURN = { ...JOB, thread_id: 'thread_1', output_branch: 'agent/thread_1' };
 const SECOND_TURN = { ...FIRST_TURN, id: 'ajob_2', parent_job_id: 'ajob_1', turn_no: 2 };
+
+/** What a page holds once it has read `attempts`. */
+const holding = (...attempts: AttemptLog[]) => withRead(NO_TRAJECTORY, attempts);
+const failedWith = (output: string) =>
+  attemptLog([happened('error', {}, { state: 'failed', output })]);
 
 describe('owner failure wording', () => {
   it.each([
@@ -19,20 +23,21 @@ describe('owner failure wording', () => {
   ])('explains infrastructure failure without exposing internal terms: %s', (detail) => {
     const expected = 'The connection was interrupted before this response could be confirmed.';
     expect(ownerFailureMessage(detail)).toBe(expected);
-    expect(toDisplayEvent(event(1, 'error', { text: detail }))).toEqual({
-      kind: 'lifecycle',
-      text: expected,
-      sourceEventId: 1,
-    });
-    expect(toDisplayJob({ ...JOB, state: 'failed', detail }, {}).stateNote).toBe(expected);
+    const job = toDisplayJob(
+      { ...JOB, state: 'failed', detail },
+      { trajectory: holding(failedWith(detail)) },
+    );
+    expect(job.stateNote).toBe(expected);
+    expect(job.events).toMatchObject([{ kind: 'lifecycle', text: expected }]);
   });
 
   it('keeps actionable task errors and assistant content unchanged', () => {
     const detail = 'setup failed (1): missing package example';
     expect(ownerFailureMessage(detail)).toBe(detail);
-    expect(
-      toDisplayEvent(event(1, 'message', { text: 'Investigate why the lease expired.' })),
-    ).toEqual({ kind: 'message', text: 'Investigate why the lease expired.', sourceEventId: 1 });
+    const said = 'Investigate why the lease expired.';
+    expect(toDisplayJob(JOB, { trajectory: holding(attemptLog([text(said)])) }).events).toEqual([
+      { kind: 'message', text: said, spanId: '1:1', attemptNo: 1 },
+    ]);
   });
 
   it('treats a settled boundary as finished, not interrupted', () => {
@@ -56,11 +61,6 @@ describe('owner failure wording', () => {
     ];
     for (const [detail, expected] of cases) {
       expect(ownerFailureMessage(detail)).toBe(expected);
-      expect(toDisplayEvent(event(1, 'error', { text: detail }))).toEqual({
-        kind: 'lifecycle',
-        text: expected,
-        sourceEventId: 1,
-      });
       const job = toDisplayJob({ ...JOB, state: 'failed', detail }, {});
       expect(job.stateNote).toBe(expected);
       expect(job.failureCause).toBe('repository_too_large');
@@ -113,15 +113,6 @@ describe('owner failure wording', () => {
   });
 });
 
-function event(
-  id: number,
-  event_type: string,
-  payload: Record<string, unknown> = {},
-  attempt_id = 1,
-): AgentJobEventApi {
-  return { id, attempt_id, seq: id, event_type, payload, created_at: null };
-}
-
 describe('toDisplayState', () => {
   it('separates published from merely finished', () => {
     // Both are idle conversations; each turn keeps whether it opened a pull request.
@@ -137,323 +128,6 @@ describe('conversation display state', () => {
     const job = toDisplayJob({ ...JOB, state: 'cancelled', conversation_state: 'running' });
     expect(job.state).toBe('cancelled');
     expect(job.conversationState).toBe('running');
-  });
-});
-
-describe('toDisplayEvent', () => {
-  it('keeps raw runtime protocol events out of the terminal transcript', () => {
-    expect(
-      toDisplayEvent(
-        event(1, 'raw', {
-          text: '{"type":"system","subtype":"future_counter","count":1}',
-          reason: "unclassified system subtype 'future_counter'",
-        }),
-      ),
-    ).toBeNull();
-  });
-
-  it('keeps the MCP server a Codex call went to, and names none for other calls', () => {
-    const mcp = toDisplayEvent(
-      event(1, 'tool_use', { id: 'm', name: 'review__task', input: {}, mcp_server: 'session' }),
-    );
-    expect(mcp).toMatchObject({ kind: 'tool_use', tool: 'review__task', mcpServer: 'session' });
-    const command = toDisplayEvent(event(2, 'tool_use', { id: 'c', name: 'Bash', input: 'ls' }));
-    expect(command).not.toHaveProperty('mcpServer');
-  });
-
-  it('renders an interruption without its internal reason', () => {
-    const row = toDisplayEvent(event(1, 'attempt_superseded', { reason: 'lease_expired' }));
-    expect(row).toEqual({ kind: 'lifecycle', text: 'attempt_superseded', sourceEventId: 1 });
-  });
-
-  it('says a temporary workspace starts empty rather than that a repository is ready', () => {
-    const checkout = (payload: Record<string, unknown>) =>
-      toDisplayEvent(event(1, 'lifecycle', { phase: 'checked_out', ...payload }));
-
-    expect(checkout({ temporary: true, reused: false })).toEqual({
-      kind: 'lifecycle',
-      text: 'workspace_created',
-      sourceEventId: 1,
-    });
-    expect(lifecyclePhaseLabel('workspace_created')).toEqual({
-      text: 'Empty workspace ready',
-      milestone: true,
-    });
-    // A later turn in the same sandbox reuses its tree, temporary or not.
-    expect(checkout({ temporary: true, reused: true })).toMatchObject({ text: 'workspace_reused' });
-    expect(checkout({ reused: false })).toMatchObject({ text: 'checked_out' });
-  });
-
-  it('keeps rate-limit warnings while hiding normal allowance events', () => {
-    expect(
-      toDisplayEvent(event(1, 'lifecycle', { phase: 'rate_limit', info: { status: 'allowed' } })),
-    ).toBeNull();
-    expect(
-      toDisplayEvent(event(1, 'lifecycle', { phase: 'rate_limit', info: { status: 'rejected' } })),
-    ).toEqual({ kind: 'lifecycle', text: 'Model usage limit reached', sourceEventId: 1 });
-    expect(
-      toDisplayEvent(
-        event(1, 'lifecycle', { phase: 'rate_limit', info: { status: 'allowed_warning' } }),
-      ),
-    ).toEqual({ kind: 'lifecycle', text: 'Approaching model usage limit', sourceEventId: 1 });
-  });
-
-  it('keeps an unfamiliar tool visible by its actual name', () => {
-    expect(toDisplayEvent(event(1, 'tool_use', { name: 'WebFetch' }))).toEqual({
-      kind: 'tool_use',
-      tool: 'WebFetch',
-      detail: 'Running tool',
-      id: undefined,
-      sourceEventId: 1,
-    });
-  });
-
-  it('keeps complete tool arguments alongside a compact command and completion output', () => {
-    expect(
-      toDisplayEvent(
-        event(1, 'tool_use', {
-          name: 'command_execution',
-          input: { command: 'pytest -q', cwd: '/workspace', timeout: 0 },
-          output: '1 passed',
-          exit_code: 0,
-        }),
-      ),
-    ).toEqual({
-      kind: 'tool_use',
-      tool: 'command_execution',
-      id: undefined,
-      detail: 'pytest -q',
-      input: { command: 'pytest -q', cwd: '/workspace', timeout: 0 },
-      output: ['1 passed'],
-      sourceEventId: 1,
-    });
-  });
-
-  it('keeps internal event kinds out of the conversation', () => {
-    expect(toDisplayEvent(event(1, 'something_new'))).toBeNull();
-  });
-
-  it('hides internal lifecycle phases while preserving task outcomes and errors', () => {
-    for (const phase of ['shared_workspace_settled', 'thinking_tokens', 'base_imported']) {
-      expect(toDisplayEvent(event(1, 'lifecycle', { phase }))).toBeNull();
-    }
-    expect(toDisplayEvent(event(1, 'lifecycle', { phase: 'shared_tool_errors_observed' }))).toEqual(
-      {
-        kind: 'lifecycle',
-        text: 'Some tools encountered errors',
-        diagnostic: true,
-        sourceEventId: 1,
-      },
-    );
-    expect(
-      toDisplayEvent(
-        event(1, 'error', {
-          phase: 'shared_snapshot_publish_rejected',
-          detail: 'Could not open pull request',
-        }),
-      ),
-    ).toEqual({ kind: 'lifecycle', text: 'Could not open pull request', sourceEventId: 1 });
-    for (const phase of ['result', 'cancelled_by_owner']) {
-      expect(toDisplayEvent(event(1, 'lifecycle', { phase }))).toEqual({
-        kind: 'lifecycle',
-        text: phase,
-        sourceEventId: 1,
-      });
-      expect(lifecyclePhaseLabel(phase).milestone).toBe(true);
-    }
-  });
-});
-
-describe('recorded reasoning', () => {
-  const notification = (
-    id: number,
-    method: string,
-    params: Record<string, unknown>,
-    attemptId = 1,
-  ) =>
-    event(id, 'raw', { protocol: 'codex-app-server', notification: { method, params } }, attemptId);
-
-  it('keeps consecutive reasoning blocks and the answer as distinct rows', () => {
-    const rows = toDisplayJob(JOB, {
-      events: [
-        event(1, 'thinking', { text: 'First recorded block.', usage_id: 'response' }),
-        event(2, 'thinking', { text: 'Second recorded block.', usage_id: 'response' }),
-        event(3, 'message', { text: 'The result.', usage_id: 'response' }),
-      ],
-    }).events;
-    expect(rows).toEqual([
-      { kind: 'thinking', text: 'First recorded block.', sourceEventId: 1, attemptNo: 1 },
-      { kind: 'thinking', text: 'Second recorded block.', sourceEventId: 2, attemptNo: 1 },
-      { kind: 'message', text: 'The result.', sourceEventId: 3, attemptNo: 1 },
-    ]);
-  });
-
-  it('folds native deltas, snapshots and completion into the first stored row', () => {
-    const events = [
-      notification(1, 'item/started', { item: { id: 'r', type: 'reasoning' } }),
-      notification(2, 'item/reasoning/summaryTextDelta', { itemId: 'r', delta: 'First ' }),
-      notification(3, 'item/reasoning/summaryTextDelta', { itemId: 'r', delta: 'pass.' }),
-    ];
-    const live = toDisplayJob(JOB, { events }).events;
-    expect(live).toEqual([
-      {
-        kind: 'thinking',
-        text: 'First pass.',
-        reasoningBlocks: [{ channel: 'summary', text: 'First pass.' }],
-        sourceEventId: 1,
-        attemptNo: 1,
-      },
-    ]);
-    const complete = toDisplayJob(JOB, {
-      events: [
-        ...events,
-        notification(4, 'item/updated', {
-          item: { id: 'r', type: 'reasoning', summary: ['A revised plan.'] },
-        }),
-        event(5, 'thinking', { native_item_id: 'r', text: 'The complete plan.' }),
-        event(6, 'message', { text: 'Done.' }),
-      ],
-    }).events;
-    expect(complete).toEqual([
-      {
-        ...live[0],
-        text: 'The complete plan.',
-        reasoningBlocks: [{ channel: 'summary', text: 'The complete plan.' }],
-      },
-      { kind: 'message', text: 'Done.', sourceEventId: 6, attemptNo: 1 },
-    ]);
-  });
-
-  it('preserves summary and detailed reasoning channels through completion', () => {
-    const rows = toDisplayJob(JOB, {
-      events: [
-        notification(1, 'item/reasoning/summaryTextDelta', { itemId: 'r', delta: 'Short plan.' }),
-        notification(2, 'item/reasoning/textDelta', { itemId: 'r', delta: 'Detailed ' }),
-        notification(3, 'item/reasoning/textDelta', { itemId: 'r', delta: 'reasoning.' }),
-        event(4, 'thinking', { native_item_id: 'r', text: 'Complete summary.' }),
-      ],
-    }).events;
-    expect(rows).toEqual([
-      {
-        kind: 'thinking',
-        text: 'Complete summary.\n\nDetailed reasoning.',
-        reasoningBlocks: [
-          { channel: 'summary', text: 'Complete summary.' },
-          { channel: 'reasoning', text: 'Detailed reasoning.' },
-        ],
-        sourceEventId: 1,
-        attemptNo: 1,
-      },
-    ]);
-  });
-
-  it('keeps indexed channel parts ordered through snapshots and later deltas', () => {
-    const rows = toDisplayJob(JOB, {
-      events: [
-        notification(1, 'item/started', {
-          item: { id: 'r', type: 'reasoning', summary: ['First', 'Second'] },
-        }),
-        notification(2, 'item/reasoning/summaryTextDelta', {
-          itemId: 'r',
-          summaryIndex: 0,
-          delta: ' expanded.',
-        }),
-        notification(3, 'item/reasoning/summaryTextDelta', {
-          itemId: 'r',
-          summaryIndex: 1,
-          delta: ' expanded.',
-        }),
-        notification(4, 'item/reasoning/textDelta', {
-          itemId: 'r',
-          contentIndex: 1,
-          delta: 'Later detail.',
-        }),
-        notification(5, 'item/reasoning/textDelta', {
-          itemId: 'r',
-          contentIndex: 0,
-          delta: 'Earlier detail.',
-        }),
-      ],
-    }).events;
-    expect(rows).toEqual([
-      {
-        kind: 'thinking',
-        text: 'First expanded.\nSecond expanded.\n\nEarlier detail.\nLater detail.',
-        reasoningBlocks: [
-          { channel: 'summary', text: 'First expanded.\nSecond expanded.' },
-          { channel: 'reasoning', text: 'Earlier detail.\nLater detail.' },
-        ],
-        sourceEventId: 1,
-        attemptNo: 1,
-      },
-    ]);
-  });
-
-  it('scopes reused native IDs and empty statuses to their attempt', () => {
-    const rows = toDisplayJob(JOB, {
-      events: [
-        notification(1, 'item/reasoning/summaryTextDelta', { itemId: 'r', delta: 'First.' }),
-        notification(2, 'item/reasoning/summaryTextDelta', { itemId: 'r', delta: 'Second.' }, 2),
-        event(3, 'thinking', {}, 2),
-        event(4, 'thinking', {}, 3),
-      ],
-    }).events;
-    expect(rows.map((row) => [row.kind, 'text' in row ? row.text : '', row.attemptNo])).toEqual([
-      ['thinking', 'First.', 1],
-      ['thinking', 'Second.', 2],
-      ['thinking', '', 2],
-      ['thinking', '', 3],
-    ]);
-  });
-
-  it('suppresses delegated reasoning and projects no extra assistant message fragments', () => {
-    const rows = toDisplayJob(JOB, {
-      events: [
-        event(1, 'thinking', { text: 'Delegated plan.', parent_tool_use_id: 'task' }),
-        {
-          ...notification(2, 'item/reasoning/summaryTextDelta', {
-            itemId: 'child',
-            delta: 'Child.',
-          }),
-          payload: {
-            ...notification(2, 'item/reasoning/summaryTextDelta', {
-              itemId: 'child',
-              delta: 'Child.',
-            }).payload,
-            parent_tool_use_id: 'task',
-          },
-        },
-        notification(3, 'item/agentMessage/delta', { itemId: 'm', delta: 'Raw duplicate.' }),
-        event(4, 'raw', { protocol: 'reply-preview', preview_id: 'm', delta: 'The answer.' }),
-        event(5, 'message', { text: 'The answer.', preview_id: 'm', native_item_id: 'm' }),
-      ],
-    }).events;
-    expect(rows).toEqual([
-      { kind: 'message', text: 'The answer.', previewId: 'm', sourceEventId: 4, attemptNo: 1 },
-    ]);
-  });
-
-  it('keeps a Codex subagent thread’s records out of the conversation', () => {
-    const thread = { agent_thread_id: 'child-t' };
-    const owned = { ...thread, parent_tool_use_id: 'call-spawn' };
-    const rows = toDisplayJob(JOB, {
-      events: [
-        event(1, 'message', { text: 'CHILD', native_item_id: 'child-msg', ...owned }),
-        event(2, 'message', { text: 'Before the spawn named it', ...thread }),
-        event(3, 'thinking', { text: 'Child reasoning.', ...owned }),
-        event(4, 'tool_use', { name: 'commandExecution', id: 'child-cmd', input: 'ls', ...thread }),
-        event(5, 'tool_result', { tool_use_id: 'child-cmd', content: 'a', ...thread }),
-        event(6, 'tool_use', { name: 'commandExecution', id: 'linked', input: 'pwd', ...owned }),
-        event(7, 'lifecycle', { phase: 'result', status: 'completed', ...owned }),
-        event(8, 'message', { text: 'DONE' }),
-      ],
-    }).events;
-    expect(rows).toMatchObject([
-      { kind: 'tool_use', id: 'child-cmd', parentToolUseId: 'child-t', output: ['a'] },
-      { kind: 'tool_use', id: 'linked', parentToolUseId: 'call-spawn' },
-      { kind: 'message', text: 'DONE' },
-    ]);
-    expect(rows).toHaveLength(3);
   });
 });
 
@@ -530,185 +204,75 @@ describe('toDisplayJob', () => {
   });
 
   it('marks a superseded attempt rather than showing it live', () => {
-    const events = [
-      event(1, 'message', {}, 10),
-      event(2, 'attempt_superseded', { reason: 'lease_expired' }, 10),
-      event(3, 'message', {}, 11),
-    ];
-    const job = toDisplayJob(JOB, { events });
-    expect(job.attempts).toHaveLength(2);
-    expect(job.attempts[0].status).toBe('superseded');
-    expect(job.attempts[0].note).toContain('This run was interrupted.');
-    expect(job.attempts[0].note).toContain('Another run started.');
-    expect(job.attempts[1].status).toBe('live');
+    const job = toDisplayJob(
+      { ...JOB, current_attempt_id: 11 },
+      {
+        trajectory: holding(
+          attemptLog([happened('attempt_superseded')], { attempt_id: 10, status: 'superseded' }),
+          attemptLog([text('Again')], { attempt_id: 11, attempt_no: 2, status: 'running' }),
+        ),
+      },
+    );
+    expect(job.attempts).toEqual([
+      {
+        id: 10,
+        no: 1,
+        status: 'superseded',
+        note: 'This run was interrupted. Another run started.',
+      },
+      { id: 11, no: 2, status: 'live' },
+    ]);
+    expect(job.currentAttemptNo).toBe(2);
   });
 
   it('does not invent a replacement when lease loss terminates the only attempt', () => {
     const job = toDisplayJob(
       { ...JOB, state: 'failed', current_attempt_id: 10 },
-      {
-        events: [
-          event(1, 'lifecycle', { phase: 'workspace_preparing' }, 10),
-          event(2, 'attempt_superseded', { reason: 'lease_expired' }, 10),
-        ],
-      },
+      { trajectory: holding(attemptLog([], { attempt_id: 10, status: 'superseded' })) },
     );
     expect(job.attempts).toHaveLength(1);
     expect(job.attempts[0].note).toBe('This run was interrupted.');
-    expect(lifecyclePhaseLabel('attempt superseded (lease_expired)').text).toBe('Run interrupted');
   });
 
-  it('identifies the server-authoritative current attempt for readiness checks', () => {
-    const events = [
-      event(1, 'lifecycle', { phase: 'workspace_ready' }, 10),
-      event(2, 'attempt_superseded', { reason: 'lease_expired' }, 10),
-      event(3, 'lifecycle', { phase: 'started' }, 11),
-    ];
-    const job = toDisplayJob({ ...JOB, current_attempt_id: 11 }, { events });
-
-    expect(job.currentAttemptNo).toBe(2);
-  });
-
-  it('pairs telemetry with attempts by server identity', () => {
-    const events = [
-      event(1, 'attempt_superseded', { reason: 'lease_expired' }, 10),
-      event(2, 'message', {}, 11),
-    ];
-    const job = toDisplayJob(
-      {
-        ...JOB,
-        current_attempt_id: 11,
-        attempt_telemetry: [
-          attemptSummary(10, { context_status: 'lost', duration_ms: 3_000 }),
-          attemptSummary(11, {
-            attempt_no: 2,
-            continuity_mode: 'warm_native',
-            context_status: 'restored',
-            duration_ms: 9_000,
-          }),
-        ],
-      },
-      { events },
-    );
-
-    expect(job.attempts.map((attempt) => attempt.id)).toEqual([10, 11]);
-  });
-
-  it('retains unmatched tool results', () => {
-    const events = [event(1, 'message'), event(2, 'tool_result', { content: 'done' })];
-    const job = toDisplayJob(JOB, { events });
-    expect(job.events).toHaveLength(2);
-  });
-
-  const piece = (id: number, preview_id: string, delta: string, extra = {}) =>
-    event(id, 'raw', { protocol: 'reply-preview', preview_id, delta, ...extra });
-
-  it('grows an answer while it is written, then shows the complete message in its place', () => {
-    const streaming = [
-      event(1, 'thinking', { text: 'plan', usage_id: 'msg_1' }),
-      piece(2, 'msg_1:1', 'Let me '),
-      piece(3, 'msg_1:1', 'look.'),
-    ];
-
-    expect(toDisplayJob(JOB, { events: streaming }).events).toEqual([
-      expect.objectContaining({ kind: 'thinking' }),
-      {
-        kind: 'message',
-        text: 'Let me look.',
-        previewId: 'msg_1:1',
-        streaming: true,
-        sourceEventId: 2,
-        attemptNo: 1,
-      },
-    ]);
-
-    const rows = toDisplayJob(JOB, {
-      events: [
-        ...streaming,
-        event(4, 'message', { text: 'Let me look.', usage_id: 'msg_1', preview_id: 'msg_1:1' }),
-      ],
-    }).events;
-    expect(rows[1]).toEqual({
-      kind: 'message',
-      text: 'Let me look.',
-      previewId: 'msg_1:1',
-      sourceEventId: 2,
-      attemptNo: 1,
-    });
-  });
-
-  it('completes each answer where it was written, even when it arrives after later activity', () => {
-    // OpenCode and Kilo report their complete parts only when the turn settles.
-    const rows = toDisplayJob(JOB, {
-      events: [
-        piece(1, 'first', 'Let me'),
-        piece(2, 'first', ' check.'),
-        event(3, 'tool_use', { id: 'call_1', name: 'bash', input: { command: 'pwd' } }),
-        event(4, 'tool_result', { tool_use_id: 'call_1', content: '/workspace' }),
-        piece(5, 'second', 'Al'),
-        piece(6, 'second', 'All done.', { reset: true }),
-        event(7, 'message', { text: 'Let me check.', preview_id: 'first' }),
-        event(8, 'message', { text: 'All done.', preview_id: 'second' }),
-      ],
-    }).events;
-
-    expect(
-      rows.map((row) => [row.kind, 'text' in row ? row.text : 'detail' in row ? row.detail : '']),
-    ).toEqual([
-      ['message', 'Let me check.'],
-      ['tool_use', 'pwd'],
-      ['message', 'All done.'],
-    ]);
-    expect(rows.some((row) => row.kind === 'message' && row.streaming)).toBe(false);
-  });
-
-  it('keeps answers of different attempts apart when they share a preview id', () => {
-    const rows = toDisplayJob(
-      { ...JOB, current_attempt_id: 2 },
-      {
-        events: [
-          event(1, 'raw', { protocol: 'reply-preview', preview_id: 'same', delta: 'First try' }),
-          event(2, 'raw', { protocol: 'reply-preview', preview_id: 'same', delta: 'Second' }, 2),
-          event(3, 'raw', { protocol: 'reply-preview', preview_id: 'same', delta: ' try' }, 2),
-        ],
-      },
-    ).events;
-    expect(rows.map((row) => [row.attemptNo, 'text' in row ? row.text : ''])).toEqual([
-      [1, 'First try'],
-      [2, 'Second try'],
-    ]);
+  it('knows no current attempt before the turn has one', () => {
+    const job = toDisplayJob({ ...JOB, state: 'queued', current_attempt_id: null });
+    expect(job.attempts).toEqual([]);
+    expect(job.currentAttemptNo).toBeUndefined();
   });
 
   it('keeps a message sent into a running turn where it arrived, marked as such', () => {
-    expect(
-      toDisplayEvent(
-        event(9, 'user_message', { text: 'also check the docs', pending_message_id: 'apmsg_1' }),
-      ),
-    ).toEqual({ kind: 'user_message', text: 'also check the docs', sourceEventId: 9 });
+    const said = 'also check the docs';
+    const earlier = attemptLog([text('Looking.'), ownerMessage(said), text('Read them.')], {
+      job_id: 'ajob_0',
+    });
+    const stored = (id: number, content: string, mid_turn?: boolean) => ({
+      id,
+      role: 'user' as const,
+      content,
+      job_id: 'ajob_0',
+      created_at: null,
+      ...(mid_turn ? { mid_turn } : {}),
+    });
     const job = toDisplayJob(
       { ...FIRST_TURN, parent_job_id: 'ajob_0', turn_no: 2 },
       {
+        trajectory: holding(earlier),
         thread: {
           ...threadFields('thread_1'),
           title: 'Stable conversation title',
-          jobs: [{ ...FIRST_TURN, id: 'ajob_0' }],
-          messages: [
-            { id: 1, role: 'user', content: 'first question', job_id: 'ajob_0', created_at: null },
-            {
-              id: 2,
-              role: 'user',
-              content: 'also check the docs',
-              job_id: 'ajob_0',
-              created_at: null,
-              mid_turn: true,
-            },
-          ],
+          jobs: [{ ...FIRST_TURN, id: 'ajob_0', state: 'succeeded' }],
+          messages: [stored(1, 'first question'), stored(2, said, true)],
         },
       },
     );
     expect(job.threadMessages?.map((message) => [message.content, message.midTurn])).toEqual([
       ['first question', undefined],
-      ['also check the docs', true],
+      [said, true],
+    ]);
+    expect(job.historyTurns?.[0].events.map(({ kind }) => kind)).toEqual([
+      'message',
+      'user_message',
+      'message',
     ]);
   });
 
@@ -768,23 +332,9 @@ describe('toDisplayJob', () => {
           { id: 2, role: 'assistant', content: 'first answer', job_id: 'ajob_1', created_at: null },
         ],
       },
-      threadEvents: [
-        {
-          ...event(1, 'tool_use', { id: 'tool_1', name: 'Bash', input: { command: 'pwd' } }),
-          job_id: 'ajob_1',
-          turn_no: 1,
-        },
-        {
-          ...event(2, 'tool_result', { tool_use_id: 'tool_1', content: '/workspace' }),
-          job_id: 'ajob_1',
-          turn_no: 1,
-        },
-        {
-          ...event(3, 'message', { text: 'first answer' }),
-          job_id: 'ajob_1',
-          turn_no: 1,
-        },
-      ],
+      trajectory: holding(
+        attemptLog([call('Bash', { command: 'pwd' }, '/workspace'), text('first answer')]),
+      ),
     });
 
     expect(job.historyTurns).toHaveLength(1);
@@ -799,7 +349,7 @@ describe('toDisplayJob', () => {
   it.each([['failed', 'failed']] as const)(
     "carries a stored turn's %s outcome onto its rail entry",
     (state, expected) => {
-      // The rail reads a failed turn from the thread's job row, not from its events.
+      // The rail reads a failed turn from the thread's job row, not from its trajectory.
       const current = { ...SECOND_TURN, state: 'succeeded' as const };
       const job = toDisplayJob(current, {
         thread: {
@@ -807,7 +357,6 @@ describe('toDisplayJob', () => {
           jobs: [{ ...FIRST_TURN, state }, current],
           messages: [],
         },
-        threadEvents: [],
       });
 
       expect(job.state).toBe('needs_review');
@@ -815,7 +364,7 @@ describe('toDisplayJob', () => {
     },
   );
 
-  it('renders a settled turn from durable messages when it has no events', () => {
+  it('renders a settled turn from stored messages when it has no trajectory', () => {
     // A fork's copied anchor never streamed: its thread messages are the only record, prompt
     // included.
     const job = toDisplayJob(
@@ -883,7 +432,7 @@ describe('toDisplayJob', () => {
     const job = toDisplayJob(
       { ...JOB, id: 'ajob_2', state: 'succeeded', thread_id: 'thread_1', turn_no: 2 },
       {
-        events: [event(1, 'message', { text: 'streamed answer' })],
+        trajectory: holding(attemptLog([text('streamed answer')], { job_id: 'ajob_2' })),
         thread: {
           ...threadFields('thread_1'),
           jobs: [],
@@ -980,240 +529,100 @@ describe('toDisplayJob', () => {
   });
 });
 
-describe('patch parsing', () => {
-  const PATCH = [
-    'diff --git a/src/x.py b/src/x.py',
-    'index 111..222 100644',
-    '--- a/src/x.py',
-    '+++ b/src/x.py',
-    '@@ -1,3 +1,3 @@',
-    ' context',
-    '-old',
-    '+new',
-  ].join('\n');
-
-  // `文档.md` as `git diff` writes it: quoted, each byte of its UTF-8 spelling an octal escape.
-  const QUOTED = [
-    'diff --git "a/\\346\\226\\207\\346\\241\\243.md" "b/\\346\\226\\207\\346\\241\\243.md"',
-    'index ce01362..3b18e51 100644',
-    '--- "a/\\346\\226\\207\\346\\241\\243.md"',
-    '+++ "b/\\346\\226\\207\\346\\241\\243.md"',
-    '@@ -1 +1 @@',
-    '-hello',
-    '+hello world',
-  ].join('\n');
-
-  it('keeps a quoted file out of the file listed before it', () => {
-    const patch = `${PATCH}\n${QUOTED}`;
-    expect(toDiffFileDetails(patch)).toEqual([
-      expect.objectContaining({ path: 'src/x.py', add: 1, del: 1 }),
-      expect.objectContaining({ path: '文档.md', add: 1, del: 1 }),
-    ]);
-  });
-
-  it.each([
-    ['tab\\tname.md', 'tab\tname.md'],
-    ['say \\"hi\\".md', 'say "hi".md'],
-    ['back\\\\slash.md', 'back\\slash.md'],
-  ])('decodes the escape in "b/%s"', (quoted, path) => {
-    expect(toDiffFileDetails(`diff --git "a/${quoted}" "b/${quoted}"`)).toMatchObject([{ path }]);
-  });
-
-  it('leaves out a file whose name is not UTF-8, with its lines', () => {
-    // A Latin-1 `café.md`: \351 spells no UTF-8 name, and the workspace lists no such file to
-    // open.
-    const latin1 = [
-      'diff --git "a/caf\\351.md" "b/caf\\351.md"',
-      'index ce01362..3b18e51 100644',
-      '--- "a/caf\\351.md"',
-      '+++ "b/caf\\351.md"',
-      '@@ -1 +1 @@',
-      '-hello',
-      '+hello world',
-    ].join('\n');
-    const patch = `${PATCH}\n${latin1}`;
-    expect(toDiffFileDetails(patch)).toEqual([
-      expect.objectContaining({ path: 'src/x.py', add: 1, del: 1 }),
-    ]);
-  });
-
-  it('reads a header that quotes only one of its names', () => {
-    const rename = [
-      'diff --git a/plain.md "b/\\345\\220\\215\\345\\255\\227.md"',
-      'similarity index 100%',
-      'rename from plain.md',
-      'rename to "\\345\\220\\215\\345\\255\\227.md"',
-    ].join('\n');
-    expect(toDiffFileDetails(rename)).toMatchObject([{ path: '名字.md' }]);
-  });
-
-  it('reads each line of a hunk by its first character', () => {
-    const patch = [
-      'diff --git a/tick.c b/tick.c',
-      'index 15c5242..04c18dc 100644',
-      '--- a/tick.c',
-      '+++ b/tick.c',
-      '@@ -1,3 +1,3 @@',
-      ' void tick(void) {',
-      '---count;',
-      '+++count;',
-      ' }',
-    ].join('\n');
-    const [file] = toDiffFileDetails(patch);
-    expect(file).toMatchObject({ add: 1, del: 1 });
-    expect(file.lines.slice(0, 2)).toEqual([
-      { marker: 'ctx', text: '--- a/tick.c' },
-      { marker: 'ctx', text: '+++ b/tick.c' },
-    ]);
-    expect(file.lines.slice(4, 6)).toEqual([
-      { marker: 'del', text: '---count;' },
-      { marker: 'add', text: '+++count;' },
-    ]);
-  });
-
-  it('reads a file that became a symlink as one changed file', () => {
-    // `git diff` writes a change of file type as a deletion and a creation under one name.
-    const patch = [
-      'diff --git a/config.yml b/config.yml',
-      'deleted file mode 100644',
-      'index a52e282..0000000',
-      '--- a/config.yml',
-      '+++ /dev/null',
-      '@@ -1 +0,0 @@',
-      '-plain text',
-      'diff --git a/config.yml b/config.yml',
-      'new file mode 120000',
-      'index 0000000..0190743',
-      '--- /dev/null',
-      '+++ b/config.yml',
-      '@@ -0,0 +1 @@',
-      '+shared/config.yml',
-      '\\ No newline at end of file',
-    ].join('\n');
-    const files = toDiffFileDetails(patch);
-    expect(files).toEqual([expect.objectContaining({ path: 'config.yml', add: 1, del: 1 })]);
-    expect(files[0].lines.filter((line) => line.marker !== 'ctx')).toEqual([
-      { marker: 'hunk', text: '@@ -1 +0,0 @@' },
-      { marker: 'del', text: '-plain text' },
-      { marker: 'hunk', text: '@@ -0,0 +1 @@' },
-      { marker: 'add', text: '+shared/config.yml' },
-    ]);
-  });
-});
-
-describe('lifecycle noise', () => {
-  const event = (id: number, event_type: string, payload: Record<string, unknown>) => ({
-    id,
-    attempt_id: 1,
-    seq: id,
-    event_type,
-    payload,
+describe('the stored messages of a turn', () => {
+  const stored = (role: 'user' | 'assistant', content: string, mid_turn = false) => ({
+    id: content.length,
+    role,
+    content,
+    job_id: JOB.id,
     created_at: null,
+    mid_turn,
   });
-
-  const job = {
-    ...JOB,
-    repo: 'owner/repo',
-    task_prompt: 'walk through this repo',
-    base_sha: null,
-    state: 'succeeded' as const,
-    conversation_state: 'idle' as const,
-  };
-
-  it('does not render an unknown phase as a completed milestone', () => {
-    // A runtime progress counter, which can arrive hundreds of times a turn.
-    const { text, milestone } = lifecyclePhaseLabel('thinking_tokens');
-    expect(milestone).toBe(false);
-    expect(text).toBe('thinking tokens');
-    expect(lifecyclePhaseLabel('checked_out')).toEqual({
-      text: 'Repository ready',
-      milestone: true,
+  const SETTLED = { ...JOB, thread_id: 'thread_1', state: 'succeeded' as const };
+  const messages = [stored('user', 'question'), stored('assistant', 'stored answer')];
+  const shown = (
+    row: typeof JOB,
+    { attempts = [], ...options }: { attempts?: AttemptLog[]; isLoading?: () => boolean } = {},
+    own = messages,
+  ) =>
+    toDisplayJob(row, {
+      trajectory: holding(...attempts),
+      thread: { ...threadFields('thread_1'), jobs: [row], messages: own },
+      ...options,
     });
-    expect(lifecyclePhaseLabel('workspace_ready')).toEqual({
-      text: 'Workspace ready',
-      milestone: true,
-    });
+  const loading = { isLoading: () => true };
+
+  it('can end with a goal report where the log says so, or says nothing yet', () => {
+    const answer = (...given: Parameters<typeof shown>) =>
+      shown(...given).threadMessages?.at(-1)?.underGoal;
+    const started = (producer: string) =>
+      attemptLog([happened('started', { context_injections: [{ producer }] })]);
+
+    expect(answer(SETTLED, { attempts: [started('goal')] })).toBe(true);
+    expect(answer(SETTLED, { attempts: [started('memory')] })).toBeUndefined();
+    expect(answer(SETTLED)).toBeUndefined();
+    expect(answer(SETTLED, loading)).toBe(true);
+    // A fork's copy of a turn has no log at all.
+    expect(answer({ ...SETTLED, forked_from_job_id: 'ajob_0' })).toBe(true);
+    // The row of a goal's own round says it.
+    expect(answer({ ...SETTLED, turn_source: 'goal' }, loading)).toBeUndefined();
   });
 
-  it("shows an error in the agent's own words as said, even one named like a built-in", () => {
-    for (const word of ['__proto__', 'constructor']) {
-      expect(
-        toDisplayEvent(event(1, 'error', { detail: `agent reported an error: ${word}` })),
-      ).toEqual({ kind: 'lifecycle', text: word, sourceEventId: 1 });
-    }
-    expect(lifecyclePhaseLabel('__proto__')).toEqual({ text: '  proto  ', milestone: false });
-    expect(lifecyclePhaseLabel('constructor')).toEqual({ text: 'constructor', milestone: false });
-  });
-
-  it('collapses consecutive reasoning rows into one status', () => {
-    const events = [
-      event(1, 'thinking', { text: '' }),
-      event(2, 'thinking', { text: '' }),
-      event(3, 'thinking', { text: '' }),
-      event(4, 'message', { text: 'done' }),
-      event(5, 'thinking', { text: '' }),
+  it('stand for what is read of it while it is read', () => {
+    const attempts = [
+      attemptLog([
+        call('Bash', 'ls', 'a.ts'),
+        text('stored answer'),
+        ownerMessage('also the docs'),
+        text('The rest.'),
+      ]),
     ];
-    const kinds = toDisplayJob(job, { events }).events.map((e) => e.kind);
-    // Three in a row become one; the later one after a message is its own.
-    expect(kinds).toEqual(['thinking', 'message', 'thinking']);
+    const kinds = (job: ReturnType<typeof shown>) => job.events.map(({ kind }) => kind);
+
+    const early = shown(SETTLED, { attempts, ...loading });
+    expect(early.threadMessages).toHaveLength(2);
+    expect(kinds(early)).toEqual(['tool_use']);
+    const read = shown(SETTLED, { attempts });
+    expect(read.threadMessages).toEqual([]);
+    expect(kinds(read)).toEqual(['tool_use', 'message', 'user_message', 'message']);
+    // Without a stored copy, what is read so far shows at once.
+    expect(kinds(shown(SETTLED, { attempts, ...loading }, []))).toEqual(kinds(read));
   });
 
-  it('tells the platform starting a turn apart from the agent coming up', () => {
-    // Two different milestones: the platform claimed the turn, then the CLI announced itself.
-    const events = [
-      event(1, 'lifecycle', { phase: 'started' }),
-      event(2, 'lifecycle', { phase: 'checked_out' }),
-      event(3, 'lifecycle', { phase: 'init' }),
-    ];
-
-    const texts = toDisplayJob(job, { events })
-      .events.filter((e) => e.kind === 'lifecycle')
-      .map((e) => (e.kind === 'lifecycle' ? lifecyclePhaseLabel(e.text).text : ''));
-
-    expect(texts).toEqual(['Run started', 'Repository ready', 'Agent ready']);
+  it('show in a running turn only while it is read and there is more than its prompt', () => {
+    const count = (...given: Parameters<typeof shown>) => shown(...given).threadMessages?.length;
+    expect(count(JOB, loading)).toBe(2);
+    expect(count(JOB)).toBe(0);
+    expect(count(JOB, loading, messages.slice(0, 1))).toBe(0);
   });
 
-  it('still collapses the same milestone reported twice in a row', () => {
-    const events = [
-      event(1, 'lifecycle', { phase: 'init' }),
-      event(2, 'lifecycle', { phase: 'init' }),
-      event(3, 'lifecycle', { phase: 'checked_out' }),
-    ];
-
-    const texts = toDisplayJob(job, { events })
-      .events.filter((e) => e.kind === 'lifecycle')
-      .map((e) => (e.kind === 'lifecycle' ? lifecyclePhaseLabel(e.text).text : ''));
-
-    expect(texts).toEqual(['Agent ready', 'Repository ready']);
-  });
-
-  it('says a resident turn reused its tree rather than claiming a checkout', () => {
-    // The runner skips the clone on a resident turn.
-    const events = [event(1, 'lifecycle', { phase: 'checked_out', reused: true })];
-
-    const texts = toDisplayJob(job, { events })
-      .events.filter((e) => e.kind === 'lifecycle')
-      .map((e) => (e.kind === 'lifecycle' ? lifecyclePhaseLabel(e.text).text : ''));
-
-    expect(texts).toEqual(['Reusing this task\u2019s workspace']);
+  it('show where the turn ended without a word', () => {
+    const attempts = [attemptLog([call('Bash', 'ls', 'a.ts'), text(' ')])];
+    expect(shown(SETTLED, { attempts }).threadMessages).toHaveLength(2);
   });
 });
 
 describe('projecting a running turn again', () => {
-  const call = (id: number, callId: string, command: string) =>
-    event(id, 'tool_use', { id: callId, name: 'bash', input: { command } });
-
-  it('keeps each unchanged row and builds a new one only for a row that changed', () => {
-    const project = createDisplayJobAdapter();
-    const streamed = [call(1, 'call_1', 'pwd'), event(2, 'message', { text: 'Checking.' })];
-    const before = project(JOB, { events: [...streamed, call(3, 'call_2', 'ls')] }).events;
-    const after = project(JOB, {
-      events: [
-        ...streamed,
-        call(3, 'call_2', 'ls'),
-        event(4, 'tool_result', { tool_use_id: 'call_1', content: '/workspace' }),
+  const running = holding(
+    attemptLog(
+      [
+        call('bash', { command: 'pwd' }, null, { state: 'open' }),
+        text('Checking.'),
+        call('bash', { command: 'ls' }, null, { state: 'open' }),
       ],
-    }).events;
+      { status: 'running' },
+    ),
+  );
+  const later = (seq: number, record: object) =>
+    withRecords(running, JOB.id, [
+      { attempt_id: 1, seq, no: 1, record: 'grow', ...record } as never,
+    ]);
+
+  it('keeps each unchanged row and makes a new one only for a row that changed', () => {
+    const project = createDisplayJobAdapter();
+    const before = project(JOB, { trajectory: running }).events;
+    const returned = later(4, { record: 'end', output: '/workspace' });
+    const after = project(JOB, { trajectory: returned }).events;
 
     expect(after[0]).not.toBe(before[0]);
     expect(after[0]).toMatchObject({ kind: 'tool_use', output: ['/workspace'] });
@@ -1221,18 +630,20 @@ describe('projecting a running turn again', () => {
     expect(after[2]).toBe(before[2]);
   });
 
-  it('returns the same rows when nothing changed', () => {
+  it('returns the same rows when nothing of them changed', () => {
     const project = createDisplayJobAdapter();
-    const events = [call(1, 'call_1', 'pwd'), event(2, 'tool_result', { tool_use_id: 'call_1' })];
-    const before = project(JOB, { events }).events;
-    expect(project(JOB, { events: [...events] }).events).toBe(before);
+    const before = project(JOB, { trajectory: running }).events;
+    const printed = later(4, { text: 'step 1' });
+    expect(attemptsOf(printed, JOB.id)).not.toBe(attemptsOf(running, JOB.id));
+    expect(project(JOB, { trajectory: printed }).events).toBe(before);
+    expect(project({ ...JOB }, { trajectory: printed }).events).toBe(before);
   });
 
   it('does not carry rows from one turn into another', () => {
     const project = createDisplayJobAdapter();
-    const events = [event(1, 'message', { text: 'Same text.' })];
-    const before = project(JOB, { events }).events;
-    const other = project({ ...JOB, id: 'ajob_2' }, { events }).events;
+    const said = (job_id: string) => holding(attemptLog([text('Same text.')], { job_id }));
+    const before = project(JOB, { trajectory: said(JOB.id) }).events;
+    const other = project({ ...JOB, id: 'ajob_2' }, { trajectory: said('ajob_2') }).events;
     expect(other).toEqual(before);
     expect(other[0]).not.toBe(before[0]);
   });

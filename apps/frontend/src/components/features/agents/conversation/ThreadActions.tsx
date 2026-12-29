@@ -7,12 +7,7 @@ import { DialogFrame } from '@/components/ui/DialogFrame';
 import { FormField } from '@/components/ui/FormField';
 import { MENU_ACTIONS, MENU_POSITIONED, MENU_ROW, menuRowClass } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
-import {
-  listAllAgentThreadEvents,
-  pinAgentJob,
-  renameAgentJob,
-  unpinAgentJob,
-} from '@/lib/api/agents';
+import { pinAgentJob, renameAgentJob, unpinAgentJob } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { failure, say, type TranslationKey } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
@@ -117,10 +112,6 @@ export function ThreadActions({
     close();
   }
 
-  /**
-   * Read from the server, not this page, so the file holds the whole thread whatever the page has
-   * loaded.
-   */
   async function downloadSessionLog() {
     if (download.current) return;
     const controller = new AbortController();
@@ -128,8 +119,7 @@ export function ThreadActions({
     setDownloading(true);
     clear();
     try {
-      const events = await listAllAgentThreadEvents(job.id, { signal: controller.signal });
-      saveTaskLog(events, `task-log-${job.threadId}.ndjson`, t);
+      await saveTaskLog(job.id, `task-log-${job.threadId}.ndjson`, t, controller.signal);
       // Dismissed while the log was read: focus stays where the owner moved it.
       if (openRef.current) close();
     } catch (cause) {

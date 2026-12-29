@@ -2,7 +2,6 @@ import { readTrajectory, type AgentJobApi } from '@/lib/api/agents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import type { AttemptLog } from '@/lib/trajectory/spans';
 import { attemptsOf, isOver, type Trajectory } from '@/lib/trajectory/trajectory';
-import { isActiveJobState } from '../conversationJob';
 
 type Draw = (attempts: readonly AttemptLog[]) => void;
 
@@ -45,9 +44,13 @@ export function readSteps(
  * Whether the trajectory, read beside the turn's row, has all that the row tells of. What is missing
  * of a running turn comes over its stream. An attempt that is over has all of its log.
  */
-export function hasAllOf(trajectory: Trajectory, row: AgentJobApi): boolean {
-  const { id, state, current_attempt_id: current } = row;
-  const running = isActiveJobState(state) ? current : null;
+export function hasAllOf(
+  trajectory: Trajectory,
+  { id, state, current_attempt_id: current = null }: Pick<AgentJobApi, 'id' | 'state' | 'current_attempt_id'>,
+): boolean {
+  // The turn before it may be running still.
+  if (state === 'queued') return true;
+  const running = state === 'running' ? current : null;
   const isKnown = current === running || attemptsOf(trajectory, id).some(isAttempt(current));
   return (
     isKnown &&

@@ -129,20 +129,13 @@ export function adjacentRun(
     : others.findLast((step) => (place.get(step.key) ?? -1) < from);
 }
 
-/**
- * A step's key without its turn's job id, which the run number in the address already names:
- * `tool:<job>:1:toolu_x` reads `tool:1:toolu_x`.
- */
-function localId({ key, jobId }: Pick<TrajectoryStep, 'key' | 'jobId'>): string {
-  const at = jobId ? key.indexOf(`:${jobId}`) : -1;
-  const end = at + jobId.length + 1;
-  if (at < 0 || (end < key.length && key[end] !== ':')) return key;
-  return key.slice(0, at) + key.slice(end);
-}
+/** A step's key. A prompt's holds its turn's job id, which the run in the address stands for. */
+const localId = ({ key, jobId }: Pick<TrajectoryStep, 'key' | 'jobId'>) =>
+  key === `user:${jobId}` ? 'user' : key;
 
-/** The fragment that names a step: `run-2/step-tool:1:toolu_x`, without the `#`. */
+/** The fragment that names a step: `run-2/step-12:3`, without the `#`. */
 export function stepAnchor(step: Pick<TrajectoryStep, 'key' | 'jobId' | 'turnNo'>): string {
-  return `run-${step.turnNo}/step-${encodeURIComponent(localId(step)).replace(/%3A/gi, ':')}`;
+  return `run-${step.turnNo}/step-${localId(step)}`;
 }
 
 const ANCHOR = /^#?run-(\d+)\/step-(.+)$/;
@@ -154,14 +147,8 @@ export function isStepAnchor(hash: string): boolean {
 export function stepFromAnchor(steps: TrajectoryStep[], hash: string): TrajectoryStep | undefined {
   const match = ANCHOR.exec(hash);
   if (!match) return undefined;
-  let id: string;
-  try {
-    id = decodeURIComponent(match[2]);
-  } catch {
-    return undefined;
-  }
-  const turnNo = Number(match[1]);
-  return steps.find((step) => step.turnNo === turnNo && localId(step) === id);
+  const [, turnNo, id] = match;
+  return steps.find((step) => step.turnNo === Number(turnNo) && localId(step) === id);
 }
 
 export function stepLink(step: Pick<TrajectoryStep, 'key' | 'jobId' | 'turnNo'>): string {

@@ -29,7 +29,7 @@ import type {
   ChatBlock,
   ChatRow,
   EventChatRow,
-  InspectEvent,
+  InspectCall,
   WorkStretchBlock,
 } from './steps/types';
 import { WorkStretch, stretchAnchors, type LostFocus } from './steps/WorkStretch';
@@ -113,11 +113,9 @@ interface EventListProps {
   running?: RunningTurn;
   /** What it does now, for a subagent's list, which reads nothing out. */
   now?: LiveStatus | null;
-  /** When the turn's newest run started, as its row says. */
-  startedAt?: string | null;
   /** The first turn of the owner's first conversation: milestones say what they mean. */
   firstRun?: boolean;
-  onInspectEvent?: InspectEvent;
+  onInspectCall?: InspectCall;
 }
 
 /**
@@ -132,9 +130,8 @@ export function EventList({
   live = false,
   running,
   now = null,
-  startedAt,
   firstRun = false,
-  onInspectEvent,
+  onInspectCall,
   finalMessage = -1,
   renderEvent = (event, index, blockKey) => (
     <EventRow {...{ event, blockKey, firstRun }} endsTurn={index === finalMessage} />
@@ -178,21 +175,15 @@ export function EventList({
     if (row.kind === 'reasoning') return <ReasoningLine key={row.key} row={row} />;
     if (row.kind === 'setup') {
       const { phases, state, anchors } = row;
-      return (
-        <SandboxSetupRow
-          key={row.key}
-          {...{ phases, state, anchors, jobId, startedAt, firstRun }}
-        />
-      );
+      return <SandboxSetupRow key={row.key} {...{ phases, state, anchors, firstRun }} />;
     }
     const step = {
       openByDefault: presentation === 'detailed',
-      jobId,
-      onInspectEvent,
+      onInspectCall,
       liveTool: drawsLiveCall(row, status?.tool) ? status?.tool : undefined,
     };
     return row.kind === 'subagent' ? (
-      <SubagentStep key={row.key} row={row} {...step} />
+      <SubagentStep key={row.key} row={row} jobId={jobId} {...step} />
     ) : (
       <StepRow key={row.key} row={row} {...step} />
     );
@@ -246,13 +237,7 @@ function SteerMessage({
     <UserMessage
       text={event.text}
       blockKey={blockKey}
-      badge={
-        <SteerBadge
-          steer={{ duringStep: duringStep ?? null }}
-          pending={duringStep === undefined}
-          inChat
-        />
-      }
+      badge={<SteerBadge steer={{ duringStep }} inChat />}
     />
   );
 }
@@ -354,13 +339,11 @@ interface HistoryTurnProps {
   onOpenRun?: (jobId: string, turnNo: number) => void;
   onOpenMeasurements?: (jobId: string, turnNo: number) => void;
   presentation?: TranscriptPresentation;
-  onInspectEvent?: InspectEvent;
+  onInspectCall?: InspectCall;
   results?: ReactNode;
   className?: string;
   live?: boolean;
   running?: RunningTurn;
-  /** When the turn's newest run started: the newest turn's own job says it. */
-  startedAt?: string | null;
 }
 
 export function HistoryTurn(props: HistoryTurnProps) {
@@ -376,12 +359,11 @@ export function historyTurnParts({
   onOpenRun,
   onOpenMeasurements,
   presentation,
-  onInspectEvent,
+  onInspectCall,
   results,
   className,
   live = false,
   running,
-  startedAt = turn.startedAt,
 }: HistoryTurnProps): TurnParts {
   const { jobId } = turn;
   const lastEventMessageIndex = turn.events.findLastIndex((event) => event.kind === 'message');
@@ -430,8 +412,7 @@ export function historyTurnParts({
         completed={isSuccessfulState(turn.state)}
         live={live}
         running={running}
-        startedAt={startedAt}
-        onInspectEvent={onInspectEvent}
+        onInspectCall={onInspectCall}
         renderEvent={(event, index, blockKey) => (
           <EventRow
             event={event}

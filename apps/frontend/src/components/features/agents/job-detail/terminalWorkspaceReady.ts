@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
+import { isReady } from '../conversation/transcriptStatus';
 import { isActiveJobState } from '../conversationJob';
 import type { AgentJob } from '../types';
 
@@ -9,24 +10,18 @@ import type { AgentJob } from '../types';
  * reported its workspace ready, since there is no container before then.
  */
 export function useTerminalWorkspaceReady(job: AgentJob): boolean {
-  const latestTerminalPhase = useMemo(() => {
-    for (let index = job.events.length - 1; index >= 0; index -= 1) {
-      const event = job.events[index];
-      if (
+  const { events, currentAttemptNo } = job;
+  const ready = useMemo(() => {
+    const phase = events.findLast(
+      (event) =>
         event.kind === 'lifecycle' &&
-        event.attemptNo === job.currentAttemptNo &&
-        (event.text === 'workspace_preparing' || event.text === 'workspace_ready')
-      ) {
-        return event.text;
-      }
-    }
-    return undefined;
-  }, [job.events, job.currentAttemptNo]);
-  const isActive = isActiveJobState(job.state);
+        event.attemptNo === currentAttemptNo &&
+        (event.text === 'workspace_preparing' || event.text === 'workspace_ready'),
+    );
+    return phase?.kind === 'lifecycle' && isReady(phase);
+  }, [events, currentAttemptNo]);
   return (
-    !isActive ||
-    (job.state === 'running' &&
-      job.currentAttemptNo !== undefined &&
-      latestTerminalPhase === 'workspace_ready')
+    !isActiveJobState(job.state) ||
+    (job.state === 'running' && currentAttemptNo !== undefined && ready)
   );
 }

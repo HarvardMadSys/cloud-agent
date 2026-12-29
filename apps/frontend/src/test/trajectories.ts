@@ -65,6 +65,16 @@ export const happened = (name: string, data: ToldSpan['data'] = {}, fields: Said
 export const call = (name: string, input: unknown, output: unknown, fields: Said = {}) =>
   told('tool', { name, input, output, ...fields });
 
+/** An answer of the model that is span `no` of its log, followed by what it wrote and called. */
+export const answer = (
+  no: number,
+  parts: (Said & Pick<ToldSpan, 'kind'>)[],
+  facts: ToldSpan['facts'] = {},
+) => [
+  told('answer', { facts: { response_id: `msg_${no}`, ...facts } }),
+  ...parts.map((part) => ({ parent: no, ...part })),
+];
+
 /** An attempt that is over, with `spans` numbered from 1, or from 0 where the first is its own. */
 export function attemptLog(
   spans: readonly (Said & Pick<ToldSpan, 'kind'>)[] = [],

@@ -56,8 +56,8 @@ export function spanIdOf(attempt: Pick<AttemptLog, 'attempt_id'>, no: number): s
 }
 
 /**
- * Whether the model may still be writing a text. OpenCode and Kilo say at once that one was cut, and
- * end it only with the turn.
+ * Whether the model may still be writing a text. OpenCode and Kilo say at once that one was cut,
+ * and end it only with the turn.
  */
 export function isBeingWritten({ state, facts }: ToldSpan): boolean {
   return state === 'open' && facts.status === undefined;
@@ -119,7 +119,8 @@ function returned(span: ToldSpan, resultState: CallResult): Partial<ToolUseEvent
   const { data, facts, output, state } = span;
   const words = readableValue(output);
   const started = startsTask(data.structured_output);
-  const ended = started && state !== 'open';
+  // Work whose call returned at no known time stays open, and only its state says that it ended.
+  const end = started ? (facts.status ?? (state === 'open' ? undefined : 'completed')) : undefined;
   return {
     output: words ? words.split('\n') : undefined,
     // Of a call that was stopped, only the runtime's notice of it is an error (`stopNotice.ts`).
@@ -131,8 +132,8 @@ function returned(span: ToldSpan, resultState: CallResult): Partial<ToolUseEvent
     structuredOutput: data.structured_output,
     exitCode: facts.exit_code,
     durationMs: callDuration(span) ?? undefined,
-    backgroundEnd: ended ? (facts.status ?? 'completed') : undefined,
-    backgroundMs: ended ? (span.duration_ms ?? undefined) : undefined,
+    backgroundEnd: end,
+    backgroundMs: end ? (span.duration_ms ?? undefined) : undefined,
   };
 }
 

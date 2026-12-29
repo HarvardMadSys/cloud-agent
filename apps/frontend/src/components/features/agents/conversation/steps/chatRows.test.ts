@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { translate, type Translator } from '@/lib/i18n/translate';
-import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
+import type { AgentJobApi } from '@/lib/api/agents';
 import { RUNNING_JOB } from '@/test/agentJobs';
-import { displayEvents } from '../../adapt/transcriptFold';
+import * as spans from '@/test/trajectories';
+import { turnRows } from '../../adapt/turnRows';
 import type { AgentEvent, ToolUseEvent } from '../../types';
 import { eventBlockKey } from '../conversationTurnNavigation';
 import { chatBlocks, chatRows, standardRows, type ChatRowOptions } from './chatRows';
@@ -15,46 +16,53 @@ const jobId = 'ajob_1';
 const t: Translator = (key, vars) => translate('en', key, vars);
 const DONE_JOB: AgentJobApi = { ...RUNNING_JOB, state: 'succeeded' };
 
-type Recorded = [event_type: string, payload: Record<string, unknown>, attempt?: number];
+/** A span of a turn. `id` names a call, and `parent` the call whose subagent did it. */
+type Recorded = Parameters<typeof spans.attemptLog>[0][number] & {
+  attempt?: number;
+  id?: string;
+  parent?: string;
+};
 
-/** The events Chat is given for a log whose ids count from 1. */
+/** The rows Chat is given for a turn. A parent that no call of the attempt is has no row. */
 function shown(log: Recorded[], job: AgentJobApi = DONE_JOB): AgentEvent[] {
-  return displayEvents(
-    log.map(
-      ([event_type, payload, attempt_id = 1], index) =>
-        ({
-          id: index + 1,
-          attempt_id,
-          seq: index + 1,
-          event_type,
-          payload,
-          created_at: null,
-        }) as AgentJobEventApi,
-    ),
-    job,
-  );
+  const attempts = [...new Set(log.map(({ attempt = 1 }) => attempt))].map((attempt_id) => {
+    const own = log.filter(({ attempt = 1 }) => attempt === attempt_id);
+    const numberOf = (name: string) => own.findIndex(({ id }) => id === name) + 1 || 999;
+    return spans.attemptLog(
+      own.map(({ attempt: _attempt, id: _id, parent, ...span }) => ({
+        ...span,
+        agent: parent ? numberOf(parent) : null,
+      })),
+      { attempt_id, attempt_no: attempt_id, status: job.state === 'running' ? 'running' : 'ended' },
+    );
+  });
+  return turnRows(attempts, job);
 }
 
-const phase = (name: string, attempt?: number): Recorded => ['lifecycle', { phase: name }, attempt];
-const say = (text: string, attempt?: number): Recorded => ['message', { text }, attempt];
-const think = (text: string): Recorded => ['thinking', { text }];
-const steer = (text: string): Recorded => ['user_message', { text }];
-const fails = (text: string, attempt?: number): Recorded => ['error', { text }, attempt];
+const phase = (name: string, attempt?: number): Recorded => ({ ...spans.happened(name), attempt });
+const say = (words: string, attempt?: number): Recorded => ({ ...spans.text(words), attempt });
+const think = (words: string): Recorded => spans.thinking(words);
+const steer = (words: string): Recorded => spans.ownerMessage(words);
+const fails = (output: string, attempt?: number): Recorded => ({
+  ...spans.happened('error', {}, { output, state: 'failed' }),
+  attempt,
+});
 
-let calls = 0;
+interface CallOptions extends Pick<Recorded, 'attempt' | 'id' | 'parent'> {
+  failed?: boolean;
+  waiting?: boolean;
+}
+
 /** A call and its result, or a call still waiting for one. */
 function call(
   name: string,
   input: Record<string, unknown>,
-  { failed = false, waiting = false, parent = '', id = `call_${++calls}`, attempt = 1 } = {},
+  { failed, waiting, ...place }: CallOptions = {},
 ): Recorded[] {
-  const owner = parent ? { parent_tool_use_id: parent } : {};
-  const start: Recorded = ['tool_use', { id, name, input, ...owner }, attempt];
-  if (waiting) return [start];
-  const result = { tool_use_id: id, content: failed ? 'Exit code 1' : 'ok', is_error: failed };
-  return [start, ['tool_result', { ...result, ...owner }, attempt]];
+  if (waiting) return [{ ...spans.call(name, input, null, { state: 'open' }), ...place }];
+  const state = failed ? 'failed' : 'done';
+  return [{ ...spans.call(name, input, failed ? 'Exit code 1' : 'ok', { state }), ...place }];
 }
-type CallOptions = Parameters<typeof call>[2];
 const run = (command: string, options?: CallOptions) => call('Bash', { command }, options);
 const edit = (file_path: string, options?: CallOptions) =>
   call('Edit', { file_path, old_string: 'a', new_string: 'b' }, options);
@@ -64,9 +72,8 @@ const todo = (options?: CallOptions) =>
 const delegate = (id: string) =>
   call('Agent', { description: 'Look around', prompt: 'Look', subagent_type: 'Explore' }, { id });
 
-const SETUP = ['started', 'workspace_preparing', 'checked_out', 'workspace_ready', 'init'].map(
-  (name) => phase(name),
-);
+const PREPARING: Recorded = { ...phase('workspace_preparing'), state: 'open' };
+const SETUP = ['started', 'workspace_preparing', 'checked_out', 'init'].map((name) => phase(name));
 
 function rowName(row: ChatRow): string {
   if (row.kind === 'step') return row.calls.length > 1 ? `edit x${row.calls.length}` : 'step';
@@ -233,7 +240,7 @@ const WORK: Recorded[] = [
   say('Now the tests.'),
   ...run('pytest', { failed: true }),
 ];
-const ANSWER: Recorded[] = [say('Done.'), ...todo(), phase('result')];
+const ANSWER: Recorded[] = [say('Done.'), ...todo()];
 
 const REALISTIC: Record<string, [Recorded[], Partial<ChatRowOptions>?]> = {
   empty: [[]],
@@ -242,11 +249,10 @@ const REALISTIC: Record<string, [Recorded[], Partial<ChatRowOptions>?]> = {
   failed: [[...WORK, fails('The model provider refused the request')]],
   stopped: [[...WORK, phase('cancelled_by_owner')]],
   live: [[...WORK, ...run('pytest', { waiting: true })], { live: true }],
-  'live setup': [SETUP.slice(0, 2), { live: true }],
-  'failed setup': [[...SETUP.slice(0, 2), fails('setup failed (1)')]],
-  'only bookkeeping': [[...todo(), phase('result')]],
+  'live setup': [[SETUP[0], PREPARING], { live: true }],
+  'failed setup': [[SETUP[0], PREPARING, fails('setup failed (1)')]],
+  'only to-dos': [todo()],
   'only reasoning': [[think('Hm.'), think('Yes.')]],
-  'reasoning without text': [[think(''), ...WORK, think(' '), ...ANSWER], { completed: true }],
   steered: [[...WORK, steer('Also add a flag.'), say('Got it.'), ...edit('a.py'), ...ANSWER]],
   subagents: [
     [
@@ -263,19 +269,15 @@ const REALISTIC: Record<string, [Recorded[], Partial<ChatRowOptions>?]> = {
     ],
     { completed: true },
   ],
-  retried: [
-    [...SETUP, phase('api_retry'), phase('api_retry'), phase('shared_tool_errors_observed')],
-    { live: true },
-  ],
+  retried: [[...SETUP, phase('api_retry'), phase('api_retry')], { live: true }],
   'several attempts': [
     [
       ...SETUP,
       ...edit('a.py'),
-      ['attempt_superseded', {}],
+      phase('attempt_superseded'),
       ...['started', 'workspace_ready', 'init'].map((name) => phase(name, 2)),
       ...edit('a.py', { attempt: 2 }),
       say('Done.', 2),
-      fails('1 tool call(s) failed', 2),
     ],
     { completed: true },
   ],
@@ -304,7 +306,6 @@ function generated(seed: number): Recorded[] {
       const id = `s${seed}_${attempt}_${count}`;
       const options = {
         id,
-        attempt,
         failed: next() < 0.3,
         waiting: next() < 0.1,
         parent: next() < 0.25 ? pick(agents) : '',
@@ -314,7 +315,7 @@ function generated(seed: number): Recorded[] {
       if (kind === 'edit') part.push(...edit(pick(['a.py', 'b.py']), options));
       if (kind === 'write') part.push(...write('a.py'));
       if (kind === 'todo') part.push(...todo(options));
-      if (kind === 'say') part.push(say(pick(['Next.', ' '])));
+      if (kind === 'say') part.push(say('Next.'));
       if (kind === 'think') part.push(think('Hm.'));
       if (kind === 'agent') {
         part.push(...delegate(id));
@@ -327,15 +328,13 @@ function generated(seed: number): Recorded[] {
             phase('api_retry'),
             phase('init'),
             phase('compact_boundary'),
-            phase('result'),
-            fails('1 tool call(s) failed'),
             fails('The provider refused'),
-            ['tool_result', { tool_use_id: 'nobody', content: 'late', is_error: true }],
+            { ...phase('tool_result'), output: 'late', state: 'failed' },
           ]),
         );
     }
-    log.push(...part.map(([type, payload]): Recorded => [type, payload, attempt]));
-    if (attempt < attempts) log.push(['attempt_superseded', {}, attempt]);
+    if (attempt < attempts) part.push(phase('attempt_superseded'));
+    log.push(...part.map((span) => ({ ...span, attempt })));
   }
   return log;
 }
@@ -370,9 +369,9 @@ describe('a level only adds', () => {
 });
 
 describe('the rows of a transcript', () => {
-  it('are one per step, with to-dos, diagnostics and the closing record left out', () => {
+  it('are one per step, with to-dos left out', () => {
     const [log] = REALISTIC.finished;
-    expect(names(shown([...log, fails('1 tool call(s) failed')]))).toEqual([
+    expect(names(shown(log))).toEqual([
       'setup',
       'message: I will look first.',
       'reasoning',
@@ -386,12 +385,6 @@ describe('the rows of a transcript', () => {
       'step',
       'message: Done.',
     ]);
-  });
-
-  it('leave out reasoning without text, whose place is on the row before it', () => {
-    const events = shown([say('Hi.'), think(''), think('Hm.'), think(' '), ...run('ls')]);
-    expect(names(events)).toEqual(['message: Hi.', 'reasoning', 'step']);
-    expect(chatRows(events, { jobId }).map(({ anchors }) => anchors.length)).toEqual([2, 2, 1]);
   });
 
   it('merge neighbouring edits of one file only', () => {
@@ -429,8 +422,8 @@ describe('the rows of a transcript', () => {
   it('keep the anchor of what draws nothing on the row before it, or else the one after', () => {
     const rows = chatRows(shown([...todo(), say('One.'), ...todo(), say('Two.')]), { jobId });
     expect(rows.map((row) => row.anchors)).toEqual([
-      [`${jobId}:e3`, `${jobId}:e1`, `${jobId}:e4`],
-      [`${jobId}:e6`],
+      [`${jobId}:e1:2`, `${jobId}:e1:1`, `${jobId}:e1:3`],
+      [`${jobId}:e1:4`],
     ]);
   });
 
@@ -443,7 +436,7 @@ describe('the rows of a transcript', () => {
     ];
     expect(names(shown(log))).toEqual(told);
     expect(compact(shown(log))).toEqual(told);
-    expect(compact(shown(SETUP.slice(0, 2), RUNNING_JOB), { live: true })).toEqual(['setup']);
+    expect(compact(shown([SETUP[0], PREPARING], RUNNING_JOB), { live: true })).toEqual(['setup']);
   });
 });
 
@@ -499,7 +492,7 @@ describe('Compact', () => {
     const replaced: Recorded[] = [
       ...run('ls'),
       say('An answer that was cut off.'),
-      ['attempt_superseded', {}],
+      phase('attempt_superseded'),
       phase('started', 2),
       phase('workspace_ready', 2),
     ];
@@ -600,11 +593,12 @@ describe('Compact', () => {
 
   const launched = (change: Partial<ToolUseEvent>): AgentEvent[] =>
     shown(delegate('agent_s')).map((event) => ({ ...event, ...change }) as AgentEvent);
+  const inBackground = { structuredOutput: { status: 'async_launched' }, backgroundEnd: 'failed' };
   const errored = JSON.stringify({ agents_states: { thread_1: { status: 'errored' } } });
 
   it.each([
     ['its call failed', launched({ resultState: 'failed' })],
-    ['it failed in the background', launched({ output: undefined, backgroundEnd: 'failed' })],
+    ['it failed in the background', launched(inBackground)],
     ['its state is an error', launched({ output: [errored] })],
   ])('counts a delegated task as failed when %s', (_how, events) => {
     expect(compact(events)).toEqual(['[1 steps, 1 failed]']);
@@ -621,12 +615,10 @@ describe('Compact', () => {
   });
 
   it('counts a stopped or skipped call as a step that did not fail', () => {
-    const [start] = run('sleep 90', { waiting: true, id: 'stopped' });
-    const cancelled: Recorded = [
-      'tool_result',
-      { tool_use_id: 'stopped', is_error: true, native_tool_status: 'cancelled' },
-    ];
-    expect(compact(shown([start, cancelled]))).toEqual(['[1 steps, 0 failed]']);
+    const [ended] = run('sleep 90');
+    const stopped: Recorded = { ...ended, state: 'stopped' };
+    const skipped: Recorded = { ...ended, facts: { status: 'skipped' } };
+    expect(compact(shown([stopped, skipped]))).toEqual(['[2 steps, 0 failed]']);
   });
 
   it('shows a retry only while the running turn waits for it', () => {

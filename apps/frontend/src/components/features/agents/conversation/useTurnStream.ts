@@ -20,7 +20,7 @@ interface TurnFollower extends Pick<TurnStreamListener, 'onAttempt' | 'onRecord'
   /** The turn is over, and all that was stored of it before that was told. */
   onOver: () => void;
   /** The stream was refused for the number that this account has open. */
-  onCapped: () => void;
+  onCapped: (signal: AbortSignal) => void;
   /** What was missed has to be read: the stream failed, or answers again after it did. */
   onGap: () => void;
 }
@@ -32,7 +32,10 @@ export function useTurnStream(
   follower: TurnFollower,
 ): { readonly current: boolean } {
   const latest = useRef(follower);
-  latest.current = follower;
+  // Once a stream left with the page before it was closed, which told that page's follower.
+  useEffect(() => {
+    latest.current = follower;
+  });
   const streaming = useRef(false);
   const failures = useRef(0);
   // The conversation was read because the stream could not connect, and that read may have failed
@@ -86,7 +89,7 @@ export function useTurnStream(
         streaming.current = false;
         const refusal = failure instanceof StreamRefusedError ? failure : undefined;
         if (refusal?.statusCode === 429) {
-          latest.current.onCapped();
+          latest.current.onCapped(signal);
         } else {
           missed.current = true;
           latest.current.onGap();

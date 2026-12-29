@@ -9,8 +9,6 @@ import { RowDisclosureProvider } from './rowDisclosure';
 import { StepEvidence } from './StepEvidence';
 import { DIFF_LINES, FAILED_OUTPUT_LINES, OUTPUT_LINES } from './types';
 
-const jobId = 'ajob_1';
-
 function call(change: Partial<ToolUseEvent> = {}): ToolUseEvent {
   return {
     kind: 'tool_use',
@@ -36,13 +34,13 @@ const edited = (number: number, change: Partial<ToolUseEvent> = {}) =>
     ...change,
   });
 
-function evidence(events: ToolUseEvent[], onInspectEvent?: () => void) {
+function evidence(events: ToolUseEvent[], onInspectCall?: () => void) {
   return (
     <StepEvidence
       calls={events.map((event, index) => ({ event, blockKey: `block:${index}` }))}
       rowKey="row:1"
       title="Run the tests"
-      {...{ jobId, onInspectEvent }}
+      onInspectCall={onInspectCall}
     />
   );
 }
@@ -289,7 +287,7 @@ describe('the way to Trajectory', () => {
     const open = button('Open in Trajectory: Run the tests');
     expect(open).toHaveTextContent(/^Open in Trajectory$/);
     fireEvent.click(open);
-    expect(inspect).toHaveBeenCalledExactlyOnceWith(event, jobId);
+    expect(inspect).toHaveBeenCalledExactlyOnceWith(event);
   });
 
   it('is there for each edit of a merged row', () => {
@@ -298,7 +296,7 @@ describe('the way to Trajectory', () => {
     render(evidence(events, inspect));
     fireEvent.click(button('Show the other 2 edits'));
     fireEvent.click(button('Open in Trajectory: Edit 3 of 3'));
-    expect(inspect).toHaveBeenCalledExactlyOnceWith(events[2], jobId);
+    expect(inspect).toHaveBeenCalledExactlyOnceWith(events[2]);
   });
 
   it('is left out where nothing can open it', () => {

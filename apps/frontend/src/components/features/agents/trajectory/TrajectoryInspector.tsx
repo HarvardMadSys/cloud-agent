@@ -70,7 +70,7 @@ function EventContent({ span: { output, data } }: { span: ToldSpan }) {
   const named = Object.keys(data).length > 0;
   return (
     <>
-      {words || !named ? <TextBlock text={words} what={t('stepDetails.payload')} /> : null}
+      {words || !named ? <TextBlock text={words} what={t('stepDetails.text')} /> : null}
       {named ? <ValueBlock value={data} what={t('stepDetails.payload')} /> : null}
     </>
   );
@@ -122,7 +122,7 @@ function EventStepDetails({
         <Fact label={t('stepDetails.recordedAt')}>{recordedAt(step.at, t)}</Fact>
         {step.kind !== 'user' ? (
           <>
-            <Fact label={t('stepDetails.span')}>{span?.no}</Fact>
+            <Fact label={t('stepDetails.record')}>#{span?.no}</Fact>
             <Fact label={t('stepDetails.attempt')}>{step.attemptNo}</Fact>
           </>
         ) : null}

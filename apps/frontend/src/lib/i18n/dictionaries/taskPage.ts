@@ -55,7 +55,6 @@ export const taskPageEn = english({
   'transcript.callReceived': 'Result received',
   'transcript.callWaiting': 'Waiting for result',
   'transcript.callNotRecorded': 'Result not recorded',
-  'transcript.callUnknown': 'Pairing unknown',
   'transcript.callCancelled': 'Cancelled',
   'transcript.callStopped': 'Stopped by you',
   'transcript.callFailed': 'Call failed',

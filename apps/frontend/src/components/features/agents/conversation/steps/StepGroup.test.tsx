@@ -16,12 +16,11 @@ function read(id: number, change: Partial<ToolUseEvent> = {}): ToolUseEvent {
   return {
     kind: 'tool_use',
     tool: 'Read',
-    id: `call-${id}`,
     detail: `file-${id}.ts`,
     input: { file_path: `src/file-${id}.ts` },
     output: ['1\ta'],
     resultState: 'received',
-    sourceEventId: id,
+    spanId: `1:${id}`,
     ...change,
   };
 }
@@ -30,12 +29,12 @@ const reads = (count: number, from = 1) =>
 const say = (id: number, text: string): AgentEvent => ({
   kind: 'message',
   text,
-  sourceEventId: id,
+  spanId: `1:${id}`,
 });
 const think = (id: number, text: string): AgentEvent => ({
   kind: 'thinking',
   text,
-  sourceEventId: id,
+  spanId: `1:${id}`,
 });
 
 const FAILED: Partial<ToolUseEvent> = {

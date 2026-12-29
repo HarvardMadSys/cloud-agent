@@ -24,6 +24,11 @@ export interface LoadedTurn extends LoadedTask {
   threadId: string;
   /** All that was done in the turn is held: it was over when read, or its stream said so. */
   ended: boolean;
+  /**
+   * The page has begun to draw a later turn: what is held of the attempts after this one is not
+   * whole.
+   */
+  after?: number;
 }
 
 /** What `useAgentJob` holds before its first read. */
@@ -103,6 +108,7 @@ function keepable(
 ): ShownTask | null {
   if (!api || !thread || !loaded || standing === 'refused') return null;
   if (api.id !== jobId || loaded.jobId !== jobId || loaded.reads !== reads) return null;
+  if (loaded.after !== undefined) return null;
   return {
     job: api,
     thread,

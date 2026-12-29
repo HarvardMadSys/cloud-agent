@@ -117,13 +117,6 @@ function publishedPrUrlOf(job: AgentJobApi, facts: ThreadFacts | undefined): str
   return newest && (!own || newest.turnNo > job.turn_no) ? newest.url : own;
 }
 
-/** Whether the main agent wrote anything in the turn. */
-function hasReply(attempts: readonly AttemptLog[]): boolean {
-  return attempts.some(({ spans }) =>
-    spans.some((span) => span.kind === 'text' && span.agent === null),
-  );
-}
-
 /**
  * Whether the shown turn draws its stored messages. A turn copied by fork has no trajectory, so a
  * settled turn without a reply does. An active one does only while it is read and it has replies to
@@ -139,7 +132,7 @@ function showsStoredCopy(
     const stored = facts?.messagesByJob.get(job.id) ?? [];
     return loading && stored.some((message) => message.role !== 'user' || message.mid_turn);
   }
-  return loading || !hasReply(attempts);
+  return loading || !turnRows(attempts, job).some((row) => row.kind === 'message');
 }
 
 export function projectThread(

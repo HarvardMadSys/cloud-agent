@@ -109,6 +109,29 @@ export function EmptyNote({ children }: { children: ReactNode }) {
   return <p className="text-[12px] text-secondary">{children}</p>;
 }
 
+/** How far the page has read what a turn did. */
+export interface Reading {
+  loading: boolean;
+  /** Its last read failed: some of it may be missing. */
+  failed: boolean;
+}
+
+export function Loading() {
+  const t = useT();
+  return (
+    <p role="status" className="text-[12px] text-secondary">
+      {t('measurements.loadingAttempt')}
+    </p>
+  );
+}
+
+/** Says that something is missing only once all of the turn has been read. */
+export function NoneRecorded({ loading, failed, note }: Reading & { note: string }) {
+  const t = useT();
+  if (loading) return <Loading />;
+  return <EmptyNote>{failed ? t('runDetails.recordsUnread') : note}</EmptyNote>;
+}
+
 /** Says that what is above or below it was cut before it was stored. */
 export function TruncationNote({ cut }: { cut: boolean | undefined }) {
   const t = useT();

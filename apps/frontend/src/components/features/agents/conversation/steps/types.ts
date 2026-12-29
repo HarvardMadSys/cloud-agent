@@ -16,7 +16,8 @@ export const FAILED_OUTPUT_LINES = 20;
 /** The first lines of a change its open row shows. */
 export const DIFF_LINES = 12;
 
-export type InspectEvent = (event: AgentEvent, jobId: string) => void;
+/** Opens a call's step in Trajectory. */
+export type InspectCall = (call: ToolUseEvent) => void;
 
 export interface StepCall {
   event: ToolUseEvent;
