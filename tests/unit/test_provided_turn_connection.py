@@ -174,7 +174,7 @@ def _claim_store(connections) -> SimpleNamespace:
         ("codex", "model-2", None),
         ("opencode", "model-1", 200_000),
         ("kilo", "model-1", 200_000),
-        ("claude-code", "model-1", None),
+        ("claude-code", "model-1", 200_000),
     ],
 )
 async def test_an_agent_that_works_by_it_is_told_the_listed_context_size_of_its_model(

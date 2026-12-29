@@ -69,6 +69,13 @@ pythonpath = ["."]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 timeout = 300
+# The limit above raises in the test. A test whose clean-up then waits for ever, for a thread
+# or a program, is not ended by it: this prints where every thread of its process waits. A
+# test with a longer limit of its own can print the same while it still runs.
+faulthandler_timeout = 400
+# A passing test's files go when it ends. pytest keeps the directory of a run that was killed
+# for three days, about 3 GB for one CI job, and the CI machines are shared by many runners.
+tmp_path_retention_policy = "failed"
 addopts = [
   "-ra",
   "--strict-markers",

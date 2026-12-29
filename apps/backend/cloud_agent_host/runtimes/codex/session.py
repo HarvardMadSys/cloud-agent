@@ -76,6 +76,8 @@ from cloud_agent_shared.shared_protocol import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from cloud_agent_shared.interrupted_runs import NumberedTurns
+
 
 #: How long a steer waits for the CLI to say it took the message. Only the turn's
 #: own stream reads the reply, so a steer sent before that stream is read never waits.
@@ -1092,11 +1094,11 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         source_session_id: str,
         operation_id: str,
         source_native_turn_no: int,
-        latest_native_turn_no: int | None = None,
+        numbered: NumberedTurns | None = None,
     ) -> str:
         """Fork Codex through the requested settled native turn, inclusive.
 
-        Refused if the thread does not hold ``latest_native_turn_no`` turns.
+        Refused if the turn cannot be told from the count of the thread's turns.
         """
         if source_session_id != self.runtime.session_id:
             raise DriverError("Codex fork source no longer matches the live thread")
@@ -1114,14 +1116,12 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             # The last turn of a list that was cut may have lost its items.
             turns = message_turns(turns[:-1] if cut else turns)
         # One more than there should be tells a thread that holds too many.
-        wanted = (
-            source_native_turn_no if latest_native_turn_no is None else latest_native_turn_no + 1
-        )
+        wanted = source_native_turn_no if numbered is None else numbered.latest + 1
         if cut and wanted > len(turns or []):
             turns = self._list_turns(source_session_id, operation_id, wanted)
-        if latest_native_turn_no is not None and isinstance(turns, list):
+        if numbered is not None and isinstance(turns, list):
             source_native_turn_no = place_in_history(
-                source_native_turn_no, prompts=len(turns), numbered=latest_native_turn_no
+                source_native_turn_no, prompts=len(turns), numbered=numbered
             )
         if not isinstance(turns, list) or source_native_turn_no > len(turns):
             raise DriverError(

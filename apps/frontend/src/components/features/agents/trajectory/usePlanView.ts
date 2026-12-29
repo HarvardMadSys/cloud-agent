@@ -124,9 +124,9 @@ function keepFocus(sectionKey: string): boolean {
 
 /** What a click, `o` and `O` do to the sections on screen. */
 export function useSectionToggles(
-  { plan, items, folds, topKey }: PlanView,
+  { plan, items, folds }: PlanView,
   selectedKey: string | null,
-  { holdSection, isInView }: Pick<TrajectoryScroll, 'holdSection' | 'isInView'>,
+  { holdSection, isInView, topNow }: Pick<TrajectoryScroll, 'holdSection' | 'isInView' | 'topNow'>,
   /** Told that the reader opens or folds sections, for the list to move with it. */
   onFold: () => void,
 ) {
@@ -153,7 +153,7 @@ export function useSectionToggles(
       ?.closest('[data-section]')
       ?.querySelector<HTMLElement>('[data-section-key]')?.dataset.sectionKey;
     const selected = selectedKey === null ? undefined : plan.sectionOf.get(selectedKey);
-    const top = topKey.current;
+    const top = topNow();
     // A filter can leave out the first step, which a header's key names: match the header itself.
     const atTop = items.find(
       ({ section, rows }) =>

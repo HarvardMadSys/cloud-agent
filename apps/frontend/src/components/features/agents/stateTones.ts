@@ -6,14 +6,6 @@ import type { RunState } from './runState';
  */
 type StateTone = 'live' | 'success' | 'warning' | 'error' | 'quiet';
 
-export const TONE_TEXT: Record<StateTone, string> = {
-  live: 'text-status-info',
-  success: 'text-status-success',
-  warning: 'text-status-warning',
-  error: 'text-status-error',
-  quiet: 'text-muted',
-};
-
 export const TONE_FILL: Record<StateTone, string> = {
   live: 'bg-status-info',
   success: 'bg-status-success',

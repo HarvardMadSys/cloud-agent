@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import secrets
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, Protocol
 
 from cloud_agent.application.model_connections import (
@@ -12,7 +13,7 @@ from cloud_agent.application.model_connections import (
     connection_residency_credential,
     unusable_error,
 )
-from cloud_agent.application.residency import residency_ttl_s
+from cloud_agent.application.residency import free_deleted_places, residency_ttl_s
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import SUCCEEDED, TERMINAL_STATES
@@ -34,6 +35,8 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
 )
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_job
 from cloud_agent_shared.environment import environment_payload
+from cloud_agent_shared.fork_prompt import ForkPrompt, fork_prompt
+from cloud_agent_shared.interrupted_runs import NumberedTurns
 from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.storable_text import storable_text
@@ -385,14 +388,32 @@ async def _end_given_up_fork(
 _COUNTED_RUNTIMES = frozenset({"opencode", "kilo"})
 
 
-def _prompts_to_count(operation: dict[str, Any]) -> int | None:
-    """How many prompts the source's history has to hold, or ``None`` to take it as it is.
+def _numbers_to_count(operation: dict[str, Any]) -> NumberedTurns | None:
+    """What the host compares the source's history with, or ``None`` to take it as it is.
 
     A run that was cut short has a number, though its prompt may not have reached the history.
     """
+    interrupted = (operation.get("interrupted_to", 0), operation.get("interrupted_after", 0))
     if operation.get("interrupted_run") or operation["runtime_id"] in _COUNTED_RUNTIMES:
-        return int(operation["latest_native_turn_no"])
+        return NumberedTurns(int(operation["latest_native_turn_no"]), *interrupted)
     return None
+
+
+def _prompt_to_find(operation: dict[str, Any]) -> ForkPrompt | None:
+    """The prompt that Claude's history is searched for; no other agent is asked to.
+
+    Claude's can hold a message twice that was sent into a run, or have no user record of a slash
+    command, so a count does not find a turn there. None as well if the text cannot be compared.
+    """
+    if operation["runtime_id"] != "claude-code":
+        return None
+    return fork_prompt(
+        str(operation["source_job"]["task_prompt"]),
+        int(operation["prompt_nth"]),
+        int(operation["prompt_of"]),
+        int(operation["prompt_interrupted_to"]),
+        int(operation["prompt_interrupted_after"]),
+    )
 
 
 async def materialize_session_fork(
@@ -509,7 +530,8 @@ async def materialize_session_fork(
             operation_id=operation_id,
             source_native_session_id=str(operation["source_native_session_id"]),
             source_native_turn_no=int(operation["source_native_turn_no"]),
-            latest_native_turn_no=_prompts_to_count(operation),
+            numbered=_numbers_to_count(operation),
+            prompt=_prompt_to_find(operation),
             target_thread_id=str(operation["target_thread_id"]),
             target_slot_id=int(operation["target_resident_slot_id"]),
             source_launch={
@@ -662,15 +684,24 @@ async def _prepared_operation(
     own_workspace: bool,
 ) -> dict[str, Any]:
     """The store's operation for this Fork, or its refusal in the owner's words."""
+    prepare = partial(
+        job_store.session_fork.prepare_session_fork,
+        source_job_id=job_id,
+        user_id=user_id,
+        idempotency_key=idempotency_key or f"generated:{secrets.token_urlsafe(24)}",
+        side_chat=side_chat,
+        rewind=rewind,
+        own_workspace=own_workspace,
+    )
     try:
-        operation = await job_store.session_fork.prepare_session_fork(
-            source_job_id=job_id,
-            user_id=user_id,
-            idempotency_key=idempotency_key or f"generated:{secrets.token_urlsafe(24)}",
-            side_chat=side_chat,
-            rewind=rewind,
-            own_workspace=own_workspace,
-        )
+        try:
+            operation = await prepare()
+        except ForkRefused as refused:
+            if refused.code != "resident_capacity_exhausted" or not await free_deleted_places(
+                job_store, job_id=job_id
+            ):
+                raise
+            operation = await prepare()
     except ForkRefused as refused:
         error_type, message = _PREPARE_REFUSALS[refused.code]
         raise Refused("conflict", error_type, message) from refused

@@ -268,7 +268,9 @@ class HostPool:
         }
         return observation
 
-    async def set_host_slots_desired(self, *, host: str, slots: int | None) -> str:
+    async def set_host_slots_desired(
+        self, *, host: str, slots: int | None, actor_id: str, admin_ip: str
+    ) -> str:
         self.slot_writes.append((host, slots))
         return "ok"
 

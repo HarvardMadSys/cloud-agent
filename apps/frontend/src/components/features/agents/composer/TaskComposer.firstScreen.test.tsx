@@ -25,6 +25,7 @@ import { githubAccessUrl, leaveFor } from '../githubAccess';
 import { TaskComposer } from './TaskComposer';
 import { stubMedia } from '@/lib/mediaTestSupport';
 import { environmentList, globalEnvironment } from '@/test/environments';
+import '@/test/composerParts';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -32,6 +33,7 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: { id: 'alice' } } }),
+  useSignedInAccount: () => 'alice',
 }));
 vi.mock('@/lib/api/agents', () => ({
   createAgentJob: vi.fn(),

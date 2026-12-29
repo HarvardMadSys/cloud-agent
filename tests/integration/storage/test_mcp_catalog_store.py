@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock
 
 import asyncpg.cursor
+import httpx
 import pytest
 from tests.support.db import assert_pool_idle
 
@@ -43,6 +45,27 @@ async def _store(pool, entries: list[dict[str, object]]) -> None:
     encoded = [json.dumps(entry, separators=(",", ":")) for entry in entries]
     batches = [encoded[first : first + 1_000] for first in range(0, len(encoded), 1_000)]
     assert (await catalog.save_mcp_catalog(batches, sync)).saved_at is not None
+
+
+def _page(name: str, cursor: str | None = None) -> httpx.Response:
+    """A Registry page of one server."""
+    official = {"status": "active", "isLatest": True}
+    server = {
+        "server": {"name": name, "version": "1.0.0"},
+        "_meta": {"io.modelcontextprotocol.registry/official": official},
+    }
+    return httpx.Response(200, json={"servers": [server], "metadata": {"nextCursor": cursor}})
+
+
+async def _save_setting(pool, key: str, value: str) -> None:
+    await pool.execute(
+        """UPDATE agent_settings
+           SET revision = revision + 1,
+               "values" = jsonb_set("values", ARRAY[$1::text], to_jsonb($2::text))
+           WHERE id = TRUE""",
+        key,
+        value,
+    )
 
 
 async def _no_session_left_in_a_transaction(pool) -> None:
@@ -157,3 +180,127 @@ async def test_a_load_cancelled_inside_a_fetch_leaves_no_session_in_a_transactio
     assert (catalog.snapshot, fetches) == (None, cancelled_fetch)
     await assert_pool_idle(mcp_pool)
     await _no_session_left_in_a_transaction(mcp_pool)
+
+
+@asynccontextmanager
+async def _stale(pool, registry):
+    """A catalog whose stored directory is due for a scan, which ``registry`` answers."""
+    await _store(pool, [_entry(0)])
+    await pool.execute(
+        "UPDATE agent_mcp_catalog_snapshots SET synced_at = synced_at - interval '2 days'"
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(registry)) as client:
+        yield McpCatalog(PostgresMcpCatalogRepository(pool), client)
+
+
+def _names(catalog: McpCatalog) -> list[str]:
+    return [entry["name"] for entry in catalog.search()["entries"]]
+
+
+async def test_a_scan_survives_a_save_of_another_setting(mcp_pool):
+    async def registry(_: httpx.Request) -> httpx.Response:
+        await _save_setting(mcp_pool, "site.app_name", "Renamed")
+        return _page("com.example/scanned")
+
+    async with _stale(mcp_pool, registry) as catalog:
+        await catalog.refresh()
+
+    assert _names(catalog) == ["com.example/scanned"]
+
+
+async def test_a_scan_is_discarded_by_a_save_of_the_registry_address(mcp_pool):
+    async def registry(_: httpx.Request) -> httpx.Response:
+        await _save_setting(mcp_pool, "mcp_registry_url", "https://other-registry.example")
+        return _page("com.example/scanned")
+
+    async with _stale(mcp_pool, registry) as catalog:
+        with pytest.raises(RuntimeError, match="source fence changed"):
+            await catalog.refresh()
+
+    assert _names(catalog) == ["com.example/server-0"]
+    async with PostgresMcpCatalogRepository(mcp_pool).read_mcp_catalog() as stored:
+        assert stored is not None
+        names = [name async for batch in stored.batches for _, name, _, _ in batch]
+    assert names == ["com.example/server-0"]
+
+
+async def test_an_interrupted_scan_reads_on_after_a_save_of_another_setting(mcp_pool):
+    asked: list[str | None] = []
+
+    def registry(request: httpx.Request) -> httpx.Response:
+        cursor = request.url.params.get("cursor")
+        asked.append(cursor)
+        if cursor is None:
+            return _page("com.example/first", "page-2")
+        return httpx.Response(503) if len(asked) == 2 else _page("com.example/second")
+
+    async with _stale(mcp_pool, registry) as catalog:
+        with pytest.raises(httpx.HTTPStatusError):
+            await catalog.refresh()
+        await _save_setting(mcp_pool, "site.app_name", "Renamed")
+        await catalog.refresh()
+
+    assert asked == [None, "page-2", "page-2"]
+    assert _names(catalog) == ["com.example/first", "com.example/second"]
+
+
+async def test_a_scan_that_lost_takes_the_winner_though_another_setting_was_saved(mcp_pool):
+    async def registry(_: httpx.Request) -> httpx.Response:
+        repository = PostgresMcpCatalogRepository(mcp_pool)
+        newer = await repository.begin_mcp_catalog_sync()
+        winner = json.dumps(_entry(1))
+        assert (await repository.save_mcp_catalog([[winner]], newer)).saved_at is not None
+        await _save_setting(mcp_pool, "site.app_name", "Renamed")
+        return _page("com.example/late")
+
+    async with _stale(mcp_pool, registry) as catalog:
+        await catalog.refresh()
+
+    assert _names(catalog) == ["com.example/server-1"]
+
+
+async def _saved_from_another_address_meanwhile(pool) -> None:
+    """The address changes, another process saves that directory, and the address changes back."""
+    await _save_setting(pool, "mcp_registry_url", "https://other-registry.example")
+    repository = PostgresMcpCatalogRepository(pool)
+    newer = await repository.begin_mcp_catalog_sync()
+    saved = await repository.save_mcp_catalog([[json.dumps(_entry(1))]], newer)
+    assert saved.saved_at is not None
+    await _save_setting(pool, "mcp_registry_url", _REGISTRY)
+
+
+async def test_a_scan_that_a_newer_one_fenced_out_is_not_saved_again(mcp_pool):
+    asked: list[str | None] = []
+
+    async def registry(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.params.get("cursor"))
+        if len(asked) == 1:
+            await _saved_from_another_address_meanwhile(mcp_pool)
+        return _page(f"com.example/scan-{len(asked)}")
+
+    async with _stale(mcp_pool, registry) as catalog:
+        with pytest.raises(RuntimeError, match="source fence changed"):
+            await catalog.refresh()
+        await catalog.refresh()
+
+    assert asked == [None, None]
+    assert _names(catalog) == ["com.example/scan-2"]
+
+
+async def test_an_interrupted_scan_that_a_newer_one_fenced_out_starts_again(mcp_pool):
+    asked: list[str | None] = []
+
+    def registry(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.params.get("cursor"))
+        if len(asked) == 2:
+            return httpx.Response(503)
+        return _page(f"com.example/page-{len(asked)}", "page-2" if len(asked) == 1 else None)
+
+    async with _stale(mcp_pool, registry) as catalog:
+        with pytest.raises(httpx.HTTPStatusError):
+            await catalog.refresh()
+        await _saved_from_another_address_meanwhile(mcp_pool)
+        await catalog.refresh()
+
+    assert asked == [None, "page-2", None]
+    assert _names(catalog) == ["com.example/page-3"]

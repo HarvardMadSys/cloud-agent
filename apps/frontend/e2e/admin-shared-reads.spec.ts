@@ -82,6 +82,8 @@ async function open(page: Page, section: string) {
 }
 
 const setupNotice = (page: Page) => page.getByText('Administrator setup required: Sign-in.');
+const review = (page: Page) => page.getByRole('button', { name: 'Review', exact: true });
+const save = (page: Page) => page.getByRole('dialog').getByRole('button', { name: 'Save' });
 const queueNotice = (page: Page) => page.getByText('Turns are not starting.');
 
 test('five admin pages share one settings read and one queue read', async ({ page }) => {
@@ -110,21 +112,14 @@ test('Settings opens on the shared answer, and a read that lands keeps the edit'
     await route.fulfill({ json: settings(1, 'Cloud Agent', ['Sign-in']) });
   };
   await open(page, 'Settings');
-  await page.getByRole('button', { name: 'Edit Branding settings' }).click();
   const name = page.getByRole('textbox', { name: 'Application name' });
   await name.fill('Team Agent');
-  await page.getByRole('button', { name: 'Review Branding changes' }).click();
-  const apply = page.getByRole('dialog').getByRole('button', { name: 'Apply changes' });
-  // The values under review are not yet known to be the current ones.
-  await expect(apply).toBeDisabled();
   release();
-  await expect(apply).toBeEnabled();
-  await page.getByRole('button', { name: 'Back to editing' }).click();
+  await expect(page.getByRole('button', { name: 'Refresh settings' })).toBeEnabled();
   await expect(name).toHaveValue('Team Agent');
-
-  await page.getByRole('button', { name: 'Review Branding changes' }).click();
-  await apply.click();
-  await expect(page.getByText('Branding settings saved.')).toBeVisible();
+  await review(page).click();
+  await save(page).click();
+  await expect(page.getByText('1 setting saved')).toBeVisible();
   const before = reads.filter((read) => read === 'settings').length;
   await open(page, 'Users');
   await expect(queueNotice(page)).toBeVisible();
@@ -136,22 +131,18 @@ test('a save the page was left during shows once the server has made it', async 
   await page.goto('/admin');
   await expect(setupNotice(page)).toBeVisible();
   await open(page, 'Settings');
-  await page.getByRole('button', { name: 'Edit Branding settings' }).click();
   await page.getByRole('textbox', { name: 'Application name' }).fill('Team Agent');
-  await page.getByRole('button', { name: 'Review Branding changes' }).click();
-  saving = new Promise(() => {});
-  await page.getByRole('dialog').getByRole('button', { name: 'Apply changes' }).click();
-  await expect(page.getByRole('button', { name: 'Applying…' })).toBeVisible();
+  await review(page).click();
+  let answer = () => {};
+  saving = new Promise((resolve) => (answer = resolve));
+  await save(page).click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Saving' })).toBeVisible();
 
   // The review covers the page, so it is left as the browser's Back button leaves it.
-  const before = reads.filter((read) => read === 'settings').length;
-  const dropped = page.waitForEvent('requestfailed', (request) => request.method() === 'PUT');
   await page.evaluate(() => window.history.back());
-  await dropped;
+  await page.getByRole('button', { name: 'Leave', exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);
-  // This read still returns the settings from before the save.
-  await expect.poll(() => reads.filter((read) => read === 'settings').length).toBe(before + 1);
   await expect(setupNotice(page)).toBeVisible();
-  answerSettings = (route) => route.fulfill({ json: settings(2, 'Team Agent', []) });
-  await expect(setupNotice(page)).toHaveCount(0, { timeout: 15_000 });
+  answer();
+  await expect(setupNotice(page)).toHaveCount(0);
 });

@@ -94,8 +94,8 @@ class ComputeResourceRepository(Protocol):
         """The saved SSH key every server signs in with, if one is named."""
         ...
 
-    async def set_sign_in_key(self, connection_id: str) -> str:
-        """Name the saved SSH key every server signs in with.
+    async def set_sign_in_key(self, connection_id: str, *, actor_id: str, admin_ip: str) -> str:
+        """Name the saved SSH key every server signs in with, and record the change.
 
         A removal holds the runner policy shared while it checks that nothing
         names the key, so it either finishes first and this refuses, or sees
@@ -108,16 +108,22 @@ class ComputeResourceRepository(Protocol):
         ...
 
     async def set_provider_defaults(
-        self, provider_id: str, defaults: dict[str, Any]
+        self, provider_id: str, defaults: dict[str, Any], *, actor_id: str, admin_ip: str
     ) -> dict[str, Any]:
         """Replace one provider's defaults without disturbing other providers.
 
-        Server setup's saved request, which names the control-plane machine's
-        SSH key, is saved only while that key exists. A removal holds the
-        runner policy shared (through ``lock_compute_entry``) while it checks
-        that nothing names the key, so it either finishes first and this
-        refuses, or sees these defaults. The key is read at the path the
-        removal checks, so no writer can leave the check out.
+        The fields that changed are recorded in the same transaction.
+        """
+        ...
+
+    async def save_setup_request(self, saved: dict[str, Any]) -> None:
+        """Keep Server setup's request, under ``automatic_setup``, as the next run's defaults.
+
+        The request names the control-plane machine's SSH key, and is saved
+        only while that key exists. A removal holds the runner policy shared
+        (through ``lock_compute_entry``) while it checks that nothing names
+        the key, so it either finishes first and this refuses, or sees this
+        request. The key is read at the path the removal checks.
         """
         ...
 
@@ -292,9 +298,10 @@ class ComputeResourceRepository(Protocol):
         expected_revision: int,
         policy: dict[str, Any],
         profile_snapshots: dict[str, dict[str, Any]],
-        requested_by: str | None,
+        actor_id: str,
+        admin_ip: str,
     ) -> dict[str, Any]:
-        """Compare-and-swap policy and its profile reservations atomically."""
+        """Compare-and-swap policy and its profile reservations atomically, and record it."""
         ...
 
     async def list_reserved_deployment_profiles(self) -> list[str]:

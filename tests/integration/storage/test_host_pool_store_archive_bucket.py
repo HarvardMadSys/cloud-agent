@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from tests.support.admin_sandboxes import seed
+from tests.support.audit import BY_ADMIN
 from tests.support.host_pool import archive_settings as _archive_settings
 
 from cloud_agent.domain.errors import Refused
@@ -36,13 +37,13 @@ async def test_archive_policy_keeps_another_bucket_and_stores_no_default(
     """
     uri = "s3://example-archives/cloud-agent/sandbox"
     changed = await hosts.set_sandbox_archive_settings(
-        expected_revision=0, settings=_archive_settings(s3_uri=uri)
+        expected_revision=0, settings=_archive_settings(s3_uri=uri), **BY_ADMIN
     )
     assert changed is not None and changed["s3_uri"] == uri
     assert (await hosts.sandbox_archive_settings())["s3_uri"] == uri
 
     back = await hosts.set_sandbox_archive_settings(
-        expected_revision=1, settings=_archive_settings(s3_uri=SANDBOX_ARCHIVE_S3_URI)
+        expected_revision=1, settings=_archive_settings(s3_uri=SANDBOX_ARCHIVE_S3_URI), **BY_ADMIN
     )
     assert back is not None and back["revision"] == 2
     assert back["s3_uri"] == SANDBOX_ARCHIVE_S3_URI
@@ -57,7 +58,7 @@ async def _save(
     hosts: PostgresHostPoolRepository, revision: int, **changes: Any
 ) -> dict[str, Any] | None:
     return await hosts.set_sandbox_archive_settings(
-        expected_revision=revision, settings=_archive_settings(**changes)
+        expected_revision=revision, settings=_archive_settings(**changes), **BY_ADMIN
     )
 
 

@@ -393,11 +393,18 @@ class SandboxRepository(Protocol):
         ...
 
     async def thread_workspace_ready(self, *, thread_id: str) -> bool:
-        """Return whether a retained thread permits owner workspace mutation.
+        """Return whether a retained thread permits its owner a terminal.
 
         The sandbox manager's in-memory suspension is the immediate barrier. This
         durable copy closes sandbox-manager-restart and old-turn-URL gaps: an active
         attempt must have published ``workspace_ready``.
+        """
+        ...
+
+    async def thread_files_ready(self, *, thread_id: str) -> bool:
+        """As :meth:`thread_workspace_ready` for file saves and restores.
+
+        They need no agent session, so a chat that lost its own still permits them.
         """
         ...
 
@@ -710,6 +717,10 @@ class SandboxRepository(Protocol):
         session is known: an earlier turn settled in this container, or ``native_session_id``
         names the one a first turn saved its prompt in. The turn counts as settled, so nothing
         ever sends its prompt again. Otherwise the chat is lost.
+
+        ``interrupted`` without ``lost`` is for a runner that sent no prompt, because it never heard
+        whether the turn was admitted. An admitted turn ends as above, and the chat of any other is
+        released as it was.
 
         ``checkpoint_valid`` is what a failed restore found out about the stored checkpoint:
         whether it is what its record says, or ``None`` when it did not get that far.

@@ -11,10 +11,10 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 import httpx
+from pydantic import ValidationError
 
 from cloud_agent_host.bounded_output import MAX_PROTOCOL_LINE_BYTES, protocol_lines
 from cloud_agent_host.manager_api.models import (
-    EnvironmentSnapshotCaptureRequest,
     SharedAbandonRequest,
     SharedIdleStopRequest,
     SharedKeptLoginRequest,
@@ -41,6 +41,15 @@ from cloud_agent_host.session_lifecycle import (
     resident_start_timeout_s,
 )
 from cloud_agent_host.shared_client import SharedClient
+from cloud_agent_shared.contract.call import REFUSAL_HEADER, NoFields
+from cloud_agent_shared.contract.manager_snapshots import (
+    CAPTURE_SNAPSHOT,
+    DELETE_SNAPSHOTS,
+    SNAPSHOT_IMAGES,
+    EnvironmentSnapshotCaptureRequest,
+    EnvironmentSnapshotDeleteRequest,
+    EnvironmentSnapshotDeletion,
+)
 from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.subscription_models import listed_models
@@ -53,6 +62,7 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
     from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_shared.contract.call import Call, Refusal
 
 
 @dataclass
@@ -111,6 +121,8 @@ class SandboxManagerError(RuntimeError):
     checkpoint_valid: bool | None = None
     #: On a resident start its owner has to sign in for: the sign-ins finished before it.
     sign_ins: int | None = None
+    #: Which of its call's own refusals the answer named; ``None`` for any other failure.
+    refusal: Refusal | None = None
 
     def __str__(self) -> str:
         return self.message
@@ -207,9 +219,10 @@ def _sign_ins(response: httpx.Response) -> int | None:
 def _body(model: BaseModel) -> dict[str, Any]:
     """The JSON body ``model``, built with ``model_construct``, describes.
 
-    The sandbox manager validates it against this same model.
+    The sandbox manager validates it against this same model. A warning about a field of another
+    type would quote its value.
     """
-    return model.model_dump(mode="json")
+    return model.model_dump(mode="json", warnings=False)
 
 
 def _group_identity(
@@ -345,15 +358,21 @@ class SandboxManagerClient:
         *,
         refused: str,
         payload: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
         timeout: float | httpx.Timeout | None = None,
         service: str = "sandbox manager",
+        call: Call[Any, Any] | None = None,
     ) -> dict[str, Any]:
-        """Run one ordinary request and return its JSON object."""
+        """Run one ordinary request and return its JSON object.
+
+        ``call`` is the shared declaration of the request, once it has one.
+        """
         invalid = f"{service} returned invalid data"
         try:
             response = self._client.request(
                 method,
                 f"{self._base_url}{path}",
+                params=params,
                 json=payload,
                 timeout=self._client.timeout if timeout is None else timeout,
             )
@@ -375,6 +394,9 @@ class SandboxManagerClient:
                     response.headers.get(CHECKPOINT_VALID_HEADER, "")
                 ),
                 sign_ins=_sign_ins(response),
+                refusal=None
+                if call is None
+                else call.refusal(response.status_code, response.headers.get(REFUSAL_HEADER)),
             )
         try:
             body = response.json()
@@ -383,6 +405,34 @@ class SandboxManagerClient:
         if not isinstance(body, dict):
             raise SandboxManagerError(502, invalid)
         return body
+
+    def _send[Request: BaseModel, Answer: BaseModel](
+        self,
+        call: Call[Request, Answer],
+        request: Request,
+        *,
+        timeout: float | httpx.Timeout | None = None,
+        **path_values: str,
+    ) -> Answer:
+        """Send ``request`` as ``call`` says, and read the answer as its type.
+
+        ``timeout`` is the caller's own, for one that has less time than the call allows.
+        """
+        path = call.url_path(**path_values)
+        body = self._request_object(
+            call.method,
+            path,
+            params=call.query(request),
+            payload=call.body(request),
+            timeout=call.timeout_s if timeout is None else timeout,
+            refused=f"sandbox manager refused {path}",
+            call=call,
+        )
+        try:
+            return call.answer.model_validate(body)
+        except ValidationError:
+            # Its text quotes the answer, which can hold a credential.
+            raise SandboxManagerError(502, "sandbox manager returned invalid data") from None
 
     def _shared_request(
         self,
@@ -507,17 +557,6 @@ class SandboxManagerClient:
             ),
         )
 
-    def _manager_post(
-        self, path: str, payload: dict[str, Any], *, timeout: float
-    ) -> dict[str, Any]:
-        return self._request_object(
-            "POST",
-            path,
-            payload=payload,
-            timeout=timeout,
-            refused=f"sandbox manager refused {path}",
-        )
-
     def capture_environment_snapshot(
         self,
         *,
@@ -529,39 +568,39 @@ class SandboxManagerClient:
         snapshot_id: str,
     ) -> dict[str, Any]:
         """Have the sandbox manager commit and upload a stopped environment run's container."""
-        return self._manager_post(
-            "/environment-snapshots/capture",
-            _body(
-                EnvironmentSnapshotCaptureRequest.model_construct(
-                    run_id=run_id,
-                    lease_generation=lease_generation,
-                    container_id=container_id,
-                    sandbox_image_digest=sandbox_image_digest,
-                    owner=owner,
-                    snapshot_id=snapshot_id,
-                )
+        receipt = self._send(
+            CAPTURE_SNAPSHOT,
+            EnvironmentSnapshotCaptureRequest.model_construct(
+                run_id=run_id,
+                lease_generation=lease_generation,
+                container_id=container_id,
+                sandbox_image_digest=sandbox_image_digest,
+                owner=owner,
+                snapshot_id=snapshot_id,
             ),
-            # Commit, export and upload of a large installation take a while.
-            timeout=1800,
         )
+        return receipt.model_dump(exclude_unset=True)
 
     def delete_environment_snapshots(
         self, snapshots: builtins.list[dict[str, Any]]
     ) -> builtins.list[str]:
-        """Drop retired snapshots here; return those whose stored object was deleted."""
-        body = self._manager_post(
-            "/environment-snapshots/delete", {"snapshots": snapshots}, timeout=300
-        )
-        deleted = body.get("deleted")
-        return [str(item) for item in deleted] if isinstance(deleted, list) else []
+        """Drop retired snapshots here; return those whose stored object was deleted.
+
+        ``snapshots`` are rows of the control plane's answer, whose release can be a newer one: a
+        field this one does not know is left out. The sandbox manager refuses a row that lacks one
+        it needs or is no object.
+        """
+        named = [
+            EnvironmentSnapshotDeletion.model_construct(**row) if isinstance(row, dict) else row
+            for row in snapshots
+        ]
+        return self._send(
+            DELETE_SNAPSHOTS, EnvironmentSnapshotDeleteRequest.model_construct(snapshots=named)
+        ).deleted
 
     def environment_snapshot_images(self) -> builtins.list[str]:
         """The snapshot ids of the installation snapshot images on this host."""
-        body = self._manager_post("/environment-snapshots/images", {}, timeout=150)
-        found = body.get("snapshot_ids")
-        if not isinstance(found, list):
-            raise SandboxManagerError(502, "sandbox manager returned invalid data")
-        return [str(item) for item in found]
+        return self._send(SNAPSHOT_IMAGES, NoFields()).snapshot_ids
 
     def ensure_shared_resident(
         self,
