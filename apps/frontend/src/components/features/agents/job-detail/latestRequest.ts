@@ -135,7 +135,7 @@ function requestOf(event: StoredEvent): Request | null {
   if (isDelegated(payload)) return null;
   if (CLAUDE_BLOCKS.has(event.event_type)) return claudeRequest(payload);
   if (event.event_type === 'usage') {
-    // Codex's input already holds its cache; pi's does not.
+    // Codex's input already holds its cache; that of pi, OpenCode and Kilo does not.
     if (codexCall(event)) return codexInput(payload.input_tokens, payload.context_window);
     return splitInput(payload.input_tokens, payload.cache_read_tokens, payload.cache_write_tokens);
   }
@@ -144,7 +144,7 @@ function requestOf(event: StoredEvent): Request | null {
 
 /**
  * The size a Claude Code request reported only as its answer ended, for a request whose blocks are
- * held without one (`_claude_size` on the server).
+ * held without one (`_claude_end` on the server).
  */
 function lateRequest(events: readonly StoredEvent[], index: number): Request | null {
   const event = events[index];

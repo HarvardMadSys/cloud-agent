@@ -25,6 +25,7 @@ from cloud_agent_host.runtimes import (
     SERVER_FAILED_PREFIX,
     THINKING,
     TOOL_RESULT,
+    USAGE,
     cut_by_runner,
     one_of,
     raw_payload,
@@ -42,6 +43,7 @@ from cloud_agent_host.runtimes.http_bridge.parts import (
 )
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_FLAG, require, unreadable
 from cloud_agent_host.stream_deltas import StreamDelta
+from cloud_agent_shared.step_usage import step_usage
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -117,6 +119,8 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
         #: What the next compaction to finish was started for.
         self.compaction_trigger: str | None = None
         self.running_output = RunningOutput()
+        #: The ``task`` call that started each subagent's session.
+        self.subagents: dict[str, str] = {}
 
     def set_text(self, part_id: str, message_id: str, text: str) -> None:
         """Keep a text part's whole text so far, and the message it belongs to."""
@@ -161,6 +165,14 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
             self.ids_held.change(added=part_id)
             self.call_parts[call_id] = part_id
         return call_id if self.call_parts[call_id] == part_id or not part_id else part_id
+
+    def note_subagent(self, part: dict[str, Any], state: dict[str, Any], call_id: str) -> None:
+        """Remember whose session a ``task`` call opened, or took up again."""
+        metadata = state.get("metadata")
+        session = metadata.get("sessionId") if isinstance(metadata, dict) else None
+        if part.get("tool") == "task" and isinstance(session, str) and session:
+            self.ids_held.hold_new(session, self.subagents)
+            self.subagents[session] = call_id
 
     def sent(self, command_id: Any) -> bool:
         """Whether a refused command may be this turn's; an earlier turn's can arrive late."""
@@ -587,6 +599,8 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         part = part if isinstance(part, dict) else {}
         part_type = part.get("type")
         part_id = str(part.get("id") or "")
+        if part_type == "step-finish":
+            return self._step_finished(part, line, turn)
         if part_id and part_type:
             turn.note(turn.part_types, part_id, str(part_type))
         if part_type == "text":
@@ -595,15 +609,31 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             if turn.message_roles.get(str(part.get("messageID") or "")) == _SUMMARY:
                 return _raw_row(line)
             return _reasoning_part(part, line)
-        owner = turn.message_roles.get(str(part.get("messageID") or ""))
-        if part_type == "step-finish" and owner != _SUMMARY:
-            turn.cut_off = cut_off(part, self.runtime.name)
         if part_type == "compaction":
             automatic = "auto" if part.get("auto") is True else "manual"
             turn.compaction_trigger = "overflow" if part.get("overflow") is True else automatic
         if part_type == "tool":
             return self._tool_part(part, part_id, line, turn)
         return _raw_row(line)
+
+    def _step_finished(
+        self, part: dict[str, Any], line: str, turn: HttpAgentLiveTurn
+    ) -> HarnessEvent:
+        """Count one finished model request: the agent's, a compaction's, or a subagent's.
+
+        The bridge forwards nothing else of a subagent's session.
+        """
+        usage = step_usage(part)
+        session = part.get("sessionID")
+        if isinstance(session, str) and session != self.runtime.session_id:
+            if usage is None:
+                return HarnessEvent(LINE, raw_line=line)
+            call = turn.subagents.get(session)
+            owner = {"parent_tool_use_id": call} if call else {"agent_thread_id": session}
+            return HarnessEvent(USAGE, {**usage, **owner}, raw_line=line)
+        if turn.message_roles.get(str(part.get("messageID") or "")) != _SUMMARY:
+            turn.cut_off = cut_off(part, self.runtime.name)
+        return _raw_row(line) if usage is None else HarnessEvent(USAGE, usage, raw_line=line)
 
     def _tool_part(
         self, part: dict[str, Any], part_id: str, line: str, turn: HttpAgentLiveTurn
@@ -612,6 +642,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         state = part.get("state")
         state = state if isinstance(state, dict) else {}
         call_id = turn.call_id_of(part, part_id)
+        turn.note_subagent(part, state, call_id)
         status = state.get("status")
         pruned = turn.context.tool_part(self.runtime.name, part, call_id, line)
         if pruned is not None:
