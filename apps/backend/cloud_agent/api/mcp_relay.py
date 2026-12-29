@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, cast
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
+from cloud_agent.api._held_answers import HeldAnswer, RelayedAnswer
 from cloud_agent.api._mcp_relay_callers import (
     authorize_fence,
     host_catalogue,
@@ -38,7 +39,6 @@ from cloud_agent.api._model_relay_limits import (
     RelayLimits,
 )
 from cloud_agent.api._progress_answer import accepts_event_stream
-from cloud_agent.api._relay_response import HeldAnswer, RelayedAnswer
 from cloud_agent.api.deps import app_http_client, get_storage
 from cloud_agent.domain.agent_memory import MemoryTask
 from cloud_agent.logging_utils import get_logger

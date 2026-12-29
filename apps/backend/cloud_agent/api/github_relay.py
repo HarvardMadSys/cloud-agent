@@ -46,8 +46,8 @@ from cloud_agent.api._github_relay_limits import (
     RelaySlot,
 )
 from cloud_agent.api._github_relay_records import CreatedPullRequest, PullRequestRecords
+from cloud_agent.api._held_answers import RelayedAnswer
 from cloud_agent.api._relay_pool import limit_idle_connections
-from cloud_agent.api._relay_response import RelayedAnswer
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.outbound.clients import AddressPolicy, no_cookies, outbound_client

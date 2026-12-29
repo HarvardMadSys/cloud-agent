@@ -23,7 +23,7 @@ from starlette.responses import JSONResponse, RedirectResponse
 
 from cloud_agent import settings
 from cloud_agent.api._admin_router import admin_router
-from cloud_agent.api._relay_response import RelayedAnswer
+from cloud_agent.api._held_answers import RelayedAnswer
 from cloud_agent.api.deps import (
     get_client_ip,
     get_storage,

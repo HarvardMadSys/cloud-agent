@@ -32,14 +32,12 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 
+from cloud_agent.api._held_answers import RelayedAnswer
 from cloud_agent.api._model_relay_charges import (
     CUT_REQUESTS_S,
-    Charge,
     PendingCharges,
     end_tasks,
-    report,
     report_unfinished,
-    write_charge,
 )
 from cloud_agent.api._model_relay_key import check_key, key_refused
 from cloud_agent.api._model_relay_limits import (
@@ -52,7 +50,6 @@ from cloud_agent.api._model_relay_limits import (
     RelayLimits,
 )
 from cloud_agent.api._relay_pool import limit_idle_connections
-from cloud_agent.api._relay_response import RelayedAnswer
 from cloud_agent.api.deps import bearer_token, get_storage
 from cloud_agent.api.services import ModelRelayServices
 from cloud_agent.application.model_connection_check import guard_base_url
@@ -62,6 +59,7 @@ from cloud_agent.application.model_connections import (
     operator_connection_cipher,
 )
 from cloud_agent.application.model_sign_in_secret import secret_headers
+from cloud_agent.application.operator_model_charges import Charge, report, write_charge
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.model_connections import model_paths
 from cloud_agent.domain.model_usage import TokenUsage, UsageReader
