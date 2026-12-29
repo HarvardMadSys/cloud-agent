@@ -102,8 +102,8 @@ HOST  cloud_agent_host/
                 container.sandbox_commands  container.sandbox_files  container.sandbox_markers
                 container.sandbox_terminals
   guard         network  observe
-  engine        action_receipts  container  host_capacity  memory_room  storage_admission
-                storage_attestation
+  engine        action_receipts  container  host_capacity  memory_room  network.network_guard
+                network.network_guard_helper  storage_admission  storage_attestation
   foundation    atomic_file  bounded_output  driver_errors  error_pages  github_relay_env
                 guest_json  harness_event  host_credential  line_guard  logging_utils  loops
                 measurement_delivery  operation_call  project_repositories  refused_call
@@ -126,8 +126,8 @@ HOST  cloud_agent_host/
 | Host | `supervisor` | The life of a sandbox group, with its archives and checkpoints |
 | Host | `sessions` | Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI |
 | Host | `sandbox` | The container of one group: its members, files, terminals and markers |
-| Host | `guard` | The network guard, and the observers of a sandbox |
-| Host | `engine` | Docker and Kata, and facts about the host |
+| Host | `guard` | The network of a group, and the observers of a sandbox |
+| Host | `engine` | Docker and Kata, the host's network rules, and facts about the host |
 | Host | `foundation` | Helpers that need nothing else of the host |
 
 <!-- layers:end -->

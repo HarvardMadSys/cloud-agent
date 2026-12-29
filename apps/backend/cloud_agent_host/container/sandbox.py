@@ -29,6 +29,8 @@ from cloud_agent_host.container.docker_engine import DockerEngine, engine_from_e
 from cloud_agent_host.container.runtime_epoch import check_runtime_state
 from cloud_agent_host.container.runtime_images import DownloadedVersions
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.network import network_guard_helper
+from cloud_agent_host.network.network_guard import VERIFICATION_KEY, HostNetworkGuard
 from cloud_agent_host.request_meter import MeterRecord, MeterRecords
 from cloud_agent_shared.egress import SandboxNetwork, network_from_env
 from cloud_agent_shared.errors import SandboxError
@@ -38,7 +40,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator, Mapping
     from typing import IO
 
-    from cloud_agent_host.network.network_guard import HostNetworkGuard
     from cloud_agent_host.shortened_record import ShortenedRecord
 
 logger = get_logger(__name__)
@@ -633,9 +634,6 @@ class ContainerBackend(SandboxBackend):
     def network_guard(self) -> HostNetworkGuard:
         """The one guard of this process, shared by every manager it builds."""
         if self._network_guard is None:
-            from cloud_agent_host.network import network_guard_helper
-            from cloud_agent_host.network.network_guard import HostNetworkGuard
-
             self._network_guard = HostNetworkGuard(
                 self.require_sandbox_network(),
                 docker_binary=self.docker_binary,
@@ -652,8 +650,6 @@ class ContainerBackend(SandboxBackend):
         than an activation would trust is not taken, and the network check installs and reads back
         the rules itself.
         """
-        from cloud_agent_host.network.network_guard import VERIFICATION_KEY
-
         self._rules_handed_over = self.network_guard().adopt(payload.get(VERIFICATION_KEY))
 
     def base_env(self) -> dict[str, str]:
