@@ -2690,8 +2690,9 @@ on a solid fill with light text written by hand.
 A style rule for every page goes in the file of
 [`src/styles`](../../apps/frontend/src/styles) for what it styles, and inside
 that file's `@layer` where it has one, so that a utility class still overrides
-it. [`globals.css`](../../apps/frontend/src/styles/globals.css) lists the files
-and what each holds.
+it. A rule in a file without `@layer` beats a utility class.
+[`globals.css`](../../apps/frontend/src/styles/globals.css) lists the files and
+what each holds.
 
 A page is put together from the parts in
 [`components/ui`](../../apps/frontend/src/components/ui), so that a control
