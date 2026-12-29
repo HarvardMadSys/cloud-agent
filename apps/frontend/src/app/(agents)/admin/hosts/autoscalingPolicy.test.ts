@@ -541,10 +541,7 @@ describe('autoscalingView: blockers', () => {
 
     expect(
       view({ draft: asDraft(chameleon, DEFAULTS), connections: [unverifiedKey] }).saveBlockers,
-    ).toEqual([
-      'Select a verified Chameleon account connection.',
-      'Check the SSH key Lab key under Accounts & SSH keys.',
-    ]);
+    ).toEqual(['Select a verified Chameleon account connection.', 'Check Lab key under SSH keys.']);
   });
 
   it('orders renewal, then configuration, then enable-only blockers, and reports the timing error on its own', () => {

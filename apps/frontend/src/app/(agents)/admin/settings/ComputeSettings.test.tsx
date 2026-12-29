@@ -1,37 +1,28 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as api from '@/lib/api/compute';
 import type { ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
-import { expectReady } from '@/test/heldRequest';
 import { reviewAndApply, startEditing } from '@/test/reviewedSettings';
 import { connectionFields, providerFields } from '@/test/compute';
 
 import ComputeSettings from './ComputeSettings';
 
-const search = vi.hoisted(() => ({ value: '' }));
-vi.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams(search.value),
-}));
 const pending = () => new Promise<never>(() => {});
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getComputeProviders: vi.fn(),
   getComputeConnections: vi.fn(),
   getComputeServers: vi.fn(),
-  getComputeAutomaticSetup: vi.fn(),
   getCloudLabAutoscaling: vi.fn(),
   getCloudLabDefaults: vi.fn(),
   getChameleonDefaults: vi.fn(),
   saveChameleonDefaults: vi.fn(),
   getCloudLabPreferredNodes: vi.fn(),
-  saveComputeConnection: vi.fn(),
-  validateComputeConnection: vi.fn(),
-  createAutomaticComputeSetup: vi.fn(),
   setComputeSshKey: vi.fn(),
 }));
 
@@ -78,7 +69,6 @@ function renderTab(selected = true, onAccessDenied = vi.fn()) {
 }
 
 beforeEach(() => {
-  search.value = 'tab=compute';
   vi.mocked(api.getComputeProviders).mockResolvedValue(catalog);
   vi.mocked(api.getComputeConnections).mockResolvedValue({ connections: [] });
   vi.mocked(api.getComputeServers).mockResolvedValue({
@@ -87,12 +77,6 @@ beforeEach(() => {
     active_host: null,
     observed_at: '2026-12-13T00:00:00Z',
   });
-  vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
-    available: false,
-    deployment_sha: null,
-    blocked_reasons: [],
-  });
-  // The account list names no auto-scaling use when its read fails.
   vi.mocked(api.getCloudLabAutoscaling).mockRejectedValue(new Error('Not read here.'));
   vi.mocked(api.getCloudLabDefaults).mockImplementation(pending);
   vi.mocked(api.getChameleonDefaults).mockImplementation(pending);
@@ -112,24 +96,66 @@ describe('Settings → Compute', () => {
     expect(api.getCloudLabDefaults).not.toHaveBeenCalled();
 
     show(true);
-    const accounts = await screen.findByRole('heading', { name: 'Accounts & SSH keys' });
-    const setup = screen.getByRole('region', { name: 'Server setup' });
+    const servers = await screen.findByRole('region', { name: 'New servers' });
     const autoscaling = screen.getByRole('region', { name: 'Auto-scaling' });
     const hosted = screen.getByText('Hosted compute services');
     for (const [before, after] of [
-      [setup, accounts],
-      [accounts, hosted],
+      [servers, hosted],
       [hosted, autoscaling],
     ]) {
       expect(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
-    expect(setup).toHaveAttribute('id', 'compute-setting-setup');
-    expect(accounts.closest('section')).toHaveAttribute('id', 'compute-setting-accounts');
+    // Nothing is counted before it is read.
+    expect(await within(servers).findByText('Not prepared')).toBeVisible();
+    for (const [id, name, page] of [
+      ['accounts', 'Cloud accounts', 'cloud-accounts'],
+      ['keys', 'SSH keys', 'ssh-keys'],
+      ['setup', 'Server setup', 'setup'],
+    ]) {
+      const link = within(servers).getByRole('link', { name: `Manage ${name}` });
+      expect(link).toHaveAttribute('href', `/admin/settings/servers/${page}`);
+      // Where links from elsewhere land.
+      expect(document.getElementById(`compute-setting-${id}`)).toContainElement(link);
+    }
     expect(api.getCloudLabDefaults).toHaveBeenCalledOnce();
 
     show(false);
     show(true);
     expect(api.getComputeProviders).toHaveBeenCalledOnce();
+  });
+
+  it('names the accounts and the keys, and counts what is prepared', async () => {
+    const saved = (id: string, provider_id: string): ComputeConnection => ({
+      ...connectionFields,
+      id,
+      name: id,
+      provider_id,
+      configuration: {},
+      status: 'verified',
+      masked_summary: '',
+      revision: 1,
+      blocked_reasons: [],
+    });
+    vi.mocked(api.getComputeProviders).mockResolvedValue({
+      ...catalog,
+      deployment_profiles: [
+        { id: 'one', label: 'One' },
+        { id: 'two', label: 'Two' },
+      ],
+    });
+    vi.mocked(api.getComputeConnections).mockResolvedValue({
+      connections: [
+        saved('lab', 'cloudlab'),
+        saved('tacc', 'chameleon'),
+        saved('key', 'existing_ssh'),
+      ],
+    });
+    renderTab();
+    await waitFor(() =>
+      expect(document.getElementById('compute-setting-accounts')).toHaveTextContent('lab, tacc'),
+    );
+    expect(document.getElementById('compute-setting-keys')).toHaveTextContent('SSH keyskeyManage');
+    expect(document.getElementById('compute-setting-setup')).toHaveTextContent('2 prepared');
   });
 
   it('reads the catalog again once Chameleon defaults are saved, for the forms that start from it', async () => {
@@ -158,118 +184,11 @@ describe('Settings → Compute', () => {
     await waitFor(() => expect(api.getComputeProviders).toHaveBeenCalledTimes(2));
   });
 
-  it('opens the account form that an Add server link names', async () => {
-    search.value = 'tab=compute&add=chameleon';
-    renderTab();
-    const form = await screen.findByRole('form', { name: 'Add account' });
-    expect(within(form).getByRole('combobox')).toHaveTextContent('Chameleon');
-  });
-
   it('hands a refused read to the page', async () => {
     const refusal = new APIError('FORBIDDEN', 'Forbidden', 403);
     vi.mocked(api.getComputeProviders).mockRejectedValue(refusal);
     const { onAccessDenied } = renderTab();
     await waitFor(() => expect(onAccessDenied).toHaveBeenCalledWith(refusal));
-    expect(screen.queryByRole('heading', { name: 'Accounts & SSH keys' })).not.toBeInTheDocument();
-  });
-
-  // No other page adds an SSH key before a server setup exists.
-  it("adds a fresh deployment's control-plane SSH key in Server setup, then reuses it", async () => {
-    vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
-      available: true,
-      deployment_sha: 'c'.repeat(40),
-      blocked_reasons: [],
-      machine_defaults: { control: { address: 'control.example.org' } },
-    });
-    const key: ComputeConnection = {
-      ...connectionFields,
-      id: 'new-key',
-      name: 'Control-plane key',
-      provider_id: 'existing_ssh',
-      configuration: { known_hosts: 'control.example.org ssh-ed25519 AAAAC3Nza' },
-      status: 'verified',
-      masked_summary: 'SSH private key configured',
-      revision: 2,
-      blocked_reasons: [],
-    };
-    vi.mocked(api.saveComputeConnection).mockImplementation(async () => {
-      vi.mocked(api.getComputeConnections).mockResolvedValue({ connections: [key] });
-      return { connection: { ...key, status: 'unverified', revision: 1 } };
-    });
-    vi.mocked(api.validateComputeConnection).mockResolvedValue({ connection: key });
-    // The key Server setup adds becomes the one every server signs in with.
-    vi.mocked(api.setComputeSshKey).mockImplementation(async (id) => {
-      vi.mocked(api.getComputeProviders).mockResolvedValue({ ...catalog, ssh_connection_id: id });
-      return { ssh_connection_id: id };
-    });
-    vi.mocked(api.createAutomaticComputeSetup)
-      .mockRejectedValueOnce(new Error('Try again.'))
-      .mockResolvedValueOnce({} as Awaited<ReturnType<typeof api.createAutomaticComputeSetup>>);
-    renderTab();
-
-    const setup = await screen.findByRole('region', { name: 'Server setup' });
-    const configure = await within(setup).findByRole('button', {
-      name: 'Configure automatically',
-    });
-    await waitFor(() => expectReady(configure));
-    expect(within(setup).getByText('A new key, added below')).toBeInTheDocument();
-    for (const [label, value] of [
-      ['SSH username', 'ops'],
-      ['SSH private key', 'private-key-input'],
-      ['Verified host keys', key.configuration.known_hosts],
-      ['Sandbox network pool', '172.29.0.0/16'],
-      ['Sandbox DNS server', '1.1.1.1'],
-      ['Protected infrastructure networks', '203.0.113.0/24'],
-    ] as const) {
-      fireEvent.change(within(setup).getByLabelText(label), { target: { value } });
-    }
-    fireEvent.click(configure);
-    expect(await within(setup).findByRole('alert')).toHaveTextContent('Try again.');
-    expect(api.setComputeSshKey).toHaveBeenCalledWith('new-key');
-    await waitFor(() => expect(within(setup).getByText('Control-plane key')).toBeVisible());
-    const sshKey = screen.getByRole('region', { name: 'SSH key' });
-    await waitFor(() =>
-      expect(within(sshKey).getByLabelText('SSH key new servers sign in with')).toHaveTextContent(
-        'Control-plane key',
-      ),
-    );
-    expect(vi.mocked(api.createAutomaticComputeSetup).mock.calls[0][0].control).toEqual({
-      connection_id: 'new-key',
-      address: 'control.example.org',
-      port: 22,
-      username: 'ops',
-    });
-    const accounts = screen
-      .getByRole('heading', { name: 'Accounts & SSH keys' })
-      .closest('section')!;
-    expect(await within(accounts).findByText('Used by every new server.')).toBeInTheDocument();
-
-    const control = { connection_id: 'new-key', address: 'control.example.org', port: 22 };
-    vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
-      available: true,
-      deployment_sha: 'c'.repeat(40),
-      blocked_reasons: [],
-      defaults: {
-        control: { ...control, username: 'ops' },
-        chat_network_pool: '172.29.0.0/16',
-        dns_server: '1.1.1.1',
-        protected_cidrs: ['203.0.113.0/24'],
-        slots: 2,
-      },
-    });
-    await act(async () => fireEvent.click(configure));
-    expect(
-      await screen.findByText(/Server setup is saved\. Add servers under/),
-    ).toBeInTheDocument();
-    expect(api.saveComputeConnection).toHaveBeenCalledOnce();
-    expect(vi.mocked(api.createAutomaticComputeSetup).mock.calls[1][0].control).toMatchObject({
-      connection_id: 'new-key',
-    });
-    expect(
-      await within(accounts).findByText('Used by every new server and Server setup.'),
-    ).toBeInTheDocument();
-    expect(
-      within(accounts).queryByRole('button', { name: 'Remove Control-plane key' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Not prepared')).not.toBeInTheDocument();
   });
 });

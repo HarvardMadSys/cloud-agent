@@ -1,0 +1,321 @@
+'use client';
+
+import Link from 'next/link';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
+
+import { ListTable, RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
+import { LIST_AREA } from '@/components/features/admin/list/listFolds';
+import { Bone } from '@/components/ui/Bone';
+import { Button, buttonClass } from '@/components/ui/Button';
+import { Callout } from '@/components/ui/Callout';
+import { Fact, Facts } from '@/components/ui/Facts';
+import { PlusIcon } from '@/components/ui/icons';
+import { RowMenu } from '@/components/ui/RowMenu';
+import { Section } from '@/components/ui/Section';
+import { StatusText, type StatusTone } from '@/components/ui/StatusText';
+import type { ComputeSetup } from '@/lib/api/compute';
+import { useRefocus } from '@/lib/useRefocus';
+
+import { useAdminView } from '../../../adminKept';
+import { AuditActor } from '../../../audit/AuditActor';
+import { DETAIL_LINK, EMPTY_VALUE } from '../../../console';
+import { serverSetup, type ServerSetup } from '../../../reads/connections';
+import { serverHref } from '../../../serverName';
+import { Time } from '../../../shared';
+import { useAdminRead } from '../../../useAdminRead';
+import { NEW_SETUP, SSH_KEYS } from '../addresses';
+import { ENCRYPTION_KEY, SIGNING_KEY } from '../missingKeys';
+import { ServerSettingsPage } from '../ServerSettingsPage';
+import { PrepareDialog, signInKey, unfinishedRun } from './PrepareDialog';
+import { RemoveSetup } from './RemoveSetup';
+
+const ABOUT =
+  'Servers connect to the machine that runs the control plane. Preparing signs in to it over SSH and makes the environment and the tunnel credentials that new servers get.';
+
+/** A revision as it is told apart at a glance. */
+const short = (sha: string) => sha.slice(0, 7);
+
+/** Where what is missing is made, by the control plane's code for it. */
+const FIXES: Record<string, [string, string] | undefined> = {
+  credential_unavailable: ['Set the key', ENCRYPTION_KEY],
+  host_signing_key_missing: ['Set the key', SIGNING_KEY],
+  no_key: ['Create a key', SSH_KEYS],
+};
+
+/** Why servers cannot be prepared, each with the way to what is missing. */
+function missingParts(setup: ServerSetup) {
+  return [
+    ...setup.status.blocked_reasons,
+    ...(signInKey(setup) || unfinishedRun(setup)
+      ? []
+      : [{ code: 'no_key', message: 'New servers have no SSH key to accept yet.' }]),
+  ];
+}
+
+function MissingParts({ parts }: { parts: ReturnType<typeof missingParts> }) {
+  if (parts.length === 0) return null;
+  return (
+    <Callout role="alert" className="space-y-2 text-sm leading-6">
+      {parts.map(({ code, message }) => {
+        const [label, href] = FIXES[code] ?? [];
+        return (
+          <div key={code} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <span className="min-w-0 flex-[1_1_16rem]">{message}</span>
+            {href && (
+              <Link href={href} className={buttonClass('secondary', 'sm')}>
+                {label}
+              </Link>
+            )}
+          </div>
+        );
+      })}
+    </Callout>
+  );
+}
+
+function stateOf(setup: ServerSetup): [string, StatusTone] {
+  if (unfinishedRun(setup)) return ['Not finished', 'warning'];
+  if (!setup.setups.some(({ ready }) => ready)) return ['Not prepared', 'neutral'];
+  return ['Ready', 'success'];
+}
+
+function SetupState({ setup }: { setup: ServerSetup | null }) {
+  // Its line is there from the start, so that the page does not move when it is known.
+  if (!setup) return <span>&nbsp;</span>;
+  const [word, tone] = stateOf(setup);
+  return <StatusText tone={tone}>{word}</StatusText>;
+}
+
+function Release({ setup }: { setup: ServerSetup }) {
+  const service = setup.status.deployment_sha;
+  // Those of a run have one release. The newest is last.
+  const prepared = setup.setups.filter(({ automatic }) => automatic).at(-1)?.deployment_sha;
+  const sha = (value: string) => (
+    <span className="font-mono" title={value}>
+      {short(value)}
+    </span>
+  );
+  if (!prepared) return service ? <>This service runs {sha(service)}</> : <>Not known</>;
+  return (
+    <>
+      {sha(prepared)}
+      {service &&
+        (service === prepared ? (
+          ', the same as this service'
+        ) : (
+          <>, this service runs {sha(service)}</>
+        ))}
+    </>
+  );
+}
+
+/** The lines are there from the start, so that the list under them does not move. */
+function SetupFacts({ setup }: { setup: ServerSetup | null }) {
+  if (setup) return <KnownFacts setup={setup} />;
+  return (
+    <Facts look="columns">
+      {['Last prepared', 'Prepared', 'Release', 'Control plane server'].map((label) => (
+        <Fact key={label} label={label}>
+          <Bone className="my-1 h-4 w-40" />
+        </Fact>
+      ))}
+    </Facts>
+  );
+}
+
+function KnownFacts({ setup }: { setup: ServerSetup }) {
+  const { setups, prepared, status } = setup;
+  const used = setups.filter(({ servers }) => servers.length > 0).length;
+  const control = status.defaults?.control;
+  const address = control?.address ?? status.machine_defaults?.control.address;
+  return (
+    <Facts look="columns">
+      <Fact label="Last prepared">
+        {prepared ? (
+          <>
+            <Time value={prepared.created_at} /> by{' '}
+            <AuditActor actor={prepared} currentUserId={null} />
+          </>
+        ) : (
+          <span className={EMPTY_VALUE}>
+            {setups.some(({ automatic }) => automatic) ? 'Not recorded' : 'Never'}
+          </span>
+        )}
+      </Fact>
+      <Fact label="Prepared">
+        {setups.length}, {used} in use
+      </Fact>
+      <Fact label="Release">
+        <Release setup={setup} />
+      </Fact>
+      <Fact label="Control plane server">
+        {address ? (
+          <span className="font-mono">
+            {control?.username ? `${control.username}@` : ''}
+            {address}
+            {control && control.port !== 22 ? `:${control.port}` : ''}
+          </span>
+        ) : (
+          <span className={EMPTY_VALUE}>Not set</span>
+        )}
+      </Fact>
+    </Facts>
+  );
+}
+
+function UsedBy({ setup }: { setup: ComputeSetup }) {
+  if (setup.servers.length > 0)
+    return (
+      <>
+        {setup.servers.map(({ id, name }, at) => (
+          <span key={id}>
+            {at > 0 && ', '}
+            <Link href={serverHref(id)} className={DETAIL_LINK}>
+              {name}
+            </Link>
+          </span>
+        ))}
+      </>
+    );
+  if (setup.autoscaling) return <>Auto-scaling</>;
+  if (setup.pending) return <>Being prepared</>;
+  return <span className={EMPTY_VALUE}>{setup.ready ? 'Free' : 'Not finished'}</span>;
+}
+
+const RELEASE: ListColumn<ComputeSetup> = {
+  key: 'release',
+  label: 'Release',
+  width: 'w-[25%]',
+  folds: 'phone',
+  cell: ({ deployment_sha: sha }) =>
+    sha ? (
+      <span className="font-mono" title={sha}>
+        {short(sha)}
+      </span>
+    ) : (
+      <span className={EMPTY_VALUE}>Not recorded</span>
+    ),
+};
+
+export default function ServerSetupPage() {
+  const [denied, setDenied] = useState(false);
+  const onDenied = useCallback(() => setDenied(true), []);
+  const read = useAdminRead(useAdminView(serverSetup), 0, onDenied);
+  const { data, error, loading, retry } = read;
+  const [open, setOpen] = useState<'prepare' | ComputeSetup | null>(null);
+  const close = () => setOpen(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const refocus = useRefocus(title, title);
+  // An older control plane does not send them.
+  const releases = data?.setups.some(({ deployment_sha: sha }) => sha) ?? false;
+  const columns = useMemo<ListColumn<ComputeSetup>[]>(
+    () => [
+      {
+        key: 'setup',
+        label: 'Setup',
+        cell: ({ id, label }) => (
+          <>
+            <span className="font-medium text-foreground">{label}</span>
+            <RowLine className="font-mono">{id}</RowLine>
+          </>
+        ),
+      },
+      ...(releases ? [RELEASE] : []),
+      {
+        key: 'uses',
+        label: 'Used by',
+        width: 'w-[30%]',
+        cell: (setup) => <UsedBy setup={setup} />,
+      },
+      {
+        key: 'actions',
+        label: 'Actions',
+        labelHidden: true,
+        width: 'w-14',
+        end: true,
+        cell: (setup) => (
+          <RowMenu
+            label={`Actions for ${setup.label}`}
+            items={[{ label: 'Remove', destructive: true, onSelect: () => setOpen(setup) }]}
+          />
+        ),
+      },
+    ],
+    [releases],
+  );
+
+  const missing = data ? missingParts(data) : [];
+  // Most often they were, so the button has that width while it waits.
+  const again = !data || data.setups.some(({ automatic, ready }) => automatic && ready);
+  return (
+    <ServerSettingsPage
+      title="Server setup"
+      titleRef={title}
+      about={ABOUT}
+      denied={denied}
+      read={read}
+      state={<SetupState setup={data} />}
+      actions={
+        <Button disabled={!data || missing.length > 0} onClick={() => setOpen('prepare')}>
+          {data && unfinishedRun(data) ? 'Try again' : again ? 'Prepare again' : 'Prepare'}
+        </Button>
+      }
+    >
+      <MissingParts parts={missing} />
+      <SetupFacts setup={data} />
+      <Section
+        title="Setups"
+        actions={
+          <Link href={NEW_SETUP} className={buttonClass('ghost', 'sm')}>
+            <PlusIcon size={14} />
+            Add by hand
+          </Link>
+        }
+      >
+        <div className={LIST_AREA}>
+          <ListTable
+            name="admin:server-setups"
+            what="setups"
+            label="Setups"
+            columns={columns}
+            rowKey={({ id }) => id}
+            rows={data?.setups ?? null}
+            loading={loading}
+            error={error}
+            onRetry={retry}
+            empty={<p>No setups yet. A new server needs one.</p>}
+          />
+        </div>
+      </Section>
+      {data && open === 'prepare' && (
+        <PrepareDialog
+          setup={data}
+          again={again}
+          onDone={(prepared) => {
+            close();
+            toast.success(`${prepared} ${prepared === 1 ? 'setup' : 'setups'} prepared`);
+            retry();
+          }}
+          onClose={() => {
+            close();
+            // A run that failed left its state on the control plane.
+            retry();
+          }}
+        />
+      )}
+      {open && open !== 'prepare' && (
+        <RemoveSetup
+          setup={open}
+          onRemoved={() => {
+            close();
+            toast.success(`${open.label} removed`);
+            retry();
+            refocus([]);
+          }}
+          onClose={close}
+        />
+      )}
+    </ServerSettingsPage>
+  );
+}

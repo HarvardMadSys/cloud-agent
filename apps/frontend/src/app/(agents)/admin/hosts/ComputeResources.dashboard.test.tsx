@@ -362,11 +362,11 @@ describe('resource dashboard', () => {
     fireEvent.click(within(addDialog).getByRole('radio', { name: /CloudLab/ }));
     expect(within(addDialog).getByRole('button', { name: 'Create server' })).toBeDisabled();
     expect(within(addDialog).getByRole('alert')).toHaveTextContent(
-      'No server setup is configured. Configure it before this server can run sandboxes.',
+      'No servers are prepared yet. Prepare them before this one can run sandboxes.',
     );
-    expect(within(addDialog).getByRole('link', { name: 'Configure server setup' })).toHaveAttribute(
+    expect(within(addDialog).getByRole('link', { name: 'Prepare servers' })).toHaveAttribute(
       'href',
-      '/admin/settings?tab=compute#compute-setting-setup',
+      '/admin/settings/servers/setup',
     );
     expect(api.createComputeServer).not.toHaveBeenCalled();
   });

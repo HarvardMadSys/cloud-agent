@@ -192,10 +192,9 @@ describe('settings search', () => {
     expect(searchSettingsItems(catalog, 'cloudlab profile_name')).toEqual([
       expect.objectContaining({ tab: 'compute', targetId: 'cloudlab-setting-profile_name' }),
     ]);
-    expect(searchSettingsItems(catalog, 'chameleon').map((item) => item.targetId)).toEqual([
-      'compute-setting-accounts',
-      'compute-setting-autoscaling',
-    ]);
+    expect(
+      searchSettingsItems(catalog, 'chameleon').map((item) => item.href ?? item.targetId),
+    ).toEqual(['compute-setting-autoscaling', '/admin/settings/servers/cloud-accounts']);
   });
 
   it('still finds a setting by the names its one-line summary leaves to the guide', () => {
@@ -265,13 +264,14 @@ describe('settings search', () => {
       runtimes: [],
       archiveAvailable: false,
     });
-    expect(catalog).toHaveLength(10);
-    expect(catalog.filter((item) => item.tab === 'compute')).toHaveLength(9);
+    expect(catalog).toHaveLength(11);
+    expect(catalog.filter((item) => item.tab === 'compute')).toHaveLength(7);
     expect(searchSettingsItems(catalog, 'ADMIN_TOKEN')).toEqual([
       expect.objectContaining({ tab: 'admin-tokens', targetId: 'admin-tokens-setting-list' }),
     ]);
     expect(searchSettingsItems(catalog, 'authorized_keys')).toEqual([
       expect.objectContaining({ targetId: 'compute-setting-ssh-key' }),
+      expect.objectContaining({ href: '/admin/settings/servers/ssh-keys' }),
     ]);
     expect(searchSettingsItems(catalog, 'aws secret')).toEqual([]);
     expect(new Set(items().map((item) => item.id)).size).toBe(items().length);

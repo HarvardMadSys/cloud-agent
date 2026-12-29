@@ -36,7 +36,6 @@ const ALLOWED: Record<string, string[]> = {
   ],
   'several requests in turn, each with a failure of its own': [
     'app/(agents)/admin/hosts/AddComputeServer.tsx',
-    'app/(agents)/admin/hosts/SavedConnections.tsx',
   ],
   'the outcome goes back to the part that asked, which shows it': [
     'app/(agents)/admin/settings/ReviewedEditing.tsx',

@@ -71,7 +71,7 @@ describe('the SSH key new servers sign in with', () => {
     expect(screen.getByLabelText('SSH key new servers sign in with')).toHaveTextContent(
       'No SSH key is saved yet',
     );
-    expect(screen.getByText('Add or generate one under Accounts & SSH keys below.')).toBeVisible();
+    expect(screen.getByText('Create or add one under SSH keys.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Review change' })).toBeDisabled();
 
     vi.mocked(setComputeSshKey).mockRejectedValueOnce(new Error('Choose a saved SSH key.'));

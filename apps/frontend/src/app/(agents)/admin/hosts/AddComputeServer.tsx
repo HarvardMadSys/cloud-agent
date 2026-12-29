@@ -19,13 +19,8 @@ import {
 import { getErrorMessage } from '@/lib/utils/errors';
 import { SECTION_HEADING, Section } from '@/components/ui/Section';
 
-import {
-  credentialChoice,
-  CredentialNotes,
-  CredentialPicker,
-  CREDENTIALS_SETUP,
-  SETUP_SECTION,
-} from './ComputeCredentials';
+import { SERVER_SETUP } from '../settings/servers/addresses';
+import { credentialChoice, CredentialNotes, CredentialPicker } from './ComputeCredentials';
 import { FINE_PRINT, Notice } from '../console';
 import {
   buttonClass,
@@ -546,10 +541,10 @@ export default function AddComputeServer({
         {!deploymentConfigured && !observeOnly && (
           <div role="alert">
             <p className={WARNING_TEXT}>
-              No server setup is configured. Configure it before this server can run sandboxes.
+              No servers are prepared yet. Prepare them before this one can run sandboxes.
             </p>
-            <Link className={`${buttonClass} mt-3`} href={`${CREDENTIALS_SETUP}#${SETUP_SECTION}`}>
-              Configure server setup
+            <Link className={`${buttonClass} mt-3`} href={SERVER_SETUP}>
+              Prepare servers
             </Link>
           </div>
         )}

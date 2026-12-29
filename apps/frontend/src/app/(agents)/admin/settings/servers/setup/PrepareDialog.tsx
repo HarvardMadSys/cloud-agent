@@ -1,0 +1,231 @@
+'use client';
+
+import { useState } from 'react';
+
+import { Button } from '@/components/ui/Button';
+import { DialogFrame } from '@/components/ui/DialogFrame';
+import { ErrorText } from '@/components/ui/ErrorText';
+import { FormField } from '@/components/ui/FormField';
+import { SECTION_HEADING } from '@/components/ui/Section';
+import {
+  createAutomaticComputeSetup,
+  validateComputeConnection,
+  type ComputeConnection,
+} from '@/lib/api/compute';
+import { useAction } from '@/lib/useAction';
+
+import { WARNING_TEXT } from '../../../console';
+import type { ServerSetup } from '../../../reads/connections';
+import {
+  hostKeyWarning,
+  readSavedSetup,
+  saveSetupIntent,
+  setupSignature,
+  type AutomaticSetupParameters,
+} from './setupIntent';
+
+const INPUT = 'ui-input w-full';
+
+/** What the form starts from: the run that did not finish, or else the last one that did. */
+function startOf({ status }: ServerSetup) {
+  const saved = readSavedSetup(status.deployment_sha);
+  const onServer = Boolean(status.pending_request_id && status.defaults);
+  const parameters = onServer ? status.defaults : (saved?.parameters ?? status.defaults);
+  const requestId = (onServer ? status.pending_request_id : saved?.request_id) ?? null;
+  if (!parameters) return { parameters: null, unfinished: null };
+  const signature = setupSignature(parameters);
+  const keyId = parameters.control.connection_id || null;
+  return { parameters, unfinished: requestId ? { requestId, signature, keyId } : null };
+}
+
+/** Whether a prepare run began and did not finish, here or as the control plane knows it. */
+export const unfinishedRun = (setup: ServerSetup) => startOf(setup).unfinished !== null;
+
+/** The key that new servers accept, with which a run signs in to the control plane's machine. */
+export function signInKey({ catalog, connections }: ServerSetup): ComputeConnection | undefined {
+  return connections.find(({ id }) => id === catalog.ssh_connection_id);
+}
+
+function fieldsOf(parameters: AutomaticSetupParameters | null, address: string) {
+  return {
+    address: parameters?.control.address ?? address,
+    port: String(parameters?.control.port ?? 22),
+    username: parameters?.control.username ?? '',
+    pool: parameters?.chat_network_pool ?? '',
+    dns: parameters?.dns_server ?? '',
+    blocked: parameters?.protected_cidrs.join('\n') ?? '',
+    slots: String(parameters?.slots ?? 2),
+  };
+}
+type Fields = ReturnType<typeof fieldsOf>;
+
+/**
+ * Asks once for what a prepare run needs, with what the last one had, and runs it. The dialog stays
+ * until the run ends, which takes minutes. A run that failed is resumed by the same request.
+ */
+export function PrepareDialog({
+  setup,
+  again,
+  onDone,
+  onClose,
+}: {
+  setup: ServerSetup;
+  /** Servers were prepared before. */
+  again: boolean;
+  onDone: (prepared: number) => void;
+  onClose: () => void;
+}) {
+  const [start] = useState(() => startOf(setup));
+  const [fields, setFields] = useState(() =>
+    fieldsOf(start.parameters, setup.status.machine_defaults?.control.address?.trim() ?? ''),
+  );
+  const [unfinished, setUnfinished] = useState(start.unfinished);
+  const { busy, error, run, clear } = useAction();
+  const sending = busy !== false;
+
+  // Resuming keeps the key that the run began with, so that it stays the same request.
+  const keyId = unfinished?.keyId ?? signInKey(setup)?.id;
+  const sshKey = setup.connections.find(({ id }) => id === keyId);
+  const warning = hostKeyWarning(sshKey, fields.address.trim(), Number(fields.port));
+
+  const prepare = async () => {
+    if (!keyId) return;
+    if (sshKey && sshKey.status !== 'verified') await validateComputeConnection(keyId);
+    const parameters: AutomaticSetupParameters = {
+      control: {
+        connection_id: keyId,
+        address: fields.address.trim(),
+        port: Number(fields.port),
+        username: fields.username.trim(),
+      },
+      chat_network_pool: fields.pool.trim(),
+      dns_server: fields.dns.trim(),
+      protected_cidrs: fields.blocked.split(/[\s,]+/).filter(Boolean),
+      slots: Number(fields.slots),
+    };
+    const signature = setupSignature(parameters);
+    const requestId =
+      unfinished?.signature === signature ? unfinished.requestId : crypto.randomUUID();
+    if (setup.status.deployment_sha)
+      saveSetupIntent({
+        deployment_sha: setup.status.deployment_sha,
+        request_id: requestId,
+        parameters,
+      });
+    setUnfinished({ requestId, signature, keyId });
+    const { profiles } = await createAutomaticComputeSetup({
+      ...parameters,
+      request_id: requestId,
+    });
+    saveSetupIntent(null);
+    onDone(profiles.length);
+  };
+
+  const input = (key: keyof Fields) => ({
+    className: INPUT,
+    required: true,
+    readOnly: sending,
+    value: fields[key],
+    onChange: (event: { target: { value: string } }) =>
+      setFields((current) => ({ ...current, [key]: event.target.value })),
+  });
+
+  return (
+    <DialogFrame
+      size="xl"
+      lang="en"
+      title={again ? 'Prepare again?' : 'Prepare servers'}
+      description={
+        again
+          ? 'Servers in use keep what they have. New servers get the new setup. It takes some minutes.'
+          : 'It takes some minutes.'
+      }
+      closeLabel="Close"
+      initialFocus="input"
+      busy={sending}
+      onClose={onClose}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void run(prepare);
+      }}
+      footer={
+        <>
+          <Button onClick={onClose} held={sending}>
+            Cancel
+          </Button>
+          <Button type="submit" look="primary" busy={sending} held={!keyId}>
+            {sending ? 'Preparing…' : unfinished ? 'Try again' : 'Prepare'}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-6">
+        {unfinished && !sending ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm leading-6 text-secondary">
+            <p className="min-w-0 flex-[1_1_16rem]">
+              The last run did not finish. Try again goes on with it.
+            </p>
+            <Button
+              size="sm"
+              onClick={() => {
+                setUnfinished(null);
+                saveSetupIntent(null);
+                clear();
+              }}
+            >
+              Start over
+            </Button>
+          </div>
+        ) : null}
+        <fieldset className="m-0 min-w-0 space-y-4 border-0 p-0">
+          <legend className={`mb-3 ${SECTION_HEADING}`}>New servers</legend>
+          <FormField label="Servers prepared for" hint="2 allows a server and a spare.">
+            <input {...input('slots')} type="number" min={1} max={8} />
+          </FormField>
+          <FormField
+            label="Sandbox networks"
+            hint="An IPv4 range that no host and no site network overlaps."
+          >
+            <input {...input('pool')} />
+          </FormField>
+          <FormField label="DNS server" hint="The IPv4 address of the resolver sandboxes use.">
+            <input {...input('dns')} />
+          </FormField>
+          <FormField
+            label="Blocked networks"
+            hint="IPv4 ranges that sandboxes cannot reach, with commas or one to a line."
+          >
+            <textarea {...input('blocked')} rows={3} />
+          </FormField>
+        </fieldset>
+        <fieldset className="m-0 min-w-0 space-y-4 border-0 p-0">
+          <legend className={`mb-3 ${SECTION_HEADING}`}>Control plane server</legend>
+          <FormField label="SSH user" hint="Needs sudo without a password.">
+            <input {...input('username')} autoComplete="off" />
+          </FormField>
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
+            <FormField label="SSH address">
+              <input {...input('address')} autoComplete="off" />
+            </FormField>
+            <FormField label="SSH port">
+              <input {...input('port')} type="number" min={1} max={65535} />
+            </FormField>
+          </div>
+          <p className="text-sm leading-6 text-secondary">
+            It signs in with the SSH key{' '}
+            <span className="font-medium text-foreground">
+              {sshKey?.name ?? 'that the last run started with'}
+            </span>
+            .
+          </p>
+          {warning ? <p className={WARNING_TEXT}>{warning}</p> : null}
+        </fieldset>
+      </div>
+      {error ? (
+        <ErrorText role="alert" className="mt-4 text-sm">
+          {error}
+        </ErrorText>
+      ) : null}
+    </DialogFrame>
+  );
+}
