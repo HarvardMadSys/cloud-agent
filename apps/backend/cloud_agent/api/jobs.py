@@ -32,9 +32,9 @@ from cloud_agent.application.pending_messages import settle_queue_when_possible
 from cloud_agent.application.terminal_coordination import resume_settled_terminal
 from cloud_agent.application.turn_stop import interrupt_stopped_turn
 from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
+from cloud_agent.domain.goals import GOAL_REPORT_RUNTIMES, GOAL_UNSUPPORTED, GoalConflict
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.goals.controller import start_goal
-from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES, GOAL_UNSUPPORTED, GoalConflict
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.conversations import (
     AgentThreadArchiveResponse,

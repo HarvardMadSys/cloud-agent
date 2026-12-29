@@ -10,8 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from cloud_agent.domain.goals import GoalReport, GoalReportEnvelope
-from cloud_agent.goals.models import MAX_REASON_CHARS
+from cloud_agent.domain.goals import MAX_REASON_CHARS, GoalReport, GoalReportEnvelope
 from cloud_agent.goals.report import (
     GOAL_REPORT_FENCE,
     MAX_EVIDENCE_CHARS,

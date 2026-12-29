@@ -2,10 +2,41 @@
 
 from __future__ import annotations
 
+from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
+
 from pydantic import BaseModel, ConfigDict, Field
 
-from cloud_agent.goals.models import MAX_OBJECTIVE_CHARS, GoalView
+from cloud_agent.domain.goals import (
+    MAX_OBJECTIVE_CHARS,
+    CompletionBasis,
+    GoalPauseReason,
+    GoalState,
+)
 from cloud_agent_shared.storable_fields import DbInteger
+
+
+class GoalLimits(BaseModel):
+    """The goal bounds advertised to clients. Rounds have none."""
+
+    max_objective_chars: int = MAX_OBJECTIVE_CHARS
+
+
+class GoalView(BaseModel):
+    """The conversation's goal as its owner reads it."""
+
+    goal_id: str
+    objective: str
+    state: GoalState
+    revision: int
+    #: ``None`` is no limit, the ordinary case.
+    max_rounds: int | None = None
+    rounds_used: int
+    pause_reason: GoalPauseReason | None = None
+    pause_detail: str | None = None
+    completion_basis: CompletionBasis | None = None
+    completed_by_job_id: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
 
 
 class GoalInput(BaseModel):

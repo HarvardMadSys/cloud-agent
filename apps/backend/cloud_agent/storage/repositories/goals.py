@@ -15,7 +15,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.goals.models import (
+from cloud_agent.domain.goals import (
     MAX_REASON_CHARS,
     GoalConflict,
 )
