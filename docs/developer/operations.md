@@ -2368,9 +2368,9 @@ sharding.
 | `AGENT_RELAY_NETWORK` | derived | Where lifecycle finds the MCP relay: `<COMPOSE_PROJECT>-agent-relays`. It must exist and be `internal`, and no sandbox group joins it. Set it only to name an existing network |
 | `AGENT_RUNNER_HOST` | host name | The enrolled execution environment that the admin placement switch picks between; `sandbox_host.sh` fills it from the host's name. After enrollment the persisted credential decides identity, so editing it renames nothing. Unset keeps the host out of the pool |
 | `AGENT_PHYSICAL_HOST` | `hostname -s` | Display-only name of the physical server. The admin inventory groups hosts by it, and Activity and a turn's page show it where they name a host, with the host ID on hover. Set it explicitly when invoking Compose directly |
-| `AGENT_HOST_SLOTS` | `3` | Turns at once until an admin sets a number on the Servers page; 2 to 128 |
+| `AGENT_HOST_SLOTS` | `3` | Turns at once until an admin sets a number in the server's settings; 2 to 128 |
 | `AGENT_RETAINED_DOCKER_DATA_ROOT` | `/var/lib/docker` | Expected daemon `DockerRootDir`. Keep the default; see [Retained Docker storage](#retained-docker-storage-on-a-host) |
-| `AGENT_HOST_STORAGE_PROBE` | `overlay_root` | Probe behind the Servers page's Storage column; `off` turns it off. See [How full is the sandbox storage?](#how-full-is-the-sandbox-storage) |
+| `AGENT_HOST_STORAGE_PROBE` | `overlay_root` | Probe behind the **Storage** figure on a server's page; `off` turns it off. See [How full is the sandbox storage?](#how-full-is-the-sandbox-storage) |
 | `AGENT_STORAGE_MIN_AVAILABLE_MIB` | `5120` | Bootstrap value for **Storage reserve for new sandboxes**, replaced by the admin setting after the first settings heartbeat. Below it, the host claims only turns of sandboxes it already holds; new chats and restores wait or go to another host. It is an admission guard, not a disk quota |
 | `AGENT_SANDBOX_MCP_URL` | derived | Host only: the MCP-only relay URL as this host's sandboxes see it, derived from the MCP tunnel alias. Never point it at the full control API |
 | `AGENT_MCP_TUNNEL_*` | none | MCP-only listener destination and its own restricted SSH key and known-hosts; see `ENVIRONMENT.md` |
@@ -2555,7 +2555,7 @@ session and CLI process, and members run turns concurrently.
 
 #### Execution slots
 
-Set a host's concurrency on the admin Servers page (**Execution slots**), or with
+Set a host's concurrency in its server's settings (**Turns at once**), or with
 `PUT /admin/agent/runner-hosts/<host>/slots` and `{"slots": N}`; `null` returns
 it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a side chat
 runs beside its parent) to 128. The limit is how many turns the host runs at
@@ -2615,12 +2615,14 @@ the chat is terminal.
 
 #### Removing a server
 
-Open the server's details on the admin Servers page and choose **Remove server**.
-Tick the box and type the server's name to enable **Permanently remove server**;
-the removed records cannot be recovered. Confirming deletes its allocation, nodes, hosts, host settings, capacity history,
-registration tokens, admission holds and compute activity; shared connections,
-deployment profiles, conversations, runs and deleted-sandbox audit records stay.
-First:
+Open the server's page under **Admin → Servers** and choose **Remove from the
+list** in the menu beside its name. The menu offers it once none of the server's
+hosts is at work; **Remove server** there stops a host first. Tick the box and
+type the server's name to enable **Permanently remove server**; the removed
+records cannot be recovered. Confirming deletes its allocation, nodes, hosts,
+host settings, capacity history, registration tokens, admission holds and compute
+activity; shared connections, deployment profiles, conversations, runs and
+deleted-sandbox audit records stay. First:
 
 1. Release its cloud resources (an attached server without release support can
    be removed once its hosts are disabled).
@@ -2630,7 +2632,7 @@ First:
 3. Clear the default placement pin, running attempts and deployment drains.
 
 Removal also refuses with _The external operation is unresolved_ while the
-server's **Activity** tab shows:
+server's **History** shows:
 
 - an operation still running, or waiting to confirm a provider call: wait for
   it, or stop it;
@@ -2703,7 +2705,7 @@ The **Sandbox** tab of **Admin → Settings** holds the sandbox and workspace li
 for every server: turn time limit, repository size limit, container CPU, memory
 and disk, idle timeout, sessions per sandbox, workspace command and file limits,
 and terminal limits (the less common ones under Advanced). The **Sandbox** table
-in a server's details on the Servers page overrides them for that server. The API
+in a server's settings overrides them for that server. The API
 is `PUT /admin/agent/host-settings` and
 `PUT /admin/agent/runner-hosts/<host>/settings` with
 `{"settings": {"<key>": N}}`; `null` clears a key. A server's value wins over the
@@ -2733,7 +2735,7 @@ every other sandbox on the server, so without a limit one tenant can fill it for
 all. Set **Container disk** above 0 once the Docker data root is on XFS with
 project quotas. It is not enforced, but the control plane and runner log
 `agent_untrusted_sandbox_without_disk_quota` when an unlimited server gets an
-untrusted group, and the Servers page shows **No container disk quota**.
+untrusted group, and the server's page shows **No container disk quota**.
 
 #### Restore points
 
@@ -3125,7 +3127,7 @@ permissions, and each object is written once.
 
 #### Restoring a removed host's sandboxes
 
-When a host leaves the pool (**Remove** on the Servers page, or the autoscaler
+When a host leaves the pool (**Remove server** on its page, or the autoscaler
 releasing its node), its credential is revoked, and each stopped group whose
 latest checkpoint still covers it becomes `cold` in the same transaction. A
 checkpoint covers a group when it matches the group's container, generation and
@@ -3318,7 +3320,7 @@ If a turn process cannot start, or exits before taking delivery, the host
 returns the turn with `POST /v1/agent/worker/jobs/<job>/release`, spending no
 attempt; once the CLI has admitted the turn, release is refused, so a prompt
 never runs twice. Consecutive launch failures pause claims with backoff and show
-on the Servers page. Run one runner container per host: scaling it would enroll
+on the server's page. Run one runner container per host: scaling it would enroll
 the host twice. The queue is global FIFO: the oldest turn a host may take starts
 first, whoever owns it. [Running turns per user](#running-turns-per-user) can
 limit how many turns one user runs at once.
@@ -3785,14 +3787,14 @@ never create a blank replacement elsewhere.
 
 ### How full is the sandbox storage?
 
-The Servers table's **Storage** column shows how much of the filesystem holding
+**Storage** on a server's page shows how much of the filesystem holding
 the sandbox writable layers is in use, in `df` terms. It covers the filesystem,
 not one chat; a stopped container still holds its repository, dependencies,
 changes and native session there. The same reading feeds
 **Storage reserve for new sandboxes** (default 5120 MiB): below it, the runner
 claims only turns of sandboxes the host already holds. New chats and restores
-from a checkpoint stay queued for another host. The Servers page gives the reason
-on the host's row until the host reports enough room again, and the host logs
+from a checkpoint stay queued for another host. The server's page gives the reason
+until the host reports enough room again, and the host logs
 `agent_host_storage_low` and `agent_host_storage_recovered`. Free Docker storage
 or lower the reserve to allow new sandboxes
 ([sandbox settings](configuration.md#sandbox-settings-from-the-admin-pages)).
@@ -3804,7 +3806,7 @@ the servers are short of storage or memory, and the queue monitor reports
 adds a server, unless one of its servers was below the reserve before its first
 turn. A test of a repository's environment does not look at the reserve: a host
 below it still runs one, and the test can fail when the disk fills up. A host whose
-file system does not answer for a minute claims nothing, and the Servers page says so.
+file system does not answer for a minute claims nothing, and the server's page says so.
 
 #### What the reading measures
 
@@ -3880,8 +3882,8 @@ minutes, or one minute if a start needs the room. A pause ends early when the
 free memory falls further.
 
 If less than 2 GiB is left all the same, the runner takes no new sandbox until
-3 GiB is free, as it does below the storage reserve. The Servers page gives the
-reason on the host's row, and the host logs `agent_host_memory_low` and
+3 GiB is free, as it does below the storage reserve. The server's page gives the
+reason, and the host logs `agent_host_memory_low` and
 `agent_host_memory_recovered`. Where the memory is smaller than 8 GiB, these
 amounts shrink in proportion.
 
@@ -3932,11 +3934,12 @@ creation time alone: images with the same time may be of different releases.
 ### Which machine runs the jobs
 
 **Admin → Servers** lists every enrolled execution environment with
-authenticated heartbeats, grouped by the physical server it reported. Its
-**New chats** selector picks where a chat with no sandbox is created; the
-default, **Automatic**, lets whichever host polls first take it. Once a group
-exists, only its owning host can claim its turns. Runners pull work, so
-placement is enforced when a runner claims a job:
+authenticated heartbeats, grouped by the physical server it reported. Each server
+has a page of its own, with its load, settings, lease and history. The
+**New chats** selector over the list picks where a chat with no sandbox is
+created; the default, **Automatic**, lets whichever host polls first take it.
+Once a group exists, only its owning host can claim its turns. Runners pull work,
+so placement is enforced when a runner claims a job:
 
 - **The switch is neither preemptive nor a drain.** The new host starts claiming
   chats that have no sandbox yet. Jobs running on the old host finish, holding

@@ -177,9 +177,9 @@ msgstr ""
 
 #: ../developer/operations-compute.md:75
 msgid ""
-"Wherever the console names a saved SSH key (a server's **Access "
-"settings**, **SSH key** and **Accounts & SSH keys** in Settings → "
-"Compute, **Add server**, autoscaling and Server setup), it shows the "
+"Wherever the console names a saved SSH key (**Sign-in to this server** in"
+" a server's settings, **SSH key** and **Accounts & SSH keys** in Settings"
+" → Compute, **Add server**, autoscaling and Server setup), it shows the "
 "key's name, the SHA-256 fingerprint of its public half as `ssh-keygen -l`"
 " prints it, and when the key was added and by whom. `GET /admin/agent"
 "/compute-connections` returns these as `public_key_fingerprint`, "
@@ -188,9 +188,9 @@ msgid ""
 " it, and `null` if that row was never written or could not be read. "
 "Nothing records when a key last signed in to a machine."
 msgstr ""
-"控制台在任何列出已保存 SSH 密钥的地方（服务器的 **Access settings**、Settings → Compute 中的 "
-"**SSH key** 和 **Accounts & SSH keys**、**Add server**、自动扩缩容和 Server "
-"setup），都会显示密钥的名称、其公钥部分的 SHA-256 指纹（与 `ssh-keygen -l` "
+"控制台在任何列出已保存 SSH 密钥的地方（服务器设置里的 **Sign-in to this server**、Settings → "
+"Compute 中的 **SSH key** 和 **Accounts & SSH keys**、**Add server**、自动扩缩容和 "
+"Server setup），都会显示密钥的名称、其公钥部分的 SHA-256 指纹（与 `ssh-keygen -l` "
 "的输出一致），以及密钥的添加时间和添加人。`GET /admin/agent/compute-connections` 以 "
 "`public_key_fingerprint`、`created_at` 和 `added_by` 返回这些信息。`added_by` "
 "是该密钥的 `agent.compute.connection.create` 审计记录中的操作者，名称与 Audit log "
@@ -276,14 +276,14 @@ msgstr ""
 " 节点要等服务器添加后才会创建，所以部署会在它启动后再检查。这项检查的 API 是 `POST "
 "/admin/agent/servers/check`，请求里带上将要添加的服务器的服务商、凭据、配置和存储路径；它不会记录任何东西。"
 
-#: ../developer/operations-compute.md:153
+#: ../developer/operations-compute.md:154
 msgid ""
 "If setup stops after a server is added, the server's **Overview** shows "
-"why, with the same commands, and **Retry setup**. The setup operation "
-"under **Activity** has the same retry."
+"why, with the same commands, and **Retry setup**. The setup operation in "
+"the server's **History** has the same retry."
 msgstr ""
-"如果服务器添加之后部署停了下来，服务器的 **Overview** 会显示原因、同样的命令和 **Retry setup** "
-"按钮。**Activity** 里的部署操作也有同样的重试。"
+"如果服务器添加之后部署停了下来，服务器的 **Overview** 会显示原因、同样的命令和 **Retry setup** 按钮。服务器 "
+"**History** 里的部署操作也有同样的重试。"
 
 #: ../developer/operations-compute.md:157
 msgid "Preferred CloudLab node types"
@@ -1751,19 +1751,19 @@ msgstr ""
 " `PUT /admin/agent/compute-defaults/chameleon` 保存，审计记录为 "
 "`agent.compute.chameleon_defaults.set`。"
 
-#: ../developer/operations-compute.md:720
+#: ../developer/operations-compute.md:721
 msgid ""
 "The server's operation moves through the lease (`pending`, then "
 "`active`), the instance boot and the floating-IP association before "
 "registration. A lease commonly takes a few minutes and a bare-metal boot "
 "ten or more. A lease may last at most seven days, and Chameleon extends "
 "it only within 48 hours of its end, so renewal and replacement work as "
-"for CloudLab within those limits. **Retire/release** deletes the lease, "
+"for CloudLab within those limits. **Release server** deletes the lease, "
 "which removes the instance and the floating IP."
 msgstr ""
 "在注册之前，服务器的操作会依次经过租约（先 `pending`，再 `active`）、实例启动和浮动 IP "
 "关联。租约通常要几分钟，裸金属启动要十分钟或更久。一份租约最长七天，而且 Chameleon 只在租约结束前 48 "
-"小时内允许延期，所以续期和替换在这些限制内与 CloudLab 一样工作。**Retire/release** 会删除租约，同时删掉实例和浮动 "
+"小时内允许延期，所以续期和替换在这些限制内与 CloudLab 一样工作。**Release server** 会删除租约，同时删掉实例和浮动 "
 "IP。"
 
 #: ../developer/operations-compute.md:728
@@ -2144,17 +2144,17 @@ msgstr ""
 msgid "Recovery and release boundaries"
 msgstr "恢复与释放的边界"
 
-#: ../developer/operations-compute.md:916
+#: ../developer/operations-compute.md:918
 msgid ""
 "An operation persists its request ID, parameters, step and resource ID, "
 "so retry the same operation after a browser disconnect or worker restart;"
 " a new request ID creates a new command. **Activity**, and each server's "
-"**Activity** tab, list the 200 most recent operations plus every one "
-"still pending, running, waiting or `unknown`, and any failed or blocked "
+"**History**, list the 200 most recent operations plus every one still "
+"pending, running, waiting or `unknown`, and any failed or blocked "
 "acquisition not confirmed gone."
 msgstr ""
 "每个操作都会持久保存请求 ID、参数、所处步骤和资源 ID，所以浏览器断开或 worker 重启后，重试同一个操作即可；新的请求 ID "
-"会创建新的命令。**Activity** 以及每台服务器的 **Activity** 标签页会列出最近 200 个操作，外加所有仍处于 "
+"会创建新的命令。**Activity** 以及每台服务器的 **History**会列出最近 200 个操作，外加所有仍处于 "
 "pending、running、waiting 或 `unknown` 状态的操作，以及所有尚未确认资源已消失的失败或受阻的获取操作。"
 
 #: ../developer/operations-compute.md:922
@@ -2540,7 +2540,17 @@ msgid "Effect"
 msgstr "效果"
 
 #: ../developer/operations-compute.md
-msgid "`Remove from pool`"
+msgid "`Pause`"
+msgstr ""
+
+#: ../developer/operations-compute.md
+msgid ""
+"The Host takes no new turns, and none for the sandboxes it holds; running"
+" turns finish, and its sandboxes stay. `Resume` puts it back to work."
+msgstr "这台 Host 不再接收新的轮次，它持有的沙箱也不再运行新的轮次；正在运行的轮次会跑完，沙箱保留。`Resume` 让它恢复工作。"
+
+#: ../developer/operations-compute.md
+msgid "`Remove server`"
 msgstr ""
 
 #: ../developer/operations-compute.md
@@ -2563,7 +2573,7 @@ msgstr ""
 " Host 能接收，或者永远无法迁移），页面会先询问；坚持移除的话，它会留在这台 Host 上，直到 Host 回来。"
 
 #: ../developer/operations-compute.md
-msgid "`Cancel removal`"
+msgid "`Keep server`"
 msgstr ""
 
 #: ../developer/operations-compute.md
@@ -2589,13 +2599,16 @@ msgstr ""
 
 #: ../developer/operations-compute.md
 msgid ""
-"Removes an eligible history record. A `cold` sandbox, waiting in its "
+"Under **Unavailable servers and removed Host records**, below the list: "
+"removes an eligible history record. A `cold` sandbox, waiting in its "
 "checkpoint for any Host, does not block it, and neither does one that "
 "never had a container."
-msgstr "删除一条符合条件的历史记录。处于 `cold` 状态、在检查点中等待任意 Host 的沙箱不会阻止删除，从未有过容器的沙箱也不会。"
+msgstr ""
+"在列表下方的 **Unavailable servers and removed Host records** "
+"中：删除一条符合条件的历史记录。处于 `cold` 状态、在检查点中等待任意 Host 的沙箱不会阻止删除，从未有过容器的沙箱也不会。"
 
 #: ../developer/operations-compute.md
-msgid "`Retire/release`"
+msgid "`Release server`"
 msgstr ""
 
 #: ../developer/operations-compute.md
@@ -2610,7 +2623,7 @@ msgstr ""
 "机器没有销毁云资源的能力。"
 
 #: ../developer/operations-compute.md
-msgid "`Remove server`"
+msgid "`Remove from the list`"
 msgstr ""
 
 #: ../developer/operations-compute.md
@@ -2629,14 +2642,13 @@ msgstr ""
 "`unknown` "
 "状态的操作会保留这些记录（见[移除服务器](operations.md#removing-a-server)）。对于服务商无法确认已不存在的机器，强制移除会依据管理员的说法结束这台服务器，不释放任何东西，然后删除其记录。租约已到期的服务器，在服务商确认其已不存在后会自动移除；在租约结束前释放的服务器，则在确认后一小时移除。"
 
-#: ../developer/operations-compute.md:1057
+#: ../developer/operations-compute.md:1060
 msgid ""
-"A Host held by a deployment drain shows `updating`; one drained through "
-"the `/drain` API shows `paused` and offers `Resume new work`. There is no"
-" separate pause action."
+"A Host held by a deployment drain shows `updating`; one paused here or "
+"through the `/drain` API shows `paused` and offers `Resume`."
 msgstr ""
-"被部署排空占用的 Host 显示为 `updating`；通过 `/drain` API 排空的 Host 显示为 `paused`，并提供 "
-"`Resume new work`。没有单独的暂停操作。"
+"被部署排空占用的 Host 显示为 `updating`；在这里或通过 `/drain` API 暂停的 Host 显示为 "
+"`paused`，并提供 `Resume`。"
 
 #: ../developer/operations-compute.md:1061
 msgid ""
@@ -2876,15 +2888,15 @@ msgstr ""
 "`source_sha256`。替换永远不会选用其他版本的部署配置，主机滚动升级会同时推进这两个。保持 Docker 和 containerd "
 "的版本兼容，并把 `data_mount` 设为本地磁盘，例如 `/mydata`。"
 
-#: ../developer/operations-compute.md:1163
+#: ../developer/operations-compute.md:1165
 msgid ""
-"Enable renewal and replacement in Servers → renewal settings, with the "
+"Enable renewal and replacement on the server's **Lease** tab, with the "
 "renewal reason and hardware types in order. The defaults are a "
 "**180-minute replacement lead time** and a **7-day maximum node age**. "
 "Saving the policy does not start a move."
 msgstr ""
-"在 Servers → renewal settings 中启用续期和替换，并按偏好顺序填写续期理由和硬件类型。默认值为 **180 "
-"分钟的替换提前量**和 **7 天的节点最长寿命**。保存策略不会立即开始迁移。"
+"在服务器的 **Lease** 标签页中启用续期和替换，并按偏好顺序填写续期理由和硬件类型。默认值为 **180 分钟的替换提前量**和 **7 "
+"天的节点最长寿命**。保存策略不会立即开始迁移。"
 
 #: ../developer/operations-compute.md:1167
 msgid ""
@@ -3283,14 +3295,14 @@ msgid ""
 "SSH uses its pinned key."
 msgstr "通过已部署的注册端点创建一个节点，确认 SSH 使用的是它固定的密钥。"
 
-#: ../developer/operations-compute.md:1371
+#: ../developer/operations-compute.md:1373
 msgid ""
 "Run Claude Code, a Fork and Codex with files and distinct context "
-"markers, use **Replace node now**, and check native continuation, Fork "
+"markers, use **Replace server**, and check native continuation, Fork "
 "separation, files and container IDs. Repeat across CloudLab sites."
 msgstr ""
-"用带文件和不同上下文标记的 Claude Code、一个 Fork 和 Codex 运行，使用 **Replace node "
-"now**，然后检查原生续接、Fork 隔离、文件和容器 ID。在不同的 CloudLab 站点重复。"
+"用带文件和不同上下文标记的 Claude Code、一个 Fork 和 Codex 运行，使用 **Replace "
+"server**，然后检查原生续接、Fork 隔离、文件和容器 ID。在不同的 CloudLab 站点重复。"
 
 #: ../developer/operations-compute.md:1374
 msgid ""
@@ -3387,4 +3399,3 @@ msgstr ""
 #~ "the node blocks (`inventory_not_empty`). Retry"
 #~ " it once the node is empty."
 #~ msgstr "如果释放在节点上发现了内容，它会受阻（`inventory_not_empty`）。节点清空后重试释放操作。"
-
