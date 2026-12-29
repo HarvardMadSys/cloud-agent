@@ -9,8 +9,8 @@ import type { AdminSecurityChecks, SecurityCheckStatus } from '@/lib/api/adminOv
 
 import { DETAIL_LINK, FINE_PRINT } from '../console';
 import { dateTime } from '../shared';
+import type { PartRead } from '../useAdminRead';
 import { checklistSummary, checkRow, type CheckFix, type CheckRow } from './security';
-import type { PartRead } from './useOverview';
 
 /** The heading's id, for a link that lands on it. */
 export const SECURITY_ID = 'overview-security';

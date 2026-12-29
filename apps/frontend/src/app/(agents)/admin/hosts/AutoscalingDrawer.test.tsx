@@ -1,0 +1,180 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { CloudLabAutoscalingMember, CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
+import { autoscalingMember, autoscalingPool } from '@/test/autoscaling';
+
+import { AutoscalingDrawer } from './AutoscalingDrawer';
+
+afterEach(cleanup);
+
+const NOON = '2026-10-11T12:00:00Z';
+const NAMES = new Map([['a', 'cedar']]);
+
+function open(data: CloudLabAutoscalingSnapshot | null, error: string | null = null) {
+  const onClose = vi.fn();
+  render(<AutoscalingDrawer read={{ data, error }} names={NAMES} onClose={onClose} />);
+  return onClose;
+}
+
+/** A row's value, by its label. */
+const fact = (label: string) =>
+  within(screen.getByLabelText('Now')).getByText(label).closest('div')!.querySelector('dd');
+const server = (name: string) => screen.getByRole('link', { name }).closest('li')!;
+
+type Slots = CloudLabAutoscalingSnapshot['runtime']['slot_status'][number];
+const slots = (id: string, changes: Partial<Slots> = {}): Slots => ({
+  allocation_id: id,
+  host: id,
+  desired_slots: 6,
+  applied_slots: 6,
+  blocker_code: null,
+  readiness: 'ready',
+  ...changes,
+});
+const member = (id: string, changes: Partial<CloudLabAutoscalingMember> = {}) => ({
+  ...autoscalingMember(id),
+  host: `host-${id}`,
+  ...changes,
+});
+
+describe('the drawer of auto-scaling', () => {
+  it('says all that the controller last saw and decided', () => {
+    open({
+      ...autoscalingPool(
+        {},
+        {
+          observed_at: NOON,
+          queue_pressure: 3,
+          pressure_since: NOON,
+          cooldown_until: NOON,
+          last_decision: { action: 'hold', code: 'cooldown', message: 'Turns wait for it.' },
+          last_decision_at: NOON,
+          slot_status: [slots('a'), slots('b', { applied_slots: 4 })],
+        },
+      ),
+      members: [member('a'), member('b'), member('c', { state: 'provisioning' })],
+    });
+    const drawer = screen.getByRole('dialog', { name: 'Auto-scaling' });
+    expect(drawer).toHaveTextContent('Observed');
+    expect(within(drawer).getByText('Waiting')).toBeInTheDocument();
+    expect(within(drawer).getByText('Turns wait for it.')).toBeInTheDocument();
+    expect(fact('Servers')).toHaveTextContent('2 ready, 1 being added');
+    expect(fact('Servers allowed')).toHaveTextContent('2 to 6');
+    expect(fact('Turns at once')).toHaveTextContent('10');
+    expect(fact('Turns for a new server')).toHaveTextContent(/^3 waiting, since Oct/);
+    expect(fact('Last decision')).toHaveTextContent(/^No new server yetOct/);
+    expect(fact('Cooldown')).toHaveTextContent(/^Until Oct/);
+    expect(within(drawer).queryByText('Failed servers')).not.toBeInTheDocument();
+    expect(within(drawer).getByRole('link', { name: 'Settings' })).toHaveAttribute(
+      'href',
+      '/admin/settings?tab=compute#compute-setting-autoscaling',
+    );
+  });
+
+  it('says each server it added, with what keeps it from work', () => {
+    open({
+      ...autoscalingPool(
+        {},
+        {
+          slot_status: [
+            slots('a', { applied_slots: 4 }),
+            slots('b', { blocker_code: 'capacity_stale', readiness: 'unsized' }),
+            slots('quiet', { blocker_code: 'host_heartbeat_stale', readiness: 'silent' }),
+            slots('new', {
+              blocker_code: 'host_not_ready',
+              readiness: 'settling',
+              desired_slots: null,
+              applied_slots: null,
+            }),
+          ],
+        },
+      ),
+      members: [
+        member('gone', { state: 'released' }),
+        member('a', { moving_out: true, latest_operation_message: 'Renewed.' }),
+        member('b'),
+        member('quiet'),
+        member('new', { state: 'provisioning', latest_operation_message: 'Waits for a node.' }),
+      ],
+    });
+    expect(fact('Servers')).toHaveTextContent(
+      '1 ready, 1 without a limit, 1 not reporting, 1 being added',
+    );
+    expect(server('cedar')).toHaveTextContent(
+      'cedarReady, moving outprofile-a · 4 turns at once, changing to 6Renewed.',
+    );
+    expect(screen.getByRole('link', { name: 'cedar' })).toHaveAttribute('href', '/admin/servers/a');
+    expect(server('host-b')).toHaveTextContent('the last report of its host is old.');
+    expect(server('host-quiet')).toHaveTextContent('Not reporting');
+    expect(server('host-quiet')).toHaveTextContent('it still takes a place under the maximum');
+    // It has no host to have a limit yet.
+    expect(server('host-new')).toHaveTextContent(
+      /^host-newBeing addedprofile-aWaits for a node\.$/,
+    );
+
+    expect(screen.queryByRole('link', { name: 'host-gone' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show 1 removed' }));
+    expect(server('host-gone')).toHaveTextContent(/^host-goneRemovedprofile-a$/);
+  });
+
+  it('says what it gave up on and why, and each thing once', () => {
+    const failed_servers = { count: 2, unplaced: 1, reason: 'No SSH keys.', failed_at: NOON };
+    const members = [
+      member('a', {
+        state: 'retiring',
+        given_up: true,
+        latest_acquire_failure: 'No SSH keys.',
+        latest_operation_message: 'Deleting it.',
+      }),
+    ];
+    open({
+      ...autoscalingPool({}, { last_decision: { action: 'steady', failed_servers } }),
+      members,
+    });
+    expect(server('cedar')).toHaveTextContent('Given upprofile-aNo SSH keys.Deleting it.');
+    expect(fact('Failed servers')).toHaveTextContent(/^2 in a rowNo SSH keys\.Oct/);
+    expect(fact('No node placed')).toHaveTextContent('1 in a row');
+    cleanup();
+
+    const why = '3 servers in a row failed. Why the last one failed: No SSH keys.';
+    open(
+      autoscalingPool(
+        {},
+        {
+          blocker_code: 'failed_servers',
+          blocker_message: why,
+          last_decision: { action: 'blocked', failed_servers: { ...failed_servers, count: 3 } },
+        },
+      ),
+    );
+    expect(screen.getByText('Stopped')).toBeInTheDocument();
+    expect(screen.getAllByText(/No SSH keys/)).toHaveLength(1);
+    expect(fact('Failed servers')).toHaveTextContent(/^3 in a rowOct/);
+    expect(fact('Last decision')).toHaveTextContent('No new server');
+  });
+
+  it('is plain while it is off, and before the controller has looked', () => {
+    open(autoscalingPool({ enabled: false }, { last_decision: {} }));
+    expect(screen.getByText('Not observed yet')).toBeInTheDocument();
+    expect(fact('Servers')).toHaveTextContent('None');
+    expect(fact('Turns for a new server')).toHaveTextContent('None');
+    expect(fact('Last decision')).toHaveTextContent('None yet');
+    expect(fact('Cooldown')).toHaveTextContent('None');
+    expect(screen.queryByRole('heading', { name: 'Servers it added' })).not.toBeInTheDocument();
+  });
+
+  it('says why there is no newer reading, and closes', () => {
+    const onClose = open(null, 'Could not be read.');
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Could not be read\.$/);
+    expect(screen.queryByLabelText('Now')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalled();
+    cleanup();
+    open(autoscalingPool(), 'Could not be read.');
+    expect(screen.getByRole('alert')).toHaveTextContent('from the previous read');
+    expect(fact('Servers allowed')).toHaveTextContent('2 to 6');
+  });
+});

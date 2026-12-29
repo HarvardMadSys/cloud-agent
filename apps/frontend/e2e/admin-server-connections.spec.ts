@@ -65,8 +65,11 @@ const status = {
 };
 
 const PAGES: Record<string, { reads: Read[]; row: string }> = {
-  'cloud-accounts': { reads: ['connections', 'providers', 'servers'], row: 'account 3' },
-  'ssh-keys': { reads: ['servers', 'connections', 'providers'], row: 'key 3' },
+  'cloud-accounts': {
+    reads: ['connections', 'providers', 'autoscaling', 'servers'],
+    row: 'account 3',
+  },
+  'ssh-keys': { reads: ['servers', 'connections', 'autoscaling', 'providers'], row: 'key 3' },
   setup: { reads: ['providers', 'connections', 'audit'], row: 'Prepared 5' },
 };
 

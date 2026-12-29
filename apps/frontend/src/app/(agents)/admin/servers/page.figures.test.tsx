@@ -1,0 +1,143 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { getAdminOverview } from '@/lib/api/adminOverview';
+import { getAdminSandboxes } from '@/lib/api/adminSandboxes';
+import { getCloudLabAutoscaling, getComputeServers } from '@/lib/api/compute';
+import { APIError } from '@/lib/utils/errors';
+import { quietOverview } from '@/test/adminOverview';
+import { autoscalingPool } from '@/test/autoscaling';
+
+import { POOL_REFRESH_MS } from '../hosts/useRunnerPool';
+import AdminServersPage from './page';
+import { answerPool, host, mocked, pool, resetCalls } from './poolTestFixtures';
+
+vi.mock('@/components/providers', () => ({
+  useAuth: () => ({ state: { user: { id: 'admin' } } }),
+}));
+vi.mock('../AdminNavigation', () => ({ AdminNavigation: () => null }));
+vi.mock('@/lib/api/admin', { spy: true });
+vi.mock('@/lib/api/compute', { spy: true });
+vi.mock('@/lib/api/adminOverview');
+vi.mock('@/lib/api/adminSandboxes');
+
+const strip = () => screen.getByLabelText('All servers');
+/** The figure and its note, by the figure's name. */
+const figure = (name: string) =>
+  within(within(strip()).getByText(name).parentElement!)
+    .queryAllByRole('definition')
+    .map((line) => line.textContent);
+const FIGURES = ['Online', 'Turns running', 'Sandboxes', 'Auto-scaling'];
+
+const counted = (total_count: number): Awaited<ReturnType<typeof getAdminSandboxes>> => ({
+  sandboxes: [],
+  next_cursor: null,
+  observed_at: '2026-09-11T12:34:31Z',
+  total_count,
+  change_cursor: null,
+  mode: 'snapshot',
+});
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  resetCalls();
+  answerPool(
+    pool([
+      host({ slots_total: 4, slots_used: 1 }),
+      host({ host: 'runner-b', slots_total: 8, status: 'draining' }),
+      host({ host: 'runner-c', slots_total: 8, status: 'offline' }),
+      host({ host: 'retired', slots_total: 8, status: 'disabled' }),
+    ]),
+  );
+  vi.mocked(getAdminOverview).mockResolvedValue(
+    quietOverview({ turns: { running: 3, waiting: 2 } }),
+  );
+  vi.mocked(getAdminSandboxes).mockImplementation(async (filters) =>
+    counted(filters?.state === 'stopped' ? 109 : 1031),
+  );
+  vi.mocked(getCloudLabAutoscaling).mockResolvedValue(autoscalingPool());
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe('the figures over the servers', () => {
+  it('are all servers together, each with the list behind it', async () => {
+    render(<AdminServersPage />);
+    // Their names stand before anything has answered.
+    for (const name of FIGURES) expect(within(strip()).getByText(name)).toBeInTheDocument();
+    expect(within(strip()).queryAllByRole('link')).toEqual([]);
+
+    await screen.findByRole('link', { name: 'Turns running 3 of 12' });
+    expect(figure('Turns running')).toEqual(['3 of 12', '2 waiting']);
+    expect(figure('Online')).toEqual(['1 of 3', '1 paused, 1 offline']);
+    expect(figure('Sandboxes')).toEqual(['1,031', '109 stopped']);
+    expect(figure('Auto-scaling')).toEqual(['On', '0 added, 6 at most']);
+    const links = within(strip()).getAllByRole('link');
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/admin/activity?level=turns&days=90&state=running',
+      '/admin/sandboxes',
+    ]);
+  });
+
+  it('say that there is no reading rather than show an old one', async () => {
+    render(<AdminServersPage />);
+    await screen.findByRole('button', { name: 'Auto-scaling On' });
+    vi.mocked(getCloudLabAutoscaling).mockRejectedValue(new Error('Not now'));
+    vi.mocked(getAdminOverview).mockResolvedValue(
+      quietOverview({ turns: { running: 5, waiting: 0 } }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(POOL_REFRESH_MS));
+    expect(figure('Turns running')).toEqual(['5 of 12', 'None waiting']);
+    expect(figure('Auto-scaling')).toEqual(['—', 'No reading']);
+    vi.mocked(getCloudLabAutoscaling).mockResolvedValue(autoscalingPool({ enabled: false }));
+    await act(() => vi.advanceTimersByTimeAsync(POOL_REFRESH_MS));
+    expect(figure('Auto-scaling')).toEqual(['Off']);
+  });
+
+  it('open what auto-scaling does, also when it could not be read', async () => {
+    render(<AdminServersPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Auto-scaling On' }));
+    const drawer = screen.getByRole('dialog', { name: 'Auto-scaling' });
+    expect(within(drawer).getByText('2 to 6')).toBeInTheDocument();
+    vi.mocked(getCloudLabAutoscaling).mockRejectedValue(new Error('Not now'));
+    await act(() => vi.advanceTimersByTimeAsync(POOL_REFRESH_MS));
+    // What was read before stays, and is said to be old.
+    expect(within(drawer).getByText('2 to 6')).toBeInTheDocument();
+    expect(within(drawer).getByRole('alert')).toHaveTextContent('from the previous read');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
+    expect(screen.getByText('Auto-scaling').parentElement).toHaveTextContent('No reading');
+    expect(within(strip()).getByRole('button', { name: 'Auto-scaling —' })).toBeInTheDocument();
+  });
+
+  it('say when nothing is wrong, waits or is stopped', async () => {
+    answerPool(pool([host({ slots_total: null })]));
+    vi.mocked(getAdminOverview).mockResolvedValue(quietOverview());
+    vi.mocked(getAdminSandboxes).mockResolvedValue(counted(0));
+    render(<AdminServersPage />);
+    // One server has set no limit, so there is none to the turns.
+    await screen.findByRole('link', { name: 'Turns running 0' });
+    expect(FIGURES.slice(0, 3).map(figure)).toEqual([
+      ['1 of 1', 'None offline'],
+      ['0', 'None waiting'],
+      ['0', 'None stopped'],
+    ]);
+  });
+
+  it('say so when the servers were never read', async () => {
+    vi.mocked(getComputeServers).mockRejectedValue(new Error('Not now'));
+    render(<AdminServersPage />);
+    await screen.findByRole('link', { name: 'Turns running 3 of 12' });
+    expect(figure('Online')).toEqual(['—', 'No reading']);
+  });
+
+  it('close the page once one of them is refused', async () => {
+    vi.mocked(getAdminOverview).mockRejectedValue(new APIError('FORBIDDEN', 'revoked', 403));
+    render(<AdminServersPage />);
+    expect(await screen.findByText('Admin access required')).toBeInTheDocument();
+    expect(mocked.list).toHaveBeenCalled();
+  });
+});

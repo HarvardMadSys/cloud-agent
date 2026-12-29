@@ -3,6 +3,7 @@
 import type { Page } from '@playwright/test';
 import { capacity, GIB, host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
 import type { AgentHostCapacityHistory } from '../src/lib/api/admin';
+import { autoscalingMember, autoscalingPool } from '../src/test/autoscaling';
 
 export type Size = 'none' | 'few' | 'many';
 
@@ -241,6 +242,20 @@ const servers = (size: Size) => ({
   })),
   active_host: null,
   observed_at: iso(0),
+});
+
+const AT_MAXIMUM = {
+  last_decision: {
+    action: 'hold',
+    code: 'at_maximum',
+    message: 'Turns wait, but the pool is at its maximum number of servers (3).',
+  },
+};
+
+/** Off without servers, on with a few, and at its maximum with many. */
+const autoscaling = (size: Size) => ({
+  ...autoscalingPool({ enabled: size !== 'none', max_hosts: 3 }, size === 'many' ? AT_MAXIMUM : {}),
+  members: rows(size, 1, 3, (index) => autoscalingMember(`alloc-${index}`)),
 });
 
 /** The versions each server starts new tasks with. */
@@ -575,6 +590,7 @@ const READS = {
   providers: [`${ADMIN}/compute-providers`, () => providers],
   connections: [`${ADMIN}/compute-connections`, () => ({ connections: [] })],
   operations: [`${ADMIN}/compute-operations`, operations],
+  autoscaling: [`${ADMIN}/compute-autoscaling/cloudlab`, autoscaling],
   sandboxes: [`${ADMIN}/sandboxes?*`, sandboxes],
   tables: [`${ADMIN}/database/tables`, tables],
   pgAdmin: [
@@ -603,7 +619,16 @@ export const PAGES = {
     'week',
   ],
   '/admin/users': ['accounts'],
-  '/admin/servers': ['providers', 'connections', 'servers', 'operations', 'hosts'],
+  '/admin/servers': [
+    'providers',
+    'connections',
+    'servers',
+    'operations',
+    'hosts',
+    'overview',
+    'sandboxes',
+    'autoscaling',
+  ],
   '/admin/servers/alloc-0': [
     'providers',
     'connections',

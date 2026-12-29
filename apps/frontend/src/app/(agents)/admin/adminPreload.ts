@@ -8,8 +8,9 @@ import { auditLog } from './reads/audit';
 import { databaseBackup, databaseTables } from './reads/database';
 import { measurementWriter, profilingControl, profilingRuns, samples } from './reads/measurements';
 import { overviewSummary, recentChanges, securityChecks } from './reads/overview';
-import { sandboxInventory } from './reads/sandboxes';
+import { sandboxCount, sandboxInventory } from './reads/sandboxes';
 import {
+  autoscaling,
   computeConnections,
   computeOperations,
   computeProviders,
@@ -41,6 +42,9 @@ const PRELOADS: Preload[] = [
   (account) => computeProviders.preload(account),
   (account) => computeConnections.preload(account),
   (account) => computeOperations.preload(account),
+  (account) => autoscaling.preload(account),
+  (account) => sandboxCount.preload(account, 'running', false),
+  (account) => sandboxCount.preload(account, 'stopped', false),
   (account) => sandboxInventory.preload(account, 'running', false),
   (account) => {
     const { days, filters } = activitySelection('');

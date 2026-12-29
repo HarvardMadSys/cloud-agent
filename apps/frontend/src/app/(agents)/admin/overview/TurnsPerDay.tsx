@@ -7,10 +7,11 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import type { AdminUsageDay } from '@/lib/api/adminUsage';
 
 import { countOf, number } from '../shared';
+import type { PartRead } from '../useAdminRead';
 import { dayBarClass, isPartialDay, shortDay } from '../usage/dashboard';
 import { OverviewPart } from './OverviewPart';
 import { dayTurnsHref, USAGE_DAYS, usageHref } from './present';
-import type { PartRead, UsageRead } from './useOverview';
+import type { UsageRead } from './useOverview';
 
 /** The bars' room with a count over the highest, then the days' names. */
 const CHART = 'flex h-[13rem] pt-5 [container-type:inline-size]';

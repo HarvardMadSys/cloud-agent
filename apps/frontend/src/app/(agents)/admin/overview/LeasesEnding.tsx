@@ -8,11 +8,11 @@ import type { ComputeOperation } from '@/lib/api/compute';
 
 import { SERVERS_HREF, serverHref } from '../serverName';
 import { timeTitle } from '../shared';
+import type { PartRead } from '../useAdminRead';
 import { OverviewPart } from './OverviewPart';
 import { DAY_MS, leaseLeft, leaseWeeks, soonestLeases } from './present';
 import { leaseNeedsAttention, leaseOutlook, type LeaseOutlook } from './serverAttention';
 import type { OverviewServer, OverviewServers } from './servers';
-import type { PartRead } from './useOverview';
 
 const ROWS = 5;
 
