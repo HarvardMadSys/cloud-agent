@@ -3,6 +3,7 @@
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { FormField } from '@/components/ui/FormField';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { MovingRows } from '@/components/ui/MovingRows';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale, useT } from '@/components/providers';
@@ -33,6 +34,7 @@ import { failure, say, type Translator } from '@/lib/i18n/translate';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { useAction } from '@/lib/useAction';
 import { usePoll } from '@/lib/usePoll';
+import { useRefocus } from '@/lib/useRefocus';
 import { emptyEnvironment, MAX_ENVIRONMENT_NAME } from './emptyEnvironment';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import { OwnerSelect } from './OwnerSelect';
@@ -134,6 +136,27 @@ function RowDescription({
   );
 }
 
+/** Why the list could not be read, until it is. */
+function Unread({
+  failed,
+  readAgain,
+}: {
+  failed: { cause: unknown } | null;
+  readAgain: () => Promise<void>;
+}) {
+  const t = useT();
+  const { busy, run } = useAction();
+  if (!failed) return null;
+  return (
+    <RetryNotice
+      className="mt-4 text-[13px] leading-5"
+      message={say(t, failure(failed.cause, 'common.failed'))}
+      busy={busy}
+      onRetry={() => void run(readAgain)}
+    />
+  );
+}
+
 /** Those you own or administer. */
 async function editableTeams(): Promise<EnvironmentTeam[]> {
   const teams = await listTeams();
@@ -154,7 +177,8 @@ export function EnvironmentManager() {
   const [globals, setGlobals] = useState(kept?.globals ?? emptyEnvironment(null));
   const [repos, setRepos] = useState<string[]>([]);
   const [editing, setEditing] = useState<EnvironmentConfig | null>(null);
-  const { busy, error, run, fail } = useAction((cause) => say(t, failure(cause, 'common.failed')));
+  const { busy, error, run } = useAction((cause) => say(t, failure(cause, 'common.failed')));
+  const [unread, setUnread] = useState<{ cause: unknown } | null>(null);
   const [copying, setCopying] = useState<ListedEnvironment | null>(null);
   const [copyName, setCopyName] = useState('');
   const [copyRepo, setCopyRepo] = useState('');
@@ -171,6 +195,7 @@ export function EnvironmentManager() {
     (rowControl(to) ?? rowMenu(from))?.focus();
   }, [editing]);
   const heading = useRef<HTMLHeadingElement>(null);
+  const toHeading = useRefocus(heading, heading);
   const [removing, setRemoving] = useState<string | null>(null);
   const [discarding, setDiscarding] = useState<string | null>(null);
   const [snapshotsEnabled, setSnapshotsEnabled] = useState(Boolean(kept?.snapshots_enabled));
@@ -188,6 +213,7 @@ export function EnvironmentManager() {
         setItems(result.environments);
         setGlobals(result.globals);
         setSnapshotsEnabled(Boolean(result.snapshots_enabled));
+        setUnread(null);
       } catch (e) {
         // A newer read is on its way and reports for itself.
         if (request === latest.current) throw e;
@@ -206,8 +232,8 @@ export function EnvironmentManager() {
   usePoll(() => load(), building ? 10_000 : null);
   useEffect(() => {
     let active = true;
-    void load({ opening: true }).catch((e) => {
-      if (active) fail(e);
+    void load({ opening: true }).catch((cause) => {
+      if (active) setUnread({ cause });
     });
     void getAgentConfig()
       .then((config) => {
@@ -223,12 +249,18 @@ export function EnvironmentManager() {
     return () => {
       active = false;
     };
-  }, [load, fail]);
+  }, [load]);
   const perform = (action: () => Promise<unknown>) =>
     run(async () => {
       await action();
-      await load();
+      await load().catch((cause) => setUnread({ cause }));
     });
+  const readAgain = () =>
+    load().then(
+      // Once the notice has gone, and Retry with it.
+      () => toHeading([]),
+      (cause) => setUnread({ cause }),
+    );
   const groups = new Map<string, ListedEnvironment[]>();
   for (const item of items ?? []) {
     const repo = item.repo ?? '';
@@ -271,7 +303,7 @@ export function EnvironmentManager() {
         </SettingsGroup>
       </SettingsSection>
 
-      {items === null && !error ? (
+      {items === null && !unread ? (
         <SettingsSection>
           <SettingsLoading>{t('environment.loading')}</SettingsLoading>
         </SettingsSection>
@@ -496,6 +528,7 @@ export function EnvironmentManager() {
           {error}
         </ErrorText>
       ) : null}
+      <Unread failed={unread} readAgain={readAgain} />
       {editing ? (
         <EnvironmentDialog
           initial={editing}
