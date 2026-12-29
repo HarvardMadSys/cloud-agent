@@ -25,15 +25,21 @@ describe('free ports', () => {
   it('passes over a port that is taken, by another program or by itself', async () => {
     const [taken, first, second] = await freePorts(3);
     const other = await listen(taken);
-    const candidates = [taken, first, first, second];
-    expect(await freePorts(2, { candidate: () => candidates.shift() })).toEqual([first, second]);
+    const drawn = [taken, first, first, second];
+    expect(await freePorts(2, { draw: () => drawn.shift() })).toEqual([first, second]);
     await close(other);
+  });
+
+  it('passes over a port that a server which starts later was given', async () => {
+    const [given, free] = await freePorts(2);
+    const drawn = [given, free];
+    expect(await freePorts(1, { besides: [given], draw: () => drawn.shift() })).toEqual([free]);
   });
 
   it('gives up when every port it tries is taken', async () => {
     const [taken] = await freePorts(1);
     const other = await listen(taken);
-    await expect(freePorts(1, { candidate: () => taken })).rejects.toThrow('EADDRINUSE');
+    await expect(freePorts(1, { draw: () => taken })).rejects.toThrow('EADDRINUSE');
     await close(other);
   });
 });

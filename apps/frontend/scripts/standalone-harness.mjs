@@ -117,12 +117,12 @@ export async function startStandalone({
   env,
   captureOutput = false,
   spawnProcess = spawn,
-  reserveServerPort = async () => (await freePorts(1))[0],
+  port: given,
   signalTarget = process,
   stopGraceMs = STOP_GRACE_MS,
   forceKillWaitMs = FORCE_KILL_WAIT_MS,
 } = {}) {
-  const port = await reserveServerPort();
+  const port = given ?? (await freePorts(1))[0];
   const logs = [];
   const child = spawnProcess(process.execPath, [STANDALONE_SERVER], {
     cwd: STANDALONE_DIR,

@@ -24,11 +24,19 @@ async function hold(candidate) {
   }
 }
 
-/** `count` different loopback ports that nothing listens on, for servers that start next. */
+/**
+ * `count` different loopback ports that nothing listens on, for servers that start next. `besides`
+ * are ports already given to servers that have not started yet.
+ */
 export async function freePorts(
   count,
-  { candidate = () => randomInt(FIRST_PORT, LAST_PORT + 1) } = {},
+  { besides = [], draw = () => randomInt(FIRST_PORT, LAST_PORT + 1) } = {},
 ) {
+  const candidate = () => {
+    let port = draw();
+    while (besides.includes(port)) port = draw();
+    return port;
+  };
   const held = [];
   try {
     // Each stays open until all are found, so that no two are the same.
