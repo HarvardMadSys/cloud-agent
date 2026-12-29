@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import asyncpg
 
-from cloud_agent.domain.execution import EVENT_ATTEMPT_ABORTED
+from cloud_agent.domain.execution import EVENT_ATTEMPT_ABORTED, FAILED
 from cloud_agent.domain.sandbox_group import GroupState
 from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.storage._sql.rows import job_row_to_dict
@@ -231,12 +232,21 @@ async def try_lock_queued_turns(conn: Any, thread_ids: Sequence[str]) -> bool:
     return True
 
 
+@dataclass(frozen=True, slots=True)
+class ChangedTurn:
+    """A turn whose state a statement wrote."""
+
+    job_id: str
+    thread_id: str
+    state: str
+
+
 async def fail_unrunnable_follow_ups(
     conn: Any,
     *,
     thread_id: str,
     cause: str = "an earlier turn lost the retained sandbox context",
-) -> None:
+) -> list[ChangedTurn]:
     """Fail a chat's queued turns once its context is LOST: no claim ever takes them.
 
     ``cause`` completes a sentence: what lost the context. The chat's active goal
@@ -259,6 +269,7 @@ async def fail_unrunnable_follow_ups(
         await conn.execute(
             PAUSE_GOALS_SQL, [thread_id], "context_lost", f"no round can run because {cause}"
         )
+    return [ChangedTurn(row["id"], thread_id, FAILED) for row in failed]
 
 
 #: Take the conversation's row before any of its jobs'. The order is **attempt
@@ -303,7 +314,7 @@ async def fail_discontinuous_follow_ups(
     conn: Any,
     *,
     parent_job_id: str | None = None,
-) -> None:
+) -> list[ChangedTurn]:
     """Fail queued descendants that cannot preserve native continuity.
 
     A chat whose own context or whose group is lost is never claimed again.
@@ -317,14 +328,14 @@ async def fail_discontinuous_follow_ups(
     """
     candidates = await conn.fetch(_DISCONTINUOUS_THREADS_SQL, parent_job_id)
     if not candidates:
-        return
+        return []
     held = await conn.fetch(
         "SELECT id FROM agent_threads WHERE id = ANY($1::text[]) "
         "ORDER BY id FOR NO KEY UPDATE SKIP LOCKED",
         [row["thread_id"] for row in candidates],
     )
     if not held:
-        return
+        return []
     invalid = await conn.fetch(
         f"""
             WITH invalid_threads AS ({_DISCONTINUOUS_THREADS_SQL})
@@ -336,7 +347,7 @@ async def fail_discontinuous_follow_ups(
             WHERE pending.thread_id = invalid.thread_id
               AND pending.thread_id = ANY($2::text[])
               AND pending.state = 'queued'
-            RETURNING pending.thread_id
+            RETURNING pending.id, pending.thread_id
             """,
         parent_job_id,
         [row["id"] for row in held],
@@ -349,3 +360,4 @@ async def fail_discontinuous_follow_ups(
             "context_lost",
             "the conversation's session is gone; it cannot be resumed from a transcript",
         )
+    return [ChangedTurn(row["id"], row["thread_id"], FAILED) for row in invalid]
