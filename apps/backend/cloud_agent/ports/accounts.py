@@ -367,6 +367,10 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """Return the listed accounts that exist, in one read, in no set order."""
         ...
 
+    async def accounts_by_email(self, emails: set[str]) -> list[AccountRecord]:
+        """Return the accounts, closed ones too, that hold one of these lowercased addresses."""
+        ...
+
     async def account_emails(self, account_ids: list[str]) -> dict[str, str]:
         """Return the email of each listed account that has one."""
         ...

@@ -389,7 +389,7 @@ class AccountEntry(BaseModel):
     email_verified: bool
     status: Literal["active", "suspended", "deleted"]
     is_admin: bool
-    #: Its proven email is in ``accounts.admin_emails``, so it cannot be withdrawn here.
+    #: Its proven email is in ``accounts.admin_emails``: each sign-in makes it an administrator.
     admin_by_setting: bool = False
     waitlist: WaitlistEntry
     created_at: datetime
@@ -415,6 +415,13 @@ class AdminAccountsResponse(BaseModel):
     accounts: list[AccountEntry]
     total: int
     counts: dict[str, int] = Field(default_factory=dict)
+
+
+class ListedAdministratorsResponse(BaseModel):
+    """Who is in ``accounts.admin_emails`` and is no administrator yet."""
+
+    accounts: list[AccountEntry]
+    without_account: int = Field(description="How many of the addresses no account has.")
 
 
 class AccountLookupResponse(BaseModel):

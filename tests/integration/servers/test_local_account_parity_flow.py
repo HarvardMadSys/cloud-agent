@@ -839,6 +839,42 @@ async def test_a_listed_administrator_keeps_administration_until_its_address_lea
         assert again.json()["agent_access"]["permissions"] == ["agent.use"]
 
 
+async def test_a_listed_address_is_told_of_before_its_account_is_an_administrator(env, monkeypatch):
+    storage = env.state.storage
+    boss = await make_account(storage, "boss@example.edu", admission="approved", admin=True)
+    known = await make_account(storage, "known@example.edu", admission="approved")
+    unproven = await make_account(storage, "unproven@example.edu", verified=False)
+    left = await make_account(storage, "left@example.edu", admission="approved")
+    await make_account(storage, "other@example.edu", admission="approved")
+    monkeypatch.setenv(
+        "AGENT_LOCAL_ADMIN_EMAILS",
+        "Boss@example.edu, KNOWN@example.edu, unproven@example.edu, left@example.edu, "
+        "nobody@example.edu, nobody@example.edu",
+    )
+
+    async def waiting(http: AsyncClient) -> tuple[dict[str, tuple[bool, str]], int]:
+        answer = await http.get("/v1/admin/accounts/listed-administrators", headers=_ADMIN)
+        assert answer.status_code == 200, answer.text
+        body = answer.json()
+        accounts = {a["id"]: (a["admin_by_setting"], a["status"]) for a in body["accounts"]}
+        return accounts, body["without_account"]
+
+    async with _client(env) as http:
+        assert (await _admin(http, env, left, "delete")).status_code == 200
+        others = {unproven: (False, "active"), left: (True, "deleted")}
+        assert await waiting(http) == ({known: (True, "active"), **others}, 1)
+        assert await _administrators(http) == {boss: True}
+        assert (await _login(http, "known@example.edu")).status_code == 200
+        assert await waiting(http) == (others, 1)
+        assert await _administrators(http) == {boss: True, known: True}
+        monkeypatch.setenv("AGENT_LOCAL_ADMIN_EMAILS", "")
+        assert await waiting(http) == ({}, 0)
+    async with _client(env) as http:
+        assert (await _login(http, "other@example.edu")).status_code == 200
+        refused = await http.get("/v1/admin/accounts/listed-administrators")
+        assert refused.status_code == 403
+
+
 async def test_administrators_search_annotate_mail_outcomes_and_erase(env):
     storage = env.state.storage
     mailer = env.state.account_mailer

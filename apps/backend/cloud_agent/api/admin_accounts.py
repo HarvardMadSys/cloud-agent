@@ -12,7 +12,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 
 from cloud_agent.accounts.mail import AccountMail
-from cloud_agent.accounts.policy import approval_policy, parse_signup_domain
+from cloud_agent.accounts.policy import admin_emails, approval_policy, parse_signup_domain
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
     account_entry,
@@ -48,6 +48,7 @@ from cloud_agent.schemas.accounts import (
     EraseAccountRequest,
     EraseAccountResponse,
     LeftOnRemovedHost,
+    ListedAdministratorsResponse,
     LoginEventEntry,
     LoginEventsResponse,
     OwnedTeamEntry,
@@ -151,6 +152,23 @@ async def lookup_accounts(
         accounts=[
             account_entry(records[account_id]) for account_id in wanted if account_id in records
         ]
+    )
+
+
+@router.get("/listed-administrators", response_model=ListedAdministratorsResponse)
+async def listed_administrators(
+    request: Request, _admin: str = Depends(verify_admin_access)
+) -> ListedAdministratorsResponse:
+    """The accounts at an address of ``accounts.admin_emails`` that are no administrators yet.
+
+    An address makes its account an administrator only at a sign-in, and only once it is proven,
+    which ``admin_by_setting`` says.
+    """
+    emails = admin_emails()
+    records = await local_accounts(request).accounts_by_email(emails)
+    return ListedAdministratorsResponse(
+        accounts=[account_entry(record) for record in records if not record.is_admin],
+        without_account=len(emails) - len(records),
     )
 
 

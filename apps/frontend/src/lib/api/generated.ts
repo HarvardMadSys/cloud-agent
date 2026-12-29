@@ -3906,6 +3906,12 @@ export interface ApiSchemas {
     /** The deployment's chosen CLI version per runtime id. */
     runtime_versions?: Record<string, string>;
   };
+  /** Who is in ``accounts.admin_emails`` and is no administrator yet. */
+  ListedAdministratorsResponse: {
+    accounts: ApiSchemas['AccountEntry'][];
+    /** How many of the addresses no account has. */
+    without_account: number;
+  };
   /** The snapshot images one host holds, by snapshot id. */
   LocalSnapshotImages: {
     snapshot_ids: string[];

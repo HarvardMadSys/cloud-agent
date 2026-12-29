@@ -513,7 +513,7 @@ def account_entry(record: AccountRecord) -> AccountEntry:
         email_verified=record.email_verified,
         status=record.status,
         is_admin=record.is_admin,
-        admin_by_setting=record.is_admin and kept_admin_by_list(record, admin_emails()),
+        admin_by_setting=kept_admin_by_list(record, admin_emails()),
         waitlist=waitlist_entry(record),
         created_at=record.created_at,
         identity=account_identity(record),
