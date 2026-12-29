@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.observe.parallel_window_census import take_censuses
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     import builtins
@@ -147,7 +148,8 @@ class WindowSampler:
                 if member.window is not window:
                     return  # The final report reads the journal.
                 spec, cursor = group.spec, member.observer_cursor
-            self._park_checkpoint(window, spec, cursor, report_seq)
+            with bind(sandbox_id=spec.sandbox_id):
+                self._park_checkpoint(window, spec, cursor, report_seq)
         finally:
             with self._state.lock:
                 window.checkpoint_running = False

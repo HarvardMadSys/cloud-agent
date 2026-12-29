@@ -37,6 +37,7 @@ from cloud_agent_host.member_setup.runtime_install import ensure_downloaded_runt
 from cloud_agent_host.subscription_sign_in import member_vendor_home, sign_in_spec
 from cloud_agent_host.terminal_session import _TerminalLimits, _TerminalSession
 from cloud_agent_shared.kept_logins import SIGN_IN_SANDBOX_MAX_S, keepable_vendor
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
@@ -52,6 +53,10 @@ _REAP_INTERVAL_S = 15.0
 _LEFTOVER_RETRY_S = 60.0
 #: Member slot inside the disposable container (only one member ever runs in it).
 _EPHEMERAL_SLOT = 0
+
+
+def _sandbox_id(session_id: str) -> str:
+    return f"asgn_{session_id}"
 
 
 class _PreparedSignIn(Protocol):
@@ -178,7 +183,7 @@ class _DockerEphemeralSignInRunner:
         thread_id = f"athr_signin_{session_id}"
         spec = ChatSandboxSpec(
             thread_id=thread_id,
-            sandbox_id=f"asgn_{session_id}",
+            sandbox_id=_sandbox_id(session_id),
             generation=1,
             runtime_id=runtime_id,
             runtime_version=version,
@@ -448,7 +453,8 @@ class EphemeralSignInManager:
             ]
             expired = [self._sessions.pop(sid) for sid in expired_ids]
         for entry in expired:
-            self._teardown(entry)
+            with bind(sandbox_id=_sandbox_id(entry.session_id)):
+                self._teardown(entry)
 
     def remove_leftovers(self) -> None:
         """Remove the sign-in containers no session here owns, when some may exist.

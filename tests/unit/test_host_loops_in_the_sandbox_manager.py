@@ -196,7 +196,7 @@ def test_a_guard_pass_fails_when_the_host_cannot_show_its_rules(
 def test_the_terminal_reaper_goes_on_after_a_failed_pass(monkeypatch, caplog):
     loops = HostLoops()
     terminals = _TerminalManager(idle_ttl_s=30, hard_ttl_s=60, max_sessions=8, loops=loops)
-    broken = SimpleNamespace(expired=lambda **_kwargs: True, close=_dies)
+    broken = SimpleNamespace(log_ids={}, expired=lambda **_kwargs: True, close=_dies)
     terminals._sessions = {"athr_source": {"term_1": broken}}  # type: ignore[dict-item]
     _passes(monkeypatch, terminals._stop, 2)
     terminals._reap_loop()
