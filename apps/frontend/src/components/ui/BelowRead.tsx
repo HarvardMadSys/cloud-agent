@@ -38,6 +38,16 @@ export function BelowRead({ ready, children }: { ready: boolean; children: React
 }
 
 /**
+ * What is drawn already and may still be pushed down by a read above it, until that is `ready`:
+ * what the address names in it is brought into view again then.
+ */
+export function LandsAgain({ ready, children }: { ready: boolean; children: ReactNode }) {
+  const below = useRef<HTMLDivElement>(null);
+  useLanding(below, true, ready);
+  return <div ref={below}>{children}</div>;
+}
+
+/**
  * Brings what the address names in `below` into view once it is `drawn`: the router and the browser
  * look once, on arrival, when it has no size. Again when what is above it is `ready`, which may
  * have pushed it down. Not once the reader has scrolled or moved the focus.

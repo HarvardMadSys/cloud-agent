@@ -21,6 +21,7 @@ export interface ApiSchemas {
   };
   /** One account as the administration page lists it. */
   AccountEntry: {
+    admin_by_setting?: boolean;
     admin_note?: string | null;
     created_at: string;
     deleted_at?: string | null;
@@ -640,7 +641,7 @@ export interface ApiSchemas {
     generation: number;
     last_activity_at: string;
   };
-  /** The checklist, in the order the Overview lists it. */
+  /** The checks, in the order Admin lists them. */
   AdminSecurityChecks: {
     checks: (ApiSchemas['SignupSecurityCheck'] | ApiSchemas['CaptchaSecurityCheck'] | ApiSchemas['SettingSecurityCheck'] | ApiSchemas['AdminTokenSecurityCheck'] | ApiSchemas['WeakCredentialsSecurityCheck'])[];
     generated_at: string;
@@ -4041,6 +4042,12 @@ export interface ApiSchemas {
     observed_at?: string | null;
     /** The deployment's chosen CLI version per runtime id. */
     runtime_versions?: Record<string, string>;
+  };
+  /** Who is in ``accounts.admin_emails`` and is no administrator yet. */
+  ListedAdministratorsResponse: {
+    accounts: ApiSchemas['AccountEntry'][];
+    /** How many of the addresses no account has. */
+    without_account: number;
   };
   /** The snapshot images one host holds, by snapshot id. */
   LocalSnapshotImages: {
