@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -59,6 +60,10 @@ def _settings_view(revision: int, encoded: Any) -> dict[str, Any]:
     return view
 
 
+#: A longer text is audited by this many of its first characters, its length and a hash.
+_AUDITED_CHARS = 4096
+
+
 def _refuse_managed(changes: dict[str, Any]) -> None:
     """Refuse an edit the deployment's Terms files would silently override."""
     if site_content.site_content().terms and set(changes) & set(site_content.TERMS_SETTINGS):
@@ -80,6 +85,17 @@ async def _refuse_unreachable_webhook(changes: dict[str, Any]) -> None:
         raise settings.InvalidSetting(
             setting.key, f"Invalid value for {setting.label} ({setting.key}). {exc}"
         ) from None
+
+
+def _audited(value: Any) -> Any:
+    """``value`` as the audit entry records it: a long text shortened.
+
+    The hash tells apart two texts that differ only in what is left out.
+    """
+    if not isinstance(value, str) or len(value) <= _AUDITED_CHARS:
+        return value
+    digest = hashlib.sha256(value.encode()).hexdigest()[:16]
+    return f"{value[:_AUDITED_CHARS]}… ({len(value):,} characters, SHA-256 {digest})"
 
 
 def _no_store(response: Response) -> None:
@@ -164,8 +180,8 @@ async def update_settings(
             }
         else:
             safe_changes[key] = {
-                "previous": previous.get(key, defaults.get(key)),
-                "value": current_view["values"].get(key),
+                "previous": _audited(previous.get(key, defaults.get(key))),
+                "value": _audited(current_view["values"].get(key)),
             }
     await log_admin_action(
         storage,

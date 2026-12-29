@@ -127,6 +127,8 @@ MAX_REFUSAL_BYTES = 64 * 1024
 #: tries five more times, and fails a 429 without ``Retry-After`` at once. Claude Code tells
 #: the chat of each wait and takes no more than 60 seconds for one.
 MAX_CODEX_WAIT_S = 60.0
+#: The shortest wait before each of those tries, also where the provider names none.
+CODEX_WAITS_S = (1, 4, 9, 15, 20)
 #: The requests this is known of at once, the oldest dropped first.
 MAX_CODEX_WAITS = 64
 #: Codex tries again at once when its wait is over. A 429 this long after the last allowed
@@ -298,7 +300,7 @@ class _ClientGone(Exception):
     """The CLI closed its connection: a cancelled request."""
 
 
-def _request_key(body: dict[str, Any]) -> bytes:
+def request_key(body: dict[str, Any]) -> bytes:
     """The same for each try of a request. The end of its conversation tells it apart."""
     items = body.get("messages") or body.get("input") or ""
     return hashlib.sha256(json.dumps([len(items), items[-2:]]).encode()).digest()
@@ -430,7 +432,7 @@ def _opening(payloads: Iterator[dict[str, Any] | None]) -> list[dict[str, Any] |
     return opening
 
 
-def _seconds_to_wait(response: http.client.HTTPResponse) -> int | None:
+def seconds_to_wait(response: http.client.HTTPResponse) -> int | None:
     """When the provider says to try again: ``Retry-After`` in both its forms, or in ms.
 
     At least a second, since Codex tries again at once at zero until its tries are used up.
@@ -448,31 +450,44 @@ def _seconds_to_wait(response: http.client.HTTPResponse) -> int | None:
         return None
 
 
-class _CodexWaits:
-    """Until when each request that got a 429 may be tried again. Thread-safe."""
+class CodexWaits:
+    """What Codex is told at each 429 of a request about when to try again. Thread-safe."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._ends: dict[bytes, float] = {}
+        #: Until when each request may be tried again, and the tries granted so far.
+        self._requests: dict[bytes, tuple[float, int]] = {}
 
-    def allows(self, key: bytes, seconds: int) -> bool:
-        """Whether Codex may be told to wait ``seconds`` more with this request."""
+    def __bool__(self) -> bool:
+        """Whether any request waits, so that an answer need not be looked up."""
+        return bool(self._requests)
+
+    def wait(self, key: bytes, said: int | None) -> int | None:
+        """The seconds until the next try, or ``None`` to have the turn fail now.
+
+        ``said`` is the provider's own wait. A short one is lengthened from try to try.
+        """
         now = time.monotonic()
         with self._lock:
-            ends = self._ends.get(key)
-            if ends is None or now > ends + CODEX_RETRY_GRACE_S:
-                ends = self._ends[key] = now + MAX_CODEX_WAIT_S
-            if len(self._ends) > MAX_CODEX_WAITS:
-                del self._ends[next(iter(self._ends))]
-            if now + seconds <= ends:
-                return True
-            # Codex fails the turn now.
-            self._ends.pop(key, None)
-            return False
+            ends, tries = self._requests.get(key, (-math.inf, 0))
+            if now > ends + CODEX_RETRY_GRACE_S:
+                ends, tries = now + MAX_CODEX_WAIT_S, 0
+            left = int(ends - now)
+            seconds = 0
+            if tries < len(CODEX_WAITS_S):
+                seconds = max(said or 0, min(CODEX_WAITS_S[tries], left))
+            if not 1 <= seconds <= left:
+                self._requests.pop(key, None)
+                return None
+            self._requests[key] = (ends, tries + 1)
+            if len(self._requests) > MAX_CODEX_WAITS:
+                del self._requests[next(iter(self._requests))]
+            return seconds
 
     def answered(self, key: bytes) -> None:
+        """Forget the waits of a request that got its answer."""
         with self._lock:
-            self._ends.pop(key, None)
+            self._requests.pop(key, None)
 
 
 class _Once:
@@ -658,7 +673,7 @@ class _Handler(BaseHTTPRequestHandler):
         binding = self.server.binding
         streaming = bool(chat.get("stream"))
         patience = self.server.patience
-        key = _request_key(body)
+        key = request_key(body)
         wait = patience.begin(key)
         if wait is None:
             _log("the provider kept this request waiting for too long")
@@ -727,11 +742,11 @@ class _Handler(BaseHTTPRequestHandler):
                 return
         shown = _upstream_status(status)
         plain = f"The model provider answered HTTP {status}."
-        wait = _seconds_to_wait(response)
-        if client == RESPONSES and wait is not None:
+        wait = seconds_to_wait(response)
+        if client == RESPONSES:
             # At a 5xx Codex has waits of its own, and tries up to 42 times.
-            granted = status == 429 and self.server.codex_waits.allows(_request_key(body), wait)
-            wait = wait if granted else None
+            waits = status == 429 and not refusals.quota_used_up(exchange.read_refusal())
+            wait = self.server.codex_waits.wait(request_key(body), wait) if waits else None
         headers = {} if wait is None else {"retry-after": str(wait)}
         self._send_json(shown, client_error(client, shown, plain), headers)
 
@@ -1185,7 +1200,7 @@ class _Server(LoopbackServer):
         self.binding = binding
         self.meter = PrefixMeter(mode="translated")
         self.upstream = _UpstreamPool(binding, ssl.create_default_context())
-        self.codex_waits = _CodexWaits()
+        self.codex_waits = CodexWaits()
         self.patience = _Patience()
         #: What an answer proved to be needed of each request. A new process asks again.
         self.changes: set[_Change] = set()

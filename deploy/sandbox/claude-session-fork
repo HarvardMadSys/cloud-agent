@@ -197,23 +197,33 @@ def assistant_anchor(entries: list[dict[str, Any]], source_native_turn_no: int) 
     return str(assistant["uuid"])
 
 
-#: How this program ends when the history does not hold as many prompts as it was told.
+#: How this program ends when the history does not tell where the turn is.
 FORK_POINT_UNKNOWN = 3
 
 
-def count_differs(entries: list[dict[str, Any]], native_turn_no: int, prompts: int) -> bool:
-    """Whether the history holds another number of prompts, so that ``native_turn_no`` may be wrong.
+def place_in_history(turn_no: int, held: int, latest: int, before: int, after: int) -> int | None:
+    """Where turn ``turn_no`` is in a history of ``held`` prompts, or None if that is not certain.
 
-    Nothing tells where one is missing. The turn that ends the history is found all the same.
+    As ``place_in_history`` in the host's ``driver_errors.py``: a history that holds fewer prompts
+    than ``latest`` lacks some of its interrupted turns', of which ``before`` have a number up to
+    ``turn_no`` and ``after`` a higher one.
     """
-    held = sum(map(_is_platform_user, entries))
-    return held != prompts and not native_turn_no == prompts > held > 0
+    missing = latest - held
+    if missing == 0:
+        return turn_no
+    if turn_no == latest > held > 0:
+        return held
+    lost = min(missing, before)
+    if not 0 < missing <= before + after or lost > max(0, missing - after) or lost >= turn_no:
+        return None
+    return turn_no - lost
 
 
 def main() -> None:
-    if len(sys.argv) not in (3, 4):
+    if len(sys.argv) not in (3, 6):
         raise SystemExit(
-            "usage: claude-session-fork <source-session-id> <native-turn-no> [<prompts>]"
+            "usage: claude-session-fork <source-session-id> <native-turn-no> "
+            "[<latest> <interrupted-to> <interrupted-after>]"
         )
     try:
         source_native_turn_no = int(sys.argv[2])
@@ -224,14 +234,13 @@ def main() -> None:
 
     try:
         entries = _session_entries(sys.argv[1], directory="/workspace")
-        if len(sys.argv) == 4:
-            prompts = int(sys.argv[3])
-            if count_differs(entries, source_native_turn_no, prompts):
+        if len(sys.argv) == 6:
+            held = sum(map(_is_platform_user, entries))
+            place = place_in_history(source_native_turn_no, held, *map(int, sys.argv[3:]))
+            if place is None:
                 print("native history holds another number of prompts", file=sys.stderr)
                 raise SystemExit(FORK_POINT_UNKNOWN)
-            source_native_turn_no = min(
-                source_native_turn_no, sum(map(_is_platform_user, entries))
-            )
+            source_native_turn_no = place
         anchor = assistant_anchor(entries, source_native_turn_no)
     except ValueError as exc:
         raise SystemExit(str(exc)) from None

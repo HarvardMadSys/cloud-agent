@@ -1028,7 +1028,7 @@ the reported tokens as an estimated cost
 ([The admin Usage page](#the-admin-usage-page)).
 
 Each attempt's events are reduced into an `agent_attempt_thread_stats` rollup
-(reducer version 3), stored with the state of its reduction, so a later read
+(reducer version 4), stored with the state of its reduction, so a later read
 reduces only the events after it: the usage a run's usage line is pushed after
 each model call does not read the turn again. A repeated report counts once, a
 retry's attempt counts as its own report, and a Fork's copied history is not
@@ -1050,10 +1050,11 @@ history waits for all of it, and Context insights fills in as it asks again.
 | Grok Build (1.0.92) | At the end of each prompt, a failed one included, for the prompt and the subagents it waited for: `inputTokens` (cached included), `cachedReadTokens`, `cacheCreationTokens`, `outputTokens`, `reasoningTokens` | `inputTokens` |
 | Antigravity (1.5.25) | With the answer to each prompt, a failed one included, for the main conversation: `inputTokens`, `cachedReadTokens`, `cachedWriteTokens`, `outputTokens`, `thoughtTokens` | The three input counters added |
 | Muse Code (1.4.25) | Nothing | None |
-| OpenCode, Kilo | No verified counter shape; any counter they emit is shown as reported | Unknown |
+| OpenCode (1.18.9), Kilo (7.4.17) | Per model request, a compaction's and a subagent's included: uncached input, cache reads, cache writes, output, reasoning | The three input counters added |
 
-Codex, Grok Build and Antigravity report reasoning tokens, which are part of the
-output and shown beside it. No agent reports a cost or a request count, so those are always null.
+Codex, Grok Build, Antigravity, OpenCode and Kilo report reasoning tokens, which are
+part of the output and shown beside it. OpenCode and Kilo count them beside their
+output, so the platform adds the two. No agent reports a cost or a request count, so those are always null.
 
 **What is not counted.** Codex reports each model call with its thread's running
 total. A call counts toward a turn only when the notification names that running
@@ -1072,6 +1073,11 @@ leaves the call of `/compact` out of the total, so that call is not counted;
 
 pi reports no usage for the model call that writes a compaction's summary, so that
 call is not counted.
+
+OpenCode reports no usage for the short request that names a new conversation, so that
+request is not counted. Turns from before the platform counted the requests of OpenCode
+and Kilo hold the counts of the main conversation, which are read from their events.
+They hold none of their subagents' requests, so those are missing from their totals.
 
 Grok Build leaves the subagents it runs in the background out of what it reports,
 and Antigravity leaves out all of its subagents. What these two spend by
@@ -1627,7 +1633,11 @@ Codex is started with `request_max_retries=6`: it sends a request that got a
 connection failure or a 5xx again, up to 42 times in about 80 seconds, and then
 fails the turn. An HTTP 400 fails it at once, and a 401 after a few seconds. A
 429 fails it at once too unless it has a `Retry-After`, which Codex waits out
-whatever its length, up to five times. It waits one out at a 5xx as well. In a control-plane release the model relay is away until every replaced
+whatever its length and without a word, up to five times. The member's loopback
+service therefore gives Codex a wait at a 429 that names none or a short one: 1,
+4, 9, 15 and 20 seconds, and no more than 60 in all. It gives none where the
+provider names a used-up quota or a longer wait, so the turn fails at once.
+Codex waits a `Retry-After` out at a 5xx as well. In a control-plane release the model relay is away until every replaced
 service has stopped, because Compose stops them all before it starts any. The
 control plane and the MCP relay may take 90 seconds when they have work to
 finish, and a Codex turn that needs the model in that time can then fail.
@@ -3788,7 +3798,7 @@ or lower the reserve to allow new sandboxes
 ([sandbox settings](configuration.md#sandbox-settings-from-the-admin-pages)).
 
 When only hosts below their reserve could run a waiting turn, its owner reads that
-the servers are short of storage, and the queue monitor reports
+the servers are short of storage or memory, and the queue monitor reports
 [`queued_without_storage`](deployment-reliability.md#detection-after-deployment). An
 [auto-scaling pool](operations-compute.md#when-the-auto-scaling-pool-grows) then
 adds a server, unless one of its servers was below the reserve before its first
@@ -3850,6 +3860,36 @@ write (inodes, quotas and read-only remounts still fail), it includes every othe
 writer on the filesystem, and it does not predict how many more sandboxes fit.
 Rootless, remote-Docker, btrfs, ZFS and devicemapper hosts report `unsupported`,
 and Docker Desktop shows `unverified`.
+
+### When a server runs short of memory
+
+An idle sandbox keeps its memory until its idle timeout. When less than 3 GiB is
+left, the sandbox manager stops idle sandboxes early, the longest idle first and
+one at a time, until 4 GiB is free. A start that finds less than 2 GiB does it
+first, until 3 GiB is free. A stopped sandbox keeps its files and session and starts
+again with the next message. A sandbox with an open terminal or sign-in, or with
+a command that a turn left in the background, is not stopped early. One used in the
+last two minutes is stopped only for a start that finds no older one, and one with
+services from its environment's start script only after all others. The sandbox
+manager logs each stop as `shared_chat_stopped_for_memory`.
+
+A stop that returns no memory is logged as `shared_chat_memory_not_returned`.
+After two in a row something else on the server holds the memory, and early stops
+pause: for 30 seconds, then twice as long after each further one, up to ten
+minutes, or one minute if a start needs the room. A pause ends early when the
+free memory falls further.
+
+If less than 2 GiB is left all the same, the runner takes no new sandbox until
+3 GiB is free, as it does below the storage reserve. The Servers page gives the
+reason on the host's row, and the host logs `agent_host_memory_low` and
+`agent_host_memory_recovered`. Where the memory is smaller than 8 GiB, these
+amounts shrink in proportion.
+
+Under Kata a second pool counts as well: the guests' memory is a file in the
+host's `/dev/shm`, a tmpfs that holds half the memory by default, and a guest
+that needs more than is left there dies. Host Compose mounts an empty directory of
+the host's `/dev/shm` read-only at `/run/host-metrics/shm` to read its free space.
+A figure that cannot be read stops and refuses nothing.
 
 ### Removing the images of earlier releases
 
@@ -4665,7 +4705,11 @@ describes the boundary.
   same launcher (`model-protocol-translator.pyz`) with the service in
   passthrough: bound to one upstream origin (for a provided model, the host's
   `model-tunnel`), it holds no key and forwards requests and answers unchanged,
-  except the refusal described under **The longest answer**.
+  with four exceptions: the refusal described under **The longest answer**, the
+  `Retry-After` that Codex gets at a 429, and on Chat Completions two for pi. A
+  status from 520 to 524 becomes a 502 or a 504, at which it tries again, and a
+  refusal with a `Retry-After` of more than a minute gets `x-should-retry: false`,
+  without which its library waits that long in silence.
   The CLI is told `http://127.0.0.1:<port>/<authority><path>`, which keeps the
   provider's host in the URL for CLIs that recognize a provider by it. Claude
   Code on `api.anthropic.com` is not metered, because it decides features such
@@ -5489,6 +5533,10 @@ restarted, or got no answer. Admin pages name each kind. The host logs the cause
 as `run failed`, with the stage, the job's ID and known Secrets masked. Reasons
 written for the owner keep their text, such as a sign-in the agent needs or a
 repository over the import limit.
+
+A sandbox that did not start, or that ended before the agent had the message,
+fails the message only on the third attempt. Until then the message returns to
+the queue (`sandbox_stopped`), and the next attempt starts the sandbox again.
 
 Two causes have a reason of their own. After a failed start the runner asks the
 sandbox what it has left. If the limit of 512 processes and threads leaves no

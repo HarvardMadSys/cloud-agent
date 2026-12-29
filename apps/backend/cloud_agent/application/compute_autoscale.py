@@ -233,7 +233,7 @@ def _slot_limit_hold(slot_status: list[dict[str, Any]]) -> _Plan | None:
 def _empty_and_short(
     hosts: list[dict[str, Any]], slot_status: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """The reporting members that hold nothing and have no storage for a new sandbox."""
+    """The reporting members that hold nothing and have no room for a new sandbox."""
     reporting = _reporting(slot_status)
     return [
         host
@@ -264,16 +264,16 @@ def _plan_under_load(
     waited: timedelta,
 ) -> _Plan:
     """Whether the pool grows for the turns that wait, or what holds it back."""
-    # A server that was short of storage before its first chat shows that the next one would be
-    # too, and the pool would add them up to its maximum. One that filled up later does not.
+    # A server that was short of storage or memory before its first chat shows that the next one
+    # would be too, and the pool would add them up to its maximum. One that filled up later does not.
     unused = next((host for host in short if not host.get("held_sandboxes")), None)
     if unused is not None:
         return _hold(
             "server_short_of_storage",
-            f"Turns wait, but the server {unused['host']} is below the storage reserve for new "
+            f"Turns wait, but the server {unused['host']} is short of storage or memory for new "
             "sandboxes and has not finished a turn since it joined the pool. Another one could be "
-            "the same, so the pool adds none. Free storage on it, lower the reserve, or choose a "
-            "server type with a larger disk and remove this server.",
+            "the same, so the pool adds none. The Servers page says which. Free some on it, "
+            "lower the storage reserve, or choose a larger server type and remove this server.",
         )
     sustain = _seconds(policy, "scale_up_sustain_seconds")
     sustained = waited >= timedelta(seconds=sustain)
@@ -283,9 +283,9 @@ def _plan_under_load(
         if not short:
             return _hold("at_maximum", full)
         idle = next((h for h in short if str(h["allocation_id"]) == release), short[0])
-        full += f" The server {idle['host']} runs nothing and has no storage for a new sandbox."
+        full += f" The server {idle['host']} runs nothing and has no room for a new sandbox."
         if release is None or unconfirmed is not None or cooling_down or not sustained:
-            return _hold("at_maximum", f"{full} Free storage on it, or remove it.")
+            return _hold("at_maximum", f"{full} Free storage or memory on it, or remove it.")
         return replace(_hold("at_maximum", full), release=release)
     # Pressure must not fan out a pool before its first member shows a safe applied
     # slot limit: allow one probe above a zero minimum until then.

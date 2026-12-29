@@ -41,6 +41,7 @@ from cloud_agent_host.supervisor.initial_archive_capture import InitialArchiveCa
 from cloud_agent_host.supervisor.member_sessions import MemberSessions
 from cloud_agent_host.supervisor.member_sign_ins import on_sign_in_end, sign_in_wait
 from cloud_agent_host.supervisor.member_window_sampler import WindowSampler
+from cloud_agent_host.supervisor.memory_relief import MemoryRelief
 from cloud_agent_host.supervisor.native_session_fork import ForkService, NativeForker
 from cloud_agent_host.supervisor.run_recorder import RunRecorder
 from cloud_agent_host.supervisor.shared_session_state import (
@@ -55,6 +56,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.memory_room import MemoryProbe
     from cloud_agent_host.supervisor.group_archive_policy import GroupArchivePolicy
     from cloud_agent_host.supervisor.group_lifecycle_controller import StoppedFinal, StopReason
 
@@ -76,6 +78,7 @@ class SharedChatSessionSupervisor:
         native_forker: NativeForker | None = None,
         checkpoint_interval_s: float = RUNNING_CHECKPOINT_INTERVAL_S,
         window_sample_interval_s: float = MEMBER_WINDOW_SAMPLE_INTERVAL_MS / 1000,
+        memory: MemoryProbe | None = None,
     ) -> None:
         if idle_timeout_s <= 0 or sweep_interval_s <= 0:
             raise ValueError("shared sandbox timeout values must be positive")
@@ -98,6 +101,10 @@ class SharedChatSessionSupervisor:
             self._finish_final, on_work=lambda: self._checkpoints.give_way()
         )
         self._checkpoints = CheckpointRetryWorker(self._state, busy=self._finals.busy)
+        self._memory = MemoryRelief(
+            self._state, lifecycle=self._lifecycle, probe=memory, hand_off=self._hand_off_final
+        )
+        self._lifecycle.make_room = self._memory.before_start
         self._runs = RunRecorder(self._state)
         self._registration = GroupRegistration(self._state)
         self._reconciler = GroupReconciler(self._state, lifecycle=self._lifecycle)
@@ -334,6 +341,8 @@ class SharedChatSessionSupervisor:
     def sweep(self, *, background: bool = False) -> list[SharedSessionDescriptor]:
         """Stop groups whose single refreshed inactivity deadline elapsed.
 
+        When none did and the server's memory is short, stop one that is idle.
+
         The background sweep hands each stop's final archive to the archive worker, so it
         never waits for an upload; a final the worker cannot take, its stop uploads itself.
         """
@@ -363,6 +372,8 @@ class SharedChatSessionSupervisor:
             except Exception as exc:
                 # One group that cannot be stopped must not keep the groups after it running.
                 _log_idle_stop_failure(thread_id, generation, exc)
+        if not stopped and (relieved := self._memory.sweep(hand_off)) is not None:
+            stopped.append(relieved)
         return stopped
 
     def stop_in_turn(

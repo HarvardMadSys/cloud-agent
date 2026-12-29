@@ -1,4 +1,4 @@
-"""A message to a chat whose sandbox is at its limit of processes, or whose disk is full."""
+"""A message to a chat whose sandbox is at its limit of processes, has a full disk or has ended."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from tests.unit.test_shared_session_supervisor import _Manager
 from tests.unit.test_shared_session_supervisor_archive_worker import _groups, _idle_groups
 
 from cloud_agent_host.container import chat_sandbox_members, chat_sandbox_terminal
+from cloud_agent_host.container.chat_sandbox_models import ChatSandboxStatus
 from cloud_agent_host.container.chat_sandbox_terminal import _RetainedTerminalProcess
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
@@ -60,7 +61,9 @@ def _turn(
 
     def configure(control: Any, supervisor: Any, _finish: Any) -> None:
         supervisor.stop_full_sandbox.side_effect = stop_error
-        if at == "agent":
+        if at == "container":
+            supervisor.acquire_shared.side_effect = Mock(side_effect=error)
+        elif at == "agent":
             supervisor.ensure_shared_resident.side_effect = Mock(side_effect=error)
             # The live process refuses the probe, so a new one is started.
             _probe_then_replace(control, supervisor, residency={})
@@ -146,6 +149,31 @@ def test_a_failure_outside_the_sandbox_or_with_its_own_text_does_not_ask_it(
 
     turn.asked.assert_not_called()
     turn.control.release_turn.assert_not_called()
+
+
+_STOPPED = SandboxRoom(stopped=True)
+
+
+@pytest.mark.parametrize("at", ["container", "workspace", "agent"])
+@pytest.mark.parametrize("attempt_no", [1, LAST_UNANSWERED_ATTEMPT])
+def test_a_message_whose_sandbox_ended_before_the_prompt_is_tried_again(
+    monkeypatch: pytest.MonkeyPatch, at: str, attempt_no: int
+) -> None:
+    """No model has seen the message, so only its last attempt fails."""
+    ended = SandboxManagerError(503, "shared sandbox operation failed")
+
+    turn = _turn(monkeypatch, ended, at=at, rooms=(_STOPPED,), attempt_no=attempt_no)
+
+    assert turn.control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
+    if attempt_no == 1:
+        turn.control.release_turn.assert_called_once_with("sandbox_stopped")
+        turn.finish.assert_not_called()
+    else:
+        turn.control.release_turn.assert_not_called()
+        assert turn.finish.call_args.args[:2] == (
+            "failed",
+            run_failure.AGENT_NOT_STARTED if at == "agent" else run_failure.SANDBOX_NOT_PREPARED,
+        )
 
 
 _NO_SPACE = "tar: src/main.py: Cannot write: No space left on device"
@@ -235,6 +263,44 @@ def test_a_sandbox_says_what_it_has_left(monkeypatch: pytest.MonkeyPatch, tmp_pa
         # With 100 processes it is the host that let none start.
         asked = _asked(monkeypatch, tmp_path, _in_a_full_sandbox, processes)
         assert asked.processes is not full
+
+
+@pytest.mark.parametrize(
+    ("seen", "stopped"),
+    [
+        ([ChatSandboxStatus.STOPPED], True),
+        # Docker refused to start it.
+        ([ChatSandboxStatus.CREATED], True),
+        # Docker notices the end of a machine a moment later.
+        ([ChatSandboxStatus.RUNNING, ChatSandboxStatus.STOPPED], True),
+        ([ChatSandboxStatus.RUNNING] * 20, False),
+        ([ChatSandboxStatus.PAUSED], False),
+        ([ChatSandboxStatus.DEAD], False),
+        ([None], False),
+        ([SandboxError("chat sandbox inspect failed")], False),
+    ],
+)
+def test_a_sandbox_that_gives_no_answer_has_ended_only_if_docker_says_so(
+    monkeypatch: pytest.MonkeyPatch, seen: list[Any], stopped: bool
+) -> None:
+    now = [0.0]
+    clock = SimpleNamespace(
+        monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s)
+    )
+    monkeypatch.setattr(sandbox_room, "time", clock)
+    manager = SimpleNamespace(
+        exec_capture=Mock(side_effect=SandboxError("chat sandbox must be started before exec")),
+        inspect=Mock(
+            side_effect=[
+                SimpleNamespace(status=one) if isinstance(one, ChatSandboxStatus) else one
+                for one in seen
+            ]
+        ),
+    )
+
+    room = sandbox_room.sandbox_room(manager, SimpleNamespace(container_name="chat"))  # type: ignore[arg-type]
+
+    assert room == SandboxRoom(stopped=stopped)
 
 
 @pytest.mark.parametrize("stdout", [b"", b"[]", b"{}", json.dumps({"processes": False}).encode()])

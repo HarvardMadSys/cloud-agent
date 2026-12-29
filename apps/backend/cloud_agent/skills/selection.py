@@ -16,16 +16,30 @@ from cloud_agent.skills.models import (
 if TYPE_CHECKING:
     from cloud_agent.ports.skills import SkillRepository
 
+_TURN_SOME_OFF = "Turn some off in Settings."
 
-def check_selection(skills: list[dict[str, Any]]) -> None:
-    """Bound the total instructions that one turn can receive."""
+
+def check_selection(skills: list[dict[str, Any]], *, defaults: bool = False) -> None:
+    """Bound the total instructions that one turn can receive.
+
+    ``defaults`` words the refusal for a user who chose no skill: their default ones were saved
+    under higher limits.
+    """
     max_selected = skill_max_selected()
     max_bytes = skill_max_selection_bytes()
     if len(skills) > max_selected:
-        raise SkillError(f"Select at most {max_selected} skills.")
-    if sum(len(str(s["instructions"]).encode("utf-8")) for s in skills) > max_bytes:
         raise SkillError(
-            f"Selected skill instructions must total no more than {skill_size_label(max_bytes)}."
+            f"You have {len(skills)} default skills, and a task can use at most {max_selected}. "
+            f"{_TURN_SOME_OFF}"
+            if defaults
+            else f"Select at most {max_selected} skills."
+        )
+    if sum(len(str(s["instructions"]).encode("utf-8")) for s in skills) > max_bytes:
+        limit = f"must total no more than {skill_size_label(max_bytes)}."
+        raise SkillError(
+            f"The instructions of your default skills {limit} {_TURN_SOME_OFF}"
+            if defaults
+            else f"Selected skill instructions {limit}"
         )
 
 
@@ -47,7 +61,7 @@ async def resolve_skills(
         if any(skill_id not in by_id for skill_id in skill_ids):
             raise SkillError("One or more selected skills are unavailable. Refresh your skills.")
         selected = [by_id[skill_id] for skill_id in skill_ids]
-    check_selection(selected)
+    check_selection(selected, defaults=skill_ids is None)
     return [
         SkillSnapshot.model_validate(
             {**row, "revision": row.get("content_revision", row["revision"])}
