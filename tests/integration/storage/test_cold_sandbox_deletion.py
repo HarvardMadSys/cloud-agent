@@ -47,7 +47,7 @@ async def _cold(pool, store: Storage) -> dict[str, Any]:
         pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(store, "runner-c", _RESTORE_HOST)
     group = await _group(pool)
     assert (group["state"], group["host"], group["container_id"]) == (
