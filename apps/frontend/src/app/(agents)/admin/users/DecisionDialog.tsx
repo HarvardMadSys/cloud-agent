@@ -39,13 +39,11 @@ export function Whom({ account }: { account: AccountEntry }) {
 export function useLostAnswer() {
   const { locale, t } = useLocale();
   const [now, setNow] = useState<AccountEntry | null>();
-  const words = (account: AccountEntry | null) =>
-    account
-      ? t('adminAccounts.lost.now', {
-          label: accountName(account) ?? accountLabel(account, t),
-          state: standing(account, t, locale),
-        })
-      : t('adminAccounts.lost.unread');
+  const words = (account: AccountEntry | null) => {
+    if (!account) return t('adminAccounts.lost.unread');
+    const label = accountName(account) ?? accountLabel(account, t);
+    return t('adminAccounts.lost.now', { label, state: standing(account, t, locale) });
+  };
   return { now, setNow, words, text: now === undefined ? null : words(now) };
 }
 

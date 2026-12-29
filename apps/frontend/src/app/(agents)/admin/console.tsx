@@ -74,7 +74,7 @@ export function DetailLines({
 
 /** A link in a fact's value, a table cell or a line of text, to the page of what it names. */
 export const DETAIL_LINK = 'ui-focus-ring rounded-sm text-accent hover:underline';
-/** The same, at the end of a section's heading. A finger has 44px, and the heading stays as high. */
+/** The same at the end of a section's heading, 44px under a finger without a higher heading. */
 export const SECTION_LINK = `text-sm ${DETAIL_LINK} [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:items-center [@media(pointer:coarse)]:justify-end`;
 /** The same, for an ID. */
 export const ID_LINK = `font-mono text-xs ${DETAIL_LINK}`;
