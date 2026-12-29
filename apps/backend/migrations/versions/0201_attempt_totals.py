@@ -12,16 +12,16 @@ Creating the table takes a ``SHARE ROW EXCLUSIVE`` lock on ``agent_attempts`` fo
 which the revision waits at most ``lock_timeout`` (five seconds) and otherwise fails with nothing
 changed. The downgrade drops it.
 
-Revision ID: 0202_attempt_totals
-Revises: 0201_record_notes_index
+Revision ID: 0201_attempt_totals
+Revises: 0200_settled_outcome
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0202_attempt_totals"
-down_revision = "0201_record_notes_index"
+revision = "0201_attempt_totals"
+down_revision = "0200_settled_outcome"
 branch_labels = None
 depends_on = None
 
