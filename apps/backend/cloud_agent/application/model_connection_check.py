@@ -58,8 +58,7 @@ from cloud_agent.application.model_sign_in_secret import add_secret
 from cloud_agent.domain.model_connections import FAILED, SUPPORTED, UNSUPPORTED
 from cloud_agent.domain.operator_models import entry_context_length
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
-from cloud_agent.mcp.net_policy import (
+from cloud_agent.outbound.addresses import (
     EndpointRejected,
     check_addresses,
     dial_host,
@@ -67,8 +66,12 @@ from cloud_agent.mcp.net_policy import (
     protected_policy,
     validate_endpoint,
 )
-from cloud_agent.mcp.tls import shared_tls_context
-from cloud_agent.mcp.transports import pinned_transport
+from cloud_agent.outbound.http_body import (
+    IDENTITY_ENCODING_HEADERS,
+    iter_response_bytes,
+)
+from cloud_agent.outbound.pinned_dial import pinned_transport
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent_shared.model_connections import (
     ANTHROPIC_MESSAGES,
     CHAT_COMPLETIONS,

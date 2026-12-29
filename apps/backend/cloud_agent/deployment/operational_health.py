@@ -22,16 +22,20 @@ import httpx
 
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
 from cloud_agent.domain.loop_passes import pass_recorder
-from cloud_agent.mcp.net_policy import protected_policy
-from cloud_agent.mcp.network_failure import network_failure
-from cloud_agent.mcp.tls import shared_tls_context
-from cloud_agent.mcp.transports import TransportError, guard_target, pinned_transport
+from cloud_agent.mcp.transports import (
+    TransportError,
+    guard_target,
+)
+from cloud_agent.outbound.addresses import protected_policy
+from cloud_agent.outbound.network_failure import network_failure
+from cloud_agent.outbound.pinned_dial import pinned_transport
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.sandbox_manager.sandbox_manager_routing import refuses_our_credential
 from cloud_agent.settings import integer_setting, number_setting, setting_env
 from cloud_agent.tokens import ENV_SIGNING_SECRET, signing_key_configured
 
 if TYPE_CHECKING:
-    from cloud_agent.mcp.net_policy import NormalizedEndpoint
+    from cloud_agent.outbound.addresses import NormalizedEndpoint
     from cloud_agent.ports import HostPoolRepository
 
 logger = logging.getLogger(__name__)

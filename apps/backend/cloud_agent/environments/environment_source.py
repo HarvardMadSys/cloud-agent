@@ -10,7 +10,7 @@ from urllib.parse import quote
 import httpx
 
 from cloud_agent.domain.errors import Refused, Unavailable
-from cloud_agent.mcp.tls import shared_tls_context
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.source_control.github_app import (
     AppNotInstalled,
     GitHubAppError,

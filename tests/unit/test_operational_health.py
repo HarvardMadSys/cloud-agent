@@ -15,7 +15,7 @@ import pytest
 
 from cloud_agent import settings
 from cloud_agent.deployment import operational_health as health
-from cloud_agent.mcp.net_policy import UncheckedTarget
+from cloud_agent.outbound.addresses import UncheckedTarget
 from cloud_agent.tokens import ENV_SIGNING_SECRET
 from cloud_agent.workers.offline_hosts import OfflineHostAlerts
 

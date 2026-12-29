@@ -34,15 +34,15 @@ from cloud_agent.deployment import operational_health
 from cloud_agent.domain.errors import Unavailable
 from cloud_agent.environments import environment_source
 from cloud_agent.mcp import transports
-from cloud_agent.mcp.net_policy import EgressPolicy
 from cloud_agent.mcp.package_pins import Releases
-from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.mcp.transports import (
     TransportError,
-    _PinnedNetworkBackend,
     build_client,
     fetch_metadata,
 )
+from cloud_agent.outbound.addresses import EgressPolicy
+from cloud_agent.outbound.pinned_dial import _PinnedNetworkBackend
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.sandbox_manager import sandbox_manager_client
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent.source_control.source_control import (

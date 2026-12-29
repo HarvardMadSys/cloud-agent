@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import Field, ValidationError
 
-from cloud_agent.mcp.http_body import iter_response_bytes
+from cloud_agent.outbound.http_body import iter_response_bytes
 from cloud_agent.ports.external.compute_provider import (
     ComputeValue,
     ProviderError,

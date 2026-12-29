@@ -52,9 +52,12 @@ from cloud_agent.domain.model_sign_in import (
     configured_provider,
 )
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
-from cloud_agent.mcp.tls import shared_tls_context
-from cloud_agent.mcp.transports import pinned_transport
+from cloud_agent.outbound.http_body import (
+    IDENTITY_ENCODING_HEADERS,
+    iter_response_bytes,
+)
+from cloud_agent.outbound.pinned_dial import pinned_transport
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.settings import setting_env, text_setting
 from cloud_agent.source_control.source_control import (
     OAuthStateError,

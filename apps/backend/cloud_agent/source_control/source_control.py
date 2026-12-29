@@ -28,7 +28,7 @@ from cloud_agent.domain.source_control import (
     gitlab_redirect_uri_is_usable,
 )
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.tls import shared_tls_context
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.settings import number_setting, setting_env, settings_environment
 from cloud_agent.source_control.token_renewal import (
     Lost,

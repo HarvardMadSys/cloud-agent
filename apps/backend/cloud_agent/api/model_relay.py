@@ -74,7 +74,7 @@ from cloud_agent.domain.operator_models import (
     request_cost,
 )
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.transports import pinned_transport
+from cloud_agent.outbound.pinned_dial import pinned_transport
 from cloud_agent.ports.operator_models import ChargeOutcomeUnknown
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_model_token
 from cloud_agent.workers.process_services import services_of
