@@ -5,10 +5,12 @@ import { ExternalIcon } from '@/components/features/settings/icons';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { setupPgAdmin, type DatabaseTools } from '@/lib/api/adminDatabase';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { LoadingLine } from '@/components/ui/LoadingLine';
-import { SECTION_HEADING } from '@/components/ui/Section';
+import { Section } from '@/components/ui/Section';
 import { useAgainAfterChange } from '../adminKept';
+import { settingHref } from '../overview/security';
 import { databaseTools } from '../reads/database';
 import { settingsChanged, settingsChangeFailed } from '../adminReads';
 import { accessDenied } from '../shared';
@@ -81,7 +83,7 @@ export function PgAdminLink({ pgAdmin }: { pgAdmin: PgAdminState }) {
       href={tools.url}
       target="_blank"
       rel="noopener noreferrer"
-      className="ui-button ui-button-secondary"
+      className={buttonClass('secondary')}
     >
       Open pgAdmin
       <ExternalIcon />
@@ -100,28 +102,25 @@ export function PgAdminNotes({
   const { tools, error, loading } = pgAdmin;
   if (!error && (!tools || tools.available)) return null;
   return (
-    <section className="flex max-w-3xl flex-col gap-2 border-t border-border pt-5">
-      <h2 className={SECTION_HEADING}>pgAdmin</h2>
-      {loading && <LoadingLine>Checking pgAdmin…</LoadingLine>}
-      {error && (
-        <ErrorText role="alert" className="text-sm">
-          {error}
-        </ErrorText>
-      )}
-      {tools && !tools.enabled && <NotEnabled restoreUrl={tools.restore_url} />}
-      {tools?.enabled && !tools.available && (
-        <NotReady pgAdmin={pgAdmin} setUp={Boolean(tools.setup_required)} onDenied={onDenied} />
-      )}
-      {!loading && (error || (tools && !tools.available && !tools.setup_required)) && (
-        <button
-          type="button"
-          onClick={pgAdmin.checkAgain}
-          className="ui-button ui-button-ghost -ml-3 self-start text-accent underline"
-        >
-          Check again
-        </button>
-      )}
-    </section>
+    <Section title="pgAdmin" className="max-w-3xl">
+      <div className="flex flex-col items-start gap-3">
+        {loading && <LoadingLine>Checking pgAdmin…</LoadingLine>}
+        {error && (
+          <ErrorText role="alert" className="text-sm">
+            {error}
+          </ErrorText>
+        )}
+        {tools && !tools.enabled && <NotEnabled restoreUrl={tools.restore_url} />}
+        {tools?.enabled && !tools.available && (
+          <NotReady pgAdmin={pgAdmin} setUp={Boolean(tools.setup_required)} onDenied={onDenied} />
+        )}
+        {!loading && (error || (tools && !tools.available && !tools.setup_required)) && (
+          <Button size="sm" onClick={pgAdmin.checkAgain}>
+            Check again
+          </Button>
+        )}
+      </div>
+    </Section>
   );
 }
 
@@ -205,7 +204,7 @@ function SetupForm({
   }
 
   return (
-    <form onSubmit={(event) => void submit(event)} className="mt-2 max-w-md space-y-4">
+    <form onSubmit={(event) => void submit(event)} className="w-full max-w-md space-y-4">
       <p className="text-sm leading-6 text-secondary">
         Choose the account you will sign in to pgAdmin with.
       </p>
@@ -252,14 +251,9 @@ function SetupForm({
           {error}
         </ErrorText>
       )}
-      <button
-        type="submit"
-        aria-disabled={creating}
-        aria-busy={creating}
-        className="ui-button ui-button-primary px-5 ui-button-held"
-      >
+      <Button type="submit" look="primary" busy={creating}>
         {creating ? 'Setting up pgAdmin…' : 'Set up pgAdmin'}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -277,7 +271,7 @@ function NotEnabled({ restoreUrl }: { restoreUrl?: string | null }) {
     <p role="status" className="text-sm text-status-warning">
       pgAdmin was set up for this deployment, but its <strong>Private pgAdmin URL</strong> is empty.
       Set it to <code>{restoreUrl}</code> under Database tools in{' '}
-      <Link href="/admin/settings" className="text-accent underline">
+      <Link href={settingHref('pgadmin_url')} className="text-accent underline">
         Settings
       </Link>{' '}
       to open pgAdmin here.

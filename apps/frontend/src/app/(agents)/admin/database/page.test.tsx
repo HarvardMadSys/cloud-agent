@@ -11,7 +11,7 @@ vi.mock('@/lib/api/adminSettings', () => ({
   }),
 }));
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { APIError } from '@/lib/utils/errors';
@@ -27,6 +27,7 @@ vi.mock('@/lib/api/adminDatabase', () => ({
 }));
 
 import {
+  getDatabaseBackupStatus,
   getDatabaseTools,
   setupPgAdmin,
   getDatabaseTables,
@@ -107,8 +108,11 @@ describe('Admin Database', () => {
   it('inspects columns and queries with text filters, null operators, and sorting', async () => {
     render(<AdminDatabasePage />);
     await screen.findByLabelText('Table');
-    expect(screen.getByLabelText('Rows per page')).toHaveTextContent('50');
-    expect(screen.getByText('bigint')).toBeInTheDocument();
+    expect(screen.getByLabelText('Rows per page')).toHaveTextContent('50 rows');
+    fireEvent.click(screen.getByRole('button', { name: 'Columns 5' }));
+    const columns = within(screen.getByRole('table', { name: 'Columns in jobs' }));
+    expect(columns.getByRole('row', { name: 'user_id bigint No No' })).toBeInTheDocument();
+    expect(columns.getByRole('row', { name: 'id uuid No Yes' })).toBeInTheDocument();
     expect(query).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Add filter' }));
     chooseOption(screen.getByLabelText('Column 1'), 'user_id');
@@ -119,6 +123,8 @@ describe('Admin Database', () => {
     chooseOption(screen.getByLabelText('Column 2'), 'title');
     chooseOption(screen.getByLabelText('Operator 2'), 'Is null');
     expect(screen.queryByLabelText('Value 2')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sort' }));
+    chooseOption(screen.getByLabelText('Sort by'), 'title');
     chooseOption(screen.getByLabelText('Sort by'), 'id');
     chooseOption(screen.getByLabelText('Sort direction'), 'Descending');
     fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
@@ -165,6 +171,86 @@ describe('Admin Database', () => {
     expect(query.mock.calls[2][0]).toEqual(query.mock.calls[0][0]);
   });
 
+  it('says how many rows there are once the last is read, and only then', async () => {
+    const rows = [result.rows[0], result.rows[0]];
+    query
+      .mockResolvedValueOnce({ ...result, rows })
+      .mockResolvedValueOnce({ ...result, rows, offset: 1000, has_more: false })
+      .mockResolvedValueOnce({ ...result, rows, has_more: false });
+    render(<AdminDatabasePage />);
+    await screen.findByLabelText('Table');
+    fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
+    expect(await screen.findByText('Rows 1–2')).toBeInTheDocument();
+    expect(screen.getByText('1.2 ms')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(await screen.findByText('Rows 1,001–1,002 of 1,002')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
+    expect(await screen.findByText('2 rows')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Previous page' })).toBeNull();
+  });
+
+  it('keeps the rows while they are read again, and says when they were read if that fails', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 8, 28, 9, 12) });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    render(<AdminDatabasePage />);
+    await screen.findByLabelText('Table');
+    fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
+    await screen.findByText('job-one');
+
+    let fail: (cause: Error) => void = () => {};
+    query.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    vi.setSystemTime(new Date(2026, 8, 28, 9, 30));
+    press(screen.getByRole('button', { name: 'Next page' }));
+    expect(screen.getByText('job-one')).toBeInTheDocument();
+    expectWaiting(screen.getByRole('button', { name: 'Next page' }), query, 2);
+    await act(async () => fail(new Error('Query temporarily unavailable')));
+    expect(screen.getByText('Could not refresh. Showing 09:12.')).toBeInTheDocument();
+    expect(screen.getByText('Query temporarily unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Rows 1–1')).toBeInTheDocument();
+
+    query.mockResolvedValueOnce({ ...result, offset: 50, has_more: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Rows 51–51 of 51')).toBeInTheDocument();
+    expect(query.mock.calls[2][0]).toEqual(query.mock.calls[1][0]);
+    expect(screen.queryByText(/^Could not refresh/)).toBeNull();
+  });
+
+  it('puts the table’s own order back, and lets go of the filters that match nothing', async () => {
+    query.mockResolvedValue({ ...result, rows: [], has_more: false });
+    render(<AdminDatabasePage />);
+    await screen.findByLabelText('Table');
+    fireEvent.click(screen.getByRole('button', { name: 'Sort' }));
+    expect(screen.getByRole('button', { name: 'Sort' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove sorting' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(screen.queryByLabelText('Column 1')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
+    expect(query.mock.calls[1][0]).toMatchObject({ filters: [], order_by: null });
+  });
+
+  it('takes no more filters than the server does', async () => {
+    render(<AdminDatabasePage />);
+    const add = await screen.findByRole('button', { name: 'Add filter' });
+    for (let count = 0; count < 12; count += 1) fireEvent.click(add);
+    expect(screen.getByLabelText('Value 12')).toBeInTheDocument();
+    expect(add).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter 12' }));
+    expect(add).toBeEnabled();
+  });
+
+  it('has one heading while nothing keeps its tools from working', async () => {
+    vi.mocked(getDatabaseBackupStatus).mockResolvedValue({ enabled: true, available: true });
+    render(<AdminDatabasePage />);
+    await screen.findByRole('link', { name: /Open pgAdmin/ });
+    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
+      'Database',
+    ]);
+  });
+
   it('offers operators for the column type and explains boolean and timestamp inputs', async () => {
     render(<AdminDatabasePage />);
     await screen.findByLabelText('Table');
@@ -192,15 +278,15 @@ describe('Admin Database', () => {
       .mockResolvedValueOnce({ ...result, rows: [], has_more: false });
     render(<AdminDatabasePage />);
     await screen.findByText('Tables unavailable');
-    fireEvent.click(screen.getByRole('button', { name: 'Retry loading tables' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByLabelText('Table');
     fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
     await screen.findByText('Query temporarily unavailable');
-    fireEvent.click(screen.getByRole('button', { name: 'Retry query' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByText(/No rows matched your query/);
     expect(query.mock.calls[1][0]).toEqual(query.mock.calls[0][0]);
     expect(screen.queryByRole('table', { name: 'Query results for jobs' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull();
   });
 
   it('offers refinement when the server pagination boundary is reached', async () => {
@@ -254,8 +340,9 @@ describe('Admin Database', () => {
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'Search…' }), { key: 'Enter' });
     expect(table).toHaveTextContent('audit_12');
     expect(table).toHaveFocus();
-    chooseOption(screen.getByLabelText('Sort by'), 'id');
-    chooseOption(screen.getByLabelText('Rows per page'), '25');
+    fireEvent.click(screen.getByRole('button', { name: 'Sort' }));
+    expect(screen.getByLabelText('Sort by')).toHaveTextContent('id');
+    chooseOption(screen.getByLabelText('Rows per page'), '25 rows');
     fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
     expect(query).toHaveBeenCalledWith(
       {
@@ -277,7 +364,7 @@ describe('Admin Database', () => {
     await screen.findByText('job-one');
     fireEvent.click(screen.getByRole('button', { name: 'Add filter' }));
     expect(screen.queryByText('job-one')).not.toBeInTheDocument();
-    chooseOption(screen.getByLabelText('Rows per page'), '200');
+    chooseOption(screen.getByLabelText('Rows per page'), '200 rows');
     fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
     expect(query.mock.calls[1][0]).toMatchObject({ limit: 200, offset: 0 });
   });
