@@ -8,7 +8,7 @@ import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import { memo, useCallback, useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import type { StoredEvent } from '../trajectory/trajectorySteps';
-import { chatSignIn } from '../composer/providedModels';
+import { chatSignIn } from '@/components/features/agents/models/providedModels';
 import { PANE_SEAM_PX, PaneResizer } from '../PaneResizer';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
 import type { AgentJob } from '../types';

@@ -19,7 +19,7 @@ import { connectionList, modelConnection, readyModel } from '@/test/modelConnect
 import {
   announceModelConnectionsChanged,
   MODEL_CONNECTIONS_CHANGED,
-} from '../agents/composer/modelConnectionEvents';
+} from '@/lib/api/modelConnectionEvents';
 import { ModelsSettingsView } from './ModelsSettingsView';
 
 vi.mock('@/lib/api/agents', () => ({ getAgentConfig: vi.fn() }));

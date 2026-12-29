@@ -5,7 +5,7 @@ import { SETTINGS_TABS, routeSettings } from './settingsFixtures';
 
 // Moving between the settings pages never waits for the control plane: a page opens with the
 // answers read ahead of the click (`settingsPreload.ts`) or left by the last visit
-// (`settingsReads.ts`), and reads again behind them. The reads are held here from a point on, so
+// (`accountReads.ts`), and reads again behind them. The reads are held here from a point on, so
 // what a page shows after it was there before.
 
 /** The reads that Settings sends ahead of any click on its other pages. */

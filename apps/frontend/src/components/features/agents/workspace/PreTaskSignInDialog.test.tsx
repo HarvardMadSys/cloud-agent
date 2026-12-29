@@ -9,7 +9,7 @@ import {
   startPreTaskSignIn,
   streamPreTaskSignIn,
 } from '@/lib/api/preTaskSignIn';
-import { notifyKeptSignInsChanged } from '../composer/subscriptionSignInEvents';
+import { notifyKeptSignInsChanged } from '@/lib/api/subscriptionSignInEvents';
 import { PreTaskSignInDialog } from './PreTaskSignInDialog';
 
 vi.mock('@/lib/api/preTaskSignIn', () => ({
@@ -20,7 +20,7 @@ vi.mock('@/lib/api/preTaskSignIn', () => ({
   cancelPreTaskSignIn: vi.fn(),
 }));
 
-vi.mock('../composer/subscriptionSignInEvents', () => ({
+vi.mock('@/lib/api/subscriptionSignInEvents', () => ({
   notifyKeptSignInsChanged: vi.fn(),
 }));
 

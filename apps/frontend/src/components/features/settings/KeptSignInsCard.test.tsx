@@ -11,12 +11,12 @@ import {
   type KeptSignIn,
   type SubscriptionSnapshot,
 } from '@/lib/api/subscriptionLogins';
-import { notifyKeptSignInsChanged } from '../agents/composer/subscriptionSignInEvents';
+import { notifyKeptSignInsChanged } from '@/lib/api/subscriptionSignInEvents';
 
 import { expectReady } from '@/test/heldRequest';
 import { deferred } from '@/test/deferred';
 import { KeptSignInsCard } from './KeptSignInsCard';
-import { subscriptionState } from '@/components/features/agents/settingsReads';
+import { subscriptionState } from '@/components/features/agents/accountReads';
 
 vi.mock('@/components/providers/AuthProvider', async (original) => ({
   ...(await original<object>()),
