@@ -333,8 +333,8 @@ describe('RunDetails', () => {
 
   it('lists the run’s records in Raw under the number of their attempt', () => {
     show(<Panel tab="raw" attempts={[ATTEMPT]} />);
-    expect(screen.getByText('2 stored records for Run 2, grouped by attempt.')).toBeInTheDocument();
-    expect(screen.getByText('Attempt 1 · 2 records')).toBeInTheDocument();
+    expect(screen.getByText('2 entries for Run 2, grouped by attempt.')).toBeInTheDocument();
+    expect(screen.getByText('Attempt 1 · 2 entries')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
   });
 });

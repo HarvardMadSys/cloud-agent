@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { AgentJobApi } from '@/lib/api/agents';
-import type { ToldSpan } from '@/lib/trajectory/spans';
+import type { ToldSpan } from '@/lib/api/agents/spans';
 import { RUNNING_JOB } from '@/test/agentJobs';
 import { stepResult, stepRow, stepToggle, workLine } from '@/test/chatSteps';
 import { attemptLog, call, happened } from '@/test/trajectories';

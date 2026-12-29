@@ -1,13 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { AttemptLog, TrajectoryRecord } from '@/lib/trajectory/spans';
+import type { AttemptLog, Trajectory, TrajectoryRecord } from '@/lib/api/agents/spans';
 import {
   NO_TRAJECTORY,
   ofTurns,
   withHead,
   withRead,
   withRecords,
-  type Trajectory,
 } from '@/lib/trajectory/trajectory';
 import { jobRow } from '@/test/agentJobs';
 import { attemptLog, call, headOf, text } from '@/test/trajectories';

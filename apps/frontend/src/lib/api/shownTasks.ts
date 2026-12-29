@@ -1,4 +1,4 @@
-import type { Trajectory } from '../trajectory/trajectory';
+import type { Trajectory } from './agents/spans';
 import type { AgentGitWorkspaceMetadataApi, AgentJobApi, AgentThreadApi } from './agents';
 
 /** A task as its page had it when the reader left: whole as of a read, and what streamed since. */

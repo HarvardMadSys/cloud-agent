@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AgentJobApi } from '@/lib/api/agents';
-import type { ToldSpan, TrajectoryRecord } from '@/lib/trajectory/spans';
+import type { ToldSpan, TrajectoryRecord } from '@/lib/api/agents/spans';
 import { attemptsOf, NO_TRAJECTORY, withRead, withRecords } from '@/lib/trajectory/trajectory';
 import { RUNNING_JOB } from '@/test/agentJobs';
 import { attemptLog, call, happened, text } from '@/test/trajectories';

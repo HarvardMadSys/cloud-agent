@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { WorkspaceLinkProvider } from '@/components/ui/Markdown';
-import type { Trajectory } from '@/lib/trajectory/trajectory';
+import type { Trajectory } from '@/lib/api/agents/spans';
 import { ThreadContextProvider } from '../context/threadContextData';
 import { RunUsageProvider } from '../conversation/LedgerUsage';
 import { FileRestoresProvider } from '../restore/FileRestoresProvider';

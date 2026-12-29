@@ -1,7 +1,7 @@
-import type { Span } from '@/lib/trajectory/spans';
 import type { ApiSchemas } from '../generated';
 import { requestJson, withQuery } from '../request';
 import type { Sent } from '../sent';
+import type { Span } from './spans';
 
 /** `partial`: a measured lower bound. `unavailable`: no number at all. */
 export type ResourceMetricStatus = ApiSchemas['ResourceMetricBrief']['status'];

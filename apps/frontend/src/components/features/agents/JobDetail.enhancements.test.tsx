@@ -7,7 +7,7 @@ import { offering, undeclaredEfforts, waitingBody } from '@/test/connectionConfi
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentConfig } from '@/lib/api/agents';
 import { uploadAttachment } from '@/lib/api/attachments';
@@ -24,6 +24,7 @@ import { APIError } from '@/lib/utils/errors';
 import { JobDetail } from './JobDetail';
 import { forgetRememberedDefaults } from './conversation/transcriptPresentation';
 import type { AgentJob } from './types';
+import { loadPopupParts } from '@/test/popupParts';
 
 function job(threadId = 'thread-first', overrides: Partial<AgentJob> = {}): AgentJob {
   return displayJob({
@@ -58,6 +59,8 @@ function pending(prompt: string, overrides: Partial<PendingMessageApi> = {}): Pe
     ...overrides,
   };
 }
+
+beforeAll(loadPopupParts);
 
 beforeEach(() => {
   localStorage.clear();

@@ -1,0 +1,837 @@
+@layer components {
+  /*
+   * Nimbo, the mascot, on the edge of the new-task box with its feet over the side. It is out of
+   * the flow, so nothing makes way for it. Its mood is in `data-mood`; reduced motion stops the
+   * movements below, and the face still changes.
+   */
+  .ui-nimbo {
+    @apply absolute z-10 block cursor-grab touch-none select-none rounded-2xl;
+    --ui-nimbo-look: translate(0, 0);
+    color: #46557a;
+    right: 12px;
+    bottom: calc(100% - 9px);
+    width: 52px;
+    height: 45px;
+    -webkit-tap-highlight-color: transparent;
+    /* A finger that stays on it tickles it, and opens no menu. */
+    -webkit-touch-callout: none;
+  }
+
+  .dark .ui-nimbo {
+    color: #8c9cc4;
+  }
+
+  .ui-nimbo[data-mood='held'] {
+    @apply z-20 cursor-grabbing;
+  }
+
+  @media (min-width: 640px) {
+    .ui-nimbo {
+      right: 28px;
+      bottom: calc(100% - 12px);
+      width: 74px;
+      height: 64px;
+    }
+  }
+
+  .ui-nimbo-standing {
+    position: relative;
+    right: auto;
+    bottom: auto;
+    width: 104px;
+    height: 90px;
+  }
+
+  /*
+   * Nimbo in the list of its tricks (`settings/NimboTricks.tsx`): a picture and no toy. It is
+   * still, and moves as it does on the task box while the pointer is over its tile.
+   */
+  .ui-nimbo.ui-nimbo-tile {
+    @apply pointer-events-none relative !z-auto block shrink-0 cursor-default touch-auto;
+    right: auto;
+    bottom: auto;
+    width: 60px;
+    height: 52px;
+  }
+
+  .ui-nimbo-trick:not(:hover) .ui-nimbo-tile * {
+    animation: none !important;
+  }
+
+  .ui-nimbo-tile[data-signed] .ui-nimbo-sparks {
+    display: none;
+  }
+
+  /* Still, the two stars of a dizzy spell are apart as they are half a turn apart in motion. */
+  .ui-nimbo-tile .ui-nimbo-orbit:first-child {
+    transform: translateX(-27px);
+  }
+
+  .ui-nimbo-tile .ui-nimbo-orbit:last-child {
+    transform: translateX(27px);
+  }
+
+  .ui-nimbo.ui-nimbo-tile[data-unfound] {
+    @apply text-muted;
+    opacity: 0.7;
+  }
+
+  /* What Nimbo says, beside it and over the heading. */
+  .ui-nimbo-bubble {
+    @apply ui-enter absolute z-20 rounded-xl border border-border bg-surface-raised px-3 py-2.5 text-left text-xs leading-5 text-secondary shadow-lg;
+    right: 76px;
+    bottom: calc(100% + 4px);
+    width: max-content;
+    max-width: min(17rem, calc(100% - 88px));
+  }
+
+  .ui-nimbo-bubble::after {
+    @apply absolute border-b border-r border-border bg-surface-raised;
+    right: -5px;
+    bottom: 16px;
+    width: 9px;
+    height: 9px;
+    content: '';
+    transform: rotate(-45deg);
+  }
+
+  @media (min-width: 640px) {
+    .ui-nimbo-bubble {
+      right: 114px;
+      bottom: calc(100% + 8px);
+    }
+  }
+
+  /*
+   * A line it says by itself (`NimboLine.tsx`): the same bubble, closer about a few words. It is
+   * out of the flow and above the box, so it moves and covers nothing of the task.
+   */
+  .ui-nimbo-line {
+    @apply cursor-default select-none px-2.5 py-1.5 font-medium text-foreground;
+    text-wrap: balance;
+    /*
+     * Chinese has no spaces, and balanced lines would part a word anywhere: it breaks after its
+     * punctuation and at a space instead. A title with neither still breaks where it must.
+     */
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  /* The title of a task in it (`NimboLine.tsx`). */
+  .ui-nimbo-title {
+    word-break: normal;
+  }
+
+  .ui-nimbo-line::after {
+    bottom: 10px;
+  }
+
+  .ui-nimbo-line[data-long] {
+    @apply px-3 py-2 font-normal;
+  }
+
+  .ui-nimbo-line[data-long]::after {
+    bottom: 14px;
+  }
+
+  button.ui-nimbo-line {
+    @apply cursor-pointer;
+  }
+
+  /* Text the bubble would lie on makes way for it, and keeps its room (`useSpeaksInPlace`). */
+  [data-yields-to-nimbo] {
+    transition: opacity var(--ui-duration-fast) var(--ui-ease);
+  }
+
+  [data-yields-to-nimbo][data-nimbo-speaks] {
+    opacity: 0;
+  }
+
+  .ui-nimbo svg * {
+    transform-box: fill-box;
+  }
+
+  .ui-nimbo-puff {
+    fill: #e3ebf8;
+    transition: fill var(--ui-duration-enter) var(--ui-ease);
+  }
+
+  .ui-nimbo[data-mood='stormy'] .ui-nimbo-puff {
+    fill: #aab6cd;
+  }
+
+  .ui-nimbo-cheeks {
+    opacity: 0.6;
+    transition: opacity var(--ui-duration-enter) var(--ui-ease);
+  }
+
+  .ui-nimbo[data-mood='happy'] .ui-nimbo-cheeks,
+  .ui-nimbo[data-mood='cheering'] .ui-nimbo-cheeks {
+    opacity: 1;
+  }
+
+  .ui-nimbo-body {
+    transform-origin: 50% 100%;
+    animation: ui-nimbo-breathe 3.6s ease-in-out infinite;
+  }
+
+  .ui-nimbo[data-mood='asleep'] .ui-nimbo-body {
+    animation: ui-nimbo-breathe 5.4s ease-in-out infinite;
+  }
+
+  .ui-nimbo-eyes {
+    transform: var(--ui-nimbo-look);
+    transition: transform var(--ui-duration-fast) var(--ui-ease);
+  }
+
+  .ui-nimbo-eyes ellipse {
+    transform-origin: center;
+    animation: ui-nimbo-blink 5.2s linear infinite;
+  }
+
+  .ui-nimbo-foot {
+    transform-origin: 50% 0;
+    animation: ui-nimbo-kick 2.8s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo-feet > g:last-child .ui-nimbo-foot {
+    animation-delay: -1.4s;
+  }
+
+  .ui-nimbo[data-mood='held'] .ui-nimbo-foot {
+    animation: ui-nimbo-kick 0.28s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo[data-mood='asleep'] .ui-nimbo-foot {
+    animation: none;
+  }
+
+  .ui-nimbo-scarf {
+    transform-origin: 0 0;
+    animation: ui-nimbo-kick 3.2s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo-rain path {
+    animation: ui-nimbo-rain 0.7s linear infinite;
+  }
+
+  .ui-nimbo-rain[data-pace='slow'] path {
+    animation: ui-nimbo-rain 1.3s linear infinite;
+  }
+
+  .ui-nimbo-rain[data-pace='fast'] path {
+    animation: ui-nimbo-rain 0.45s linear infinite;
+  }
+
+  .ui-nimbo-rain[class] path:nth-child(even) {
+    animation-delay: -0.35s;
+  }
+
+  /* The weather outside (`NimboWeather.tsx`). */
+  .ui-nimbo[data-sky='cloudy'] .ui-nimbo-puff,
+  .ui-nimbo[data-sky='drizzle'] .ui-nimbo-puff {
+    fill: #d3dcec;
+  }
+
+  .ui-nimbo[data-sky='rain'] .ui-nimbo-puff {
+    fill: #c0cce1;
+  }
+
+  .ui-nimbo[data-sky='thunder'] .ui-nimbo-puff {
+    fill: #aab6cd;
+  }
+
+  .ui-nimbo-body[data-windy] {
+    rotate: 4deg;
+  }
+
+  .ui-nimbo-body[data-windy] .ui-nimbo-scarf {
+    animation: ui-nimbo-kick 0.36s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo-rays {
+    transform-origin: center;
+    animation: ui-nimbo-turn 24s linear infinite;
+  }
+
+  .ui-nimbo-stars path {
+    transform-origin: center;
+    animation: ui-nimbo-spark 1.8s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo-stars path:nth-child(2) {
+    animation-delay: -0.7s;
+  }
+
+  .ui-nimbo-stars path:nth-child(3) {
+    animation-delay: -1.3s;
+  }
+
+  .ui-nimbo-friend {
+    fill: #eef2fa;
+    animation: ui-nimbo-drift 5s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo-wind path {
+    animation: ui-nimbo-gust 1.8s ease-in-out infinite;
+  }
+
+  .ui-nimbo-wind path:nth-child(2) {
+    animation-delay: -0.6s;
+  }
+
+  .ui-nimbo-wind path:nth-child(3) {
+    animation-delay: -1.2s;
+  }
+
+  .ui-nimbo-wind .ui-nimbo-leaf {
+    transform-origin: center;
+    animation: ui-nimbo-leaf 3.6s linear infinite;
+  }
+
+  .ui-nimbo-snow circle {
+    animation: ui-nimbo-snow 3.4s linear infinite;
+  }
+
+  .ui-nimbo-snow circle:nth-child(2n) {
+    animation: ui-nimbo-snow 4.3s linear -1.6s infinite;
+  }
+
+  .ui-nimbo-snow circle:nth-child(3n) {
+    animation-delay: -2.7s;
+  }
+
+  .ui-nimbo-snowcap {
+    transition:
+      transform var(--ui-duration-gentle) var(--ui-ease),
+      opacity var(--ui-duration-gentle) var(--ui-ease);
+  }
+
+  /* A poke shakes it off. */
+  .ui-nimbo[data-mood='happy'] .ui-nimbo-snowcap {
+    opacity: 0;
+    transform: translateY(46px);
+  }
+
+  .ui-nimbo-fog path {
+    stroke: rgb(203 213 231 / 0.88);
+    animation: ui-nimbo-drift 4.6s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo-fog path:nth-child(2) {
+    animation-direction: alternate-reverse;
+  }
+
+  /* Two short flashes in each round, well under three in a second. */
+  .ui-nimbo-bolt {
+    animation: ui-nimbo-bolt 4.2s linear infinite;
+  }
+
+  .ui-nimbo-body[data-freezing] .ui-nimbo-cheeks {
+    opacity: 1;
+  }
+
+  /* It shivers now and then. */
+  .ui-nimbo-body[data-freezing] .ui-nimbo-puff {
+    animation: ui-nimbo-shiver 4s linear infinite;
+  }
+
+  .ui-nimbo-rainbow {
+    animation: ui-fade-in var(--ui-duration-gentle) var(--ui-ease) backwards;
+  }
+
+  .ui-nimbo-snore path {
+    animation: ui-nimbo-snore 2.8s ease-out infinite backwards;
+  }
+
+  .ui-nimbo-snore path:last-child {
+    animation-delay: 0.9s;
+  }
+
+  .ui-nimbo-sparks path {
+    transform-origin: center;
+    animation: ui-nimbo-spark 0.9s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo-sparks path:nth-child(2) {
+    animation-delay: -0.5s;
+  }
+
+  /* How it takes what happens around it (`reactions.ts`, drawn in `ReactionFaces.tsx`). */
+  .ui-nimbo-body {
+    transition: rotate var(--ui-duration-enter) var(--ui-ease);
+  }
+
+  .ui-nimbo[data-mood='confused'] .ui-nimbo-body {
+    rotate: -5deg;
+  }
+
+  .ui-nimbo-question {
+    transform-origin: 50% 100%;
+    animation: ui-nimbo-bob 1.8s ease-in-out infinite alternate;
+  }
+
+  /* One start, then it breathes as before. */
+  .ui-nimbo[data-mood='amazed'] .ui-nimbo-body {
+    animation:
+      ui-nimbo-pop var(--ui-duration-gentle) var(--ui-ease),
+      ui-nimbo-breathe 3.6s ease-in-out var(--ui-duration-gentle) infinite;
+  }
+
+  .ui-nimbo[data-mood='busy'] .ui-nimbo-foot {
+    animation: ui-nimbo-kick 0.4s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo[data-mood='busy'] .ui-nimbo-feet > g:last-child .ui-nimbo-foot {
+    animation-delay: -0.4s;
+  }
+
+  .ui-nimbo[data-mood='busy'] .ui-nimbo-body {
+    animation: ui-nimbo-breathe 1.2s ease-in-out infinite;
+  }
+
+  .ui-nimbo-sweat {
+    animation: ui-nimbo-sweat 3.2s ease-in-out infinite;
+  }
+
+  .ui-nimbo-ticks {
+    animation: ui-nimbo-effort 0.6s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo[data-mood='sad'] .ui-nimbo-puff {
+    fill: #d6dfee;
+  }
+
+  .ui-nimbo[data-mood='sad'] .ui-nimbo-cheeks {
+    opacity: 0.28;
+  }
+
+  .ui-nimbo[data-mood='sad'] .ui-nimbo-body {
+    animation: ui-nimbo-breathe 5.4s ease-in-out infinite;
+  }
+
+  .ui-nimbo[data-mood='sad'] .ui-nimbo-foot,
+  .ui-nimbo[data-mood='sad'] .ui-nimbo-scarf {
+    animation: none;
+  }
+
+  /* The pile of papers beside it (`props/papers.tsx`) stands where its effort shows on that side. */
+  .ui-nimbo-papers ~ .ui-nimbo-ticks path:last-child {
+    display: none;
+  }
+
+  /*
+   * The balls it juggles while tasks run (`props/juggling.tsx`): a high throw to the right and a
+   * low pass back, so two never meet. Drawn in a row over its head, where they rest when it is not
+   * calm and under reduced motion.
+   */
+  .ui-nimbo-balls {
+    pointer-events: none;
+  }
+
+  .ui-nimbo[data-mood='calm'] .ui-nimbo-ball {
+    animation: ui-nimbo-juggle-across 2.1s linear infinite;
+  }
+
+  .ui-nimbo[data-mood='calm'] .ui-nimbo-ball circle {
+    animation: ui-nimbo-juggle-up 2.1s linear infinite;
+  }
+
+  .ui-nimbo-balls[data-count='2'] .ui-nimbo-ball:nth-child(2),
+  .ui-nimbo-balls[data-count='2'] .ui-nimbo-ball:nth-child(2) circle {
+    animation-delay: -1.05s;
+  }
+
+  .ui-nimbo-balls[data-count='3'] .ui-nimbo-ball:nth-child(2),
+  .ui-nimbo-balls[data-count='3'] .ui-nimbo-ball:nth-child(2) circle {
+    animation-delay: -0.7s;
+  }
+
+  .ui-nimbo-balls[data-count='3'] .ui-nimbo-ball:nth-child(3),
+  .ui-nimbo-balls[data-count='3'] .ui-nimbo-ball:nth-child(3) circle {
+    animation-delay: -1.4s;
+  }
+
+  @keyframes ui-nimbo-juggle-across {
+    0%,
+    100% {
+      transform: translateX(-27px);
+    }
+    50% {
+      transform: translateX(27px);
+    }
+  }
+
+  /* A thrown ball's path, drawn point by point: each rise slows and each fall quickens. */
+  @keyframes ui-nimbo-juggle-up {
+    0%,
+    50%,
+    100% {
+      transform: translateY(22px);
+    }
+    6.25%,
+    43.75% {
+      transform: translateY(5.8px);
+    }
+    12.5%,
+    37.5% {
+      transform: translateY(-5.8px);
+    }
+    18.75%,
+    31.25% {
+      transform: translateY(-12.7px);
+    }
+    25% {
+      transform: translateY(-15px);
+    }
+    56.25%,
+    93.75% {
+      transform: translateY(18.1px);
+    }
+    62.5%,
+    87.5% {
+      transform: translateY(15.2px);
+    }
+    68.75%,
+    81.25% {
+      transform: translateY(13.6px);
+    }
+    75% {
+      transform: translateY(13px);
+    }
+  }
+
+  /*
+   * In the reader's hand (`play.ts`): shaken it is dizzy and sways, and a finger that stays on it
+   * tickles its feet.
+   */
+  .ui-nimbo[data-mood='dizzy'],
+  .ui-nimbo[data-flying] {
+    @apply z-20;
+  }
+
+  .ui-nimbo[data-mood='dizzy'] .ui-nimbo-body {
+    animation: ui-nimbo-sway 1.3s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo[data-mood='dizzy'] .ui-nimbo-foot {
+    animation: ui-nimbo-kick 1.3s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo-coil {
+    transform-origin: center;
+    animation: ui-nimbo-turn 1.2s linear infinite;
+  }
+
+  .ui-nimbo-orbit {
+    transform-origin: center;
+    animation: ui-nimbo-orbit 1.5s linear infinite;
+  }
+
+  .ui-nimbo-orbit:last-child {
+    animation-delay: -0.75s;
+  }
+
+  /* The figure, which its tricks move too: a trick comes over this. */
+  .ui-nimbo[data-tickled] > span {
+    animation: ui-nimbo-giggle 0.11s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo[data-tickled] .ui-nimbo-foot {
+    animation: ui-nimbo-kick 0.16s ease-in-out infinite alternate;
+  }
+
+  .ui-nimbo[data-tickled] .ui-nimbo-feet > g:last-child .ui-nimbo-foot {
+    animation-delay: -0.16s;
+  }
+
+  /* It reads the book it holds (`props/book.tsx`), and blinks at a new light (`props/blink.tsx`). */
+  .ui-nimbo:has(.ui-nimbo-book) .ui-nimbo-eyes {
+    transform: translateY(4.4px);
+  }
+
+  /* It wears the blink for half of this, so it blinks twice and the loop never comes round. */
+  .ui-nimbo:has(.ui-nimbo-blinks) .ui-nimbo-eyes ellipse {
+    animation: ui-nimbo-blink-twice 1.12s linear infinite;
+  }
+
+  @keyframes ui-nimbo-sway {
+    from {
+      transform: rotate(-6deg);
+    }
+    to {
+      transform: rotate(6deg);
+    }
+  }
+
+  /* Round its head on a ring seen from the side: larger in front, smaller behind. */
+  @keyframes ui-nimbo-orbit {
+    0% {
+      transform: translate(27px, 0px) scale(1);
+    }
+    12.5% {
+      transform: translate(19.1px, 4.2px) scale(1.17);
+    }
+    25% {
+      transform: translate(0px, 6px) scale(1.24);
+    }
+    37.5% {
+      transform: translate(-19.1px, 4.2px) scale(1.17);
+    }
+    50% {
+      transform: translate(-27px, 0px) scale(1);
+    }
+    62.5% {
+      transform: translate(-19.1px, -4.2px) scale(0.83);
+    }
+    75% {
+      transform: translate(-0px, -6px) scale(0.76);
+    }
+    87.5% {
+      transform: translate(19.1px, -4.2px) scale(0.83);
+    }
+    100% {
+      transform: translate(27px, -0px) scale(1);
+    }
+  }
+
+  @keyframes ui-nimbo-blink-twice {
+    0%,
+    18%,
+    32%,
+    50%,
+    100% {
+      transform: none;
+    }
+    9%,
+    41% {
+      transform: scaleY(0.1);
+    }
+  }
+
+  @keyframes ui-nimbo-giggle {
+    from {
+      transform: rotate(-4deg) translateX(-1px);
+    }
+    to {
+      transform: rotate(4deg) translateX(1px);
+    }
+  }
+
+  /* Late at night it blinks slowly under its nightcap (`sources/lateNight.ts`). */
+  .ui-nimbo-body:has(.ui-nimbo-nightcap) .ui-nimbo-eyes ellipse {
+    animation: ui-nimbo-blink 9.6s linear infinite;
+  }
+
+  /*
+   * Its curl is under the cap, also when it stands up in amazement, and so is the snow on its
+   * head: the cap's edge would look trimmed with fur.
+   */
+  .ui-nimbo-body:has(.ui-nimbo-nightcap) > path:first-child,
+  .ui-nimbo-body:has(.ui-nimbo-nightcap) .ui-nimbo-snowcap {
+    visibility: hidden;
+  }
+
+  @keyframes ui-nimbo-bob {
+    from {
+      transform: translateY(1.5px) rotate(-5deg);
+    }
+    to {
+      transform: translateY(-3px) rotate(7deg);
+    }
+  }
+
+  @keyframes ui-nimbo-pop {
+    35% {
+      transform: scale(0.95, 1.1) translateY(-5px);
+    }
+    70% {
+      transform: scale(1.04, 0.95);
+    }
+  }
+
+  /* It runs down slowly, and the next one comes where it began. */
+  @keyframes ui-nimbo-sweat {
+    0% {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+    12%,
+    70% {
+      opacity: 1;
+    }
+    12%,
+    30% {
+      transform: none;
+    }
+    90%,
+    100% {
+      opacity: 0;
+      transform: translate(3px, 12px);
+    }
+  }
+
+  @keyframes ui-nimbo-effort {
+    from {
+      opacity: 0.45;
+    }
+  }
+
+  @keyframes ui-nimbo-breathe {
+    50% {
+      transform: scale(1.02, 0.965);
+    }
+  }
+
+  @keyframes ui-nimbo-blink {
+    0%,
+    95%,
+    100% {
+      transform: none;
+    }
+    97.5% {
+      transform: scaleY(0.1);
+    }
+  }
+
+  @keyframes ui-nimbo-kick {
+    from {
+      transform: rotate(-9deg);
+    }
+    to {
+      transform: rotate(9deg);
+    }
+  }
+
+  @keyframes ui-nimbo-rain {
+    from {
+      opacity: 1;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+  }
+
+  @keyframes ui-nimbo-turn {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+
+  @keyframes ui-nimbo-shiver {
+    0%,
+    78%,
+    100% {
+      transform: none;
+    }
+    81%,
+    87%,
+    93% {
+      transform: translateX(-1.4px);
+    }
+    84%,
+    90%,
+    96% {
+      transform: translateX(1.4px);
+    }
+  }
+
+  @keyframes ui-nimbo-drift {
+    from {
+      transform: translateX(-5px);
+    }
+    to {
+      transform: translateX(6px);
+    }
+  }
+
+  @keyframes ui-nimbo-gust {
+    from {
+      opacity: 0;
+      transform: translateX(-12px);
+    }
+    40%,
+    60% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+      transform: translateX(14px);
+    }
+  }
+
+  @keyframes ui-nimbo-leaf {
+    from {
+      opacity: 0;
+      transform: translate(-20px, 0) rotate(0);
+    }
+    15%,
+    80% {
+      opacity: 1;
+    }
+    50% {
+      transform: translate(50px, -16px) rotate(200deg);
+    }
+    to {
+      opacity: 0;
+      transform: translate(125px, 6px) rotate(420deg);
+    }
+  }
+
+  @keyframes ui-nimbo-snow {
+    from {
+      opacity: 0;
+      transform: translate(0, -14px);
+    }
+    15%,
+    75% {
+      opacity: 1;
+    }
+    50% {
+      transform: translate(5px, 8px);
+    }
+    to {
+      opacity: 0;
+      transform: translate(-2px, 32px);
+    }
+  }
+
+  @keyframes ui-nimbo-bolt {
+    0%,
+    6%,
+    12%,
+    40% {
+      opacity: 1;
+    }
+    9% {
+      opacity: 0.25;
+    }
+    55%,
+    97% {
+      opacity: 0;
+    }
+  }
+
+  @keyframes ui-nimbo-snore {
+    from {
+      opacity: 0;
+      transform: translate(-4px, 8px) scale(0.6);
+    }
+    40% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+      transform: translate(4px, -8px);
+    }
+  }
+
+  @keyframes ui-nimbo-spark {
+    from {
+      opacity: 0.35;
+      transform: scale(0.6);
+    }
+  }
+}

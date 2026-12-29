@@ -29,7 +29,7 @@ import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { gitStatus } from '@/test/workspace';
 import { AgentReadProvider, useAgentReads } from './AgentReadProvider';
 import { PUSH_BATCH_MS, receiveThreadChange, resetAgentPush } from './agentPush';
-import { STREAM_BATCH_MS } from './conversation/useTrajectoryLog';
+import { STREAM_BATCH_MS } from './useTrajectoryLog';
 import { openTask, QUICK_MOVE_REST_MS, resetTaskOpenings } from './taskOpening';
 import { STEPS_WAIT_MS, useAgentJob } from './useAgentJob';
 import { shownChangeCount, type ShownChangeCount } from './workspace/changeCount';

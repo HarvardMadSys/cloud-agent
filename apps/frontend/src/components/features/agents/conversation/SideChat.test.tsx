@@ -51,9 +51,10 @@ import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 import { deleteAttachment, uploadAttachment, type AttachmentApi } from '@/lib/api/attachments';
 import { jobRow, threadFields } from '@/test/agentJobs';
 import { expectReady, expectWaiting, press } from '@/test/heldRequest';
+import { loadPopupParts } from '@/test/popupParts';
 import { attemptLog, happened, text } from '@/test/trajectories';
 import { gitStatus } from '@/test/workspace';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 
 vi.mock('@/lib/api/attachments', () => ({
   uploadAttachment: vi.fn(),
@@ -128,6 +129,8 @@ let waiting: PendingMessageApi[];
 const userId = 'side-test-user';
 /** The tab a test's side chat opens in, where the test names none of its own. */
 const sideTab: SideChatTab = { id: 'side-chat-1', number: 1 };
+
+beforeAll(loadPopupParts);
 
 beforeEach(() => {
   vi.resetAllMocks();

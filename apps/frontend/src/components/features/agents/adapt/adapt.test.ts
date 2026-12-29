@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { attemptsOf, NO_TRAJECTORY, withRead, withRecords } from '@/lib/trajectory/trajectory';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
 import { ownerFailureMessage, siteMisconfiguredReason, toDisplayState } from './jobState';
 import { goalView, RUNNING_JOB as JOB, threadFields } from '@/test/agentJobs';
@@ -346,23 +346,20 @@ describe('toDisplayJob', () => {
     ]);
   });
 
-  it.each([['failed', 'failed']] as const)(
-    "carries a stored turn's %s outcome onto its rail entry",
-    (state, expected) => {
-      // The rail reads a failed turn from the thread's job row, not from its trajectory.
-      const current = { ...SECOND_TURN, state: 'succeeded' as const };
-      const job = toDisplayJob(current, {
-        thread: {
-          ...threadFields('thread_1'),
-          jobs: [{ ...FIRST_TURN, state }, current],
-          messages: [],
-        },
-      });
+  it("carries a stored turn's outcome onto its rail entry", () => {
+    // The rail reads a failed turn from the thread's job row, not from its trajectory.
+    const current = { ...SECOND_TURN, state: 'succeeded' as const };
+    const job = toDisplayJob(current, {
+      thread: {
+        ...threadFields('thread_1'),
+        jobs: [{ ...FIRST_TURN, state: 'failed' }, current],
+        messages: [],
+      },
+    });
 
-      expect(job.state).toBe('needs_review');
-      expect(job.historyTurns?.[0].state).toBe(expected);
-    },
-  );
+    expect(job.state).toBe('needs_review');
+    expect(job.historyTurns?.[0].state).toBe('failed');
+  });
 
   it('renders a settled turn from stored messages when it has no trajectory', () => {
     // A fork's copied anchor never streamed: its thread messages are the only record, prompt
@@ -579,9 +576,13 @@ describe('the stored messages of a turn', () => {
     ];
     const kinds = (job: ReturnType<typeof shown>) => job.events.map(({ kind }) => kind);
 
+    // The last reply of a turn that is over comes below what was done, which is not all read.
     const early = shown(SETTLED, { attempts, ...loading });
     expect(early.threadMessages).toHaveLength(2);
-    expect(kinds(early)).toEqual(['tool_use']);
+    expect(kinds(early)).toEqual([]);
+    const running = shown(JOB, { attempts, ...loading });
+    expect(running.threadMessages).toHaveLength(2);
+    expect(kinds(running)).toEqual(['tool_use']);
     const read = shown(SETTLED, { attempts });
     expect(read.threadMessages).toEqual([]);
     expect(kinds(read)).toEqual(['tool_use', 'message', 'user_message', 'message']);

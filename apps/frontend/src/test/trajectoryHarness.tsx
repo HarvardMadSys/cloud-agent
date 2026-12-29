@@ -12,7 +12,7 @@ import {
 } from '@/components/features/agents/trajectory/trajectorySteps';
 import type { AgentJob } from '@/components/features/agents/types';
 import type { AgentJobApi } from '@/lib/api/agents';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
 
 /** The steps of `attempts`, and the prompts of the turns in `rows`. */

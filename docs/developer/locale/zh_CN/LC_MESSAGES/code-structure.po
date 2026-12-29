@@ -341,8 +341,9 @@ msgid ""
 "sign-up or sign-in. Host and sandbox reports have NUL and "
 "surrogates replaced instead. The same check also refuses a person's JSON body holding more "
 "than 10,000 keys and list items in all, before FastAPI validates it. "
-"`bootstrap/lifespan.py` builds the resources and starts and stops "
-"background work; route modules own no startup or shutdown."
+"`bootstrap/lifespan.py` builds the resources, and starts and stops the "
+"background loops that `bootstrap/loops.py` lists; route modules own no "
+"startup or shutdown."
 msgstr ""
 "`app.py` 挂载四个监听器（所有者和管理员 API、仅 MCP 监听器、GitHub 中继和模型中继），并安装共享的响应和异常策略。在 "
 "API 和 MCP 监听器上，`api/_parameters.py` 会在任何路由运行之前，以 422 拒绝 Postgres "
@@ -350,7 +351,8 @@ msgstr ""
 "NUL、孤立代理项或非有限数值（`NaN`，或会被读成无穷大的 "
 "`1e999`）。这里的发送者是所有者、管理员，或注册、登录等账号路由上的任何人。主机和沙箱的上报则改为替换其中的 NUL 和代理项。同一检查还会在 "
 "FastAPI 校验之前，拒绝由人发送、合计含有超过 10,000 个键和列表项的 JSON "
-"请求体。`bootstrap/lifespan.py` 构建资源，并启动和停止后台任务；路由模块不负责启动或关闭。"
+"请求体。`bootstrap/lifespan.py` 构建资源，并启动和停止 `bootstrap/loops.py` "
+"列出的后台循环；路由模块不负责启动或关闭。"
 
 #: ../developer/code-structure.md
 msgid "Directory or module"
@@ -1172,7 +1174,8 @@ msgstr "沙箱异常事件，以及存储空间不足时拒绝新沙箱"
 #: ../developer/code-structure.md
 msgid ""
 "`stream_deltas`, `stream_redaction`, `bounded_output`, "
-"`shortened_record`, `guest_json`, `atomic_file`, `logging_utils`"
+"`shortened_record`, `error_pages`, `guest_json`, `atomic_file`, "
+"`logging_utils`"
 msgstr ""
 
 #: ../developer/code-structure.md
@@ -1303,25 +1306,35 @@ msgstr "`container/chat_sandbox_models.py` 存放保留容器的规格、检查�
 
 #: ../developer/code-structure.md:190
 msgid ""
+"`container/sandbox_commands.py` composes the `docker exec` commands of a "
+"sandbox and runs the ones that end by themselves. Its `SandboxCommands` is what"
+" an installer or a launch step takes, as the manager's `commands`, and it "
+"shares the manager's one `ExactContainer`."
+msgstr ""
+"`container/sandbox_commands.py` 组成沙箱的 `docker exec` 命令，并运行其中会自行结束的命令。它的 "
+"`SandboxCommands` 就是安装程序或启动步骤所接收的对象，即管理器的 `commands`，并与管理器共用同一个 "
+"`ExactContainer`。"
+
+#: ../developer/code-structure.md:194
+msgid ""
 "`container/chat_sandbox.py` manages retained groups and their members. "
-"Its `ChatSandboxManager` is assembled from one mixin per concern: "
-"container creation (`chat_sandbox_create.py`), member execs and processes"
-" (`chat_sandbox_members.py`), workspace and home files "
+"Its `ChatSandboxManager` holds those commands, and is otherwise assembled "
+"from one mixin per concern: container creation (`chat_sandbox_create.py`), "
+"member processes (`chat_sandbox_members.py`), workspace and home files "
 "(`chat_sandbox_workspace.py`), the guest observer "
 "(`chat_sandbox_observation.py`) and archive markers "
 "(`chat_sandbox_markers.py`). `chat_sandbox_listing.py` lists the host's "
 "containers, and names the ones Docker cannot read instead of leaving them"
 " out or failing. Terminals and the retained backend are in "
-"`chat_sandbox_terminal.py` and `retained_backend.py`. A test pins the "
-"manager's method set."
+"`chat_sandbox_terminal.py` and `retained_backend.py`."
 msgstr ""
-"`container/chat_sandbox.py` 管理保留沙箱组及其成员。它的 `ChatSandboxManager` 由每个关注点一个的"
-" mixin 组装而成：创建容器（`chat_sandbox_create.py`）、成员的 exec "
-"和进程（`chat_sandbox_members.py`）、工作区和 home "
+"`container/chat_sandbox.py` 管理保留沙箱组及其成员。它的 `ChatSandboxManager` 持有这些命令，"
+"其余部分由每个关注点一个的 mixin 组装而成：创建容器（`chat_sandbox_create.py`）、成员的"
+"进程（`chat_sandbox_members.py`）、工作区和 home "
 "文件（`chat_sandbox_workspace.py`）、guest "
 "观察器（`chat_sandbox_observation.py`）以及归档标记（`chat_sandbox_markers.py`）。`chat_sandbox_listing.py` "
 "列出主机上的容器，并指出 Docker 无法读取的容器，而不是漏掉它们或整体失败。终端和保留后端在"
-" `chat_sandbox_terminal.py` 和 `retained_backend.py` 中。有测试固定了这个管理器的方法集合。"
+" `chat_sandbox_terminal.py` 和 `retained_backend.py` 中。"
 
 #: ../developer/code-structure.md:199
 msgid ""
@@ -1712,16 +1725,13 @@ msgstr ""
 "`components/` 下，浏览器工具和 API 客户端在 `lib/` "
 "下。仅服务端的集成放在现有的服务端模块里；浏览器组件不得把服务端凭据拉进自己的导入图。"
 
-#: ../developer/code-structure.md:271
-msgid ""
-"`lib/api/agents.ts` is the public API facade over the modules in "
-"`lib/api/agents/`: jobs, threads, sessions, goals, configuration, "
-"integrations, resource and usage reads, workspace files, terminals and "
-"event streams. Keep endpoint paths, retries, credentials, cursors and "
-"notifications with the operation that owns them."
-msgstr ""
-"`lib/api/agents.ts` 是公开的 API 门面，背后是 `lib/api/agents/` "
-"中的模块：任务、对话线程、会话、目标、配置、集成、资源和用量读取、工作区文件、终端和事件流。端点路径、重试、凭据、游标和通知都跟着拥有它们的操作走。"
+#: ../developer/code-structure.md
+msgid "`lib/api/agents.ts` is the public API facade over the modules in `lib/api/agents/`: jobs, threads, sessions, goals, configuration, integrations, resource and usage reads, workspace files, terminals and event streams. Keep endpoint paths, retries, credentials, cursors and notifications with the operation that owns them."
+msgstr "`lib/api/agents.ts` 是公开的 API 门面，背后是 `lib/api/agents/` 中的模块：任务、对话线程、会话、目标、配置、集成、资源和用量读取、工作区文件、终端和事件流。端点路径、重试、凭据、游标和通知都跟着拥有它们的操作走。"
+
+#: ../developer/code-structure.md
+msgid "`lib/trajectory/` holds a conversation's spans, and applies each record of a stream to them by the rules of `cloud_agent_shared/trajectory/spans.py`. Both are tested on the cases in `tests/fixtures/trajectory/`."
+msgstr "`lib/trajectory/` 保存对话的 span，并按 `cloud_agent_shared/trajectory/spans.py` 的规则把事件流中的每条记录应用到它们上。两边用 `tests/fixtures/trajectory/` 中的同一组用例测试。"
 
 #: ../developer/code-structure.md:277
 msgid "Inside `components/features/agents/`, each concern has its own folder:"
@@ -1736,10 +1746,8 @@ msgid "`adapt/`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid ""
-"The Job and Thread API-shape adapters, and the event, diff, resource and "
-"job-state readers they share"
-msgstr "Job 和 Thread 两种 API 形状的 adapter，以及它们共用的事件、diff、资源和任务状态读取函数"
+msgid "The Job and Thread API-shape adapters, Chat's rows of a turn's spans, and the event, diff and job-state readers they share"
+msgstr "Job 和 Thread 两种 API 形状的 adapter，由一轮的 span 生成的 Chat 各行，以及它们共用的事件、diff 和任务状态读取函数"
 
 #: ../developer/code-structure.md
 msgid "`conversation/`"
@@ -1776,8 +1784,8 @@ msgid "Workspace files and tabs, terminals, recorded diffs, temporary workspaces
 msgstr "工作区文件和标签页、终端、记录下来的 diff、临时工作区"
 
 #: ../developer/code-structure.md
-msgid "Trajectory view, step inspector, and the protocol and step projections"
-msgstr "轨迹视图、步骤检查器，以及协议和步骤的投影"
+msgid "Trajectory view, step inspector, and the steps made of a turn's spans"
+msgstr "轨迹视图、步骤检查器，以及由一轮的 span 生成的步骤"
 
 #: ../developer/code-structure.md:288
 msgid ""

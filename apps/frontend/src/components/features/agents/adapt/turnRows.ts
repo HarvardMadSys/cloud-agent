@@ -3,8 +3,9 @@
 
 import type { AgentJobApi } from '@/lib/api/agents';
 import { asRecord, sameValue } from '@/lib/record';
+import type { AttemptLog, ToldSpan } from '@/lib/api/agents/spans';
 import { isOver } from '@/lib/trajectory/trajectory';
-import { callDuration, type AttemptLog, type ToldSpan } from '@/lib/trajectory/spans';
+import { callDuration } from '@/lib/trajectory/spans';
 import type { AgentEvent, CallResult, ToolUseEvent } from '../types';
 import { startsTask } from './backgroundCommands';
 import { eventRow, lifecyclePhaseLabel, readableValue, resultOf } from './events';

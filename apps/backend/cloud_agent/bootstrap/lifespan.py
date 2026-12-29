@@ -12,32 +12,18 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.detached_work import finish_detached_work
 from cloud_agent.bootstrap.background_loops import BackgroundLoops
+from cloud_agent.bootstrap.loops import MAIN_LOOPS, RELAY_LOOPS, ListenerNeeds, MainNeeds
 from cloud_agent.bootstrap.readiness import Readiness, ask_database
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.workers.agent_memory import maintain_agent_memories
-from cloud_agent.workers.attempt_summaries import convert_trajectories, keep_attempt_summaries
-from cloud_agent.workers.attempts import reap_expired_attempts
 from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
-from cloud_agent.workers.environment_maintenance import run_environment_maintenance
 from cloud_agent.workers.job_event_signal import JobEventSignal
-from cloud_agent.workers.notification_maintenance import run_notification_maintenance
-from cloud_agent.workers.notifications import listen
 from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
-from cloud_agent.workers.recovery_maintenance import (
-    run_goal_scheduling_maintenance,
-    run_goal_wakeup_maintenance,
-    run_pending_message_maintenance,
-    run_queued_follow_up_maintenance,
-)
-from cloud_agent.workers.residency_ends import run_residency_ends
-from cloud_agent.workers.sandbox_deletion import coordinate_sandbox_deletions
-from cloud_agent.workers.sandbox_move_out import coordinate_move_out
 from cloud_agent.workers.stop_notice import STOP_NOTICE
 from cloud_agent.workers.work_signal import WorkSignal
 from cloud_agent_shared.egress import protected_cidrs
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
+    from collections.abc import AsyncIterator, Iterator
 
     import asyncpg
     from fastapi import FastAPI
@@ -93,78 +79,6 @@ async def create_database_pool(dsn: str) -> asyncpg.Pool:
     )
     time_acquires(pool)
     return pool
-
-
-#: Held so the event loop cannot collect a running background task.
-_BACKGROUND_TASKS: set[asyncio.Task[Any]] = set()
-
-
-def _forget_background_task(task: asyncio.Task[Any]) -> None:
-    """Drop a finished background task, and say so when it died rather than stopped."""
-    _BACKGROUND_TASKS.discard(task)
-    if task.cancelled():
-        return
-    error = task.exception()
-    if error is not None:
-        logger.error(
-            "background task stopped with an error",
-            exc_info=error,
-            extra={
-                "event": "agent_background_task_failed",
-                "task": getattr(task.get_coro(), "__qualname__", task.get_name()),
-            },
-        )
-
-
-#: Every background task the lifespan starts, by its ``app.state`` attribute, in
-#: shutdown order. Only a name listed here can be started, so shutdown stops all.
-_SHUTDOWN_TASK_ATTRS: tuple[str, ...] = (
-    "settings_task",
-    "mcp_maintenance_task",
-    "mcp_catalog_task",
-    "reaper_task",
-    "residency_ends_task",
-    "environment_maintenance_task",
-    "notification_maintenance_task",
-    "queued_follow_up_maintenance_task",
-    "goal_wakeup_maintenance_task",
-    "goal_scheduling_maintenance_task",
-    "pending_message_maintenance_task",
-    "sandbox_deletion_task",
-    "sandbox_move_out_task",
-    "capacity_task",
-    "attempt_summaries_task",
-    "trajectory_conversion_task",
-    "agent_memory_task",
-    "queue_monitor_task",
-    "profiling_policy_task",
-    "compute_resource_task",
-    "account_access_task",
-    "account_broadcast_task",
-    "running_turn_exceptions_task",
-    "notification_listener_task",
-)
-
-
-def _spawn(
-    app: FastAPI, name: str, work: Callable[[], Coroutine[Any, Any, Any]]
-) -> asyncio.Task[Any]:
-    """Start a background loop and store it where shutdown finds it.
-
-    ``work`` makes a new coroutine at every start, restarts after a crash included.
-    """
-    if name not in _SHUTDOWN_TASK_ATTRS:
-        raise ValueError(f"{name} is not in the shutdown order")
-
-    def run(coroutine: Coroutine[Any, Any, Any]) -> asyncio.Task[Any]:
-        task = asyncio.create_task(coroutine)
-        _BACKGROUND_TASKS.add(task)
-        task.add_done_callback(_forget_background_task)
-        setattr(app.state, name, task)
-        return task
-
-    loops: BackgroundLoops = app.state.background_loops
-    return loops.start(name, work, run)
 
 
 async def _invoke(action: Any, errors: list[BaseException]) -> None:
@@ -249,6 +163,7 @@ async def _close_pool(pool: Any) -> None:
 async def _shutdown_lifespan(
     app: FastAPI,
     *,
+    loops: BackgroundLoops,
     pool: Any,
     http: Any,
     writer: Any,
@@ -268,10 +183,8 @@ async def _shutdown_lifespan(
     errors: list[BaseException] = []
     owner = asyncio.current_task()
     cancels_before = owner.cancelling() if owner is not None else 0
-    # First, so that no loop starts again once the tasks below are collected.
-    loops = getattr(app.state, "background_loops", None)
-    if loops is not None:
-        loops.stop()
+    # First, so that no loop starts again once they are ended below.
+    loops.stop()
     stop_waiting_handovers()
     await _invoke(lambda: finish_detached_work(STOP_NOTICE.left_of(DETACHED_WORK_S)), errors)
     # Request-started handovers use the store, signals and sandbox manager clients.
@@ -284,26 +197,10 @@ async def _shutdown_lifespan(
     await _invoke(partial(_drop_mail_retries, app), errors)
     if writer is not None:
         await _shutdown_writer(writer, reset_writer, errors)
-    tasks = [
-        task
-        for name in _SHUTDOWN_TASK_ATTRS
-        if isinstance((task := getattr(app.state, name, None)), asyncio.Task)
-    ]
-    # Cancel all before joining any, so a resistant one leaves no sibling running.
-    for task in tasks:
-        task.cancel()
-    for task in tasks:
-        try:
-            await task
-        except asyncio.CancelledError as exc:
-            # The task's own expected stop, unless shutdown itself was cancelled.
-            cancelled = owner is not None and owner.cancelling() > cancels_before
-            if cancelled and not any(isinstance(e, asyncio.CancelledError) for e in errors):
-                errors.append(exc)
-        except BaseException as exc:
-            errors.append(exc)
-        finally:
-            _BACKGROUND_TASKS.discard(task)
+    await loops.end(
+        errors,
+        owner_cancelled=lambda: owner is not None and owner.cancelling() > cancels_before,
+    )
     await _invoke(close_host, errors)
     # Innermost first.
     await _invoke(close_sandbox_manager_clients, errors)
@@ -364,19 +261,13 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
         PolicySnapshots,
         ProfilingControlService,
     )
-    from cloud_agent.deployment.operational_health import monitor_queue
     from cloud_agent.mcp.catalog import McpCatalog
-    from cloud_agent.mcp.runtime import close_host, maintain_host_sessions
+    from cloud_agent.mcp.runtime import close_host
     from cloud_agent.measurement.measurement_writer import MeasurementWriter, reset_writer
     from cloud_agent.profiling.profiling_control_config import profiling_control_deployment
     from cloud_agent.sandbox_manager.sandbox_manager_routing import close_sandbox_manager_clients
-    from cloud_agent.settings import (
-        initialize_settings,
-        reset_settings,
-        synchronize_settings,
-    )
+    from cloud_agent.settings import initialize_settings, reset_settings
     from cloud_agent.storage.assembly import Storage
-    from cloud_agent.workers.capacity_history import prune_host_capacity_history
     from cloud_agent.workers.profiling_control import ProfilingPolicyWorker
 
     dsn = os.environ.get(ENV_DATABASE_URL, "")
@@ -386,6 +277,7 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
     protected_cidrs()
 
     pool = await create_database_pool(dsn)
+    loops = BackgroundLoops()
     http = None
     writer = None
     entered = False
@@ -397,20 +289,13 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
         wakes = ProcessWakes(outbox)
         storage = Storage(pool, wakes=wakes if background else None)
         await initialize_settings(storage.settings, seed=background)
-        from cloud_agent.bootstrap.identity import (
-            account_tasks,
-            attach_owner_directory,
-            bind_identity_source,
-        )
+        from cloud_agent.bootstrap.identity import attach_owner_directory, bind_identity_source
 
         await bind_identity_source(pool)
 
         app.state.storage = storage
-        for name in _SHUTDOWN_TASK_ATTRS:
-            setattr(app.state, name, None)
-        app.state.background_loops = BackgroundLoops()
-        app.state.readiness = Readiness(partial(ask_database, pool), app.state.background_loops)
-        _spawn(app, "settings_task", partial(synchronize_settings, storage.settings))
+        app.state.background_loops = loops
+        app.state.readiness = Readiness(partial(ask_database, pool), loops)
         # One outbound pool for web search, the MCP catalog and CloudLab, whose
         # requests each pass their own deadline. It keeps no cookies: one answer's
         # cookie would go out with later requests that carry the deployment's
@@ -434,69 +319,7 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
                 host_pool=storage.host_pool,
                 http=http,
             )
-            _spawn(app, "compute_resource_task", compute_worker.run)
             app.state.mcp_catalog = McpCatalog(storage.mcp_catalog, http)
-            _spawn(app, "mcp_catalog_task", app.state.mcp_catalog.run)
-            _spawn(app, "reaper_task", partial(reap_expired_attempts, storage))
-            _spawn(app, "residency_ends_task", partial(run_residency_ends, storage))
-            _spawn(
-                app,
-                "environment_maintenance_task",
-                partial(
-                    run_environment_maintenance, storage.environments, storage.environment_snapshots
-                ),
-            )
-            _spawn(
-                app,
-                "notification_maintenance_task",
-                partial(run_notification_maintenance, storage),
-            )
-            _spawn(
-                app,
-                "queued_follow_up_maintenance_task",
-                partial(run_queued_follow_up_maintenance, storage),
-            )
-            _spawn(
-                app,
-                "goal_wakeup_maintenance_task",
-                partial(
-                    run_goal_wakeup_maintenance,
-                    storage,
-                    github_app=app.state.source_control.github,
-                    owners=app.state.owners,
-                ),
-            )
-            _spawn(
-                app,
-                "goal_scheduling_maintenance_task",
-                partial(run_goal_scheduling_maintenance, storage),
-            )
-            _spawn(
-                app,
-                "pending_message_maintenance_task",
-                partial(
-                    run_pending_message_maintenance,
-                    storage,
-                    github_app=app.state.source_control.github,
-                    owners=app.state.owners,
-                ),
-            )
-            _spawn(app, "sandbox_deletion_task", partial(coordinate_sandbox_deletions, storage))
-            _spawn(app, "sandbox_move_out_task", partial(coordinate_move_out, storage))
-            _spawn(
-                app, "capacity_task", partial(prune_host_capacity_history, storage.host_capacity)
-            )
-            _spawn(
-                app,
-                "attempt_summaries_task",
-                partial(keep_attempt_summaries, storage.attempt_summaries),
-            )
-            _spawn(app, "trajectory_conversion_task", partial(convert_trajectories, storage))
-            _spawn(app, "agent_memory_task", partial(maintain_agent_memories, storage.agent_memory))
-            for name, work in account_tasks(
-                storage, mailer=getattr(app.state, "account_mailer", None)
-            ):
-                _spawn(app, name, work)
             # Only here: file and terminal requests are rooted in this process alone.
             profiling_service = ProfilingControlService(
                 control=storage.profiling_control,
@@ -504,10 +327,7 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
             )
             profiling_worker = ProfilingPolicyWorker(service=profiling_service)
             app.state.profiling_policy_worker = profiling_worker
-            _spawn(app, "profiling_policy_task", profiling_worker.run)
             app.state.host_policy_snapshots = PolicySnapshots()
-            _spawn(app, "queue_monitor_task", partial(monitor_queue, storage.host_pool))
-            # The one connection that hears every wake-up, and sends the outbox.
             app.state.work_signal = WorkSignal()
             app.state.job_event_signal = JobEventSignal()
             app.state.owner_change_signal = OwnerChangeSignal()
@@ -516,20 +336,24 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
                 owner_changes=app.state.owner_change_signal,
                 work=app.state.work_signal,
             )
-            _spawn(
-                app,
-                "notification_listener_task",
-                partial(
-                    listen,
-                    dsn,
-                    (
-                        app.state.work_signal,
-                        app.state.job_event_signal,
-                        app.state.owner_change_signal,
-                    ),
-                    outbox,
+            needs = MainNeeds(
+                storage=storage,
+                owners=app.state.owners,
+                github_app=app.state.source_control.github,
+                mailer=getattr(app.state, "account_mailer", None),
+                mcp_catalog=app.state.mcp_catalog,
+                compute_worker=compute_worker,
+                profiling_policy_worker=profiling_worker,
+                database_url=dsn,
+                receivers=(
+                    app.state.work_signal,
+                    app.state.job_event_signal,
+                    app.state.owner_change_signal,
                 ),
+                outbox=outbox,
             )
+            for loop in MAIN_LOOPS:
+                loops.start(loop, needs)
             logger.info("cloud agent control plane started")
         else:
             app.state.profiling_policy_worker = None
@@ -537,11 +361,11 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
             app.state.work_signal = None
             app.state.job_event_signal = None
             app.state.owner_change_signal = None
+            for relay_loop in RELAY_LOOPS:
+                loops.start(relay_loop, ListenerNeeds(storage=storage))
             logger.info("cloud agent relay listener started")
 
         entered = True
-        # Every listener owns upstream MCP sockets and reaps them.
-        _spawn(app, "mcp_maintenance_task", partial(maintain_host_sessions, storage))
         started_writer = MeasurementWriter()
         reset_writer(started_writer)
         writer = started_writer
@@ -554,6 +378,7 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
         try:
             errors = await _shutdown_lifespan(
                 app,
+                loops=loops,
                 pool=pool,
                 http=http,
                 writer=writer,

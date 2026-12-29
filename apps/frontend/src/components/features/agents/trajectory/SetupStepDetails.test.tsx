@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, it, vi } from 'vitest';
 
 import type { AgentJobApi } from '@/lib/api/agents';
-import type { AttemptLog, ToldSpan } from '@/lib/trajectory/spans';
+import type { AttemptLog, ToldSpan } from '@/lib/api/agents/spans';
 import { jobRow } from '@/test/agentJobs';
 import { attemptLog, happened, text } from '@/test/trajectories';
 import { Harness, InspectorHarness } from '@/test/trajectoryHarness';
@@ -158,7 +158,7 @@ it('says plainly that an attempt did not finish', () => {
 it('keeps every stored record in Raw', () => {
   open(attempt([...STAGES, ANSWER]), row(), 'raw');
 
-  expect(screen.getByText(/^3 stored records compose this step\./)).toBeInTheDocument();
+  expect(screen.getByText(/^3 entries compose this step\./)).toBeInTheDocument();
   expect(
     screen.getAllByRole('button', { name: /^#\d · event · / }).map((button) => button.textContent),
   ).toEqual([

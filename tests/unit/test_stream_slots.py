@@ -14,12 +14,12 @@ as it lives. What has to hold:
 from __future__ import annotations
 
 import gc
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from fastapi import HTTPException
 from tests.support.observers import open_streams
+from tests.support.storage import partial_storage
 
 from cloud_agent.api import _stream_slots, changes, turn_stream
 from cloud_agent.api._stream_slots import (
@@ -148,7 +148,7 @@ async def _change_stream(user_id: str) -> Any:
     response = await changes.stream_owner_changes(
         request=_Request(),  # type: ignore[arg-type]
         user={"user_id": user_id},
-        store=SimpleNamespace(conversation_queries=None),
+        store=partial_storage(conversation_queries=None),
         signal=signal,
     )
     return response.body_iterator
@@ -180,7 +180,7 @@ async def _turn_stream(job_id: str, user_id: str = "stream-slots-job-owner") -> 
         job_id=job_id,
         request=_Request(),  # type: ignore[arg-type]
         user={"user_id": user_id},
-        store=SimpleNamespace(conversation_queries=_Jobs(), trajectories=None),  # type: ignore[arg-type]
+        store=partial_storage(conversation_queries=_Jobs(), trajectories=None),
         signal=None,
     )
     return response.body_iterator

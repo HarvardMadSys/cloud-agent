@@ -309,7 +309,7 @@ describe('ContextDashboard', () => {
     ).toBeInTheDocument();
     expect(getThreadContextTiming).toHaveBeenCalledTimes(1);
     expect(within(timing).getByText('Tool runs').closest('li')!.title).toMatch(
-      /The Trajectory’s Using tools times the same calls in the sandbox/,
+      /The Trajectory’s Using tools has the sandbox’s own times of the same calls/,
     );
   });
 

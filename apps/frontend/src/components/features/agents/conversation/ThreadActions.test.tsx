@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { readAttemptRecords, readTrajectory } from '@/lib/api/agents';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { expectWaiting, press } from '@/test/heldRequest';
 import { attemptLog } from '@/test/trajectories';
 import type { AgentJob } from '../types';

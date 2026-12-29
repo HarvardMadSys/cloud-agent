@@ -108,11 +108,11 @@ foundation = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 85
+max_exceptions = 81
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
-        "archive_relay", "candidate_check", "claimed_job", "control_plane_client", "environment_tests",
-        "ephemeral_sign_in", "event_sender", "manager_api", "question_change_signals", "runner",
+        "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
+        "environment_tests", "ephemeral_sign_in", "event_sender", "manager_api", "question_change_signals", "runner",
         "runtime_downloads", "runtime_probe", "runtime_probe_model", "runtime_qualification",
         "sandbox_incident_routes", "sandbox_manager", "sandbox_manager_client",
         "sandbox_manager_profiling_policy", "service", "terminal_session", "turn",
@@ -131,6 +131,7 @@ layers = [
         "container.chat_sandbox_listing", "container.chat_sandbox_markers", "container.chat_sandbox_members",
         "container.chat_sandbox_observation", "container.chat_sandbox_terminal",
         "container.chat_sandbox_workspace", "container.chat_sandbox_writers", "container.retained_backend",
+        "container.sandbox_commands",
     ] },
     { name = "guard", holds = "The network guard, and the observers of a sandbox", modules = ["network", "observe"] },
     { name = "engine", holds = "Docker and Kata, and facts about the host", modules = [
@@ -138,8 +139,8 @@ layers = [
         "storage_attestation",
     ] },
     { name = "foundation", holds = "Helpers that need nothing else of the host", modules = [
-        "__init__", "atomic_file", "bounded_output", "driver_errors", "github_relay_env", "guest_json",
-        "harness_event", "line_guard", "logging_utils", "measurement_delivery", "operation_call",
+        "__init__", "atomic_file", "bounded_output", "driver_errors", "error_pages", "github_relay_env",
+        "guest_json", "harness_event", "line_guard", "logging_utils", "measurement_delivery", "operation_call",
         "project_repositories", "request_meter", "session_lifecycle", "shared_client", "shortened_record",
         "stream_deltas", "stream_redaction",
     ] },
@@ -216,15 +217,11 @@ sandbox = [
     "container.chat_sandbox -> archive.sandbox_checkpoints",
     "container.chat_sandbox -> environment_process",
     "container.chat_sandbox -> member_setup.first_launch_warmup",
-    "container.chat_sandbox -> member_setup.mcp_helpers",
-    "container.chat_sandbox -> member_setup.runtime_install",
-    "container.chat_sandbox -> runtimes.http_bridge.kilo_mcp",
     "container.chat_sandbox_create -> archive.sandbox_checkpoints",
     "container.chat_sandbox_create -> environment_process",
     "container.chat_sandbox_exec -> github_relay_trust",
     "container.chat_sandbox_exec -> member_setup.install_locks",
     "container.chat_sandbox_members -> member_setup.member_preparation",
-    "container.chat_sandbox_members -> runtimes.codex.mcp",
     "container.chat_sandbox_observation -> member_setup.member_preparation",
     "container.chat_sandbox_terminal -> environment_process",
     "container.chat_sandbox_writers -> environment_process",

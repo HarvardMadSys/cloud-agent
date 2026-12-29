@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getAgentJob, readTrajectory, type AgentJobApi } from '@/lib/api/agents';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { isMissing } from '../readFailures';
 import type { TrajectoryStep } from '../trajectory/trajectorySteps';
 import type { AgentJob } from '../types';

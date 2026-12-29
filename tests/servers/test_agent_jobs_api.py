@@ -231,7 +231,7 @@ async def test_conversation_search_requires_owner_and_accepts_browser_session(
 async def test_thread_reads_answer_from_the_owner_scoped_query_alone(
     client: AsyncClient, store: FakeStorage
 ):
-    """Thread, stats, and event pages fence and serve in one owner-scoped read."""
+    """Thread, stats and trajectory pages fence and serve in one owner-scoped read."""
     job_id = await _create_job(client)
     foreign_id = await _create_job(client)
     store.jobs[foreign_id]["user_id"] = _OTHER

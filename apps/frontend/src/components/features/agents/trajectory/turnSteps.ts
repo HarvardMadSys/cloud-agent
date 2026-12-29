@@ -1,6 +1,7 @@
 // The steps of one turn, made of its spans.
 
-import { callDuration, endOf, type AttemptLog, type ToldSpan } from '@/lib/trajectory/spans';
+import type { AttemptLog, ToldSpan } from '@/lib/api/agents/spans';
+import { callDuration, endOf } from '@/lib/trajectory/spans';
 import { isOver } from '@/lib/trajectory/trajectory';
 import { startsTask } from '../adapt/backgroundCommands';
 import { readableValue } from '../adapt/events';
@@ -26,6 +27,7 @@ const UNTIMED: StepTiming = {
   finishedAt: null,
   durationMs: null,
   readMs: null,
+  background: null,
 };
 
 /** How an attempt stands, and where its steps are. */
@@ -186,7 +188,17 @@ function statusOfCall(span: ToldSpan, running: boolean): StepStatus {
   return facts.exit_code ? 'failed' : 'completed';
 }
 
-function timingOfCall(span: ToldSpan): StepTiming {
+/** What a call sent to the background, which goes on once the call has returned. */
+function backgroundWork(span: ToldSpan, running: boolean): StepTiming['background'] {
+  if (!startsTask(span.data.structured_output)) return null;
+  return {
+    running: running && span.state === 'open',
+    endedAt: endOf(span),
+    durationMs: span.duration_ms,
+  };
+}
+
+function timingOfCall(span: ToldSpan, running: boolean): StepTiming {
   const durationMs = callDuration(span);
   // A call told of only once it was over has one moment, its end.
   const isEnd = durationMs === null && span.state !== 'open';
@@ -196,6 +208,7 @@ function timingOfCall(span: ToldSpan): StepTiming {
     finishedAt: isEnd ? span.started_at : endOf({ ...span, duration_ms: durationMs }),
     durationMs,
     readMs: span.facts.read_ms ?? null,
+    background: backgroundWork(span, running),
   };
 }
 
@@ -225,7 +238,7 @@ function toolStep(read: AttemptToRead, span: ToldSpan): TrajectoryStep {
         : stepName('unnamedTool')),
     detail: lineOf(span),
     status: statusOfCall(span, read.running),
-    timing: timingOfCall(span),
+    timing: timingOfCall(span, read.running),
     // Only a name the call has: a view names an unnamed call itself.
     ...(name ? { toolName: name } : {}),
     ...(facts.server ? { mcpServer: facts.server } : {}),
@@ -248,7 +261,7 @@ function partsOfAnswers(spans: readonly ToldSpan[]): ReadonlyMap<number, ToldSpa
 function eventStep(read: AttemptToRead, span: ToldSpan): TrajectoryStep {
   const fields = eventFields(span, read.outcome);
   // A result whose call is not known came at a time all the same.
-  const timing = fields.kind === 'tool' ? timingOfCall(span) : UNTIMED;
+  const timing = fields.kind === 'tool' ? timingOfCall(span, read.running) : UNTIMED;
   return { ...baseOf(read, span), ...fields, timing };
 }
 

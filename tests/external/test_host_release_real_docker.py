@@ -168,7 +168,13 @@ def _copy_source_labels(namespace: str) -> list[str]:
     with (
         pytest.raises(SandboxError),
         staged_tree(
-            manager, spec, image=lambda: BASE, source="/x", stage="/y", what="it", copy_timeout_s=1
+            manager.commands,
+            spec,
+            image=lambda: BASE,
+            source="/x",
+            stage="/y",
+            what="it",
+            copy_timeout_s=1,
         ),
     ):
         pass

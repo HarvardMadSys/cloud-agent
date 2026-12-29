@@ -94,6 +94,7 @@ test('a task seen before shows with everything from the server held back: by its
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeEnabled();
   await page.goBack();
   await shows(page, 'other');
+  const api = recordApi(page);
   await page.goForward();
   await shows(page, 'source');
 
@@ -107,7 +108,6 @@ test('a task seen before shows with everything from the server held back: by its
   expect(server.held.filter((url) => url.includes('_rsc'))).toEqual([]);
 
   // Read again behind it, and only the newest attempt of those at hand.
-  const api = recordApi(page);
   await emit(request, { job: 'source', records: [tells(2, text('Added since.'))] });
   server.release();
   await expect(reply(page, 'Added since.')).toBeVisible();

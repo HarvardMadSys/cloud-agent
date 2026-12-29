@@ -11,7 +11,7 @@ import {
   type AgentJobApi,
 } from '@/lib/api/agents';
 import { readAnswered } from '@/lib/api/serverReach';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { APIError } from '@/lib/utils/errors';
 import { jobRow } from '@/test/agentJobs';
 import { deferred } from '@/test/deferred';

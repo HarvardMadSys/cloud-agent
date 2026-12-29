@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AttemptLog, ToldSpan } from '@/lib/trajectory/spans';
+import type { AttemptLog, ToldSpan } from '@/lib/api/agents/spans';
 import { jobRow } from '@/test/agentJobs';
 import {
   answer,
@@ -270,6 +270,7 @@ describe('a call', () => {
         finishedAt: at(2.5),
         durationMs: 1500,
         readMs: 1700,
+        background: null,
       },
     });
     expect(step.labelKey).toBeUndefined();
@@ -302,6 +303,21 @@ describe('a call', () => {
       const step = calls(fields, attempt);
       has(step, { status });
       expect(step.result).toMatchObject({ text: 'made', isError });
+    }
+  });
+
+  it('says when what it left running ended', () => {
+    const started = { started_at: at(1), facts: { returned_ms: 300 }, data: background };
+    const { timing } = calls({ ...started, duration_ms: 28_000 });
+    expect(timing).toMatchObject({ finishedAt: at(1.3), durationMs: 300 });
+    expect(timing.background).toEqual({ running: false, endedAt: at(29), durationMs: 28_000 });
+    const unknown = { endedAt: null, durationMs: null };
+    for (const [attempt, running] of [
+      ['running', true],
+      ['finished', false],
+    ] as const) {
+      const open = calls({ ...OPEN, ...started }, attempt).timing.background;
+      expect(open).toEqual({ ...unknown, running });
     }
   });
 
@@ -355,6 +371,7 @@ describe('a call', () => {
       durationMs,
       clock,
       readMs: null,
+      background: null,
     });
   });
 
