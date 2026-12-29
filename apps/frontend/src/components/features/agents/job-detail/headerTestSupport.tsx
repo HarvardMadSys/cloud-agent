@@ -12,7 +12,12 @@ export function panelsOn(tab: JobDetailPanels['tab'], wideLayout = true) {
     tab,
     setTab: vi.fn(),
     openWorkspace: vi.fn(),
+    openPart: vi.fn(),
+    addSideChat: vi.fn(() => 'side-chat-new'),
+    closeSideChat: vi.fn(),
     workspaceOpen: false,
+    workspaceTab: 'git',
+    workspaceTabs: { chats: [] },
     toggleWorkspace: vi.fn(),
     workspaceShortcut: null,
     wideLayout,
@@ -60,6 +65,7 @@ export function header(
   return (
     <LocaleProvider>
       <JobDetailHeader
+        userId="me"
         panels={{
           ...panelsOn(tab, lists.wideLayout),
           subagent: lists.subagent ?? null,

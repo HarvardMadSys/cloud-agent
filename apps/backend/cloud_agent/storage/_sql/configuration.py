@@ -67,7 +67,7 @@ def read_records(rows: Sequence[Any]) -> list[Record]:
 class Document:
     """One document of a save: its row, locked until the transaction ends, and what is saved.
 
-    :meth:`hold` fills ``revision``, ``before`` and ``after``. The values are in the form the audit
+    :meth:`load` fills ``revision`` and ``before``, and :meth:`hold` ``after`` as well. The values are in the form the audit
     record compares: a setting nobody saved is absent.
 
     ``refused`` is what the caller refused already, each value alone. The rest is checked without
@@ -96,6 +96,8 @@ class Document:
         self.edit = replace(
             edit, changes={key: value for key, value in edit.changes.items() if key not in keys}
         )
+        #: Why a stored value cannot be used, by setting; :meth:`load` fills it.
+        self.problems: dict[str, str] = {}
         self.revision = 0
         self.before: dict[str, Any] = {}
         self.after: dict[str, Any] = {}
@@ -116,9 +118,14 @@ class Document:
         """Whether this release has a setting of that key."""
         raise NotImplementedError
 
-    async def hold(self, conn: Any) -> None:
-        """Lock the row and read it; the values it would have after the save."""
+    async def load(self, conn: Any, *, lock: bool = False) -> None:
+        """Read the row, and lock it for a save."""
         raise NotImplementedError
+
+    async def fixed(self, conn: Any) -> dict[str, str]:
+        """Why a setting cannot be changed now, whatever its new value."""
+        del conn
+        return {}
 
     async def refusals(self, conn: Any) -> list[SettingRefusal]:
         """What of ``after`` cannot be saved, checked against the other values and the database."""
@@ -141,6 +148,11 @@ class Document:
         return self.actions[0], {}
 
     # What follows from it.
+
+    async def hold(self, conn: Any) -> None:
+        """Lock the row and read it; the values it would have after the save."""
+        await self.load(conn, lock=True)
+        self.after = self.merged()
 
     def merged(self) -> dict[str, Any]:
         """``before`` with the changes; a setting returned to its default is absent."""

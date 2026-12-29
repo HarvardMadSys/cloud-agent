@@ -142,7 +142,7 @@ Most are one type or one function in the wrong place.
 | Context lost, sandbox lost | Failed, for every queued turn of the chat | | | Pauses |
 
 
-The host reports what happened, as a code with a sentence for the owner. The control plane decides whether to try again. Today the host decides that for some reasons.
+The host reports what happened, as a code with a sentence for the owner. The control plane decides whether to try again.
 
 **One change of behaviour.** A settlement also stores the outcome that the host has decided. The finish follows once the turn's events are uploaded, as today. If the lease lapses between the two, the reaper, the loop that ends attempts whose lease has expired, applies the stored outcome, with the goal report unavailable. Before, it failed a turn whose agent had completed it. If a message that was sent into the turn has no stored event yet, the queue pauses as today, so the agent does not get it twice.
 

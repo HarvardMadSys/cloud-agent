@@ -16087,9 +16087,54 @@
         "title": "ConfigurationChangedError",
         "type": "object"
       },
-      "ConfigurationResponse": {
-        "description": "What administrators can configure, in the order the admin pages show it.",
+      "ConfigurationHistoryResponse": {
+        "description": "Saves of the configuration, newest first.",
         "properties": {
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass it as before for the saves that follow. Absent at the end.",
+            "title": "Next Before"
+          },
+          "saves": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigurationSave"
+            },
+            "title": "Saves",
+            "type": "array"
+          }
+        },
+        "required": [
+          "saves"
+        ],
+        "title": "ConfigurationHistoryResponse",
+        "type": "object"
+      },
+      "ConfigurationResponse": {
+        "description": "What administrators can configure, in the order the admin pages show it, and its values.",
+        "properties": {
+          "documents": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DocumentState"
+            },
+            "description": "All but server: one server's values are in the answer of the pool.",
+            "propertyNames": {
+              "enum": [
+                "application",
+                "servers",
+                "server",
+                "sandbox-archive"
+              ]
+            },
+            "title": "Documents",
+            "type": "object"
+          },
           "pages": {
             "items": {
               "$ref": "#/components/schemas/SettingsPageView"
@@ -16099,9 +16144,89 @@
           }
         },
         "required": [
-          "pages"
+          "pages",
+          "documents"
         ],
         "title": "ConfigurationResponse",
+        "type": "object"
+      },
+      "ConfigurationSave": {
+        "description": "One save of one document, from the audit trail.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/RecordedSetting"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "document": {
+            "enum": [
+              "application",
+              "servers",
+              "server",
+              "sandbox-archive"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server, for the document server.",
+            "title": "Host"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A number missing between two saves is one whose record was lost.",
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "document",
+          "id",
+          "by",
+          "at",
+          "changes"
+        ],
+        "title": "ConfigurationSave",
         "type": "object"
       },
       "ConnectOutcomeRequest": {
@@ -18694,6 +18819,40 @@
           "changes"
         ],
         "title": "DocumentChanges",
+        "type": "object"
+      },
+      "DocumentState": {
+        "description": "The settings that are saved together, and the revision to save changes against.",
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "servers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServersUsing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For the sandbox archive, which servers use this revision."
+          },
+          "settings": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SettingState"
+            },
+            "description": "Every setting, by its key.",
+            "title": "Settings",
+            "type": "object"
+          }
+        },
+        "required": [
+          "revision",
+          "settings"
+        ],
+        "title": "DocumentState",
         "type": "object"
       },
       "EffortFactView": {
@@ -28269,6 +28428,25 @@
         "title": "ProvidedModelSource",
         "type": "object"
       },
+      "ProviderAccountResponse": {
+        "description": "What the linked provider account is for, besides signing in.",
+        "properties": {
+          "models": {
+            "enum": [
+              "given",
+              "needed",
+              "off"
+            ],
+            "title": "Models",
+            "type": "string"
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "title": "ProviderAccountResponse",
+        "type": "object"
+      },
       "ProviderFinishRequest": {
         "additionalProperties": false,
         "description": "What the provider sent back to the web app's callback page.",
@@ -28651,6 +28829,81 @@
           "turns_truncated"
         ],
         "title": "RecordedComposition",
+        "type": "object"
+      },
+      "RecordedSetting": {
+        "description": "What one save made of one setting.",
+        "properties": {
+          "final": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why previous cannot be saved again. Absent when it can.",
+            "title": "Final"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null on one server without a value of its own, or where final says so.",
+            "title": "Previous"
+          },
+          "secret": {
+            "description": "Then the values say only whether it was set.",
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "secret",
+          "previous",
+          "value"
+        ],
+        "title": "RecordedSetting",
         "type": "object"
       },
       "RecordedShare": {
@@ -31046,6 +31299,43 @@
         "title": "SelectedSkill",
         "type": "object"
       },
+      "ServersUsing": {
+        "description": "How far a saved value has reached the servers that are connected.",
+        "properties": {
+          "not_yet": {
+            "description": "Those that should use it and have not said so.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Yet",
+            "type": "array"
+          },
+          "online": {
+            "description": "Servers that are connected.",
+            "title": "Online",
+            "type": "integer"
+          },
+          "own": {
+            "description": "Those with a value of their own, which wins.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Own",
+            "type": "array"
+          },
+          "using": {
+            "description": "Servers that say they use the value for every server.",
+            "title": "Using",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "using",
+          "online"
+        ],
+        "title": "ServersUsing",
+        "type": "object"
+      },
       "ServiceLoadResponse": {
         "additionalProperties": false,
         "description": "Whether a task started now would start as usual.",
@@ -31928,6 +32218,81 @@
           "configured"
         ],
         "title": "SettingSecurityCheck",
+        "type": "object"
+      },
+      "SettingState": {
+        "description": "What a setting is now.",
+        "properties": {
+          "configured": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a secret, whether it is set.",
+            "title": "Configured"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the stored value cannot be used; value is then the default.",
+            "title": "Problem"
+          },
+          "read_only": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it cannot be changed now.",
+            "title": "Read Only"
+          },
+          "servers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServersUsing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a setting of every server."
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The saved value or the default. Absent for a secret.",
+            "title": "Value"
+          }
+        },
+        "title": "SettingState",
         "type": "object"
       },
       "SettingsPageView": {
@@ -37655,7 +38020,7 @@
                 "type": "null"
               }
             ],
-            "description": "How long no host claims the turn again; null leaves it to the control plane.",
+            "description": "How long no host claims the turn again, from a host of the release before; null leaves it to the control plane.",
             "title": "Retry After Seconds"
           }
         },
@@ -38483,6 +38848,39 @@
           "state"
         ],
         "title": "WorkerSettledOutcome",
+        "type": "object"
+      },
+      "WorkerStartFailedRequest": {
+        "description": "A claimed turn that its host could not start.",
+        "properties": {
+          "reason": {
+            "description": "Why the turn never started, as its release would say.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "WorkerStartFailedRequest",
+        "type": "object"
+      },
+      "WorkerStartFailedResponse": {
+        "description": "What the host does with a turn that it could not start.",
+        "properties": {
+          "goes_back": {
+            "description": "Whether it releases the turn to the queue. Otherwise it finishes it as failed.",
+            "title": "Goes Back",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "goes_back"
+        ],
+        "title": "WorkerStartFailedResponse",
         "type": "object"
       },
       "WorkerTerminalSuspendRequest": {
@@ -41544,7 +41942,7 @@
     },
     "/admin/agent/configuration": {
       "get": {
-        "description": "Return the Settings pages with their groups and settings, without any saved value.",
+        "description": "Return the Settings pages, with what each setting is now and which servers use it.\n\nA secret says only whether it is set. A stored value that cannot be used says why. The values of\none server are in the answer of its pool.",
         "operationId": "read_configuration_admin_agent_configuration_get",
         "parameters": [
           {
@@ -41655,6 +42053,150 @@
           }
         },
         "summary": "Save Configuration"
+      }
+    },
+    "/admin/agent/configuration/history": {
+      "get": {
+        "description": "Return who changed the configuration, newest first, from the audit trail.\n\nTo undo a change, save its previous values. A secret is not recorded and cannot come back.",
+        "operationId": "read_history_admin_agent_configuration_history_get",
+        "parameters": [
+          {
+            "description": "Of every document without it.",
+            "in": "query",
+            "name": "document",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "application",
+                    "servers",
+                    "server",
+                    "sandbox-archive"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Of every document without it.",
+              "title": "Document"
+            }
+          },
+          {
+            "description": "With the document server.",
+            "in": "query",
+            "name": "host",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 253,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With the document server.",
+              "title": "Host"
+            }
+          },
+          {
+            "description": "One setting of the document.",
+            "in": "query",
+            "name": "key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One setting of the document.",
+              "title": "Key"
+            }
+          },
+          {
+            "description": "The next_before of an answer.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The next_before of an answer.",
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationHistoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read History"
       }
     },
     "/admin/agent/conversations": {
@@ -64443,6 +64985,72 @@
         "summary": "Worker Settle Thread Sandbox"
       }
     },
+    "/v1/agent/worker/jobs/{job_id}/start-failed": {
+      "post": {
+        "description": "Decide whether a turn that its host could not start is tried again.\n\nNothing is written: the host then releases the turn or finishes it.",
+        "operationId": "worker_start_failed_v1_agent_worker_jobs__job_id__start_failed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerStartFailedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerStartFailedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Worker Start Failed"
+      }
+    },
     "/v1/agent/worker/jobs/{job_id}/subscription-login": {
       "post": {
         "description": "Keep a chat's changed login for its owner, unless a newer one is kept.\n\nA copy that lost that race is ``kept: false``, not a 409, which a host takes for a lost lease.",
@@ -65409,6 +66017,28 @@
         ]
       }
     },
+    "/v1/auth/provider/account": {
+      "get": {
+        "description": "What the signed-in account's linked provider account is for.",
+        "operationId": "provider_account_v1_auth_provider_account_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderAccountResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Provider Account",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/auth/provider/finish": {
       "post": {
         "description": "Finish what ``/start`` or ``/link`` began: sign in, create the account, or link it.",
@@ -65491,6 +66121,48 @@
           }
         },
         "summary": "Start Provider Link",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/provider/open": {
+      "post": {
+        "description": "Answer where the owner opens their account at the provider, once they confirmed it.\n\nWhoever opens an account a setup made can sign in with it here, so the proof is the one\nlinking needs.",
+        "operationId": "open_provider_account_v1_auth_provider_open_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderRedirectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Provider Account",
         "tags": [
           "auth"
         ]

@@ -158,6 +158,11 @@ for (const width of [1046, 390]) {
     const terminal = transcript.getByRole('button', { name: 'Open terminal' });
     await expect(terminal).toHaveCount(1);
     await terminal.click();
+    if (width === 390) {
+      // A phone opens it as a page.
+      await expect(page.getByRole('heading', { level: 1, name: 'Terminal' })).toBeVisible();
+      return;
+    }
     await expect(page.getByRole('tab', { name: 'Terminal' })).toHaveAttribute(
       'aria-selected',
       'true',

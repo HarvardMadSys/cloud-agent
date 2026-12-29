@@ -812,10 +812,19 @@ class ControlPlane:
         )
         return answer.get("forgotten") is True
 
+    def start_failed(self, reason: str) -> bool:
+        """Say why this turn did not start; whether it goes back to the queue or fails.
+
+        The control plane decides, and :meth:`release_turn` or :meth:`finish` carries it out.
+        """
+        answer = self._post("start-failed", {"reason": reason})
+        return bool(answer["goes_back"])
+
     def release_turn(self, reason: str, *, retry_after_s: float | None = None) -> None:
         """Hand this never-admitted turn back to the queue without spending an attempt.
 
-        No host claims it for ``retry_after_s``, or for the control plane's own delay.
+        No host claims it for as long as the control plane decides. One of the release before has
+        to be told ``retry_after_s`` for a sandbox manager that is away.
         """
         self._drain_events()
         wait = {} if retry_after_s is None else {"retry_after_seconds": retry_after_s}

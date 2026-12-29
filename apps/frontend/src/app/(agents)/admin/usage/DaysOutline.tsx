@@ -1,11 +1,9 @@
 import { Bone } from '@/components/ui/Bone';
 import { Section } from '@/components/ui/Section';
-import type { AdminUsageFilters } from '@/lib/api/adminUsage';
 
 import { MeasureControl } from './DailyChart';
-import { HeadlineOutline } from './Headline';
 import { RankingOutline } from './Ranking';
-import { RANKINGS, UNDER_FIGURES } from './places';
+import { RANKINGS } from './places';
 
 /** Of a full bar, day by day. */
 const BARS = ['h-3/5', 'h-2/5', 'h-1/4', 'h-1/2', 'h-4/5', 'h-full', 'h-1/2'];
@@ -22,11 +20,10 @@ function ControlOutline() {
   );
 }
 
-export function UsageOutline({ filters }: { filters: AdminUsageFilters }) {
+/** The days and the rankings while they are read. */
+export function DaysOutline() {
   return (
     <>
-      <HeadlineOutline filters={filters} />
-      <div className={UNDER_FIGURES} />
       <Section title="Per day" actions={<ControlOutline />}>
         <div className="mt-6 flex h-44 items-end border-b border-border pt-6">
           {BARS.map((height, day) => (

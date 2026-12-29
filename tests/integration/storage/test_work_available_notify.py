@@ -67,7 +67,7 @@ async def test_queueing_requeueing_and_ending_notify_and_claiming_does_not(job_s
         assert await _nothing_heard_since(heard, job_pool), "a claim makes nothing claimable"
 
         assert await job_store.attempt_commands.release_claim(
-            job_id=job["id"], attempt_id=claim["attempt_id"]
+            job_id=job["id"], attempt_id=claim["attempt_id"], retry_after_seconds=0
         )
         assert await heard.next() == f":{job['id']}", "a claim handed back is work again"
 
@@ -109,7 +109,7 @@ async def test_a_new_chat_names_the_pinned_host_while_new_chats_are_pinned(job_s
         assert await heard.next() == "runner-b", "a new chat goes where new chats are pinned"
 
         assert await job_store.attempt_commands.release_claim(
-            job_id=retained["id"], attempt_id=claim["attempt_id"]
+            job_id=retained["id"], attempt_id=claim["attempt_id"], retry_after_seconds=0
         )
         assert await heard.next() == "runner-a", "a retained chat's turn runs where its group is"
 

@@ -23,8 +23,8 @@ export async function openFiles(page: Page, files: Record<string, File>) {
   });
   await page.goto('/source');
   await openWorkspace(page, 'Files');
-  // A region beside the chat, and on a phone a dialog over it.
   const workspace = page.getByLabel('Task workspace', { exact: true });
+  // A phone has no tabs: each is a page.
   const views = workspace.getByRole('tablist', { name: 'Workspace views' });
   return { workspace, views };
 }

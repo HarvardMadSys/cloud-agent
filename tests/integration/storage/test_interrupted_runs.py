@@ -278,6 +278,7 @@ async def _release(store: Any, job: Any, claim: Any) -> bool:
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         reason="control_plane_unavailable",
+        retry_after_seconds=0,
     )
 
 

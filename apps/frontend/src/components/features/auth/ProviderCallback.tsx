@@ -27,6 +27,7 @@ const REFUSALS: Readonly<Record<string, TranslationKey>> = {
   sign_in_provider_unavailable: 'providerSignIn.notOffered',
   sign_in_provider_unconfigured: 'providerSignIn.notOffered',
   signup_disabled: 'providerSignIn.signupClosed',
+  provider_not_linked_here: 'providerSignIn.notLinkedHere',
   provider_identity_linked: 'providerSignIn.identityLinked',
   provider_identity_in_use: 'providerSignIn.identityInUse',
   provider_identity_out_of_use: 'providerSignIn.identityOutOfUse',
