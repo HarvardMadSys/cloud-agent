@@ -13,6 +13,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.services import use_services
 from tests.unit.test_mcp_connections_api import _OWNER, FakeStore, _client, _seed
 
 from cloud_agent.api import mcp_connections
@@ -233,7 +234,6 @@ def test_an_import_preview_is_sent_as_the_drafts_summarize_it() -> None:
 
 def test_an_empty_catalog_keeps_its_envelope() -> None:
     with _client(FakeStore()) as client:
-        client.app.state.mcp_catalog = None
         response = client.get("/v1/agent/mcp/catalog")
     assert response.status_code == 200
     _same(
@@ -256,7 +256,7 @@ def test_catalog_entries_are_served_as_stored() -> None:
             }
 
     with _client(FakeStore()) as client:
-        client.app.state.mcp_catalog = _Catalog()
+        use_services(client.app, mcp_catalog=_Catalog())
         response = client.get("/v1/agent/mcp/catalog")
     assert response.status_code == 200
     _same(response.json(), _Catalog().search())

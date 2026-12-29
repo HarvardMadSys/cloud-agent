@@ -189,9 +189,12 @@ describe('onceIdle', () => {
     try {
       const importer = vi.fn(async () => Notice).mockRejectedValueOnce(new Error('offline'));
       const Part = onceIdle(importer);
-      render(<Part />);
+      const { rerender } = render(<Part />);
       await pageIsIdle();
-      await act(() => vi.advanceTimersByTimeAsync(59_000));
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      // The page around it is drawn again, which starts no new minute.
+      rerender(<Part />);
+      await act(() => vi.advanceTimersByTimeAsync(29_000));
       expect(importer).toHaveBeenCalledTimes(1);
       await act(() => vi.advanceTimersByTimeAsync(1_000));
       expect(screen.getByText('Notice')).toBeInTheDocument();
