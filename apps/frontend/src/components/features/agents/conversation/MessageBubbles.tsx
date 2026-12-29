@@ -171,7 +171,7 @@ export function UserMessage({
       {/* Copy rides inside the bubble as an icon, so the bubble is only as tall and as wide as
           what was sent. */}
       <div
-        className={`${above ? 'ml-auto w-fit max-w-full' : ''} min-w-0 rounded-2xl rounded-tr-md bg-gray-100 py-2 pl-3.5 pr-2 text-sm leading-6 text-gray-900 ring-1 ring-inset ring-gray-900/[0.04] dark:bg-white/[0.07] dark:text-gray-100 dark:ring-white/[0.06]`}
+        className={`${above ? 'ml-auto w-fit max-w-full' : ''} min-w-0 rounded-2xl rounded-tr-md bg-gray-100 py-2 pl-3.5 pr-2 text-sm leading-6 text-foreground ring-1 ring-inset ring-gray-900/[0.04] dark:bg-white/[0.07] dark:ring-white/[0.06]`}
       >
         <MessageContent text={text} />
       </div>

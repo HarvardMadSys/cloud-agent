@@ -2069,7 +2069,7 @@ msgstr ""
 
 #: ../developer/upgrade-notes.md:1067
 msgid ""
-"`0194_configuration_revisions` adds `host_settings_revision` and "
+"`0195_configuration_revisions` adds `host_settings_revision` and "
 "`compute_defaults_revision` on `agent_runner_policy` and "
 "`settings_revision` on `agent_runner_hosts`, 0 for every row. The "
 "revision changes only the catalog and waits at most five seconds for each"
@@ -2081,7 +2081,7 @@ msgid ""
 "again, and the step is tried again from there. The downgrade drops the "
 "columns."
 msgstr ""
-"`0194_configuration_revisions` 在 `agent_runner_policy` 上新增 `host_setti"
+"`0195_configuration_revisions` 在 `agent_runner_policy` 上新增 `host_setti"
 "ngs_revision` 和 `compute_defaults_revision`，在 `agent_runner_hosts` 上新"
 "增 `settings_revision`，每一行都从 0 开始。该修订只改动系统目录，对每张表的"
 "锁最多等待五秒。被替换的控制平面可以在新结构上继续服务，它在此期间保存的内"
@@ -2143,6 +2143,14 @@ msgstr ""
 "`0193_release_reason` 新增 `agent_attempts.release_reason`。认领时，现在按它统计一轮因 sandbox "
 "manager 不可用而回到队列的次数。数据库中已有的行，以及即将被替换的控制平面仍会退回的 "
 "attempt，这一列都为空。它们的原因从各自的事件中读取，因此升级期间或回滚之后仍在等待的轮次，重试方式与以前相同。这个修订只改动系统目录，等待该表的锁最多五秒。即将被替换的控制平面可以在它上面继续提供服务。降级会删除这一列，原因仍保留在事件中。"
+
+#: ../developer/upgrade-notes.md
+msgid "Tables for the trajectories of turns"
+msgstr "用于保存轮次轨迹的表"
+
+#: ../developer/upgrade-notes.md
+msgid "`0194_trajectory` adds `agent_records` and `agent_spans`, both empty. Nothing writes them in this release. The revision waits at most five seconds for the lock of `agent_attempts`, and the control plane being replaced serves on it. The downgrade drops both tables."
+msgstr "`0194_trajectory` 新增 `agent_records` 和 `agent_spans` 两张空表。本版本中没有代码写入它们。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这两张表。"
 
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"

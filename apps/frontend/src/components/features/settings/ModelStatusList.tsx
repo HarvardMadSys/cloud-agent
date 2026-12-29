@@ -79,15 +79,17 @@ export function ModelStatusList({
   statuses,
   detail,
   notUsable,
+  className = 'mt-3',
 }: {
   statuses: ModelStatus[];
   /** One more line under a model, such as its listed prices; `null` adds none. */
   detail?: (model: string) => string | null;
   notUsable: string;
+  className?: string;
 }) {
   const t = useT();
   return (
-    <ul className="mt-3 divide-y divide-border">
+    <ul className={`${className} divide-y divide-border`}>
       {statuses.map((status) => (
         <li key={status.model} className="py-2">
           <p className="break-all font-mono text-[13px]">{status.model}</p>

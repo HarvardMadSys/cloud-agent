@@ -12,13 +12,13 @@ from typing import Literal
 from pydantic import BaseModel
 
 from cloud_agent.domain.goals import GoalPauseReason  # noqa: TC001 - Pydantic model field.
+from cloud_agent_shared.runtime_catalog import runtimes_with
 
 #: Carried verbatim in every turn's prompt.
 MAX_OBJECTIVE_CHARS = 4000
 MAX_REASON_CHARS = 2000
-#: The runtimes whose final message is attributable enough to read a report from,
-#: verified per pinned version. On any other a goal pauses, ``runtime_unsupported``.
-GOAL_REPORT_RUNTIMES = frozenset({"claude-code", "codex", "kilo", "opencode", "pi"})
+#: On any other runtime a goal pauses, ``runtime_unsupported``.
+GOAL_REPORT_RUNTIMES = runtimes_with(lambda entry: entry.reports_goals)
 GOAL_UNSUPPORTED = (
     "This task's agent cannot report progress on a goal, so it cannot have one. "
     "Start a task with another agent to use a goal."

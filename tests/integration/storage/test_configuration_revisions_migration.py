@@ -9,8 +9,8 @@ from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_BEFORE = "0193_release_reason"
-_REVISION = "0194_configuration_revisions"
+_BEFORE = "0194_trajectory"
+_REVISION = "0195_configuration_revisions"
 
 _READ = """SELECT host_settings_revision, compute_defaults_revision, settings_revision,
                   host_settings::text, compute_defaults::text, settings_desired::text, slots_desired

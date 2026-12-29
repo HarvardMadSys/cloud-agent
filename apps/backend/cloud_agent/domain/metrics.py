@@ -29,6 +29,8 @@ class TurnProgress:
     #: Seconds from when the turn could start to its first attempt; ``None``
     #: unless that attempt began since the time the read was asked about.
     start_wait_s: float | None
+    #: The Host of its last attempt; ``None`` when it has none, or its Host was deleted since.
+    host: str | None
 
 
 @dataclass(frozen=True, slots=True)

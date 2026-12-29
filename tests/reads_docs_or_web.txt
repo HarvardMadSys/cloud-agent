@@ -10,6 +10,7 @@
 # directory is missing here. Add the file it names.
 tests/unit/deploy/test_artifacts_workflow.py
 tests/unit/test_account_settings_groups.py
+tests/unit/test_agent_cli_names.py
 tests/unit/test_audit_registry.py
 tests/unit/test_ci_image_matrix.py
 tests/unit/test_compat_markers.py

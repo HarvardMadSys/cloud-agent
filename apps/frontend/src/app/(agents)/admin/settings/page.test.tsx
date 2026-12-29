@@ -334,13 +334,13 @@ describe('application category tabs', () => {
       within(tablist)
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
-    ).toEqual([...names.slice(0, 2), 'Models', ...names.slice(2)]);
+    ).toEqual(names);
     expect(screen.getAllByRole('tablist')).toHaveLength(1);
     expect(screen.queryByRole('tab', { name: 'Application' })).not.toBeInTheDocument();
     expect(
       screen.queryByRole('navigation', { name: 'Application setting categories' }),
     ).not.toBeInTheDocument();
-    expect(screen.getAllByRole('tabpanel', { hidden: true })).toHaveLength(names.length + 1);
+    expect(screen.getAllByRole('tabpanel', { hidden: true })).toHaveLength(names.length);
     expect(screen.getAllByRole('button', { name: 'Refresh settings', hidden: true })).toHaveLength(
       1,
     );

@@ -1074,7 +1074,7 @@ affected.
 
 ### Server settings and compute defaults get a revision
 
-`0194_configuration_revisions` adds `host_settings_revision` and
+`0195_configuration_revisions` adds `host_settings_revision` and
 `compute_defaults_revision` on `agent_runner_policy` and `settings_revision` on
 `agent_runner_hosts`, 0 for every row. The revision changes only the catalog and
 waits at most five seconds for each table's lock. The control plane being replaced
@@ -1111,6 +1111,13 @@ their events, so turns that wait during the upgrade, or after a rollback, are tr
 again as before. The revision changes only the catalog and waits at most five
 seconds for the table's lock. The control plane being replaced serves on it. The
 downgrade drops the column, and the events keep the reasons.
+
+### Tables for the trajectories of turns
+
+`0194_trajectory` adds `agent_records` and `agent_spans`, both empty. Nothing
+writes them in this release. The revision waits at most five seconds for the lock
+of `agent_attempts`, and the control plane being replaced serves on it. The
+downgrade drops both tables.
 
 ### Records stored by earlier builds
 

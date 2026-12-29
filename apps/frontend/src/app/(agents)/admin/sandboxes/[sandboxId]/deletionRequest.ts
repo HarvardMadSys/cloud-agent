@@ -15,7 +15,7 @@ import {
 import { RESUMED_DELETION } from '../sandboxConfirmations';
 import { accessDenied } from '../../shared';
 
-import type { SandboxTrajectoryState } from './useSandboxTrajectory';
+import type { SandboxHistoryState } from './useSandboxHistory';
 
 /** What the administrator confirms before a deletion of `sandbox` is requested. */
 export function deletionConfirmation(
@@ -75,24 +75,24 @@ export function deletionControls(
  * The detail page's deletion request for one render. `requestDeletion` returns
  * at once when the button's reason blocks it or a request is in flight, asks
  * the administrator to confirm, aborts any next-page read, and sends the
- * identity they reviewed. A completed deletion reads the trajectory again. It
+ * identity they reviewed. A completed deletion reads the history again. It
  * resolves true once the request went out, false when nothing was sent.
  */
 export function deletionRequest(
   {
     moreRequest,
     actionRequest,
-    setTrajectory,
+    setHistory,
     setMoreLoading,
     setDeleting,
     setActionError,
     setDenied,
     setRevision,
   }: Pick<
-    SandboxTrajectoryState,
+    SandboxHistoryState,
     | 'moreRequest'
     | 'actionRequest'
-    | 'setTrajectory'
+    | 'setHistory'
     | 'setMoreLoading'
     | 'setDeleting'
     | 'setActionError'
@@ -144,7 +144,7 @@ export function deletionRequest(
         discard,
       );
       if (controller.signal.aborted) return true;
-      setTrajectory((current) => {
+      setHistory((current) => {
         if (!current) return current;
         return {
           ...current,
@@ -156,7 +156,7 @@ export function deletionRequest(
     } catch (cause) {
       if (controller.signal.aborted) return true;
       if (accessDenied(cause)) {
-        setTrajectory(null);
+        setHistory(null);
         setDenied(true);
       } else {
         setActionError(getErrorMessage(cause));

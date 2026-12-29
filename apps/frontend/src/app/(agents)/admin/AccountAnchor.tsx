@@ -125,11 +125,13 @@ function InitialButton({
   text,
   label,
   open,
+  reach,
   onClick,
 }: {
   text: string;
   label: string;
   open: boolean;
+  reach: string;
   onClick: () => void;
 }) {
   return (
@@ -139,7 +141,7 @@ function InitialButton({
       aria-label={label}
       aria-expanded={open}
       onClick={onClick}
-      className="-m-0.5 inline-flex shrink-0 rounded-full p-0.5 [@media(pointer:coarse)]:-m-1.5 [@media(pointer:coarse)]:p-1.5"
+      className={`-m-0.5 inline-flex shrink-0 rounded-full p-0.5 [@media(pointer:coarse)]:-m-1.5 [@media(pointer:coarse)]:p-1.5 ${reach}`}
     >
       <Initial text={text} />
     </button>
@@ -158,6 +160,7 @@ export function AccountAnchor({
   name,
   nameLabel,
   nameClassName = '',
+  reach = '',
   badge,
   children,
   className = '',
@@ -175,13 +178,14 @@ export function AccountAnchor({
   /** Where the name's text alone would not tell it apart. */
   nameLabel?: string;
   nameClassName?: string;
+  reach?: string;
   badge?: ReactNode;
   children?: ReactNode;
   className?: string;
 }) {
   const { open, toggle, wrapper, trigger, card, handlers } = useCardState();
   const style = useAnchoredPopover(open, trigger, card, { width: 288, preferredHeight: 220 });
-  const nameClass = `${TRIGGER} ${nameClassName}`;
+  const nameClass = `${TRIGGER} ${nameClassName} ${reach}`;
   return (
     <span
       ref={wrapper}
@@ -196,6 +200,7 @@ export function AccountAnchor({
           text={shown.primary}
           label={t('adminAccounts.identity.about', { label: shown.primary })}
           open={open}
+          reach={reach}
           onClick={toggle}
         />
       ) : (

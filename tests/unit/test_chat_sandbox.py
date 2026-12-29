@@ -59,7 +59,7 @@ from cloud_agent_host.network.chat_sandbox_network import CHAT_OFFLINE_DNS, Chat
 from cloud_agent_host.observe import guest_observer
 
 #: What runs a bounded exec's ``docker exec`` client and holds its output.
-_CAPTURE = "cloud_agent_host.container.chat_sandbox_members.capture_bounded"
+_CAPTURE = "cloud_agent_host.container.sandbox_commands.capture_bounded"
 
 
 def _spec() -> ChatSandboxSpec:
@@ -604,7 +604,7 @@ def test_guest_observer_snapshot_verifies_the_status_pid_binary(monkeypatch):
         calls.append(list(argv))
         return SimpleNamespace(returncode=0, stdout=payload, stderr=b"")
 
-    monkeypatch.setattr(manager, "exec_capture", capture)
+    monkeypatch.setattr(manager.commands, "exec_capture", capture)
 
     snapshot = manager._guest_observer_controller(_spec()).snapshot()
     assert snapshot.status.poll_seq == 22
@@ -658,7 +658,7 @@ def test_retained_tool_marks_are_read_as_the_shared_state_owner(monkeypatch):
         stdout = b"0\n" if len(calls) == 1 else b"100.0 pre toolu_1\n"
         return SimpleNamespace(returncode=0, stdout=stdout, stderr=b"")
 
-    monkeypatch.setattr(manager, "exec_capture", exec_capture)
+    monkeypatch.setattr(manager.commands, "exec_capture", exec_capture)
 
     reader = manager.tool_mark_reader(_spec())
     assert [mark.tool_use_id for mark in reader.read()] == ["toolu_1"]
@@ -671,7 +671,7 @@ def test_retained_tool_marks_are_read_as_the_shared_state_owner(monkeypatch):
 def test_kata_never_reads_the_agent_writable_tool_mark_file(monkeypatch):
     manager = ChatSandboxManager(ContainerBackend(image="img", runtime=KATA_RUNTIME))
     monkeypatch.setattr(
-        manager,
+        manager.commands,
         "exec_capture",
         lambda *_args, **_kwargs: pytest.fail("Kata mark file must not be read"),
     )
@@ -689,7 +689,7 @@ def test_retained_tool_hooks_are_installed_inside_docker_owned_state(monkeypatch
         captured["uid"] = kwargs["user_uid"]
         return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
 
-    monkeypatch.setattr(manager, "exec_capture", exec_capture)
+    monkeypatch.setattr(manager.commands, "exec_capture", exec_capture)
     update = {"hooks": {"PreToolUse": [{"hooks": []}]}}
 
     manager.install_tool_hooks(_spec(), update, slot_id=0, thread_id="athr_01")
@@ -1174,7 +1174,7 @@ def test_member_permission_normalization_prunes_platform_and_sibling_provider_ho
         calls.append((list(argv), kwargs))
         return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
 
-    monkeypatch.setattr(manager, "exec_capture", fake_exec)
+    monkeypatch.setattr(manager.commands, "exec_capture", fake_exec)
 
     manager.normalize_member_files(
         spec,
@@ -1290,7 +1290,7 @@ def test_unsettled_reset_has_each_member_clear_its_private_homes_first(monkeypat
         calls.append((list(argv), kwargs))
         return next(answers)
 
-    monkeypatch.setattr(manager, "exec_capture", fake_exec)
+    monkeypatch.setattr(manager.commands, "exec_capture", fake_exec)
 
     manager.reset_unsettled_state(spec)
 
@@ -1309,7 +1309,7 @@ def test_private_member_collections_are_secured_as_the_sandbox_user(monkeypatch)
         calls.append((list(argv), kwargs))
         return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
 
-    monkeypatch.setattr(manager, "exec_capture", fake_exec)
+    monkeypatch.setattr(manager.commands, "exec_capture", fake_exec)
 
     manager.ensure_private_member_collections(spec)
 
@@ -1335,7 +1335,7 @@ def test_unsettled_reset_refuses_a_home_no_member_slot_owns(monkeypatch, owners)
         calls.append(kwargs)
         return SimpleNamespace(returncode=75, stdout=owners, stderr=b"")
 
-    monkeypatch.setattr(manager, "exec_capture", fake_exec)
+    monkeypatch.setattr(manager.commands, "exec_capture", fake_exec)
 
     with pytest.raises(SandboxError, match="private member home"):
         manager.reset_unsettled_state(spec)
@@ -1359,7 +1359,7 @@ def test_member_turn_census_is_pid_reuse_fenced_and_canonical(monkeypatch):
             return SimpleNamespace(returncode=0, stdout=b"42 500\n41 400\n", stderr=b"")
         return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
 
-    monkeypatch.setattr(manager, "exec_capture", fake_exec)
+    monkeypatch.setattr(manager.commands, "exec_capture", fake_exec)
 
     baseline = manager.capture_member_processes(
         spec,
@@ -1411,7 +1411,7 @@ def test_shared_writer_freeze_runs_as_each_owner_without_cap_kill(monkeypatch):
             stderr=b"",
         )
 
-    monkeypatch.setattr(manager, "exec_capture", fake_exec)
+    monkeypatch.setattr(manager.commands, "exec_capture", fake_exec)
 
     manifest = manager.freeze_shared_writers(
         spec,
@@ -1466,7 +1466,7 @@ def test_shared_writer_freeze_replacement_runs_exact_id_cleanup(monkeypatch):
         return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
 
     monkeypatch.setattr(manager.exact, "require_exact", require_exact)
-    monkeypatch.setattr(manager, "exec_capture", fake_exec)
+    monkeypatch.setattr(manager.commands, "exec_capture", fake_exec)
 
     with pytest.raises(RetainedChatLost, match="replacement"):
         manager.freeze_shared_writers(
@@ -1505,7 +1505,7 @@ def test_shared_writer_thaw_reads_manifest_and_resumes_as_each_owner(monkeypatch
             )
         return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
 
-    monkeypatch.setattr(manager, "exec_capture", fake_exec)
+    monkeypatch.setattr(manager.commands, "exec_capture", fake_exec)
 
     manager.thaw_shared_writers(spec, slot_ids=[0], manifest=manifest)
 
@@ -1574,7 +1574,7 @@ def _local_shared_writer_manager(monkeypatch, tmp_path, owned_processes):
         )
 
     monkeypatch.setattr(manager, "operation_writer_uids", lambda _spec: [])
-    monkeypatch.setattr(manager, "exec_capture", local_exec)
+    monkeypatch.setattr(manager.commands, "exec_capture", local_exec)
     return manager
 
 
@@ -1749,7 +1749,7 @@ def test_shared_writer_freeze_failure_resumes_live_threads_behind_a_zombie_leade
             argv[2] = argv[2].replace("committed=1", "exit 45")
         return local_exec(spec, argv, **kwargs)
 
-    monkeypatch.setattr(manager, "exec_capture", failing_exec)
+    monkeypatch.setattr(manager.commands, "exec_capture", failing_exec)
 
     with pytest.raises(SandboxError, match="writer freeze failed"):
         manager.freeze_shared_writers(_spec(), slot_ids=[], token="2" * 32)
@@ -1793,7 +1793,7 @@ def test_shared_writer_freeze_failure_resumes_a_census_whose_reply_was_lost(
         _wait_for_shared_writer_state(writer.pid, "T")
         raise SandboxError("chat sandbox exec failed: reply lost")
 
-    monkeypatch.setattr(manager, "exec_capture", lose_census_reply)
+    monkeypatch.setattr(manager.commands, "exec_capture", lose_census_reply)
 
     with pytest.raises(SandboxError, match="reply lost"):
         manager.freeze_shared_writers(_spec(), slot_ids=[], token="3" * 32)
@@ -1828,7 +1828,7 @@ def test_shared_writer_freeze_failure_kills_a_census_still_running_before_resumi
         _wait_for_shared_writer_state(writer.pid, "T")
         raise SandboxError("chat sandbox exec failed: connection reset")
 
-    monkeypatch.setattr(manager, "exec_capture", abandon_census)
+    monkeypatch.setattr(manager.commands, "exec_capture", abandon_census)
 
     with pytest.raises(SandboxError, match="connection reset"):
         manager.freeze_shared_writers(_spec(), slot_ids=[], token="4" * 32)
@@ -1858,7 +1858,7 @@ def test_shared_writer_census_past_its_deadline_resumes_through_its_own_trap(
         censuses.append(local_exec(spec, argv, **kwargs))
         return censuses[-1]
 
-    monkeypatch.setattr(manager, "exec_capture", census_only)
+    monkeypatch.setattr(manager.commands, "exec_capture", census_only)
 
     with pytest.raises(SandboxError, match="writer freeze failed"):
         manager.freeze_shared_writers(_spec(), slot_ids=[], token="5" * 32)
@@ -1935,7 +1935,7 @@ def test_shared_writer_freeze_failure_does_not_resume_a_process_stopped_before_i
             return SimpleNamespace(returncode=1, stdout=b"", stderr=b"injected manifest failure")
         return local_exec(spec, argv, **kwargs)
 
-    monkeypatch.setattr(manager, "exec_capture", failing_exec)
+    monkeypatch.setattr(manager.commands, "exec_capture", failing_exec)
 
     with pytest.raises(SandboxError, match=error):
         manager.freeze_shared_writers(_spec(), slot_ids=[], token="7" * 32)
@@ -1962,7 +1962,7 @@ def test_shared_writer_census_takes_over_a_stopped_process_resumed_during_it(
             argv = [*argv[:2], script, *argv[3:]]
         return local_exec(spec, argv, **kwargs)
 
-    monkeypatch.setattr(manager, "exec_capture", resume_once_seen)
+    monkeypatch.setattr(manager.commands, "exec_capture", resume_once_seen)
 
     manifest = manager.freeze_shared_writers(_spec(), slot_ids=[], token="8" * 32)
 
@@ -2023,7 +2023,7 @@ def test_shared_writer_thaw_detects_replacement_after_exact_id_cleanup(monkeypat
         return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
 
     monkeypatch.setattr(manager.exact, "require_exact", require_exact)
-    monkeypatch.setattr(manager, "exec_capture", fake_exec)
+    monkeypatch.setattr(manager.commands, "exec_capture", fake_exec)
 
     with pytest.raises(RetainedChatLost, match="replacement"):
         manager.thaw_shared_writers(

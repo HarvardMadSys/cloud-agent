@@ -290,8 +290,15 @@ writer's own time. An empty time is one that is not known, as for every turn tha
 ran before `0192_trajectory_times.py`. Times from two machines agree only as well
 as those machines' clocks.
 
+An attempt's trajectory is a log of records and the spans they add up to. The log
+is the source: a span is written in the transaction that stores its records, by
+the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from
+them. Nothing writes these two tables yet.
+
 | Table | What a row is | Created in |
 |---|---|---|
+| `agent_records` | One record of an attempt's log: that a span opened, grew, was noted on or ended (`record`), the span's number (`no`), when (`at`) and the rest of what the record says (`value`). `seq` counts an attempt's records from 1 without gaps. Append-only. | `0194_trajectory.py` |
+| `agent_spans` | What the records of one span add up to: one answer, text, tool call, request or process of an attempt, with its kind, name, times, state and facts. `opened` and `ended` name its records in the log, which has its text. | `0194_trajectory.py` |
 | `agent_attempt_resources` | What an attempt's container used, sampled: CPU, memory, disk and network totals with their coverage, and the cumulative summary of its turn. | `baseline/conversations.py` |
 | `agent_tool_call_resources` | One tool call of an attempt: when it began, how long it took and the resources attributed to it, alone or shared with the calls that overlapped it. Replaced on every report. | `baseline/conversations.py` |
 | `agent_process_observations` | One process seen in an attempt's container during its turn: its ids, command, timing, exit code and resources, and the tool calls it served. It holds no arguments or environment. Replaced on every report. | `baseline/conversations.py` |

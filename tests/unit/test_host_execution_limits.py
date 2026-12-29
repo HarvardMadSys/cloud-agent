@@ -52,9 +52,9 @@ def test_bounded_command_cleanup_preserves_a_running_sibling(monkeypatch, tmp_pa
         manager.exact, "require", lambda _spec: SimpleNamespace(running=True, container_id="test")
     )
     monkeypatch.setattr(manager, "require_network", lambda *_args, **_kw: None)
-    monkeypatch.setattr(manager, "build_exec_command", lambda _spec, argv, **_kw: argv)
+    monkeypatch.setattr(manager.commands, "build_exec_command", lambda _spec, argv, **_kw: argv)
     monkeypatch.setattr(
-        manager,
+        manager.commands,
         "exec_capture",
         lambda _spec, argv, **kw: subprocess.run(
             argv, capture_output=True, timeout=kw["timeout_s"], check=False
@@ -106,9 +106,9 @@ def _local_receipt_manager(monkeypatch, tmp_path):
     monkeypatch.setattr(
         manager.exact, "require", lambda _spec: SimpleNamespace(running=True, container_id="test")
     )
-    monkeypatch.setattr(manager, "build_exec_command", lambda _spec, argv, **_kw: argv)
+    monkeypatch.setattr(manager.commands, "build_exec_command", lambda _spec, argv, **_kw: argv)
     monkeypatch.setattr(
-        manager,
+        manager.commands,
         "exec_capture",
         lambda _spec, argv, **kw: subprocess.run(
             argv, capture_output=True, timeout=kw["timeout_s"], check=False

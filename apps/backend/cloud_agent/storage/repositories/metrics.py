@@ -97,7 +97,10 @@ def _turns_sql(began_to_wait: str) -> str:
     SELECT j.id, j.state,
            CASE WHEN first.started_at >= $1 THEN GREATEST(0, EXTRACT(EPOCH FROM
                first.started_at - {began_to_wait}
-           ))::float8 END AS start_wait_s
+           ))::float8 END AS start_wait_s,
+           (SELECT last.host_id FROM agent_attempts last
+            WHERE last.job_id = j.id
+            ORDER BY last.attempt_no DESC LIMIT 1) AS host
     FROM followed
     JOIN agent_jobs j ON j.id = followed.id
     LEFT JOIN agent_attempts first ON first.job_id = j.id AND first.attempt_no = 1
@@ -171,7 +174,10 @@ class PostgresMetricsQueries(MetricsQueries):
             ),
             turns=tuple(
                 TurnProgress(
-                    turn_id=row["id"], state=row["state"], start_wait_s=row["start_wait_s"]
+                    turn_id=row["id"],
+                    state=row["state"],
+                    start_wait_s=row["start_wait_s"],
+                    host=row["host"],
                 )
                 for row in turns
             ),

@@ -487,6 +487,7 @@ class _Sandbox(_LocalMemberShell):
     def __init__(self, root: Path) -> None:
         super().__init__(root)
         self.backend.base_env = dict
+        self.commands = self
         #: The steps in order, and each CLI as it starts.
         self.did: list[str] = []
         self.reap = "true"
