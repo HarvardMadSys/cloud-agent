@@ -1,4 +1,4 @@
-"""SSH keys in Accounts & SSH keys: one the control plane makes shows only its
+"""SSH keys on their own page: one the control plane makes shows only its
 public half and keeps its private half encrypted like a pasted key's, every key
 shows the public half it derives, and Check verifies a key without host keys,
 which nodes that register their own never use."""

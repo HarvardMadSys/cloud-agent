@@ -390,7 +390,7 @@ class ComputeCommands:
                 raise ComputeRefusal(
                     "ssh_connection_unverified",
                     "Auto-scaling is on, so every server must sign in with a verified key: "
-                    "press Check on this key under Accounts & SSH keys first.",
+                    "press Check on this key under SSH keys first.",
                     status=409,
                 ) from None
             if exc.code is not ConflictCode.RECORD_NOT_FOUND:

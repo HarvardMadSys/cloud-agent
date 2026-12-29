@@ -290,7 +290,7 @@ class AutomaticComputeSetup:
             raise ComputeRefusal(
                 "ssh_configuration",
                 "This SSH key has no verified host keys. Add the machine's host keys to it "
-                "in Accounts & SSH keys, or choose another key.",
+                "under SSH keys, or choose another key.",
                 status=422,
             )
         connection = SshConnection(

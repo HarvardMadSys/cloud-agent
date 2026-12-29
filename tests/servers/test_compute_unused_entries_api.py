@@ -154,7 +154,7 @@ async def test_the_key_server_setup_names_is_kept_and_the_reason_given(compute_a
 
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "setup_connection_in_use"
-    assert "Configure automatically" in response.json()["detail"]["message"]
+    assert "prepare again with another key" in response.json()["detail"]["message"]
     assert connection_id in repo.connections
     assert not _removals(repo)
 
@@ -251,7 +251,7 @@ async def test_a_setup_still_being_prepared_is_kept_and_the_reason_given(compute
 
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "deployment_profile_pending"
-    assert "start a new setup" in response.json()["detail"]["message"]
+    assert "under Server setup" in response.json()["detail"]["message"]
     assert "auto-preparing" in repo.profiles
     assert not _removals(repo)
 
