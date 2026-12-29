@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.compute_rotation import ready_slot, rig, rotation_of, run_all, successor_of
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_compute
 from cloud_agent.api.deps import verify_admin_access
@@ -26,7 +27,7 @@ async def _move(host_pool_db, host_pool_store, hosts, monkeypatch):
     source, host = await ready_slot(r, host_pool_db)
     app = FastAPI()
     app.include_router(admin_compute.router)
-    app.state.storage, app.state.compute_commands = host_pool_store, r.commands
+    use_services(app, storage=host_pool_store, compute_commands=r.commands)
     app.dependency_overrides[verify_admin_access] = lambda: "admin:ada"
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
