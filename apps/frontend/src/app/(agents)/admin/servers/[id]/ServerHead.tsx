@@ -8,7 +8,7 @@ import { DetailLines } from '../../console';
 import { LiveState } from '../../hosts/ComputeServerList';
 import { placementHosts } from '../../hosts/format';
 import { isTerminalAllocation } from '../../hosts/serverStatus';
-import { removalWaits, type HostActions } from '../../hosts/useHostActions';
+import type { HostActions } from '../../hosts/useHostActions';
 import type { RunnerPool } from '../../hosts/useRunnerPool';
 import type { ServerInventory } from '../../hosts/useServerInventory';
 import { heldBeside, NodeReason, PauseButton } from './nodeState';
@@ -30,9 +30,6 @@ function offersRelease(allocation: ComputeAllocation | null): boolean {
   );
 }
 
-/** The statuses of a host that Remove server stops, before its records can go. */
-const AT_WORK = new Set(['online', 'draining']);
-
 export function ServerHead({
   back,
   server,
@@ -41,7 +38,7 @@ export function ServerHead({
   inventory,
   actions,
   onRelease,
-  onForget,
+  onRemove,
 }: {
   back: ReactNode;
   server: OneServer;
@@ -50,7 +47,7 @@ export function ServerHead({
   inventory: ServerInventory;
   actions: HostActions;
   onRelease: () => void;
-  onForget: () => void;
+  onRemove: () => void;
 }) {
   // Where there are several, each has its own state and controls under the tabs.
   const node = nodes.length === 1 ? nodes[0] : undefined;
@@ -69,16 +66,11 @@ export function ServerHead({
     items.push({ label: held.label, onSelect: () => actions.resume([held.host]) });
   const leaving: RowMenuItem[] = [];
   // Nothing that ends a server is offered before it is known what its hosts do.
-  if (pool.pool !== null && offersRelease(server.allocation))
-    leaving.push({ label: 'Release server', onSelect: onRelease });
-  if (node)
-    leaving.push({
-      label: removalWaits(node.host) ? 'Remove now' : 'Remove server',
-      onSelect: () => actions.remove(node.host),
-    });
-  // Also where no agent of the server can be stopped here, such as one that never came up.
-  if (pool.pool !== null && !nodes.some(({ host }) => AT_WORK.has(host.status)))
-    leaving.push({ label: 'Forget server', onSelect: onForget });
+  if (pool.pool !== null) {
+    if (offersRelease(server.allocation))
+      leaving.push({ label: 'Release server', onSelect: onRelease });
+    leaving.push({ label: 'Remove server', onSelect: onRemove });
+  }
   leaving.forEach((item, index) =>
     items.push({ ...item, destructive: true, separated: index === 0 && items.length > 0 }),
   );

@@ -5,7 +5,6 @@ import { Toaster } from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { answerConfirmations } from '@/test/dialogs';
-import { APIError } from '@/lib/utils/errors';
 
 import { answerPool, capacity, host, managed, mocked, pool, resetCalls } from '../poolTestFixtures';
 import { chooseAction, openServer, serverShown } from './serverPageTestFixtures';
@@ -25,25 +24,6 @@ beforeEach(resetCalls);
 afterEach(cleanup);
 
 describe('what can be done with a server', () => {
-  it('removes a busy host once its turns finish, without asking or touching the pin', async () => {
-    answerPool(pool([host({ slots_used: 2 })]));
-    mocked.remove.mockResolvedValue(
-      pool([host({ status: 'draining', removal_pending: true, slots_used: 2 })]),
-    );
-    const confirm = answerConfirmations();
-    openServer();
-
-    await chooseAction('Remove server');
-
-    await waitFor(() => expect(mocked.remove).toHaveBeenCalledWith('runner-a', false));
-    expect(confirm).not.toHaveBeenCalled();
-    expect(mocked.pin).not.toHaveBeenCalled();
-    expect(await screen.findByText('Removing')).toBeInTheDocument();
-    expect(screen.getByText('2 turns or environment runs left')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('when its 2 turns or environment runs');
-    expect(screen.queryByText(/draining/i)).not.toBeInTheDocument();
-  });
-
   it('pauses a server and lets it take turns again, each at once', async () => {
     mocked.drain.mockResolvedValue(pool([host({ status: 'draining' })]));
     mocked.undrain.mockResolvedValue(pool([host()]));
@@ -163,16 +143,6 @@ describe('what can be done with a server', () => {
     expect(screen.queryByRole('button', { name: 'Keep server' })).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['whose agent never reported', { status: 'enrolling', sandbox_runtime: null }],
-    ['whose agent cannot run its sandboxes', { sandbox_runtime: null }],
-  ])('can forget a server %s, as nothing here can stop it first', async (_, over) => {
-    answerPool(pool([host(over)]));
-    openServer();
-    await chooseAction('Forget server');
-    expect(screen.getByRole('button', { name: 'Forget server' })).toBeInTheDocument();
-  });
-
   it('names a deployment drain as an update and offers no way to undo it', async () => {
     answerPool(pool([host({ status: 'draining', drain_fence_active: true, slots_used: 1 })]));
     openServer();
@@ -180,62 +150,6 @@ describe('what can be done with a server', () => {
     expect(await screen.findByText('Updating')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Keep server' })).not.toBeInTheDocument();
-  });
-
-  it('makes the operator confirm before forcing a removing host out, and says why', async () => {
-    answerPool(pool([host({ status: 'draining', removal_pending: true, slots_used: 2 })]));
-    const confirm = answerConfirmations(false);
-    openServer();
-
-    await chooseAction('Remove now');
-
-    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-    // The consequence has to be in the prompt: force ends the host's running
-    // turns now, requeueing them or marking a chat lost, and its environment runs fail.
-    expect(confirm.mock.calls[0][0]).toMatch(/Removing it now ends the turns.*prebuilds fail/);
-    expect(mocked.remove).not.toHaveBeenCalled();
-
-    confirm.mockReturnValue(true);
-    mocked.remove.mockResolvedValue(pool([]));
-    await chooseAction('Remove now');
-    await waitFor(() => expect(mocked.remove).toHaveBeenCalledWith('runner-a', true));
-  });
-
-  it('asks before removing a host whose sandboxes cannot move, and removes it only on yes', async () => {
-    mocked.remove.mockRejectedValueOnce(
-      new APIError('no_move_target', 'No other server can take the sandboxes', 409),
-    );
-    const confirm = answerConfirmations(false);
-    openServer();
-
-    await chooseAction('Remove server');
-
-    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-    expect(confirm.mock.calls[0][0]).toMatch(/cannot continue until it returns/);
-    expect(mocked.remove).toHaveBeenCalledTimes(1);
-
-    mocked.remove.mockRejectedValueOnce(
-      new APIError('no_move_target', 'No other server can take the sandboxes', 409),
-    );
-    mocked.remove.mockResolvedValueOnce(pool([]));
-    confirm.mockReturnValue(true);
-    await chooseAction('Remove server');
-
-    await waitFor(() => expect(mocked.remove).toHaveBeenCalledWith('runner-a', false, true));
-  });
-
-  it('says why sandboxes that never move would stay, and removes only on yes', async () => {
-    mocked.remove.mockRejectedValueOnce(
-      new APIError('cannot_move', 'Some sandboxes have no checkpoint', 409),
-    );
-    mocked.remove.mockResolvedValueOnce(pool([]));
-    const confirm = answerConfirmations();
-    openServer();
-
-    await chooseAction('Remove server');
-
-    await waitFor(() => expect(mocked.remove).toHaveBeenCalledWith('runner-a', false, true));
-    expect(confirm.mock.calls[0][0]).toMatch(/a checkpoint failed, so they cannot move/);
   });
 
   it('shows the sandboxes a moving removal cannot move', async () => {
@@ -427,7 +341,7 @@ describe('what a server runs and how full it is', () => {
     expect(screen.queryByText(/free/)).not.toBeInTheDocument();
   });
 
-  it('shows only the Kata environment of a server with several, and acts on that one', async () => {
+  it('shows only the Kata environment of a server with several', async () => {
     const gpuBox = (over: Record<string, unknown>) =>
       host({ labels: { physical_host: 'gpu-box' }, slots_total: 3, ...over });
     answerPool(
@@ -446,8 +360,5 @@ describe('what a server runs and how full it is', () => {
     expect(screen.getByText('3 free')).toBeInTheDocument();
     expect(screen.queryByText('Execution environment')).not.toBeInTheDocument();
     expect(screen.queryByText('Standard (runc)')).not.toBeInTheDocument();
-    mocked.remove.mockResolvedValue(pool([]));
-    await chooseAction('Remove server');
-    await waitFor(() => expect(mocked.remove).toHaveBeenCalledWith('gpu-box-kata', false));
   });
 });

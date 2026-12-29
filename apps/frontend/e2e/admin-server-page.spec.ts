@@ -101,7 +101,7 @@ test('a server keeps its page, and the answer, when the host its address names i
   page,
 }) => {
   const boxes = ['old host', 'new host'].map((name) =>
-    host({ host: name, labels, status: 'offline' }),
+    host({ host: name, labels, status: 'disabled' }),
   );
   await routeBoxes(page, boxes);
   await page.route('**/api/admin/agent/runner-hosts/*', async (route) => {
@@ -115,11 +115,10 @@ test('a server keeps its page, and the answer, when the host its address names i
   });
   await page.goto('/admin/servers/old%20host/settings');
   await page.getByRole('button', { name: 'Server actions' }).click();
-  await page.getByRole('menuitem', { name: 'Forget server' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Forget GPU box 1' });
-  await dialog.getByRole('checkbox').check();
-  await dialog.getByLabel('Type the server name to confirm').fill('GPU box 1');
-  await dialog.getByRole('button', { name: 'Forget server' }).click();
+  await page.getByRole('menuitem', { name: 'Remove server' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Remove GPU box 1?' });
+  await dialog.getByLabel('Type GPU box 1 to confirm').fill('GPU box 1');
+  await dialog.getByRole('button', { name: 'Remove' }).click();
 
   await expect(page).toHaveURL(/\/admin\/servers\/new%20host\/settings$/);
   await expect(dialog.getByRole('alert')).toContainText('1 host record removed.');
@@ -129,7 +128,7 @@ test('a server keeps its page, and the answer, when the host its address names i
   await expect(title(page, 'GPU box 1')).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/admin\/servers\/new%20host\/settings$/);
-  await expect(page.getByLabel(/^Turns at once for/)).toBeVisible();
+  await expect(title(page, 'GPU box 1')).toBeVisible();
 });
 
 test('an address that names no tab of a server says so', async ({ page }) => {

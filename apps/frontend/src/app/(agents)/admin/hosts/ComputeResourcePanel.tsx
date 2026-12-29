@@ -2,21 +2,17 @@
 
 import { Disclosure } from '@/components/ui/Disclosure';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 
 import { FormField } from '@/components/ui/FormField';
 import {
   extendComputeAllocation,
-  getComputeOperations,
-  getRetirementImpact,
-  retireComputeAllocation,
   rotateComputeAllocation,
   setComputePolicy,
   type ComputeAllocation,
   type ComputeOperation,
   type ComputeRotation,
   type RenewalPolicy,
-  type RetirementImpact,
 } from '@/lib/api/compute';
 import { LiveText } from '@/lib/liveClock';
 import { useAction } from '@/lib/useAction';
@@ -26,11 +22,10 @@ import { Section } from '@/components/ui/Section';
 import { CheckRow, EMPTY_VALUE, Notice } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
 import { leaseLeft } from '../overview/present';
-import { Time, countOf } from '../shared';
+import { Time } from '../shared';
 import {
   buttonClass,
   CHECK_ROW,
-  confirmDangerClass,
   inputClass,
   neverCreated,
   primaryClass,
@@ -38,6 +33,7 @@ import {
   WARNING_TEXT,
 } from './compute-ui';
 import { everyInterval } from './format';
+import { useComputeIntent } from './useComputeIntent';
 
 export default function ComputeResourcePanel({
   allocation,
@@ -49,7 +45,7 @@ export default function ComputeResourcePanel({
   allocation: ComputeAllocation;
   onSaved: (allocation: ComputeAllocation) => void;
   onOperation: (operation: ComputeOperation) => void;
-  section: 'lease' | 'retire' | 'details';
+  section: 'lease' | 'details';
   /** Its provider's name; without one, the provider's ID. */
   source?: string;
 }) {
@@ -60,52 +56,13 @@ export default function ComputeResourcePanel({
   const [revision, setRevision] = useState(allocation.revision);
   const [target, setTarget] = useState('');
   const [reason, setReason] = useState('');
-  const [impact, setImpact] = useState<RetirementImpact | null>(null);
   const { busy, error, run, clear } = useAction();
   const [notice, setNotice] = useState<string | null>(null);
-  const requestIds = useRef<{ extend?: string; retire?: string; rotate?: string }>({});
+  const { intend, forgetIntent } = useComputeIntent(onOperation);
   const allows = (action: ComputeAllocation['allowed_actions'][number]) =>
     allocation.allowed_actions.includes(action);
   const needsDeployment =
     allocation.management_mode === 'observe' && !allocation.nodes.some((node) => node.hosts.length);
-
-  async function intent(kind: 'extend' | 'retire' | 'rotate') {
-    const requestId = requestIds.current[kind] ?? crypto.randomUUID();
-    requestIds.current[kind] = requestId;
-    try {
-      let result;
-      if (kind === 'extend') {
-        result = await extendComputeAllocation(allocation.id, {
-          request_id: requestId,
-          target_expires_at: new Date(target).toISOString(),
-          reason,
-        });
-      } else if (kind === 'rotate') {
-        result = await rotateComputeAllocation(allocation.id, {
-          request_id: requestId,
-          expected_revision: allocation.revision,
-        });
-      } else {
-        result = await retireComputeAllocation(allocation.id, {
-          request_id: requestId,
-          expected_revision: impact!.revision,
-        });
-      }
-      onOperation(result.operation);
-    } catch (error) {
-      try {
-        const recovered = await getComputeOperations(requestId);
-        const operation = recovered.operations.find((item) => item.request_id === requestId);
-        if (operation) {
-          onOperation(operation);
-          return;
-        }
-      } catch {
-        /* Preserve the same intent ID when the result is not yet known. */
-      }
-      throw error;
-    }
-  }
 
   async function savePolicy() {
     setNotice(null);
@@ -406,7 +363,15 @@ export default function ComputeResourcePanel({
             className="mt-2"
             onSubmit={(event) => {
               event.preventDefault();
-              void run(() => intent('extend'));
+              void run(() =>
+                intend('extend', (requestId) =>
+                  extendComputeAllocation(allocation.id, {
+                    request_id: requestId,
+                    target_expires_at: new Date(target).toISOString(),
+                    reason,
+                  }),
+                ),
+              );
             }}
           >
             <FormField layout="setting" label="Requested expiry (your local time)">
@@ -417,7 +382,7 @@ export default function ComputeResourcePanel({
                 value={target}
                 onChange={(event) => {
                   setTarget(event.target.value);
-                  delete requestIds.current.extend;
+                  forgetIntent('extend');
                 }}
               />
             </FormField>
@@ -429,7 +394,7 @@ export default function ComputeResourcePanel({
                 value={reason}
                 onChange={(event) => {
                   setReason(event.target.value);
-                  delete requestIds.current.extend;
+                  forgetIntent('extend');
                 }}
               />
             </FormField>
@@ -461,7 +426,16 @@ export default function ComputeResourcePanel({
               type="button"
               className={`${buttonClass} ui-button-held`}
               aria-disabled={busy}
-              onClick={() => void run(() => intent('rotate'))}
+              onClick={() =>
+                void run(() =>
+                  intend('rotate', (requestId) =>
+                    rotateComputeAllocation(allocation.id, {
+                      request_id: requestId,
+                      expected_revision: allocation.revision,
+                    }),
+                  ),
+                )
+              }
             >
               Start replacement
             </button>
@@ -469,57 +443,6 @@ export default function ComputeResourcePanel({
         </Disclosure>
       )}
 
-      {section === 'retire' && allows('retire') && (
-        <div className="space-y-3">
-          <p className="text-sm leading-6 text-secondary">
-            {allocation.provider_id === 'existing_ssh'
-              ? 'Cloud Agent stops using this server. The machine is not deleted.'
-              : 'Gives back the entire cloud resource and every node in it.'}{' '}
-            Its sandboxes must be cleared first.
-          </p>
-          <BlockedMove rotation={allocation.rotation} />
-          <button
-            type="button"
-            className={`${buttonClass} ui-button-held`}
-            aria-disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                setImpact(await getRetirementImpact(allocation.id));
-                delete requestIds.current.retire;
-              })
-            }
-          >
-            Preview the release
-          </button>
-          {impact && (
-            <div className="space-y-2 border-t border-border/60 pt-3 text-sm leading-6 text-foreground">
-              <p>
-                {countOf(impact.nodes.length, 'node', 'nodes')} ·{' '}
-                {countOf(impact.active_attempts, 'running turn', 'running turns')} ·{' '}
-                {countOf(impact.retained_groups, 'sandbox', 'sandboxes')}
-              </p>
-              <p>
-                {countOf(impact.hosts.length, 'host', 'hosts')}
-                {impact.hosts.length > 0 && `: ${impact.hosts.join(', ')}`}
-              </p>
-              {impact.global_active_host && (
-                <p>New sandboxes start on {impact.global_active_host}.</p>
-              )}
-              <Reasons reasons={impact.blocked_reasons} />
-              <p>The server takes no new sandboxes once this starts.</p>
-              <button
-                className={`${confirmDangerClass} ui-button-held`}
-                type="button"
-                disabled={!impact.allowed_actions.includes('retire')}
-                aria-disabled={busy}
-                onClick={() => void run(() => intent('retire'))}
-              >
-                Release server
-              </button>
-            </div>
-          )}
-        </div>
-      )}
       {notice && (
         <p role="status" className="text-sm leading-6 text-secondary">
           {notice}
@@ -556,18 +479,6 @@ const ROTATION_STATES: Record<string, string> = {
 };
 
 /** What becomes of a blocked move when its old server is released. */
-function BlockedMove({ rotation }: { rotation?: ComputeRotation }) {
-  if (rotation?.last?.state !== 'blocked') return null;
-  return (
-    <p className="text-sm leading-6 text-secondary">
-      The move of this server to a replacement is blocked: retry it first if you can. Once the
-      release has started, the move cannot be retried. Cancel it in History after the release, and
-      the replacement stays as a server of its own. The release needs an empty node: if the move
-      stopped Docker here, start it again, save the files you need and remove the sandboxes.
-    </p>
-  );
-}
-
 function RotationSummary({ rotation }: { rotation: ComputeRotation }) {
   const { last } = rotation;
   if (!rotation.enabled && !last) return null;

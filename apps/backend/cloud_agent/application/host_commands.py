@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.host_pool import hash_secret, new_enroll_token
+from cloud_agent.ports.errors import ConflictCode
 from cloud_agent.sandbox_manager.sandbox_manager_routing import retire_sandbox_manager_hosts
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 
@@ -89,11 +90,13 @@ class HostCommands:
             raise HostCommandError(
                 409,
                 f"{host!r} is the active host. Switch to another host (or unpin) before removing it.",
+                code=ConflictCode.PLACEMENT_PINNED,
             )
         if outcome == "fenced":
             raise HostCommandError(
                 409,
                 f"{host!r} is held by an automated deployment drain and cannot be forgotten.",
+                code=ConflictCode.DEPLOYMENT_DRAIN_ACTIVE,
             )
         if outcome == "unknown":
             raise HostCommandError(404, f"Unknown runner host: {host}")
@@ -101,6 +104,7 @@ class HostCommands:
             raise HostCommandError(
                 409,
                 f"{host!r} still has {outcome.replace('_', ' ')}; clear those dependencies before forgetting it.",
+                code=outcome,
             )
         retire_sandbox_manager_hosts([host])
 
@@ -215,6 +219,7 @@ class HostCommands:
             raise HostCommandError(
                 409,
                 f"{host!r} is held by an automated deployment drain; release it first or repeat with force=true.",
+                code=ConflictCode.DEPLOYMENT_DRAIN_ACTIVE,
             )
         deferred = outcome in {"draining", "moving_out"}
         if not deferred:

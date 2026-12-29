@@ -699,36 +699,6 @@ describe('resource management', () => {
     );
   });
 
-  it('previews whole-resource dependencies and honors blocked retirement actions', async () => {
-    vi.mocked(api.getRetirementImpact).mockResolvedValue({
-      allocation_id: 'resource-a',
-      revision: 2,
-      nodes: allocation().nodes,
-      hosts: ['host-a'],
-      active_attempts: 1,
-      retained_groups: 2,
-      global_active_host: 'host-a',
-      allowed_actions: [],
-      blocked_reasons: [
-        { code: 'retained_groups', message: 'Retained sandboxes prevent release.' },
-      ],
-    });
-    render(
-      <ComputeResourcePanel
-        section="retire"
-        allocation={allocation()}
-        onSaved={vi.fn()}
-        onOperation={vi.fn()}
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Preview the release' }));
-    expect(await screen.findByText('1 node · 1 running turn · 2 sandboxes')).toBeInTheDocument();
-    const release = screen.getByRole('button', { name: 'Release server' });
-    expect(release).toBeDisabled();
-    expect(release).toHaveClass('ui-button-danger'); // Releasing ends the machines: red.
-    expect(api.retireComputeAllocation).not.toHaveBeenCalled();
-  });
-
   it('requires explicit complete-scope adoption before asking to manage an observed resource', async () => {
     const observed = allocation({ management_mode: 'observe' });
     vi.mocked(api.setComputePolicy).mockResolvedValue({

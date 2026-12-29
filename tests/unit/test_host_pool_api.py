@@ -1715,6 +1715,7 @@ async def test_forced_removal_clears_drain_fences(client):
         "/admin/agent/runner-hosts/runner-a/remove?force=true", headers=ADMIN
     )
     assert refused.status_code == 409
+    assert refused.json()["detail"]["error"]["type"] == "deployment_drain_active"
     assert forced.status_code == 200
     assert store.rows["runner-a"]["drain_fence_token"] is None
 

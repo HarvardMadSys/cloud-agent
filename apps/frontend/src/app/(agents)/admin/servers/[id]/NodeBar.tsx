@@ -3,7 +3,7 @@ import { Select } from '@/components/ui/Select';
 
 import { LiveState } from '../../hosts/ComputeServerList';
 import { hostStatusLabel } from '../../hosts/format';
-import { removalWaits, type HostActions } from '../../hosts/useHostActions';
+import type { HostActions } from '../../hosts/useHostActions';
 import type { RunnerPool } from '../../hosts/useRunnerPool';
 import { NodeReason, PauseButton } from './nodeState';
 import type { ServerNode } from './oneServer';
@@ -13,12 +13,14 @@ export function NodeBar({
   nodes,
   node,
   onPick,
+  onRemove,
   pool: { busy, readAtMs },
   actions,
 }: {
   nodes: ServerNode[];
   node: ServerNode;
   onPick: (name: string) => void;
+  onRemove: (name: string) => void;
   pool: RunnerPool;
   actions: HostActions;
 }) {
@@ -42,10 +44,10 @@ export function NodeBar({
           className="ui-button ui-button-secondary ui-button-held text-status-error"
           aria-disabled={busy !== false}
           onClick={() => {
-            if (busy === false) actions.remove(host);
+            if (busy === false) onRemove(name);
           }}
         >
-          {removalWaits(host) ? 'Remove now' : 'Remove node'}
+          Remove node
         </button>
       </div>
     </div>

@@ -137,8 +137,9 @@ function useCardState() {
   return { open, toggle, wrapper, trigger, card, handlers };
 }
 
+// On touch its target is 44px high, which moves nothing around it.
 const TRIGGER =
-  'ui-focus-ring flex min-w-0 items-baseline gap-1.5 overflow-hidden rounded-sm text-left';
+  'ui-focus-ring flex min-w-0 items-baseline gap-1.5 overflow-hidden rounded-sm text-left [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3';
 
 /**
  * The way in for touch, where a name only follows its link. Keyboard focus on the name opens the

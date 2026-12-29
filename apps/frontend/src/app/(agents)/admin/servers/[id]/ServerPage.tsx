@@ -207,7 +207,14 @@ function FoundServer({
     setDialog({ operation: operation.id });
   };
   const nodeBar = nodes.length > 1 && node && (
-    <NodeBar nodes={nodes} node={node} onPick={setPicked} pool={pool} actions={actions} />
+    <NodeBar
+      nodes={nodes}
+      node={node}
+      onPick={setPicked}
+      onRemove={(name) => setDialog({ node: name })}
+      pool={pool}
+      actions={actions}
+    />
   );
 
   return (
@@ -221,7 +228,7 @@ function FoundServer({
         pool={pool}
         actions={actions}
         onRelease={() => setDialog('release')}
-        onForget={() => setDialog('forget')}
+        onRemove={() => setDialog('remove')}
       />
       <div className="flex flex-col gap-3 empty:hidden">
         <Unread pool={pool} inventory={inventory} />
@@ -281,20 +288,19 @@ function FoundServer({
         open={dialog}
         onOpen={setDialog}
         server={server}
+        nodes={nodes}
+        pool={pool}
         inventory={inventory}
         onOperation={follow}
         onHistory={() => {
           setDialog(null);
           router.push(serverHref(address, 'history'));
         }}
-        onChanged={() => {
-          void pool.load(true);
-          void inventory.refresh();
+        onRemoved={(name) => {
+          setDialog(null);
+          toast.success(`${name} removed`);
         }}
-        onForgotten={() => {
-          toast.success(`Forgot ${server.name}.`);
-          router.replace(SERVERS_HREF);
-        }}
+        onGone={() => router.replace(SERVERS_HREF)}
       />
     </>
   );

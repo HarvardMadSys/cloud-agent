@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRunnerHostPool } from '@/lib/api/admin';
 import { chooseOption } from '@/components/ui/__tests__/select';
+import { typeServerName } from '@/test/compute';
 import { deferred } from '@/test/deferred';
 
 import {
@@ -487,6 +488,8 @@ describe('polling and actions', () => {
       pool([host({ status: 'draining', removal_pending: true, slots_used: 1 })]),
     );
     await chooseAction('Remove server');
+    typeServerName(screen.getByRole('dialog'), 'runner-a');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     await vi.waitFor(() =>
       expect(screen.getByRole('button', { name: 'Keep server' })).toBeInTheDocument(),
     );

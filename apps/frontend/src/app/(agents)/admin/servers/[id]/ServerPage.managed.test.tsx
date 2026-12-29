@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import * as api from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
-import { confirmServerRemoval } from '@/test/compute';
+import { typeServerName } from '@/test/compute';
 import { expectReady } from '@/test/heldRequest';
 
 import { catalog, cloudLabSshKey, connections, operation } from '../../hosts/computeTestFixtures';
@@ -45,14 +45,14 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-/** Opens what forgets a server, which only one without a running host offers. */
-async function openForget(name: string) {
-  await chooseAction('Forget server');
-  return within(screen.getByRole('dialog', { name: `Forget ${name}` }));
+/** Opens what removes a server, here one without a host at work. */
+async function openRemove(name: string) {
+  await chooseAction('Remove server');
+  return within(screen.getByRole('dialog', { name: `Remove ${name}?` }));
 }
 
-const forget = (dialog: ReturnType<typeof within>) =>
-  fireEvent.click(dialog.getByRole('button', { name: 'Forget server' }));
+const remove = (dialog: ReturnType<typeof within>) =>
+  fireEvent.click(dialog.getByRole('button', { name: 'Remove' }));
 
 describe('a managed server', () => {
   it('keeps a half-written lease change, and its own operations, from tab to tab', async () => {
@@ -99,8 +99,8 @@ describe('a managed server', () => {
       screen.queryByRole('menuitem', { name: 'Start new sandboxes here' }),
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Release server' }));
-    const dialog = within(screen.getByRole('dialog', { name: `Release ${NAME}` }));
-    expect(dialog.getByRole('button', { name: 'Preview the release' })).toBeInTheDocument();
+    const dialog = within(screen.getByRole('dialog', { name: `Release ${NAME}?` }));
+    expect(dialog.getByText('Cloud Agent stops using it.', { exact: false })).toBeInTheDocument();
   });
 
   it('confirms permanent cleanup of a pending server, then leaves for the list', async () => {
@@ -117,20 +117,19 @@ describe('a managed server', () => {
     openServer('resource-a');
     await serverShown('Pending server');
     expect(screen.getByText('Pending acquisition')).toBeInTheDocument();
-    const dialog = await openForget('Pending server');
+    const dialog = await openRemove('Pending server');
 
-    expect(dialog.getByText(/resource, node and Host records/)).toBeInTheDocument();
-    expect(
-      dialog.getByText('Conversations, run history and shared credentials stay.'),
-    ).toBeInTheDocument();
-    expect(dialog.getByRole('button', { name: 'Forget server' })).toBeDisabled();
+    expect(dialog.getByText(/off the list with its settings and history/)).toHaveTextContent(
+      'cannot be recovered. Conversations, run history and shared credentials stay.',
+    );
+    expect(dialog.getByRole('button', { name: 'Remove' })).toBeDisabled();
     expect(api.removeComputeServer).not.toHaveBeenCalled();
-    confirmServerRemoval(screen.getByRole('dialog'), 'Pending server');
-    forget(dialog);
+    typeServerName(screen.getByRole('dialog'), 'Pending server');
+    remove(dialog);
 
     await waitFor(() => expect(api.removeComputeServer).toHaveBeenCalledWith('resource-a', 2));
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/admin/servers'));
-    expect(toast.success).toHaveBeenCalledWith('Forgot Pending server.');
+    expect(toast.success).toHaveBeenCalledWith('Pending server removed');
     expect(api.retireComputeAllocation).not.toHaveBeenCalled();
   });
 
@@ -140,15 +139,15 @@ describe('a managed server', () => {
       new APIError('resource_bound', 'Release this server before removing its records.', 409),
     );
     openServer('resource-a');
-    const dialog = await openForget(NAME);
-    expect(dialog.getByText(/Release this cloud resource first/)).toBeInTheDocument();
-    confirmServerRemoval(screen.getByRole('dialog'), NAME);
-    forget(dialog);
+    const dialog = await openRemove(NAME);
+    expect(dialog.getByText(/Release it to give them back/)).toBeInTheDocument();
+    typeServerName(screen.getByRole('dialog'), NAME);
+    remove(dialog);
 
     expect(await dialog.findByRole('alert')).toHaveTextContent(
       'Release this server before removing its records.',
     );
-    expectReady(dialog.getByRole('button', { name: 'Forget server' }));
+    expectReady(dialog.getByRole('button', { name: 'Remove' }));
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await serverShown(NAME);
@@ -163,11 +162,11 @@ describe('a managed server', () => {
     expect(screen.getByText('Released')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Server actions' }));
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-      'Forget server',
+      'Remove server',
     ]);
   });
 
-  it('does not offer to forget a running server', async () => {
+  it('offers a release and a removal of a running server', async () => {
     openServer('resource-a');
     await serverShown(NAME);
     fireEvent.click(screen.getByRole('button', { name: 'Server actions' }));
@@ -201,14 +200,12 @@ describe('a managed server', () => {
       ),
     );
     const { showTab } = openServer('resource-a');
-    const dialog = await openForget(NAME);
+    const dialog = await openRemove(NAME);
     expect(dialog.queryByRole('button', { name: 'Open history' })).not.toBeInTheDocument();
-    confirmServerRemoval(screen.getByRole('dialog'), NAME);
-    forget(dialog);
+    typeServerName(screen.getByRole('dialog'), NAME);
+    remove(dialog);
 
-    expect(await dialog.findByRole('alert')).toHaveTextContent(
-      'The external operation is unresolved; reconcile its result before continuing.',
-    );
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Settle it in History first.');
     expect(dialog.queryByRole('button', { name: 'Release server' })).not.toBeInTheDocument();
     fireEvent.click(dialog.getByRole('button', { name: 'Open history' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -227,15 +224,15 @@ describe('a managed server', () => {
       ),
     );
     openServer('resource-a');
-    const dialog = await openForget(NAME);
-    confirmServerRemoval(screen.getByRole('dialog'), NAME);
-    forget(dialog);
+    const dialog = await openRemove(NAME);
+    typeServerName(screen.getByRole('dialog'), NAME);
+    remove(dialog);
 
-    expect(await dialog.findByRole('alert')).toHaveTextContent('Release this server first.');
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Release it to give it back.');
     expect(dialog.queryByRole('button', { name: 'Open history' })).not.toBeInTheDocument();
     fireEvent.click(dialog.getByRole('button', { name: 'Release server' }));
-    const release = within(screen.getByRole('dialog', { name: `Release ${NAME}` }));
-    expect(release.getByRole('button', { name: 'Preview the release' })).toBeInTheDocument();
+    const release = within(screen.getByRole('dialog', { name: `Release ${NAME}?` }));
+    expect(release.getByRole('button', { name: 'Release' })).toBeDisabled();
     expect(api.retireComputeAllocation).not.toHaveBeenCalled();
   });
 
@@ -249,18 +246,18 @@ describe('a managed server', () => {
       )
       .mockResolvedValueOnce(pool([]));
     openServer('old-host');
-    const dialog = await openForget('Team server');
-    expect(dialog.getByText(/Stop the host agent first/)).toBeInTheDocument();
-    confirmServerRemoval(screen.getByRole('dialog'), 'Team server');
+    const dialog = await openRemove('Team server');
+    expect(dialog.getByText('old-host, kata-host')).toBeInTheDocument();
+    typeServerName(screen.getByRole('dialog'), 'Team server');
     const reads = mocked.list.mock.calls.length;
-    forget(dialog);
+    remove(dialog);
 
     expect(await dialog.findByRole('alert')).toHaveTextContent(
       '1 host record removed. Remaining records: Retained sandboxes block removal.',
     );
     // One record is gone, so what the page shows is read again.
     await waitFor(() => expect(mocked.list.mock.calls.length).toBeGreaterThan(reads));
-    forget(dialog);
+    remove(dialog);
     await waitFor(() => expect(mocked.forget).toHaveBeenCalledTimes(3));
     expect(mocked.forget.mock.calls.map(([name]) => name)).toEqual([
       'old-host',
@@ -268,7 +265,7 @@ describe('a managed server', () => {
       'kata-host',
     ]);
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/admin/servers'));
-    expect(toast.success).toHaveBeenCalledWith('Forgot Team server.');
+    expect(toast.success).toHaveBeenCalledWith('Team server removed');
     expect(api.removeComputeServer).not.toHaveBeenCalled();
   });
 
@@ -293,9 +290,9 @@ describe('a managed server', () => {
       window.history.replaceState(null, '', '/admin/servers/old-host/settings');
       onTestFinished(() => window.history.replaceState(null, '', '/'));
       openServer('old-host', 'settings');
-      const dialog = await openForget('Team server');
-      confirmServerRemoval(screen.getByRole('dialog'), 'Team server');
-      forget(dialog);
+      const dialog = await openRemove('Team server');
+      typeServerName(screen.getByRole('dialog'), 'Team server');
+      remove(dialog);
 
       const refusal = '1 host record removed. Remaining records: Retained sandboxes block removal.';
       expect(await dialog.findByRole('alert')).toHaveTextContent(refusal);
@@ -305,7 +302,7 @@ describe('a managed server', () => {
         );
         await serverShown('Team server');
         expect(dialog.getByRole('alert')).toHaveTextContent(refusal);
-        expectReady(dialog.getByRole('button', { name: 'Forget server' }));
+        expectReady(dialog.getByRole('button', { name: 'Remove' }));
       };
       await stays();
       await act(async () => answer());
@@ -360,7 +357,7 @@ describe('a server whose release is held by a blocked move', () => {
     openServer('resource-a');
     await chooseAction('Release server');
     expect(screen.getByText(WAITS)).toHaveTextContent('resolve that before you cancel');
-    expect(screen.queryByRole('button', { name: 'Preview the release' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Release' })).not.toBeInTheDocument();
   });
 
   it('names no move when the release is offered', async () => {
@@ -368,7 +365,7 @@ describe('a server whose release is held by a blocked move', () => {
     openServer('resource-a');
     await chooseAction('Release server');
     expect(screen.queryByText(WAITS)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Preview the release' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Release' })).toBeInTheDocument();
   });
 
   it.each([

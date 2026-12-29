@@ -489,7 +489,7 @@ class ComputeAcquisition:
                 else "has not made this server ready for 2 hours. Look it up there. Retry to wait "
                 "2 more hours. If it will not boot, delete "
             )
-            + "it there, then choose Forget server here, and Force removal once that is refused.",
+            + "it there, then choose Remove server here and tick that the machine is gone.",
             diagnostics=self._diagnostics(allocation, observation, BOOT_TIMEOUT),
         )
 
@@ -1071,7 +1071,7 @@ class ComputeAcquisition:
                 exc.code,
                 f"This server failed. {provider} did not confirm that it deleted it, and does not "
                 f"show it now. Look for {name_at_provider(allocation)}, and delete it if it is "
-                "still there. Then choose Forget server here, and Force removal once that is refused. "
+                "still there. Then choose Remove server here and tick that the machine is gone. "
                 "Until then, or until its lease ends, it counts as a server.",
                 diagnostics=exc.diagnostics,
             ) from None

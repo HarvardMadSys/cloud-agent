@@ -2615,14 +2615,15 @@ the chat is terminal.
 
 #### Removing a server
 
-Open the server's page under **Admin → Servers** and choose **Forget server** in
-the menu beside its name. The menu offers it once none of the server's hosts is
-at work; **Remove server** there stops a host first. Tick the box and type the
-server's name to enable the dialog's own **Forget server**; the removed records
-cannot be recovered. Confirming deletes its allocation, nodes, hosts,
-host settings, capacity history, registration tokens, admission holds and compute
-activity; shared connections, deployment profiles, conversations, runs and
-deleted-sandbox audit records stay. First:
+Open the server's page under **Admin → Servers** and choose **Remove server** in the menu beside its
+name. The dialog lists what is on the server and asks for its name. While a host of it is at work,
+this [takes the server out of use](operations-compute.md#recovery-and-release-boundaries) and keeps its records:
+those of a server added by hand are then under **Unavailable servers and removed Host records** on
+the Servers page, with **Forget**. Once no host is at work, the same dialog removes the records,
+which cannot be recovered: the server's allocation, nodes, hosts, host settings, capacity history,
+registration tokens, admission holds and compute activity; shared connections, deployment profiles,
+conversations, runs and deleted-sandbox audit records stay. A refusal says in the dialog what holds
+the records and leads to it. First:
 
 1. Release its cloud resources (an attached server without release support can
    be removed once its hosts are disabled).
@@ -2642,8 +2643,8 @@ server's **History** shows:
 - on a server that was never created, a `discard` that has not succeeded: it
   frees what the acquisition had set aside, such as a public IP. It normally
   ends within seconds. Retry one that stopped. If it keeps waiting or stops
-  again, for example because the provider no longer answers, use **Force
-  removal**;
+  again, for example because the provider no longer answers, tick in the dialog
+  that Cloud Agent should stop freeing it;
 - on a server that never recorded its provider resource, an operation suggesting
   the provider has one: release the server, after checking the provider for a
   resource the request created.
@@ -2665,12 +2666,10 @@ lease end, such as an attached server, stays until you remove it.
 
 A server whose provider cannot confirm its machine is gone, for example because
 the provider now refuses the account's credential, can never be released, so its
-records stay. When you know the machine is gone, use **Force removal**, offered
-under a removal refused for that reason: confirm that the machine is gone, type
-the server's name and choose **Force remove server** (the API adds
-`?force=true` to the same request).
-Nothing is asked of or released at the provider, so delete anything left there
-yourself.
+records stay. When you know the machine is gone, tick **The machine is gone** in
+the dialog of **Remove server**, which has it while no host of the server
+answers (the API adds `?force=true` to the same request). Nothing is asked of or
+released at the provider, so delete anything left there yourself.
 
 Cloud Agent records your statement and ends the server as the provider's own
 answer that the machine was terminated would: its waiting operations are
@@ -2679,25 +2678,25 @@ and the sandboxes only the machine held are marked `lost`, failing their chats'
 queued messages with a reason. The records are then removed with the checks
 above, and the Audit log shows the statement as an entry of its own.
 
-For a server that was never created, **Force removal** is offered while its
-`discard` holds the records, whether that is waiting or has stopped. It cancels
-the `discard` and removes the records. A public IP or a lease may then stay
-allocated at the provider, and Cloud Agent keeps no record of it: check there
-and delete it yourself. On Chameleon such an IP carries the description
+For a server that was never created, the dialog offers to stop freeing it once
+its `discard` holds a removal, whether that is waiting or has stopped. This
+cancels the `discard` and removes the records. A public IP or a lease may then
+stay allocated at the provider, and Cloud Agent keeps no record of it: check
+there and delete it yourself. On Chameleon such an IP carries the description
 `cloud-agent allocation <server ID>`.
 
 When the provider's answer to a server's creation was lost, no machine is on
-record, but one may be running and billed. **Force removal** neither looks for
-it nor deletes it: find it at the provider and delete it there, with its
-address and its lease.
+record, but one may be running and billed. Removing the server neither looks for
+it nor deletes it. The dialog asks you to tick that you will: find it at the
+provider and delete it there, with its address and its lease.
 
-Force removal changes nothing while one of the server's hosts reported in the
-last 10 minutes, an operation is running, the server is moving to a replacement
-node, or the default placement pin, a running attempt or a deployment drain
-holds it. If something else still holds the records once the server has ended,
-such as a sandbox deletion still in progress, the server stays recorded as gone
-(_The server is now recorded as gone, but its records were kept_) and an
-ordinary removal finishes once that clears.
+A server is not ended on your word while one of the server's hosts reported in
+the last 10 minutes, an operation is running, the server is moving to a
+replacement node, or the default placement pin, a running attempt or a
+deployment drain holds it. If something else still holds the records once the
+server has ended, such as a sandbox deletion still in progress, the server stays
+recorded as gone (_The server is now recorded as gone, but its records were
+kept_) and an ordinary removal finishes once that clears.
 
 #### Sandbox settings
 

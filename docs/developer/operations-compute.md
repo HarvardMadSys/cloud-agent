@@ -1050,12 +1050,12 @@ credential.
 | Action | Effect |
 | --- | --- |
 | `Pause` | The Host takes no new turns, and none for the sandboxes it holds; running turns finish, and its sandboxes stay. `Resume` puts it back to work. |
-| `Remove server` | Revokes the Host credential and leaves the machine intact. Its running turns, environment tests and prebuilds finish first; waiting for a test or a prebuild takes at most 30 minutes. If another Host can take its sandboxes, the Host first moves them out as [before a lease ends](#moving-sandboxes-out-before-a-lease-ends): it shows `removing`, takes no new work, stops each idle sandbox into a checkpoint for handover, and is revoked once none is left and its work has finished. Stopped sandboxes covered by a checkpoint move when it is revoked. Before leaving any sandbox behind, because no Host can take it or it can never move, the page asks; removing anyway leaves it on the Host until the Host returns. |
+| `Remove server` | Revokes the Host credential and leaves the machine intact. Its running turns, environment tests and prebuilds finish first; waiting for a test or a prebuild takes at most 30 minutes. If another Host can take its sandboxes, the Host first moves them out as [before a lease ends](#moving-sandboxes-out-before-a-lease-ends): it shows `removing`, takes no new work, stops each idle sandbox into a checkpoint for handover, and is revoked once none is left and its work has finished. Stopped sandboxes covered by a checkpoint move when it is revoked. Before leaving any sandbox behind, because no Host can take it or it can never move, the dialog asks; removing anyway leaves it on the Host until the Host returns. A Host that does not answer is revoked at once. |
 | `Keep server` | Returns a `removing` Host to work; moved sandboxes stay where they are. |
-| `Remove now` | Revokes a `removing` Host at once. Its running turns are requeued once, or marked lost if they may already have run; its environment tests and prebuilds fail, and unmoved sandboxes stay on it. |
+| `Remove server`, while `removing` | Revokes a `removing` Host at once. Its running turns are requeued once, or marked lost if they may already have run; its environment tests and prebuilds fail, and unmoved sandboxes stay on it. |
 | `Forget` | Under **Unavailable servers and removed Host records**, below the list: removes an eligible history record. A `cold` sandbox, waiting in its checkpoint for any Host, does not block it, and neither does one that never had a container. |
 | `Release server` | Releases the whole allocation (for CloudLab, the experiment) and cancels any acquisition or queued upgrade still waiting on it. An autoscaled server's profile returns to the pool once the release is confirmed. Existing SSH has no cloud-destruction capability. |
-| `Forget server` | Deletes the server's records once its resource is released, was never created, or (attached without release) its Hosts are disabled; it calls no provider. An operation still running, confirming a provider call or `unknown` keeps them ([Removing a server](operations.md#removing-a-server)). For a machine its provider cannot confirm gone, force removal ends the server on the administrator's word, releasing nothing, then removes its records. A server whose lease has run out is removed on its own once its provider confirms it gone; one released before its lease end, an hour after that. |
+| `Remove server`, once no Host is at work | Deletes the server's records once its resource is released, was never created, or (attached without release) its Hosts are disabled; it calls no provider. An operation still running, confirming a provider call or `unknown` keeps them ([Removing a server](operations.md#removing-a-server)). While no Host of the server answers, ticking **The machine is gone** in the dialog ends the server on the administrator's word, releasing nothing, then removes its records. A server whose lease has run out is removed on its own once its provider confirms it gone; one released before its lease end, an hour after that. |
 
 A Host held by a deployment drain shows `updating`; one paused here or through
 the `/drain` API shows `paused` and offers `Resume`.
@@ -1147,7 +1147,7 @@ confirms it gone, its records are removed too.
 | --- | --- |
 | `compute_move_out_blocked` | Once, when the window opens with groups that would stay. The reason is `archives_disabled`, `checkpoints_disabled`, `host_offline`, `archive_settings_not_applied` or `no_restore_target`, or the number of groups that can never move (no checkpoint, or an image no other Host can pull). |
 | `compute_move_out_unfinished` | Once, if groups are still unmoved five minutes before the lease ends, or the claim-stop lead if longer. |
-| `compute_groups_lost_with_server` | When the provider confirms the machine `terminated`. Covered stopped groups become `cold`; every other group lost its only copy. Once the Host has been silent 10 minutes with no turn, claim or Fork in flight, those groups and their chats become LOST and their queued turns fail. A group being deleted without an archive is deleted instead. The Host row stays until you choose **Forget server** on its page, or until the server is removed on its own, once its lease end has passed or, if it was released, an hour after it was found gone. |
+| `compute_groups_lost_with_server` | When the provider confirms the machine `terminated`. Covered stopped groups become `cold`; every other group lost its only copy. Once the Host has been silent 10 minutes with no turn, claim or Fork in flight, those groups and their chats become LOST and their queued turns fail. A group being deleted without an archive is deleted instead. The Host row stays until you choose **Remove server** on its page, or until the server is removed on its own, once its lease end has passed or, if it was released, an hour after it was found gone. |
 
 ## Automatic CloudLab node replacement
 
@@ -1281,8 +1281,8 @@ ran until it was removed from the pool, is no copy, and stays
 in one of two ways:
 
 - Turn off its renewal and let its lease end.
-- Delete the machine at its provider. Then choose **Forget server** on its page, and confirm
-  that the machine is gone when that is refused because the provider cannot confirm it.
+- Delete the machine at its provider. Then choose **Remove server** on its page, and tick **The
+  machine is gone** if the dialog offers it.
 
 Before the source stops, and before each copy after the first, the control plane asks
 it for the same containers. One that the source has lost, but an earlier copy brought to

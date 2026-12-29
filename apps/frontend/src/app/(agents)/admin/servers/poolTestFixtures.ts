@@ -239,5 +239,16 @@ export function resetCalls(): void {
   });
   vi.mocked(compute.getComputeConnections).mockResolvedValue({ connections: [] });
   vi.mocked(compute.getComputeOperations).mockResolvedValue({ operations: [] });
+  vi.mocked(compute.getRetirementImpact).mockResolvedValue({
+    allocation_id: 'resource-a',
+    revision: 2,
+    nodes: [],
+    hosts: [],
+    active_attempts: 0,
+    retained_groups: 0,
+    global_active_host: null,
+    allowed_actions: ['retire'],
+    blocked_reasons: [],
+  });
   answerPool(pool([host()]));
 }

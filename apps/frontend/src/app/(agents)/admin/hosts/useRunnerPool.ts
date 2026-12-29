@@ -142,6 +142,20 @@ export function useRunnerPool() {
   // gone quiet, which has to appear for a machine that stops after the page was opened.
   usePoll(() => load(true), POOL_REFRESH_MS, { everyReturn: true });
 
+  /** Shows the pool that an action answered with, which is newer than any poll in flight. */
+  const keep = useCallback(
+    (next: AgentRunnerHostPool) => {
+      if (!mounted.current) return;
+      pollSeq.current += 1;
+      appliedSeq.current += 1;
+      const answer = { pool: next, readAtMs: monotonicNow() };
+      runnerPool.keep(account, answer);
+      applyPool(answer);
+      setActed((count) => count + 1);
+    },
+    [account, applyPool],
+  );
+
   /**
    * Sends one action. Each answers with the whole pool, so they all end the same way. `after` runs
    * once the answer is on the page.
@@ -153,13 +167,7 @@ export function useRunnerPool() {
         try {
           const next = await action();
           if (!mounted.current) return;
-          // The action's snapshot is newer than any poll already in flight.
-          pollSeq.current += 1;
-          appliedSeq.current += 1;
-          const answer = { pool: next, readAtMs: monotonicNow() };
-          runnerPool.keep(account, answer);
-          applyPool(answer);
-          setActed((count) => count + 1);
+          keep(next);
           const text = typeof ok === 'function' ? ok(next) : ok;
           setNotice(text === null ? null : { text, error: false });
           after?.();
@@ -169,7 +177,7 @@ export function useRunnerPool() {
           else setNotice({ text: getErrorMessage(e), error: true });
         }
       }),
-    [account, applyPool, deny, send],
+    [deny, keep, send],
   );
 
   const executionProfile = pool?.executionProfile ?? DEFAULT_EXECUTION_PROFILE;
@@ -202,6 +210,7 @@ export function useRunnerPool() {
     setNotice,
     load,
     run,
+    keep,
     /** How many actions have been answered: what else shows a host is to be read again. */
     acted,
   };
