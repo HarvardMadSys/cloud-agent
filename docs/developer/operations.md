@@ -1617,7 +1617,11 @@ Codex is started with `request_max_retries=6`: it sends a request that got a
 connection failure or a 5xx again, up to 42 times in about 80 seconds, and then
 fails the turn. An HTTP 400 fails it at once, and a 401 after a few seconds. A
 429 fails it at once too unless it has a `Retry-After`, which Codex waits out
-whatever its length, up to five times. It waits one out at a 5xx as well. In a control-plane release the model relay is away until every replaced
+whatever its length and without a word, up to five times. The member's loopback
+service therefore gives Codex a wait at a 429 that names none or a short one: 1,
+4, 9, 15 and 20 seconds, and no more than 60 in all. It gives none where the
+provider names a used-up quota or a longer wait, so the turn fails at once.
+Codex waits a `Retry-After` out at a 5xx as well. In a control-plane release the model relay is away until every replaced
 service has stopped, because Compose stops them all before it starts any. The
 control plane and the MCP relay may take 90 seconds when they have work to
 finish, and a Codex turn that needs the model in that time can then fail.
@@ -4655,7 +4659,11 @@ describes the boundary.
   same launcher (`model-protocol-translator.pyz`) with the service in
   passthrough: bound to one upstream origin (for a provided model, the host's
   `model-tunnel`), it holds no key and forwards requests and answers unchanged,
-  except the refusal described under **The longest answer**.
+  with four exceptions: the refusal described under **The longest answer**, the
+  `Retry-After` that Codex gets at a 429, and on Chat Completions two for pi. A
+  status from 520 to 524 becomes a 502 or a 504, at which it tries again, and a
+  refusal with a `Retry-After` of more than a minute gets `x-should-retry: false`,
+  without which its library waits that long in silence.
   The CLI is told `http://127.0.0.1:<port>/<authority><path>`, which keeps the
   provider's host in the URL for CLIs that recognize a provider by it. Claude
   Code on `api.anthropic.com` is not metered, because it decides features such

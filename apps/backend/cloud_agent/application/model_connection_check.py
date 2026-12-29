@@ -126,8 +126,6 @@ _MAX_MODELS_BYTES = 1024 * 1024
 #: How much of a 429 is read to tell a quota that is used up, and for how long.
 _MAX_RATE_LIMIT_BYTES = 8 * 1024
 _REFUSAL_TIMEOUT_S = 5.0
-#: Error codes of a 429 that no wait ends: the account behind the key has nothing left to spend.
-_QUOTA_USED_UP = (b'"insufficient_quota"', b'"exceeded_current_quota_error"')
 _TOOL_NAME = "cloud_agent_check"
 _TOOL_DESCRIPTION = "Report the check value back to the platform."
 _TOOL_PARAMETERS = {
@@ -325,7 +323,7 @@ async def _asked_wait(response: httpx.Response) -> float | None:
                 body += chunk
                 if len(body) >= _MAX_RATE_LIMIT_BYTES:
                     break
-    if any(code in body for code in _QUOTA_USED_UP):
+    if refusals.quota_used_up(body):
         return math.inf
     return _retry_after(response)
 

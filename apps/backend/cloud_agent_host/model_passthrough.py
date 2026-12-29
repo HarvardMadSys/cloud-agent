@@ -12,10 +12,14 @@ nothing through it that the public egress does not already allow, except add a r
 this member's stderr, which the platform never acts on.
 
 Requests and answers pass unchanged but for what a hop owns, the provider's errors and
-redirects included, since a CLI decides its retries and its compaction from them. The one
-exception is the refusal of a longer answer than the model gives: Claude Code asks for less
-only when it reads that in Anthropic's words, so it gets it in those. A body
-is measured after it has been sent, and one the meter cannot read is forwarded all the
+redirects included, since a CLI decides its retries and its compaction from them. The
+exceptions are for what a CLI would otherwise give up at or wait for in silence. Claude Code
+asks for a shorter answer than the model refused only when it reads that in Anthropic's words,
+so it gets it in those. Codex tries again after a 429 only when told when, and waits however
+long that is, so it is told of short waits only. pi knows no status from 520 to 524, with
+which a proxy says that the provider failed, so it gets a 502 or a 504, and its library waits
+however long it is told, so it is asked not to where that is long. A body is measured after it
+has been sent, and one the meter cannot read is forwarded all the
 same. Each CLI connection keeps its own upstream connection. An answer that ends short of
 its declared length closes the CLI's connection at once, so the CLI retries.
 """
@@ -40,6 +44,7 @@ from urllib.parse import urlsplit
 from cloud_agent_host.protocol_translator import (
     CONNECT_TIMEOUT_S,
     IDLE_TIMEOUT_S,
+    CodexWaits,
     FinalAnswer,
     LaunchError,
     LoopbackServer,
@@ -48,10 +53,13 @@ from cloud_agent_host.protocol_translator import (
     closed_while_idle,
     early_answer,
     emit_record,
+    request_key,
+    seconds_to_wait,
     watch_client,
 )
 from cloud_agent_shared.protocol_compat import (
     ANTHROPIC_MESSAGES,
+    CHAT_COMPLETIONS,
     ENV_CLIENT,
     ENV_MODEL,
     ENV_TOKEN,
@@ -60,6 +68,7 @@ from cloud_agent_shared.protocol_compat import (
     ENV_UPSTREAM_URL,
     LAUNCH_ENV,
     PASSTHROUGH,
+    RESPONSES,
     passthrough_authority,
     refusals,
     upstream_port,
@@ -80,6 +89,11 @@ MAX_CHUNK_LINE_BYTES = 4096
 _UNREADABLE = frozenset({"br", "zstd"})
 #: As much of a refusal as is read for its reason, before and after it is decompressed.
 MAX_REFUSAL_BYTES = 64 * 1024
+#: How a proxy says that it did not get the provider's answer (Cloudflare's own statuses),
+#: and the common status of the same meaning.
+_PROXY_FAILURES = {520: 502, 521: 502, 522: 504, 523: 502, 524: 504}
+#: The longest ``Retry-After`` that pi waits out: it shows no wait of its library's.
+MAX_PI_WAIT_S = 60
 #: A chunk's size: hexadecimal digits alone, without a sign, a prefix or an underscore.
 _CHUNK_SIZE = re.compile(rb"[0-9A-Fa-f]+")
 #: Headers that belong to one hop (RFC 9110 section 7.6.1), or that this hop writes itself.
@@ -357,15 +371,21 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
         _log("the provider could not be reached")
         raise _Refused(502, "The model provider could not be reached.")
 
+    def _protocol(self, path: str) -> str | None:
+        """The protocol a request to the model speaks, or ``None`` for any other request."""
+        return protocol_for_path(path) if self.command == "POST" else None
+
     def _write_request(
         self, connection: http.client.HTTPConnection, path: str, body: bytes
     ) -> None:
+        # Codex takes zstd, which would hide why a 429 was given (``_wait_for_codex``).
+        plain = self._readable or self._protocol(path) == RESPONSES
         connection.putrequest(self.command, path, skip_host=True, skip_accept_encoding=True)
         connection.putheader("Host", self.server.binding.authority)
         for name, value in _forwarded(self.headers):
-            if not (self._readable and name.lower() == "accept-encoding"):
+            if not (plain and name.lower() == "accept-encoding"):
                 connection.putheader(name, value)
-        if self._readable:
+        if plain:
             connection.putheader("Accept-Encoding", "identity")
         if body or self.command in _BODY_METHODS:
             connection.putheader("Content-Length", str(len(body)))
@@ -438,6 +458,16 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
             self._drop_upstream()
             raise _Refused(400, message)
         # The rest of a request answered early was never sent, so nothing can follow it.
+        protocol, status = self._protocol(path), response.status
+        #: The status and the headers that differ from the provider's; None leaves one out.
+        self._told: tuple[int, dict[str, str | None]] = (status, {})
+        if protocol == RESPONSES and status == 429:
+            start = self._start_of(response)
+            self._told = (status, {"retry-after": self._wait_for_codex(body, response, start)})
+        elif protocol == CHAT_COMPLETIONS and status >= 400:
+            too_long = (seconds_to_wait(response) or 0) > MAX_PI_WAIT_S
+            headers: dict[str, str | None] = {"x-should-retry": "false"} if too_long else {}
+            self._told = (_PROXY_FAILURES.get(status, status), headers)
         if not self._relay(response, start) or response.will_close or early is not None:
             self._drop_upstream()
         else:
@@ -476,6 +506,27 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
             return None
         return asked if isinstance(asked, int) else None
 
+    def _wait_for_codex(
+        self, body: bytes, response: http.client.HTTPResponse, start: bytes
+    ) -> str | None:
+        """The ``Retry-After`` of a 429 for Codex; at none its turn fails.
+
+        It waits one out without a word, whatever its length, so it gets none at a used-up
+        quota or for longer than ``MAX_CODEX_WAIT_S``.
+        """
+        if refusals.quota_used_up(start):
+            return None
+        try:
+            key = request_key(json.loads(body))
+        except (ValueError, RecursionError, AttributeError, TypeError):
+            return response.getheader("retry-after")
+        said = seconds_to_wait(response)
+        if said is None and self._encoding(response) not in {"", "identity"}:
+            # What cannot be read may be about a quota.
+            return None
+        wait = self.server.codex_waits.wait(key, said)
+        return None if wait is None else str(wait)
+
     @staticmethod
     def _encoding(response: http.client.HTTPResponse) -> str:
         return (response.getheader("content-encoding") or "").strip().lower()
@@ -495,14 +546,20 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
     def _relay(self, response: http.client.HTTPResponse, start: bytes) -> bool:
         """Relay ``response`` whole; whether its upstream connection can be used again.
 
-        ``start`` is what was read of its body before.
+        ``start`` is what was read of its body before. What the CLI is
+        told differently is in ``_told``.
         """
         bodiless = self.command == "HEAD" or response.status in {204, 304} or response.status < 200
         unframed = not bodiless and response.length is None
         # An HTTP/1.0 client cannot read a chunked answer: its ends with the connection.
         chunked = unframed and self.request_version != "HTTP/1.0"
-        own = _HOP_HEADERS | _connection_tokens(response.getheader("connection"))
-        self.send_response_only(response.status, response.reason)
+        status, headers = self._told
+        own = _HOP_HEADERS | _connection_tokens(response.getheader("connection")) | headers.keys()
+        changed = status != response.status
+        self.send_response_only(status, None if changed else response.reason)
+        for name, told in headers.items():
+            if told is not None:
+                self.send_header(name, told)
         for name, value in response.getheaders():
             if name.lower() == "location":
                 self.send_header(name, self.server.binding.client_location(value))
@@ -555,6 +612,7 @@ class _PassthroughServer(LoopbackServer):
 
     def __init__(self, sock: socket.socket, binding: PassthroughBinding) -> None:
         super().__init__(sock, _PassthroughHandler, _log)
+        self.codex_waits = CodexWaits()
         self.binding = binding
         self.meter = PrefixMeter(mode="passthrough")
         self.tls = ssl.create_default_context()
