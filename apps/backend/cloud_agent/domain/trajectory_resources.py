@@ -17,23 +17,27 @@ if TYPE_CHECKING:
     from cloud_agent_shared.trajectory.records import Record
     from cloud_agent_shared.trajectory.spans import Span
 
-#: The key of :attr:`Note.data` that has what a report says of the attempt.
+#: The key of :attr:`Note.data` that has what else a report says of the attempt.
 REPORT: Final = "resources"
-#: The key that has what the sandbox measured of one member's part in a shared sandbox.
-MEMBER_WINDOW: Final = "member_window"
 
+_FACTS_OF_THE_ATTEMPT: Final = (
+    "process_observer",
+    "process_observation_complete",
+    "process_events_lost",
+    "processes_truncated",
+)
 _COUNTS: Final = ("cpu_usec", "mem_peak_bytes", "io_read_bytes", "io_write_bytes")
-#: Of a call, what its own processes used. The rest was sampled, or shared with other calls.
-_OF_ITS_PROCESSES: Final = tuple(f"process_{name}" for name in _COUNTS)
+#: Of a call, the fact for what each of these says its own processes used. The rest was sampled,
+#: or shared with other calls.
+_OF_ITS_PROCESSES: Final = {f"process_{name}": name for name in _COUNTS}
 _PLACED_OF_A_CALL: Final = (
-    *_OF_ITS_PROCESSES,
     "call_seq",
     "tool_use_id",
     "tool_name",
     "started_at",
     "duration_ms",
 )
-_FACTS_OF_A_PROCESS: Final = ("pid", "ppid", "uid", "exit_code", *_COUNTS)
+_FACTS_OF_A_PROCESS: Final = ("pid", "ppid", "uid", "executable", "exit_code", *_COUNTS)
 _PLACED_OF_A_PROCESS: Final = (
     *_FACTS_OF_A_PROCESS,
     "process_seq",
@@ -53,15 +57,19 @@ def resource_records(
     """
     reported = report.get("tool_calls") or ()
     numbers = _numbers(reported, calls)
-    of_attempt = _rest(report, *_COUNTS, "tool_calls", "processes")
+    of_attempt = _rest(report, *_FACTS_OF_THE_ATTEMPT, "tool_calls", "processes")
     unplaced = [_plain(call) for call in reported if call["call_seq"] not in numbers]
     if unplaced:
         of_attempt["unplaced_calls"] = unplaced
     records: list[Record] = [
-        Note(no=ATTEMPT, facts=_known(report, _COUNTS), data={REPORT: of_attempt})
+        Note(
+            no=ATTEMPT,
+            facts=_known(report, _FACTS_OF_THE_ATTEMPT),
+            data={REPORT: of_attempt},
+        )
     ]
     records.extend(
-        _of_call(numbers[call["call_seq"]], call)
+        _of_call(numbers[call["call_seq"]], call, report)
         for call in reported
         if call["call_seq"] in numbers
     )
@@ -89,7 +97,7 @@ def _numbers(reported: Iterable[Mapping[str, Any]], calls: Iterable[Span]) -> di
     return numbers
 
 
-def _of_call(no: int, call: Mapping[str, Any]) -> Note:
+def _of_call(no: int, call: Mapping[str, Any], report: Mapping[str, Any]) -> Note:
     started_at, length = known_time(call.get("started_at")), call.get("duration_ms")
     window = None
     data = _rest(call, *_PLACED_OF_A_CALL)
@@ -98,13 +106,14 @@ def _of_call(no: int, call: Mapping[str, Any]) -> Note:
     else:
         # The host read it from the agent's output, as the span's own was.
         data |= _plain({name: call.get(name) for name in ("started_at", "duration_ms")})
-    facts = {name.removeprefix("process_"): call.get(name) for name in _OF_ITS_PROCESSES}
-    return Note(
-        no=no,
-        window=window,
-        facts=_known(facts, _COUNTS),
-        data=data,
-    )
+    facts = {}
+    # Of a list that was cut, a call that is not on it may have run them.
+    if not report.get("tool_calls_truncated"):
+        facts = {fact: data.pop(name) for name, fact in _OF_ITS_PROCESSES.items() if name in data}
+        unseen = call.get("process_count") and not report.get("process_observation_complete")
+        if data.pop("process_resources_partial", False) or unseen:
+            facts["process_resources_partial"] = True
+    return Note(no=no, window=window, facts=facts, data=data)
 
 
 def _of_process(no: int, process: Mapping[str, Any], numbers: Mapping[int, int]) -> Open:

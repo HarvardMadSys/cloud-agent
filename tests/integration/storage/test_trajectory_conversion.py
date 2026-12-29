@@ -29,7 +29,9 @@ def _process(place: int, calls: list[int], **more: Any) -> dict[str, Any]:
     return {"process_seq": place, "started_offset_ms": 0, "tool_call_seqs": calls} | known | more
 
 
-def _report(calls: list[dict[str, Any]], processes: list[dict[str, Any]]) -> dict[str, Any]:
+def _report(
+    calls: list[dict[str, Any]], processes: list[dict[str, Any]], **more: Any
+) -> dict[str, Any]:
     for call in calls:
         call["process_count"] = sum(call["call_seq"] in p["tool_call_seqs"] for p in processes)
     said = {
@@ -37,7 +39,7 @@ def _report(calls: list[dict[str, Any]], processes: list[dict[str, Any]]) -> dic
         "process_observer": "kata-guest-ebpf-v1",
         "tool_calls": calls,
         "processes": processes,
-    }
+    } | more
     return WorkerResourcesRequest.model_validate(said).model_dump()
 
 
@@ -103,7 +105,15 @@ async def test_what_the_sandbox_measured_is_on_the_calls_and_processes(job_store
             _call(3, "a"),
         ],
         [
-            _process(1, [1], started_at=started, duration_ms=650, observed_exit=True, exit_code=2),
+            _process(
+                1,
+                [1],
+                started_at=started,
+                duration_ms=650,
+                observed_exit=True,
+                exit_code=2,
+                executable="/usr/bin/make",
+            ),
             _process(2, [2, 3]),
             _process(3, [], duration_ms=3),
         ],
@@ -121,9 +131,43 @@ async def test_what_the_sandbox_measured_is_on_the_calls_and_processes(job_store
     alone, shared, uncalled = (span for span in spans.values() if span.kind == "process")
     assert (alone.parent, alone.state, alone.duration_ms) == (first.no, "done", 650)
     assert (alone.name, alone.facts["exit_code"], alone.facts["pid"]) == ("make", 2, 41)
+    assert alone.facts["executable"] == "/usr/bin/make"
     assert (shared.parent, shared.facts["calls"]) == (ATTEMPT, [second.no, third.no])
     assert (shared.state, uncalled.state) == ("open", "done")
     assert uncalled.parent == ATTEMPT and "calls" not in uncalled.facts
+
+
+@pytest.mark.parametrize(
+    ("said", "used"),
+    [
+        ({"process_observation_complete": True}, {"cpu_usec": 5}),
+        ({"process_events_lost": 3}, {"cpu_usec": 5, "process_resources_partial": True}),
+        ({"tool_calls_truncated": True, "process_observation_complete": True}, {}),
+    ],
+    ids=["whole", "events lost", "calls cut"],
+)
+async def test_a_call_says_what_its_processes_used_only_as_far_as_that_is_known(
+    job_store, job_pool, said, used
+) -> None:
+    fence = await _fence(job_store)
+    commands = job_store.attempt_commands
+    tool = ReportedEvent("tool_use", {"name": "Bash", "id": "a"}, 1, NOON)
+    await commands.append_events(**fence, events=[tool])
+    report = _report([_call(1, "a", process_cpu_usec=5)], [_process(1, [1])], **said)
+
+    assert await commands.record_attempt_resources(**fence, rollup=report)
+
+    log, spans = await _log(job_pool, fence["attempt_id"])
+    [call] = [span for span in spans.values() if span.kind == "tool"]
+    assert {name: held for name, held in call.facts.items() if name != "call_id"} == used
+    note = next(record for _, record in log if record.no == call.no and record.data)
+    assert ("process_cpu_usec" in note.data) is not bool(used)
+    of_attempt = spans[ATTEMPT].facts
+    assert of_attempt["process_observer"] == "kata-guest-ebpf-v1"
+    assert of_attempt["process_observation_complete"] is bool(
+        said.get("process_observation_complete")
+    )
+    assert of_attempt["process_events_lost"] == said.get("process_events_lost", 0)
 
 
 async def test_a_reported_call_that_no_event_names_is_kept_with_the_attempt(
@@ -224,7 +268,7 @@ async def test_what_an_earlier_release_stored_is_not_missing_in_the_end(
     texts = [record.output for record in opened if record.kind == "text"]
     assert texts == (["1.", "2.", "3."] if missed == "event" else ["1."])
     key = "resources" if told == "report" else "member_window"
-    assert any(key in record.data for _, record in log if record.no == ATTEMPT)
+    assert any(key in {**r.data, **r.facts} for _, r in log if r.no == ATTEMPT)
     assert spans == fold(log)
 
 
@@ -277,9 +321,9 @@ async def test_what_one_member_of_a_shared_sandbox_used_is_kept(job_store, job_p
         )
     live, _ = await _log(job_pool, fence["attempt_id"])
     said = [
-        record.data["member_window"]["state"]
+        record.facts["member_window"]["state"]
         for _, record in live
-        if "member_window" in record.data
+        if "member_window" in record.facts
     ]
     assert said == ["collecting", "final"]
     await _end(job_pool)
@@ -288,7 +332,7 @@ async def test_what_one_member_of_a_shared_sandbox_used_is_kept(job_store, job_p
     await _settle(job_store)
 
     log, _ = await _log(job_pool, fence["attempt_id"])
-    told = [record.data for _, record in log if record.no == ATTEMPT and record.data]
+    told = [record.facts for _, record in log if record.no == ATTEMPT and record.facts]
     assert told == [{"member_window": {"measurement_id": "measured-1", "state": "final"}}]
 
 

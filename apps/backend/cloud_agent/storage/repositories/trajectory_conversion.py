@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.trajectory_events import EventReader
-from cloud_agent.domain.trajectory_resources import MEMBER_WINDOW, resource_records
+from cloud_agent.domain.trajectory_resources import resource_records
 from cloud_agent.ports.trajectory_conversion import TrajectoryConversion
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.trajectory import append_records, read_spans
@@ -140,7 +140,7 @@ async def _convert_resources(conn: Any, attempt_id: int) -> None:
         return
     window = load_json(report["turn_summary"])
     if window:
-        await append_records(conn, attempt_id, [Note(no=ATTEMPT, data={MEMBER_WINDOW: window})])
+        await append_records(conn, attempt_id, [Note(no=ATTEMPT, facts={"member_window": window})])
     calls = [_said(row) for row in await conn.fetch(_CALLS_SQL, attempt_id)]
     processes = [_said(row) for row in await conn.fetch(_PROCESSES_SQL, attempt_id)]
     measured = report["sample_count"] or report["process_observer"]

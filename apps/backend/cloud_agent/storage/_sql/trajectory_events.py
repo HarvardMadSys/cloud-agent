@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.trajectory_events import OWNER_STOPPED, EventReader, named_ids
-from cloud_agent.domain.trajectory_resources import MEMBER_WINDOW, REPORT, resource_records
+from cloud_agent.domain.trajectory_resources import REPORT, resource_records
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.storage._sql.trajectory import append_records, span_of_row
 from cloud_agent_shared.trajectory.records import ATTEMPT, Note
@@ -112,7 +112,7 @@ async def record_member_window(conn: Any, attempt_id: int, summary: Mapping[str,
     """Add what one member's part in a shared sandbox used so far to the attempt's log."""
     async with _recording(conn, attempt_id):
         if await conn.fetchval(_IS_WHOLE_SQL, attempt_id):
-            note = Note(no=ATTEMPT, data={MEMBER_WINDOW: summary})
+            note = Note(no=ATTEMPT, facts={"member_window": summary})
             await append_records(conn, attempt_id, [note])
         else:
             await forget_records(conn, attempt_id)

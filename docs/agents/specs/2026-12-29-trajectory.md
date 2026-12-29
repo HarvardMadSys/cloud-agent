@@ -81,7 +81,7 @@ class Span:
 
 **Four states are stored.** A span still open in an attempt that is no longer running did not end: `left` if the attempt finished, such as a background command, and `lost` if it was cut off. Both follow from the attempt, so neither is stored, and nothing has to visit the open spans of a crashed turn.
 
-**Facts are a closed list, each with its type.** They are checked once, as a record is read, and what is not on the list is left out. Everything after that, the web app included, can rely on their types, though the values may come from the sandbox.
+**Facts are a closed list, each with its type.** They are checked once, as a record is read, and what is not on the list is left out. Everything after that, the web app included, can rely on their types, though the values may come from the sandbox. One fact is an object: what the sandbox measured of all the processes of the attempt together, which has a form of its own.
 
 **Which tool call a result belongs to is decided once,** by the recorder on the host, which sees the runtime's own messages in order. If two open calls have one id, neither gets the result.
 

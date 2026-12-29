@@ -72,11 +72,6 @@ def _name(held: str) -> str | None:
     return storable_text(held)[:MAX_NAME_CHARS] or None
 
 
-def _facts(held: Mapping[str, Any]) -> dict[str, Any]:
-    texts = {name: storable_text(value) for name, value in held.items() if isinstance(value, str)}
-    return known_facts({**held, **texts})
-
-
 def _content(held: Any) -> Any:
     """``held`` as JSON that Postgres and the API take.
 
@@ -89,6 +84,13 @@ def _content(held: Any) -> Any:
         return storable_json(json.loads(text, parse_constant=lambda _number: None))
     except (TypeError, ValueError, RecursionError):
         raise InvalidRecordError("an input or output is JSON") from None
+
+
+def _facts(held: Mapping[str, Any]) -> dict[str, Any]:
+    stored = {
+        name: _content(value) for name, value in held.items() if isinstance(value, str | dict)
+    }
+    return known_facts({**held, **stored})
 
 
 #: The form each field of a record is stored in.

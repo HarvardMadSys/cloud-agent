@@ -6,6 +6,7 @@ type (:func:`known_facts`). Everything that reads spans can then rely on both.
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any, Final, Literal, TypeGuard
 
 if TYPE_CHECKING:
@@ -25,6 +26,8 @@ MAX_COUNT: Final = 2**53 - 1
 MAX_NAME_CHARS: Final = 1024
 #: The most spans one fact lists.
 MAX_LISTED: Final = 1000
+#: The longest text of a measurement that is one fact, about four times what they have.
+MAX_MEASUREMENT_CHARS: Final = 4096
 
 
 def is_count(value: Any) -> TypeGuard[int]:
@@ -50,6 +53,10 @@ def _spans(value: Any) -> bool:
     return isinstance(value, list) and len(value) <= MAX_LISTED and all(map(is_count, value))
 
 
+def _measurement(value: Any) -> bool:
+    return isinstance(value, dict) and len(json.dumps(value)) <= MAX_MEASUREMENT_CHARS
+
+
 #: The duration between the records of a span's start and end, once a measured one took its place.
 READ_MS: Final = "read_ms"
 
@@ -66,6 +73,15 @@ FACTS: Final[Mapping[str, Check]] = {
     # The attempt. Its own tokens take the place of those of its answers up to this number, and
     # the later ones add to them.
     "counted_through": is_count,
+    # What the sandbox measured of the attempt's processes together, in a form of its own, which
+    # ``cloud_agent_shared.turn_resources`` reads. Each newer one takes the place of the last.
+    "member_window": _measurement,
+    # What watched the attempt's processes, whether it saw all of them, how many of its events were
+    # lost, and whether the list was cut.
+    "process_observer": is_name,
+    "process_observation_complete": _flag,
+    "process_events_lost": is_count,
+    "processes_truncated": _flag,
     # An answer.
     "model": is_name,
     "stop_reason": is_name,
@@ -90,6 +106,8 @@ FACTS: Final[Mapping[str, Check]] = {
     READ_MS: is_count,
     # It returned to the model after this long, and its work went on.
     "returned_ms": is_count,
+    # What its processes used is not all: one ran during other calls too, or did not end.
+    "process_resources_partial": _flag,
     # A request to a provider. ``prefix`` is the fingerprint of the system prompt and tools it was
     # sent with.
     "protocol": is_name,
@@ -99,12 +117,14 @@ FACTS: Final[Mapping[str, Check]] = {
     "response_bytes": is_count,
     "provider_request_id": is_name,
     "prefix": is_name,
-    # A process. ``calls`` are the tool calls it ran during, when that is not exactly one.
+    # A process. ``calls`` are the tool calls it ran during, when that is not exactly one, and
+    # ``executable`` is the path of its program.
     "pid": is_count,
     "ppid": is_count,
     "uid": is_count,
     "calls": _spans,
-    # What the sandbox's kernel counted, of a process, a tool call or the attempt.
+    "executable": is_name,
+    # What the sandbox's kernel counted of a process, or of those that a tool call started.
     "cpu_usec": is_count,
     "mem_peak_bytes": is_count,
     "io_read_bytes": is_count,
