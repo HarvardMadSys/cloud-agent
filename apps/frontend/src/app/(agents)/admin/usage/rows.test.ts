@@ -98,10 +98,17 @@ describe('rankingCsv', () => {
     cost_microusd: 3_250_000,
     requests: 4,
     estimated_requests: 0,
+    unpriced_requests: 0,
     by_user: { 'owner-one': 1_250_000 },
     by_model: { 'model-a': 2_000_000 },
     by_day: [],
-    previous: { first_day: '2026-08-26', last_day: '2026-09-02', cost_microusd: 0, requests: 0 },
+    previous: {
+      first_day: '2026-08-26',
+      last_day: '2026-09-02',
+      cost_microusd: 0,
+      requests: 0,
+      unpriced_requests: 0,
+    },
   };
 
   it('has a header row and the numbers each row shows, Other included', () => {
