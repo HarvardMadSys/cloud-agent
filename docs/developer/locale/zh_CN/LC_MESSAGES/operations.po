@@ -2970,12 +2970,9 @@ msgstr "每次启动的各个阶段"
 #: ../developer/operations.md:1144
 msgid ""
 "Every turn records the stages of its startup, whether or not measurement "
-"is on. The page above does not read them. A runner reports them as events"
-" of the type `stage`, if the claim says that the control plane reads "
-"them:"
-msgstr ""
-"无论测量是否开启，每一轮都会记录其启动的各个阶段。上面的页面不读取它们。如果认领的应答说明控制平面会读取这些阶段，runner 就以 "
-"`stage` 类型的事件上报它们："
+"is on. A runner reports them as events of the type `stage`, if the claim "
+"says that the control plane reads them:"
+msgstr "无论测量是否开启，每一轮都会记录其启动的各个阶段。如果认领的应答说明控制平面会读取这些阶段，runner 就以 `stage` 类型的事件上报它们："
 
 #: ../developer/operations.md
 msgid "Field"
@@ -3048,6 +3045,66 @@ msgid ""
 msgstr ""
 "这些事件不会在提示词之前增加上传，也没有任何步骤等待它们：它们随这一轮的下一个事件一起发送，或在五秒后单独发送。各阶段的名称在 "
 "`cloud_agent_shared/trajectory/stages.py` 中。"
+
+#: ../developer/operations.md
+msgid "The page above does not show them yet. Three admin routes read them:"
+msgstr "上面的页面还不显示它们。有三个管理路由读取它们："
+
+#: ../developer/operations.md
+msgid "Answer"
+msgstr "回答"
+
+#: ../developer/operations.md
+msgid "`GET /admin/agent/startups/summary`"
+msgstr "`GET /admin/agent/startups/summary`"
+
+#: ../developer/operations.md
+msgid ""
+"The startups of a period: how many there were and how each ended, and the"
+" median, 95th percentile, shortest and longest of those that are done, "
+"together and by agent, agent version, execution profile and path. Then "
+"each stage, with the part that ran it"
+msgstr ""
+"一段时间内的启动：共有多少次、各自如何结束，以及已完成的启动的中位数、第 95 百分位数、最短和最长耗时；既有总计，也按 agent、agent "
+"版本、执行配置和路径分组。然后是每个阶段，以及由哪个部分运行"
+
+#: ../developer/operations.md
+msgid "`GET /admin/agent/startups`"
+msgstr "`GET /admin/agent/startups`"
+
+#: ../developer/operations.md
+msgid ""
+"The startups themselves, newest first. With `job_id`, `thread_id` or "
+"`attempt_id` and no `since`, those from any time"
+msgstr "启动本身，最新的在前。带有 `job_id`、`thread_id` 或 `attempt_id` 而没有 `since` 时，列出任何时间的启动"
+
+#: ../developer/operations.md
+#, python-brace-format
+msgid ""
+"`GET "
+"/admin/agent/runs/{job_id}/attempts/{attempt_id}/trajectory?kind=stage`"
+msgstr ""
+"`GET "
+"/admin/agent/runs/{job_id}/attempts/{attempt_id}/trajectory?kind=stage`"
+
+#: ../developer/operations.md
+msgid "One startup with its stages"
+msgstr "一次启动及其各个阶段"
+
+#: ../developer/operations.md
+msgid ""
+"A startup that was still open when its attempt ended is `lost`. An "
+"attempt whose process never started has no stages, and is counted as "
+"`never_started`. A summary counts nothing from before stages were first "
+"recorded, which is its `recorded_since`. Above 3,000 startups its stages "
+"are those of one startup in `stages_one_in`, and every other figure is "
+"still of them all. A period with too many startups to sum up within five "
+"seconds is refused."
+msgstr ""
+"尝试结束时仍未结束的启动为 `lost`。进程从未启动的尝试没有任何阶段，计入 "
+"`never_started`。汇总不计入首次记录阶段之前的任何内容，这个时间就是它的 `recorded_since`。启动超过 3,000 "
+"次时，其中的阶段只取自每 `stages_one_in` "
+"次启动中的一次，其他数字仍然涵盖全部启动。如果一段时间内的启动太多，无法在五秒内汇总，请求会被拒绝。"
 
 #: ../developer/operations.md:1151
 msgid "Reading a task's recorded events"

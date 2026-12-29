@@ -716,7 +716,7 @@ export interface ApiSchemas {
     attempts: number;
     /** Those with most startups first. */
     groups: ApiSchemas['AdminStartupGroup'][];
-    /** Attempts that ended without a startup, since their process never started. They are in no other figure. */
+    /** Attempts that ended without a startup, since their process never started. `attempts` counts them too, and no other figure does. */
     never_started: number;
     /** When stages were first recorded; null if none are. Nothing is counted from before then. */
     recorded_since: string | null;

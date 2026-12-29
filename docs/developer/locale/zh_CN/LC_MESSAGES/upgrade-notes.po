@@ -2377,6 +2377,26 @@ msgstr ""
 "`0200_settled_outcome` 新增 `agent_jobs.settled_outcome`。如果主机在结算和 `finish` "
 "之间失联，这一轮会按这一列保存的主机决定结束；以前它会失败。数据库中已有的行，这一列都为空。主机和控制平面可以按任意顺序更新。上一个版本的主机不发送结果，上一个版本的控制平面不读取结果，所以只要其中一方是旧版本，这样的轮次仍会像以前一样失败。这个修订只改动系统目录，等待该表的锁最多五秒。即将被替换的控制平面可以在它上面继续提供服务。降级会删除这一列。"
 
+#: ../developer/upgrade-notes.md
+msgid "Startups are read through indexes"
+msgstr "启动通过索引读取"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"`0202_startup_indexes` adds an index on `agent_attempts` and two partial "
+"ones on `agent_spans`, by which the admin routes find the startups of a "
+"period and their stages. It changes no row. Every index is built "
+"`CONCURRENTLY`: writes go on, and each build waits for the transactions "
+"already running to finish. The two on `agent_spans` read that table, "
+"which can take minutes. When the revision is interrupted, apply it again,"
+" which drops an invalid index and builds it anew. The control plane being"
+" replaced serves on this revision, and the downgrade drops the three."
+msgstr ""
+"`0202_startup_indexes` 在 `agent_attempts` 上新增一个索引，在 `agent_spans` "
+"上新增两个部分索引，管理路由用它们查找一段时间内的启动及其阶段。它不修改任何行。每个索引都以 `CONCURRENTLY` "
+"方式构建：期间写入照常进行，每次构建会等待已在运行的事务结束。`agent_spans` "
+"上的两个索引要读取整张表，可能需要几分钟。如果修订中断，重新应用即可，它会删除无效的索引并重新构建。即将被替换的控制平面可以在这个修订上继续提供服务，降级会删除这三个索引。"
+
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"

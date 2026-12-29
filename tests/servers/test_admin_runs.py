@@ -249,10 +249,10 @@ async def test_session_statistics_reuses_safe_usage_inputs_without_additional_re
     assert owners.asked == []
 
 
-async def _read_attempt(app: FastAPI, attempt_id: int = 10) -> Response:
+async def _read_attempt(app: FastAPI, attempt_id: int = 10, **params: Any) -> Response:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.get(
-            f"{PREFIX}/ajob_other/attempts/{attempt_id}/trajectory", headers=ADMIN
+            f"{PREFIX}/ajob_other/attempts/{attempt_id}/trajectory", headers=ADMIN, params=params
         )
 
 
@@ -271,6 +271,23 @@ async def test_an_attempt_nothing_measured_has_no_figures(setup):
         job_id="ajob_other", attempt_id=10, kinds=("attempt", "tool", "process"), limit=5_000
     )
     store.get_job.assert_not_awaited()
+
+
+async def test_the_stages_of_a_startup_are_read_when_they_are_asked_for(setup):
+    app, _, store, _ = setup
+    startup = Span(no=1, kind="stage", name="startup", facts={"startup_path": "new_group"})
+    unknown = Span(no=2, kind="stage", parent=1, state="done", duration_ms=0)
+    store.trajectories.attempt.return_value = attempt(startup, unknown, status="superseded")
+
+    read = (await _read_attempt(app, kind="stage")).json()
+
+    assert store.trajectories.attempt.await_args.kwargs["kinds"] == ("attempt", "stage")
+    assert [(span["name"], span["parent"], span["state"]) for span in read["spans"]] == [
+        ("startup", 0, "lost"),
+        (None, 1, "done"),
+    ]
+    assert read["spans"][0]["facts"] == {"startup_path": "new_group"}
+    assert (await _read_attempt(app, kind="screenshot")).status_code == 422
 
 
 def _member_window(*, state: str, observed_through_ms: int) -> dict[str, Any]:

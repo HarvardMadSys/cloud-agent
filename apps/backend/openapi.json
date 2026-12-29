@@ -4341,7 +4341,7 @@
             "type": "array"
           },
           "never_started": {
-            "description": "Attempts that ended without a startup, since their process never started. They are in no other figure.",
+            "description": "Attempts that ended without a startup, since their process never started. `attempts` counts them too, and no other figure does.",
             "title": "Never Started",
             "type": "integer"
           },

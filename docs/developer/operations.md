@@ -1266,8 +1266,8 @@ can override who controls it. The page uses
 ### The stages of every startup
 
 Every turn records the stages of its startup, whether or not measurement is on.
-The page above does not read them. A runner reports them as events of the type
-`stage`, if the claim says that the control plane reads them:
+A runner reports them as events of the type `stage`, if the claim says that the
+control plane reads them:
 
 | Field | Meaning |
 |---|---|
@@ -1286,6 +1286,21 @@ turn's process died.
 These events bring no upload before the prompt, and nothing waits for them: they
 go with the turn's next event, or by themselves after five seconds. The names
 are in `cloud_agent_shared/trajectory/stages.py`.
+
+The page above does not show them yet. Three admin routes read them:
+
+| Route | Answer |
+|---|---|
+| `GET /admin/agent/startups/summary` | The startups of a period: how many there were and how each ended, and the median, 95th percentile, shortest and longest of those that are done, together and by agent, agent version, execution profile and path. Then each stage, with the part that ran it |
+| `GET /admin/agent/startups` | The startups themselves, newest first. With `job_id`, `thread_id` or `attempt_id` and no `since`, those from any time |
+| `GET /admin/agent/runs/{job_id}/attempts/{attempt_id}/trajectory?kind=stage` | One startup with its stages |
+
+A startup that was still open when its attempt ended is `lost`. An attempt whose
+process never started has no stages, and is counted as `never_started`. A
+summary counts nothing from before stages were first recorded, which is its
+`recorded_since`. Above 3,000 startups its stages are those of one startup in
+`stages_one_in`, and every other figure is still of them all. A period with too
+many startups to sum up within five seconds is refused.
 
 ## Reading a task's recorded events
 

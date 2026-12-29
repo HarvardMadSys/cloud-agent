@@ -42,9 +42,9 @@ MAX_STARTUPS_READ: Final = 3_000
 #: few of them pass, such as ``lost``, would otherwise go through the whole window.
 MAX_ATTEMPTS_WALKED: Final = 20_000
 
-#: The startup of the attempt ``a``, as the row ``s``. The limit has it looked up for one attempt
-#: after the other, for a page of the list. Few spans are a failed startup, so the planner would expect few rows for that
-#: filter, and read every startup there is to sort them.
+#: The startup of the attempt ``a``, as the row ``s``, for a page of the list. The limit has it
+#: looked up for one attempt after the other. Of all spans, few are a stage that failed. For that
+#: filter the planner would otherwise expect few rows, and read and sort every startup there is.
 _STARTUP_OF_A = """
     LATERAL (
         SELECT state, duration_ms, facts FROM agent_spans
@@ -174,18 +174,18 @@ _LIST_SQL = f"""
            s.facts->>'resident_action' AS resident_action,
            s.facts->>'workspace_action' AS workspace_action,
            a.started_at, s.duration_ms, s.state, a.status
-    FROM ({_WALK_SQL} LIMIT {MAX_ATTEMPTS_WALKED}) AS a
+    FROM ({_WALK_SQL} LIMIT $15) AS a
     JOIN {_STARTUP_OF_A}
     JOIN agent_jobs j ON j.id = a.job_id
     JOIN agent_threads t ON t.id = a.thread_id
     LEFT JOIN agent_runner_hosts h ON h.host = a.host_id
     WHERE ($9::text IS NULL OR s.state = $9) AND {_selected_sql(10)}
     ORDER BY a.started_at DESC, a.id DESC
-    LIMIT $15
+    LIMIT $16
 """
 
 #: The last attempt that a page looked at, if it stopped at the most it may.
-_WALKED_TO_SQL = f"{_WALK_SQL} OFFSET {MAX_ATTEMPTS_WALKED - 1} LIMIT 1"
+_WALKED_TO_SQL = f"{_WALK_SQL} OFFSET $9::bigint - 1 LIMIT 1"
 
 
 class PostgresAdminStartupQueries(AdminStartupQueries):
@@ -268,11 +268,18 @@ class PostgresAdminStartupQueries(AdminStartupQueries):
             cursor.attempt_id if cursor else None,
         )
         async with read_view(self._pool) as conn:
-            rows = await conn.fetch(_LIST_SQL, *walk, state, *_filter_values(filters), limit + 1)
+            rows = await conn.fetch(
+                _LIST_SQL,
+                *walk,
+                state,
+                *_filter_values(filters),
+                MAX_ATTEMPTS_WALKED,
+                limit + 1,
+            )
             if len(rows) > limit:
                 last = rows[limit - 1]["started_at"], rows[limit - 1]["attempt_id"]
             else:
-                walked_to = await conn.fetchrow(_WALKED_TO_SQL, *walk)
+                walked_to = await conn.fetchrow(_WALKED_TO_SQL, *walk, MAX_ATTEMPTS_WALKED)
                 last = walked_to and (walked_to["started_at"], walked_to["id"])
         return AdminStartupList(
             startups=[

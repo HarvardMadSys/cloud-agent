@@ -106,7 +106,7 @@ class AdminStartupSummary(BaseModel):
     )
     never_started: int = Field(
         description="Attempts that ended without a startup, since their process never started. "
-        "They are in no other figure."
+        "`attempts` counts them too, and no other figure does."
     )
     startups: AdminStartupTotals
     groups: list[AdminStartupGroup] = Field(description="Those with most startups first.")

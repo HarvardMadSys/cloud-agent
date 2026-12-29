@@ -1234,6 +1234,17 @@ one, so with either of them such a turn fails as it did. The revision changes on
 the catalog and waits at most five seconds for the table's lock. The control plane
 being replaced serves on it. The downgrade drops the column.
 
+### Startups are read through indexes
+
+`0202_startup_indexes` adds an index on `agent_attempts` and two partial ones on
+`agent_spans`, by which the admin routes find the startups of a period and their
+stages. It changes no row. Every index is built `CONCURRENTLY`: writes go on, and
+each build waits for the transactions already running to finish. The two on
+`agent_spans` read that table, which can take minutes. When the revision is
+interrupted, apply it again, which drops an invalid index and builds it anew. The
+control plane being replaced serves on this revision, and the downgrade drops the
+three.
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older

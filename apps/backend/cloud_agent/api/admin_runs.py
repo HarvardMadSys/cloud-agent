@@ -169,7 +169,7 @@ async def get_admin_attempt_trajectory(
 ) -> AdminAttemptTrajectory:
     """An attempt's spans with what the sandbox measured, and no text."""
     trajectory = await require_store(store).trajectories.attempt(
-        job_id=job_id, attempt_id=attempt_id, kinds={"attempt", *kind}, limit=MAX_SPANS
+        job_id=job_id, attempt_id=attempt_id, kinds=("attempt", *kind), limit=MAX_SPANS
     )
     if trajectory is None:
         raise HTTPException(status_code=404, detail="Run execution not found.")
