@@ -110,7 +110,6 @@ if TYPE_CHECKING:
         AdminUsageQueries,
     )
     from cloud_agent.ports.change_wakes import ChangeWakes
-    from cloud_agent.ports.environment_snapshots import EnvironmentSnapshotRepository
     from cloud_agent.ports.environments import EnvironmentRepository
     from cloud_agent.ports.metrics import MetricsQueries
 
@@ -128,9 +127,7 @@ class Storage:
         wakes = wakes if wakes is not None else PostgresChangeWakes(pool)
         self._admin_read_models(pool)
         self.environments: EnvironmentRepository = PostgresEnvironmentRepository(pool, wakes)
-        self.environment_snapshots: EnvironmentSnapshotRepository = (
-            PostgresEnvironmentSnapshotRepository(pool, wakes)
-        )
+        self.environment_snapshots = PostgresEnvironmentSnapshotRepository(pool, wakes)
         self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
         self.attempt_summaries: AttemptSummaries = PostgresAttemptSummaryRepository(pool)
         self._trajectories(pool)

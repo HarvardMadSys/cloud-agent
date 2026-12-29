@@ -54,7 +54,6 @@ PORTS_TO_FOLD = {
     "compute_resources",
     "context_queries",
     "conversation_queries",
-    "environment_snapshots",
     "environments",
     "execution_queries",
     "file_activity_queries",
