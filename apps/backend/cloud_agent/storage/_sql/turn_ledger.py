@@ -566,13 +566,11 @@ async def _expire(conn: Any, cause: LeaseExpired) -> Ended:
             await conn.execute(HAND_OVER_AGAIN_SQL, job_id)
         else:
             await _tell_goal(conn, ending, job_id=job_id, thread_id=thread_id)
+            # Those of a chat that was lost have failed already.
             if ending.chat_ends is None:
                 changed += await _fail_turns_behind(
                     conn, ending, job_id=job_id, thread_id=thread_id
                 )
-            elif cause.turn.stop_reason is not None:
-                # Those behind have failed already. Written again, though nothing changes.
-                await _write_detail(conn, job_id, ending)
     # The slot last: claiming or finishing a sibling takes the group before the host row.
     await _attempt_ended(conn, host_id=cause.host_id)
     return Ended(job_id, tuple(changed), cleanup_residency)

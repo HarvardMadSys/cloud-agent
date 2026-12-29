@@ -9,7 +9,6 @@ locks, in order
     agent_thread_sandbox_memberships chat-1: no key update
   - agent_runner_hosts runner-a: key share
   - agent_notification_changes turn-2 job: no key update
-  - agent_jobs turn-1: key share
   - agent_runner_hosts runner-a: no key update
 
 rows
