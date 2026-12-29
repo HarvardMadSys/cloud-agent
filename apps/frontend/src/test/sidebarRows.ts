@@ -1,4 +1,6 @@
 import { fireEvent, screen, within } from '@testing-library/react';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import '@/components/features/agents/sidebar/WorkspaceChoices';
 
 export function chooseRowAction(
   title: string,
