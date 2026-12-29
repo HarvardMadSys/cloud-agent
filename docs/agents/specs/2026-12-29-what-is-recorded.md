@@ -10,9 +10,11 @@ Three questions, in this order, say where something is recorded. The first yes w
 
 | Question | Place | What a reader can rely on |
 |---|---|---|
-| 1. Would the owner or a researcher read it as part of one turn? | A span of the **trajectory** | Complete and kept. Holds the owner's text. The sandbox reports most of it and can forge it, so nothing is decided by it |
+| 1. Does it belong to one turn alone, and would the owner or a researcher read it there? | A span of the **trajectory** | Complete and kept. Holds the owner's text. The sandbox reports most of it and can forge it, so nothing is decided by it |
 | 2. Will a person or the service rely on it later? | A row in a **table named for what it is** | Written by the control plane, in the transaction of the change where there is one |
 | 3. Neither | A **log line**, and a metric if an alert or a graph reads it | May be lost, cut or expired. Holds no owner's text. Nothing is decided by it |
+
+What the service decides by is a row in a table, even when it belongs to one turn. The trajectory may show it, and is never read for the decision.
 
 **There is no observability component, and none is proposed.** Logs, metrics and alerts each have one place already. Two things are missing, and this design adds them:
 
@@ -28,7 +30,7 @@ Three questions, in this order, say where something is recorded. The first yes w
 | A server drained, a sandbox deleted, a member removed, a refused sign-in | A history table |
 | The tokens the model relay counted for a provided model, the days a sandbox ran | A usage table |
 | How a deletion, a file restore or an environment run went | That operation's own table, while it runs and after |
-| A process that the host found killed for lack of memory | `agent_sandbox_events`, as a host's report |
+| A process that the host found killed for lack of memory | `agent_sandbox_events`, as a host's report, because several chats can share a sandbox. The line in a turn is a span that names this row |
 | A retry by the service itself, a slow query, a pass of a loop that failed | A log line |
 
 - **A fact has one place.** A page that needs it elsewhere reads it there.
@@ -47,7 +49,7 @@ Three rows are less than their table promises, and stay so:
 - **A server that dies while it drains is never noticed.** Only a server that is enrolling or online becomes offline. An offline server also leaves the metrics, so no alert can name it.
 - **A host that fails every turn raises no alert.** Its queue is empty and its heartbeat is fresh.
 - **Two processes log uvicorn's lines in another format.** The sandbox manager and the archive relay start uvicorn after setting up their logs, and uvicorn then replaces the setup for its own lines. In the text format no process adds a time to them.
-- **A claim decides by the trajectory.** It counts how often a turn went back to the queue from the turn's events. The count belongs on rows that only the control plane writes.
+- **A claim decides by the trajectory.** It counts how often a turn went back to the queue from the turn's events. The count belongs on the rows of its attempts.
 - **"Trajectory" also names the history of a sandbox**, in `_record_trajectory_event` and in the admin API.
 
 ## The ids on every log line
@@ -61,7 +63,7 @@ class LogIds(TypedDict, total=False):
     sandbox_id: str | None
 
 def bind(**ids: Unpack[LogIds]) -> ContextManager[None]: ...   # until the block ends
-def add(**ids: Unpack[LogIds]) -> None: ...                    # for the rest of this request
+def add(**ids: Unpack[LogIds]) -> None: ...                    # for the rest of this request, or of a bind in it
 def carry(function): ...                                       # for work on another thread
 def bind_process(**ids: Unpack[LogIds]) -> None: ...           # for a process that serves one turn
 class RequestLogContext: ...                                   # ASGI middleware, first on every listener
@@ -80,18 +82,18 @@ with log_context.bind(sandbox_id=group.sandbox_id):
 
 A filter on the process's log handler adds the ids, so no call changes. The `asyncio` logger is left out: it reports a lost task when the garbage collector finds it, in whichever context that happens.
 
-**One log setup.** The control plane and the host each have a nearly equal `configure_process_logging`. It becomes one function in `cloud_agent_shared/logging_utils.py`, beside the two formats, and takes the filter for URLs that each side has. It also takes over uvicorn's loggers in both formats, so access lines and unhandled errors get the ids and a time.
+**One log setup.** The control plane and the host each have a nearly equal `configure_process_logging`. It becomes one function in `cloud_agent_shared/logging_utils.py`, beside the two formats, and takes the filter for URLs that each side has. It also takes over uvicorn's loggers in both formats, so access lines and unhandled errors get the ids and a time. The sandbox manager and the archive relay start uvicorn with `log_config=None`, because uvicorn would otherwise replace this setup after it was made. The text format strips the newline at the end of uvicorn's error message, which would put the ids on the next line.
 
 **The text format leaves out an id only if the message has the same id with the same value.** Today any `job_id=` in the message is enough, and an access line contains the caller's query string.
 
 ### In a request
 
-`RequestLogContext` starts every request with an empty context and does not restore the old one. Both parts matter:
+`RequestLogContext` starts every request with an empty context, marked as a request's, and does not restore the old one. Both parts matter:
 
 - uvicorn starts a pipelined request in the context of the one before it, so ids would pass from one request to the next. This was reproduced with both of its HTTP parsers.
 - uvicorn logs an unhandled error after the application has returned. A context that had been restored by then would leave that line without ids.
 
-`add` puts ids in once they are known to belong to the caller: after the worker's token is verified, or after the store has confirmed that the user owns the conversation. An id taken from the path before that would put a stranger's lines into the search for somebody else's conversation. Outside a request `add` does nothing, because on a pooled thread its ids would stay for the next piece of work.
+`add` puts ids in once they are known to belong to the caller: after the worker's token is verified, or after the store has confirmed that the caller may use the conversation. An id taken from the path before that would put a stranger's lines into the search for somebody else's conversation. Outside a request `add` does nothing, because on a pooled thread its ids would stay for the next piece of work. It is called in the route's own coroutine or in an asynchronous dependency: from a child task or a thread its ids do not come back.
 
 Work that several requests share is logged under the request that started it.
 
@@ -113,7 +115,7 @@ Work that several requests share is logged under the request that started it.
 | A turn's process | Control plane | From the verified worker token, as today |
 | Sandbox | The relays | From what the relay itself verified for the call |
 
-Only the sandbox manager believes the header. Every other listener ignores it, because a sandbox or a browser could send any id. The header is at most 512 bytes. `attempt_id` is a whole number from 1 to 2^63 - 1, and every other id is 1 to 128 characters of `A-Z a-z 0-9 _ -`. Anything else in it, or a second header, drops the whole header, and the request goes on. `bind` and `add` hold ids to the same rule, and drop one that breaks it.
+Only the sandbox manager believes the header. Every other listener ignores it, because a sandbox or a browser could send any id. The header is at most 512 bytes. `attempt_id` is a whole number from 1 to 2^63 - 1, and every other id is 1 to 128 characters of `A-Z a-z 0-9 _ -`. Anything else in it, or a second header, drops the whole header, and the request goes on. It is read with `getlist`, since FastAPI's `Header()` returns the first of two and says nothing. `bind` and `add` hold ids to the same rule, and drop one that breaks it.
 
 ### The logs are personal data
 
@@ -137,33 +139,34 @@ A loop keeps its own schedule. It says where a pass begins and ends:
 ```python
 while not self._stop.wait(self._sweep_interval_s):
     with self._loops.run("network_guard") as this_pass:
-        if not self.guard_network():
+        if self.guard_network().unproven:
             this_pass.failed()
     with self._loops.run("lost_turns"):
         self.close_lost_turns()
 ```
 
-A pass fails if it raises an `Exception`, which ends there, or if its work says so. A fault of one sandbox is logged and does not fail the pass; a fault of the whole host does. A clean end is a success. `self._loops` replaces `contextlib.suppress(Exception)` and holds the time of each loop's last success.
+A pass fails if it raises an `Exception`, which ends there, or if its work says so. A fault of one sandbox is logged and does not fail the pass; a fault of the whole host does. `guard_network` will say for this whether the host's rules were proved. A clean end is a success. `self._loops` holds the time of each loop's last success. The control plane's `domain/loop_passes.py` stays as it is, because it follows asyncio tasks.
 
 **What it logs.** The first failed pass, a change of the error's type, every tenth minute with the number of failed passes, and the first success after a failure. It logs the types of the errors and the lines of code they came from. It never logs their messages, which can quote Docker or an archive provider.
 
-**What it reports.** For each loop that the process has started, the seconds since its last success, or that it had none since the process started. An age is safe between machines whose clocks disagree.
+**What it reports.** For each loop in its row below, started or not, the seconds since its last success, or that it had none since the process started. An age is safe between machines whose clocks disagree.
 
 | Process | Loops |
 |---|---|
 | Runner | `claims` |
 | Sandbox manager | `network_guard`, `lost_turns`, `idle_sweep`, `member_samples`, `run_recorder`, `checkpoint_retry`, `terminal_reaper`, `sign_in_reaper` |
 
-- **Each of these passes at least once a minute**, so one limit fits all. The download of runtimes passes less often, and its page already shows each failure. The heartbeat needs no report of its own.
-- **`claims` succeeds** when a turn was claimed, when none was waiting, and when the host is full or draining. It does not succeed while something else holds it back, such as a runtime that failed its check.
+- **Each of these passes at least once a minute when it has nothing to do**, so one limit of 15 minutes fits all. `checkpoint_retry` and `idle_sweep` handle sandboxes one after another, and one can take 12 minutes, so each sandbox they finish counts as a pass. The download of runtimes passes less often, and its page already shows each failure. The heartbeat needs no report of its own.
+- **`claims` succeeds** when a claimed turn's process accepted it, when none was waiting, and when the host is full or draining. It does not succeed while the host reports a `launch_error`, or while anything else holds it back, such as a runtime that failed its check.
+- **A loop that ended because its process is stopping** counts as passing until the process is gone. Heartbeats go on until the last turn ends.
 - **The names are one `Literal`** in `cloud_agent_shared`, so the type checker finds a wrong one.
 
 **How it travels.** The sandbox manager's report is in the answer that the runner already reads for its heartbeat, and the heartbeat carries both. No port is opened on a host. The control plane keeps the reports in one column of the server's row, in the update that the heartbeat makes anyway:
 
 - It stores its own time minus the age.
-- Each process's report replaces that process's loops. A sandbox manager that gave no answer leaves its loops as they were, so they grow old.
+- A report changes only the loops it gives a valid age for, or says had no success. Any other loop keeps the time it had and so grows old, as all of a sandbox manager's do when it gives no answer. `/metrics` serves only names on the list, so a loop that no longer exists ends there.
 - A loop without a success since its process started keeps the time it had, since a restart is not a success. One that never had a time gets the time of this first report.
-- A name outside the list, or an age that is not a whole number from 0 to 2^31 - 1, is dropped. The heartbeat is accepted, because a refused one would cost every chat on the host its lease. One bad number in `/metrics` would make every scrape fail.
+- A name outside the list, or an age that is not a whole number from 0 to 2^31 - 1, is dropped. So is a boolean. The heartbeat is accepted, because a refused one would cost every chat on the host its lease. One bad number in `/metrics` would make every scrape fail.
 - Enrolling again empties the column.
 
 **What `/metrics` serves.** One new metric, for every server that has sent a heartbeat and was not disabled, whatever its state:
@@ -172,11 +175,13 @@ A pass fails if it raises an `Exception`, which ends there, or if its work says 
 
 | New sample rule | Fires when |
 |---|---|
-| A silent host | The last heartbeat is older than 5 minutes. This also finds a server that died while it drained |
-| A failing loop | Another loop's last success is older than 15 minutes, and the host is not silent |
-| A failing host | At least five turns failed on one host in 30 minutes, and they are more than half of those that finished there. `cloud_agent_turns_finished_total` gains the label `host` for this |
+| A silent host | The last heartbeat is older than 5 minutes, for 2 minutes. This also finds a server that died while it drained |
+| A failing loop | Another loop's last success is older than 15 minutes, for 5 minutes, and the host is not silent |
+| A failing host | At least five turns failed on one host in 30 minutes, and they are more than half of those that finished there. `cloud_agent_turns_finished_total` gains the label `host` for this. It is a warning. Its text says to look first whether other hosts fail too, which points to a model provider, and whether the turns are one chat's, which points to its model key |
 
-The webhook also reports a server that became offline, since it needs no Prometheus and Compose starts none.
+The waits keep a control plane that was down for some minutes from calling every host silent when it returns. A comment on the second rule advises grouping by host, because one dead sandbox manager stops eight loops. Every server that the first read of the finished turns finds, or a later read adds, starts with 0 for each result, because `increase` does not count the value a series first appears with.
+
+The webhook also reports a server that became offline, since it needs no Prometheus and Compose starts none. It is sent if the server is still offline at the next pass, and at most once in each reminder interval. One that died while it drained is found only by the metric.
 
 ## The queue keeps both of its rules
 
@@ -196,6 +201,12 @@ Merging these five was considered and is not proposed. They differ in what may h
 
 One table would need all these rules at once, and no page needs them together. What changes is the name: the history of a sandbox stops being called a trajectory, in the code, the admin API and the page.
 
+## The count of returned turns
+
+A turn goes back to the queue when its sandbox manager could not serve it, and a claim gives up after a while. It counts those returns from the turn's `attempt_aborted` events today.
+
+`agent_attempts` gains `release_reason`, which `release_claim` writes with `aborted`. A claim counts the turn's attempts with the reason `sandbox_manager_unavailable`, and measures from their `finished_at`. For an aborted attempt without a reason it reads the attempt's event, so turns queued during the upgrade, or released after a rollback, count as before. The event is still written. The queue's status reads the same column. The fallback goes in step 6 of the trajectory's plan, whose migration first copies the reasons still missing.
+
 ## What is not proposed
 
 - **A service of its own for observability.** It would be one more thing to deploy and to secure, and it would hold nothing that the logs and `/metrics` cannot give to an existing tool.
@@ -211,12 +222,12 @@ Each step is one pull request or a few. Steps 1, 2, 5, 6 and 7 do not wait for e
 | Step | What | Shown to work by |
 |---|---|---|
 | 1 | **No failure in silence.** The sandbox manager's loops and the queue monitor log a failed pass, and the runner's `print` calls become log lines | A pass that raises is logged by type, without its message, and the next step still runs |
-| 2 | **The ids in the control plane**: `log_context`, the one log setup, and every listener | Two pipelined requests, an unhandled error in both formats, and a query string with a forged id each show the right ids |
-| 3 | **The ids on the host**, with the header and the threads. One line for each attempt names its job, conversation, sandbox and host together. The troubleshooting guide says how to go from a turn to its logs | Two turns at once, and a second turn on the same agent process, never have each other's ids. A forged header changes no line |
+| 2 | **The ids in the control plane**: `log_context`, the one log setup, every listener, and the sentence in the erasure guide | Two pipelined requests, an unhandled error in both formats, and a query string with a forged id each show the right ids |
+| 3 | **The ids on the host**, with the header and the threads. One line for each attempt names its job, conversation, sandbox and host together. The troubleshooting guide says how to go from a turn to its logs | Two turns at once, and a second turn on the same agent process, never have each other's ids. A forged header changes no line. An unhandled error in the sandbox manager is logged in the process's own format, with its ids |
 | 4 | **The host's loops**, from the pass to the sample rules. After step 1 | A loop whose every pass fails makes its rule fire, and a restart does not silence it |
 | 5 | **Turns by host**, their rule, and the webhook for an offline server | A host that fails five of six turns makes the rule fire |
 | 6 | **The name of a sandbox's history** | The page shows what it showed |
-| 7 | **The count of returned turns** leaves the trajectory | A turn is retried and given up exactly as before |
+| 7 | **The count of returned turns** | A turn is retried and given up exactly as before, also when it was queued before the upgrade |
 
 [The stages of startup](2026-12-29-startup-stages.md) have their own order.
 
