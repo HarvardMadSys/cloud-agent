@@ -826,6 +826,26 @@ credentials and `AGENT_GITHUB_APP_INSTALL_URL` are configured, the composer stil
 requires a connection before any repository can be chosen; until then a task
 runs in a [temporary workspace](#temporary-workspaces).
 
+**Withheld repositories.** GitHub can refuse a user who has access, until
+something changes there: the organization requires its single sign-on or admits
+only the addresses on its IP allow list, or the App's installation is suspended.
+None of these is treated as an outage. A new message, a claim and a goal are
+refused with the reason, and **Settings → Integrations** names each such
+organization. After signing in to the organization, the user also has to
+reauthorize GitHub there. GitHub leaves an organization out of the user's
+installations when the user connected without its sign-on, and gives at most its
+number, so the page then says that one is missing without its name. The control
+plane asks for the installations beside the repositories and waits three seconds
+for them. If GitHub does not answer in that time, the repositories are listed
+without that notice and the log has `agent_github_installations_unavailable`. A
+list that lacks only withheld repositories is kept as long as a whole one, until
+the user refreshes it or connects GitHub again. A claim ends its turn in the same
+way when GitHub refuses the App itself the clone token for one of these reasons,
+or for a permission that the installation has not approved. While GitHub does not
+answer or limits the rate, the claim goes back to the queue. An organization with
+an IP allow list has to add the control plane's public address and those of its
+hosts.
+
 **Renamed or moved repositories.** A chat keeps the `owner/name` it started
 with. When GitHub redirects that name, the check follows the one redirect, on the
 configured API only, and asks the same two questions of the repository behind it:
@@ -1123,6 +1143,9 @@ Grok Build leaves the subagents it runs in the background out of what it reports
 and Antigravity leaves out all of its subagents. What these two spend by
 themselves between two runs is not counted either.
 
+OpenCode and Kilo figures include the requests of the subagents that the main
+conversation starts. Requests of a subagent's own subagents are not counted.
+
 ### The admin Usage page
 
 **Admin → Usage** reads `GET /admin/agent/usage`. Beside the reported tokens it
@@ -1254,13 +1277,19 @@ its target (`target_type`, `target_id`) and the user it affected
   for whole days in the viewer's time zone.
 - **Changes.** An opened entry shows a change field by field, before and after,
   with the raw `details` one click away. A change to the configuration
-  (application, server and archive settings, compute defaults, the SSH key and
-  autoscaling) is saved in one transaction with its row, which holds the fields
-  that changed as `changes: {field: {previous, value}}`. Of a secret it says
-  only whether it was set, replaced or cleared, and a text over 4,096
-  characters is cut there, with its length and a hash. A save that changes no
-  value adds no row, except for autoscaling, whose every save starts a new
-  revision.
+  (application, server and archive settings, the server for new sandboxes, a
+  server's turns at once, compute defaults, the SSH key, the Server setup values
+  and autoscaling) is saved in one transaction with its row, which holds the
+  fields that changed as `changes: {field: {previous, value}}` and the new
+  `revision` of what was changed. When the row cannot be written, the change
+  stands and its revision is missing among the rows. Of a secret it says only
+  whether it was set, replaced or cleared, and a text over 4,096 characters is
+  cut there, with its length and a hash. A save that changes no value adds no
+  row and raises no revision, except for autoscaling, whose every save starts a
+  new revision.
+  Values imported from a server's environment at its first contact are recorded
+  as a service's change, by `service:host-settings-import`, and the turns at once
+  that auto-scaling sets by `service:cloudlab-autoscaling`.
 - **Export.** The page's export reads the same route a page of 100 at a time
   and writes the rows the filters match, newest first, as CSV or JSON, each
   with the sentence the page shows. It stops at 5,000 rows and says whether
@@ -1526,6 +1555,17 @@ without a token. A server that has none signs in at its own origin, as MCP
 servers did before the revision 2025-06-18. Where the authorization server
 registers clients, the platform registers one: without a secret if the server
 lists `none`, else with the secret that the server issues.
+
+A sign-in asks for the scopes that the server's metadata names at that time, or
+else the authorization server's, and registers the client for the same ones.
+It adds `offline_access`, with `prompt=consent`, where the authorization server
+lists that scope: such a server gives a refresh token only for it. When the
+authorization server sends the browser back with `invalid_scope`, as it may for
+a client that was registered by hand for fewer scopes, the platform sends the
+browser there again at once to ask for less: without `offline_access`, then for
+what the connection was granted before, and then, unless the server's own
+metadata names scopes, for none by name. An authorization server that reports the
+refusal on a page of its own, or as `access_denied`, is not asked again.
 
 The platform offers a server none of the optional protocol capabilities:
 elicitation, sampling, resource subscriptions, tasks or MCP Apps. The one
@@ -1838,6 +1878,14 @@ Chrome DevTools presets drive that browser.
   only 10 seconds. It is recorded as `mcp_server_failed`
   ([Sandbox incidents](#sandbox-incidents)), so the chat shows it and the agent's
   next prompt says it.
+- **Long calls and Stop.** A tool call may take 25 minutes. An answer that takes
+  longer than 15 seconds is sent as an event stream with a comment every 15
+  seconds, because OpenCode ends a request that has received nothing for five
+  minutes. When the CLI gives a call up, as after Stop, the server is sent
+  `notifications/cancelled`; a server that is still starting goes on. A gateway or
+  runner of an earlier version that is still up does neither. When a server says
+  that its tools changed, the gateway asks for them again the next time a CLI
+  lists them.
 - **Pictures.** A CLI sends every picture of its chat again with each model
   request, and the model relay takes 32 MB. So the gateway sends a tool's picture
   of more than 256 KiB in base64 to the MCP relay (`cloud_agent/smaller_picture`),

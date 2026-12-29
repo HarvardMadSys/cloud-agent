@@ -6,6 +6,7 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers';
 import { About } from '@/components/ui/About';
+import { Button } from '@/components/ui/Button';
 import type { ContextActivityDay } from '@/lib/api/ownerUsage';
 import { cachedDateTimeFormat, cachedNumberFormat } from '@/lib/intlCache';
 import { compactCount } from '@/lib/metricFormat';
@@ -96,22 +97,22 @@ export function ContextActivityHeatmap({
                 to: last.cells[6].day,
               })}
             </span>
-            <button
-              type="button"
+            <Button
+              look="ghost"
               disabled={view.page >= view.pages - 1}
               onClick={() => setPage(view.page + 1)}
-              className="ui-button ui-button-ghost px-2 py-0.5 text-[12px] disabled:opacity-50"
+              className="px-2 py-0.5 text-[12px] disabled:opacity-50"
             >
               {t('contextInsights.heatmap.earlier')}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              look="ghost"
               disabled={view.page === 0}
               onClick={() => setPage(view.page - 1)}
-              className="ui-button ui-button-ghost px-2 py-0.5 text-[12px] disabled:opacity-50"
+              className="px-2 py-0.5 text-[12px] disabled:opacity-50"
             >
               {t('contextInsights.heatmap.later')}
-            </button>
+            </Button>
           </span>
         ) : null
       }

@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
-from cloud_agent.ports.user_profile import UserProfileRepository
 from cloud_agent.profile.user_profile import ProfileConflict
 from cloud_agent.schemas.user_profile import ProfileView
 
@@ -12,14 +11,17 @@ if TYPE_CHECKING:
     import asyncpg
 
 
-class PostgresUserProfileRepository(UserProfileRepository):
-    """Keep display data separate from identity, permissions, and inferred memory."""
+class PostgresUserProfileRepository:
+    """Names and pictures, read and saved under the authenticated owner.
+
+    They are kept apart from identity, permissions and inferred memory.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         self._pool = pool
 
-    @override
     async def get_user_profile(self, user_id: str) -> ProfileView:
+        """Return saved fields, or an empty profile for a new owner."""
         row = await self._pool.fetchrow(
             "SELECT first_name, last_name, image_data_url, revision "
             "FROM agent_user_profiles WHERE user_id = $1",
@@ -27,7 +29,6 @@ class PostgresUserProfileRepository(UserProfileRepository):
         )
         return ProfileView.model_validate(dict(row)) if row else ProfileView()
 
-    @override
     async def save_user_profile(
         self,
         user_id: str,
@@ -38,6 +39,7 @@ class PostgresUserProfileRepository(UserProfileRepository):
         replace_image: bool,
         image_data_url: str | None,
     ) -> ProfileView:
+        """Save only at the revision the owner read, raising ProfileConflict otherwise."""
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 "INSERT INTO agent_user_profiles (user_id) VALUES ($1) "

@@ -14,6 +14,7 @@ import {
 } from './InventoryActions';
 
 const catalog: ComputeCatalog = {
+  revision: 0,
   ssh_connection_id: null,
   providers: [
     {

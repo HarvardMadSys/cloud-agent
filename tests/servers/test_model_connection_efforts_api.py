@@ -34,9 +34,8 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 )
 from tests.support.refusals import raises_http
 
-from cloud_agent.api import model_connections as api
 from cloud_agent.api.deps import get_owner_directory
-from cloud_agent.application import model_connection_save as save
+from cloud_agent.application import model_connection_save as save, owner_model_connections as owned
 from cloud_agent_shared.model_connections import PROTOCOLS
 
 #: What a provider's listings declared for a model, per API, as stored.
@@ -123,7 +122,7 @@ async def test_a_refresh_is_bounded_and_owner_scoped(listings, monkeypatch):
         foreign = await client.post(f"{PATH}/{view['id']}/refresh-efforts")
     assert foreign.status_code == 404
 
-    monkeypatch.setattr(api, "CHECKS_PER_HOUR", 2)
+    monkeypatch.setattr(owned, "CHECKS_PER_HOUR", 2)
     async with await _client(_settings_app(store)) as client:
         limited = await client.post(f"{PATH}/{view['id']}/refresh-efforts")
     assert limited.status_code == 429

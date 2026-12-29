@@ -79,9 +79,9 @@ export function WorkspaceChoices({
       message={say(t, error)}
       onRetry={askAgain}
     />
-  ) : state.reading ? (
+  ) : state.note === 'connect.stillReading' || state.note === 'connect.bodyWithheld' ? (
     <p role="status" className={MENU_EMPTY}>
-      {t('connect.stillReading')}
+      {t(state.note)}
     </p>
   ) : state.needs === 'github' ? (
     <RetryNotice
