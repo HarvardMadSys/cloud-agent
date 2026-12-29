@@ -7,34 +7,64 @@ import toast from 'react-hot-toast';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Button, buttonClass } from '@/components/ui/Button';
 import {
-  setComputeSshKey,
+  CONFIGURATION_CHANGED,
+  saveConfiguration,
+  type ChangedSetting,
+} from '@/lib/api/adminConfiguration';
+import {
   validateComputeConnection,
   type ComputeCatalog,
   type ComputeConnection,
 } from '@/lib/api/compute';
 import { useAction } from '@/lib/useAction';
+import { APIError } from '@/lib/utils/errors';
 
+import { settingsChanged, settingsChangeFailed } from '../../adminReads';
 import { CREDENTIALS_SETUP, SSH_KEY_SECTION } from '../../hosts/ComputeCredentials';
 import { computeConnections, computeProviders } from '../../reads/servers';
 import { ConnectionDialog, CreateKeyDialog } from './ConnectionDialog';
 
 const SSH = 'existing_ssh';
 
+/** The setting that names the key new servers accept. */
+const CHOSEN_KEY = 'ssh_connection_id';
+
+/** The key that somebody else chose first, if that is why the save was refused. */
+function chosenFirst(cause: unknown): string | null {
+  if (!(cause instanceof APIError) || cause.code !== CONFIGURATION_CHANGED) return null;
+  const settings = (cause.details?.settings ?? []) as ChangedSetting[];
+  const value = settings.find(({ key }) => key === CHOSEN_KEY)?.value;
+  return typeof value === 'string' && value ? value : null;
+}
+
+/** Chooses the key `id` where the settings of `revision` name none, and answers which one is. */
+async function choose(account: string | undefined, id: string, revision: number) {
+  const change = { reviewed_revision: revision, changes: { [CHOSEN_KEY]: id } };
+  try {
+    await saveConfiguration({ documents: [{ document: 'compute', ...change }] });
+  } catch (cause) {
+    settingsChangeFailed(account, cause);
+    const other = chosenFirst(cause);
+    if (!other) throw cause;
+    return other;
+  }
+  settingsChanged(account);
+  return id;
+}
+
 /** Makes this key the one that new servers accept, unless somebody has chosen one by now. */
 async function chooseIfNone(
   account: string | undefined,
   { id, name }: ComputeConnection,
 ): Promise<string> {
-  const [{ ssh_connection_id: chosen }, { connections }] = await Promise.all([
+  const [{ ssh_connection_id: before, revision }, { connections }] = await Promise.all([
     computeProviders.reread(account),
     computeConnections.reread(account),
   ]);
-  if (chosen && chosen !== id) {
-    const other = connections.find((key) => key.id === chosen)?.name ?? 'another key';
-    return `${name} works. New servers use ${other}, which was chosen first.`;
-  }
-  if (!chosen) await setComputeSshKey(id);
-  return `New servers use ${name}`;
+  const chosen = before || (await choose(account, id, revision));
+  if (chosen === id) return `New servers use ${name}`;
+  const other = connections.find((key) => key.id === chosen)?.name ?? 'another key';
+  return `${name} works. New servers use ${other}, which was chosen first.`;
 }
 
 /**

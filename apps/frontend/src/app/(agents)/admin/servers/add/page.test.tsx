@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import toast from 'react-hot-toast';
 
+import { saveConfiguration } from '@/lib/api/adminConfiguration';
 import * as settings from '@/lib/api/adminSettings';
 import * as api from '@/lib/api/compute';
 import type { ComputeCatalog, ComputeConnection, ComputeProvider } from '@/lib/api/compute';
@@ -53,6 +54,10 @@ vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   listAdminAuditLog: vi.fn(async () => ({ entries: [] })),
 }));
+vi.mock('@/lib/api/adminConfiguration', async (original) => ({
+  ...(await original<typeof import('@/lib/api/adminConfiguration')>()),
+  saveConfiguration: vi.fn(),
+}));
 vi.mock('@/lib/api/adminSettings', async (original) => ({
   ...(await original<typeof import('@/lib/api/adminSettings')>()),
   getAgentAdminSettings: vi.fn(),
@@ -72,7 +77,6 @@ vi.mock('@/lib/api/compute', async (original) => ({
   getComputeServers: vi.fn(),
   getComputeSetups: vi.fn(),
   saveComputeConnection: vi.fn(),
-  setComputeSshKey: vi.fn(),
   validateComputeConnection: vi.fn(),
 }));
 
@@ -124,6 +128,11 @@ const key: ComputeConnection = {
   host_keys: hostKeys(LINE),
 };
 const account = connection('lab', 'cloudlab');
+
+/** The save that makes `id` the key which new servers accept. */
+const choosing = (id: string) => ({
+  documents: [{ document: 'compute', reviewed_revision: 0, changes: { ssh_connection_id: id } }],
+});
 
 /** What the control plane has, which each step of an administrator adds to. */
 let has: {
@@ -179,9 +188,9 @@ beforeEach(() => {
       revision: before.revision + 1,
     });
   });
-  vi.mocked(api.setComputeSshKey).mockImplementation(async (id) => {
-    has.key = id;
-    return { revision: 1, ssh_connection_id: id };
+  vi.mocked(saveConfiguration).mockImplementation(async ({ documents: [{ changes }] }) => {
+    has.key = String(changes.ssh_connection_id);
+    return { documents: [] };
   });
   // Refuses what the real one does.
   vi.mocked(api.createAutomaticComputeSetup).mockImplementation(async ({ control }) => {
@@ -287,7 +296,7 @@ describe('what a server needs first', () => {
     let dialog = await screen.findByRole('dialog', { name: 'Create an SSH key' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
     const prepare = await screen.findByRole('button', { name: 'Prepare' });
-    expect(api.setComputeSshKey).toHaveBeenCalledExactlyOnceWith('servers');
+    expect(saveConfiguration).toHaveBeenCalledExactlyOnceWith(choosing('servers'));
 
     await waitFor(() => expect(prepare).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Prepare' }));
@@ -334,10 +343,10 @@ describe('what a server needs first', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Use servers' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('It cannot be read');
     expect(create()).toBeDisabled();
-    expect(api.setComputeSshKey).not.toHaveBeenCalled();
+    expect(saveConfiguration).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Use servers' }));
     await waitFor(() => expect(create()).toBeEnabled());
-    expect(api.setComputeSshKey).toHaveBeenCalledExactlyOnceWith('servers');
+    expect(saveConfiguration).toHaveBeenCalledExactlyOnceWith(choosing('servers'));
   });
 
   it('says that a run did not finish, also once the settings changed since', async () => {
@@ -375,7 +384,7 @@ describe('what a server needs first', () => {
         'servers works. New servers use Other key, which was chosen first.',
       ),
     );
-    expect(api.setComputeSshKey).not.toHaveBeenCalled();
+    expect(saveConfiguration).not.toHaveBeenCalled();
     await waitFor(() => expect(settingsShown()).toHaveTextContent('Other key'));
   });
 

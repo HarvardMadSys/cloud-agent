@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentApiBase } from '@/config/env';
 import { listAdminAuditLog, type AdminAuditLogEntry } from '@/lib/api/admin';
+import { CONFIGURATION_CHANGED, saveConfiguration } from '@/lib/api/adminConfiguration';
 import * as api from '@/lib/api/compute';
 import type {
   AutomaticComputeSetupStatus,
@@ -32,6 +33,10 @@ vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   listAdminAuditLog: vi.fn(),
 }));
+vi.mock('@/lib/api/adminConfiguration', async (original) => ({
+  ...(await original<typeof import('@/lib/api/adminConfiguration')>()),
+  saveConfiguration: vi.fn(),
+}));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: () => new Promise(() => {}),
 }));
@@ -45,7 +50,6 @@ vi.mock('@/lib/api/compute', async (original) => ({
   getComputeSetups: vi.fn(),
   removeComputeSetup: vi.fn(),
   saveComputeConnection: vi.fn(),
-  setComputeSshKey: vi.fn(),
   validateComputeConnection: vi.fn(),
 }));
 
@@ -122,6 +126,11 @@ function answer({
     ssh_connection_id: key,
   } satisfies ComputeCatalog);
 }
+
+/** The save that makes `id` the key which new servers accept. */
+const choosing = (id: string) => ({
+  documents: [{ document: 'compute', reviewed_revision: 0, changes: { ssh_connection_id: id } }],
+});
 
 const prepared = { profiles: ['a', 'b'].map((id) => ({ id, label: id })) };
 
@@ -308,13 +317,13 @@ describe('Server setup', () => {
     }
 
     it('makes one here, which new servers accept once it is checked', async () => {
-      vi.mocked(api.setComputeSshKey).mockImplementation(async (id) => {
-        answer({ key: id, connections: [{ ...made, status: 'verified' }] });
-        return { revision: 1, ssh_connection_id: id };
+      vi.mocked(saveConfiguration).mockImplementation(async () => {
+        answer({ key: 'made', connections: [{ ...made, status: 'verified' }] });
+        return { documents: [] };
       });
       await create();
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith('New servers use servers'));
-      expect(api.setComputeSshKey).toHaveBeenCalledExactlyOnceWith('made');
+      expect(saveConfiguration).toHaveBeenCalledExactlyOnceWith(choosing('made'));
       await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
       expect(screen.getByRole('button', { name: 'Prepare' })).toBeEnabled();
     });
@@ -330,7 +339,37 @@ describe('Server setup', () => {
           'servers works. New servers use key of Ada, which was chosen first.',
         ),
       );
-      expect(api.setComputeSshKey).not.toHaveBeenCalled();
+      expect(saveConfiguration).not.toHaveBeenCalled();
+    });
+
+    it('keeps a key that was chosen while this one was saved', async () => {
+      const ada = sshKey('ada', 'key of Ada');
+      vi.mocked(api.validateComputeConnection).mockImplementation(async () => {
+        answer({ key: null, connections: [made, ada] });
+        return { connection: { ...made, status: 'verified' } };
+      });
+      const settings = [
+        { document: 'compute', key: 'ssh_connection_id', value: 'ada', revision: 1 },
+      ];
+      vi.mocked(saveConfiguration).mockRejectedValueOnce(
+        new APIError(CONFIGURATION_CHANGED, 'Settings changed.', 409, { settings }),
+      );
+      await create();
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith(
+          'servers works. New servers use key of Ada, which was chosen first.',
+        ),
+      );
+      expect(screen.queryByText('Settings changed.')).not.toBeInTheDocument();
+    });
+
+    it('says why the settings did not take it', async () => {
+      vi.mocked(saveConfiguration).mockRejectedValueOnce(
+        new APIError('settings_refused', 'There is no such SSH key.', 422),
+      );
+      await create();
+      expect(await screen.findByText('There is no such SSH key.')).toBeVisible();
+      expect(toast.success).not.toHaveBeenCalled();
     });
 
     it('does not go by a read that began before that choice', async () => {
@@ -348,7 +387,7 @@ describe('Server setup', () => {
       await waitFor(() =>
         expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('chosen first')),
       );
-      expect(api.setComputeSshKey).not.toHaveBeenCalled();
+      expect(saveConfiguration).not.toHaveBeenCalled();
     });
 
     it('says why its check failed, and takes it once it passes', async () => {
@@ -358,14 +397,16 @@ describe('Server setup', () => {
       });
       await create();
       expect(await screen.findByText('The key does not load.')).toBeVisible();
-      expect(api.setComputeSshKey).not.toHaveBeenCalled();
+      expect(saveConfiguration).not.toHaveBeenCalled();
 
       // Another try, once the key was edited.
       vi.mocked(api.validateComputeConnection).mockResolvedValue({
         connection: { ...made, status: 'verified' },
       });
       fireEvent.click(await screen.findByRole('button', { name: 'Use servers' }));
-      await waitFor(() => expect(api.setComputeSshKey).toHaveBeenCalledExactlyOnceWith('made'));
+      await waitFor(() =>
+        expect(saveConfiguration).toHaveBeenCalledExactlyOnceWith(choosing('made')),
+      );
     });
   });
 

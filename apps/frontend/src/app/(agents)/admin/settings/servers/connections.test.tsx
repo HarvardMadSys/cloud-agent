@@ -4,6 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { saveConfiguration } from '@/lib/api/adminConfiguration';
 import * as api from '@/lib/api/compute';
 import type {
   CloudLabAutoscalingSnapshot,
@@ -25,6 +26,10 @@ vi.mock('next/navigation', () => ({
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
+vi.mock('@/lib/api/adminConfiguration', async (original) => ({
+  ...(await original<typeof import('@/lib/api/adminConfiguration')>()),
+  saveConfiguration: vi.fn(),
+}));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: () => new Promise(() => {}),
 }));
@@ -38,7 +43,6 @@ vi.mock('@/lib/api/compute', async (original) => ({
   getComputeAutomaticSetup: vi.fn(),
   removeComputeConnection: vi.fn(),
   saveComputeConnection: vi.fn(),
-  setComputeSshKey: vi.fn(),
   validateComputeConnection: vi.fn(),
 }));
 
@@ -271,7 +275,7 @@ describe('Cloud accounts', () => {
       secret: 'credential-secret',
     });
     // Only an SSH key becomes the one that new servers accept.
-    expect(api.setComputeSshKey).not.toHaveBeenCalled();
+    expect(saveConfiguration).not.toHaveBeenCalled();
   });
 
   it('opens the form a link names, and any provider where it names an unknown one', async () => {
@@ -433,7 +437,7 @@ describe('SSH keys', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('servers works'));
     expect(api.generateComputeSshKey).toHaveBeenCalledWith('servers');
-    expect(api.setComputeSshKey).not.toHaveBeenCalled();
+    expect(saveConfiguration).not.toHaveBeenCalled();
   });
 
   it('chooses no key when one that is there is checked', async () => {
@@ -441,7 +445,7 @@ describe('SSH keys', () => {
     await openKeys();
     choose('spare key', 'Check');
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('spare key works'));
-    expect(api.setComputeSshKey).not.toHaveBeenCalled();
+    expect(saveConfiguration).not.toHaveBeenCalled();
   });
 
   it('says why the check of a key refuses it', async () => {
