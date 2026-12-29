@@ -189,13 +189,17 @@ function useRows(
     return removed === 'only' ? read.filter(({ sandbox }) => sandbox.archived_at) : read;
   }, [snapshot, removed]);
   const owner = useShownNames(all.map(({ sandbox }) => sandbox.user_id));
+  const silent = useSilentHosts(all);
   const rows = useMemo(
     () =>
-      selectSandboxes(all, { search, host, activity }, sort, {
-        host: (id) => servers.get(id)?.name,
-        owner,
-      }),
-    [all, search, host, activity, sort, servers, owner],
+      selectSandboxes(
+        all,
+        { search, host, activity },
+        sort,
+        { host: (id) => servers.get(id)?.name, owner },
+        silent,
+      ),
+    [all, search, host, activity, sort, servers, owner, silent],
   );
   return { all, rows };
 }
