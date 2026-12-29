@@ -1,4 +1,4 @@
-import { noUnknownCalls } from './fixture';
+import { noUnknownCalls, openWorkspace } from './fixture';
 import { expect, test } from './network-change';
 
 test.afterEach(noUnknownCalls);
@@ -30,7 +30,7 @@ for (const width of [1280, 390]) {
       return route.fulfill({ json: { thread_ids } });
     });
     await page.goto('/source');
-    await page.getByRole('button', { name: 'Open workspace' }).click();
+    await openWorkspace(page, 'Changes');
 
     await page.getByRole('button', { name: 'Side chats, 1 running' }).click();
     const menu = page.getByRole('menu', { name: 'Side chats' });

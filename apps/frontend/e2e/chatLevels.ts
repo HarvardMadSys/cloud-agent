@@ -1,6 +1,6 @@
 // What the specs of Chat's three levels share: choosing a level, and finding a step's row.
 import { expect, type Page } from '@playwright/test';
-import { view } from './fixture';
+import { openTaskSheet, view } from './fixture';
 
 export const LEVELS = ['Compact', 'Standard', 'Detailed'] as const;
 export type Level = (typeof LEVELS)[number];
@@ -8,6 +8,14 @@ export type Level = (typeof LEVELS)[number];
 export const levelControl = (page: Page) => page.getByRole('button', { name: /^Activity: / });
 
 export async function chooseLevel(page: Page, level: Level) {
+  if (page.viewportSize()!.width < 640) {
+    const sheet = await openTaskSheet(page);
+    await sheet.getByText(level, { exact: true }).click();
+    await expect(sheet.getByRole('radio', { name: level })).toBeChecked();
+    await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    return;
+  }
   await levelControl(page).click();
   await page.getByRole('menuitemradio', { name: level, exact: true }).click();
   await expect(page.getByRole('menu')).toHaveCount(0);

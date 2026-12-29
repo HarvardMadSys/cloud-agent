@@ -51,6 +51,7 @@ export const composerEn = {
   'jobPage.views': 'Run views',
   // CSS capitalizes these, so accessible names stay lowercase.
   'jobPage.view.chat': 'chat',
+  'jobPage.backToChat': 'Back to chat',
   'jobPage.view.trajectory': 'trajectory',
   'jobPage.view.context': 'context',
   'jobPage.showActivity': 'Show {name}',

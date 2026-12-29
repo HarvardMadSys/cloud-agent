@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { box, configure, emit, messageBox, noUnknownCalls } from './fixture';
+import { box, configure, emit, messageBox, noUnknownCalls, openView } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
@@ -211,7 +211,7 @@ test('on a phone the composer stays at the bottom while Context loads', async ({
     await route.fallback();
   });
   await page.goto('/source');
-  await page.getByRole('button', { name: 'context', exact: true }).click();
+  await openView(page, 'context');
   await expect(page.getByText('Loading context…')).toBeVisible();
   const dock = page.locator('[data-composer-dock]');
   const loading = await box(dock);
