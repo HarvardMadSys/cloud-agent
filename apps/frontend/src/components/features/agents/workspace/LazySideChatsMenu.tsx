@@ -6,6 +6,8 @@ import type { SideChatTab, WorkspaceTab } from './useWorkspaceTabs';
 export interface SideChatsMenuProps {
   threadId: string;
   userId?: string;
+  /** Whether the workspace is open: a list nobody sees is not read. */
+  shown: boolean;
   /** The tabs that are open. */
   chats: SideChatTab[];
   onOpen: (chat: Omit<SideChatTab, 'number'>) => void;

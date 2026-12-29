@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   cancelAgentJob,
@@ -40,11 +40,20 @@ function sideChat(thread_id: string, over: Partial<SideChatApi> = {}): SideChatA
 const onOpen = vi.fn();
 const onClose = vi.fn();
 
+const menu = (shown: boolean, chats: SideChatTab[] = []) => (
+  <SideChatsMenu
+    threadId="main"
+    userId="me"
+    shown={shown}
+    chats={chats}
+    onOpen={onOpen}
+    onClose={onClose}
+  />
+);
+
 function show(listed: SideChatApi[], chats: SideChatTab[] = []) {
   vi.mocked(listSideChats).mockResolvedValue(listed);
-  return render(
-    <SideChatsMenu threadId="main" userId="me" chats={chats} onOpen={onOpen} onClose={onClose} />,
-  );
+  return render(menu(true, chats));
 }
 
 const openMenu = async () =>
@@ -65,7 +74,10 @@ beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 it('shows nothing for a task without side chats, and a button once it has one', async () => {
   const { container } = show([]);
@@ -76,6 +88,44 @@ it('shows nothing for a task without side chats, and a button once it has one', 
   announceAgentSessionsChanged({ threadIds: ['one'] });
 
   expect(await screen.findByRole('button', { name: 'Side chats' })).toBeVisible();
+});
+
+it('reads the list as the workspace opens, and again only while there is a side chat', async () => {
+  vi.useFakeTimers();
+  const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  vi.mocked(listSideChats).mockResolvedValue([]);
+  const { rerender } = render(menu(false));
+  announceAgentSessionsChanged({ threadIds: ['one'] });
+  await wait(120_000);
+  expect(listSideChats).not.toHaveBeenCalled();
+
+  rerender(menu(true));
+  await wait(120_000);
+  expect(listSideChats).toHaveBeenCalledOnce();
+
+  vi.mocked(listSideChats).mockResolvedValue([sideChat('one')]);
+  announceAgentSessionsChanged({ threadIds: ['one'] });
+  await wait(0);
+  await wait(20_000);
+  expect(listSideChats).toHaveBeenCalledTimes(3);
+
+  rerender(menu(false));
+  await wait(120_000);
+  expect(listSideChats).toHaveBeenCalledTimes(3);
+});
+
+it('tells side chats without a text of their own apart by their time', async () => {
+  const untold = { first_message: null, last_activity_at: '2026-12-29T10:00:00' };
+  const review = `${REVIEW_OPENING} o/r.`;
+  show([
+    sideChat('one', untold),
+    sideChat('two', { first_message: review, last_activity_at: '2026-12-28T09:05:00' }),
+  ]);
+  await openMenu();
+
+  const names = screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'));
+  expect(names).toContain('Delete Side chat · Dec 29, 10:00 AM');
+  expect(names).toContain('Delete Review · Dec 28, 9:05 AM');
 });
 
 it('opens a side chat this browser does not know in a tab of its own', async () => {
@@ -116,7 +166,7 @@ it('names a review as one, and opens it with the prompt its fix needs', async ()
   show([sideChat('one', { first_message: prompt.slice(0, 60) })]);
   await openMenu();
 
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Review' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: /^Review · / }));
 
   await waitFor(() =>
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ reviewPrompt: prompt })),
@@ -155,6 +205,8 @@ it('deletes one after a yes, and closes its tab', async () => {
   await waitFor(() => expect(onClose).toHaveBeenCalledWith('side-chat-a'));
   expect(deleteAgentSessions).toHaveBeenLastCalledWith(['one']);
   expect(sideChatTabOf('me', 'main', 'one')).toBeNull();
+  // Another window that has it open must not take it for one yet to be made.
+  expect(record('side-chat-a')).toEqual({ deletedAt: expect.any(Number) });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await openMenu();
   expect(screen.queryByRole('menuitem', { name: 'Question of one' })).toBeNull();

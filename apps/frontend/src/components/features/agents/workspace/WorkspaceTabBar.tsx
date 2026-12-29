@@ -81,6 +81,7 @@ export function WorkspaceTabBar({
   chats,
   threadId,
   userId,
+  open,
   diffCount,
   onSelect,
   onAdd,
@@ -93,6 +94,8 @@ export function WorkspaceTabBar({
   chats: SideChatTab[];
   threadId: string;
   userId?: string;
+  /** Whether the workspace is open; it stays mounted while closed. */
+  open: boolean;
   diffCount: number;
   onSelect: (tab: WorkspaceTab) => void;
   onAdd: (kept?: Omit<SideChatTab, 'number'>) => WorkspaceTab;
@@ -198,6 +201,7 @@ export function WorkspaceTabBar({
           <SideChatsMenu
             threadId={threadId}
             userId={userId}
+            shown={open}
             chats={chats}
             onOpen={(chat) => setFocusTab(onAdd(chat))}
             onClose={onClose}

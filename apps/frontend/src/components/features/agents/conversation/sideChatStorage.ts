@@ -48,8 +48,31 @@ export function keepSideChat(
   );
 }
 
-export function forgetSideChat(userId: string, threadId: string, sideId: string) {
-  localStorage.removeItem(sideChatKeys(userId, threadId, sideId).session);
+const DELETED_KEPT = 100;
+
+/** When the side chat of a record was deleted; 0 for one that was not. */
+export function deletedAt(raw: string | null): number {
+  try {
+    const at = (JSON.parse(raw ?? '') as { deletedAt?: unknown } | null)?.deletedAt;
+    return typeof at === 'number' ? at : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Leave in a side chat's record that it was deleted. A tab that finds no record makes a new chat,
+ * and another window may still have this one's tab open. The oldest marks go once there are many.
+ */
+export function markSideChatDeleted(key: string) {
+  localStorage.setItem(key, JSON.stringify({ deletedAt: Date.now() }));
+  Object.keys(localStorage)
+    .filter((other) => other.startsWith('agents.sideChat.session.'))
+    .map((other) => ({ other, at: deletedAt(localStorage.getItem(other)) }))
+    .filter(({ at }) => at > 0)
+    .sort((a, b) => b.at - a.at)
+    .slice(DELETED_KEPT)
+    .forEach(({ other }) => localStorage.removeItem(other));
 }
 
 export function clearSideChatDrafts(userId?: string): void {

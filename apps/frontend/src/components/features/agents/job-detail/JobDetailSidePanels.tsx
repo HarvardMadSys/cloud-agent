@@ -209,6 +209,7 @@ function WorkspacePanelsView({
         chats={chats}
         threadId={threadId}
         userId={userId}
+        open={open}
         diffCount={changedFileCount(job)}
         onSelect={onSelect}
         onAdd={onAddChat}

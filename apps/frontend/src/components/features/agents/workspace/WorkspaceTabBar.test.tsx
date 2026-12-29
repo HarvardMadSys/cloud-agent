@@ -23,6 +23,7 @@ function WorkspaceTabs({ initialChats = [] }: { initialChats?: SideChatTab[] }) 
         selected={selected}
         chats={chats}
         threadId="main"
+        open
         diffCount={3}
         onSelect={setSelected}
         onAdd={() => {
@@ -81,6 +82,7 @@ it('always offers the environment entry without a feature flag, and no Context t
       selected="git"
       chats={[]}
       threadId="main"
+      open
       diffCount={0}
       onSelect={() => {}}
       onAdd={() => 'git'}
@@ -120,6 +122,7 @@ function Bar(props: { fullScreen?: boolean; onToggleFullScreen?: () => void }) {
       selected="git"
       chats={[]}
       threadId="main"
+      open
       diffCount={0}
       onSelect={() => {}}
       onAdd={() => 'git'}
@@ -161,6 +164,7 @@ describe('in Chinese', () => {
           selected="git"
           chats={[]}
           threadId="main"
+          open
           diffCount={0}
           onSelect={() => {}}
           onAdd={() => 'git'}
