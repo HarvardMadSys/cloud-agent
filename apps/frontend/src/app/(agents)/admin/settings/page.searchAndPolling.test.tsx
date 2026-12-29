@@ -42,7 +42,6 @@ import {
   sandboxArchiveSettings,
 } from './settingsTestFixtures';
 import { saveBar } from '@/components/features/admin/values/editingTestHelpers';
-import { applyChanges } from '@/test/reviewedSettings';
 import { deferred } from '@/test/deferred';
 import { followAddressBar } from '../searchParamsTestFixtures';
 
