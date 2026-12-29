@@ -1164,10 +1164,12 @@ shows:
   "whole UTC days" under the cost. `provided_cost.by_day` has the cost and the
   requests of each of these days, and today's so far. A request of a model
   without a listed price is recorded at no cost. `unpriced_requests` counts
-  these requests, in total and for each day, and the page says that they have
-  no price instead of showing a cost of zero. It goes by the prices listed now,
-  so it leaves out a model that got a price since and one taken off its
-  connection. The cost is not a bill, and a turn on an owner's own connection
+  these requests, in total and for each day. It goes by the prices listed now,
+  so it leaves out a model that got a price since, one taken off its
+  connection, and a request on the same day as a priced one of the same
+  account, model and connection. It counts a model that was listed at a price
+  of zero and is listed without one now. The cost is not a bill, and a turn on
+  an owner's own connection
   is not in it. A selection narrowed by agent or repository has no cost,
   because the relay records neither. The cost's change is from as many whole
   UTC days just before its own (`provided_cost.previous`): the window before a
