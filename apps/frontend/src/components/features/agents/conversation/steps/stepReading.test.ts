@@ -364,6 +364,27 @@ describe('files', () => {
     ).toMatchObject({ title: 'Edit a.ts, b.ts', result: '+1 −1' });
   });
 
+  it('reads a change by Codex the same way', () => {
+    const changed = (...changes: unknown[]) =>
+      read({ name: 'fileChange', input: { changes } }, { output: { status: 'completed' } });
+    const edited = {
+      path: '/workspace/a.ts',
+      kind: { type: 'update', move_path: null },
+      diff: '--- a.ts\n+++ a.ts\n@@ -1,2 +1,3 @@\n one\n--- two\n+2\n+three\n',
+    };
+    const added = { path: '/workspace/n.ts', kind: { type: 'add' }, diff: 'a\nb\n' };
+    const deleted = { path: '/workspace/b.ts', kind: { type: 'delete' }, diff: 'gone\n' };
+    expect(changed(edited)).toMatchObject({
+      title: 'Edit a.ts',
+      result: '+2 −1',
+      icon: 'edit',
+      summary: 'fileChange: /workspace/a.ts',
+    });
+    expect(changed(added)).toMatchObject({ title: 'Create n.ts', result: '+2' });
+    expect(changed(deleted)).toMatchObject({ title: 'Delete b.ts', result: '−1' });
+    expect(changed(edited, added)).toMatchObject({ title: 'Edit a.ts, n.ts', result: '+4 −1' });
+  });
+
   it('gives the reason an edit failed, in place of its lines', () => {
     const refused: Fields = {
       output: '<tool_use_error>String to replace not found in file.\nString: x</tool_use_error>',

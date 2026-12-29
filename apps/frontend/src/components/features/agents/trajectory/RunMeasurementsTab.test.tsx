@@ -2,42 +2,35 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useState, type ComponentProps } from 'react';
+import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import {
   getAgentAttemptTrajectory,
-  getAgentTrajectoryTimings,
   type AgentAttemptTrajectoryApi,
   type AgentJobApi,
 } from '@/lib/api/agents';
 import { readAnswered } from '@/lib/api/serverReach';
+import type { AttemptLog } from '@/lib/trajectory/spans';
 import { APIError } from '@/lib/utils/errors';
 import { jobRow } from '@/test/agentJobs';
 import { deferred } from '@/test/deferred';
-import { storedOnClock as record } from '@/test/storedEvents';
-import { attemptTrajectory, observed, span } from '@/test/trajectories';
+import { attemptLog, attemptTrajectory, call, observed, span } from '@/test/trajectories';
 import { AgentReadProvider } from '../AgentReadProvider';
-import { ConversationMetricsProvider } from '../job-detail/conversationMetrics';
 import { RunDetails } from './RunDetails';
 import { StepTabs } from './StepDetailParts';
 import { RUN_TABS, type RunTab } from './trajectoryInspectorTabs';
-import type { StoredEvent } from './trajectorySteps';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/lib/api/agents', () => ({
-  AGENT_TRAJECTORY_TIMING_BATCH_SIZE: 100,
   getAgentAttemptTrajectory: vi.fn(),
   getAgentJobUsage: () => new Promise(() => {}),
-  getAgentTrajectoryTimings: vi.fn(),
 }));
 
 const read = vi.mocked(getAgentAttemptTrajectory);
-const timings = vi.mocked(getAgentTrajectoryTimings);
 
 beforeEach(() => {
   read.mockReset();
-  timings.mockReset();
 });
 afterEach(cleanup);
 
@@ -60,12 +53,19 @@ const MEASURED = [
 const trajectory = (attemptId: number, spans = MEASURED) =>
   attemptTrajectory(attemptId, { duration_ms: 10_000, tool_time_ms: 3000, spans });
 
-const calls = (attempt_id: number) => [
-  record(1, 'tool_use', { id: 'c1', name: 'Bash', input: { command: 'make' } }, { attempt_id }),
-  record(4, 'tool_result', { tool_use_id: 'c1', content: 'ok' }, { attempt_id }),
-];
+/** The attempts `ids` of the turn as the page has read them, each with one call unless told. */
+const attemptsOf = (ids: number[], made = true): AttemptLog[] =>
+  ids.map((attempt_id, index) =>
+    attemptLog(
+      made
+        ? [call('Bash', { command: 'make' }, 'ok', { duration_ms: 3000, facts: { call_id: 'c1' } })]
+        : [],
+      { attempt_id, attempt_no: index + 1, job_id: 'job-1', duration_ms: 10_000 },
+    ),
+  );
 
-/** A turn as the conversation lists it: its attempts are numbered by the timing read alone. */
+const NO_CALLS = attemptsOf([7], false);
+
 const row = (fields: Partial<AgentJobApi> = {}): AgentJobApi =>
   jobRow({
     id: 'job-1',
@@ -73,66 +73,41 @@ const row = (fields: Partial<AgentJobApi> = {}): AgentJobApi =>
     turn_no: 1,
     revision: 1,
     state: 'succeeded',
-    attempt_telemetry: [],
     ...fields,
   });
 
 interface Shown {
   job?: AgentJobApi;
-  events?: StoredEvent[];
-  eventsLoading?: boolean;
-  eventsFailed?: boolean;
+  attempts?: AttemptLog[];
+  loading?: boolean;
+  failed?: boolean;
+  tab?: RunTab;
+  onSelectTab?: (tab: RunTab) => void;
 }
 
-function panel(
-  { job = row(), events = [], ...reading }: Shown,
-  jobs: AgentJobApi[],
-  tabs: Pick<ComponentProps<typeof RunDetails>, 'tab' | 'onSelectTab'> = {
-    tab: 'measurements',
-    onSelectTab: vi.fn(),
-  },
-) {
-  return (
-    <AgentReadProvider>
-      <ConversationMetricsProvider
-        job={{ state: 'done', conversationState: 'idle' }}
-        jobs={jobs}
-        getSteps={() => []}
-      >
-        <RunDetails
-          jobId="job-1"
-          turnNo={1}
-          onOpenGitDiff={() => {}}
-          {...{ job, events, ...tabs, ...reading }}
-        />
-      </ConversationMetricsProvider>
-    </AgentReadProvider>
-  );
-}
+const Panel = (shown: Shown) => (
+  <AgentReadProvider>
+    <RunDetails
+      jobId="job-1"
+      turnNo={1}
+      tab="measurements"
+      attempts={[]}
+      onSelectTab={vi.fn()}
+      onOpenGitDiff={vi.fn()}
+      {...shown}
+    />
+  </AgentReadProvider>
+);
 
-/** `ids` are the turn's attempts in order, as the timing read lists them. */
+/** `ids` are the turn's attempts in order. */
 async function show(ids: number[], shown: Shown = {}) {
-  timings.mockImplementation(async (jobIds) => ({
-    jobs: jobIds.map((job_id) => ({
-      job_id,
-      attempts: ids.map((attempt_id, index) => ({
-        attempt_id,
-        attempt_no: index + 1,
-        status: 'finished',
-        continuity_mode: null,
-        context_status: null,
-        started_at: null,
-        finished_at: null,
-        duration_ms: 10_000,
-        tool_time_ms: null,
-        tool_timing_exact: false,
-      })),
-    })),
-  }));
-  const draw = (next: Shown) => {
-    const given = { job: row({ current_attempt_id: ids.at(-1) ?? null }), ...next };
-    return panel({ events: ids.flatMap(calls), ...given }, [given.job]);
-  };
+  const draw = (next: Shown) => (
+    <Panel
+      job={row({ current_attempt_id: ids.at(-1) ?? null })}
+      attempts={attemptsOf(ids)}
+      {...next}
+    />
+  );
   const view = render(draw(shown));
   await act(async () => {});
   return (next: Shown) => act(async () => view.rerender(draw(next)));
@@ -171,7 +146,7 @@ it('lists the calls while the figures load, and offers to read them again when t
   read.mockReturnValueOnce(figures.promise);
   await show([7]);
   expect(screen.getByRole('status')).toHaveTextContent('Loading this run’s details…');
-  // The records still say which calls were made and how long they took.
+  // The page knows which calls were made and how long they took.
   const table = screen.getByRole('region', { name: 'Tool call measurements' });
   expect(within(table).getByText('3s')).toBeInTheDocument();
 
@@ -216,7 +191,7 @@ it('refuses the figures of another attempt', async () => {
 
 it('says what was not measured and that no call was made', async () => {
   read.mockResolvedValue(trajectory(7, []));
-  await show([7], { events: [] });
+  await show([7], { attempts: NO_CALLS });
 
   expect(await screen.findByText('CPU and memory were not measured.')).toBeInTheDocument();
   expect(screen.getByText('No tool calls were recorded.')).toBeInTheDocument();
@@ -224,7 +199,7 @@ it('says what was not measured and that no call was made', async () => {
 
 it('does not say that no call was made when the sandbox measured one', async () => {
   read.mockResolvedValue(trajectory(7));
-  await show([7], { events: [] });
+  await show([7], { attempts: NO_CALLS });
 
   expect(await screen.findByText('/usr/bin/make')).toBeInTheDocument();
   expect(screen.queryByText('No tool calls were recorded.')).not.toBeInTheDocument();
@@ -237,13 +212,14 @@ it('reads nothing for a run without an attempt', async () => {
   expect(read).not.toHaveBeenCalled();
 });
 
-it('lists the attempt the row names when neither the timings nor the events came', async () => {
-  timings.mockRejectedValue(new APIError('INTERNAL_ERROR', 'No', 500));
-  read.mockResolvedValue(trajectory(7));
-  const job = row({ current_attempt_id: 7 });
-  render(panel({ job }, [job]));
-  expect(await screen.findByText('/usr/bin/make')).toBeInTheDocument();
-  expect(screen.queryByText('This run has no recorded attempts.')).toBeNull();
+it('lists the attempt the row names, by its id, before the page has read it', async () => {
+  read.mockImplementation(async (_job, attemptId) => trajectory(attemptId));
+  await show([41], { job: row({ current_attempt_id: 43 }) });
+
+  expect(await screen.findAllByText('/usr/bin/make')).toHaveLength(2);
+  expect(
+    screen.getAllByRole('heading', { name: /^Attempt/ }).map((title) => title.textContent),
+  ).toEqual(['Attempt 1', 'Attempt ID 43']);
 });
 
 it('moves the focus to the tab that "Open tab" opens', async () => {
@@ -253,7 +229,7 @@ it('moves the focus to the tab that "Open tab" opens', async () => {
     return (
       <>
         <StepTabs idPrefix="run-job-1" tabs={RUN_TABS} active={tab} onSelect={setTab} />
-        {panel({}, [row()], { tab, onSelectTab: setTab })}
+        <Panel job={row()} tab={tab} onSelectTab={setTab} />
       </>
     );
   }
@@ -263,25 +239,6 @@ it('moves the focus to the tab that "Open tab" opens', async () => {
     .closest('section') as HTMLElement;
   fireEvent.click(within(section).getByRole('button', { name: 'Open tab' }));
   expect(screen.getByRole('tab', { name: 'Measurements' })).toHaveFocus();
-});
-
-it('lists an attempt of an earlier turn that stored no event, by its number', async () => {
-  read.mockImplementation(async (_job, attemptId) => trajectory(attemptId));
-  await show([41, 43], { events: calls(43) });
-
-  expect(await screen.findByRole('heading', { name: 'Attempt 1' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: 'Attempt 2' })).toBeInTheDocument();
-  expect(screen.queryByText(/Attempt ID/)).not.toBeInTheDocument();
-});
-
-it('keeps the numbers while the attempts’ timing is read again', async () => {
-  read.mockImplementation(async (_job, attemptId) => trajectory(attemptId));
-  const update = await show([41, 43]);
-  timings.mockReturnValue(new Promise(() => {}));
-
-  await update({ job: row({ revision: 2, current_attempt_id: 43 }) });
-  expect(screen.getByRole('heading', { name: 'Attempt 1' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: 'Attempt 2' })).toBeInTheDocument();
 });
 
 it('says of a running attempt that its figures are still to come', async () => {
@@ -324,22 +281,22 @@ it('keeps the opened calls when the run ends, and reads only the attempt that ra
   expect(call.open).toBe(true);
 });
 
-it('does not say that no call was made before the events are read', async () => {
+it('does not say that no call was made before the turn is read', async () => {
   read.mockResolvedValue(trajectory(7, []));
-  const update = await show([7], { events: [], eventsLoading: true });
+  const update = await show([7], { attempts: NO_CALLS, loading: true });
   expect(screen.queryByText('No tool calls were recorded.')).not.toBeInTheDocument();
   expect(screen.getByText('Loading this run’s details…')).toBeInTheDocument();
 
-  await update({ events: [], eventsFailed: true });
+  await update({ attempts: NO_CALLS, failed: true });
   expect(screen.queryByText('No tool calls were recorded.')).not.toBeInTheDocument();
   expect(screen.getByText(/records could not all be read/)).toBeInTheDocument();
 
-  await update({ events: [] });
+  await update({ attempts: NO_CALLS });
   expect(screen.getByText('No tool calls were recorded.')).toBeInTheDocument();
 });
 
-it('does not say that a run has no attempts before the events are read', async () => {
-  await show([], { events: [], eventsLoading: true });
+it('does not say that a run has no attempts before the turn is read', async () => {
+  await show([], { loading: true });
 
   expect(screen.queryByText('This run has no recorded attempts.')).not.toBeInTheDocument();
   expect(screen.getByText('Loading this run’s details…')).toBeInTheDocument();

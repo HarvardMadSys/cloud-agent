@@ -1,14 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { jobRow } from '@/test/agentJobs';
+import { attemptLog, text } from '@/test/trajectories';
 import type { TrajectoryStep } from '../trajectory/trajectorySteps';
-import {
-  copiedRows,
-  forkAnchorOf,
-  inheritedContext,
-  inheritedEvents,
-  withInheritedSteps,
-} from './forkLineage';
+import { copiedRows, forkAnchorOf, inheritedSteps, withInheritedSteps } from './forkLineage';
 
 const ROWS = [
   jobRow({ id: 'own-3', turn_no: 3, task_prompt: 'Own turn' }),
@@ -22,10 +16,6 @@ const ROWS = [
   }),
 ];
 
-function event(id: number, jobId: string, turnNo: number): AgentThreadEventApi {
-  return { id, job_id: jobId, turn_no: turnNo } as AgentThreadEventApi;
-}
-
 describe('a fork’s lineage', () => {
   it('lists the copied rows oldest first', () => {
     expect(copiedRows(ROWS).map((row) => row.id)).toEqual(['copy-1', 'copy-2']);
@@ -38,18 +28,15 @@ describe('a fork’s lineage', () => {
     expect(forkAnchorOf({}, [])).toBeUndefined();
   });
 
-  it('keeps a parent’s events only up to the fork point', () => {
-    const events = [event(1, 'parent-1', 1), event(2, 'parent-2', 2), event(3, 'parent-3', 3)];
-    expect(inheritedEvents(events, 2).map((item) => item.id)).toEqual([1, 2]);
-  });
-
-  it('names each inherited prompt by the job its events name, else by the row it copies', () => {
-    const context = inheritedContext(copiedRows(ROWS), [event(9, 'grandparent-1', 1)]);
-    expect(context.inputs).toEqual([
-      { jobId: 'grandparent-1', turnNo: 1, text: 'First', at: '2026-12-01T00:00:00Z' },
-      { jobId: 'parent-2', turnNo: 2, text: 'Second', at: null },
+  it('gives each inherited prompt to the turn that ran it, else to the one its row copies', () => {
+    const ran = attemptLog([text('Done')], { job_id: 'grandparent-1', turn_no: 1 });
+    const steps = inheritedSteps([ran], copiedRows(ROWS));
+    expect(steps.map(({ jobId, turnNo, detail }) => [jobId, turnNo, detail])).toEqual([
+      ['grandparent-1', 1, 'First'],
+      ['grandparent-1', 1, 'Done'],
+      ['parent-2', 2, 'Second'],
     ]);
-    expect(context.isAttemptActive('parent-2', 1)).toBe(false);
+    expect(steps[0].at).toBe('2026-12-01T00:00:00Z');
   });
 
   it('puts inherited steps first and drops the copied rows’ own steps', () => {

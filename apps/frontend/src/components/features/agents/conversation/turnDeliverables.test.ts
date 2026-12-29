@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
-import { createRecordedOutputsSelector } from './recordedTurnOutputs';
+import type { AgentJobApi } from '@/lib/api/agents';
+import type { AttemptLog, ToldSpan } from '@/lib/trajectory/spans';
+import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
+import { attemptLog, happened, text, told } from '@/test/trajectories';
+import { createRecordedOutputsReader } from './recordedTurnOutputs';
+
+type Told = ReturnType<typeof told>;
 
 const JOB: Pick<AgentJobApi, 'id' | 'state' | 'published_pr_url' | 'current_attempt_id'> = {
   id: 'old-turn',
@@ -23,28 +28,19 @@ function patch(path = 'src/app.tsx'): string {
   ].join('\n');
 }
 
-/** One turn's outputs, read the way the job page reads them. */
-function recordedTurnOutputs(
-  job: typeof JOB,
-  events: readonly (AgentJobEventApi | AgentThreadEventApi)[],
-) {
-  return createRecordedOutputsSelector().select([job], events).get(job.id) ?? null;
-}
-
-function event(text: string, seq = 1): AgentJobEventApi {
-  return {
-    id: seq,
-    attempt_id: 2,
-    seq,
-    event_type: 'diff',
-    payload: { text },
-    created_at: null,
-  };
-}
+const diff = (output: unknown, fields: Partial<ToldSpan> = {}) =>
+  happened('diff', {}, { output, ...fields });
+/** The attempt that `JOB` ended with, unless `fields` name another. */
+const log = (spans: Told[], fields: Partial<AttemptLog> = {}) =>
+  attemptLog(spans, { job_id: JOB.id, attempt_id: 2, ...fields });
+const held = (...logs: AttemptLog[]) => withRead(NO_TRAJECTORY, logs);
+/** The outputs of `job` alone, whose attempt recorded `spans`. */
+const outputsOf = (job: typeof JOB, spans: Told[]) =>
+  createRecordedOutputsReader()([job], held(log(spans, { job_id: job.id }))).get(job.id) ?? null;
 
 describe('recorded turn outputs', () => {
   it('keeps the producing turn identity and exact recorded file lines', () => {
-    const outputs = recordedTurnOutputs(JOB, [event(patch())]);
+    const outputs = outputsOf(JOB, [diff(patch())]);
     expect(outputs).toEqual({
       jobId: 'old-turn',
       files: [
@@ -62,71 +58,61 @@ describe('recorded turn outputs', () => {
   });
 
   it('does not attach another turn or a superseded attempt to a historical result', () => {
-    const foreign: AgentThreadEventApi = {
-      ...event(patch('later-turn.tsx'), 5),
-      job_id: 'later-turn',
-      turn_no: 2,
-    };
-    const superseded = { ...event(patch('superseded.tsx'), 8), attempt_id: 1 };
-    expect(recordedTurnOutputs(JOB, [foreign, superseded, event(patch())])?.files).toEqual([
+    const others = [
+      log([diff(patch('later-turn.tsx'))], { job_id: 'later-turn', attempt_id: 5 }),
+      log([diff(patch('superseded.tsx'))], { attempt_id: 1 }),
+    ];
+    const read = createRecordedOutputsReader();
+    expect(read([JOB], held(...others, log([diff(patch())]))).get(JOB.id)?.files).toEqual([
       expect.objectContaining({ path: 'src/app.tsx' }),
     ]);
-    expect(recordedTurnOutputs(JOB, [foreign, superseded])).toBeNull();
+    expect(read([JOB], held(...others)).get(JOB.id)).toBeNull();
   });
 
-  it('selects the newest snapshot by stored sequence and does not combine incremental snapshots', () => {
-    const outputs = recordedTurnOutputs(JOB, [
-      event(patch('newest.tsx'), 3),
-      event(patch('earlier.tsx'), 1),
-    ]);
+  it('takes the newest snapshot and does not combine it with an earlier one', () => {
+    const outputs = outputsOf(JOB, [diff(patch('earlier.tsx')), diff(patch('newest.tsx'))]);
     expect(outputs?.files.map((file) => file.path)).toEqual(['newest.tsx']);
-  });
-
-  it('does not resurrect an earlier diff when the latest native snapshot has no patch', () => {
-    const marker = { ...event('', 3), payload: { changed: true } };
-    expect(recordedTurnOutputs(JOB, [event(patch()), marker])).toBeNull();
   });
 
   it.each(['queued', 'running'] as const)(
     'does not advertise outputs while a turn is %s',
     (state) => {
       expect(
-        recordedTurnOutputs({ ...JOB, state, published_pr_url: 'https://github.com/a/b/pull/1' }, [
-          event(patch()),
+        outputsOf({ ...JOB, state, published_pr_url: 'https://github.com/a/b/pull/1' }, [
+          diff(patch()),
         ]),
       ).toBeNull();
     },
   );
 
   it('keeps direct recorded PRs usable when no native file diff exists', () => {
-    expect(
-      recordedTurnOutputs({ ...JOB, published_pr_url: 'https://github.com/a/b/pull/1' }, []),
-    ).toEqual({ jobId: 'old-turn', files: [], prUrl: 'https://github.com/a/b/pull/1' });
+    expect(outputsOf({ ...JOB, published_pr_url: 'https://github.com/a/b/pull/1' }, [])).toEqual({
+      jobId: 'old-turn',
+      files: [],
+      prUrl: 'https://github.com/a/b/pull/1',
+    });
   });
 
   it('ignores prose, generated artifact guesses, and unsafe link schemes', () => {
     expect(
-      recordedTurnOutputs({ ...JOB, published_pr_url: 'javascript:alert(1)' }, [
-        { ...event('Created src/app.tsx and report.png'), event_type: 'message' },
+      outputsOf({ ...JOB, published_pr_url: 'javascript:alert(1)' }, [
+        text('Created src/app.tsx and report.png'),
       ]),
     ).toBeNull();
   });
 
-  it('rejects clipped previews even when an early hunk looks complete', () => {
-    expect(recordedTurnOutputs(JOB, [event(patch().padEnd(4000, ' '))])).toBeNull();
-    expect(
-      recordedTurnOutputs(JOB, [
-        { ...event(patch()), payload: { text: patch(), truncated: true } },
-      ]),
-    ).toBeNull();
-    expect(recordedTurnOutputs(JOB, [event(patch().replace('+new\n', ''))])).toBeNull();
+  it.each<[string, Told]>([
+    ['as long as a preview may be', diff(patch().padEnd(4000, ' '))],
+    ['said to be cut', diff(patch(), { facts: { output_truncated: true } })],
+    ['without the end of its hunk', diff(patch().replace('+new\n', ''))],
+    ['that only says something changed', diff(null, { data: { changed: true } })],
+  ])('rejects a diff %s, and goes back to no earlier one', (_which, last) => {
+    expect(outputsOf(JOB, [diff(patch()), last])).toBeNull();
   });
 
   it('rejects bare change markers that cannot form an accurate action', () => {
-    expect(
-      recordedTurnOutputs(JOB, [event('diff --git "a/spaced file.ts" "b/spaced file.ts"')]),
-    ).toBeNull();
-    expect(recordedTurnOutputs(JOB, [event('diff --git a/file.ts b/file.ts')])).toBeNull();
+    expect(outputsOf(JOB, [diff('diff --git "a/spaced file.ts" "b/spaced file.ts"')])).toBeNull();
+    expect(outputsOf(JOB, [diff('diff --git a/file.ts b/file.ts')])).toBeNull();
   });
 
   it('names a file Git quoted by its decoded path, wherever it is listed', () => {
@@ -140,19 +126,19 @@ describe('recorded turn outputs', () => {
       '+hello world',
       '',
     ].join('\n');
-    expect(recordedTurnOutputs(JOB, [event(`${patch()}${quoted}`)])?.files).toEqual([
+    expect(outputsOf(JOB, [diff(`${patch()}${quoted}`)])?.files).toEqual([
       expect.objectContaining({ path: 'src/app.tsx', add: 1, del: 1 }),
       expect.objectContaining({ path: '文档.md', add: 1, del: 1 }),
     ]);
-    expect(recordedTurnOutputs(JOB, [event(`${quoted}${patch()}`)])?.files).toEqual([
+    expect(outputsOf(JOB, [diff(`${quoted}${patch()}`)])?.files).toEqual([
       expect.objectContaining({ path: '文档.md', add: 1, del: 1 }),
       expect.objectContaining({ path: 'src/app.tsx', add: 1, del: 1 }),
     ]);
   });
 
   it('rejects ambiguous paths and repeated file snapshots rather than opening the wrong file', () => {
-    expect(recordedTurnOutputs(JOB, [event(patch('folder b/nested/file.ts'))])).toBeNull();
-    expect(recordedTurnOutputs(JOB, [event(`${patch()}${patch()}`)])).toBeNull();
+    expect(outputsOf(JOB, [diff(patch('folder b/nested/file.ts'))])).toBeNull();
+    expect(outputsOf(JOB, [diff(`${patch()}${patch()}`)])).toBeNull();
   });
 
   it('retains binary changes without inventing zero additions or removals', () => {
@@ -161,254 +147,91 @@ describe('recorded turn outputs', () => {
       'index 111..222 100644',
       'Binary files a/artifact.png and b/artifact.png differ',
     ].join('\n');
-    expect(recordedTurnOutputs(JOB, [event(binary)])?.files).toEqual([
+    expect(outputsOf(JOB, [diff(binary)])?.files).toEqual([
       { path: 'artifact.png', lines: [{ marker: 'ctx', text: binary.split('\n')[2] }] },
     ]);
   });
 
   it('does not misattribute attempt-scoped output when attempt identity is unknown', () => {
-    expect(recordedTurnOutputs({ ...JOB, current_attempt_id: null }, [event(patch())])).toBeNull();
+    expect(outputsOf({ ...JOB, current_attempt_id: null }, [diff(patch())])).toBeNull();
   });
 });
 
-describe('recorded outputs selector', () => {
-  it('matches per-turn selection for labelled and unlabelled events, including equal sequences', () => {
-    const selector = createRecordedOutputsSelector();
-    const jobs = [
-      JOB,
-      { ...JOB, id: 'later-turn' },
-      { ...JOB, current_attempt_id: null, id: 'unknown' },
-    ];
-    const labelled: AgentThreadEventApi = {
-      ...event(patch('labelled.tsx'), 5),
-      job_id: JOB.id,
-      turn_no: 1,
-    };
-    const unlabelled = event(patch('unlabelled.tsx'), 5);
-    const foreign: AgentThreadEventApi = {
-      ...event(patch('foreign.tsx'), 8),
-      job_id: 'foreign',
-      turn_no: 3,
-    };
-    const superseded = { ...event(patch('superseded.tsx'), 9), attempt_id: 1 };
+describe('the outputs of a conversation, read again and again', () => {
+  const reader = createRecordedOutputsReader;
 
-    for (const events of [
-      [labelled, unlabelled, foreign, superseded],
-      [unlabelled, labelled, foreign, superseded],
-    ]) {
-      expect(selector.select(jobs, events)).toEqual(
-        new Map(jobs.map((job) => [job.id, recordedTurnOutputs(job, events)])),
-      );
-    }
-    expect(selector.select(jobs, [labelled, unlabelled]).get(JOB.id)?.files[0].path).toBe(
-      'labelled.tsx',
-    );
-    expect(selector.select(jobs, [unlabelled, labelled]).get(JOB.id)?.files[0].path).toBe(
-      'unlabelled.tsx',
-    );
+  it('are each turn’s own, and their objects stay while another turn streams', () => {
+    const read = reader();
+    const later = { ...JOB, id: 'later-turn', state: 'running' as const };
+    const done = log([diff(patch())]);
+    const running = log([text('Loo', { state: 'open' })], { job_id: later.id, status: 'running' });
+    const before = read([JOB, later], held(done, running));
+    const more = { ...running, spans: [{ ...running.spans[0], output: 'Looking' }] };
+    const after = read([{ ...JOB }, later], held(done, more));
+
+    expect(before.get(JOB.id)?.files[0].path).toBe('src/app.tsx');
+    expect(after.get(JOB.id)).toBe(before.get(JOB.id));
+    expect(after.get(later.id)).toBeNull();
   });
 
-  it('keeps historical output, file, and line references when unrelated events stream', () => {
-    const selector = createRecordedOutputsSelector();
-    const diff: AgentThreadEventApi = { ...event(patch()), job_id: JOB.id, turn_no: 1 };
-    const original = selector.select([JOB], [diff]).get(JOB.id);
-    const message = { ...event('streaming', 2), event_type: 'message' };
-    const foreign: AgentThreadEventApi = {
-      ...event(patch('foreign.tsx'), 3),
-      job_id: 'other-turn',
-      turn_no: 2,
-    };
-    const updated = selector.select([{ ...JOB }], [diff, message, foreign]).get(JOB.id);
+  it('follow a newer diff, and a diff that is told again', () => {
+    const read = reader();
+    const pathOf = (...spans: Told[]) =>
+      read([JOB], held(log(spans)))
+        .get(JOB.id)
+        ?.files.map(({ path }) => path);
+    const first = diff(patch('first.tsx'));
 
-    expect(updated).toBe(original);
-    expect(updated?.files).toBe(original?.files);
-    expect(updated?.files[0]).toBe(original?.files[0]);
-    expect(updated?.files[0].lines).toBe(original?.files[0].lines);
+    expect(pathOf(first)).toEqual(['first.tsx']);
+    expect(pathOf(first, diff(patch('latest.tsx')))).toEqual(['latest.tsx']);
+    expect(pathOf(first, diff(patch('replacement.tsx')))).toEqual(['replacement.tsx']);
+    expect(pathOf(first)).toEqual(['first.tsx']);
   });
 
-  it('refreshes a new latest snapshot and a replacement event with the same stored id', () => {
-    const selector = createRecordedOutputsSelector();
-    const first = event(patch('first.tsx'));
-    const original = selector.select([JOB], [first]).get(JOB.id);
-    const latest = event(patch('latest.tsx'), 2);
-    const updated = selector.select([JOB], [first, latest]).get(JOB.id);
-    const replacement = { ...latest, payload: { text: patch('replacement.tsx') } };
-    const replaced = selector.select([JOB], [first, replacement]).get(JOB.id);
-
-    expect(updated).not.toBe(original);
-    expect(updated?.files[0].path).toBe('latest.tsx');
-    expect(replaced).not.toBe(updated);
-    expect(replaced?.files).not.toBe(updated?.files);
-    expect(replaced?.files[0].path).toBe('replacement.tsx');
-    expect(selector.select([JOB], [first]).get(JOB.id)?.files[0].path).toBe('first.tsx');
-  });
-
-  it('refreshes the selected attempt and never falls back to a superseded attempt', () => {
-    const selector = createRecordedOutputsSelector();
-    const oldDiff = event(patch('old.tsx'));
-    const newDiff = { ...event(patch('new.tsx'), 2), attempt_id: 3 };
+  it('are those of the attempt that a retry began', () => {
+    const read = reader();
+    const old = log([diff(patch('old.tsx'))]);
+    const next = log([diff(patch('new.tsx'))], { attempt_id: 3, attempt_no: 2 });
     const retried = { ...JOB, current_attempt_id: 3 };
 
-    expect(selector.select([JOB], [oldDiff, newDiff]).get(JOB.id)?.files[0].path).toBe('old.tsx');
-    expect(selector.select([retried], [oldDiff]).get(JOB.id)).toBeNull();
-    expect(selector.select([retried], [oldDiff, newDiff]).get(JOB.id)?.files[0].path).toBe(
-      'new.tsx',
+    expect(read([JOB], held(old, next)).get(JOB.id)?.files[0].path).toBe('old.tsx');
+    expect(read([retried], held(old)).get(JOB.id)).toBeNull();
+    expect(read([retried], held(old, next)).get(JOB.id)?.files[0].path).toBe('new.tsx');
+  });
+
+  it('take a new state and pull request without reading the diff again', () => {
+    const read = reader();
+    const trajectory = held(log([diff(patch())]));
+    const outputs = (job: Partial<typeof JOB> = {}) =>
+      read([{ ...JOB, ...job }], trajectory).get(JOB.id);
+    const files = outputs()?.files;
+    const withPr = outputs({ published_pr_url: 'https://github.com/a/b/pull/1' });
+
+    expect(withPr).toMatchObject({ prUrl: 'https://github.com/a/b/pull/1' });
+    expect(withPr?.files).toBe(files);
+    expect(outputs({ published_pr_url: 'https://github.com/a/b/pull/2' })?.prUrl).toBe(
+      'https://github.com/a/b/pull/2',
     );
-    expect(
-      selector.select([{ ...JOB, current_attempt_id: null }], [oldDiff, newDiff]).get(JOB.id),
-    ).toBeNull();
+    expect(outputs({ published_pr_url: 'javascript:alert(1)' })?.prUrl).toBeUndefined();
+    expect(outputs({ state: 'running' })).toBeNull();
+    expect(outputs({ state: 'failed' })?.files).toBe(files);
   });
 
-  it('refreshes PR and state values while reusing the parsed historical files', () => {
-    const selector = createRecordedOutputsSelector();
-    let patchReads = 0;
-    const diff = {
-      ...event(''),
-      payload: {
-        get text() {
-          patchReads += 1;
-          return patch();
-        },
-      },
-    };
-    const original = selector.select([JOB], [diff]).get(JOB.id);
-    const withPr = selector
-      .select([{ ...JOB, published_pr_url: 'https://github.com/a/b/pull/1' }], [diff])
-      .get(JOB.id);
-    expect(withPr).not.toBe(original);
-    expect(withPr?.prUrl).toBe('https://github.com/a/b/pull/1');
-    expect(withPr?.files).toBe(original?.files);
-
-    const changedPr = selector
-      .select([{ ...JOB, published_pr_url: 'https://github.com/a/b/pull/2' }], [diff])
-      .get(JOB.id);
-    expect(changedPr?.prUrl).toBe('https://github.com/a/b/pull/2');
-    expect(changedPr?.files).toBe(original?.files);
-    const unsafePr = selector
-      .select([{ ...JOB, published_pr_url: 'javascript:alert(1)' }], [diff])
-      .get(JOB.id);
-    expect(unsafePr?.prUrl).toBeUndefined();
-    expect(unsafePr?.files).toBe(original?.files);
-
-    expect(selector.select([{ ...JOB, state: 'running' }], [diff]).get(JOB.id)).toBeNull();
-    const settled = selector.select([{ ...JOB, state: 'failed' }], [diff]).get(JOB.id);
-    expect(settled).not.toBe(original);
-    expect(settled?.files).toBe(original?.files);
-    expect(patchReads).toBe(1);
-  });
-
-  it('parses a diff only after the turn settles and evicts removed jobs from the output cache', () => {
-    const selector = createRecordedOutputsSelector();
-    let patchReads = 0;
-    const diff = {
-      ...event(''),
-      payload: {
-        get text() {
-          patchReads += 1;
-          return patch();
-        },
-      },
-    };
-    expect(selector.select([{ ...JOB, state: 'running' }], [diff]).get(JOB.id)).toBeNull();
-    expect(patchReads).toBe(0);
-    const settled = selector.select([JOB], [diff]).get(JOB.id);
-    expect(patchReads).toBe(1);
-    expect(selector.select([], [diff]).size).toBe(0);
-    const returned = selector.select([JOB], [diff]).get(JOB.id);
-    expect(returned).not.toBe(settled);
-    expect(returned?.files).toBe(settled?.files);
-    expect(patchReads).toBe(1);
-  });
-
-  it('uses only each producing job’s PR when no attempt-scoped diff is available', () => {
-    const selector = createRecordedOutputsSelector();
+  it('keep each turn’s pull request to itself where the attempt is not known', () => {
     const published = {
       ...JOB,
       current_attempt_id: null,
       published_pr_url: 'https://github.com/a/b/pull/1',
     };
-    const unpublished = { ...JOB, id: 'unpublished' };
-    const diff: AgentThreadEventApi = { ...event(patch()), job_id: JOB.id, turn_no: 1 };
-    const results = selector.select([published, unpublished], [diff]);
+    const results = reader()(
+      [published, { ...JOB, id: 'unpublished' }],
+      held(log([diff(patch())])),
+    );
     expect(results.get(JOB.id)).toEqual({
       jobId: JOB.id,
       files: [],
       prUrl: 'https://github.com/a/b/pull/1',
     });
-    expect(results.get(unpublished.id)).toBeNull();
-  });
-
-  it.each([
-    { text: patch().padEnd(4000, ' ') },
-    { text: patch(), truncated: true },
-    { text: patch().replace('+new\n', '') },
-    { changed: true },
-  ])(
-    'does not restore an earlier valid diff when the latest payload is rejected: %j',
-    (payload) => {
-      const selector = createRecordedOutputsSelector();
-      const first = event(patch());
-      expect(selector.select([JOB], [first]).get(JOB.id)).not.toBeNull();
-      expect(selector.select([JOB], [first, { ...event('', 2), payload }]).get(JOB.id)).toBeNull();
-    },
-  );
-
-  it('scans a large log once and does not reparse settled diffs after a stream append', () => {
-    const selector = createRecordedOutputsSelector();
-    const jobs = Array.from({ length: 20 }, (_, index) => ({ ...JOB, id: `turn-${index}` }));
-    let eventReads = 0;
-    let patchReads = 0;
-    const events = jobs.flatMap((job, turn) =>
-      Array.from({ length: 30 }, (_, index): AgentThreadEventApi => {
-        const isDiff = index === 29;
-        let payload: AgentJobEventApi['payload'] = null;
-        if (isDiff) {
-          payload = {
-            get text() {
-              patchReads += 1;
-              return patch(`file-${turn}.tsx`);
-            },
-          };
-        }
-        return {
-          ...event('', turn * 30 + index + 1),
-          job_id: job.id,
-          turn_no: turn + 1,
-          get event_type() {
-            eventReads += 1;
-            return isDiff ? 'diff' : 'message';
-          },
-          payload,
-        };
-      }),
-    );
-
-    const previous = new Map(jobs.map((job) => [job.id, recordedTurnOutputs(job, events)]));
-    expect(eventReads).toBe(12000);
-    expect(patchReads).toBe(20);
-    eventReads = 0;
-    patchReads = 0;
-
-    const historical = selector.select(jobs, events);
-    expect(eventReads).toBe(600);
-    expect(patchReads).toBe(20);
-    expect(historical).toEqual(previous);
-
-    eventReads = 0;
-    patchReads = 0;
-    const streamEvent = {
-      ...event('streaming', 601),
-      get event_type() {
-        eventReads += 1;
-        return 'message';
-      },
-    };
-    const streaming = selector.select(
-      jobs.map((job) => ({ ...job })),
-      [...events, streamEvent],
-    );
-    expect(eventReads).toBe(601);
-    expect(patchReads).toBe(0);
-    for (const job of jobs) expect(streaming.get(job.id)).toBe(historical.get(job.id));
+    expect(results.get('unpublished')).toBeNull();
   });
 });

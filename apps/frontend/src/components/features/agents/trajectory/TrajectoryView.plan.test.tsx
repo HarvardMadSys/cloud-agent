@@ -1,142 +1,97 @@
 // @vitest-environment jsdom
-import { storedOnClock } from '@/test/storedEvents';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { useMemo, useState } from 'react';
+import { useMemo, type ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentJobApi, AgentThreadEventApi } from '@/lib/api/agents';
+import { jobRow } from '@/test/agentJobs';
+import { attemptLog, call, text } from '@/test/trajectories';
+import { Harness, stepsOf } from '@/test/trajectoryHarness';
+import type { RunState } from '../runState';
 import type { AgentJob } from '../types';
-import type { RecordedTurnOutputs } from '../conversation/recordedTurnOutputs';
-import type { InheritedSteps } from '../fork/forkLineage';
-import { turnContextFromJobs } from './conversationSteps';
-import { TrajectoryView } from './TrajectoryView';
-import type { StepFilter } from './trajectoryNavigation';
-import { buildTrajectorySteps } from './trajectorySteps';
-
-vi.mock('@/lib/api/agents', () => ({
-  AGENT_TRAJECTORY_TIMING_BATCH_SIZE: 100,
-  getAgentTrajectoryTimings: vi.fn().mockRejectedValue(new Error('not measured')),
-}));
 
 afterEach(cleanup);
 
-let id = 0;
-const event = (type: string, payload: Record<string, unknown>) =>
-  storedOnClock((id += 1), type, payload);
-function call(callId: string, name: string, input: unknown, content = 'ok', is_error = false) {
-  return [
-    event('tool_use', { id: callId, name, input }),
-    event('tool_result', { tool_use_id: callId, content, is_error }),
-  ];
-}
-const move = (n: number, status: string) =>
-  call(`m${n}${status}`, 'TaskUpdate', { taskId: String(n), status });
+const move = (n: number, status: string, second: number) =>
+  call('TaskUpdate', { taskId: String(n), status }, 'ok', { started_at: at(second) });
+const at = (second: number) => new Date(Date.UTC(2026, 7, 19, 10, 0, second)).toISOString();
+const run = (command: string, second: number, fields = {}) =>
+  call('Bash', { command }, 'ok', { started_at: at(second), duration_ms: 1000, ...fields });
 
+/** What the run did, each span a name for its place. */
 const PLAN = [
-  ...call(
-    'n1',
-    'TaskCreate',
-    { subject: 'Generate logs' },
-    'Task #1 created successfully: Generate logs',
-  ),
-  ...call(
-    'n2',
+  call('TaskCreate', { subject: 'Generate logs' }, 'Task #1 created successfully: Generate logs'),
+  call(
     'TaskCreate',
     { subject: 'Write analyze.py' },
     'Task #2 created successfully: Write analyze.py',
   ),
-  ...move(1, 'in_progress'),
-  ...call('gen', 'Bash', { command: 'make logs' }),
-  ...move(1, 'completed'),
-  ...move(2, 'in_progress'),
-  ...call('lint', 'Bash', { command: 'make lint' }, 'broken', true),
-  ...call('test', 'Bash', { command: 'make test' }),
+  move(1, 'in_progress', 5),
+  run('make logs', 7),
+  move(1, 'completed', 10),
+  move(2, 'in_progress', 11),
+  run('make lint', 13, { state: 'failed', output: 'broken' }),
+  run('make test', 15),
 ];
-const END = [...move(2, 'completed'), event('message', { text: 'All **done**.', usage_id: 'z' })];
+const [CREATED, GEN, FINISHED, LINT, TEST] = [1, 4, 5, 7, 8];
+const DONE = [...PLAN, move(2, 'completed', 17), text('All **done**.')];
 
-function jobRow(state: string): AgentJobApi {
-  return {
-    id: 'job-1',
+const jobs = (['succeeded', 'failed', 'running'] as const).map((state) => [
+  jobRow({
+    id: 'ajob_1',
     turn_no: 1,
     state,
     task_prompt: 'Build a log analyzer',
     current_attempt_id: 1,
-    created_at: null,
-  } as AgentJobApi;
-}
+  }),
+]);
+const [SUCCEEDED, FAILED, RUNNING] = jobs;
+const live = (state: RunState) => ({
+  job: { id: 'ajob_1', state: 'queued' } as AgentJob,
+  run: state,
+});
 
-interface Props {
-  events?: AgentThreadEventApi[];
-  state?: string;
-  outputs?: Map<string, RecordedTurnOutputs>;
-  onOpenFile?: () => void;
-  initial?: string;
-  subagentFilter?: string;
-  singleKeys?: boolean;
-  inherited?: InheritedSteps;
-}
-
-function Harness({ events = [...PLAN, ...END], state = 'succeeded', initial, ...more }: Props) {
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<StepFilter | null>(null);
-  const [selected, setSelected] = useState<string | null>(initial ?? null);
-  const jobs = useMemo(() => [jobRow(state)], [state]);
-  const steps = useMemo(
-    () => buildTrajectorySteps(events, turnContextFromJobs(jobs)),
-    [events, jobs],
-  );
-  return (
-    <TrajectoryView
-      events={events}
-      steps={steps}
-      jobs={jobs}
-      query={query}
-      onQueryChange={setQuery}
-      filter={filter}
-      onFilterChange={setFilter}
-      selectedKey={selected}
-      onSelectStep={setSelected}
-      onOpenRun={vi.fn()}
-      live={{
-        job: { id: 'job-1', state: 'queued', attempts: [] } as unknown as AgentJob,
-        run: (state === 'running' ? 'running' : 'done') as never,
-      }}
-      {...more}
-    />
-  );
+function Run({
+  spans = DONE,
+  jobs = SUCCEEDED,
+  ...more
+}: { spans?: Parameters<typeof attemptLog>[0] } & Partial<ComponentProps<typeof Harness>>) {
+  const status = jobs === RUNNING ? 'running' : 'finished';
+  const attempts = useMemo(() => [attemptLog(spans, { status })], [spans, status]);
+  const state = jobs === RUNNING ? 'thinking' : 'done';
+  return <Harness {...{ attempts, jobs, live: live(state), ...more }} />;
 }
 
 const header = (name: RegExp) => screen.getByRole('button', { name });
-const row = (callId: string) => document.querySelector(`[data-step-key="tool:job-1:1:${callId}"]`);
+const row = (no: number) => document.querySelector(`[data-step-key="1:${no}"]`);
 const press = (key: string, more: object = {}) =>
   fireEvent.keyDown(document.body, { key, ...more });
 
 describe('a finished run with to-dos', () => {
   it('starts folded, and each header says what its steps came to', () => {
-    render(<Harness />);
+    render(<Run />);
     expect(header(/^#1 Generate logs/)).toHaveAttribute('aria-expanded', 'false');
     expect(header(/^#1 Generate logs/)).toHaveTextContent(/3 steps5s$/);
     expect(header(/^#1 Generate logs/)).not.toHaveTextContent('failed');
     expect(header(/^#2 Write analyze\.py/)).toHaveTextContent('1 failed4 steps');
-    expect(row('gen')).toBeNull();
-    expect(row('n1')).not.toBeNull();
+    expect(row(GEN)).toBeNull();
+    expect(row(CREATED)).not.toBeNull();
 
     fireEvent.click(header(/^#1/));
-    expect(row('gen')).not.toBeNull();
-    expect(row('test')).toBeNull();
+    expect(row(GEN)).not.toBeNull();
+    expect(row(TEST)).toBeNull();
     expect(screen.getByRole('group', { name: '#1 Generate logs' })).toContainElement(
-      row('gen') as HTMLElement,
+      row(GEN) as HTMLElement,
     );
   });
 
   it('begins with its prompt and checklist and ends with its outcome', () => {
     const onOpenFile = vi.fn();
     const outputs = new Map([
-      ['job-1', { jobId: 'job-1', files: [{ path: 'analyze.py', lines: [], add: 9, del: 1 }] }],
+      ['ajob_1', { jobId: 'ajob_1', files: [{ path: 'analyze.py', lines: [], add: 9, del: 1 }] }],
     ]);
-    render(<Harness outputs={outputs} onOpenFile={onOpenFile} />);
+    render(<Run outputs={outputs} onOpenFile={onOpenFile} />);
     const checklist = document.querySelector<HTMLElement>('[data-run-checklist]')!;
     expect(checklist).toHaveTextContent('To-dos 2 of 2 done');
     expect(within(checklist).getAllByRole('listitem')[1]).toHaveTextContent(
@@ -155,53 +110,53 @@ describe('a finished run with to-dos', () => {
   });
 
   it('names a stopped or failed run’s last words as such', () => {
-    render(<Harness state="failed" events={PLAN} />);
+    render(<Run jobs={FAILED} spans={PLAN} />);
     const outcome = screen.getByRole('region', { name: 'Run outcome' });
     expect(outcome).toHaveTextContent(/^Failed$/);
   });
 
   it('opens the section that holds a linked step', () => {
-    render(<Harness initial="tool:job-1:1:lint" />);
-    expect(row('lint')).toHaveAttribute('aria-current', 'true');
-    expect(row('gen')).toBeNull();
+    render(<Run initialKey={`1:${LINT}`} />);
+    expect(row(LINT)).toHaveAttribute('aria-current', 'true');
+    expect(row(GEN)).toBeNull();
   });
 
   it('opens the section each key reaches', () => {
-    render(<Harness />);
+    render(<Run />);
     press('e');
-    expect(row('lint')).toHaveAttribute('aria-current', 'true');
+    expect(row(LINT)).toHaveAttribute('aria-current', 'true');
     press('k');
     press('k');
-    expect(row('m1completed')).toHaveAttribute('aria-current', 'true');
+    expect(row(FINISHED)).toHaveAttribute('aria-current', 'true');
   });
 
   it('shows matches in open sections, counted, and puts the folds back after', () => {
-    render(<Harness />);
+    render(<Run />);
     const search = screen.getByRole('searchbox');
     fireEvent.change(search, { target: { value: 'make test' } });
-    expect(row('test')).not.toBeNull();
+    expect(row(TEST)).not.toBeNull();
     expect(header(/^#2/)).toHaveTextContent('1 of 4 steps');
     expect(document.querySelector('[data-run-checklist]')).toBeNull();
     expect(screen.queryByRole('region', { name: 'Run outcome' })).toBeNull();
     fireEvent.change(search, { target: { value: '' } });
-    expect(row('test')).toBeNull();
+    expect(row(TEST)).toBeNull();
   });
 
   it('keeps the selected step’s section open when the filter goes', () => {
-    render(<Harness />);
+    render(<Run />);
     press('f');
     press('e');
-    fireEvent.click(row('lint')!);
+    fireEvent.click(row(LINT)!);
     press('f');
     press('e');
-    expect(row('test')).not.toBeNull();
-    expect(row('lint')).toHaveAttribute('aria-current', 'true');
-    expect(row('gen')).toBeNull();
+    expect(row(TEST)).not.toBeNull();
+    expect(row(LINT)).toHaveAttribute('aria-current', 'true');
+    expect(row(GEN)).toBeNull();
   });
 
   it('keeps today’s list for one subagent’s steps', () => {
-    render(<Harness subagentFilter="agent" />);
-    expect(row('gen')).not.toBeNull();
+    render(<Run subagentFilter="agent" />);
+    expect(row(GEN)).not.toBeNull();
     expect(document.querySelector('[data-section-key]')).toBeNull();
     expect(document.querySelector('[data-run-checklist]')).toBeNull();
   });
@@ -209,12 +164,8 @@ describe('a finished run with to-dos', () => {
 
 describe('a run a fork inherited', () => {
   it('is faded whole, its outcome with its checklist', () => {
-    const events = [...PLAN, ...END];
-    const inherited = {
-      status: 'ready' as const,
-      steps: buildTrajectorySteps(events, turnContextFromJobs([jobRow('succeeded')])),
-    };
-    render(<Harness events={events} inherited={inherited} />);
+    const steps = stepsOf([attemptLog(DONE)], SUCCEEDED);
+    render(<Run inherited={{ status: 'ready', steps }} />);
     for (const part of ['[data-run-checklist]', '[data-run-outcome]']) {
       expect(document.querySelector(part)).toHaveClass('opacity-60');
     }
@@ -223,14 +174,14 @@ describe('a run a fork inherited', () => {
 
 describe('a live run with to-dos', () => {
   it('has the section it is on open, without a time, and folds nothing as it moves on', () => {
-    const { rerender } = render(<Harness state="running" events={PLAN} />);
-    expect(row('test')).not.toBeNull();
-    expect(row('gen')).toBeNull();
+    const { rerender } = render(<Run jobs={RUNNING} spans={PLAN} />);
+    expect(row(TEST)).not.toBeNull();
+    expect(row(GEN)).toBeNull();
     expect(header(/^#2/)).toHaveTextContent(/4 steps$|3 steps$/);
     expect(screen.queryByRole('region', { name: 'Run outcome' })).toBeNull();
 
-    rerender(<Harness state="succeeded" events={[...PLAN, ...END]} />);
-    expect(row('test')).not.toBeNull();
+    rerender(<Run />);
+    expect(row(TEST)).not.toBeNull();
     expect(screen.getByRole('region', { name: 'Run outcome' })).toBeInTheDocument();
   });
 });
@@ -239,7 +190,7 @@ describe('a run’s checklist', () => {
   const checklist = () => document.querySelector<HTMLElement>('[data-run-checklist]')!;
 
   it('says a to-do that was only created is pending', () => {
-    render(<Harness events={PLAN.slice(0, 4)} />);
+    render(<Run spans={PLAN.slice(0, 2)} />);
     expect(checklist()).toHaveTextContent('0 of 2 done');
     expect(within(checklist()).getAllByRole('listitem')[0]).toHaveTextContent(
       '#1 Generate logs: Pending',
@@ -247,7 +198,7 @@ describe('a run’s checklist', () => {
   });
 
   it('gives no count while part of the list is not known', () => {
-    render(<Harness events={move(3, 'completed')} />);
+    render(<Run spans={[move(3, 'completed', 1)]} />);
     expect(checklist()).toHaveTextContent('To-dos');
     expect(checklist()).not.toHaveTextContent('done');
     expect(within(checklist()).getByRole('listitem')).toHaveTextContent('To-do #3: Done');
@@ -267,14 +218,11 @@ describe('the last message on the outcome card', () => {
     });
   }
   afterEach(() => vi.restoreAllMocks());
-  const events = [
-    ...PLAN,
-    event('message', { text: 'Done. See [the notes](https://example.com/n).', usage_id: 'z' }),
-  ];
+  const LINKED = [...PLAN, text('Done. See [the notes](https://example.com/n).')];
 
   it('is cut with a Show more, and its links below the cut are out of the tab order', () => {
     tall();
-    render(<Harness events={events} />);
+    render(<Run spans={LINKED} />);
     const outcome = within(screen.getByRole('region', { name: 'Run outcome' }));
     const more = outcome.getByRole('button', { name: 'Show more' });
     expect(more).toHaveAttribute('aria-expanded', 'false');
@@ -289,19 +237,19 @@ describe('the last message on the outcome card', () => {
   });
 
   it('has no Show more when all of it fits', () => {
-    render(<Harness events={events} />);
+    render(<Run spans={LINKED} />);
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   });
 });
 
 describe('with single keys off', () => {
   it('no key acts, and the list of keys opens from its button and says so', () => {
-    render(<Harness singleKeys={false} />);
+    render(<Run singleKeys={false} />);
     for (const key of ['j', 'e', ']', '/', 'o', '?', 'f']) press(key);
     press('O', { shiftKey: true });
     press('e');
     expect(document.querySelector('[aria-current="true"]')).toBeNull();
-    expect(row('gen')).toBeNull();
+    expect(row(GEN)).toBeNull();
     expect(screen.getByRole('searchbox')).not.toHaveFocus();
     expect(screen.getByRole('searchbox')).not.toHaveAttribute('aria-keyshortcuts');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -321,40 +269,40 @@ describe('with single keys off', () => {
 
 describe('the keys', () => {
   it('open and fold one section and all of them', () => {
-    render(<Harness />);
+    render(<Run />);
     press('O', { shiftKey: true });
-    expect(row('gen')).not.toBeNull();
-    expect(row('test')).not.toBeNull();
-    fireEvent.click(row('test')!);
+    expect(row(GEN)).not.toBeNull();
+    expect(row(TEST)).not.toBeNull();
+    fireEvent.click(row(TEST)!);
     press('o');
-    expect(row('test')).toBeNull();
-    expect(row('gen')).not.toBeNull();
+    expect(row(TEST)).toBeNull();
+    expect(row(GEN)).not.toBeNull();
     press('o');
-    expect(row('test')).not.toBeNull();
+    expect(row(TEST)).not.toBeNull();
     press('O', { shiftKey: true });
-    expect(row('gen')).toBeNull();
+    expect(row(GEN)).toBeNull();
   });
 
   it('move focus from a row they fold to its section’s header', () => {
-    render(<Harness />);
+    render(<Run />);
     fireEvent.click(header(/^#1/));
-    (row('gen') as HTMLElement).focus();
-    fireEvent.keyDown(row('gen')!, { key: 'o' });
-    expect(row('gen')).toBeNull();
+    (row(GEN) as HTMLElement).focus();
+    fireEvent.keyDown(row(GEN)!, { key: 'o' });
+    expect(row(GEN)).toBeNull();
     expect(header(/^#1/)).toHaveFocus();
   });
 
   it('move focus to the header when O folds the section of the focused row', () => {
-    render(<Harness />);
+    render(<Run />);
     press('O', { shiftKey: true });
-    (row('test') as HTMLElement).focus();
-    fireEvent.keyDown(row('test')!, { key: 'O', shiftKey: true });
-    expect(row('test')).toBeNull();
+    (row(TEST) as HTMLElement).focus();
+    fireEvent.keyDown(row(TEST)!, { key: 'O', shiftKey: true });
+    expect(row(TEST)).toBeNull();
     expect(header(/^#2/)).toHaveFocus();
   });
 
   it('focus the search with / and set a filter with f and its letter', () => {
-    render(<Harness />);
+    render(<Run />);
     const chip = (name: RegExp) =>
       within(screen.getByRole('group', { name: 'Show only' })).getByRole('button', { name });
     for (const [key, name] of [
@@ -372,11 +320,11 @@ describe('the keys', () => {
     press('/');
     expect(screen.getByRole('searchbox')).toHaveFocus();
     fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'O', shiftKey: true });
-    expect(row('gen')).toBeNull();
+    expect(row(GEN)).toBeNull();
   });
 
   it('read a letter after f that names no filter as itself', () => {
-    render(<Harness />);
+    render(<Run />);
     press('f');
     press('j');
     expect(document.querySelector('[aria-current="true"]')).not.toBeNull();

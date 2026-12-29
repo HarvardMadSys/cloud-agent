@@ -51,11 +51,11 @@ export function useTurnStream(
     const controller = new AbortController();
     const { signal } = controller;
     /** Nothing is told of a stream that was closed here. */
-    const told =
-      <T>(tell: (said: T) => void) =>
-      (said: T) => {
+    function told<T>(tell: (said: T) => void) {
+      return (said: T) => {
         if (!signal.aborted) tell(said);
       };
+    }
     let over = false;
     let failure: unknown;
     let retry: ReturnType<typeof setTimeout> | undefined;

@@ -2,7 +2,7 @@ import type { trajectoryEn } from './trajectory';
 
 export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
   'trajectory.region': '轨迹',
-  'trajectory.noRecords': '此任务没有保存任何记录。',
+  'trajectory.noRecords': '此任务没有存储记录。',
   'trajectory.overview': '执行概览',
   'trajectory.overviewOpen': '展开完整概览',
   'trajectory.overviewFold': '把概览收成一行',

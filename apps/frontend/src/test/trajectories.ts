@@ -1,5 +1,5 @@
 import type { AgentAttemptTrajectoryApi } from '@/lib/api/agents';
-import type { AttemptLog, Span, ToldSpan } from '@/lib/trajectory/spans';
+import type { AttemptHead, AttemptLog, Span, ToldSpan } from '@/lib/trajectory/spans';
 
 import { attemptSummary } from './agentJobs';
 
@@ -98,4 +98,10 @@ export function attemptLog(
     })),
     ...fields,
   };
+}
+
+/** How an attempt stands, as a turn's stream tells it: without its log, and without its turn. */
+export function headOf(log: AttemptLog): AttemptHead {
+  const { job_id: _job, turn_no: _turn, seq: _seq, spans: _spans, ...head } = log;
+  return head;
 }

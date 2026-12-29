@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  answerOnce,
   asked,
   attemptFrame,
   endedTurn,
@@ -7,6 +8,7 @@ import {
   hold,
   lastStream,
   logOf,
+  refusal,
   resetServer,
   rowFrame,
   runningTurn,
@@ -26,6 +28,7 @@ import { recordFrame, turnFrame } from '@/lib/api/responseTestSupport';
 import { attemptLog, call, text, thinking } from '@/test/trajectories';
 import { PUSH_BATCH_MS, receiveJobChange, resetAgentPush } from './agentPush';
 import { STREAM_BATCH_MS } from './conversation/useTrajectoryLog';
+import { STREAM_RETRY_MAX_MS } from './conversation/useTurnStream';
 import { useAgentJob } from './useAgentJob';
 
 // A running turn that a page follows over its stream.
@@ -155,6 +158,29 @@ describe('the stream of a turn', () => {
     ]);
     expect(textsOf(result.current.trajectory)).toEqual(['One', 'Again']);
     expect(asked('steps')).toHaveLength(1);
+  });
+
+  it('changes nothing with an attempt that stands as the page has it', async () => {
+    const { result } = await open();
+    const { trajectory } = result.current;
+    await tell(attemptFrame(RUNNING));
+    expect(result.current.trajectory).toBe(trajectory);
+  });
+
+  it('leaves out nothing of an attempt when it fails right after telling of the next one', async () => {
+    const { result } = await open();
+    const next = { ...running, current_attempt_id: 11 };
+    const before = { ...RUNNING, status: 'superseded' } as const;
+    // It tells how both stand before it brings the last records of the first.
+    await tell(attemptFrame(before), attemptFrame(logOf(next, [])));
+    serve(
+      [next],
+      [{ ...logOf(running, ['One', 'Last words']), status: 'superseded' }, logOf(next, ['Again'])],
+    );
+    answerOnce('stream', refusal(502));
+    lastStream().drop();
+    await settle(STREAM_RETRY_MAX_MS);
+    expect(textsOf(result.current.trajectory)).toEqual(['One', 'Last words', 'Again']);
   });
 
   it('goes on from the last record it brought when its connection drops', async () => {
@@ -304,6 +330,7 @@ describe('a turn that waits for the one before it', () => {
     serve([ended, next], [logOf(ended, ['One', 'Last words']), logOf(next, [])]);
     await tell(attemptFrame(logOf(next, [])), rowFrame(next));
     expect(result.current.job?.state).toBe('running');
+    expect(result.current.job?.currentAttemptId).toBe(11);
     expect(textsOf(result.current.trajectory)).toEqual(['One', 'Last words']);
     await tell(textFrame(11, 1, 'Two'));
     await settle(STREAM_BATCH_MS);

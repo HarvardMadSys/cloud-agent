@@ -11,7 +11,7 @@ import type { AttemptLog } from '@/lib/trajectory/spans';
 import type { Trajectory } from '@/lib/trajectory/trajectory';
 import { jobRow, threadFields } from './agentJobs';
 import { deferred } from './deferred';
-import { attemptLog, text } from './trajectories';
+import { attemptLog, headOf, text } from './trajectories';
 
 vi.mock('@/lib/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/client')>()),
@@ -23,7 +23,7 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getAgentJobGitMetadata: vi.fn(async () => ({ available: false })),
 }));
 
-/** What a page asks for: a turn's row, its conversation, a page of what was done in it, a stream. */
+/** What a page asks for: a turn's row, its conversation, a page of its steps, its stream. */
 type Part = 'row' | 'thread' | 'steps' | 'stream';
 
 interface Asked {
@@ -97,16 +97,15 @@ export function answerOnce(part: Part, answer?: Answer): void {
 }
 
 /** The server's refusal. Without JSON it is the page of a gateway whose server is down. */
-export const refusal =
-  (status: number, { retryAfter, json = true }: { retryAfter?: number; json?: boolean } = {}) =>
-  (): Response =>
-    new Response(json ? JSON.stringify({ detail: `Refused with ${status}` }) : '<html>', {
-      status,
-      headers: {
-        ...(json ? { 'Content-Type': 'application/json' } : {}),
-        ...(retryAfter === undefined ? {} : { 'Retry-After': String(retryAfter) }),
-      },
-    });
+export function refusal(
+  status: number,
+  { retryAfter, json = true }: { retryAfter?: number; json?: boolean } = {},
+): () => Response {
+  const headers = new Headers(json ? { 'Content-Type': 'application/json' } : {});
+  if (retryAfter !== undefined) headers.set('Retry-After', String(retryAfter));
+  const body = json ? JSON.stringify({ detail: `Refused with ${status}` }) : '<html>';
+  return () => new Response(body, { status, headers });
+}
 
 export const unanswered: Answer = () => new Promise(() => undefined);
 
@@ -146,9 +145,8 @@ export async function tell(...frames: string[]): Promise<void> {
 }
 
 /** The frame that says how an attempt stands. */
-export function attemptFrame({ job_id: _job, turn_no: _turn, seq: _seq, ...log }: AttemptLog) {
-  const { spans: _spans, ...head } = log;
-  return `event: attempt\ndata: ${JSON.stringify(head)}\n\n`;
+export function attemptFrame(log: AttemptLog): string {
+  return `event: attempt\ndata: ${JSON.stringify(headOf(log))}\n\n`;
 }
 
 /** The record that a text was written whole. */
@@ -168,7 +166,9 @@ const byAttempt = (a: AttemptLog, b: AttemptLog) => a.attempt_id - b.attempt_id;
 /** Every text of the conversation that a page holds, in order. */
 export function textsOf(trajectory: Trajectory): string[] {
   const logs = [...trajectory.values()].flat().sort(byAttempt);
-  return logs.flatMap(({ spans }) => spans.flatMap(({ output }) => output ?? []));
+  return logs.flatMap(({ spans }) =>
+    spans.flatMap(({ output }) => (typeof output === 'string' ? output : [])),
+  );
 }
 
 /** The running first turn of a conversation. */

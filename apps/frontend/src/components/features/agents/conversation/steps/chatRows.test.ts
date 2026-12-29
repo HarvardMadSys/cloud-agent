@@ -17,7 +17,7 @@ const t: Translator = (key, vars) => translate('en', key, vars);
 const DONE_JOB: AgentJobApi = { ...RUNNING_JOB, state: 'succeeded' };
 
 /** A span of a turn. `id` names a call, and `parent` the call whose subagent did it. */
-type Recorded = Parameters<typeof spans.attemptLog>[0][number] & {
+type Recorded = Omit<ReturnType<typeof spans.told>, 'parent'> & {
   attempt?: number;
   id?: string;
   parent?: string;

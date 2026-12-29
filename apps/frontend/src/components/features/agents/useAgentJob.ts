@@ -18,11 +18,12 @@ import {
   isUnread,
   readSteps,
   withoutRead,
+  type StepsRead,
   type UnreadTurns,
 } from './conversation/stepsRead';
 import { withWholePrompts } from './conversation/threadHistory';
 import { useThreadHistory, type ThreadHistoryControl } from './conversation/useThreadHistory';
-import { useTrajectoryLog } from './conversation/useTrajectoryLog';
+import { useTrajectoryLog, type TrajectoryLog } from './conversation/useTrajectoryLog';
 import { useTurnStream } from './conversation/useTurnStream';
 import { useAgentReads } from './AgentReadProvider';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
@@ -81,8 +82,9 @@ function pollRow(
   );
 }
 
-/** The turn's row with how its stream says that it goes on, unless the row has a later attempt. */
-function withStreamed(row: AgentJobApi, turn: StreamedTurn): AgentJobApi {
+/** The turn's row with how its stream says that it goes on, unless the row tells of more. */
+function withStreamed(row: AgentJobApi, turn: StreamedTurn | undefined): AgentJobApi {
+  if (!turn || !isActiveJobState(row.state)) return row;
   const { state, current_attempt_id: told } = turn;
   if (told !== null && (row.current_attempt_id ?? 0) > told) return row;
   // A turn that waits still says nothing of the one before it, which may be running.
@@ -95,6 +97,11 @@ function unreadSince(loaded: LoadedTurn, thread: AgentThreadApi | null): UnreadT
   const turn = thread?.jobs.find((job) => job.id === loaded.jobId)?.turn_no;
   if (turn === undefined) return ALL_UNREAD;
   return { after: loaded.ended ? turn : turn - 1, through: Infinity };
+}
+
+/** The attempt up to which the log is whole for the conversation of the `loaded` turn. */
+function wholeThrough(loaded: LoadedTurn | null, log: TrajectoryLog): number {
+  return loaded ? (loaded.after ?? readThrough(log.now())) : 0;
 }
 
 /** Resolves with `read`, or after `ms`. */
@@ -229,30 +236,70 @@ export function useAgentJob(
     const openings = taskOpeningSeq();
     setLoading(true);
 
+    /** Opens the conversation's newest turn where that is a later one, if the page goes there. */
+    const opensNewer = (newest: string | null | undefined): boolean => {
+      if (!moveToNewer.current || !newest || newest === jobId) return false;
+      movedOn = true;
+      moveToNewer.current(newest);
+      return true;
+    };
+
+    /**
+     * Draws the turn's row, its conversation and its newest steps in one commit, so that the turn
+     * before it goes from the live view to the history once, and then each page of older steps.
+     * `held` is what was held of this conversation, whole up to the attempt `after`.
+     */
+    const draw = (
+      row: AgentJobApi,
+      conversation: AgentThreadApi | null,
+      steps: StepsRead,
+      { held, after }: { held: LoadedTurn | null; after: number },
+    ) => {
+      const turns = new Set(conversation?.jobs.map(({ id }) => id)).add(jobId);
+      if (!held) log.start(ofTurns(log.now(), turns));
+      loaded.current = held && { ...held, after };
+      setUnread(held ? unreadSince(held, conversation) : ALL_UNREAD);
+      setApi((current) =>
+        current?.id === jobId ? current : preserveResolvedTaskTitle(current, overlayPushed(row)),
+      );
+      setThread(conversation);
+      steps.drawWith((attempts) => {
+        if (stale()) return;
+        log.read(attempts);
+        setUnread((unread) => unread && withoutRead(unread, attempts));
+      });
+    };
+
+    /** Holds all that was done of which the turn's row tells. */
+    const holdAll = async (row: AgentJobApi, steps: StepsRead) => {
+      const found = await steps.all;
+      if (stale()) return;
+      log.read(found);
+      if (hasAllOf(log.now(), row)) return;
+      // The turn ended, or began again, between the read of its log and the read of its row.
+      const after = readThrough(log.now());
+      const late = await readSteps(reads, jobId, { after, signal }).all;
+      if (!stale()) log.read(late);
+    };
+
     const load = async () => {
-      const held = loaded.current;
       // The page shows its kept copy meanwhile.
       const rest = standing.current === 'kept' ? restLeft() : 0;
       if (rest) await pause(rest, signal);
       signal.throwIfAborted();
       // What was done is read beside the row, and not after it. What came before the attempts that
       // are held says nothing of a turn that turns out to be another conversation's.
-      const after = held ? (held.after ?? readThrough(log.now())) : 0;
+      const after = wholeThrough(loaded.current, log);
       const begun = readSteps(reads, jobId, { after, signal });
       const [row, conversation] = await Promise.all([
         reads.getAgentJob(jobId),
         readThread(jobId, Boolean(moveToNewer.current)),
       ]);
-      if (stale()) return;
-      const newest = conversation?.current_job_id;
-      if (moveToNewer.current && newest && newest !== jobId) {
-        movedOn = true;
-        moveToNewer.current(newest);
-        return;
-      }
-      const goesOn = held?.threadId === row.thread_id;
-      const steps = goesOn || after === 0 ? begun : readSteps(reads, jobId, { after: 0, signal });
-      const isShown = goesOn && held.jobId === jobId && held.after === undefined;
+      if (stale() || opensNewer(conversation?.current_job_id)) return;
+      const held = loaded.current?.threadId === row.thread_id ? loaded.current : null;
+      const steps = held || after === 0 ? begun : readSteps(reads, jobId, { after: 0, signal });
+      // A turn that is on screen stays as it is until its read is whole.
+      const isShown = held?.jobId === jobId && held.after === undefined;
       if (!isShown) await within(STEPS_WAIT_MS, steps.begun);
       if (stale()) return;
       // The owner has clicked another task and the route has not moved yet. This page draws that
@@ -263,40 +310,13 @@ export function useAgentJob(
         return;
       }
       prompts.current.set(row.id, row.task_prompt);
-      // A turn that is on screen stays as it is until its read is whole.
-      if (!isShown) {
-        // The turn's row, its conversation and its newest steps reach the page in one commit, so the
-        // turn before it goes from the live view to the history once.
-        const turns = new Set(conversation?.jobs.map(({ id }) => id)).add(jobId);
-        if (!goesOn) log.start(ofTurns(log.now(), turns));
-        loaded.current = goesOn ? { ...held, after } : null;
-        setUnread(goesOn ? unreadSince(held, conversation) : ALL_UNREAD);
-        setApi((current) =>
-          current?.id === jobId ? current : preserveResolvedTaskTitle(current, overlayPushed(row)),
-        );
-        setThread(conversation);
-        steps.drawWith((attempts) => {
-          if (stale()) return;
-          log.read(attempts);
-          setUnread((unread) => unread && withoutRead(unread, attempts));
-        });
-      }
-      const found = await steps.all;
+      if (!isShown) draw(row, conversation, steps, { held, after });
+      await holdAll(row, steps);
       if (stale()) return;
-      log.read(found);
-      if (!hasAllOf(log.now(), row)) {
-        // The turn ended, or began again, between the read of its log and the read of its row.
-        const after = readThrough(log.now());
-        const late = await readSteps(reads, jobId, { after, signal }).all;
-        if (stale()) return;
-        log.read(late);
-      }
       const running = isActiveJobState(row.state);
       loaded.current = { jobId, threadId: row.thread_id, reads, ended: !running };
-      const latest = overlayPushed(row);
       // The row can be older than what the stream has said since the read began.
-      const { turn } = read;
-      const shown = turn && isActiveJobState(latest.state) ? withStreamed(latest, turn) : latest;
+      const shown = withStreamed(overlayPushed(row), read.turn);
       setApi((current) => preserveResolvedTaskTitle(current, shown));
       setThread(conversation);
       setUnread(null);

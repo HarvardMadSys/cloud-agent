@@ -45,8 +45,8 @@ function MissingFigures({
 }
 
 /**
- * One attempt's calls and programs. The page has the calls, so they are listed while the figures are
- * read, and stay when those are read again at the attempt's end.
+ * One attempt's calls and programs. The page has the calls, so they are listed while the figures
+ * are read, and stay when those are read again at the attempt's end.
  */
 function AttemptFigures({
   jobId,

@@ -134,20 +134,18 @@ function compressGaps(raw: TimelineSpan[]): { spans: TimelineSpan[]; breaks: Tim
 function timedModel(steps: TrajectoryStep[], compress: boolean): TimelineModel | null {
   const moments = momentsByAttempt(steps);
   let cursor: number | null = null;
-  let timed = false;
   const raw: TimelineSpan[] = [];
 
   for (const step of steps) {
     const clock = stepClock(step, moments);
-    if (clock.start === null && clock.width === 0 && cursor === null) continue;
-    const start = clock.start ?? cursor ?? 0;
     // A recorded start before the previous finish is kept: work that overlapped overlapped.
-    if (clock.start !== null || step.timing.durationMs !== null) timed = true;
+    const start = clock.start ?? cursor;
+    if (start === null) continue;
     raw.push(spanOf(step, { start, end: start + clock.width }, clock));
     cursor = Math.max(cursor ?? start, start + clock.width);
   }
 
-  if (!timed || raw.length === 0) return null;
+  if (raw.length === 0) return null;
 
   const { spans, breaks } = compress ? compressGaps(raw) : { spans: raw, breaks: [] };
   const start = Math.min(...spans.map((span) => span.start));
@@ -192,11 +190,7 @@ export function deriveTimeline(
 
 /** Whether this run carries any timing a `time` projection could use. */
 export function hasRecordedTiming(steps: TrajectoryStep[]): boolean {
-  return steps.some(
-    (step) =>
-      (step.at !== null && Number.isFinite(Date.parse(step.at))) ||
-      (step.timing.durationMs !== null && step.timing.durationMs > 0),
-  );
+  return steps.some(({ at }) => at !== null);
 }
 
 /** The steps whose spans intersect an inclusive selection. */

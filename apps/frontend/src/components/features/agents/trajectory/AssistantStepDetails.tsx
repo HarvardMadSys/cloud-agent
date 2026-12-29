@@ -1,7 +1,7 @@
 'use client';
 
-// What one answer of the model produced. Turn totals are deliberately absent: a per-turn number placed
-// on one step reads as this step's cost.
+// What one answer of the model produced. Turn totals are deliberately absent: a per-turn number
+// placed on one step reads as this step's cost.
 
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useT } from '@/components/providers';

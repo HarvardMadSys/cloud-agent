@@ -108,7 +108,6 @@ function keepable(
 ): ShownTask | null {
   if (!api || !thread || !loaded || standing === 'refused') return null;
   if (api.id !== jobId || loaded.jobId !== jobId || loaded.reads !== reads) return null;
-  if (loaded.after !== undefined) return null;
   return {
     job: api,
     thread,

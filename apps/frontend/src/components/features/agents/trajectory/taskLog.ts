@@ -23,6 +23,7 @@ export async function saveLog(
       lines.push(JSON.stringify({ turn_no, attempt_no, ...record }));
     }
   }
+  signal?.throwIfAborted();
   saveFile(new Blob([lines.join('\n')], { type: 'application/x-ndjson' }), filename);
   toast.success(t('taskActions.downloadLogStarted', { file: filename }));
 }

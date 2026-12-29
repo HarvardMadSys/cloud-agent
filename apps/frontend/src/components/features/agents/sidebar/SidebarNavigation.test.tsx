@@ -106,6 +106,7 @@ function conversation(id: string, repo = 'owner/repo'): AgentConversationApi {
       repo,
       state: 'succeeded',
       conversation_state: 'idle',
+      current_attempt_id: null,
       task_prompt: 'Follow-up',
       created_at: '2026-09-01T00:00:00Z',
     }),

@@ -86,6 +86,15 @@ describe('the step in progress', () => {
     expect(row).toHaveTextContent(/Generating[34]s$/);
   });
 
+  it('counts its time on the row of an answer that has no words yet', () => {
+    const [opened] = answer(4, []);
+    show([...BUILT, { ...opened, state: 'open', started_at: secondsAgo(3) }]);
+
+    expect(status()).toHaveTextContent('Thinking…');
+    expect(liveRow()).toHaveAttribute('data-live-row', 'step');
+    expect(document.querySelector('[data-step-key="1:4"]')).toHaveTextContent(/Generating\d+s$/);
+  });
+
   it('is a row of its own, last in the list, while the agent thinks', () => {
     show(BUILT);
 

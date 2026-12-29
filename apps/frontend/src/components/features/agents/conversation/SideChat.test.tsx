@@ -238,7 +238,7 @@ async function ready() {
 /** The first record of that attempt, as far as each test completes it. */
 const FIRST = { record: 'open', attempt_id: 12, seq: 1, no: 1, at: null } as const;
 /** The attempt of the running side turn, with what was done in it. */
-const running = (...spans: Parameters<typeof attemptLog>[0]) =>
+const running = (...spans: NonNullable<Parameters<typeof attemptLog>[0]>) =>
   attemptLog(spans, { attempt_id: 12, job_id: next.id, turn_no: 3, status: 'running' });
 /** The stream that follows the turn. */
 async function streamOf(jobId = next.id) {

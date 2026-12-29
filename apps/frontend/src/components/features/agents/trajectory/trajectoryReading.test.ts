@@ -109,16 +109,4 @@ describe('the new steps', () => {
     const news = stepsSeen(after(steps('abc'), steps('abcde')), steps('bd'));
     expect(newStepCount(news, steps('abcde'))).toBe(1);
   });
-
-  it('are still counted when a streamed answer is complete, which changes its key', () => {
-    const answer = (key: string, ...records: number[]) =>
-      ({ key, kind: 'assistant', sourceEvents: records.map((id) => ({ id })) }) as TrajectoryStep;
-    const streamed = answer('preview:p', 5, 6);
-    const complete = answer('assistant:m', 5, 6, 7);
-
-    const read = after([...steps('ab'), streamed], [...steps('ab'), complete, ...steps('cd')]);
-    expect(newStepCount(read, [complete, ...steps('cd')])).toBe(2);
-    const arrived = after(steps('ab'), [...steps('abc'), streamed], [...steps('abc'), complete]);
-    expect(newStepCount(arrived, [...steps('abc'), complete])).toBe(2);
-  });
 });

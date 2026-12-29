@@ -41,12 +41,16 @@ export function readSteps(
 }
 
 /**
- * Whether the trajectory, read beside the turn's row, has all that the row tells of. What is missing
- * of a running turn comes over its stream. An attempt that is over has all of its log.
+ * Whether the trajectory, read beside the turn's row, has all that the row tells of. What is
+ * missing of a running turn comes over its stream. An attempt that is over has all of its log.
  */
 export function hasAllOf(
   trajectory: Trajectory,
-  { id, state, current_attempt_id: current = null }: Pick<AgentJobApi, 'id' | 'state' | 'current_attempt_id'>,
+  {
+    id,
+    state,
+    current_attempt_id: current,
+  }: Pick<AgentJobApi, 'id' | 'state' | 'current_attempt_id'>,
 ): boolean {
   // The turn before it may be running still.
   if (state === 'queued') return true;

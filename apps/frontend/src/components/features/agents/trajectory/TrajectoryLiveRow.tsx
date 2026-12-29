@@ -26,6 +26,13 @@ export function trajectoryLiveStatus(live: TrajectoryLive | undefined): LiveStat
   return live?.job.state === 'running' ? liveStatusOf(live.job, live.run) : null;
 }
 
+/** What the status says while an answer is open, which begins before its first word. */
+const ANSWERING: ReadonlySet<LiveStatus['said']> = new Set([
+  'liveStatus.firstResponse',
+  'liveStatus.waiting',
+  'liveStatus.receiving',
+]);
+
 /** The key of the list's `last` step when it is the one `status` describes. */
 function runningStepKey(
   status: LiveStatus | null,
@@ -35,7 +42,7 @@ function runningStepKey(
   if (!status || !last || last.jobId !== jobId || last.status !== 'waiting') return null;
   const same = status.tool
     ? last.key === status.tool.call.spanId
-    : status.said === 'liveStatus.receiving' && last.kind === 'assistant';
+    : last.kind === 'assistant' && ANSWERING.has(status.said);
   return same ? last.key : null;
 }
 

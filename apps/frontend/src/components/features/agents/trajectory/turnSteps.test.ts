@@ -15,7 +15,7 @@ import {
 import type { StepTurn, TrajectoryStep } from './trajectorySteps';
 import { stepsOfTurn } from './turnSteps';
 
-type Spans = Parameters<typeof attemptLog>[0];
+type Spans = NonNullable<Parameters<typeof attemptLog>[0]>;
 
 const at = (second: number) => new Date(Date.UTC(2026, 7, 19, 10) + second * 1000).toISOString();
 
@@ -324,7 +324,7 @@ describe('a call', () => {
   it('does not wait in a turn that is over, whatever its attempt still says', () => {
     const attempts = [attemptLog([call('Bash', {}, null, OPEN)], { status: 'running' })];
     expect(ofTurn(attempts, row()).at(-1)!.status).toBe('waiting');
-    for (const state of ['succeeded', 'failed', 'cancelled']) {
+    for (const state of ['succeeded', 'failed', 'cancelled'] as const) {
       expect(ofTurn(attempts, row({ state })).at(-1)!.status).toBe('not_recorded');
     }
   });
@@ -377,6 +377,19 @@ describe('a call', () => {
       calls({ facts }),
     );
     expect(cut.map(({ truncated }) => truncated)).toEqual([true, true, false]);
+  });
+});
+
+describe('an event', () => {
+  it('has the time it came at, and only a result without its call ends at one', () => {
+    const [error, result] = stepsOf([
+      happened('error', {}, { output: 'It broke', started_at: at(3), duration_ms: 0 }),
+      happened('tool_result', {}, { output: 'made', started_at: at(4) }),
+    ]);
+    has(error, { key: '1:1', at: at(3), detail: 'It broke' });
+    expect(error.timing).toMatchObject({ startedAt: null, finishedAt: null, durationMs: null });
+    has(result, { kind: 'tool', at: at(4) });
+    expect(result.timing).toMatchObject({ startedAt: null, finishedAt: at(4), durationMs: null });
   });
 });
 
