@@ -153,6 +153,14 @@ describe('the rows', () => {
     expect(screen.getByRole('link', { name: 'server-65' })).toHaveFocus();
     cleanup();
 
+    // Once it is off the list, the row now in its place has the focus, or the last one.
+    render(table({ columns: links, rows: rows.slice(60).filter(({ id }) => id !== 'server-65') }));
+    expect(screen.getByRole('link', { name: 'server-66' })).toHaveFocus();
+    cleanup();
+    render(table({ columns: links, rows: rows.slice(0, 3) }));
+    expect(screen.getByRole('link', { name: 'server-2' })).toHaveFocus();
+    cleanup();
+
     render(
       <>
         <input aria-label="Search" autoFocus />
