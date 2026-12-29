@@ -26,6 +26,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     SIGN_IN_ENV,
     ChatSandboxSpec,
     MemberProcessReceiptMissing,
+    validate_member_identity,
 )
 from cloud_agent_host.container.guest_root_exec import GuestRootExec
 from cloud_agent_host.container.process_headroom import (
@@ -515,10 +516,7 @@ class MemberExecMixin(GuestRootExec):
         slot_id: int,
         user_uid: int,
     ) -> None:
-        if not 0 <= slot_id < spec.resident_slot_capacity:
-            raise ValueError("resident slot is outside this shared sandbox")
-        if user_uid != MEMBER_UID_BASE + slot_id:
-            raise ValueError("resident slot does not match its member uid")
+        validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
 
     @staticmethod
     def _parse_member_processes(payload: bytes) -> tuple[tuple[int, int], ...]:

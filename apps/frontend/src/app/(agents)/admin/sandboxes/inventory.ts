@@ -83,6 +83,12 @@ function compare(a: string | number, b: string | number): number {
     : String(a).localeCompare(String(b), 'en', { numeric: true, sensitivity: 'base' });
 }
 
+/** Whether a sandbox runs with nothing at work in it: no turn, and no file or terminal request. */
+export function isIdle(sandbox: AdminSandbox): boolean {
+  const busy = sandbox.active_attempt_count > 0 || sandbox.active_operation_count > 0;
+  return sandbox.state === 'running' && !busy;
+}
+
 /** Sort the complete inventory by what each column shows; unavailable readings always come last. */
 export function selectSandboxes(
   observations: SandboxObservation[],
@@ -98,13 +104,7 @@ export function selectSandboxes(
   const filtered = observations.filter(({ sandbox }) => {
     if (filters.host && sandbox.host !== filters.host) return false;
     if (filters.activity === 'executing' && sandbox.active_attempt_count === 0) return false;
-    if (
-      filters.activity === 'idle' &&
-      (sandbox.state !== 'running' ||
-        sandbox.active_attempt_count > 0 ||
-        sandbox.active_operation_count > 0)
-    )
-      return false;
+    if (filters.activity === 'idle' && !isIdle(sandbox)) return false;
     const searchable = [
       sandbox.id,
       sandbox.origin_thread_id,

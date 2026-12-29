@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from cloud_agent.domain.errors import Refused
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.manager_address import manager_transport, never_sandbox_manager
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
@@ -37,8 +38,11 @@ logger = get_logger(__name__)
 ENV_SANDBOX_MANAGER_HOSTS = "AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS"
 
 
-class SandboxManagerUrlRefused(ValueError):
+class SandboxManagerUrlRefused(Refused):
     """A host reported a sandbox manager address this deployment will not talk to."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("invalid", "invalid_sandbox_manager_url", message)
 
 
 def _origin(scheme: str, hostname: str, port: int | None) -> str:
@@ -305,6 +309,11 @@ async def sandbox_manager_for_job(
     return None
 
 
+def container_not_made(sandbox: Mapping[str, Any]) -> bool:
+    """Whether no host has said yet that it made the group's container."""
+    return sandbox.get("state") in {"provisioning", "starting"} and not sandbox.get("container_id")
+
+
 async def hydrate_shared_sandbox_manager(
     job: Mapping[str, Any],
     sandbox_manager: SandboxManagerClient | None,
@@ -320,6 +329,9 @@ async def hydrate_shared_sandbox_manager(
     if sandbox.get("state") in {"cold", "restoring"}:
         # No container to alias yet: a manager may only recreate it from the restoring turn's
         # checkpoint.
+        return sandbox_manager
+    if container_not_made(sandbox):
+        # The registration would make the container, and only a turn's own request may.
         return sandbox_manager
     if sandbox_manager is not None:
         await sandbox_manager.register_shared_sandbox(sandbox)

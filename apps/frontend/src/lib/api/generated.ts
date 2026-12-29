@@ -6449,6 +6449,16 @@ export interface ApiSchemas {
     residency_generation: number;
     sandbox_generation: number;
   };
+  /** The sandbox of a new chat for which its host never made a container. */
+  WorkerSandboxForgetRequest: {
+    activation_generation: number;
+    sandbox_generation: number;
+    sandbox_id: string;
+  };
+  /** Whether the sandbox is off the record, so that any host may take the chat. */
+  WorkerSandboxForgetResponse: {
+    forgotten: boolean;
+  };
   /** One native chat session inside a shared retained sandbox group. */
   WorkerSandboxMember: {
     activation_generation?: number;

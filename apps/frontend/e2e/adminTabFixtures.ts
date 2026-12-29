@@ -156,7 +156,6 @@ const ANSWERS: Record<string, unknown> = {
   '/admin/agent/settings': settings(),
   '/admin/agent/queue-status': answerTo('queue', 'many'),
   '/admin/agent/overview': answerTo('overview', 'many'),
-  '/admin/agent/overview/top-users': answerTo('topUsers', 'many'),
   '/admin/agent/overview/security-checks': answerTo('security', 'many'),
   '/admin/agent/servers': answerTo('servers', 'many'),
   '/admin/agent/runner-hosts': answerTo('hosts', 'many'),

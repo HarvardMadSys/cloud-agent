@@ -431,15 +431,6 @@ async def _set_agent_thread_pinned(
     )
 
 
-def _goal_conflict_error() -> HTTPException:
-    """A goal write made against a revision the goal has already moved past."""
-    return typed_error(
-        409,
-        "goal_revision_conflict",
-        "This goal changed while you were editing it. Reload and try again.",
-    )
-
-
 async def _require_goal_support(
     job_store: _JobsStorage, thread_id: str, user: dict[str, Any]
 ) -> None:
@@ -477,7 +468,7 @@ async def _goal_to_change(
             409, "goal_missing", "This conversation has had its goal cleared. Set a new one first."
         )
     if body is not None and body.revision not in (None, int(state["revision"])):
-        raise _goal_conflict_error()
+        raise GoalConflict
     return goal
 
 
@@ -548,15 +539,12 @@ async def set_agent_goal(
     """
     job_store = require_store(store)
     await _require_goal_support(job_store, thread_id, user)
-    try:
-        goal = await job_store.goals.set_goal(
-            thread_id=thread_id,
-            user_id=user["user_id"],
-            goal=body.goal,
-            expected_revision=body.revision,
-        )
-    except GoalConflict as exc:
-        raise _goal_conflict_error() from exc
+    goal = await job_store.goals.set_goal(
+        thread_id=thread_id,
+        user_id=user["user_id"],
+        goal=body.goal,
+        expected_revision=body.revision,
+    )
     if goal is None:
         raise no_such_thread_error(thread_id)
     logger.info(
@@ -589,7 +577,7 @@ async def pause_agent_goal(
             thread_id=thread_id, revision=int(goal["revision"]), reason="user"
         )
         if paused is None:
-            raise _goal_conflict_error()
+            raise GoalConflict
         goal = paused
     logger.info(
         "agent_goal_paused_by_owner",
@@ -623,7 +611,7 @@ async def resume_agent_goal(
         thread_id=thread_id, user_id=user["user_id"], revision=int(goal["revision"])
     )
     if resumed is None:
-        raise _goal_conflict_error()
+        raise GoalConflict
     logger.info(
         "agent_goal_resumed",
         extra={"event": "agent_goal_resumed", "thread_id": thread_id},
@@ -644,14 +632,11 @@ async def clear_agent_goal(
     One that has moved past ``revision`` since is refused with a 409.
     """
     job_store = require_store(store)
-    try:
-        cleared = await job_store.goals.clear_goal(
-            thread_id=thread_id,
-            user_id=user["user_id"],
-            expected_revision=body.revision if body is not None else None,
-        )
-    except GoalConflict as exc:
-        raise _goal_conflict_error() from exc
+    cleared = await job_store.goals.clear_goal(
+        thread_id=thread_id,
+        user_id=user["user_id"],
+        expected_revision=body.revision if body is not None else None,
+    )
     state = await job_store.goals.get_thread_goal_state(
         user_id=user["user_id"], thread_id=thread_id
     )

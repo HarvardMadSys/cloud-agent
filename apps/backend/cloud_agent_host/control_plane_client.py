@@ -726,6 +726,24 @@ class ControlPlane:
             },
         )
 
+    def forget_unused_sandbox(
+        self, *, sandbox_id: str, sandbox_generation: int, activation_generation: int
+    ) -> bool:
+        """Have the record of a new chat's released sandbox removed, which this server never made.
+
+        ``True``: there is none, so another server may take the chat. An older control plane does
+        not know the request.
+        """
+        answer = self._post(
+            "sandbox/forget",
+            {
+                "sandbox_id": sandbox_id,
+                "sandbox_generation": sandbox_generation,
+                "activation_generation": activation_generation,
+            },
+        )
+        return answer.get("forgotten") is True
+
     def release_turn(self, reason: str, *, retry_after_s: float | None = None) -> None:
         """Hand this never-admitted turn back to the queue without spending an attempt.
 

@@ -68,6 +68,7 @@ JOB_ROUTES: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
         {**_SANDBOX, "residency_generation": 1, "context_status": "live"},
     ),
     ("POST", "sandbox/abandon", {**_SANDBOX, "lost": False}),
+    ("POST", "sandbox/forget", {**_SANDBOX, "sandbox_id": "asbx_1"}),
     ("POST", "resources", {"sampler_version": "shared-member-v1"}),
     (
         "POST",

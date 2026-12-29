@@ -737,6 +737,24 @@ class SandboxRepository(Protocol):
         """
         ...
 
+    async def forget_unused_sandbox(
+        self,
+        *,
+        thread_id: str,
+        attempt_id: int,
+        lease_generation: int,
+        sandbox_id: str,
+        sandbox_generation: int,
+        activation_generation: int,
+    ) -> bool | None:
+        """Remove the group of a chat that never got its sandbox, so any host may take the chat.
+
+        The running attempt has released its activation, and its host says that it has no container
+        of the sandbox and makes none. ``True`` once the chat has no group, so asking again is safe. ``False`` leaves
+        a group that has anything on record as it is. ``None``: the attempt's lease is over.
+        """
+        ...
+
     async def thread_sandbox(self, *, thread_id: str) -> ThreadSandboxRow | None:
         """Return the durable local sandbox mapping, including STOPPED/LOST."""
         ...
