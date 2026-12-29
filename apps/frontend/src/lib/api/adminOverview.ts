@@ -3,7 +3,7 @@ import type { AdminUsageAggregate, AdminUsageBreakdown } from './adminUsage';
 import type { ApiSchemas } from './generated';
 import { getJson } from './request';
 
-/** What the page shows of it, all of which is sent. Sensitive events are the Audit log's entries. */
+/** What the page shows of it, all of it sent. Sensitive events are the Audit log's entries. */
 export type AdminOverview = Pick<ApiSchemas['AdminOverview'], 'generated_at'> & {
   pending_applications: Omit<Required<ApiSchemas['OverviewPendingApplications']>, 'names'>;
   failed_turns: Omit<ApiSchemas['OverviewFailedTurns'], 'most_on'>;
