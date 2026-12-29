@@ -1633,7 +1633,11 @@ Codex is started with `request_max_retries=6`: it sends a request that got a
 connection failure or a 5xx again, up to 42 times in about 80 seconds, and then
 fails the turn. An HTTP 400 fails it at once, and a 401 after a few seconds. A
 429 fails it at once too unless it has a `Retry-After`, which Codex waits out
-whatever its length, up to five times. It waits one out at a 5xx as well. In a control-plane release the model relay is away until every replaced
+whatever its length and without a word, up to five times. The member's loopback
+service therefore gives Codex a wait at a 429 that names none or a short one: 1,
+4, 9, 15 and 20 seconds, and no more than 60 in all. It gives none where the
+provider names a used-up quota or a longer wait, so the turn fails at once.
+Codex waits a `Retry-After` out at a 5xx as well. In a control-plane release the model relay is away until every replaced
 service has stopped, because Compose stops them all before it starts any. The
 control plane and the MCP relay may take 90 seconds when they have work to
 finish, and a Codex turn that needs the model in that time can then fail.
@@ -2367,7 +2371,7 @@ sharding.
 | `AGENT_HOST_SLOTS` | `3` | Turns at once until an admin sets a number on the Servers page; 2 to 128 |
 | `AGENT_RETAINED_DOCKER_DATA_ROOT` | `/var/lib/docker` | Expected daemon `DockerRootDir`. Keep the default; see [Retained Docker storage](#retained-docker-storage-on-a-host) |
 | `AGENT_HOST_STORAGE_PROBE` | `overlay_root` | Probe behind the Servers page's Storage column; `off` turns it off. See [How full is the sandbox storage?](#how-full-is-the-sandbox-storage) |
-| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | `1024` | Bootstrap value for **Storage reserve for new sandboxes**, replaced by the admin setting after the first settings heartbeat. Below it, the host claims only turns of sandboxes it already holds; new chats and restores wait or go to another host. It is an admission guard, not a disk quota |
+| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | `5120` | Bootstrap value for **Storage reserve for new sandboxes**, replaced by the admin setting after the first settings heartbeat. Below it, the host claims only turns of sandboxes it already holds; new chats and restores wait or go to another host. It is an admission guard, not a disk quota |
 | `AGENT_SANDBOX_MCP_URL` | derived | Host only: the MCP-only relay URL as this host's sandboxes see it, derived from the MCP tunnel alias. Never point it at the full control API |
 | `AGENT_MCP_TUNNEL_*` | none | MCP-only listener destination and its own restricted SSH key and known-hosts; see `ENVIRONMENT.md` |
 
@@ -3785,7 +3789,7 @@ The Servers table's **Storage** column shows how much of the filesystem holding
 the sandbox writable layers is in use, in `df` terms. It covers the filesystem,
 not one chat; a stopped container still holds its repository, dependencies,
 changes and native session there. The same reading feeds
-**Storage reserve for new sandboxes** (default 1024 MiB): below it, the runner
+**Storage reserve for new sandboxes** (default 5120 MiB): below it, the runner
 claims only turns of sandboxes the host already holds. New chats and restores
 from a checkpoint stay queued for another host. The Servers page gives the reason
 on the host's row until the host reports enough room again, and the host logs
@@ -3794,7 +3798,7 @@ or lower the reserve to allow new sandboxes
 ([sandbox settings](configuration.md#sandbox-settings-from-the-admin-pages)).
 
 When only hosts below their reserve could run a waiting turn, its owner reads that
-the servers are short of storage, and the queue monitor reports
+the servers are short of storage or memory, and the queue monitor reports
 [`queued_without_storage`](deployment-reliability.md#detection-after-deployment). An
 [auto-scaling pool](operations-compute.md#when-the-auto-scaling-pool-grows) then
 adds a server, unless one of its servers was below the reserve before its first
@@ -3856,6 +3860,36 @@ write (inodes, quotas and read-only remounts still fail), it includes every othe
 writer on the filesystem, and it does not predict how many more sandboxes fit.
 Rootless, remote-Docker, btrfs, ZFS and devicemapper hosts report `unsupported`,
 and Docker Desktop shows `unverified`.
+
+### When a server runs short of memory
+
+An idle sandbox keeps its memory until its idle timeout. When less than 3 GiB is
+left, the sandbox manager stops idle sandboxes early, the longest idle first and
+one at a time, until 4 GiB is free. A start that finds less than 2 GiB does it
+first, until 3 GiB is free. A stopped sandbox keeps its files and session and starts
+again with the next message. A sandbox with an open terminal or sign-in, or with
+a command that a turn left in the background, is not stopped early. One used in the
+last two minutes is stopped only for a start that finds no older one, and one with
+services from its environment's start script only after all others. The sandbox
+manager logs each stop as `shared_chat_stopped_for_memory`.
+
+A stop that returns no memory is logged as `shared_chat_memory_not_returned`.
+After two in a row something else on the server holds the memory, and early stops
+pause: for 30 seconds, then twice as long after each further one, up to ten
+minutes, or one minute if a start needs the room. A pause ends early when the
+free memory falls further.
+
+If less than 2 GiB is left all the same, the runner takes no new sandbox until
+3 GiB is free, as it does below the storage reserve. The Servers page gives the
+reason on the host's row, and the host logs `agent_host_memory_low` and
+`agent_host_memory_recovered`. Where the memory is smaller than 8 GiB, these
+amounts shrink in proportion.
+
+Under Kata a second pool counts as well: the guests' memory is a file in the
+host's `/dev/shm`, a tmpfs that holds half the memory by default, and a guest
+that needs more than is left there dies. Host Compose mounts an empty directory of
+the host's `/dev/shm` read-only at `/run/host-metrics/shm` to read its free space.
+A figure that cannot be read stops and refuses nothing.
 
 ### Removing the images of earlier releases
 
@@ -4563,10 +4597,10 @@ accepted risks.
   [reasoning levels](local-accounts.md#reasoning-levels).
 - **The context size** of each model is read at the same times, from the same
   `GET <Base URL>/models` answer: `context_length`, `context_window`,
-  `max_model_len` or `max_context_length`. Codex and Pi compact a long chat by it. A new size takes
+  `max_model_len` or `max_context_length`. Codex, Pi and Claude Code compact a long chat by it. A new size takes
   effect at the chat's next message, which starts the agent's process again and
   resumes the conversation. When the provider lists none, as OpenAI's own listing
-  does, Codex assumes 272,000 tokens for a model it does not know. OpenCode and Kilo
+  does, Codex assumes 272,000 tokens for a model it does not know, and Claude Code 200,000. OpenCode and Kilo
   ask for answers of at most 32,000 tokens from a model of 200,000 tokens or more,
   and otherwise of at most 16,384 tokens or a quarter of the size, whichever is less.
 - **Where requests go.** The OpenAI CLIs append `/chat/completions` or
@@ -4671,7 +4705,11 @@ describes the boundary.
   same launcher (`model-protocol-translator.pyz`) with the service in
   passthrough: bound to one upstream origin (for a provided model, the host's
   `model-tunnel`), it holds no key and forwards requests and answers unchanged,
-  except the refusal described under **The longest answer**.
+  with four exceptions: the refusal described under **The longest answer**, the
+  `Retry-After` that Codex gets at a 429, and on Chat Completions two for pi. A
+  status from 520 to 524 becomes a 502 or a 504, at which it tries again, and a
+  refusal with a `Retry-After` of more than a minute gets `x-should-retry: false`,
+  without which its library waits that long in silence.
   The CLI is told `http://127.0.0.1:<port>/<authority><path>`, which keeps the
   provider's host in the URL for CLIs that recognize a provider by it. Claude
   Code on `api.anthropic.com` is not metered, because it decides features such
@@ -5303,7 +5341,11 @@ its listing is read again, by **Read models again** or by saving a new key or
 Base URL. Pi and Codex are told this size and compact by it: Pi from 40,000
 tokens up, and Codex from 16,000 up to the 272,000 it assumes for a model it does
 not know. A larger size changes nothing in Codex, which keeps the windows it has
-for its own models. Without a size, Pi assumes 128,000 tokens. OpenCode and Kilo
+for its own models. Without a size, Pi assumes 128,000 tokens. Claude Code
+is told a size from 100,000 up to the 200,000 it assumes, and compacts about 33,000
+tokens before it is full. On a smaller model it compacts when the provider refuses a
+request, and the chat still shows the listed size from 32,000 tokens up. A larger size
+changes nothing in Claude Code. OpenCode and Kilo
 are told it too: it sets how long an answer they ask for, and Kilo plans the
 summary of a full chat by it from 32,768 tokens up. They take a size under 16,000
 for none. A model ID can come from at most one provided connection, and an owner's

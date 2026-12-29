@@ -20,6 +20,8 @@ export const providerSignInEn = english({
   'providerSignIn.denied': 'The sign-in provider did not sign you in. Start again to continue.',
   'providerSignIn.expired': 'This sign-in expired or was already used. Start again.',
   'providerSignIn.refused': 'The sign-in provider could not confirm who you are. Start again.',
+  'providerSignIn.accountUnavailable':
+    'The sign-in provider does not let that account sign in. Ask the provider about it, or sign in another way.',
   'providerSignIn.unavailable':
     'The sign-in provider cannot be reached right now. Try again in a few minutes, or sign in another way.',
   'providerSignIn.signupClosed':

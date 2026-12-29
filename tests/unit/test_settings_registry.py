@@ -131,6 +131,21 @@ def test_invalid_numeric_values_are_refused_without_echo(value):
         settings.encode_changes({"max_attempts": value})
 
 
+def test_a_text_over_its_limit_is_refused_with_the_limit():
+    """The Terms of Service take a text of ordinary length; most settings are shorter."""
+    terms = "You agree to use the service responsibly. " * 1000
+    assert settings.encode_changes({"accounts.terms_text": terms})
+    with pytest.raises(ValueError, match="use at most 50,000 characters"):
+        settings.encode_changes({"accounts.terms_text": terms * 2})
+    with pytest.raises(ValueError, match="use at most 4,096 characters"):
+        settings.encode_changes({"site.app_name": "x" * 4097})
+    limits = {
+        key: settings.SETTINGS_BY_KEY[key].definition().get("maximum_length")
+        for key in ("accounts.terms_text", "site.app_name", "max_attempts")
+    }
+    assert limits == {"accounts.terms_text": 50_000, "site.app_name": 4096, "max_attempts": None}
+
+
 def test_merged_validation_refuses_inconsistent_limits():
     initial = settings.initial_settings()
     values = {**initial, **settings.encode_changes({"attachments.max_total_bytes": 100})}

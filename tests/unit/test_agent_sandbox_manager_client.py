@@ -17,6 +17,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
 )
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
+from cloud_agent_shared.interrupted_runs import NumberedTurns
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER
 
 
@@ -274,7 +275,7 @@ async def test_shared_fork_client_forwards_the_group_origin(monkeypatch, plugins
         operation_id="asfo_test",
         source_native_session_id="native-source",
         source_native_turn_no=2,
-        latest_native_turn_no=5,
+        numbered=NumberedTurns(5, 1, 2),
         target_thread_id="athr_target",
         target_slot_id=1,
         source_launch={"plugins": plugins},
@@ -288,6 +289,7 @@ async def test_shared_fork_client_forwards_the_group_origin(monkeypatch, plugins
     assert call[3]["origin_thread_id"] == "athr_origin"
     assert call[3]["source_native_turn_no"] == 2
     assert call[3]["latest_native_turn_no"] == 5
+    assert (call[3]["interrupted_to"], call[3]["interrupted_after"]) == (1, 2)
     assert call[3]["disk_limit_mib"] == 16384
     assert call[3]["source_launch"]["plugins"] == plugins
     assert call[3]["target_launch"]["plugins"] == plugins

@@ -1,7 +1,8 @@
-"""An update keeps the images its serving containers run, on real Docker.
+"""An update keeps the images its serving host still uses, on real Docker.
 
 The serving sandbox manager starts its network check's helper from its own image,
-by id, and stops every running sandbox when that fails. Docker 29.1.3, the version
+by id, and stops every running sandbox when that fails. The serving host also starts
+each new chat from the sandbox image it read when it started. Docker 29.1.3, the version
 of Ubuntu's own package, forgets an image whose name a build takes over
 (moby/moby#48907), so the node here is pinned to it.
 
@@ -30,6 +31,10 @@ from tests.external.test_host_release_real_docker import (
     _wait_for_daemon,
 )
 
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+from cloud_agent_host.container.chat_sandbox_models import SandboxImageReplaced
+from cloud_agent_host.container.sandbox import ContainerBackend
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -41,6 +46,12 @@ NODE_BASE = "docker:29-dind"
 DOCKER = "docker:29.1.3-dind"
 NODE_IMAGE = "cloud-agent-test-node:forgets-images"
 PROJECT = "update-test"
+SANDBOX_IMAGE = "cloud-agent-job:staging"
+#: The steps of ``prepare`` that need a provisioned host.
+STUBS = (
+    *("require_env", "validate_retained_config", "require_kata_host"),
+    *("resolve_host_identity", "kata_smoke_test", "check_candidate"),
+)
 COMPOSE = """
 services:
   runner: &service
@@ -87,16 +98,22 @@ class Host:
     def __init__(self, node: Node) -> None:
         self.node = node
         script = SANDBOX_HOST.read_text()
-        kept = script[script.index("keep_serving_images() {") : script.index("cmd_prepare() {")]
+        kept = script[
+            script.index("keep_serving_images() {") : script.index("# Resolve every process")
+        ]
         self._functions = (
             "set -euo pipefail\n"
-            f"cd /host\nCOMPOSE_PROJECT={PROJECT}\n"
-            "log() { :; }\n"
+            f"cd /host\nCOMPOSE_PROJECT={PROJECT}\nSANDBOX_IMAGE={SANDBOX_IMAGE}\n"
+            "AGENT_DEPLOY_MODE=source\n"
+            + "".join(f"{name}() {{ :; }}\n" for name in STUBS)
+            + "log() { :; }\n"
             "warn() { printf '%s\\n' \"$*\" >&2; }\n"
             'die() { warn "$*"; exit 1; }\n'
             'compose() { docker compose -p "$COMPOSE_PROJECT" "$@"; }\n' + kept
         )
-        node.sh(f"mkdir -p /host && cat > /host/compose.yml <<'EOF'\n{COMPOSE}EOF")
+        node.sh(
+            f"rm -rf /host && mkdir -p /host/deploy/sandbox && cat > /host/compose.yml <<'EOF'\n{COMPOSE}EOF"
+        )
 
     def run(self, step: str) -> str:
         """Run ``step`` with the script's own functions; what it wrote to stderr."""
@@ -109,6 +126,14 @@ class Host:
     def build(self, release: str) -> None:
         self.node.sh(f"printf 'FROM {BASE}\\nRUN echo {release} > /release\\n' > /host/Dockerfile")
         self.run("compose build --provenance=false")
+
+    def prepare(self, release: str) -> None:
+        """``sandbox_host.sh prepare`` of a release whose sandbox image differs."""
+        self.node.sh(
+            f"printf 'FROM {BASE}\\nRUN echo {release} > /release\\n' "
+            "| tee /host/Dockerfile > /host/deploy/sandbox/Dockerfile.agent-sandbox"
+        )
+        self.run("cmd_prepare")
 
     def replace(self) -> None:
         self.run("compose up -d --no-build --remove-orphans")
@@ -167,3 +192,75 @@ def test_an_update_keeps_the_images_of_the_serving_containers(node: Node) -> Non
     assert not any(host.helper_starts(image) for image in serving), "an old image was left behind"
     assert host.helper_starts(host.image("runner"))
     assert host.helper_starts(host.image("sandbox-manager"))
+
+
+class ServingHost:
+    """The host's own code for a new chat, one process through every update until it is replaced."""
+
+    def __init__(self, node: Node, docker: Path) -> None:
+        docker.write_text(f'#!/bin/sh\nexec docker exec {node.name} docker "$@"\n')
+        docker.chmod(0o755)
+        self.node = node
+        self.backend = ContainerBackend(
+            image=SANDBOX_IMAGE, docker_binary=str(docker), sandbox_namespace=PROJECT
+        )
+        self.manager = ChatSandboxManager(self.backend)
+        # The node has no host rules for sandbox networks.
+        self.manager._network_lifecycle.require_host_rules = lambda: None  # type: ignore[method-assign]
+        self.image = str(self.backend.version_stamp()["sandbox_image_digest"])
+
+    def spec(self, name: str) -> ChatSandboxSpec:
+        return ChatSandboxSpec(
+            thread_id=f"athr_{name}",
+            sandbox_id=f"asbx_{name}",
+            generation=1,
+            runtime_id="codex",
+            sandbox_image_digest=self.image,
+            memory_limit="64m",
+            cpu_limit="1",
+        )
+
+    def new_chat(self, name: str) -> None:
+        self.manager.create(self.spec(name))
+
+    def end_chat(self, name: str) -> None:
+        self.node.docker("rm", self.spec(name).container_name)
+
+
+def _sandbox_images(node: Node) -> set[str]:
+    """Every sandbox image the node still has, by the tag that names it."""
+    names = node.docker("image", "ls", "--format", "{{.Tag}}", SANDBOX_IMAGE.partition(":")[0])
+    return set(names.split())
+
+
+def test_an_update_keeps_the_sandbox_image_of_new_chats(node: Node, tmp_path: Path) -> None:
+    host = Host(node)
+    host.prepare("one")
+    host.replace()
+    serving = ServingHost(node, tmp_path / "docker")
+    serving.new_chat("before")
+
+    # A failed update, its repetition, and one that builds the same image again.
+    for number, release in enumerate(("two", "three", "three")):
+        host.prepare(release)
+        serving.new_chat(f"during-{number}")
+    host.replace()
+    host.run("release_serving_images")
+
+    # The images of the failed updates are gone; the one that chats use is not.
+    kept = _sandbox_images(node) - {"staging"}
+    assert len(kept) == 1
+    updated = ServingHost(node, tmp_path / "docker")
+    updated.new_chat("after")
+
+    # A rollback builds the first image's content again, and holds what it replaces.
+    host.prepare("one")
+    updated.new_chat("rollback")
+    host.replace()
+    for name in ("before", "during-0", "during-1", "during-2", "after", "rollback"):
+        (updated if name in ("after", "rollback") else serving).end_chat(name)
+    host.run("release_serving_images")
+
+    assert _sandbox_images(node) == {"staging"}
+    with pytest.raises(SandboxImageReplaced):
+        updated.new_chat("late")

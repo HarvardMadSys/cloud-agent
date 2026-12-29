@@ -20,6 +20,8 @@ export interface AdminSettingDefinition {
   maximum?: number;
   choices?: string[];
   minimum_bytes?: number;
+  /** In characters, for a text. */
+  maximum_length?: number;
   read_only?: boolean;
   /** Always null in a snapshot. */
   secret: boolean;

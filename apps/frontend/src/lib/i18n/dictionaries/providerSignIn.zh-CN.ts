@@ -17,6 +17,8 @@ export const providerSignInZhCN: Record<keyof typeof providerSignInEn, string> =
   'providerSignIn.denied': '登录服务没有让你登录。如需继续，请重新开始。',
   'providerSignIn.expired': '此次登录已过期或已被使用，请重新开始。',
   'providerSignIn.refused': '登录服务无法确认你的身份，请重新开始。',
+  'providerSignIn.accountUnavailable':
+    '登录服务不允许那个账号登录。请向登录服务方咨询，或用其他方式登录。',
   'providerSignIn.unavailable': '暂时无法连接登录服务。请几分钟后重试，或用其他方式登录。',
   'providerSignIn.signupClosed':
     '这里没有与你所登录账号关联的账号，且目前无法创建新账号。请用其他方式登录，或联系管理员。',
