@@ -638,7 +638,7 @@ async def wait_for_shared_live(
         await initialize_settings(storage.settings, seed=True)
         if not signing_key_configured():
             print(
-                "[deploy-readiness] ERROR: save the host and worker signing key in Admin Settings",
+                "[deploy-readiness] ERROR: save the server signing key in Admin Settings",
                 file=sys.stderr,
             )
             return False

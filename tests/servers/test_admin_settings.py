@@ -250,7 +250,7 @@ async def test_a_refused_value_names_its_setting_and_what_it_takes(monkeypatch) 
             "error": {
                 "type": "invalid_setting",
                 "setting": "site.status_url",
-                "message": "Invalid value for Status page URL (site.status_url). "
+                "message": "Invalid value for Status page (site.status_url). "
                 "Use an http:// or https:// address without a fragment.",
             }
         }
@@ -284,7 +284,7 @@ async def test_a_github_api_url_its_credentials_could_leak_through_is_refused(
     assert response.json()["detail"]["error"] == {
         "type": "invalid_setting",
         "setting": "github_api_url",
-        "message": "Invalid value for GitHub API URL (github_api_url). Use an https:// "
+        "message": "Invalid value for GitHub API address (github_api_url). Use an https:// "
         "address without a user name, password, query or fragment.",
     }
     assert SECRET not in response.text
@@ -564,7 +564,7 @@ async def test_an_alert_webhook_reaching_no_public_address_is_refused_unsaved(
     assert response.status_code == 422
     error = response.json()["detail"]["error"]
     assert (error["type"], error["setting"]) == ("invalid_setting", "alert_webhook_url")
-    assert error["message"].startswith("Invalid value for Alert webhook URL (alert_webhook_url). ")
+    assert error["message"].startswith("Invalid value for Webhook (alert_webhook_url). ")
     assert SECRET not in response.text
     assert repository.updates == audit.calls == []
 
@@ -608,7 +608,9 @@ async def test_a_saved_smtp_password_goes_to_a_new_host_only_when_entered_again(
         error = refused.json()["detail"]["error"]
         assert error["type"] == "invalid_setting"
         assert error["setting"] == "accounts.smtp_password"
-        assert error["message"].startswith("Enter SMTP password again, or clear it, to change")
+        assert error["message"].startswith(
+            "Enter SMTP password (accounts.smtp_password) again, or clear it, to change"
+        )
         assert repository.values == stored and repository.updates == audit.calls == []
 
         entered = await client.put(

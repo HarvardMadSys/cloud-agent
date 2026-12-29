@@ -476,7 +476,7 @@ describe.each([
     });
     await open();
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'Nothing can be added before the compute credential encryption key is set.',
+      'Nothing can be added before the server credential key is set.',
     );
     for (const add of adds) expect(screen.getByRole('button', { name: add })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }));

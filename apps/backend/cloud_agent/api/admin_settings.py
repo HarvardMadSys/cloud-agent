@@ -101,7 +101,7 @@ async def _refuse_unreachable_webhook(changes: dict[str, Any]) -> None:
         await guard_webhook(url.strip())
     except WebhookRefused as exc:
         raise settings.InvalidSetting(
-            setting.key, f"Invalid value for {setting.label} ({setting.key}). {exc}"
+            setting.key, f"Invalid value for {setting.full_name}. {exc}"
         ) from None
 
 
@@ -176,7 +176,7 @@ async def update_settings(
 @router.post(
     "/test-alert",
     responses={
-        409: {"description": "No alert webhook URL is saved."},
+        409: {"description": "No alert webhook is saved."},
         429: {"description": "Too many test alerts were sent in this ten-minute period or day."},
     },
 )
@@ -197,7 +197,7 @@ async def post_test_alert(
             detail="Settings secrets cannot be loaded. Check the server encryption key.",
         ) from None
     if not settings.text_setting(settings.ALERT_WEBHOOK_SETTING).strip():
-        raise typed_error(409, "alert_webhook_missing", "Save an alert webhook URL first.")
+        raise typed_error(409, "alert_webhook_missing", "Save an alert webhook first.")
     await _count_test_alert(storage.local_accounts)
     answer = await send_test_alert()
     await log_admin_action(
