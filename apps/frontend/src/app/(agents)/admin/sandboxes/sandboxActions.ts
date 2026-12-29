@@ -16,7 +16,7 @@ const HOST_GONE_MS = 30 * 60_000;
 
 const CHECKPOINT_ONLY = 'Only its checkpoint in S3 holds this sandbox';
 const FILES_LOST =
-  'The files saved in its checkpoint are lost to its chats, and the chats cannot continue.';
+  'The files saved in its checkpoint are lost to its tasks, and the tasks cannot continue.';
 
 export type SandboxAction = 'stop' | 'archive' | 'restore' | 'delete' | 'discard' | 'recover';
 
@@ -54,14 +54,14 @@ export function withoutContainer(sandbox: AdminSandbox): boolean {
 }
 
 const CLOSED_ACCOUNTS =
-  'Chats of a closed account do not count, so for a suspended owner, close the account.';
+  'Tasks of a closed account do not count, so for a suspended owner, close the account.';
 
 /** Why a sandbox without a container may not be deleted while a chat waits for it. */
 function awaitedReason(sandbox: AdminSandbox): string | null {
   if (sandbox.awaited === 'restore')
-    return `Its chats can still continue: their next message can restore this sandbox from its checkpoint. To delete the sandbox, first have its chats deleted. ${CLOSED_ACCOUNTS}`;
+    return `Its tasks can still continue: their next message can restore this sandbox from its checkpoint. To delete the sandbox, first have its tasks deleted. ${CLOSED_ACCOUNTS}`;
   if (sandbox.awaited === 'turn')
-    return `A message of one of its chats waits to run in this sandbox. To delete the sandbox, first have that message stopped or the chat deleted. ${CLOSED_ACCOUNTS}`;
+    return `A message of one of its tasks waits to run in this sandbox. To delete the sandbox, first have that message stopped or the task deleted. ${CLOSED_ACCOUNTS}`;
   return null;
 }
 
@@ -70,9 +70,9 @@ function coldWaitReason(sandbox: AdminSandbox, serverNow: number): string {
   const removable =
     sandbox.host_last_heartbeat_at === null || heartbeatAge(sandbox, serverNow) > HOST_FRESHNESS_MS;
   const until = removable
-    ? 'Until then, remove it from inventory to hide it.'
-    : 'Until then, the next message to one of its chats restores it.';
-  return `${CHECKPOINT_ONLY}, so there is nothing to archive, and it can be deleted only once its host ${sandbox.host} is removed from the pool or has been silent for 30 minutes. ${until}`;
+    ? 'Until then, remove it from the list to hide it.'
+    : 'Until then, the next message to one of its tasks restores it.';
+  return `${CHECKPOINT_ONLY}, so there is nothing to archive, and it can be deleted only once its server ${sandbox.host} is removed from the pool or has been silent for 30 minutes. ${until}`;
 }
 
 /**
@@ -95,11 +95,11 @@ export function notStoppedReason(
   )
     return 'This sandbox has no container to archive. Use Delete without archive.';
   if (sandbox?.state !== 'cold')
-    return `Wait for the host to confirm a clean stop before ${action} this sandbox.`;
+    return `Wait for the server to confirm a clean stop before ${action} this sandbox.`;
   if (action === 'removing')
-    return `${CHECKPOINT_ONLY}, and its host ${sandbox.host} still reports: the next message to one of its chats restores it. It can be removed from inventory once that host is offline.`;
+    return `${CHECKPOINT_ONLY}, and its server ${sandbox.host} still reports: the next message to one of its tasks restores it. It can be removed from the list once that server is offline.`;
   if (!hostGone(sandbox, serverNow)) return coldWaitReason(sandbox, serverNow);
-  return `${CHECKPOINT_ONLY}, so there is no container to archive. Use Delete without archive: no host holds it, so it is deleted at once.`;
+  return `${CHECKPOINT_ONLY}, so there is no container to archive. Use Delete without archive: no server holds it, so it is deleted at once.`;
 }
 
 /**
@@ -128,17 +128,17 @@ export function discardBlockedReason(
  */
 export function discardConfirmation(
   sandbox: AdminSandbox,
-  sessions: string,
+  tasks: string,
   otherwise: string,
 ): string {
   if (withoutContainer(sandbox)) {
     const lost = sandbox.restorable
       ? `${FILES_LOST} Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.`
-      : 'Its chats cannot continue. Chat history remains.';
-    return `Permanently delete sandbox ${sandbox.id}, shared by ${sessions}? It has no container. If its host is still in the pool, the host confirms that first. ${lost}`;
+      : 'Its tasks cannot continue. Chat history remains.';
+    return `Permanently delete sandbox ${sandbox.id}, shared by ${tasks}? It has no container. If its server is still in the pool, it confirms that first. ${lost}`;
   }
   if (sandbox.state !== 'cold') return otherwise;
-  return `Permanently delete sandbox ${sandbox.id}, shared by ${sessions}? ${CHECKPOINT_ONLY}, so it is deleted at once. ${FILES_LOST} Their queued messages fail. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.`;
+  return `Permanently delete sandbox ${sandbox.id}, shared by ${tasks}? ${CHECKPOINT_ONLY}, so it is deleted at once. ${FILES_LOST} Their queued messages fail. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.`;
 }
 
 /** Whether a deletion is in progress: pending or archived, and not out of retries. */
@@ -171,15 +171,15 @@ export function deletionBusyReason(sandbox: AdminSandbox | undefined): string | 
 }
 
 /** Why no change may be made yet: the details are not loaded, or too old to review. */
-function reviewBlockedReason(
+export function reviewBlockedReason(
   sandbox: AdminSandbox | undefined,
   observedAtMs: number,
   nowMs: number,
 ): string | null {
   return !sandbox
-    ? 'Load the current sandbox details before changing it.'
+    ? 'The sandbox has not been read yet.'
     : nowMs - observedAtMs > REVIEW_FRESHNESS_MS
-      ? 'Refresh details before changing this sandbox.'
+      ? 'This was read over 90 seconds ago. Check again before changing it.'
       : null;
 }
 
@@ -222,9 +222,9 @@ function terminalBlockedReason(
 ): string | null {
   const terminalObserved = Date.parse(sandbox?.terminal_count_observed_at ?? '');
   return sandbox?.terminal_count == null || !Number.isFinite(terminalObserved)
-    ? 'Terminal activity is unavailable. Refresh details to check the host.'
+    ? 'Terminal activity is unavailable. Check again to ask the server.'
     : !Number.isFinite(serverNow) || serverNow - terminalObserved > TERMINAL_FRESHNESS_MS
-      ? 'Terminal activity is stale. Refresh details to check the host.'
+      ? 'Terminal activity is stale. Check again to ask the server.'
       : sandbox.terminal_count > 0
         ? 'Close all open terminals before stopping the sandbox.'
         : !sandbox.container_id

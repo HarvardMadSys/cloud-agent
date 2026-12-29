@@ -2,8 +2,6 @@
 // right number and whose they are, and what to type before deleting them
 // without an archive, which loses their files for good.
 
-import type { ConfirmQuestion } from '@/components/ui/useConfirm';
-
 import type { SandboxAction } from './sandboxActions';
 import { countOf } from '../shared';
 
@@ -12,7 +10,7 @@ export const DESTRUCTIVE: ReadonlySet<SandboxAction> = new Set(['delete', 'disca
 
 /** What Delete without archive loses, said in its typed confirmation. */
 export const DISCARD_WARNING =
-  'Workspace files and native session history deleted without an archive cannot be recovered.';
+  'Workspace files and agent session history deleted without an archive cannot be recovered.';
 
 /** The field's label in that confirmation. */
 export const DISCARD_PROMPT = 'Type the phrase below to confirm';
@@ -40,35 +38,34 @@ export function sandboxActionButton(kind: SandboxAction, count: number, owners: 
   if (kind === 'discard') return `Permanently delete ${sandboxes}`;
   if (kind === 'recover')
     return `Restore ${sandboxes} from ${count === 1 ? 'its checkpoint' : 'their checkpoints'}`;
-  if (kind === 'archive') return `Remove ${sandboxes} from inventory`;
-  return `Restore ${sandboxes} to inventory`;
+  if (kind === 'archive') return `Remove ${sandboxes} from the list`;
+  return `Put ${sandboxes} back on the list`;
 }
 
-const ACTION_VERBS: Record<SandboxAction, string> = {
+export const ACTION_VERBS: Record<SandboxAction, string> = {
   stop: 'Stop',
   archive: 'Remove',
-  restore: 'Restore',
+  restore: 'Put back',
   recover: 'Restore',
   delete: 'Archive and delete',
   discard: 'Permanently delete',
 };
 
-/** The question before `kind` is applied to `count` sandboxes: `text` says what follows from it. */
-export function sandboxQuestion(kind: SandboxAction, count: number, text: string): ConfirmQuestion {
-  return {
-    title: sandboxActionButton(kind, count, []),
-    danger: DESTRUCTIVE.has(kind),
-    confirmLabel: ACTION_VERBS[kind],
-    children: text,
-  };
+const QUESTIONS: Record<SandboxAction, (sandboxes: string) => string> = {
+  stop: (sandboxes) => `Stop ${sandboxes}?`,
+  archive: (sandboxes) => `Remove ${sandboxes} from the list?`,
+  restore: (sandboxes) => `Put ${sandboxes} back on the list?`,
+  recover: (sandboxes) => `Restore ${sandboxes} from a checkpoint?`,
+  delete: (sandboxes) => `Archive and delete ${sandboxes}?`,
+  discard: (sandboxes) => `Delete ${sandboxes} without archive?`,
+};
+
+/** The title of the dialog that asks before `kind` is applied to `count` sandboxes. */
+export function sandboxQuestion(kind: SandboxAction, count: number): string {
+  return QUESTIONS[kind](count === 1 ? 'this sandbox' : `${count} sandboxes`);
 }
 
 /** The phrase typed before deleting `count` sandboxes without an archive. */
 export function discardPhrase(count: number): string {
   return `delete ${countOf(count, 'sandbox', 'sandboxes')}`;
-}
-
-/** What deleting `count` sandboxes without an archive does, above the phrase. */
-export function discardSummary(count: number): string {
-  return `Delete ${countOf(count, 'sandbox', 'sandboxes')} without an S3 archive? Nothing is uploaded first, and live native resume ends. Chat history remains.`;
 }

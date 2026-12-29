@@ -13,10 +13,8 @@ import { mergeEvents, mergeRefresh, orderedEvents } from './historyEvents';
 /**
  * The detail page's state for one sandbox. It opens with the first page of the
  * history kept from the last visit, reads that page on mount and after each
- * `setRevision`, reads the next page on `loadMore`, and aborts both the
- * next-page read and the deletion request when the page unmounts. The deletion
- * request's own state is declared here, among the rest, in the order the page
- * has always declared it.
+ * `setRevision`, reads the next page on `loadMore`, and aborts the next-page
+ * read when the page unmounts.
  */
 export function useSandboxHistory(sandboxId: string) {
   const account = useSignedInAccount();
@@ -26,17 +24,14 @@ export function useSandboxHistory(sandboxId: string) {
   const [loading, setLoading] = useState(true);
   const [moreLoading, setMoreLoading] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   /** Whether the events shown are ones kept from before, whose read failed. */
   const [outdated, setOutdated] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
   const [revision, setRevision] = useState(0);
   const moreRequest = useRef<AbortController | null>(null);
   /** The read of the first page under way. */
   const firstRead = useRef<Promise<AdminSandboxHistory | null> | null>(null);
-  const actionRequest = useRef<AbortController | null>(null);
 
   const readFailed = useCallback((cause: unknown) => {
     if (accessDenied(cause)) {
@@ -55,7 +50,6 @@ export function useSandboxHistory(sandboxId: string) {
     moreRequest.current = null;
     setMoreLoading(false);
     setMoreError(null);
-    if (again) setHistory(null);
     setLoading(true);
     setLoadError(null);
     setOutdated(false);
@@ -104,13 +98,7 @@ export function useSandboxHistory(sandboxId: string) {
     };
   }, [account, changes, sandboxId, readFailed]);
 
-  useEffect(
-    () => () => {
-      moreRequest.current?.abort();
-      actionRequest.current?.abort();
-    },
-    [],
-  );
+  useEffect(() => () => moreRequest.current?.abort(), []);
 
   async function loadMore() {
     if (!history?.next_cursor || moreRequest.current) return;
@@ -165,23 +153,16 @@ export function useSandboxHistory(sandboxId: string) {
     loading,
     hasMore: Boolean(history?.next_cursor),
     moreLoading,
-    setMoreLoading,
     moreError,
-    deleting,
-    setDeleting,
     loadError,
     /** Whether the events on screen are from before the read that failed. */
     stale: loadError !== null && outdated && history !== null,
     retry,
     setLoadError,
     setOutdated,
-    actionError,
-    setActionError,
     denied,
     setDenied,
     setRevision,
-    moreRequest,
-    actionRequest,
     loadMore,
   };
 }

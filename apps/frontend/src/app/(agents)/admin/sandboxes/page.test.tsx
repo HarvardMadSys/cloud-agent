@@ -1,8 +1,35 @@
 // @vitest-environment jsdom
-import { SANDBOX_DEFAULTS } from '@/test/adminSandboxes';
 import '@testing-library/jest-dom/vitest';
 
-// Setup notices have their own tests; this page uses a configured deployment.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { chooseOption } from '@/components/ui/__tests__/select';
+import {
+  deleteAdminSandbox,
+  getAdminSandbox,
+  getAdminSandboxes,
+  stopAdminSandbox,
+  type AdminSandbox,
+} from '@/lib/api/adminSandboxes';
+import { getComputeServers } from '@/lib/api/compute';
+import { APIError } from '@/lib/utils/errors';
+import {
+  adminSandbox,
+  adminSandboxDetail,
+  adminSandboxUsage as usage,
+  SANDBOX_OBSERVED_AT as observedAt,
+} from '@/test/adminSandboxes';
+import { deferred } from '@/test/deferred';
+import { fakePollTimers } from '@/test/pollTimers';
+
+import AdminSandboxesPage from './page';
+
+const auth = vi.hoisted(() => ({ id: 'admin-one' }));
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({
     revision: 1,
@@ -12,32 +39,15 @@ vi.mock('@/lib/api/adminSettings', () => ({
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));
-
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-
-import type {
-  AdminSandbox,
-  AdminSandboxDetail,
-  AdminSandboxResourceUsage,
-} from '@/lib/api/adminSandboxes';
-import {
-  archiveAdminSandbox,
-  deleteAdminSandbox,
-  getAdminSandbox,
-  getAdminSandboxes,
-  restoreAdminSandbox,
-  stopAdminSandbox,
-} from '@/lib/api/adminSandboxes';
-import type { AgentAccessApi } from '@/lib/api/session';
-import { APIError } from '@/lib/utils/errors';
-
-const auth = vi.hoisted(() => ({
-  id: 'admin-one',
-  access: undefined as AgentAccessApi | undefined,
-}));
 vi.mock('@/components/providers', () => ({
-  useAuth: () => ({ state: { user: { id: auth.id, agent_access: auth.access } } }),
+  useAuth: () => ({
+    state: {
+      user: {
+        id: auth.id,
+        agent_access: { allowed: true, permissions: ['agent.use', 'agent.admin'] },
+      },
+    },
+  }),
 }));
 vi.mock('@/lib/api/adminSandboxes', () => ({
   archiveAdminSandbox: vi.fn(),
@@ -45,114 +55,75 @@ vi.mock('@/lib/api/adminSandboxes', () => ({
   getAdminSandboxes: vi.fn(),
   getAdminSandbox: vi.fn(),
   restoreAdminSandbox: vi.fn(),
+  restoreAdminSandboxCheckpoint: vi.fn(),
   stopAdminSandbox: vi.fn(),
 }));
 
-import AdminSandboxesPage from './page';
-import { getComputeServers } from '@/lib/api/compute';
-import { chooseOption } from '@/components/ui/__tests__/select';
-import { deferred } from '@/test/deferred';
-import { answerConfirmations } from '@/test/dialogs';
-import { expectReady } from '@/test/heldRequest';
-import { fakePollTimers } from '@/test/pollTimers';
+type Read = typeof getAdminSandboxes;
+type Answer = Awaited<ReturnType<Read>>;
 
-type InventoryPage = Awaited<ReturnType<typeof getAdminSandboxes>>;
-const observedAt = '2026-10-10T10:00:00Z';
-function sandbox(overrides: Partial<AdminSandbox> = {}): AdminSandbox {
-  return {
-    ...SANDBOX_DEFAULTS,
-    id: 'sandbox-one',
-    state: 'running',
-    origin_thread_id: 'thread/one',
-    title: 'Fix login',
-    repo: 'org/repo-one',
-    project_name: null,
-    project_repositories: [],
-    user_id: 'owner-one',
-    host: 'host-one',
-    container_id: 'container-one-id',
-    container_name: 'container-one',
-    runtime_id: 'codex',
-    runtime_version: '1.2.3',
-    execution_profile: 'trusted-v1',
-    memory_limit: '4g',
-    cpu_limit: '2',
-    member_count: 3,
-    active_attempt_count: 1,
-    created_at: '2026-10-10T09:00:00Z',
-    last_activity_at: '2026-10-10T09:59:00Z',
-    idle_deadline: '2026-10-10T10:15:00Z',
-    updated_at: '2026-10-10T09:59:50Z',
-    host_last_heartbeat_at: observedAt,
-    ...overrides,
-  };
+/** Every sandbox of the server that answers. */
+let fleet: AdminSandbox[] = [];
+/** The reads of a whole list, apart from those that only count one. */
+const list = vi.fn<Read>();
+
+function page(rows: AdminSandbox[], next: string | null = null): Answer {
+  return { sandboxes: rows, next_cursor: next, total_count: rows.length, observed_at: observedAt };
 }
-function usage(overrides: Partial<AdminSandboxResourceUsage> = {}): AdminSandboxResourceUsage {
-  return {
-    source: 'docker-stats',
-    scope: 'container',
-    sample_id: 'sample-one',
-    sampled_at: '2026-10-10T09:59:55Z',
-    received_at: observedAt,
-    age_seconds: 5,
-    stale: false,
-    cpu_cores: 0.25,
-    cpu_window_seconds: 30,
-    memory_bytes: 1024 ** 2,
-    memory_limit_bytes: 4 * 1024 ** 3,
-    pids: 2,
-    io_read_bytes: 0,
-    io_write_bytes: 1024,
-    net_rx_bytes: 2048,
-    net_tx_bytes: 4096,
-    io_read_bytes_per_second: 0,
-    io_write_bytes_per_second: 1,
-    net_rx_bytes_per_second: 2,
-    net_tx_bytes_per_second: 4,
-    ...overrides,
-  };
+/** What the server lists for these filters. */
+function answer({ state = 'running', include_archived }: NonNullable<Parameters<Read>[0]> = {}) {
+  return page(
+    fleet.filter(
+      (row) => (state === 'all' || row.state === state) && (include_archived || !row.archived_at),
+    ),
+  );
 }
 
-const refreshButton = () => screen.getByRole('button', { name: 'Refresh' });
-
-function statValue(label: string, scope: HTMLElement = document.body): HTMLElement {
-  const term = within(scope).getByText(label, { selector: 'dt' });
-  const value = term.nextElementSibling;
-  expect(value).not.toBeNull();
-  return value as HTMLElement;
-}
-
-function page(rows = [sandbox()], next: string | null = null, total = rows.length): InventoryPage {
-  return {
-    sandboxes: rows,
-    next_cursor: next,
-    total_count: total,
-    observed_at: observedAt,
-  };
-}
-/** A sandbox's detail as the control plane answers it, with no members or deletion attempts. */
-function detail(value: AdminSandbox): AdminSandboxDetail {
-  return {
-    sandbox: value,
-    members: [],
-    observed_at: observedAt,
-    deletion_attempts: [],
-    latest_checkpoint: null,
-    terminal_activity_error: null,
-  };
-}
-function inventoryTitles(): (string | null)[] {
-  return within(screen.getByRole('table'))
+const refresh = () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+const titles = () =>
+  within(screen.getByRole('table'))
     .getAllByRole('rowheader')
-    .map((header) => within(header).getByRole('button').textContent);
+    .map((header) => within(header).getByRole('link').textContent);
+const row = (name: string) => screen.getByRole('link', { name }).closest('tr')!;
+const figure = (label: string) =>
+  screen.getByText(label, { selector: 'dt' }).closest('div')!.textContent;
+const view = (name: RegExp) =>
+  within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name });
+const tick = (name: string) => fireEvent.click(screen.getByRole('checkbox', { name }));
+const openFilters = () =>
+  fireEvent.click(screen.getByRole('button', { name: /^Sort and filter/, expanded: false }));
+const choose = (filter: string, option: string) =>
+  chooseOption(screen.getByRole('combobox', { name: filter }), option);
+const yes = () => document.querySelector<HTMLButtonElement>('button[data-confirm]');
+function menu(name: string, item: string) {
+  fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: item }));
+}
+
+async function open(rows: AdminSandbox[] = fleet) {
+  fleet = rows;
+  const shown = render(<AdminSandboxesPage />);
+  await act(async () => {});
+  return shown;
 }
 
 beforeEach(() => {
   vi.resetAllMocks();
   auth.id = 'admin-one';
-  auth.access = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
-  vi.mocked(getAdminSandboxes).mockResolvedValue(page());
-  vi.mocked(getAdminSandbox).mockResolvedValue(detail(sandbox()));
+  fleet = [adminSandbox('one')];
+  window.history.replaceState(null, '', '/admin/sandboxes');
+  list.mockImplementation(async (filters) => answer(filters));
+  vi.mocked(getAdminSandboxes).mockImplementation(async (filters, signal) =>
+    filters?.limit === 1 ? answer(filters) : list(filters, signal),
+  );
+  vi.mocked(getAdminSandbox).mockImplementation(async (id) => ({
+    ...adminSandboxDetail(id),
+    sandbox: fleet.find((sandbox) => sandbox.id === id) ?? adminSandbox(id),
+  }));
+  vi.mocked(stopAdminSandbox).mockImplementation(async (id) => adminSandboxDetail(id));
+  vi.mocked(deleteAdminSandbox).mockImplementation(async (id) =>
+    adminSandboxDetail(id, { deletion_state: 'pending' }),
+  );
 });
 afterEach(() => {
   cleanup();
@@ -160,1017 +131,481 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('running sandbox inventory', () => {
-  it('names each host by its server and links to that server (#1719 follow-up)', async () => {
+describe('the list of sandboxes', () => {
+  it('names each server and links to it, and each task to its sandbox', async () => {
     vi.mocked(getComputeServers).mockResolvedValue({
-      allocations: [{ id: 'alloc-pot', name: 'pot' }],
-      hosts: [{ host: 'host-one', allocation_id: 'alloc-pot' }],
-    } as never);
-    render(<AdminSandboxesPage />);
-    const link = await screen.findByRole('link', { name: 'pot' });
-    expect(link).toHaveAttribute('href', '/admin/hosts?server=alloc-pot');
-    expect(link).toHaveAttribute('title', 'pot · host-one');
-    // The search finds a sandbox by the server name the table shows.
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search sandboxes' }), {
-      target: { value: 'pot' },
-    });
-    expect(await screen.findByText('Fix login')).toBeInTheDocument();
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search sandboxes' }), {
-      target: { value: 'kettle' },
-    });
-    await waitFor(() => expect(screen.queryByText('Fix login')).not.toBeInTheDocument());
-  });
-
-  it('selects and changes only visible rows after filtering out a previously selected sandbox', async () => {
-    const rows = ['target-one', 'target-two', 'hidden'].map((id) =>
-      sandbox({
-        id,
-        title: id === 'hidden' ? 'Unrelated session' : `Target ${id}`,
-        generation: 4,
-        member_count: 2,
-        active_attempt_count: 0,
-        active_operation_count: 0,
-        terminal_count: 0,
-        terminal_count_observed_at: observedAt,
-      }),
-    );
-    vi.mocked(getAdminSandboxes).mockResolvedValue(page(rows));
-    vi.mocked(getAdminSandbox).mockImplementation(async (id) =>
-      detail(rows.find((row) => row.id === id)!),
-    );
-    vi.mocked(stopAdminSandbox).mockImplementation(async (id) =>
-      detail({ ...rows.find((row) => row.id === id)!, state: 'stopping' }),
-    );
-    const confirm = answerConfirmations();
-    render(<AdminSandboxesPage />);
-    // The filters stay in reach while a row is selected.
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select sandbox hidden' }));
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search sandboxes' }), {
-      target: { value: 'target' },
-    });
-    expect(
-      screen.queryByRole('checkbox', { name: 'Select sandbox hidden' }),
-    ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible sandboxes' }));
-    expect(screen.getByRole('checkbox', { name: 'Select sandbox target-one' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Select sandbox target-two' })).toBeChecked();
-    fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandboxes' }));
-    await waitFor(() =>
-      expectReady(screen.getByRole('button', { name: 'Stop 2 idle sandboxes owned by owner-one' })),
-    );
-    expect(getAdminSandbox).toHaveBeenCalledTimes(2);
-    expect(
-      vi
-        .mocked(getAdminSandbox)
-        .mock.calls.map(([id]) => id)
-        .sort(),
-    ).toEqual(['target-one', 'target-two']);
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Stop 2 idle sandboxes owned by owner-one' }),
-    );
-    await waitFor(() => expect(stopAdminSandbox).toHaveBeenCalledTimes(2));
-    expect(
-      vi
-        .mocked(stopAdminSandbox)
-        .mock.calls.map(([id]) => id)
-        .sort(),
-    ).toEqual(['target-one', 'target-two']);
-    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
-    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/4 (member )?sessions/));
-    expect(deleteAdminSandbox).not.toHaveBeenCalled();
-    expect(archiveAdminSandbox).not.toHaveBeenCalled();
-    expect(restoreAdminSandbox).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(screen.getByRole('checkbox', { name: 'Select sandbox target-one' })).not.toBeChecked(),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(screen.getByRole('checkbox', { name: 'Select sandbox hidden' })).not.toBeChecked();
-  });
-
-  it('locks selection during a batch review and clears private rows when review loses access', async () => {
-    const pending = deferred<Awaited<ReturnType<typeof getAdminSandbox>>>();
-    vi.mocked(getAdminSandbox).mockReturnValue(pending.promise);
-    render(<AdminSandboxesPage />);
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select sandbox sandbox-one' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandboxes' }));
-    await waitFor(() =>
-      expect(screen.getByRole('checkbox', { name: 'Select sandbox sandbox-one' })).toBeDisabled(),
-    );
-    expect(screen.getByRole('checkbox', { name: 'Select all visible sandboxes' })).toBeDisabled();
-    await act(async () => pending.resolve(detail(sandbox())));
-    await waitFor(() =>
-      expect(screen.getByRole('checkbox', { name: 'Select sandbox sandbox-one' })).toBeEnabled(),
-    );
-    vi.mocked(getAdminSandbox).mockRejectedValue(new APIError('FORBIDDEN', 'no', 403));
-    fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandboxes' }));
-    expect(await screen.findByText('Admin access required')).toBeInTheDocument();
-    expect(screen.queryByText('owner-one')).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('checkbox', { name: 'Select sandbox sandbox-one' }),
-    ).not.toBeInTheDocument();
-  });
-
-  it('retains failed and skipped rows selected after a partial batch succeeds and refreshes', async () => {
-    const rows = ['success', 'refused', 'busy'].map((id) =>
-      sandbox({
-        id,
-        title: `Session ${id}`,
-        generation: 4,
-        active_attempt_count: 0,
-        active_operation_count: 0,
-        terminal_count: 0,
-        terminal_count_observed_at: observedAt,
-      }),
-    );
-    vi.mocked(getAdminSandboxes).mockResolvedValue(page(rows));
-    vi.mocked(getAdminSandbox).mockImplementation(async (id) =>
-      detail({
-        ...rows.find((row) => row.id === id)!,
-        active_attempt_count: id === 'busy' ? 1 : 0,
-      }),
-    );
-    vi.mocked(stopAdminSandbox).mockImplementation(async (id) => {
-      if (id === 'refused') throw new APIError('CONFLICT', 'Sandbox activity changed', 409);
-      return detail({ ...rows.find((row) => row.id === id)!, state: 'stopping' });
-    });
-    answerConfirmations();
-    render(<AdminSandboxesPage />);
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all visible sandboxes' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandboxes' }));
-    await waitFor(() =>
-      expectReady(screen.getByRole('button', { name: 'Stop 2 idle sandboxes owned by owner-one' })),
-    );
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Stop 2 idle sandboxes owned by owner-one' }),
-    );
-    await waitFor(() =>
-      expect(screen.getByRole('checkbox', { name: 'Select sandbox success' })).not.toBeChecked(),
-    );
-    expect(screen.getByRole('checkbox', { name: 'Select sandbox refused' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Select sandbox busy' })).toBeChecked();
-    expect(screen.getByRole('list', { name: 'Sandbox batch results' })).toHaveTextContent(
-      'Sandbox activity changed',
-    );
-    expect(screen.getByRole('list', { name: 'Sandbox batch results' })).toHaveTextContent(
-      'Wait for all active turns to finish',
-    );
-    expect(getAdminSandbox).toHaveBeenCalledTimes(3);
-    expect(stopAdminSandbox).toHaveBeenCalledTimes(2);
-    await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(2));
-  });
-
-  it('loads all lifecycle states without carrying over the previous filter snapshot', async () => {
-    render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-one');
-    const next = deferred<InventoryPage>();
-    vi.mocked(getAdminSandboxes).mockReturnValueOnce(next.promise);
-    chooseOption(screen.getByRole('combobox', { name: 'Sandbox state' }), 'All states');
-    expect(screen.queryByText('sandbox-one')).not.toBeInTheDocument();
-    await waitFor(() =>
-      expect(getAdminSandboxes).toHaveBeenLastCalledWith(
-        { limit: 200, state: 'all', sync: true },
-        expect.any(AbortSignal),
-      ),
-    );
-    await act(async () => next.resolve(page([sandbox({ state: 'stopped', id: 'stopped-one' })])));
-    expect(await screen.findByText('stopped-one')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'All sandboxes (1)' })).toBeInTheDocument();
-    expect(screen.getByRole('table')).toHaveTextContent('stopped');
-    expect(statValue('Running sandboxes')).toHaveTextContent('0');
-    // #1722: the cards count running sandboxes only, and say so beside a list that holds others.
-    expect(
-      screen.getByText('Running sandboxes only; the list also shows 1 not running.'),
-    ).toBeInTheDocument();
-  });
-
-  it('clears private inventory and stops fleet polling if a sandbox detail read loses admin access', async () => {
-    fakePollTimers();
-    vi.mocked(getAdminSandbox).mockRejectedValue(new APIError('FORBIDDEN', 'no', 403));
-    render(<AdminSandboxesPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
-    expect(await screen.findByText('Admin access required')).toBeInTheDocument();
-    expect(screen.queryByText('owner-one')).not.toBeInTheDocument();
-    await act(async () => vi.advanceTimersByTimeAsync(60_000));
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
-  });
-
-  it('switches to all states after a stop request so host confirmation remains visible', async () => {
-    const idle = sandbox({
-      generation: 4,
-      active_attempt_count: 0,
-      active_operation_count: 0,
-      terminal_count: 0,
-      terminal_count_observed_at: observedAt,
-    });
-    vi.mocked(getAdminSandbox).mockResolvedValue(detail(idle));
-    vi.mocked(stopAdminSandbox).mockResolvedValue(
-      detail({ ...idle, state: 'stopping', stop_requested_at: observedAt }),
-    );
-    answerConfirmations();
-    render(<AdminSandboxesPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
-    await waitFor(() => expectReady(screen.getByRole('button', { name: 'Stop idle sandbox' })));
-    fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandbox' }));
-    expect(await screen.findByText(/Stop requested\. Waiting for the host/)).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Sandbox state' })).toHaveTextContent('All states');
-    expect(getAdminSandboxes).toHaveBeenLastCalledWith(
-      { limit: 200, state: 'all', sync: true },
-      expect.any(AbortSignal),
-    );
-  });
-
-  it('keeps the row and what came of the stop while the list of all states is read', async () => {
-    const idle = sandbox({
-      generation: 4,
-      active_attempt_count: 0,
-      active_operation_count: 0,
-      terminal_count: 0,
-      terminal_count_observed_at: observedAt,
-    });
-    const stopping = { ...idle, state: 'stopping' as const, stop_requested_at: observedAt };
-    const all = deferred<InventoryPage>();
-    vi.mocked(getAdminSandboxes)
-      .mockResolvedValueOnce(page([idle]))
-      .mockReturnValueOnce(all.promise);
-    vi.mocked(getAdminSandbox).mockResolvedValue(detail(idle));
-    vi.mocked(stopAdminSandbox).mockResolvedValue(detail(stopping));
-    answerConfirmations();
-    render(<AdminSandboxesPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
-    await waitFor(() => expectReady(screen.getByRole('button', { name: 'Stop idle sandbox' })));
-    fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandbox' }));
-    await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(2));
-    await act(async () => {});
-    expect(screen.getByRole('table')).toBeInTheDocument();
-    expect(screen.getByText(/Stop requested\. Waiting for the host/)).toBeInTheDocument();
-    await act(async () => all.resolve(page([stopping])));
-    expect(screen.getByText(/Stop requested\. Waiting for the host/)).toBeInTheDocument();
-  });
-
-  it('aborts a fleet read begun before a stop and ignores its late running state', async () => {
-    const idle = sandbox({
-      generation: 4,
-      active_attempt_count: 0,
-      active_operation_count: 0,
-      terminal_count: 0,
-      terminal_count_observed_at: observedAt,
-    });
-    const stopping = { ...idle, state: 'stopping' as const };
-    const oldRead = deferred<InventoryPage>();
-    vi.mocked(getAdminSandboxes)
-      .mockResolvedValueOnce(page([idle]))
-      .mockReturnValueOnce(oldRead.promise)
-      .mockResolvedValue(page([stopping]));
-    vi.mocked(getAdminSandbox).mockResolvedValue(detail(idle));
-    vi.mocked(stopAdminSandbox).mockResolvedValue(detail(stopping));
-    answerConfirmations();
-    render(<AdminSandboxesPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
-    await waitFor(() => expectReady(screen.getByRole('button', { name: 'Stop idle sandbox' })));
-    fireEvent.click(refreshButton());
-    await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(2));
-    const oldSignal = vi.mocked(getAdminSandboxes).mock.calls[1][1];
-    fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandbox' }));
-    await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(3));
-    expect(oldSignal?.aborted).toBe(true);
-    await act(async () => oldRead.resolve(page([idle])));
-    const row = screen.getByRole('button', { name: 'Fix login' }).closest('tr')!;
-    expect(row).toHaveTextContent('stopping');
-    expect(row).not.toHaveTextContent('Retained');
-  });
-
-  it('automatically loads every page, including idle containers and other owners', async () => {
-    const rest = deferred<InventoryPage>();
-    vi.mocked(getAdminSandboxes)
-      .mockResolvedValueOnce(page([sandbox()], 'next+page', 2))
-      .mockReturnValueOnce(rest.promise);
-    render(<AdminSandboxesPage />);
-    await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(2));
-    const first = vi.mocked(getAdminSandboxes).mock.calls[0];
-    const second = vi.mocked(getAdminSandboxes).mock.calls[1];
-    expect(first[0]).not.toHaveProperty('user_id');
-    expect(second[0]).toMatchObject({ cursor: 'next+page' });
-    expect(second[1]).toBe(first[1]);
-    expect(first[1]).toBeInstanceOf(AbortSignal);
-    expect(screen.getByText('Loading running sandboxes…')).toBeInTheDocument();
-    await act(async () => {
-      rest.resolve(
-        page([
-          sandbox({
-            id: 'sandbox-two',
-            origin_thread_id: 'thread-two',
-            title: 'Second session',
-            user_id: 'owner-two',
-            host: 'host-two',
-            active_attempt_count: 0,
-            member_count: 1,
-          }),
-        ]),
-      );
-    });
-    const table = screen.getByRole('table');
-    expect(within(table).getAllByRole('row')).toHaveLength(3);
-    expect(within(table).getByText('owner-one')).toBeInTheDocument();
-    expect(within(table).getByText('owner-two')).toBeInTheDocument();
-    expect(within(table).getByText('Executing')).toBeInTheDocument();
-    expect(within(table).getByText('Retained')).toBeInTheDocument();
-    expect(screen.queryByText('Loading running sandboxes…')).not.toBeInTheDocument();
-  });
-
-  it('links each sandbox to its encoded admin history route', async () => {
-    vi.mocked(getAdminSandboxes).mockResolvedValue(page([sandbox({ id: 'sandbox/one' })]));
-    render(<AdminSandboxesPage />);
-    expect(await screen.findByRole('link', { name: 'View history for Fix login' })).toHaveAttribute(
+      allocations: [{ id: 'alloc', name: 'maple' }],
+      hosts: [{ host: 'host-one', allocation_id: 'alloc' }],
+    } as Awaited<ReturnType<typeof getComputeServers>>);
+    await open([adminSandbox('sandbox/one', { title: 'Fix login', member_count: 1 })]);
+    expect(screen.getByRole('link', { name: 'Fix login' })).toHaveAttribute(
       'href',
       '/admin/sandboxes/sandbox%2Fone',
     );
-  });
-
-  it('opens each sandbox’s details from its title and keeps session and host links explicit', async () => {
-    vi.mocked(getAdminSandboxes).mockResolvedValue(
-      page([
-        sandbox(),
-        sandbox({ id: 'sandbox-two', origin_thread_id: 'thread-two', member_count: 1 }),
-      ]),
-    );
-    render(<AdminSandboxesPage />);
-    const titles = await screen.findAllByRole('button', { name: 'Fix login' });
-    expect(screen.queryByRole('region', { name: 'Stats for Fix login' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Fix login' })).not.toBeInTheDocument();
-    for (const title of titles) {
-      expect(title).toHaveAttribute('aria-expanded', 'false');
-      fireEvent.click(title);
-      expect(title).toHaveAttribute('aria-expanded', 'true');
-      const detailId = title.getAttribute('aria-controls')!;
-      expect(document.getElementById(detailId)).toBeInTheDocument();
-      expect(
-        within(document.getElementById(detailId)!).getByRole('region', {
-          name: 'Stats for Fix login',
-        }),
-      ).toBeInTheDocument();
-    }
-    expect(
-      screen
-        .getAllByRole('link', { name: 'View origin session for Fix login' })
-        .map((link) => link.getAttribute('href')),
-    ).toEqual(['/admin/sessions/thread%2Fone', '/admin/sessions/thread-two']);
-    await waitFor(() => expect(getAdminSandbox).toHaveBeenCalledTimes(2));
-    const table = screen.getByRole('table');
-    expect(within(table).getByText('sandbox-one')).toBeInTheDocument();
-    expect(within(table).getByText('sandbox-two')).toBeInTheDocument();
-    const firstRow = titles[0].closest('tr')!;
-    expect(within(firstRow).getByRole('link', { name: 'host-one' })).toHaveAttribute(
+    const line = row('Fix login');
+    expect(await within(line).findByRole('link', { name: 'maple' })).toHaveAttribute(
       'href',
-      '/admin/hosts',
+      expect.stringContaining('alloc'),
     );
-    expect(firstRow).toHaveTextContent('container-one');
-    expect(firstRow).toHaveTextContent('codex');
-    expect(firstRow).toHaveTextContent('1.2.3');
-    expect(firstRow).toHaveTextContent('4g');
-    expect(firstRow).toHaveTextContent('3');
+    expect(line).toHaveTextContent('org/repo · Codex');
+    expect(line).toHaveTextContent('owner-one');
+    expect(line).toHaveTextContent('Idle');
+    expect(within(line).getAllByText('No reading')).toHaveLength(2);
   });
 
-  it('shows stale and unknown host heartbeats without hiding their sandboxes', async () => {
-    vi.mocked(getAdminSandboxes).mockResolvedValue(
-      page([
-        sandbox({ host_last_heartbeat_at: '2026-10-10T09:57:00Z' }),
-        sandbox({ id: 'sandbox-two', title: null, host_last_heartbeat_at: null }),
-      ]),
+  it('shows what is used of the limits, and that an old reading is old', async () => {
+    await open([
+      adminSandbox('one', {
+        resource_usage: usage({ cpu_cores: 1, memory_bytes: 3.4 * 1024 ** 3 }),
+      }),
+      adminSandbox('two', { resource_usage: usage({ age_seconds: 200, stale: true }) }),
+      adminSandbox('three', {
+        resource_usage: usage({ cpu_cores: null, memory_limit_bytes: null }),
+      }),
+    ]);
+    expect(row('Task one')).toHaveTextContent('50%');
+    expect(row('Task one')).toHaveTextContent('85%');
+    expect(within(row('Task one')).getByTitle('1.00 cores of 2 cores')).toBeInTheDocument();
+    expect(within(row('Task two')).getAllByText('Read 3m ago')).toHaveLength(2);
+    // With no limit there is no share, and the amount stands for it.
+    expect(within(row('Task three')).getByTitle('1 MiB of 4g configured')).toHaveTextContent(
+      '1 MiB',
     );
-    render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-one');
-    expect(screen.getByText('Stale')).toBeInTheDocument();
-    expect(screen.getByText('Unknown')).toBeInTheDocument();
-    expect(screen.getByRole('table')).toHaveTextContent('sandbox-two');
+    expect(within(row('Task three')).getByText('No reading')).toBeInTheDocument();
   });
 
-  it('marks a host heartbeat stale after three missed thirty-second heartbeats', async () => {
+  it('says that a server is silent after three missed answers, by the server’s clock', async () => {
+    fakePollTimers();
+    // The browser's own clock is a day off.
+    vi.setSystemTime(new Date('2026-10-11T10:00:00Z'));
+    await open([
+      adminSandbox('fresh'),
+      adminSandbox('silent', { host_last_heartbeat_at: '2026-10-10T09:18:00Z' }),
+      adminSandbox('never', { host_last_heartbeat_at: null }),
+    ]);
+    expect(row('Task silent')).toHaveTextContent('Silent 42m');
+    expect(row('Task never')).toHaveTextContent('Silent');
+    expect(row('Task fresh')).not.toHaveTextContent('Silent');
+    await act(async () => vi.advanceTimersByTimeAsync(20_000));
+    expect(row('Task fresh')).not.toHaveTextContent('Silent');
+    list.mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
+    await act(async () => vi.advanceTimersByTimeAsync(72_000));
+    expect(row('Task fresh')).toHaveTextContent('Silent');
+  });
+
+  it('lets the ages tick without drawing the rows again', async () => {
     fakePollTimers();
     vi.setSystemTime(new Date(observedAt));
-    render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-one');
-    vi.mocked(getAdminSandboxes).mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
-    expect(screen.queryByText('Stale')).not.toBeInTheDocument();
-    await act(async () => vi.advanceTimersByTimeAsync(90_000));
-    expect(screen.queryByText('Stale')).not.toBeInTheDocument();
-    await act(async () => vi.advanceTimersByTimeAsync(1_000));
-    expect(screen.getByText('Stale')).toBeInTheDocument();
+    let drawn = 0;
+    const old = adminSandbox('one', {
+      resource_usage: usage({ age_seconds: 200, stale: true, cpu_cores: 1 }),
+    });
+    Object.defineProperty(old, 'cpu_limit', {
+      get: () => {
+        drawn += 1;
+        return '2';
+      },
+    });
+    await open([old]);
+    expect(row('Task one')).toHaveTextContent('Read 3m ago');
+    const before = drawn;
+    expect(before).toBeGreaterThan(0);
+    await act(async () => vi.advanceTimersByTimeAsync(20_000));
+    expect(drawn).toBe(before);
+    await act(async () => vi.advanceTimersByTimeAsync(9_000));
+    expect(drawn).toBe(before);
   });
 
-  it('uses server observation time for freshness when the browser system clock is skewed', async () => {
+  it('counts the time that later pages took in the age of the first', async () => {
     fakePollTimers();
-    vi.setSystemTime(new Date('2046-10-10T10:00:00Z'));
-    render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-one');
-    expect(screen.queryByText('Stale')).not.toBeInTheDocument();
-    const row = screen.getByRole('button', { name: 'Fix login' }).closest('tr')!;
-    expect(row).toHaveTextContent('just now');
-    vi.setSystemTime(new Date('2056-10-10T10:00:00Z'));
-    await act(async () => vi.advanceTimersByTimeAsync(1_000));
-    expect(screen.queryByText('Stale')).not.toBeInTheDocument();
-    expect(row).toHaveTextContent('just now');
-  });
-
-  it('includes the time spent loading later pages in the first page’s heartbeat age', async () => {
-    fakePollTimers();
-    vi.setSystemTime(new Date(observedAt));
-    const rest = deferred<InventoryPage>();
-    vi.mocked(getAdminSandboxes)
-      .mockResolvedValueOnce(page([sandbox()], 'next', 2))
+    const rest = deferred<Answer>();
+    list
+      .mockResolvedValueOnce(page([adminSandbox('one')], 'next'))
       .mockReturnValueOnce(rest.promise);
-    render(<AdminSandboxesPage />);
-    await act(async () => {});
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
+    await open();
     await act(async () => vi.advanceTimersByTimeAsync(100_000));
-    const laterObservation = '2026-10-10T10:01:40Z';
+    const later = '2026-10-10T10:01:40Z';
     await act(async () =>
       rest.resolve({
-        ...page([
-          sandbox({
-            id: 'sandbox-two',
-            title: 'Second session',
-            origin_thread_id: 'thread-two',
-            host_last_heartbeat_at: laterObservation,
-          }),
-        ]),
-        observed_at: laterObservation,
+        ...page([adminSandbox('two', { host_last_heartbeat_at: later })]),
+        observed_at: later,
       }),
     );
-    const firstRow = screen.getByRole('button', { name: 'Fix login' }).closest('tr')!;
-    const secondRow = screen.getByRole('button', { name: 'Second session' }).closest('tr')!;
-    expect(within(firstRow).getByText('Stale')).toBeInTheDocument();
-    expect(within(secondRow).queryByText('Stale')).not.toBeInTheDocument();
+    expect(row('Task one')).toHaveTextContent('Silent');
+    expect(row('Task two')).not.toHaveTextContent('Silent');
   });
 
-  it('states a successful empty inventory', async () => {
-    vi.mocked(getAdminSandboxes).mockResolvedValue(page([]));
-    render(<AdminSandboxesPage />);
-    expect(await screen.findByText('No running sandboxes.')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('reports an initial read failure without claiming that no sandboxes are running', async () => {
-    vi.mocked(getAdminSandboxes).mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
-    render(<AdminSandboxesPage />);
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(screen.queryByText('No running sandboxes.')).not.toBeInTheDocument();
-    expect(refreshButton()).toHaveAttribute('aria-disabled', 'false');
-  });
-
-  it('reports a repeated pagination cursor instead of displaying an incomplete inventory', async () => {
-    vi.mocked(getAdminSandboxes).mockResolvedValue(page([sandbox()], 'repeated-cursor', 10));
-    render(<AdminSandboxesPage />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('complete sandbox list');
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText('sandbox-one')).not.toBeInTheDocument();
-    expect(screen.queryByText('No running sandboxes.')).not.toBeInTheDocument();
-  });
-
-  it('refreshes manually and replaces the complete inventory when containers disappear', async () => {
-    render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-one');
-    vi.mocked(getAdminSandboxes).mockResolvedValueOnce(page([]));
-    fireEvent.click(refreshButton());
-    await screen.findByText('No running sandboxes.');
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText('sandbox-one')).not.toBeInTheDocument();
-    expect(vi.mocked(getAdminSandboxes).mock.calls[1][0]).not.toHaveProperty('cursor');
-  });
-
-  it('retains the last complete inventory if a later page of a refresh fails', async () => {
-    render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-one');
-    vi.mocked(getAdminSandboxes)
-      .mockResolvedValueOnce(page([sandbox({ id: 'new-sandbox' })], 'next', 2))
-      .mockRejectedValueOnce(new APIError('SERVER_ERROR', 'boom', 500));
-    fireEvent.click(refreshButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Server error. Please try again in a moment. The sandboxes below are from the previous read.',
+  it('is shown once every page is read, not before', async () => {
+    const rest = deferred<Answer>();
+    list
+      .mockResolvedValueOnce(page([adminSandbox('one')], 'next+page'))
+      .mockReturnValueOnce(rest.promise);
+    await open();
+    expect(screen.queryByText('Task one')).not.toBeInTheDocument();
+    await act(async () => rest.resolve(page([adminSandbox('two', { user_id: 'owner-two' })])));
+    expect(titles()).toEqual(['Task one', 'Task two']);
+    expect(list).toHaveBeenLastCalledWith(
+      { limit: 200, sync: true, cursor: 'next+page' },
+      expect.any(AbortSignal),
     );
-    expect(screen.getByText('sandbox-one')).toBeInTheDocument();
-    expect(screen.queryByText('new-sandbox')).not.toBeInTheDocument();
-    expect(screen.queryByText('No running sandboxes.')).not.toBeInTheDocument();
   });
 
-  it.each([403])('clears previously loaded inventory on HTTP %i', async (status) => {
-    render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-one');
-    vi.mocked(getAdminSandboxes).mockRejectedValue(new APIError('INVALID_TOKEN', 'no', status));
-    fireEvent.click(refreshButton());
-    await screen.findByText('Admin access required');
-    expect(screen.queryByText('sandbox-one')).not.toBeInTheDocument();
+  it('says that there are none, and nothing of the kind when they cannot be read', async () => {
+    await open([]);
+    expect(screen.getByText('No running sandboxes.')).toBeInTheDocument();
+    cleanup();
+    auth.id = 'admin-two';
+    list.mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
+    await open();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText('No running sandboxes.')).not.toBeInTheDocument();
+    cleanup();
+    auth.id = 'admin-three';
+    list.mockResolvedValue(page([adminSandbox('one')], 'repeated-cursor'));
+    await open();
+    expect(screen.getByRole('alert')).toHaveTextContent('complete sandbox list');
+    expect(screen.queryByText('Task one')).not.toBeInTheDocument();
+  });
+
+  it('keeps the last complete list when a later page of a refresh fails', async () => {
+    await open();
+    list
+      .mockResolvedValueOnce(page([adminSandbox('new')], 'next'))
+      .mockRejectedValueOnce(new APIError('SERVER_ERROR', 'boom', 500));
+    refresh();
+    expect(await screen.findByText(/Server error\. Please try again/)).toBeInTheDocument();
+    expect(titles()).toEqual(['Task one']);
+    list.mockImplementation(async (filters) => answer(filters));
+    fleet = [];
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('No running sandboxes.')).toBeInTheDocument();
+  });
+
+  it('shows no private row once access is lost', async () => {
+    await open();
+    list.mockRejectedValue(new APIError('FORBIDDEN', 'no', 403));
+    refresh();
+    expect(
+      await screen.findByText('Sandboxes across users are visible to admins only.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Task one')).not.toBeInTheDocument();
     expect(screen.queryByText('owner-one')).not.toBeInTheDocument();
   });
 
-  it('polls every thirty seconds and stops polling on unmount', async () => {
+  it('shows the next user nothing of the one before, also from a late answer', async () => {
+    const early = deferred<Answer>();
+    list.mockReturnValueOnce(early.promise);
+    const shown = await open();
+    auth.id = 'admin-two';
+    fleet = [adminSandbox('theirs')];
+    shown.rerender(<AdminSandboxesPage />);
+    await screen.findByText('Task theirs');
+    await act(async () => early.resolve(page([adminSandbox('one')])));
+    expect(titles()).toEqual(['Task theirs']);
+  });
+
+  it('is read every 30 seconds, one read at a time, until the page is left', async () => {
     fakePollTimers();
-    const view = render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-one');
+    const shown = await open();
     await act(async () => vi.advanceTimersByTimeAsync(29_999));
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledTimes(1);
+    const slow = deferred<Answer>();
+    list.mockReturnValueOnce(slow.promise);
     await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
-    view.unmount();
+    expect(list).toHaveBeenCalledTimes(2);
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
-  });
-
-  it('does not start overlapping polling requests while a complete inventory is loading', async () => {
-    fakePollTimers();
-    const pending = deferred<InventoryPage>();
-    vi.mocked(getAdminSandboxes).mockReturnValueOnce(pending.promise);
-    render(<AdminSandboxesPage />);
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
-    await act(async () => vi.advanceTimersByTimeAsync(60_000));
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
-    expect(refreshButton()).toHaveAttribute('aria-disabled', 'true');
-    await act(async () => pending.resolve(page()));
-    expect(refreshButton()).toHaveAttribute('aria-disabled', 'false');
+    expect(list).toHaveBeenCalledTimes(2);
+    await act(async () => slow.resolve(answer()));
     await act(async () => vi.advanceTimersByTimeAsync(30_000));
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
-  });
-
-  it('ignores the late result of an old user’s read after a user switch', async () => {
-    const oldRead = deferred<InventoryPage>();
-    const newRead = deferred<InventoryPage>();
-    vi.mocked(getAdminSandboxes)
-      .mockReturnValueOnce(oldRead.promise)
-      .mockReturnValueOnce(newRead.promise);
-    const view = render(<AdminSandboxesPage />);
-    await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(1));
-    auth.id = 'admin-two';
-    view.rerender(<AdminSandboxesPage />);
-    await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(2));
-    await act(async () => newRead.resolve(page([sandbox({ id: 'new-user-sandbox' })])));
-    await screen.findByText('new-user-sandbox');
-    await act(async () => oldRead.resolve(page()));
-    expect(screen.queryByText('sandbox-one')).not.toBeInTheDocument();
-    expect(screen.getByText('new-user-sandbox')).toBeInTheDocument();
-  });
-
-  it('does not expose the previous user’s snapshot while a new user’s read is pending', async () => {
-    const view = render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-one');
-    const newRead = deferred<InventoryPage>();
-    vi.mocked(getAdminSandboxes).mockReturnValueOnce(newRead.promise);
-    auth.id = 'admin-two';
-    view.rerender(<AdminSandboxesPage />);
-    expect(screen.getByText('Loading running sandboxes…')).toBeInTheDocument();
-    expect(screen.queryByText('sandbox-one')).not.toBeInTheDocument();
-    await act(async () => newRead.resolve(page([])));
-    await screen.findByText('No running sandboxes.');
-  });
-
-  it('expands container resource and lifecycle stats without turning unknown values into zero', async () => {
-    vi.mocked(getAdminSandboxes).mockResolvedValue(
-      page([
-        sandbox({
-          resource_usage: usage({
-            cpu_cores: 0,
-            memory_bytes: 0,
-            pids: 0,
-            net_rx_bytes: 0,
-            net_tx_bytes: null,
-            io_read_bytes: null,
-            io_write_bytes: 0,
-          }),
-          resident_slot_capacity: 6,
-          active_operation_count: 0,
-          terminal_count: 0,
-        }),
-      ]),
-    );
-    render(<AdminSandboxesPage />);
-    const button = await screen.findByRole('button', { name: 'Show details for Fix login' });
-    expect(button).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByLabelText('Stats for Fix login')).not.toBeInTheDocument();
-    const row = screen.getByRole('button', { name: 'Fix login' }).closest('tr')!;
-    expect(row).toHaveTextContent('0.00 cores');
-    expect(row).toHaveTextContent('0 B');
-    expect(within(row).getByRole('meter', { name: 'CPU quota for Fix login' })).toHaveAttribute(
-      'max',
-      '2',
-    );
-    expect(within(row).getByRole('meter', { name: 'Memory limit for Fix login' })).toHaveAttribute(
-      'max',
-      String(4 * 1024 ** 3),
-    );
-    fireEvent.click(button);
-    const stats = screen.getByLabelText('Stats for Fix login');
-    expect(button).toHaveAttribute('aria-expanded', 'true');
-    expect(statValue('Network received', stats)).toHaveTextContent('0 B');
-    expect(statValue('Network sent', stats)).toHaveTextContent('Unavailable');
-    expect(statValue('Disk read', stats)).toHaveTextContent('Unavailable');
-    expect(statValue('Disk written', stats)).toHaveTextContent('0 B');
-    expect(statValue('Processes', stats)).toHaveTextContent('0');
-    expect(statValue('Sessions / capacity', stats)).toHaveTextContent('3 / 6');
-    expect(statValue('Terminals', stats)).toHaveTextContent('0');
-    expect(statValue('Active operations', stats)).toHaveTextContent('0');
-    expect(statValue('Configured limits', stats)).toHaveTextContent(
-      '2 CPU · 4g memory · No disk quota',
-    );
-    fireEvent.click(button);
-    expect(screen.queryByLabelText('Stats for Fix login')).not.toBeInTheDocument();
-    expect(button).toHaveAttribute('aria-expanded', 'false');
-  });
-
-  it.each([
-    [20480, '20 GiB disk'],
-    [1500, '1500 MiB disk'],
-  ] as const)(
-    'shows a retained disk limit of %s MiB in configured limits',
-    async (quota, label) => {
-      vi.mocked(getAdminSandboxes).mockResolvedValue(page([sandbox({ disk_limit_mib: quota })]));
-      render(<AdminSandboxesPage />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
-      const stats = screen.getByLabelText('Stats for Fix login');
-      expect(statValue('Configured limits', stats)).toHaveTextContent(
-        `2 CPU · 4g memory · ${label}`,
-      );
-    },
-  );
-
-  it('shows fleet resource totals only for fresh measurements and states their coverage', async () => {
-    vi.mocked(getAdminSandboxes).mockResolvedValue(
-      page([
-        sandbox({ resource_usage: usage() }),
-        sandbox({
-          id: 'sandbox-two',
-          title: 'Old sample',
-          host: 'host-two',
-          resource_usage: usage({ cpu_cores: 99, memory_bytes: 99 * 1024 ** 3, stale: true }),
-        }),
-        sandbox({ id: 'sandbox-three', title: 'Old host' }),
-      ]),
-    );
-    render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-one');
-    expect(statValue('Measured CPU')).toHaveTextContent('0.25 cores');
-    expect(statValue('Measured memory')).toHaveTextContent('1 MiB');
-    expect(screen.getAllByText('1 / 3 sandboxes · fresh samples only')).toHaveLength(2);
-    expect(statValue('Running sandboxes')).toHaveTextContent('3');
-    expect(statValue('Active turns')).toHaveTextContent('3');
-    expect(statValue('Sessions')).toHaveTextContent('9');
-    expect(statValue('Hosts')).toHaveTextContent('2');
-    const oldRow = screen.getByRole('button', { name: 'Old sample' }).closest('tr')!;
-    expect(oldRow).toHaveTextContent('Stale sample');
-  });
-
-  it('marks an older terminal count stale even when the host heartbeat and resource sample are fresh', async () => {
-    vi.mocked(getAdminSandboxes).mockResolvedValue(
-      page([
-        sandbox({
-          terminal_count: 0,
-          terminal_count_observed_at: '2026-10-10T09:57:00Z',
-          resource_usage: usage(),
-        }),
-      ]),
-    );
-    render(<AdminSandboxesPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
-    const stats = screen.getByRole('region', { name: 'Stats for Fix login' });
-    expect(statValue('Terminals', stats)).toHaveTextContent('0 · Stale count');
-    expect(statValue('Sample age', stats)).toHaveTextContent('Fresh');
-    expect(statValue('Measured CPU')).toHaveTextContent('0.25 cores');
-  });
-
-  it('ages retained resource measurements out of totals while a refresh fails', async () => {
-    fakePollTimers();
-    vi.setSystemTime(new Date(observedAt));
-    vi.mocked(getAdminSandboxes).mockResolvedValueOnce(
-      page([sandbox({ resource_usage: usage({ age_seconds: 89 }) })]),
-    );
-    render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-one');
-    expect(statValue('Measured CPU')).toHaveTextContent('0.25 cores');
-    vi.mocked(getAdminSandboxes).mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
-    fireEvent.click(refreshButton());
-    await act(async () => {});
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Server error. Please try again in a moment. The sandboxes below are from the previous read.',
-    );
-    await act(async () => vi.advanceTimersByTimeAsync(2_000));
-    expect(screen.getByText('sandbox-one')).toBeInTheDocument();
-    expect(statValue('Measured CPU')).toHaveTextContent('Unavailable');
-    expect(statValue('Measured memory')).toHaveTextContent('Unavailable');
-    expect(screen.getAllByText('0 / 1 sandbox · fresh samples only')).toHaveLength(2);
-    const row = screen.getByRole('button', { name: 'Fix login' }).closest('tr')!;
-    expect(row).toHaveTextContent('Stale sample');
-    expect(row).toHaveTextContent('0.25 cores');
+    expect(list).toHaveBeenCalledTimes(3);
+    shown.unmount();
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(list).toHaveBeenCalledTimes(3);
   });
 });
 
-describe('sandbox inventory controls', () => {
-  it('starts in sandbox ID order and toggles accessible session-name sorting', async () => {
-    vi.mocked(getAdminSandboxes).mockResolvedValue(
-      page([
-        sandbox({ id: 'sandbox-z', title: 'Alpha session' }),
-        sandbox({ id: 'sandbox-a', title: 'Zulu session' }),
-      ]),
-    );
-    render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-a');
-    expect(inventoryTitles()).toEqual(['Zulu session', 'Alpha session']);
-
-    const sort = screen.getByRole('button', { name: 'Sort by Sandbox / session' });
-    fireEvent.click(sort);
-    expect(inventoryTitles()).toEqual(['Alpha session', 'Zulu session']);
-    expect(sort.closest('th')).toHaveAttribute('aria-sort', 'ascending');
-    fireEvent.click(sort);
-    expect(inventoryTitles()).toEqual(['Zulu session', 'Alpha session']);
-    expect(sort.closest('th')).toHaveAttribute('aria-sort', 'descending');
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
+describe('the figures over the list', () => {
+  it('count the running sandboxes, and only fresh readings', async () => {
+    await open([
+      adminSandbox('one', { active_attempt_count: 1, resource_usage: usage() }),
+      adminSandbox('two', {
+        host: 'host-two',
+        resource_usage: usage({ cpu_cores: 99, memory_bytes: 99 * 1024 ** 3, stale: true }),
+      }),
+      adminSandbox('three'),
+    ]);
+    expect(figure('Running')).toBe('Running32 idle');
+    expect(figure('Turns running')).toBe('Turns running1');
+    expect(figure('Tasks')).toBe('Tasks6on 2 servers');
+    expect(figure('CPU in use')).toBe('CPU in use0.25 cores1 of 3 measured');
+    expect(figure('Memory in use')).toBe('Memory in use1 MiB1 of 3 measured');
   });
 
-  it.each<{
-    column: string;
-    low: Partial<AdminSandbox>;
-    high: Partial<AdminSandbox>;
-    unknown?: Partial<AdminSandbox>;
-  }>([
-    {
-      column: 'CPU',
-      low: { resource_usage: usage({ cpu_cores: 2 }) },
-      high: { resource_usage: usage({ cpu_cores: 10 }) },
-      unknown: { resource_usage: usage({ cpu_cores: null }) },
-    },
-    {
-      column: 'Last activity',
-      low: { last_activity_at: '2026-10-10T09:00:00Z' },
-      high: { last_activity_at: '2026-10-10T09:59:00Z' },
-      unknown: { last_activity_at: 'invalid-date' },
-    },
-  ])(
-    'sorts $column numerically and leaves unknown values last in either direction',
-    async (test) => {
-      const rows = [
-        sandbox({ id: 'sandbox-low', title: 'Lower value', ...test.low }),
-        sandbox({ id: 'sandbox-high', title: 'Higher value', ...test.high }),
-        ...(test.unknown
-          ? [sandbox({ id: 'sandbox-unknown', title: 'Unknown value', ...test.unknown })]
-          : []),
-      ];
-      vi.mocked(getAdminSandboxes).mockResolvedValue(page(rows));
-      render(<AdminSandboxesPage />);
-      await screen.findByText('sandbox-low');
-      const sort = screen.getByRole('button', { name: `Sort by ${test.column}` });
-      const tail = test.unknown ? ['Unknown value'] : [];
-      fireEvent.click(sort);
-      expect(inventoryTitles()).toEqual(['Higher value', 'Lower value', ...tail]);
-      expect(sort.closest('th')).toHaveAttribute('aria-sort', 'descending');
-      fireEvent.click(sort);
-      expect(inventoryTitles()).toEqual(['Lower value', 'Higher value', ...tail]);
-      expect(sort.closest('th')).toHaveAttribute('aria-sort', 'ascending');
-      expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  it('sorts owners by their IDs with sandbox IDs breaking ties', async () => {
-    vi.mocked(getAdminSandboxes).mockResolvedValue(
-      page([
-        sandbox({ id: 'sandbox-z', title: 'Second owner', user_id: 'owner-z' }),
-        sandbox({ id: 'sandbox-b', title: 'Second sandbox', user_id: 'owner-a' }),
-        sandbox({ id: 'sandbox-a', title: 'First sandbox', user_id: 'owner-a' }),
-      ]),
-    );
-    render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-a');
-    const sort = screen.getByRole('button', { name: 'Sort by Owner' });
-    fireEvent.click(sort);
-    expect(inventoryTitles()).toEqual(['First sandbox', 'Second sandbox', 'Second owner']);
-    expect(sort.closest('th')).toHaveAttribute('aria-sort', 'ascending');
-    fireEvent.click(sort);
-    expect(inventoryTitles()).toEqual(['Second owner', 'First sandbox', 'Second sandbox']);
-    expect(sort.closest('th')).toHaveAttribute('aria-sort', 'descending');
+  it('stay those of the running sandboxes in another view', async () => {
+    await open([adminSandbox('one'), adminSandbox('two', { state: 'stopped' })]);
+    fireEvent.click(view(/^Stopped/));
+    await waitFor(() => expect(titles()).toEqual(['Task two']));
+    expect(figure('Running')).toBe('Running11 idle');
   });
 
-  it.each(['  FIX LOGIN  ', 'org/repo-one', 'codex'])(
-    'searches sandbox metadata locally for %j',
-    async (query) => {
-      vi.mocked(getAdminSandboxes).mockResolvedValue(
-        page([
-          sandbox(),
-          sandbox({
-            id: 'sandbox-two',
-            title: 'Another session',
-            repo: 'org/repo-two',
-            project_name: null,
-            project_repositories: [],
-            user_id: 'owner-two',
-            host: 'host-two',
-            container_id: 'container-two-id',
-            container_name: 'container-two',
-            runtime_id: 'claude',
-          }),
-        ]),
-      );
-      render(<AdminSandboxesPage />);
-      await screen.findByText('sandbox-one');
-      fireEvent.change(screen.getByRole('searchbox', { name: 'Search sandboxes' }), {
-        target: { value: query },
-      });
-      expect(inventoryTitles()).toEqual(['Fix login']);
-      expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  it('combines host, activity, and search filters and clears them without rereading the fleet', async () => {
-    vi.mocked(getAdminSandboxes).mockResolvedValue(
-      page([
-        sandbox({ id: 'sandbox-a', title: 'Alpha', host: 'host-one' }),
-        sandbox({
-          id: 'sandbox-b',
-          title: 'Bravo',
-          host: 'host-one',
-          active_attempt_count: 0,
-        }),
-        sandbox({
-          id: 'sandbox-c',
-          title: 'Charlie',
-          host: 'host-two',
-          active_attempt_count: 0,
-        }),
-        sandbox({ id: 'sandbox-d', title: 'Delta', host: 'host-two' }),
-      ]),
-    );
-    render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-a');
-    chooseOption(screen.getByRole('combobox', { name: 'Sandbox host' }), 'host-one');
-    expect(inventoryTitles()).toEqual(['Alpha', 'Bravo']);
-    chooseOption(screen.getByRole('combobox', { name: 'Sandbox activity' }), 'Idle');
-    expect(inventoryTitles()).toEqual(['Bravo']);
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search sandboxes' }), {
-      target: { value: ' BRAVO ' },
-    });
-    expect(inventoryTitles()).toEqual(['Bravo']);
-    expect(statValue('Running sandboxes')).toHaveTextContent('4');
-    expect(statValue('Active turns')).toHaveTextContent('2');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(screen.getByRole('searchbox', { name: 'Search sandboxes' })).toHaveValue('');
-    expect(screen.getByRole('combobox', { name: 'Sandbox host' })).toHaveTextContent('All hosts');
-    expect(screen.getByRole('combobox', { name: 'Sandbox activity' })).toHaveTextContent(
-      'All activity',
-    );
-    expect(inventoryTitles()).toEqual(['Alpha', 'Bravo', 'Charlie', 'Delta']);
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
-  });
-
-  it('loads the selected lifecycle state from the server', async () => {
-    const state = 'provisioning';
-    render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-one');
-    vi.mocked(getAdminSandboxes).mockResolvedValueOnce(
-      page([sandbox({ id: 'filtered-sandbox', state })]),
-    );
-    chooseOption(screen.getByRole('combobox', { name: 'Sandbox state' }), 'Provisioning');
-    await screen.findByText('filtered-sandbox');
-    expect(getAdminSandboxes).toHaveBeenLastCalledWith(
-      { limit: 200, state, sync: true },
-      expect.any(AbortSignal),
-    );
-    expect(screen.getByRole('combobox', { name: 'Sandbox state' })).toHaveTextContent(
-      /^Provisioning$/,
-    );
-  });
-
-  it('requests removed sandboxes in the current state and ignores a superseded refresh', async () => {
-    render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-one');
-    const stopped = sandbox({ state: 'stopped', active_attempt_count: 0 });
-    const oldRead = deferred<InventoryPage>();
-    const includeRemovedRead = deferred<InventoryPage>();
-    vi.mocked(getAdminSandboxes)
-      .mockResolvedValueOnce(page([stopped]))
-      .mockReturnValueOnce(oldRead.promise)
-      .mockReturnValueOnce(includeRemovedRead.promise)
-      .mockResolvedValue(page([stopped]));
-    chooseOption(screen.getByRole('combobox', { name: 'Sandbox state' }), 'All states');
-    await screen.findByText('sandbox-one');
-    fireEvent.click(refreshButton());
-    await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(3));
-    const oldSignal = vi.mocked(getAdminSandboxes).mock.calls[2][1];
-
-    const includeRemoved = screen.getByRole('checkbox', { name: 'Include removed sandboxes' });
-    fireEvent.click(includeRemoved);
-    expect(screen.queryByText('sandbox-one')).not.toBeInTheDocument();
-    await waitFor(() =>
-      expect(getAdminSandboxes).toHaveBeenLastCalledWith(
-        { limit: 200, state: 'all', include_archived: true, sync: true },
-        expect.any(AbortSignal),
-      ),
-    );
-    expect(oldSignal?.aborted).toBe(true);
-    await act(async () =>
-      includeRemovedRead.resolve(
-        page([
-          sandbox({
-            id: 'removed-sandbox',
-            title: 'Removed session',
-            state: 'stopped',
-            archived_at: observedAt,
-            active_attempt_count: 0,
-          }),
-        ]),
-      ),
-    );
-    expect(screen.getByText('removed-sandbox')).toBeInTheDocument();
-    await act(async () => oldRead.resolve(page([sandbox({ id: 'late-sandbox' })])));
-    expect(screen.queryByText('late-sandbox')).not.toBeInTheDocument();
-    expect(screen.getByText('removed-sandbox')).toBeInTheDocument();
-
-    fireEvent.click(includeRemoved);
-    await screen.findByText('sandbox-one');
-    expect(getAdminSandboxes).toHaveBeenLastCalledWith(
-      { limit: 200, state: 'all', sync: true },
-      expect.any(AbortSignal),
-    );
-    expect(screen.queryByText('removed-sandbox')).not.toBeInTheDocument();
-    expect(includeRemoved).not.toBeChecked();
-  });
-
-  it('retains search, host, activity, and chosen sort when manually refreshing measurements', async () => {
-    const first = sandbox({
-      id: 'sandbox-a',
-      title: 'Target Alpha',
-      active_attempt_count: 0,
-      resource_usage: usage({ cpu_cores: 2 }),
-    });
-    const second = sandbox({
-      id: 'sandbox-b',
-      title: 'Target Bravo',
-      active_attempt_count: 0,
-      resource_usage: usage({ cpu_cores: 10 }),
-    });
-    const excluded = sandbox({ id: 'sandbox-c', title: 'Another session', host: 'host-two' });
-    vi.mocked(getAdminSandboxes).mockResolvedValue(page([first, second, excluded]));
-    render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-a');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search sandboxes' }), {
-      target: { value: 'target' },
-    });
-    chooseOption(screen.getByRole('combobox', { name: 'Sandbox host' }), 'host-one');
-    chooseOption(screen.getByRole('combobox', { name: 'Sandbox activity' }), 'Idle');
-    chooseOption(screen.getByRole('combobox', { name: 'Sort sandboxes' }), 'CPU');
-    expect(inventoryTitles()).toEqual(['Target Bravo', 'Target Alpha']);
-
-    vi.mocked(getAdminSandboxes).mockResolvedValueOnce(
-      page([
-        { ...first, resource_usage: usage({ cpu_cores: 11 }) },
-        { ...second, resource_usage: usage({ cpu_cores: 1 }) },
-        excluded,
-      ]),
-    );
-    fireEvent.click(refreshButton());
-    await waitFor(() => expect(inventoryTitles()).toEqual(['Target Alpha', 'Target Bravo']));
-    expect(screen.getByRole('searchbox', { name: 'Search sandboxes' })).toHaveValue('target');
-    expect(screen.getByRole('combobox', { name: 'Sandbox host' })).toHaveTextContent('host-one');
-    expect(screen.getByRole('combobox', { name: 'Sandbox activity' })).toHaveTextContent('Idle');
-    expect(screen.getByRole('combobox', { name: 'Sort sandboxes' })).toHaveTextContent('CPU');
-    expect(screen.getByRole('button', { name: 'Sort by CPU' }).closest('th')).toHaveAttribute(
-      'aria-sort',
-      'descending',
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Sort ascending' }));
-    expect(inventoryTitles()).toEqual(['Target Bravo', 'Target Alpha']);
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
-  });
-
-  it('pauses automatic polling while retaining manual refresh and resumes thirty-second polling', async () => {
+  it('leave out a reading that grows old while the list cannot be read', async () => {
     fakePollTimers();
-    render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-one');
-    const autoRefresh = screen.getByRole('checkbox', { name: 'Auto-refresh' });
-    expect(autoRefresh).toBeChecked();
-    fireEvent.click(autoRefresh);
-    expect(autoRefresh).not.toBeChecked();
-    await act(async () => vi.advanceTimersByTimeAsync(90_000));
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(new Date(observedAt));
+    await open([adminSandbox('one', { resource_usage: usage({ age_seconds: 89 }) })]);
+    expect(figure('CPU in use')).toContain('0.25 cores');
+    list.mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
+    refresh();
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(figure('CPU in use')).toBe('CPU in use—0 of 1 measured');
+    expect(row('Task one')).toHaveTextContent('Read 1m ago');
+  });
+});
 
-    fireEvent.click(refreshButton());
+describe('the views and filters', () => {
+  const removed = { archived_at: observedAt };
+
+  it('count what each view holds, and list it', async () => {
+    await open([
+      adminSandbox('one'),
+      adminSandbox('two', { state: 'stopped' }),
+      adminSandbox('three', { state: 'stopped' }),
+      adminSandbox('gone', { state: 'lost', deletion_state: 'deleted', ...removed }),
+    ]);
+    expect(view(/^Running/)).toHaveTextContent('Running 1');
+    expect(view(/^Stopped/)).toHaveTextContent('Stopped 2');
+    expect(view(/^Removed/)).toHaveTextContent('Removed 1');
+    fireEvent.click(view(/^Removed/));
+    await waitFor(() => expect(titles()).toEqual(['Task gone']));
+    expect(row('Task gone')).toHaveTextContent('Deleted');
+    expect(window.location.search).toBe('?state=all&archived=only');
+    fireEvent.click(view(/^Stopped/));
+    await waitFor(() => expect(titles()).toEqual(['Task three', 'Task two']));
+    expect(window.location.search).toBe('?state=stopped');
+  });
+
+  it('list the removed beside the others from an address saved before, and say which', async () => {
+    window.history.replaceState(null, '', '/admin/sandboxes?state=all&archived=1');
+    await open([adminSandbox('one'), adminSandbox('two', { state: 'stopped', ...removed })]);
+    expect(titles()).toEqual(['Task one', 'Task two']);
+    expect(row('Task two')).toHaveTextContent('Removed from the list');
+    expect(row('Task one')).not.toHaveTextContent('Removed from the list');
+    expect(list).toHaveBeenCalledWith(
+      { limit: 200, state: 'all', include_archived: true, sync: true },
+      expect.any(AbortSignal),
+    );
+  });
+
+  it('ignore a list that comes after another was chosen', async () => {
+    await open([adminSandbox('one'), adminSandbox('two', { state: 'stopped' })]);
+    const late = deferred<Answer>();
+    list.mockReturnValueOnce(late.promise);
+    refresh();
+    fireEvent.click(view(/^Stopped/));
+    await waitFor(() => expect(titles()).toEqual(['Task two']));
+    await act(async () => late.resolve(page([adminSandbox('one')])));
+    expect(titles()).toEqual(['Task two']);
+  });
+
+  it('narrow the list without reading it again, and are all cleared at once', async () => {
+    await open([
+      adminSandbox('a', { active_attempt_count: 1 }),
+      adminSandbox('b'),
+      adminSandbox('c', { host: 'host-two' }),
+      adminSandbox('d', { host: 'host-two', active_attempt_count: 1 }),
+    ]);
+    openFilters();
+    choose('Server', 'host-one');
+    expect(titles()).toEqual(['Task a', 'Task b']);
+    choose('Activity', 'Idle');
+    expect(titles()).toEqual(['Task b']);
+    expect(screen.getByText('1 of 4 sandboxes')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search sandboxes' }), {
+      target: { value: 'nothing such' },
+    });
+    expect(await screen.findByText('No sandboxes match')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
+    expect(titles()).toHaveLength(4);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    '  FIX LOGIN  ',
+    'org/one',
+    'opencode',
+    'owner-9',
+    'host-9',
+    'sandbox-9',
+    'container-9',
+    'name-9',
+  ])('find a sandbox by %j', async (search) => {
+    const wanted = adminSandbox('sandbox-9', {
+      title: 'Fix login',
+      repo: 'org/one',
+      runtime_id: 'opencode',
+      user_id: 'owner-9',
+      host: 'host-9',
+      container_id: 'container-9',
+      container_name: 'name-9',
+    });
+    await open([wanted, adminSandbox('other')]);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search sandboxes' }), {
+      target: { value: search },
+    });
+    await waitFor(() => expect(titles()).toEqual(['Fix login']));
+  });
+
+  it('sort by a heading, with what is unknown last both ways', async () => {
+    await open([
+      adminSandbox('low', { resource_usage: usage({ cpu_cores: 0.2 }) }),
+      adminSandbox('none'),
+      adminSandbox('high', { resource_usage: usage({ cpu_cores: 1 }) }),
+    ]);
+    const heading = () => screen.getByRole('columnheader', { name: /CPU/ });
+    fireEvent.click(within(heading()).getByRole('button'));
+    expect(titles()).toEqual(['Task high', 'Task low', 'Task none']);
+    expect(heading()).toHaveAttribute('aria-sort', 'descending');
+    fireEvent.click(within(heading()).getByRole('button'));
+    expect(titles()).toEqual(['Task low', 'Task high', 'Task none']);
+    expect(heading()).toHaveAttribute('aria-sort', 'ascending');
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it('show the value that the list is sorted by where no column has it', async () => {
+    await open([
+      adminSandbox('few', { member_count: 1, last_activity_at: '2026-10-10T09:00:00Z' }),
+      adminSandbox('many', { member_count: 5, last_activity_at: '2026-10-10T09:58:00Z' }),
+    ]);
+    openFilters();
+    choose('Sort by', 'Tasks');
+    expect(titles()).toEqual(['Task many', 'Task few']);
+    expect(row('Task many')).toHaveTextContent('5 tasks');
+    choose('Sort by', 'Last active');
+    expect(row('Task few')).toHaveTextContent('Active 1h ago');
+    choose('Order', 'Ascending');
+    expect(titles()).toEqual(['Task few', 'Task many']);
+  });
+});
+
+describe('changing sandboxes from the list', () => {
+  it('stops one from its menu, and keeps it in sight while the server stops it', async () => {
+    await open([adminSandbox('one'), adminSandbox('two', { active_attempt_count: 1 })]);
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Task two' }));
+    expect(screen.queryByRole('menuitem', { name: 'Stop' })).not.toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    menu('Task one', 'Stop');
+    await waitFor(() => expect(yes()).not.toBeNull());
+    fleet = [adminSandbox('one', { state: 'stopping' }), fleet[1]];
+    fireEvent.click(yes()!);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(row('Task one')).toHaveTextContent('Stopping'));
+    expect(window.location.search).toBe('?state=all');
+  });
+
+  it('deletes what was asked about, though the list was read again and the row is gone', async () => {
+    await open([adminSandbox('one'), adminSandbox('two')]);
+    menu('Task one', 'Delete without archive');
+    const phrase = await screen.findByLabelText('Type the phrase below to confirm');
+    fireEvent.change(phrase, { target: { value: 'delete 1 sandbox' } });
+
+    // Another sandbox takes the row's place, and later the row has a new container.
+    for (const next of [
+      [adminSandbox('two')],
+      [adminSandbox('one', { generation: 9, container_id: 'newer' }), adminSandbox('two')],
+      [adminSandbox('two')],
+    ]) {
+      fleet = next;
+      refresh();
+      await waitFor(() => expect(list.mock.lastCall).toBeDefined());
+      await act(async () => {});
+    }
+    expect(titles()).toEqual(['Task two']);
+    const dialog = screen.getByRole('dialog', { name: 'Delete this sandbox without archive?' });
+    expect(dialog).toHaveTextContent('Task one one');
+    expect(phrase).toHaveValue('delete 1 sandbox');
+
+    fireEvent.click(yes()!);
+    await waitFor(() => expect(deleteAdminSandbox).toHaveBeenCalledOnce());
+    expect(deleteAdminSandbox).toHaveBeenCalledWith(
+      'one',
+      {
+        generation: 4,
+        container_id: 'container-one',
+        last_activity_at: '2026-10-10T09:59:00Z',
+      },
+      expect.any(AbortSignal),
+      true,
+      true,
+    );
+  });
+
+  it('acts on the ticked rows, which a refresh in the question does not change', async () => {
+    await open([adminSandbox('one'), adminSandbox('two'), adminSandbox('three')]);
+    tick('Select Task one');
+    tick('Select Task two');
+    const bar = screen.getByRole('group', { name: '2 selected' });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Archive and delete' }));
+    await screen.findByRole('list', { name: 'Sandboxes' });
+    fleet = [adminSandbox('three'), adminSandbox('four')];
+    refresh();
     await act(async () => {});
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
-    expect(autoRefresh).not.toBeChecked();
-    fireEvent.click(autoRefresh);
-    await act(async () => vi.advanceTimersByTimeAsync(29_999));
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
-    await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(3);
+    fireEvent.click(yes()!);
+    await screen.findByText('2 of 2 sandboxes accepted.');
+    expect(vi.mocked(deleteAdminSandbox).mock.calls.map(([id]) => id)).toEqual(['one', 'two']);
   });
 
-  it('keeps a pending inventory read valid when automatic polling is paused', async () => {
-    fakePollTimers();
-    const pending = deferred<InventoryPage>();
-    vi.mocked(getAdminSandboxes).mockReturnValueOnce(pending.promise);
-    render(<AdminSandboxesPage />);
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
-    const signal = vi.mocked(getAdminSandboxes).mock.calls[0][1];
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Auto-refresh' }));
-    expect(signal?.aborted).toBe(false);
-    await act(async () => pending.resolve(page()));
-    expect(screen.getByText('sandbox-one')).toBeInTheDocument();
-    expect(refreshButton()).toHaveAttribute('aria-disabled', 'false');
-    await act(async () => vi.advanceTimersByTimeAsync(60_000));
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
+  it('does not tick a row again that left the list and came back', async () => {
+    await open([adminSandbox('one'), adminSandbox('two')]);
+    tick('Select Task one');
+    tick('Select Task two');
+    fleet = [adminSandbox('two')];
+    refresh();
+    await screen.findByRole('group', { name: '1 selected' });
+    fleet = [adminSandbox('one'), adminSandbox('two')];
+    refresh();
+    await waitFor(() => expect(titles()).toHaveLength(2));
+    expect(screen.getByRole('checkbox', { name: 'Select Task one' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select Task two' })).toBeChecked();
+  });
+
+  it('keeps ticked what a batch did not change, with the results until they are closed', async () => {
+    await open([adminSandbox('one'), adminSandbox('two')]);
+    vi.mocked(deleteAdminSandbox).mockImplementation(async (id) => {
+      if (id === 'two') throw new APIError('CONFLICT', 'Changed meanwhile', 409);
+      return adminSandboxDetail(id, { deletion_state: 'pending' });
+    });
+    tick('Select Task one');
+    tick('Select Task two');
+    fireEvent.click(screen.getByRole('button', { name: 'Archive and delete' }));
+    await waitFor(() => expect(yes()).not.toBeNull());
+    fireEvent.click(yes()!);
+    await screen.findByText('1 of 2 sandboxes accepted.');
+    expect(screen.getByRole('list', { name: 'Results' })).toHaveTextContent('Changed meanwhile');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('checkbox', { name: 'Select Task one' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select Task two' })).toBeChecked();
+  });
+
+  it('ends a read that began before the change, whose late answer is not shown', async () => {
+    await open();
+    const old = deferred<Answer>();
+    list.mockReturnValueOnce(old.promise);
+    refresh();
+    const signal = list.mock.lastCall![1];
+    menu('Task one', 'Stop');
+    await waitFor(() => expect(yes()).not.toBeNull());
+    fleet = [adminSandbox('one', { state: 'stopping' })];
+    fireEvent.click(yes()!);
+    await waitFor(() => expect(row('Task one')).toHaveTextContent('Stopping'));
+    expect(signal?.aborted).toBe(true);
+    await act(async () => old.resolve(page([adminSandbox('one')])));
+    expect(row('Task one')).toHaveTextContent('Stopping');
+  });
+
+  it('shows no private row once the question finds that access is lost', async () => {
+    await open();
+    vi.mocked(getAdminSandbox).mockRejectedValue(new APIError('FORBIDDEN', 'no', 403));
+    menu('Task one', 'Archive and delete');
+    await screen.findByText('Sandboxes across users are visible to admins only.');
+    expect(screen.queryByText('Task one')).not.toBeInTheDocument();
   });
 });

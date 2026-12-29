@@ -67,6 +67,7 @@ export function summarizeSandboxes(observations: SandboxObservation[], nowMs: nu
   const summary = {
     sandboxCount: observations.length,
     activeTurns: 0,
+    idle: 0,
     sessions: 0,
     hosts: new Set<string>(),
     cpuCores: 0,
@@ -77,6 +78,7 @@ export function summarizeSandboxes(observations: SandboxObservation[], nowMs: nu
   };
   for (const { sandbox, observedAtMs } of observations) {
     summary.activeTurns += finiteMetric(sandbox.active_attempt_count) ?? 0;
+    if (!sandbox.active_attempt_count && !sandbox.active_operation_count) summary.idle += 1;
     summary.sessions += finiteMetric(sandbox.member_count) ?? 0;
     summary.hosts.add(sandbox.host);
     if (sampleFreshness(sandbox, observedAtMs, nowMs).stale) continue;

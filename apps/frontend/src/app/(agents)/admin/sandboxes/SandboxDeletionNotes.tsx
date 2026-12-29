@@ -1,5 +1,5 @@
 import type { AdminSandbox, AdminSandboxDetail } from '@/lib/api/adminSandboxes';
-import { SECTION_HEADING } from '@/components/ui/Section';
+import { Section } from '@/components/ui/Section';
 
 import { Notice } from '../console';
 import { number, Time } from '../shared';
@@ -30,14 +30,14 @@ export function SandboxDeletionNotes({
       )}
       {sandbox.deletion_state === 'archived' && !sandbox.deletion_retry_exhausted_at && (
         <Notice warning>
-          Archive verified in S3. Waiting for the host to delete the container.
+          Archive verified in S3. Waiting for the server to delete the container.
         </Notice>
       )}
       {deletionComplete && (
         <Notice>
           {sandbox.deletion_discard
-            ? 'Sandbox deleted without an S3 archive. Its workspace files and native session history are gone.'
-            : 'Sandbox deleted. Its workspace files and native session history are archived in S3.'}
+            ? 'Sandbox deleted without an S3 archive. Its workspace files and agent session history are gone.'
+            : 'Sandbox deleted. Its workspace files and agent session history are archived in S3.'}
           {sandbox.deleted_at && (
             <>
               {' '}
@@ -54,7 +54,7 @@ export function SandboxDeletionNotes({
       {sandbox.deletion_state === 'failed' && (
         <Notice error>
           Deletion failed:{' '}
-          {sandbox.deletion_error ?? 'The host could not complete the archive and deletion.'}
+          {sandbox.deletion_error ?? 'The server could not complete the archive and deletion.'}
         </Notice>
       )}
       {retryError && <Notice error>Deletion is waiting to retry: {retryError}</Notice>}
@@ -90,8 +90,7 @@ export function DeletionAttempts({
   attempts: AdminSandboxDetail['deletion_attempts'];
 }) {
   return (
-    <section aria-label="Deletion attempts">
-      <h3 className={`border-b border-border pb-2 ${SECTION_HEADING}`}>Deletion attempts</h3>
+    <Section title="Deletion attempts">
       {attempts.map((attempt) => (
         <article
           key={attempt.correlation_id}
@@ -123,6 +122,6 @@ export function DeletionAttempts({
           </p>
         </article>
       ))}
-    </section>
+    </Section>
   );
 }

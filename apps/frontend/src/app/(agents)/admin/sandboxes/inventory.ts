@@ -28,17 +28,17 @@ export type SandboxActivityFilter = 'all' | 'executing' | 'idle';
 
 export const SORT_OPTIONS: { key: SandboxSortKey; label: string }[] = [
   { key: 'id', label: 'Sandbox ID' },
-  { key: 'name', label: 'Sandbox / session' },
+  { key: 'name', label: 'Task' },
   { key: 'owner', label: 'Owner' },
-  { key: 'host', label: 'Host' },
+  { key: 'host', label: 'Server' },
   { key: 'state', label: 'State' },
   { key: 'runtime', label: 'Agent' },
-  { key: 'activity', label: 'Active turns' },
+  { key: 'activity', label: 'Turns running' },
   { key: 'cpu', label: 'CPU' },
   { key: 'memory', label: 'Memory' },
-  { key: 'sessions', label: 'Sessions' },
-  { key: 'last_activity', label: 'Last activity' },
-  { key: 'heartbeat', label: 'Host heartbeat' },
+  { key: 'sessions', label: 'Tasks' },
+  { key: 'last_activity', label: 'Last active' },
+  { key: 'heartbeat', label: 'Server last answered' },
   { key: 'created', label: 'Created' },
 ];
 

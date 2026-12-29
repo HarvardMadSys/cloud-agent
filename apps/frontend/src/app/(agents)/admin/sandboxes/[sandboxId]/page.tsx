@@ -1,128 +1,194 @@
 'use client';
 
-import { StatusText } from '@/components/ui/StatusText';
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useMemo } from 'react';
+import { Suspense, useCallback, useMemo, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
-import { useConfirm } from '@/components/ui/useConfirm';
-import { LoadingLine } from '@/components/ui/LoadingLine';
 import { BackLink } from '@/components/ui/BackLink';
+import { Button } from '@/components/ui/Button';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { RefreshButton } from '@/components/ui/RefreshButton';
+import { RowMenu } from '@/components/ui/RowMenu';
+import { StatusText } from '@/components/ui/StatusText';
+import type { AdminSandbox, AdminSandboxHistory } from '@/lib/api/adminSandboxes';
+import { useLiveClock } from '@/lib/liveClock';
+import { usePoll } from '@/lib/usePoll';
 
-import { ReadNotice } from '../../ReadNotice';
+import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
-import { DETAIL_COLUMN, Notice, DetailLines } from '../../console';
+import { DETAIL_COLUMN, DetailLines } from '../../console';
+import { ReadNotice } from '../../ReadNotice';
+import { sandboxDetail } from '../../reads/sandboxes';
 import { useServerNames } from '../../serverNames';
-import { ADMIN_CONFIRM, AdminRequired } from '../../shared';
-import { SandboxDeletionNotes } from '../SandboxDeletionNotes';
-import { isDeletionPending, observedAt } from '../sandboxActions';
-
-import { DeleteSandboxSection } from './DeleteSandboxSection';
-import { deletionControls, deletionRequest } from './deletionRequest';
-import { MemberSessions } from './MemberSessions';
-import { SandboxFacts } from './SandboxFacts';
+import { AdminRequired } from '../../shared';
+import { useAdminRead } from '../../useAdminRead';
+import { silentFor } from '../liveReadings';
+import type { SandboxObservation } from '../present';
+import { SandboxActionDialog, type SandboxAsk } from '../SandboxActionDialog';
+import { isDeletionPending } from '../sandboxActions';
+import { DeletionAttempts, SandboxDeletionNotes } from '../SandboxDeletionNotes';
+import { canStop, sandboxMenu } from '../sandboxMenu';
+import { sandboxState } from '../SandboxState';
+import { REFRESH_MS } from '../useSandboxInventory';
 import { orderedEvents } from './historyEvents';
 import { HistorySection } from './HistorySection';
+import { SandboxFacts } from './SandboxFacts';
+import { SandboxNotes } from './SandboxNotes';
+import { SandboxNow } from './SandboxNow';
+import { SandboxTasks } from './SandboxTasks';
 import { useDeletionPoll } from './useDeletionPoll';
 import { useSandboxHistory } from './useSandboxHistory';
 
-export default function AdminSandboxHistoryPage() {
+export default function AdminSandboxPage() {
   const { state } = useAuth();
   const params = useParams<{ sandboxId: string }>();
   const sandboxId = params?.sandboxId ?? '';
-  return <SandboxHistory key={`${state.user?.id ?? 'admin'}:${sandboxId}`} sandboxId={sandboxId} />;
+  return (
+    <Suspense fallback={null}>
+      <SandboxView key={`${state.user?.id ?? 'admin'}:${sandboxId}`} sandboxId={sandboxId} />
+    </Suspense>
+  );
 }
 
-function SandboxHistory({ sandboxId }: { sandboxId: string }) {
+/** The sandbox as it is now, read every 30 seconds: its readings, and its deletion's attempts. */
+function useSandboxNow(sandboxId: string, onDenied: () => void) {
+  const [polled, setPolled] = useState(0);
+  const again = useCallback(() => setPolled((value) => value + 1), []);
+  usePoll(again, REFRESH_MS);
+  return { ...useAdminRead(useAdminView(sandboxDetail, sandboxId), polled, onDenied), again };
+}
+
+type Detail = ReturnType<typeof useSandboxNow>['data'];
+
+/** The newer of the two reads. The history's has no age by this page's clock, so no readings. */
+function newest(history: AdminSandboxHistory | null, detail: Detail): SandboxObservation | null {
+  if (detail && !(Date.parse(history?.observed_at ?? '') > Date.parse(detail.observed_at)))
+    return {
+      sandbox: detail.sandbox,
+      observedAtMs: detail.observedAtMs,
+      serverObservedAt: detail.observed_at,
+    };
+  if (!history) return null;
+  const { resource_usage, host_last_heartbeat_at } = detail?.sandbox ?? {
+    resource_usage: null,
+    host_last_heartbeat_at: history.sandbox.host_last_heartbeat_at,
+  };
+  return {
+    sandbox: { ...history.sandbox, resource_usage, host_last_heartbeat_at },
+    observedAtMs: detail?.observedAtMs ?? performance.now(),
+    serverObservedAt: detail?.observed_at ?? history.observed_at,
+  };
+}
+
+function HeadState({ observation }: { observation: SandboxObservation }) {
+  const offline = useLiveClock((nowMs) => silentFor(observation, nowMs) !== null);
+  const { label, tone } = sandboxState(observation.sandbox);
+  if (offline) return <StatusText tone="error">Server offline</StatusText>;
+  return <StatusText tone={tone}>{label}</StatusText>;
+}
+
+function HeadActions({
+  sandbox,
+  busy,
+  onAsk,
+  onRefresh,
+}: {
+  sandbox: AdminSandbox | undefined;
+  busy: boolean;
+  onAsk: (ask: SandboxAsk) => void;
+  onRefresh: () => void;
+}) {
+  return (
+    <>
+      {sandbox && canStop(sandbox) ? (
+        <Button
+          onClick={() =>
+            onAsk({ kind: 'stop', targets: [{ id: sandbox.id, title: sandbox.title ?? null }] })
+          }
+        >
+          Stop
+        </Button>
+      ) : null}
+      <RefreshButton label="Refresh" busy={busy} onClick={onRefresh} />
+      {sandbox ? (
+        <RowMenu
+          label="More actions"
+          items={sandboxMenu(sandbox, onAsk, { withStop: false })}
+          width={208}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** What has to be known about the state, and about a deletion of it. */
+function StateNotes({
+  observation,
+  servers,
+  checkpoint,
+  onAsk,
+}: {
+  observation: SandboxObservation;
+  servers: ReturnType<typeof useServerNames>;
+  checkpoint: AdminSandboxHistory['latest_checkpoint'];
+  onAsk: (ask: SandboxAsk) => void;
+}) {
+  const { sandbox } = observation;
+  return (
+    <>
+      <SandboxNotes
+        observation={observation}
+        server={servers.get(sandbox.host)?.name ?? sandbox.host}
+        checkpoint={checkpoint}
+        onAsk={onAsk}
+      />
+      <SandboxDeletionNotes
+        sandbox={sandbox}
+        deletionComplete={sandbox.deletion_state === 'deleted'}
+      />
+    </>
+  );
+}
+
+function SandboxView({ sandboxId }: { sandboxId: string }) {
   const page = useSandboxHistory(sandboxId);
+  const { history, loading, loadError, stale, retry, denied, setDenied, setRevision } = page;
+  const onDenied = useCallback(() => setDenied(true), [setDenied]);
+  const now = useSandboxNow(sandboxId, onDenied);
   const servers = useServerNames();
-  const {
-    history,
-    loading,
-    deleting,
-    loadError,
-    stale,
-    retry,
-    actionError,
-    setActionError,
-    denied,
-    setRevision,
-  } = page;
-
-  const deletionState = history?.sandbox.deletion_state ?? 'none';
-  const deletionRetryExhausted = Boolean(history?.sandbox.deletion_retry_exhausted_at);
-  const deletionPending = isDeletionPending(history?.sandbox);
-  const deletionComplete = deletionState === 'deleted';
-
+  const [ask, setAsk] = useState<SandboxAsk | null>(null);
+  const observation = useMemo(() => newest(history, now.data), [history, now.data]);
+  const sandbox = observation?.sandbox;
+  const deletionPending = isDeletionPending(sandbox);
   useDeletionPoll(sandboxId, deletionPending, page);
-
-  const sandbox = history?.sandbox;
-  const serverNow = observedAt(history?.observed_at);
-  const checkpoint = history?.latest_checkpoint ?? null;
-  const memberCount =
-    history?.member_history_count ?? history?.members.length ?? sandbox?.member_count ?? 0;
-  const { forceDelete, deleteBlocked, discardBlocked } = deletionControls(
-    sandbox,
-    serverNow,
-    deletionPending,
-    deletionComplete,
-  );
-
-  const { confirm, confirmation } = useConfirm(ADMIN_CONFIRM);
-  const requestDeletion = deletionRequest(
-    page,
-    {
-      sandbox,
-      memberCount,
-      forceDelete,
-      deleteBlocked,
-      discardBlocked,
-      deletionRetryExhausted,
-    },
-    confirm,
-  );
-
   const events = useMemo(() => orderedEvents(history?.events ?? []), [history?.events]);
 
   if (denied) return <AdminRequired />;
 
+  const checkpoint = history?.latest_checkpoint ?? null;
+  const attempts = now.data?.deletion_attempts ?? [];
   return (
     <AdminPage section="sandboxes">
-      {confirmation}
       <PageHeader
-        back={<BackLink href="/admin/sandboxes">All sandboxes</BackLink>}
+        back={<BackLink href="/admin/sandboxes">Sandboxes</BackLink>}
         title={sandbox ? (sandbox.title ?? sandbox.id) : 'Sandbox'}
         actions={
-          <>
-            <Link
-              href={`/admin/audit?${new URLSearchParams({ target_type: 'sandbox', target_id: sandboxId }).toString()}`}
-              className="ui-focus-ring inline-flex min-h-8 items-center rounded px-2 text-sm text-secondary hover:text-foreground hover:underline [@media(pointer:coarse)]:min-h-11"
-            >
-              Audit history
-            </Link>
-            <RefreshButton
-              label="Refresh history"
-              busy={loading || deleting}
-              onClick={() => {
-                setActionError(null);
-                setRevision((value) => value + 1);
-              }}
-            />
-          </>
+          <HeadActions
+            sandbox={sandbox}
+            busy={loading || now.loading}
+            onAsk={setAsk}
+            onRefresh={() => {
+              setRevision((value) => value + 1);
+              now.again();
+            }}
+          />
         }
       >
         <DetailLines
-          states={
-            sandbox && (
-              <StatusText tone={sandbox.active_attempt_count > 0 ? 'info' : 'neutral'}>
-                {deletionComplete ? 'deleted' : sandbox.state.replaceAll('_', ' ')}
-              </StatusText>
-            )
-          }
+          states={observation && <HeadState observation={observation} />}
           id={sandbox?.id ?? sandboxId}
+          idName="sandbox ID"
         />
       </PageHeader>
 
@@ -133,37 +199,50 @@ function SandboxHistory({ sandboxId }: { sandboxId: string }) {
           // A deletion under way is read again by itself.
           onRetry={deletionPending ? undefined : retry}
         />
-        {actionError && <Notice error>{actionError}</Notice>}
-        {loading && !history && <LoadingLine>Loading sandbox history…</LoadingLine>}
-        {sandbox && <SandboxDeletionNotes sandbox={sandbox} deletionComplete={deletionComplete} />}
+        {loadError === null ? (
+          <ReadNotice error={now.error} stale={now.stale} what="the readings" onRetry={now.retry} />
+        ) : null}
+        {loading && !history ? <LoadingLine>Loading the sandbox…</LoadingLine> : null}
+        {history && observation ? (
+          <StateNotes {...{ observation, servers, checkpoint }} onAsk={setAsk} />
+        ) : null}
       </div>
 
-      {history && sandbox && (
+      {history && observation ? (
         <div className={DETAIL_COLUMN}>
+          <SandboxNow observation={observation} />
           <SandboxFacts
-            sandbox={sandbox}
-            memberCount={memberCount}
+            observation={observation}
+            taskCount={history.member_history_count ?? history.members.length}
             checkpoint={checkpoint}
             servers={servers}
           />
-          <MemberSessions
+          <SandboxTasks
             members={history.members}
+            now={now.data?.members ?? null}
             totalCount={history.member_history_count}
             truncated={history.member_history_truncated}
           />
-          <HistorySection events={events} observedAt={history.observed_at} list={page} />
-          <DeleteSandboxSection
-            sandbox={sandbox}
-            deleting={deleting}
-            forceDelete={forceDelete}
-            deleteBlocked={deleteBlocked}
-            discardBlocked={discardBlocked}
-            deletionComplete={deletionComplete}
-            deletionRetryExhausted={deletionRetryExhausted}
-            onDelete={requestDeletion}
+          {attempts.length > 0 ? <DeletionAttempts attempts={attempts} /> : null}
+          <HistorySection
+            sandboxId={sandboxId}
+            events={events}
+            observedAt={history.observed_at}
+            list={page}
           />
         </div>
-      )}
+      ) : null}
+      {ask ? (
+        <SandboxActionDialog
+          ask={ask}
+          onDenied={onDenied}
+          onDone={() => {
+            retry();
+            now.again();
+          }}
+          onClose={() => setAsk(null)}
+        />
+      ) : null}
     </AdminPage>
   );
 }
