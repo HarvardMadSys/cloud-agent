@@ -262,6 +262,7 @@ def test_plugin_failures_include_the_retained_process_stderr_tail():
 def test_installation_precedes_the_first_private_claude_launch(monkeypatch, fails):
     events: list[str] = []
     manager = Mock()
+    manager.commands = manager
     manager.backend.gid = 10001
     manager.backend.base_env.return_value = {"HOME": "/home/agent", "PATH": "/usr/bin"}
     # The browser service and the slot's sandbox MCP revoke, before the CLI is configured.
@@ -305,6 +306,7 @@ def test_other_runtime_installers_receive_private_env_before_launch(monkeypatch,
     launch = _launch(runtime_id=runtime_id, runtime_version=versions[runtime_id], plugins=plugins)
     events: list[str] = []
     manager = Mock()
+    manager.commands = manager
     manager.backend.gid = 10001
     manager.backend.base_env.return_value = {"HOME": "/home/agent", "PATH": "/usr/bin"}
     # The browser service and the slot's sandbox MCP revoke, before the CLI is configured.

@@ -695,7 +695,7 @@ inert. When the control that has focus goes, focus moves to the next control in
 the header that shows, not to the page. While the run stops, **Stop** is marked
 unavailable rather than disabled, so it keeps focus, and a press or Esc does
 nothing more. The header is a size container (`conversation-header` in
-`globals.css`), so the sidebar beside it narrows it too. Below 42rem **Stop**
+`task-header.css`), so the sidebar beside it narrows it too. Below 42rem **Stop**
 drops its Esc hint, which its tooltip still gives; there Stop's place keeps the
 width of **Stop** alone, and Changes' place the width of a count of hundreds. A
 narrow header keeps no place for a control that is not shown. Below 42rem the
@@ -843,7 +843,7 @@ and [`useTurnGitMetadata.ts`](../../apps/frontend/src/components/features/agents
 
 Under the message box, one row holds the **+** menu, **Prompt options**, the
 model and reasoning pickers, and **Steer now** or Send. The row is a size
-container (`composer-controls` in `globals.css`). From 640px, in a composer
+container (`composer-controls` in `composer.css`). From 640px, in a composer
 narrower than 36rem, as beside the workspace or the inspector, it hides the
 words that repeat a control's name, such as **Reasoning** and **Auto only**,
 and cuts the model's name short, so the row does not wrap. A phone keeps two
@@ -2660,7 +2660,7 @@ A button of words is a
 [`Button`](../../apps/frontend/src/components/ui/Button.tsx), and a link that
 looks like one takes `buttonClass(look, size)` from the same file. Each look is
 a set of classes in
-[`globals.css`](../../apps/frontend/src/styles/globals.css), never fills,
+[`controls.css`](../../apps/frontend/src/styles/controls.css), never fills,
 borders and corners written by hand:
 
 | `look` | Classes | Use |
@@ -2686,6 +2686,12 @@ Many older buttons still write these classes out. `buttonStyles.test.ts` fails
 on a solid fill with light text written by hand.
 
 ## Shared components
+
+A style rule for every page goes in the file of
+[`src/styles`](../../apps/frontend/src/styles) for what it styles, and inside
+that file's `@layer` where it has one, so that a utility class still overrides
+it. [`globals.css`](../../apps/frontend/src/styles/globals.css) lists the files
+and what each holds.
 
 A page is put together from the parts in
 [`components/ui`](../../apps/frontend/src/components/ui), so that a control
