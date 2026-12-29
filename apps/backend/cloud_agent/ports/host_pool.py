@@ -433,11 +433,14 @@ class HostPoolRepository(Protocol):
 
         A removal that would leave groups bound to the host needs
         ``allow_unmoved``: ``"no_move_target"`` when groups could move but no
-        host or checkpoint is there to take them, ``"cannot_move"`` when some
+        host or checkpoint is there to take them, also when their checkpoints
+        cover them already (no host restores a group it still has the container
+        of, so enrolling this one again is no help), ``"cannot_move"`` when some
         never can (``UNMOVABLE_GROUP_SQL``: a stopped group whose checkpoint
-        failed, say). With it, whatever can move still moves first; then a
-        host still running turns or environment runs drains (``"draining"``)
-        and is revoked once they end, and an idle one is revoked now. A group that
+        failed, say) or cannot stop now, as on a silent host. With it, whatever
+        can move still moves first; then a host still running turns or
+        environment runs drains (``"draining"``) and is revoked once they end,
+        and an idle one is revoked now. A group that
         stops moving during the move, as when its checkpoint fails, holds the
         removal until the administrator repeats it with ``allow_unmoved``.
         ``"busy"`` is left for the busy host that cannot drain at all.

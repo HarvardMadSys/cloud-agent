@@ -17,9 +17,13 @@ from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent.storage._sql.hosts import COVERED_GROUP_SQL, UNDELETED_GROUP_SQL
 from cloud_agent.storage._sql.sandbox import member_turn_running
 from cloud_agent_shared.sandbox_restore import PULLABLE_IMAGE_PATTERN
-from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
+from cloud_agent_shared.shared_protocol import (
+    SHARED_SANDBOX_CAPABILITY,
+    SHARED_SANDBOX_RUNTIME_PINS,
+)
 
-#: A leaving Host must have beaten this recently to stop and capture its groups.
+#: A leaving Host must have beaten this recently to stop and capture its groups, and another to
+#: take them.
 _LIVE_HEARTBEAT_SECONDS = 120
 
 
@@ -67,8 +71,33 @@ async def move_out_blocker(conn: Any, leaving: list[str], *, need_target: bool) 
         return "host_offline"
     if any(host["sandbox_archive_settings_applied_revision"] != archive.revision for host in hosts):
         return "archive_settings_not_applied"
-    if not need_target:
-        return None
+    if need_target and not await _restore_target(conn, leaving, archive.revision):
+        return "no_restore_target"
+    return None
+
+
+async def checkpoints_can_leave(conn: Any, leaving: list[str]) -> bool:
+    """Whether another Host now restores the groups of ``leaving`` a checkpoint covers.
+
+    They need nothing of a leaving Host, which may be offline.
+    """
+    policy = await conn.fetchrow(
+        "SELECT sandbox_archive_settings, sandbox_archive_revision FROM agent_runner_policy WHERE id"
+    )
+    try:
+        archive = stored_archive_policy(policy)
+    except ValueError:
+        return False
+    return archive.enabled and await _restore_target(conn, leaving, archive.revision)
+
+
+async def _restore_target(conn: Any, leaving: list[str], revision: int) -> bool:
+    """Whether a Host outside ``leaving`` may take their movable groups now.
+
+    It beats, takes turns, and passes what its row can show of the claim's own checks: the
+    archive revision, the runtime of the sandboxes and the versions of the Agent CLIs. No Host
+    reports its processor architecture.
+    """
     untrusted = await conn.fetchval(
         f"""SELECT EXISTS (
                SELECT 1 FROM agent_sandboxes g
@@ -85,18 +114,22 @@ async def move_out_blocker(conn: Any, leaving: list[str], *, need_target: bool) 
              AND sandbox_archive_settings_applied_revision = $3
              AND NOT host = ANY($1::text[])
              AND (NOT $4::boolean OR sandbox_runtime = $5)
+             AND last_heartbeat_at > NOW() - make_interval(secs => $6)
+             AND (runtime_versions IS NULL OR runtime_versions @> $7::jsonb)
            ORDER BY host""",
         leaving,
         json.dumps([SHARED_SANDBOX_CAPABILITY]),
-        archive.revision,
+        revision,
         untrusted,
         KATA_RUNTIME,
+        _LIVE_HEARTBEAT_SECONDS,
+        json.dumps(dict(SHARED_SANDBOX_RUNTIME_PINS)),
     )
     for candidate in candidates:
         may_create, may_claim = await host_compute_admission(conn, candidate["host"])
         if may_create and may_claim:
-            return None
-    return "no_restore_target"
+            return True
+    return False
 
 
 #: Groups still held only by a Host: not yet handed over, lost or deleted.

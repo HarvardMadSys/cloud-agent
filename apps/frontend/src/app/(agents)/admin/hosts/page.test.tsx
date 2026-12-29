@@ -536,7 +536,7 @@ describe('AdminHostsPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Remove from pool' }));
 
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-    expect(confirm.mock.calls[0][0]).toMatch(/cannot continue until it returns/);
+    expect(confirm.mock.calls[0][0]).toMatch(/Add another server first/);
     expect(mocked.remove).toHaveBeenCalledTimes(1);
 
     mocked.remove.mockRejectedValueOnce(
@@ -560,7 +560,9 @@ describe('AdminHostsPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Remove from pool' }));
 
     await waitFor(() => expect(mocked.remove).toHaveBeenCalledWith('runner-a', false, true));
-    expect(confirm.mock.calls[0][0]).toMatch(/a checkpoint failed, so they cannot move/);
+    expect(confirm.mock.calls[0][0]).toMatch(
+      /a checkpoint failed or the server fell silent while they ran, so they cannot move/,
+    );
   });
 
   it('shows the sandboxes a moving removal cannot move', async () => {

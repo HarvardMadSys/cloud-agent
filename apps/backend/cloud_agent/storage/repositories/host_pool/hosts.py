@@ -33,6 +33,7 @@ from cloud_agent.storage._sql.move_out import (
     MOVABLE_GROUP_SQL,
     UNMOVABLE_GROUP_SQL,
     UNMOVED_GROUP_SQL,
+    checkpoints_can_leave,
     move_out_possible,
 )
 from cloud_agent.storage._sql.rows import load_json
@@ -252,6 +253,18 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             or transition_allowed(row["status"], HOST_DRAINING)
         )
 
+    @staticmethod
+    async def _would_strand(conn: Any, host: str, groups: Any, *, moving: bool) -> str | None:
+        """Why a removal now would leave chats that cannot go on, or ``None``."""
+        # Covered groups wait in their checkpoints, which only another host restores.
+        if (groups["covered"] or (groups["to_stop"] and not moving)) and not (
+            await checkpoints_can_leave(conn, [host])
+        ):
+            return "no_move_target"
+        # Nor can groups that have yet to stop while their host is silent, say.
+        stuck = groups["unmovable"] or (groups["to_stop"] and not moving)
+        return "cannot_move" if stuck else None
+
     @override
     async def remove_host(
         self, *, host: str, force: bool = False, allow_unmoved: bool = False
@@ -291,6 +304,7 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 f"""
                 SELECT count(*) FILTER (WHERE {MOVABLE_GROUP_SQL} AND NOT {COVERED_GROUP_SQL})
                            AS to_stop,
+                       count(*) FILTER (WHERE {COVERED_GROUP_SQL}) AS covered,
                        count(*) FILTER (WHERE {UNMOVABLE_GROUP_SQL}) AS unmovable
                 FROM agent_sandboxes g WHERE g.host = $1 AND {UNMOVED_GROUP_SQL}
                 """,
@@ -318,11 +332,10 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             moving = bool(groups["to_stop"] or running) and await move_out_possible(
                 conn, [host], need_target=True
             )
-            if not allow_unmoved:
-                if groups["to_stop"] and not moving:
-                    return "no_move_target"
-                if groups["unmovable"]:
-                    return "cannot_move"
+            if not allow_unmoved and (
+                refusal := await self._would_strand(conn, host, groups, moving=moving)
+            ):
+                return refusal
             # Its node is being replaced: the move needs the credential, and the removal
             # finishes after it.
             after_move = row["changing_node"] and row["status"] != HOST_DISABLED

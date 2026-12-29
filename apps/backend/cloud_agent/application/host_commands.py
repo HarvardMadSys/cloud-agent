@@ -191,15 +191,18 @@ class HostCommands:
             raise HostCommandError(
                 409,
                 f"No other server can take the sandboxes on {host!r} now, or checkpoints are "
-                "off. Removing it anyway leaves them on it, and their chats cannot continue "
-                "until it returns. Repeat with allow_unmoved=true to remove it anyway.",
+                "off. Add another server first, then remove this one: chats whose sandbox has a "
+                "checkpoint go on there. If it is removed now, they wait until another server "
+                "joins, also when this one is enrolled again, and the other chats wait until it "
+                "returns. Repeat with allow_unmoved=true to remove it anyway.",
                 code="no_move_target",
             )
         if outcome == "cannot_move":
             raise HostCommandError(
                 409,
                 f"Some sandboxes on {host!r} have no checkpoint another server can restore, "
-                "for example because a checkpoint failed, so they cannot move. Removing it "
+                "for example because a checkpoint failed or the server fell silent while they ran, "
+                "so they cannot move. Removing it "
                 "leaves them on it, and their chats cannot continue until it returns. Repeat "
                 "with allow_unmoved=true to remove it anyway; the other sandboxes still move "
                 "first.",
