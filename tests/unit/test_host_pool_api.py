@@ -123,7 +123,6 @@ class FakeHostPoolStore(AllCapabilities):
             "last_seen_at": now,
             "status": HOST_ONLINE,
             "labels": {},
-            "settings_revision": 0,
             "capabilities": [],
             "slots_total": None,
             "launch_error": None,
@@ -148,7 +147,7 @@ class FakeHostPoolStore(AllCapabilities):
             "enrolled": False,
             "credential_hash": None,
         }
-        row.update(overrides)
+        row.update({"settings_revision": 0, **overrides})
         self.rows[host] = row
         return row
 
