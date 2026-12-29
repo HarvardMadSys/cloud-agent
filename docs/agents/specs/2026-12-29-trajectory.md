@@ -212,9 +212,11 @@ PostgreSQL 16 on a shared machine, with 5.8 million events against 2.6 million s
 
 What the events do not say, the records leave out:
 
-- An answer of Codex, OpenCode or Kilo counts its tokens only after its calls are over. Its end is taken as the start of its last call, so the length of an answer leaves out the time its tools ran.
+- An answer of Codex, OpenCode or Kilo counts its tokens only after its calls are over. Its end is taken as the start of its last call. Codex runs calls one after another, so there the time that the earlier ones ran is taken off too. The length of an answer thus leaves out the time its tools ran.
 - Grok Build, Muse Code and Antigravity do not say where one answer ends. Their texts and calls belong to the attempt.
 - OpenCode and Kilo tell a text whole only at the end of the turn. Its length is then up to the end of its answer.
+- After the owner's Stop, OpenCode and Kilo tell only the texts of the turn. The first of them ends what was being written.
+- Two subagents that Codex starts at the same moment cannot be told apart until their calls return. What one says before that, and after it, belongs to an event named `agent` in place of its call.
 - A background command that an older host saw no end of stays open.
 
 ## Boundaries that stay

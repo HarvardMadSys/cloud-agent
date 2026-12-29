@@ -6,7 +6,7 @@ type (:func:`known_facts`). Everything that reads spans can then rely on both.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, TypeGuard
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -27,12 +27,12 @@ MAX_NAME_CHARS: Final = 1024
 MAX_LISTED: Final = 1000
 
 
-def is_count(value: Any) -> bool:
+def is_count(value: Any) -> TypeGuard[int]:
     """Whether ``value`` is a whole number from 0 that JSON readers keep exact."""
     return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_COUNT
 
 
-def is_integer(value: Any) -> bool:
+def is_integer(value: Any) -> TypeGuard[int]:
     """Whether ``value`` is a whole number, of either sign, that JSON readers keep exact."""
     return isinstance(value, int) and is_count(abs(value)) and not isinstance(value, bool)
 
@@ -41,7 +41,7 @@ def _flag(value: Any) -> bool:
     return isinstance(value, bool)
 
 
-def is_name(value: Any) -> bool:
+def is_name(value: Any) -> TypeGuard[str]:
     """Whether ``value`` is a short text that names something."""
     return isinstance(value, str) and 0 < len(value) <= MAX_NAME_CHARS
 
