@@ -45,6 +45,13 @@ export interface ListSelection {
   onClear: () => void;
 }
 
+/** The width of a list's search. */
+export const LIST_SEARCH =
+  'w-72 min-w-40 shrink list-narrow:w-[12.5rem] list-phone:min-w-0 list-phone:flex-1';
+
+/** Beside a control of the list's own, Filter and Refresh, a phone leaves a search no room. */
+const SEARCH_LINE = 'list-phone:[&>:first-child]:basis-full';
+
 function Search({ value, onChange, ...field }: ListSearch) {
   const input = useRef<HTMLInputElement>(null);
   const [text, type, searchNow] = useSearchText(value, onChange);
@@ -63,7 +70,7 @@ function Search({ value, onChange, ...field }: ListSearch) {
         if (text) type('');
         else event.currentTarget.blur();
       }}
-      className="w-72 min-w-40 shrink list-narrow:w-[12.5rem] list-phone:min-w-0 list-phone:flex-1"
+      className={LIST_SEARCH}
     />
   );
 }
@@ -117,6 +124,7 @@ function Views<T extends string>({ items, current, onChange }: ListViews<T>) {
  */
 export function ListToolbar<T extends string>({
   search,
+  find,
   views,
   filters = [],
   onClearFilters,
@@ -126,11 +134,16 @@ export function ListToolbar<T extends string>({
   selection,
 }: {
   search?: ListSearch;
+  /** In its place, a search that offers what to hold the list to. Its width is `LIST_SEARCH`. */
+  find?: ReactNode;
   views?: ListViews<T>;
   filters?: ListFilter[];
   /** Ends every filter, and the search with them. */
   onClearFilters?: () => void;
-  /** Controls of this list alone, before Filter, such as its period. */
+  /**
+   * Controls of this list alone, before Filter, such as its period. On a phone the search then has
+   * a line of its own over them.
+   */
   end?: ReactNode;
   onRefresh?: () => void;
   refreshing?: boolean;
@@ -144,11 +157,13 @@ export function ListToolbar<T extends string>({
         {/* Under the bar for ticked rows it keeps its height, so the table stands still. Views on a
             line of their own stay in view. */}
         <div
-          className={`flex min-h-9 items-center gap-2 list-narrow:flex-wrap ${selected ? 'invisible' : ''}`}
+          className={`flex min-h-9 items-center gap-2 list-narrow:flex-wrap ${end ? SEARCH_LINE : ''} ${selected ? 'invisible' : ''}`}
         >
-          {search ? <Search {...search} /> : null}
+          {search ? <Search {...search} /> : find}
           {views ? <Views {...views} /> : null}
-          <div className="ml-auto flex shrink-0 items-center gap-1">
+          <div
+            className={`ml-auto flex shrink-0 items-center gap-1 ${end ? 'list-phone:w-full list-phone:[&>:first-child]:mr-auto' : ''}`}
+          >
             {end}
             {filters.some((filter) => filter.field) ? <FilterButton filters={filters} /> : null}
             {onRefresh ? (
