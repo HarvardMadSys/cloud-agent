@@ -175,6 +175,17 @@
             ],
             "title": "Last Login At"
           },
+          "provider_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Email"
+          },
           "reviewed_by": {
             "anyOf": [
               {

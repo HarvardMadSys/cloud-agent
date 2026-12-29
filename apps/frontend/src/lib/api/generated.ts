@@ -32,6 +32,7 @@ export interface ApiSchemas {
     is_admin: boolean;
     last_active_at?: string | null;
     last_login_at?: string | null;
+    provider_email?: string | null;
     reviewed_by?: string | null;
     running_turns: ApiSchemas['AccountRunningTurns'];
     same_name?: ApiSchemas['SameNameAccounts'] | null;

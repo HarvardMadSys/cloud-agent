@@ -53,6 +53,7 @@ from cloud_agent.schemas.session import ProviderFinishResponse
 
 if TYPE_CHECKING:
     from cloud_agent.application.accounts import LocalAccountFlows, SignedIn
+    from cloud_agent.application.sign_in_provider import ProviderIdentity
     from cloud_agent.domain.accounts import AccountRecord
     from cloud_agent.domain.sign_in_provider import IdentityProvider
     from cloud_agent.ports import SourceControlRepository
@@ -185,13 +186,13 @@ async def finish_provider_sign_in(
         browser_value=_flow_cookie(request),
         account_id=owner.account.id if owner is not None else None,
     )
-    subject = await provider_flow.identify(
+    identity = await provider_flow.identify(
         provider, code=body.code, verifier=verifier, callback=callback
     )
     flows = local_flows(request)
     if flow == "link":
         assert owner is not None  # a link's state is bound to the signed-in account
-        await provider_flow.link(flows, provider, account_id=owner.account.id, subject=subject)
+        await provider_flow.link(flows, provider, account_id=owner.account.id, identity=identity)
         await local_accounts(request).record_account_audit(
             action="agent.local_account.link_provider",
             actor_id=f"self:{owner.account.id}",
@@ -200,7 +201,7 @@ async def finish_provider_sign_in(
             details={"provider": provider.name},
         )
         return ProviderFinishResponse(outcome="linked")
-    outcome, signed_in = await _sign_in(request, response, flows, provider, subject)
+    outcome, signed_in = await _sign_in(request, response, flows, provider, identity)
     session = await signed_in_response(request, response, owners, signed_in)
     return ProviderFinishResponse(outcome=outcome, session=session)
 
@@ -210,17 +211,18 @@ async def _sign_in(
     response: Response,
     flows: LocalAccountFlows,
     provider: IdentityProvider,
-    subject: str,
+    identity: ProviderIdentity,
 ) -> tuple[Literal["signed_in", "created"], SignedIn]:
-    """Sign in to the account linked to ``subject``, made first when there is none."""
-    identity_key = provider.identity_key(subject)
-    identifier = f"provider:{subject}"
+    """Sign in to the account linked to ``identity``, made first when there is none."""
+    identity_key = provider.identity_key(identity.subject)
+    identifier = f"provider:{identity.subject}"
     account = await flows.accounts.find_provider_account(identity_key)
     outcome: Literal["signed_in", "created"] = "signed_in"
     try:
         if account is None:
-            account, outcome = await _create(request, flows, provider, subject)
+            account, outcome = await _create(request, flows, provider, identity.subject)
         signed_in = await provider_flow.sign_in_linked(flows, account, identity_key)
+        await flows.accounts.record_provider_email(identity_key, identity.email)
         browser = await joinable_browser(request, signed_in)
         await complete_sign_in(request, response, browser, signed_in)
     except tuple(FAILURE_REASONS) as exc:

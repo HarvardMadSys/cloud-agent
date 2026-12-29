@@ -351,6 +351,10 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """
         ...
 
+    async def record_provider_email(self, identity_key: str, email: str | None) -> None:
+        """Keep the email the provider names now beside its link; ``None`` when it names none."""
+        ...
+
     async def find_provider_account(self, identity_key: str) -> AccountRecord | None:
         """The account linked to an identity provider account, deleted or not, or ``None``."""
         ...

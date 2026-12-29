@@ -392,6 +392,8 @@ class AccountEntry(BaseModel):
     waitlist: WaitlistEntry
     created_at: datetime
     identity: AccountIdentity | None = None
+    #: The verified email the sign-in provider named at the last sign-in; not proven here.
+    provider_email: str | None = None
     admin_note: str | None = None
     suspension_message: str | None = None
     last_login_at: datetime | None = None

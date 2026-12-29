@@ -858,6 +858,17 @@ running Docker:
 - With the file but with Docker stopped, a move may have gone back from this server.
   Treat it as a copy, unless you know that you stopped Docker yourself.
 
+### Administrators see the email the sign-in provider names
+
+`0192_provider_email` adds a nullable column to `agent_local_login_identities` for the
+verified email a sign-in provider's token may carry
+([signing in with another service](local-accounts.md#signing-in-with-another-service)).
+The control plane being replaced serves on the revision and ignores the column. The
+revision waits at most five seconds for its lock and fails without a change when it
+cannot get it; apply it again. The downgrade drops the column.
+
+An account already linked gets its email the next time it signs in with the provider.
+
 ### An unreadable `AGENT_EGRESS_PROTECTED_CIDRS` stops the start
 
 The control plane and its relays do not start when `AGENT_EGRESS_PROTECTED_CIDRS`

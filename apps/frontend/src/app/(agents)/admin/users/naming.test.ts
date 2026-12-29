@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AccountEntry } from '@/lib/api/accounts';
 import type { Translator } from '@/lib/i18n/translate';
-import { accountLabel } from './naming';
+import { accountLabel, signInLabel } from './naming';
 
 const t = ((key: string, values?: { id?: string }) =>
   key === 'adminAccounts.unnamedWithId' ? `Unnamed user (${values?.id})` : key) as Translator;
@@ -23,6 +23,14 @@ describe('accountLabel', () => {
       'ada@example.com',
     );
     expect(accountLabel(account({ label: 'ops' }), t)).toBe('ops');
+  });
+  it('names an account with no sign-in name of its own by the email its provider gave', () => {
+    const provided = { ...account({}), provider_email: 'ada@example.org' };
+    expect(signInLabel(provided)).toBe('ada@example.org');
+    expect(accountLabel(provided, t)).toBe('ada@example.org');
+    expect(signInLabel({ ...provided, ...{ identity: account({ label: 'ops' }).identity } })).toBe(
+      'ops',
+    );
   });
   it('says Unnamed user with the id when the account has neither', () => {
     expect(accountLabel(account({}), t)).toBe('Unnamed user (acct-1)');

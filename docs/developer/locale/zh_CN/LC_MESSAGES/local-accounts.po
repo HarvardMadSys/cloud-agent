@@ -1047,12 +1047,26 @@ msgstr ""
 
 #: ../developer/local-accounts.md:429
 msgid ""
-"an RS256 token carrying `iss` (the issuer), `aud` (the client id), `sub`,"
-" `iat` and `exp`, signed with a key of at least 2048 bits that the keys "
-"URL publishes as a JWKS."
+"an RS256 token carrying `iss` (the issuer), `aud` (the client id), `sub`, "
+"`iat` and `exp`, signed with a key of at least 2048 bits that the keys URL "
+"publishes as a JWKS. It may also carry `email`, the person's verified email."
 msgstr ""
-"一个 RS256 令牌，带有 `iss`（签发方）、`aud`（客户端 ID）、`sub`、`iat` 和 `exp`，用公钥 URL 以 "
-"JWKS 形式公布的、至少 2048 位的密钥签名。"
+"一个 RS256 令牌，带有 `iss`（签发方）、`aud`（客户端 ID）、`sub`、`iat` 和 `exp`，用公钥 URL 以 JWKS "
+"形式公布的、至少 2048 位的密钥签名。它还可以带有 `email`，即此人已验证的邮箱。"
+
+#: ../developer/local-accounts.md:433
+msgid ""
+"An `email` in the token is kept beside the link and replaced, or removed, at "
+"each sign-in through it. **Admin → Users** shows it, finds accounts by it, "
+"and names an account by it when the account has no email, login name or phone"
+" of its own. It is there to read and nothing more: no mail goes to it, and no"
+" account is matched, verified, approved or made an administrator by it. An "
+"email that is malformed, or that comes with `email_verified` other than "
+"`true`, is left out. Unlinking or erasing the account removes it."
+msgstr ""
+"令牌中的 `email` 会保存在关联旁边，每次通过该关联登录时都会更新或移除。**Admin → Users** "
+"会显示它，可以用它查找账号；账号自己没有邮箱、登录名或手机号时，也用它来称呼账号。它仅供查看：不会向它发送邮件，也不会凭它匹配、验证、批准账号，或将账号设为管理员。格式不正确的邮箱，或者附带的"
+" `email_verified` 不为 `true` 的邮箱，会被忽略。解除关联或抹除账号时会移除它。"
 
 #: ../developer/local-accounts.md:433
 msgid ""
@@ -3056,4 +3070,3 @@ msgstr ""
 " Markdown 但不渲染原始 "
 "HTML；关闭验证期间接受的地址在证明之前不受管理员名单和域名列表信任；管理员名单会拒绝它随后会自动恢复的撤权操作；清除时把共享团队移交出去，而不是删除；腾讯云"
 " SES 无法发送的邮件在排队前就被拒绝；直接调用 `argon2-cffi`，而不是通过 `passlib`。"
-

@@ -94,6 +94,7 @@ _SEARCH_SQL = f"""
  OR e.value_normalized LIKE '%' || lower($3) || '%' ESCAPE '\\'
  OR n.value_normalized LIKE '%' || lower($3) || '%' ESCAPE '\\'
  OR p.value_normalized LIKE '%' || $3 || '%' ESCAPE '\\'
+ OR lower(v.provider_email) LIKE '%' || lower($3) || '%' ESCAPE '\\'
  OR {_same_name("a.user_name")} LIKE '%' || {_same_name("$3")} || '%' ESCAPE '\\')
 """
 
@@ -360,6 +361,17 @@ class PostgresLocalAccountRepository(
             tos_accepted=True,
             purpose=None,
         )
+
+    @override
+    async def record_provider_email(self, identity_key: str, email: str | None) -> None:
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_local_login_identities SET provider_email = $2 "
+                "WHERE kind = 'provider' AND value_normalized = $1 "
+                "AND provider_email IS DISTINCT FROM $2",
+                identity_key,
+                email,
+            )
 
     @override
     async def find_provider_account(self, identity_key: str) -> AccountRecord | None:

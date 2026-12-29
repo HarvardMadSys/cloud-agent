@@ -1637,6 +1637,31 @@ msgid ""
 msgstr "有这个文件，但 Docker 已停止：可能有一次迁移从这台服务器退了回去。请把它当作副本处理，除非你确定是自己停止了 Docker。"
 
 #: ../developer/upgrade-notes.md:861
+msgid "Administrators see the email the sign-in provider names"
+msgstr "管理员可以看到登录提供方给出的邮箱"
+
+#: ../developer/upgrade-notes.md:863
+msgid ""
+"`0192_provider_email` adds a nullable column to "
+"`agent_local_login_identities` for the verified email a sign-in provider's "
+"token may carry ([signing in with another service](local-accounts.md#signing-"
+"in-with-another-service)). The control plane being replaced serves on the "
+"revision and ignores the column. The revision waits at most five seconds for "
+"its lock and fails without a change when it cannot get it; apply it again. "
+"The downgrade drops the column."
+msgstr ""
+"`0192_provider_email` 为 `agent_local_login_identities` "
+"增加一个可为空的列，保存登录提供方的令牌可能带有的已验证邮箱（[使用其他服务登录](local-accounts.md#signing-in-with-"
+"another-"
+"service)）。正在被替换的控制平面可以在此修订版上继续服务，并忽略该列。该修订版最多等待锁五秒，拿不到锁时会失败且不作任何更改；重新应用即可。降级会删除该列。"
+
+#: ../developer/upgrade-notes.md:870
+msgid ""
+"An account already linked gets its email the next time it signs in with the "
+"provider."
+msgstr "已关联的账号会在下次使用该提供方登录时获得其邮箱。"
+
+#: ../developer/upgrade-notes.md:861
 msgid "An unreadable `AGENT_EGRESS_PROTECTED_CIDRS` stops the start"
 msgstr "`AGENT_EGRESS_PROTECTED_CIDRS` 无法读取时不会启动"
 
@@ -2083,4 +2108,3 @@ msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应�
 #: ../developer/upgrade-notes.md:1079
 msgid "A note stays until every deployment has upgraded past it."
 msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
-

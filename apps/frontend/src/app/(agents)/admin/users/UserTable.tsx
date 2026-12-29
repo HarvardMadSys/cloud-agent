@@ -447,6 +447,7 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
       ['adminAccounts.fact.email', account.email ?? identity?.email ?? ''],
       ['adminAccounts.fact.username', identity?.login_name ?? ''],
       ['adminAccounts.fact.phone', identity?.phone ?? ''],
+      ['adminAccounts.fact.providerEmail', account.provider_email ?? ''],
       [
         'adminAccounts.fact.verification',
         t(verified(account) ? 'adminAccounts.identityVerified' : 'adminAccounts.emailUnverified'),

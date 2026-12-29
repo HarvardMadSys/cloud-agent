@@ -10,11 +10,13 @@ export function accountName(account: AccountEntry): string | null {
 }
 
 /**
- * How the account signs in: its email, login name or phone. The server's
- * label falls back to the account id when it has none of them.
+ * How the account signs in: its email, login name or phone, else the email its
+ * sign-in provider names. The server's label falls back to the account id when
+ * it has none of the first three.
  */
 export function signInLabel(account: AccountEntry): string {
-  return account.identity?.label ?? account.email ?? account.id;
+  const label = account.identity?.label ?? account.email ?? account.id;
+  return label === account.id ? (account.provider_email ?? label) : label;
 }
 
 /**

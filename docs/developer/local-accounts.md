@@ -428,7 +428,15 @@ The provider implements the contract in the design:
   JSON and answers `{access_token}`;
 - an RS256 token carrying `iss` (the issuer), `aud` (the client id), `sub`,
   `iat` and `exp`, signed with a key of at least 2048 bits that the keys URL
-  publishes as a JWKS.
+  publishes as a JWKS. It may also carry `email`, the person's verified email.
+
+An `email` in the token is kept beside the link and replaced, or removed, at
+each sign-in through it. **Admin → Users** shows it, finds accounts by it, and
+names an account by it when the account has no email, login name or phone of its
+own. It is there to read and nothing more: no mail goes to it, and no account
+is matched, verified, approved or made an administrator by it. An email that is
+malformed, or that comes with `email_verified` other than `true`, is left out.
+Unlinking or erasing the account removes it.
 
 The keys are kept for five minutes and fetched again for an unknown key id at
 most every 30 seconds. The token is checked once and never stored. The token

@@ -28,7 +28,7 @@ ACCOUNT_COLUMNS = """
     m.status AS admission_status, m.purpose, m.review_reason, m.submitted_at, m.reviewed_at,
     a.user_name, a.admin_note, a.suspension_message, a.last_login_at, a.deleted_at,
     a.erased_at, a.locale, a.locale_chosen_at, m.reviewed_by,
-    v.value_normalized AS provider_key, a.max_running_turns
+    v.value_normalized AS provider_key, v.provider_email, a.max_running_turns
 """
 
 ACCOUNT_FROM = """
@@ -109,6 +109,7 @@ def record(row: Any) -> AccountRecord:
         locale_chosen_at=row["locale_chosen_at"],
         reviewed_by=row["reviewed_by"],
         provider_key=row.get("provider_key"),
+        provider_email=row.get("provider_email"),
         max_running_turns=row["max_running_turns"],
     )
 

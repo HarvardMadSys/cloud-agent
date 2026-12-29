@@ -632,10 +632,13 @@ msgstr ""
 
 #: ../developer/database-schema.md
 msgid ""
-"One way to sign in to an account: an email, a login name, a phone number "
-"or a link to the deployment's sign-in provider. An identifier belongs to "
-"one account, and an account has at most one of each kind."
-msgstr "登录某个账号的一种方式：邮箱、登录名、手机号，或者与部署的登录服务商的关联。一个标识只属于一个账号，每个账号每种方式最多一个。"
+"One way to sign in to an account: an email, a login name, a phone number or a"
+" link to the deployment's sign-in provider. An identifier belongs to one "
+"account, and an account has at most one of each kind. A provider link also "
+"keeps the email the provider last named (`provider_email`, "
+"`0192_provider_email.py`)."
+msgstr ""
+"登录某个账号的一种方式：邮箱、登录名、手机号，或者与部署的登录服务商的关联。一个标识只属于一个账号，每个账号每种方式最多一个。登录服务商的关联还保存该服务商最近一次给出的邮箱（`provider_email`，`0192_provider_email.py`）。"
 
 #: ../developer/database-schema.md
 msgid "`agent_local_password_credentials`"

@@ -145,6 +145,9 @@ class AccountRecord:
     email_proven: bool = False
     #: ``<issuer> <subject>`` of the linked identity provider account.
     provider_key: str | None = None
+    #: The verified email the provider named at the last sign-in through the link. Shown to
+    #: administrators; it proves nothing here, and nothing is matched by it.
+    provider_email: str | None = None
     #: ``None`` applies the deployment's cap; ``0`` is no limit.
     max_running_turns: int | None = None
 

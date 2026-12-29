@@ -514,6 +514,7 @@ def account_entry(record: AccountRecord) -> AccountEntry:
         waitlist=waitlist_entry(record),
         created_at=record.created_at,
         identity=account_identity(record),
+        provider_email=record.provider_email,
         admin_note=record.admin_note,
         suspension_message=record.suspension_message,
         last_login_at=record.last_login_at,
