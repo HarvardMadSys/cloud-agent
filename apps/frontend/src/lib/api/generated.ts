@@ -2922,6 +2922,7 @@ export interface ApiSchemas {
     /** All but server: one server's values are in the answer of the pool. */
     documents: Partial<Record<'application' | 'servers' | 'server' | 'sandbox-archive', ApiSchemas['DocumentState']>>;
     pages: ApiSchemas['SettingsPageView'][];
+    setup: ApiSchemas['SetupState'];
   };
   /** The state of an authorization whose connect answer did not arrive. */
   ConnectOutcomeRequest: {
@@ -4517,6 +4518,11 @@ export interface ApiSchemas {
   MemoryVersion: {
     expected_version: number;
   };
+  /** The name of a setting that has no usable value. */
+  MissingSetting: {
+    key: string;
+    label: string;
+  };
   /**
    * One connection, as the claim of a turn running on it hands it to a host.
    *
@@ -5987,12 +5993,32 @@ export interface ApiSchemas {
     password: string;
     setup_code: string;
   };
+  /** The settings one feature needs. */
+  SetupGroup: {
+    configured: boolean;
+    key: string;
+    label: string;
+    /** Of the document application. */
+    missing: ApiSchemas['MissingSetting'][];
+    /** Incomplete, and either required or started by setting a part of it. */
+    needs_setup: boolean;
+    /** Whether every deployment needs the feature. */
+    required: boolean;
+  };
   /** A stable infrastructure machine reached through an existing verified key. */
   SetupMachine: {
     address: string;
     connection_id?: string | null;
     port?: number;
     username: string;
+  };
+  /** What the deployment still needs before its features work. Names only, never a value. */
+  SetupState: {
+    /** Environment variables of the control plane, which no page can set. */
+    bootstrap_missing: ApiSchemas['MissingSetting'][];
+    groups: ApiSchemas['SetupGroup'][];
+    /** Whether something needs to be set up. */
+    required: boolean;
   };
   /** The one saved SSH key every server and Server setup's machine sign in with. */
   SignInKey: {

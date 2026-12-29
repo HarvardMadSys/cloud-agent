@@ -857,6 +857,17 @@ msgstr ""
 "值的已连接服务器数量，并列出尚未使用的服务器，以及有自己的值的服务器和这些"
 "值。单台服务器的值在 `GET /admin/agent/runner-hosts` 中。"
 
+#: ../developer/operations.md:223
+msgid ""
+"`setup` in the same answer names the features that still need settings, "
+"and the settings they need, never a value. A stored secret that cannot be"
+" decrypted counts as missing there. `bootstrap_missing` names environment"
+" variables of the control plane, which no page can set."
+msgstr ""
+"同一回答中的 `setup` "
+"列出仍缺少设置的功能及其所需的设置，不包含任何值。已保存但无法解密的密钥在这里算作缺少。`bootstrap_missing` "
+"列出控制平面的环境变量，任何页面都不能设置它们。"
+
 #: ../developer/operations.md:224
 msgid ""
 "`GET /admin/agent/configuration/history` lists the changes with who made "

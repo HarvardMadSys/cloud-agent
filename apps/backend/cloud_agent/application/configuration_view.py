@@ -20,6 +20,7 @@ from cloud_agent.schemas.configuration import (
     ServersUsing,
     SettingChange,
     SettingState,
+    SetupState,
 )
 from cloud_agent.setting_definition import Setting
 from cloud_agent_shared.host_settings import HostSetting
@@ -43,6 +44,13 @@ def document_states(
     A stored value that cannot be used says so at its setting, and the others are answered.
     """
     return {one.document: _state(one, servers) for one in documents}
+
+
+def setup_state(documents: Sequence[CurrentDocument]) -> SetupState:
+    """What is not set up. A secret that cannot be decrypted is missing, although it is stored."""
+    stored = next((one.values for one in documents if one.document == "application"), {})
+    values, _ = settings.saved_values(stored)
+    return SetupState.model_validate(settings.setup_status(values))
 
 
 def _state(current: CurrentDocument, servers: Sequence[ServerReport]) -> DocumentState:

@@ -152,6 +152,36 @@ class DocumentState(BaseModel):
     )
 
 
+class MissingSetting(BaseModel):
+    """The name of a setting that has no usable value."""
+
+    key: str
+    label: str
+
+
+class SetupGroup(BaseModel):
+    """The settings one feature needs."""
+
+    key: str
+    label: str
+    required: bool = Field(..., description="Whether every deployment needs the feature.")
+    configured: bool
+    needs_setup: bool = Field(
+        ..., description="Incomplete, and either required or started by setting a part of it."
+    )
+    missing: list[MissingSetting] = Field(..., description="Of the document application.")
+
+
+class SetupState(BaseModel):
+    """What the deployment still needs before its features work. Names only, never a value."""
+
+    required: bool = Field(..., description="Whether something needs to be set up.")
+    groups: list[SetupGroup]
+    bootstrap_missing: list[MissingSetting] = Field(
+        ..., description="Environment variables of the control plane, which no page can set."
+    )
+
+
 class ConfigurationResponse(BaseModel):
     """What administrators can configure, in the order the admin pages show it, and its values."""
 
@@ -159,6 +189,7 @@ class ConfigurationResponse(BaseModel):
     documents: dict[DocumentName, DocumentState] = Field(
         ..., description="All but server: one server's values are in the answer of the pool."
     )
+    setup: SetupState
 
 
 class CutText(BaseModel):

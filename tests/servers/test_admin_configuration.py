@@ -479,6 +479,46 @@ def test_a_value_that_cannot_be_used_says_why_beside_the_others(client, reposito
     }
 
 
+def _setup(client) -> dict[str, Any]:
+    answer = client.get(URL)
+    assert answer.status_code == 200, answer.text
+    return answer.json()["setup"]
+
+
+def test_the_setup_is_what_the_older_route_says(client, repository) -> None:
+    """Pages read it from either while both routes are served."""
+    stored = settings.encode_changes({"github_app_client_secret": "hidden-client-secret"})
+    repository.current = ([CurrentDocument("application", 1, stored)], [])
+    setup = _setup(client)
+    assert setup == settings.settings_response(1, stored)["setup"]
+    assert setup["required"] is True
+    [github] = [group for group in setup["groups"] if group["key"] == "github"]
+    assert (github["required"], github["needs_setup"]) == (False, True)
+    assert {"key": "github_app_id", "label": "App ID"} in github["missing"]
+    assert "hidden-client-secret" not in client.get(URL).text
+
+
+def test_a_secret_that_cannot_be_decrypted_is_missing_in_the_setup(client, repository) -> None:
+    """Beside the setting it still counts as set, with the problem."""
+    stored = settings.encode_changes({"github_app_id": "12345"})
+    broken = {"github_app_client_secret": {"ciphertext": "broken"}}
+    repository.current = ([CurrentDocument("application", 1, stored | broken)], [])
+    [github] = [group for group in _setup(client)["groups"] if group["key"] == "github"]
+    missing = {one["key"] for one in github["missing"]}
+    assert "github_app_client_secret" in missing
+    assert "github_app_id" not in missing
+    shown = _read(client)["application"]["settings"]["github_app_client_secret"]
+    assert shown["configured"] is True
+
+
+def test_the_setup_names_a_missing_root_key(client, repository, monkeypatch) -> None:
+    monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY")
+    repository.current = ([CurrentDocument("application", 1, {})], [])
+    assert _setup(client)["bootstrap_missing"] == [
+        {"key": "AGENT_SETTINGS_ENCRYPTION_KEY", "label": "Settings encryption root key"}
+    ]
+
+
 def test_a_secret_of_the_archive_needs_the_encryption_key_too(client, repository, monkeypatch):
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "short")
     changes = {"aws_access_key_id": "AKIAIOSFODNN7EXAMPLE", "aws_secret_access_key": "x" * 40}

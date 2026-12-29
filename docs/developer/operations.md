@@ -242,6 +242,11 @@ value and names those that do not yet, and those with a value of their own,
 which it answers too. The
 values of one server are in `GET /admin/agent/runner-hosts`.
 
+`setup` in the same answer names the features that still need settings, and the
+settings they need, never a value. A stored secret that cannot be decrypted
+counts as missing there. `bootstrap_missing` names environment variables of the
+control plane, which no page can set.
+
 `GET /admin/agent/configuration/history` lists the changes with who made them,
 when and why, newest first, from the audit log: of all documents, of one
 (`document`, and `host` for a server), or of one setting (`key`). Without `key`

@@ -16,6 +16,7 @@ from cloud_agent.application.configuration_view import (
     recorded_changes,
     recorded_settings,
     setting_history,
+    setup_state,
     value_now,
 )
 from cloud_agent.domain.audit import PEOPLE
@@ -60,7 +61,9 @@ async def read_configuration(
     states = document_states(documents, servers)
     for key, value in terms_from_site_files().items():
         states["application"].settings[key] = SettingState(value=value, read_only=_SITE_FILES)
-    return ConfigurationResponse(pages=settings_pages(), documents=states)
+    return ConfigurationResponse(
+        pages=settings_pages(), documents=states, setup=setup_state(documents)
+    )
 
 
 @router.get(

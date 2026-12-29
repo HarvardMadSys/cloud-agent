@@ -17208,11 +17208,15 @@
             },
             "title": "Pages",
             "type": "array"
+          },
+          "setup": {
+            "$ref": "#/components/schemas/SetupState"
           }
         },
         "required": [
           "pages",
-          "documents"
+          "documents",
+          "setup"
         ],
         "title": "ConfigurationResponse",
         "type": "object"
@@ -26236,6 +26240,25 @@
         "title": "MemoryVersion",
         "type": "object"
       },
+      "MissingSetting": {
+        "description": "The name of a setting that has no usable value.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "MissingSetting",
+        "type": "object"
+      },
       "ModelConnectionAccess": {
         "additionalProperties": false,
         "description": "One connection, as the claim of a turn running on it hands it to a host.\n\n``revision`` is part of the member process's fixed launch, so a turn after\nthe key, Base URL or protocols changed starts a new process.",
@@ -34107,6 +34130,51 @@
         "title": "SetupAdminRequest",
         "type": "object"
       },
+      "SetupGroup": {
+        "description": "The settings one feature needs.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "missing": {
+            "description": "Of the document application.",
+            "items": {
+              "$ref": "#/components/schemas/MissingSetting"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "needs_setup": {
+            "description": "Incomplete, and either required or started by setting a part of it.",
+            "title": "Needs Setup",
+            "type": "boolean"
+          },
+          "required": {
+            "description": "Whether every deployment needs the feature.",
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "required",
+          "configured",
+          "needs_setup",
+          "missing"
+        ],
+        "title": "SetupGroup",
+        "type": "object"
+      },
       "SetupMachine": {
         "additionalProperties": false,
         "description": "A stable infrastructure machine reached through an existing verified key.",
@@ -34151,6 +34219,38 @@
           "username"
         ],
         "title": "SetupMachine",
+        "type": "object"
+      },
+      "SetupState": {
+        "description": "What the deployment still needs before its features work. Names only, never a value.",
+        "properties": {
+          "bootstrap_missing": {
+            "description": "Environment variables of the control plane, which no page can set.",
+            "items": {
+              "$ref": "#/components/schemas/MissingSetting"
+            },
+            "title": "Bootstrap Missing",
+            "type": "array"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/SetupGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "required": {
+            "description": "Whether something needs to be set up.",
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "required",
+          "groups",
+          "bootstrap_missing"
+        ],
+        "title": "SetupState",
         "type": "object"
       },
       "SignInKey": {
