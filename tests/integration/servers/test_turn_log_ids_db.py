@@ -75,7 +75,7 @@ class _NewChat(_Chats):
     def ensure_resident(self, thread_id: str, *asked: Any, **more: Any) -> SharedSessionDescriptor:
         facet = SimpleNamespace(prepare=lambda _context: logger.info("prepared a launch"))
         launch: Any = SimpleNamespace(slot_id=0, facet=lambda _kind: facet)
-        manager: Any = SimpleNamespace()
+        manager: Any = SimpleNamespace(commands=None)
         with SideSteps() as side:
             ResidentTransportFactory(manager)._prepare_before_launch(manager, launch, side)
         return super().ensure_resident(thread_id, *asked, **more)
