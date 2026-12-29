@@ -1,11 +1,12 @@
 import type { AdminAuditActor, AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import type { ServerName } from '@/lib/api/serverNames';
 import { asRecord } from '@/lib/record';
 import { shortId } from '@/lib/shortId';
 
 import { formatSettingValue } from '../hosts/settings';
 import { agentName } from '../settings/AgentVersions';
 import { countOf } from '../shared';
-import { auditChanges, settingChanges } from './changes';
+import { auditChanges, changeField, changeValue, settingChanges } from './changes';
 
 type Details = Record<string, unknown>;
 
@@ -409,16 +410,102 @@ const SENTENCES: Record<string, Sentence> = {
   'agent.profiling.stop': ({ details }) => measurementChange('off', details),
 };
 
+export type ServerNames = ReadonlyMap<string, Pick<ServerName, 'name'>>;
+
+const HOSTS = ['host', 'new_host'];
+
+/** The details with each server under the name the rest of the console gives it. */
+function withServerNames(details: Details, servers?: ServerNames): Details {
+  const named = HOSTS.flatMap((key) => {
+    const name = servers?.get(String(details[key]))?.name;
+    return name ? [[key, name]] : [];
+  });
+  return { ...details, ...Object.fromEntries(named) };
+}
+
 export function describeAuditEntry(
   entry: AdminAuditLogEntry,
   definitions: HostSettingDefinition[] = [],
+  servers?: ServerNames,
 ): string {
   const sentence = SENTENCES[entry.action];
   if (sentence) {
-    const details = asRecord(entry.details);
+    const details = withServerNames(asRecord(entry.details), servers);
     return sentence({ details, host: text(details.host) ?? 'a server', definitions, entry });
   }
   return FIXED[entry.action] ?? actionWords(entry.action);
+}
+
+/** Saves of settings, which are named by what they changed: what a cleared value is, and where. */
+const SETTING_SAVES: Record<string, { cleared: string; where: (host: string) => string }> = {
+  'agent.settings.update': { cleared: 'Not set', where: () => '' },
+  'agent.host_settings.set': { cleared: 'Default', where: () => ' for all servers' },
+  'agent.runner_host.set_settings': {
+    cleared: 'Settings value',
+    where: (host) => ` on ${host}`,
+  },
+};
+
+/** A setting's name, or the key of one that has none, read as words. */
+function fieldName(field: string, definitions: HostSettingDefinition[]): string {
+  const name = changeField(field, definitions);
+  return name === field ? field.replace(/[._]/g, ' ') : name;
+}
+
+/** The values an entry changed, each with its field. */
+export function recordedChanges(
+  entry: AdminAuditLogEntry,
+  definitions: HostSettingDefinition[],
+): { field: string; before: string; after: string }[] {
+  const save = SETTING_SAVES[entry.action];
+  const show = (value: unknown, field: string) =>
+    save && value === null ? save.cleared : changeValue(value, field, definitions);
+  return auditChanges(entry.details).map(({ field, before, after: value }) => ({
+    field: fieldName(field, definitions),
+    before: show(before, field),
+    after: show(value, field),
+  }));
+}
+
+/** An entry as a list has it. */
+export interface ListedEntry {
+  what: string;
+  /** The account it was about, where `what` does not name it. */
+  target: string | null;
+  /** `4 GiB → 8 GiB`, or `Memory: 4 GiB → 8 GiB` for each of several, where `what` has none. */
+  values: string[];
+}
+
+/**
+ * What an entry says in a list, the Audit log and any other, so that a change reads the same in
+ * all of them. `describeAuditEntry` says it in one sentence, for an export.
+ */
+export function describeRow(
+  entry: AdminAuditLogEntry,
+  definitions: HostSettingDefinition[] = [],
+  servers?: ServerNames,
+): ListedEntry {
+  const { host } = withServerNames(asRecord(entry.details), servers);
+  const changes = recordedChanges(entry, definitions).filter(({ field }) => field !== 'revision');
+  const pairs = changes.map(({ before, after: value }) => `${before} → ${value}`);
+  const each = changes.map(({ field }, at) => `${field}: ${pairs[at]}`);
+  const save = SETTING_SAVES[entry.action];
+  if (save && changes.length > 0) {
+    const what = changes.length === 1 ? changes[0].field : `${changes.length} settings`;
+    return {
+      what: `Changed ${what}${save.where(text(host) ?? 'a server')}`,
+      target: null,
+      values: changes.length === 1 ? pairs : each,
+    };
+  }
+  const what = describeAuditEntry(entry, definitions, servers);
+  const target = entry.target_label;
+  const general = entry.action in FIXED || entry.action === 'agent.sandbox_archive_settings.set';
+  return {
+    what,
+    target: target && !what.includes(target) ? target : null,
+    values: general ? each : [],
+  };
 }
 
 /** The deployment's shared `ADMIN_TOKEN`: recovery access no person is attached to. */

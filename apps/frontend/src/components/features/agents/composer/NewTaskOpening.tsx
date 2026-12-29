@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef } from 'react';
 import { useT } from '@/components/providers';
-import { NEW_TASK_PROMPT_ID } from '../firstRun';
+import { NEW_TASK_PROMPT_ID } from './firstRun';
 import { useOpening } from '../opening';
 import { NewTaskFrame, NewTaskHeading, SUGGESTIONS_ROOM } from './NewTaskHeading';
 import { NimboSeated } from './nimbo/Nimbo';

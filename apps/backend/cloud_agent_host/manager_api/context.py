@@ -28,6 +28,7 @@ from cloud_agent_host.driver_errors import (
 )
 from cloud_agent_host.environment_preparation import EnvironmentPreparation, EnvironmentScriptFailed
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.manager_api.routing import Refused
 from cloud_agent_host.operation_call import SandboxManagerCall
 from cloud_agent_host.retained_workspace import NOT_BEGUN, SAVE_S, RetainedWorkspaceError
 from cloud_agent_host.session_lifecycle import (
@@ -40,12 +41,14 @@ from cloud_agent_host.session_lifecycle import (
     SIGN_IN_REQUIRED_HEADER,
     SessionBusy,
     SessionLeaseLost,
-    conflict_kind,
+    conflict_refusal,
 )
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
 from cloud_agent_shared import log_context
+from cloud_agent_shared.contract.call import NOT_FOUND, UNAVAILABLE
+from cloud_agent_shared.contract.manager_members import GONE, INVALID, RESTORE_FAILED
 from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER, parse_start_fence
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -161,30 +164,31 @@ def supervisor_error(exc: Exception, *, safe_detail: str | None = None) -> HTTPE
     return answer
 
 
-def _translated(exc: Exception, safe_detail: str | None) -> HTTPException:
+def _translated(exc: Exception, safe_detail: str | None) -> Refused:
     detail = str(exc) if safe_detail is None else safe_detail
     brief = str(exc)[:300] if safe_detail is None else safe_detail
     if isinstance(exc, SandboxRestoreFailed):
         # The chat is intact in its checkpoint; the caller hands the turn back.
         valid = exc.checkpoint_valid
         read = None if valid is None else {CHECKPOINT_VALID_HEADER: str(int(valid))}
-        return HTTPException(status_code=424, detail=brief, headers=read)
+        return Refused(RESTORE_FAILED, brief, read)
     if isinstance(exc, (RetainedChatLost, NativeSessionGone)):
-        return HTTPException(status_code=410, detail=detail)
+        return Refused(GONE, detail)
     if isinstance(exc, (SessionBusy, SessionLeaseLost)):
-        # The header tells a caller which conflict it is, and so whether to ask again.
-        headers = {CONFLICT_HEADER: conflict_kind(exc)}
+        # Its code tells a caller which conflict it is, and so whether to ask again.
+        conflict = conflict_refusal(exc)
+        headers = {CONFLICT_HEADER: conflict.code}
         if exc.container_action is not None:
             headers[CONTAINER_ACTION_HEADER] = exc.container_action
-        return HTTPException(status_code=409, detail=detail, headers=headers)
+        return Refused(conflict, detail, headers)
     if isinstance(exc, (ValueError, EnvironmentScriptFailed)):
-        return HTTPException(status_code=422, detail=detail)
+        return Refused(INVALID, detail)
     headers = {}
     if isinstance(exc, DriverError) and exc.listed_models:
         headers[LISTED_MODELS_HEADER] = ",".join(exc.listed_models)
     if isinstance(exc, SubscriptionSignInRequired):
         headers[SIGN_IN_REQUIRED_HEADER] = str(exc.sign_ins)
-    return HTTPException(status_code=503, detail=brief, headers=headers or None)
+    return Refused(UNAVAILABLE, brief, headers)
 
 
 @contextlib.contextmanager
@@ -416,7 +420,7 @@ class ManagerContext:
         """Resolve the only supported workspace shape: a shared chat member."""
         owner = self.require_shared_supervisor()
         if not workspace_id.startswith("athr_") or not owner.owns(workspace_id):
-            raise HTTPException(status_code=404, detail="shared chat workspace is not materialized")
+            raise Refused(NOT_FOUND, "shared chat workspace is not materialized")
         return owner
 
     def retained_operation(
