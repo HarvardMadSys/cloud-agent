@@ -91,7 +91,13 @@ class Removal:
 
     async def remove(self, how: str) -> None:
         if how == "forced":
-            assert await self.hosts.remove_host(host=self.host, force=True) == "ok"
+            await self.sql(
+                "UPDATE agent_runner_hosts SET last_heartbeat_at=NOW() - INTERVAL '11 minutes' "
+                "WHERE host=$1",
+                self.host,
+            )
+            forced = await self.hosts.remove_host(host=self.host, force=True, reason="gone")
+            assert forced == "ok"
         elif how == "at-once":
             assert await self.hosts.remove_host(host=self.host, allow_unmoved=True) == "ok"
         elif how == "after-a-turn":

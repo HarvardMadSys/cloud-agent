@@ -2623,6 +2623,10 @@ export interface ApiSchemas {
     revision: number;
     ssh_connection_id: string;
   };
+  /** What administrators can configure, in the order the admin pages show it. */
+  ConfigurationResponse: {
+    pages: ApiSchemas['SettingsPageView'][];
+  };
   /** The state of an authorization whose connect answer did not arrive. */
   ConnectOutcomeRequest: {
     provider: 'github' | 'gitlab';
@@ -5383,6 +5387,67 @@ export interface ApiSchemas {
     expected_revision: number;
     role: 'admin' | 'member';
   };
+  /** One text a setting takes, and its name on the admin pages. */
+  SettingChoice: {
+    label: string;
+    value: string;
+  };
+  /** What follows from a change, said before it is saved. It has one trigger: to or when. */
+  SettingConsequence: {
+    /** What the page counts to say how much a change affects. */
+    count?: 'provider_links' | null;
+    /** Absent where the page writes it from count. */
+    text?: string | null;
+    /** The new value it follows from. */
+    to?: string | number | boolean | null;
+    /** changed is a value that was set becoming another one. */
+    when?: 'lowered' | 'changed' | null;
+  };
+  /** One setting: its rules, and the words the admin pages show for it. Never a saved value. */
+  SettingDefinition: {
+    /** What a change applies to, where it does not apply at once. */
+    applies_to?: 'New sign-ins' | 'New sign-ups' | 'New tasks' | 'New turns' | 'New sandboxes' | 'New uploads' | 'New servers' | 'New connections' | null;
+    /** The only texts it takes. */
+    choices?: ApiSchemas['SettingChoice'][] | null;
+    /** A text of entries separated by commas. */
+    comma_separated?: boolean;
+    consequence?: ApiSchemas['SettingConsequence'] | null;
+    default: string | number | boolean;
+    description?: string | null;
+    /** The settings that are stored and saved together with it. */
+    document: 'application' | 'servers';
+    /** The guide section that explains the setting, as page.md#section. */
+    guide?: string | null;
+    /** Unique in its document. */
+    key: string;
+    kind: 'string' | 'boolean' | 'integer' | 'number';
+    label: string;
+    maximum?: number | null;
+    /** Of a text, in characters. */
+    maximum_length?: number | null;
+    minimum?: number | null;
+    /** Of a secret, once it is set. */
+    minimum_bytes?: number | null;
+    /** A text of several lines. */
+    multiline?: boolean;
+    /** Write-only: its value is never read back. */
+    secret?: boolean;
+    /** For a secret, the settings that say where it is sent; changing one needs the secret entered again or cleared. */
+    sent_to?: string[] | null;
+    /** The unit an amount is stored in; a plain count has none. */
+    unit?: 'seconds' | 'hours' | 'days' | 'bytes' | 'KiB' | 'MiB' | 'millicores' | 'per 15 minutes' | 'per hour' | 'per day' | null;
+    /** What 0 means where it is not an amount, such as "No limit". */
+    zero?: string | null;
+  };
+  /** Settings shown together. Consecutive groups of one title are shown under it once. */
+  SettingGroupView: {
+    /** Tuning most deployments leave alone, shown folded. */
+    advanced: boolean;
+    settings: ApiSchemas['SettingDefinition'][];
+    title: string;
+    /** Alternatives, each naming application settings and their values: the group is shown while one holds, and always when there is none. */
+    when: Record<string, string | number | boolean>[];
+  };
   /** Whether a setting the deployment should have is set. */
   SettingSecurityCheck: {
     configured: boolean;
@@ -5390,6 +5455,14 @@ export interface ApiSchemas {
     /** The setting's key in Admin → Settings. */
     setting: string;
     status: 'passed' | 'warning' | 'failed';
+  };
+  /** One page of Admin → Settings. */
+  SettingsPageView: {
+    groups: ApiSchemas['SettingGroupView'][];
+    /** Its address, /admin/settings/<key>. */
+    key: string;
+    section: 'Service' | 'Work' | 'Infrastructure' | 'Administration';
+    title: string;
   };
   /** First-run setup: the code from the startup log and the administrator to create. */
   SetupAdminRequest: {

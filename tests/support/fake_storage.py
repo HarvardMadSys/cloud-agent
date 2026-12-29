@@ -1880,7 +1880,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         job_id: str,
         attempt_id: int,
         lease_generation: int,
-        from_states: tuple[str, ...],
         to_state: str,
         detail: str | None = None,
         base_sha: str | None = None,
@@ -1890,7 +1889,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         job = self.jobs.get(job_id)
         if job is None or not self._fenced(attempt_id, lease_generation):
             return False
-        if job["state"] not in from_states:
+        if job["state"] != "running":
             return False
         job["state"] = to_state
         # As the store, with the outcome: the report is the turn's final

@@ -298,7 +298,6 @@ async def test_a_group_deleted_after_its_restore_keeps_nothing(job_pool, job_sto
         job_id=follow_up["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="failed",
     )
     async with job_pool.acquire() as conn:

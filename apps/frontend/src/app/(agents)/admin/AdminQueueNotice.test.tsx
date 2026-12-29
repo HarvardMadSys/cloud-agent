@@ -84,7 +84,7 @@ describe('admin queue outage notice', () => {
   ])('says what %s means and links Servers', (alarm, queue, text) => {
     const notice = queueNoticeText(status(alarm, queue));
     expect(notice?.text).toContain(text);
-    expect(notice?.href).toBe('/admin/hosts');
+    expect(notice?.href).toBe('/admin/servers');
   });
 
   it('names the servers that turns wait for until their update', () => {
@@ -97,7 +97,7 @@ describe('admin queue outage notice', () => {
     expect(notice?.text).toBe(
       '3 turns waiting past the alert age for runner-a, runner-b. No turn starts there until the server is updated.',
     );
-    expect(notice?.href).toBe('/admin/hosts');
+    expect(notice?.href).toBe('/admin/servers');
   });
 
   it('does not say that all turns wait while other servers run them', async () => {

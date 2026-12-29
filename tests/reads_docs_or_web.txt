@@ -9,7 +9,6 @@
 # (tests/support/repository_reads.py) and fails when one that read either
 # directory is missing here. Add the file it names.
 tests/unit/deploy/test_artifacts_workflow.py
-tests/unit/test_account_settings_groups.py
 tests/unit/test_agent_cli_names.py
 tests/unit/test_audit_registry.py
 tests/unit/test_ci_image_matrix.py
@@ -26,3 +25,4 @@ tests/unit/test_migration_hygiene.py
 tests/unit/test_no_committed_credentials.py
 tests/unit/test_prompt_rewrite.py
 tests/unit/test_setting_help.py
+tests/unit/test_settings_pages.py

@@ -389,7 +389,7 @@ class FakeHostPoolStore(AllCapabilities):
         return "ok", epoch
 
     async def remove_host(
-        self, *, host: str, force: bool = False, allow_unmoved: bool = False
+        self, *, host: str, force: bool = False, allow_unmoved: bool = False, **_: Any
     ) -> str:
         row = self.rows.get(host)
         if row is None:

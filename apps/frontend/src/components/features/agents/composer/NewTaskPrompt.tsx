@@ -35,7 +35,7 @@ export function NewTaskPrompt({
   submitting: boolean;
   locked: boolean;
   busy: boolean;
-  describedBy: string;
+  describedBy?: string;
   onRun: () => void;
 }) {
   const t = useT();

@@ -1478,7 +1478,6 @@ async def settled_group(db, store):
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     async with db.acquire() as conn:

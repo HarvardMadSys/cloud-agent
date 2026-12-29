@@ -54,5 +54,5 @@ it('takes the last word of any of a server’s agents', () => {
     ],
   };
   const [elm] = overviewServers(inventory, { pool: runnerPool(), readAtMs: 0 }).list;
-  expect(elm).toMatchObject({ lastSeen: '2026-12-21T11:00:00Z', href: '/admin/hosts?server=elm' });
+  expect(elm).toMatchObject({ lastSeen: '2026-12-21T11:00:00Z', href: '/admin/servers/elm' });
 });
