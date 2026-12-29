@@ -17,7 +17,6 @@ from cloud_agent.ports.attachments import AttachmentRepository
 from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.ports.attempt_summaries import AttemptSummaries
 from cloud_agent.ports.audit import AuditRepository
-from cloud_agent.ports.audit_log import AuditLogQueries
 from cloud_agent.ports.command_executions import CommandExecutionQueries
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.context_queries import ContextQueries
@@ -67,7 +66,6 @@ __all__ = [
     "AttachmentRepository",
     "AttemptCommands",
     "AttemptSummaries",
-    "AuditLogQueries",
     "AuditRepository",
     "CommandExecutionQueries",
     "ComputeResourceRepository",

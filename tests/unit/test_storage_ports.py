@@ -57,7 +57,6 @@ PORTS_TO_FOLD = {
     "attempt_commands",
     "attempt_summaries",
     "audit",
-    "audit_log",
     "command_executions",
     "compute_resources",
     "context_queries",

@@ -89,7 +89,6 @@ if TYPE_CHECKING:
         AttachmentRepository,
         AttemptCommands,
         AttemptSummaries,
-        AuditLogQueries,
         AuditRepository,
         CommandExecutionQueries,
         ComputeResourceRepository,
@@ -216,7 +215,7 @@ class Storage:
     def _admin_access(self, pool: asyncpg.Pool) -> None:
         """The admin audit trail, and the named admin tokens whose actions it records."""
         self.audit: AuditRepository = PostgresAuditRepository(pool)
-        self.audit_log: AuditLogQueries = PostgresAuditLogRepository(pool)
+        self.audit_log = PostgresAuditLogRepository(pool)
         self.admin_tokens = PostgresAdminTokenRepository(pool)
 
     def _subscriptions(self, pool: asyncpg.Pool) -> None:
