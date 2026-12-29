@@ -122,20 +122,16 @@ describe('an answer on the clock', () => {
     expect(clockOf(spans, { status: 'running' })).toMatchObject({ '1:2': [1, 4, 'at least'] });
   });
 
-  it('begins after the last of the calls that ran at once, each drawn over the others', () => {
+  it('begins after the last return of the calls that ran at once, each drawn over the others', () => {
     expect(
       clockOf([
         make(during(1, 9)),
         make(during(2, 4)),
-        make({
-          ...OPEN,
-          ...during(3),
-          facts: { returned_ms: 0 },
-          data: { structured_output: { backgroundTaskId: 'b1' } },
-        }),
+        // Its work went on in the background long after it returned.
+        make({ ...during(3, 60), facts: { returned_ms: 7000 } }),
         told('answer', during(12, 13)),
       ]),
-    ).toEqual({ '1:1': [1, 9], '1:2': [2, 4], '1:3': [3, 3], '1:4': [9, 13] });
+    ).toEqual({ '1:1': [1, 9], '1:2': [2, 4], '1:3': [3, 10], '1:4': [10, 13] });
   });
 
   it('begins at a call that still runs, such as the one whose subagent writes it', () => {

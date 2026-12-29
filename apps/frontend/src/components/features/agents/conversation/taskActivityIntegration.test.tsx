@@ -299,3 +299,30 @@ describe('what a subagent answered', () => {
     expect(within(cards).getAllByText('Completed')).toHaveLength(1);
   });
 });
+
+it('lists what a subagent did under the call that started it, each a way to its step', () => {
+  const spans = [
+    call('Agent', { description: 'Review' }, 'No issues.'),
+    call('Read', { file_path: 'src/a.py' }, 'x', { agent: 1 }),
+    call('Bash', { command: 'make' }, 'Error 1', { agent: 1, state: 'failed' }),
+  ];
+  const [launch, ...delegated] = stepsOfTurn({
+    jobId: 'ajob_1',
+    turnNo: 1,
+    attempts: [attemptLog(spans)],
+  });
+  expect(launch.delegatedKeys).toEqual(delegated.map(({ key }) => key));
+  const onSelectStep = vi.fn();
+  render(
+    <ToolStepDetails
+      step={launch}
+      tab="summary"
+      delegatedSteps={delegated}
+      onSelectStep={onSelectStep}
+      onSelectTab={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole('button', { name: /^Step 2.*Completed$/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /^Step 3.*Failed$/ }));
+  expect(onSelectStep).toHaveBeenCalledExactlyOnceWith('1:3');
+});

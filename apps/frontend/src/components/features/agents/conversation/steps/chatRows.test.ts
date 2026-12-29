@@ -16,22 +16,22 @@ const jobId = 'ajob_1';
 const t: Translator = (key, vars) => translate('en', key, vars);
 const DONE_JOB: AgentJobApi = { ...RUNNING_JOB, state: 'succeeded' };
 
-/** A span of a turn. `id` names a call, and `parent` the call whose subagent did it. */
-type Recorded = Omit<ReturnType<typeof spans.told>, 'parent'> & {
+/** A span of a turn. `id` names a call, and `starter` the call whose subagent did it. */
+type Recorded = ReturnType<typeof spans.told> & {
   attempt?: number;
   id?: string;
-  parent?: string;
+  starter?: string;
 };
 
-/** The rows Chat is given for a turn. A parent that no call of the attempt is has no row. */
+/** The rows Chat is given for a turn. A starter that no call of the attempt is has no row. */
 function shown(log: Recorded[], job: AgentJobApi = DONE_JOB): AgentEvent[] {
   const attempts = [...new Set(log.map(({ attempt = 1 }) => attempt))].map((attempt_id) => {
     const own = log.filter(({ attempt = 1 }) => attempt === attempt_id);
     const numberOf = (name: string) => own.findIndex(({ id }) => id === name) + 1 || 999;
     return spans.attemptLog(
-      own.map(({ attempt: _attempt, id: _id, parent, ...span }) => ({
+      own.map(({ attempt: _attempt, id: _id, starter, ...span }) => ({
         ...span,
-        agent: parent ? numberOf(parent) : null,
+        agent: starter ? numberOf(starter) : null,
       })),
       { attempt_id, attempt_no: attempt_id, status: job.state === 'running' ? 'running' : 'ended' },
     );
@@ -48,7 +48,7 @@ const fails = (output: string, attempt?: number): Recorded => ({
   attempt,
 });
 
-interface CallOptions extends Pick<Recorded, 'attempt' | 'id' | 'parent'> {
+interface CallOptions extends Pick<Recorded, 'attempt' | 'id' | 'starter'> {
   failed?: boolean;
   waiting?: boolean;
 }
@@ -258,13 +258,13 @@ const REALISTIC: Record<string, [Recorded[], Partial<ChatRowOptions>?]> = {
     [
       ...SETUP,
       ...delegate('agent_a'),
-      ...todo({ parent: 'agent_a' }),
-      ...run('grep x', { parent: 'agent_a' }),
-      ...edit('b.py', { parent: 'agent_a' }),
-      ...edit('b.py', { parent: 'agent_a', failed: true }),
+      ...todo({ starter: 'agent_a' }),
+      ...run('grep x', { starter: 'agent_a' }),
+      ...edit('b.py', { starter: 'agent_a' }),
+      ...edit('b.py', { starter: 'agent_a', failed: true }),
       ...delegate('agent_b'),
-      ...todo({ parent: 'agent_b' }),
-      ...run('ls', { parent: 'gone' }),
+      ...todo({ starter: 'agent_b' }),
+      ...run('ls', { starter: 'gone' }),
       ...ANSWER,
     ],
     { completed: true },
@@ -308,7 +308,7 @@ function generated(seed: number): Recorded[] {
         id,
         failed: next() < 0.3,
         waiting: next() < 0.1,
-        parent: next() < 0.25 ? pick(agents) : '',
+        starter: next() < 0.25 ? pick(agents) : '',
       };
       const kind = pick(['run', 'edit', 'edit', 'write', 'todo', 'agent', 'say', 'think', 'other']);
       if (kind === 'run') part.push(...run('ls', options));
@@ -401,7 +401,7 @@ describe('the rows of a transcript', () => {
       'reasoning',
     ]);
     expect(names(shown([...edit('a'), ...edit('a', { attempt: 2 })]))).toEqual(['step', 'step']);
-    expect(names(shown([...edit('a'), ...edit('a', { parent: 'gone' })]))).toEqual([
+    expect(names(shown([...edit('a'), ...edit('a', { starter: 'gone' })]))).toEqual([
       'step',
       'step',
     ]);
@@ -585,7 +585,7 @@ describe('Compact', () => {
       '[3 steps, 0 failed]',
       'message: Done.',
     ]);
-    expect(compact(shown([say('One.'), ...run('ls', { parent: 'gone' }), say('Two.')]))).toEqual([
+    expect(compact(shown([say('One.'), ...run('ls', { starter: 'gone' }), say('Two.')]))).toEqual([
       '[1 steps, 0 failed]',
       'message: Two.',
     ]);

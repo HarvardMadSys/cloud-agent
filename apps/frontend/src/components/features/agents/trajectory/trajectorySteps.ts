@@ -1,7 +1,7 @@
 // The steps of a conversation, as the Trajectory lists them and its inspector reads them: a prompt,
-// a model's answer with the blocks it carried, a call with its result, or something that happened. A
-// step is named by its span's place in its attempt's log, which stays when earlier turns are read,
-// and never by a row index or its number.
+// a model's answer with the blocks it carried, a call with its result, or something that happened.
+// A step is named by its span's place in its attempt's log, which stays when earlier turns are
+// read, and never by a row index or its number.
 
 import type { AgentJobApi } from '@/lib/api/agents';
 import { sameValue } from '@/lib/record';
@@ -57,7 +57,7 @@ export interface StepTiming {
   startedAt: string | null;
   finishedAt: string | null;
   durationMs: number | null;
-  /** The time between the call and its result as they were read, beside one timed in the sandbox. */
+  /** The time between the call and its result as they were read, where the sandbox timed it too. */
   readMs: number | null;
 }
 
@@ -114,6 +114,7 @@ export interface TrajectoryStep {
    * before it, or null for none.
    */
   steer?: { duringStep: number | null };
+  /** Assistant steps: the blocks that hold any words. */
   blocks?: AssistantBlock[];
   usage?: AssistantUsage;
   /** Assistant steps: the steps of this answer's calls. */

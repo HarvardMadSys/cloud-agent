@@ -316,6 +316,18 @@ describe('a read of the conversation while its stream is open', () => {
     expect(result.current.job?.currentAttemptId).toBe(11);
     expect(textsOf(result.current.trajectory)).toEqual(['One', 'Again']);
   });
+
+  it('ends the turn once its row was read after that', async () => {
+    const { result } = await open();
+    const row = hold('row');
+    act(() => result.current.reload());
+    await tell(rowFrame(running));
+    const ended = endedTurn(1, { current_attempt_id: 10 });
+    serve([ended], [logOf(ended, ['One', 'Last'])]);
+    await row.release();
+    expect(result.current.job?.state).toBe('needs_review');
+    expect(textsOf(result.current.trajectory)).toEqual(['One', 'Last']);
+  });
 });
 
 describe('a turn that waits for the one before it', () => {

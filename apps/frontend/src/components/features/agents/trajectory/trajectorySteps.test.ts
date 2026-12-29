@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { AttemptLog, TrajectoryRecord } from '@/lib/trajectory/spans';
 import {
@@ -117,6 +117,22 @@ describe('reading them again', () => {
     expect(keys(after)).toEqual(keys(before));
     expect(kept(before, after)).toEqual([true, true, true, true, true, true, false]);
     expect(after.at(-1)!.detail).toBe('It is made.');
+  });
+
+  it('writes out the arguments of a running turn’s calls once', () => {
+    const read = createStepsReader();
+    const input = { command: 'make' };
+    let trajectory = held(
+      logOf(1, [call('Bash', input, 'made'), text('It', OPEN)], { status: 'running' }),
+    );
+    const written = vi.spyOn(JSON, 'stringify');
+    for (let seq = 3; seq < 9; seq += 1) {
+      read(trajectory, [row(1, { state: 'running' })]);
+      const grow = { record: 'grow', attempt_id: 1, seq, no: 2, text: ' is' } as const;
+      trajectory = withRecords(trajectory, 'ajob_1', [grow]);
+    }
+    expect(written.mock.calls.filter(([value]) => value === input)).toHaveLength(1);
+    written.mockRestore();
   });
 
   it('changes what the end of a turn changes, as its row tells of it', () => {

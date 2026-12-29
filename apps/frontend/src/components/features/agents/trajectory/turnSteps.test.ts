@@ -103,6 +103,12 @@ describe('an answer', () => {
     has(steps[1], { stepNo: 1 });
   });
 
+  it('leaves out the blocks that hold no words, whose spans it keeps', () => {
+    const [step] = stepsOf(answer(1, [text(' '), thinking(''), text('Yes.'), BASH]));
+    expect(step.blocks).toEqual([{ type: 'text', text: 'Yes.' }]);
+    expect(step.spans).toHaveLength(4);
+  });
+
   it('says that some of it was cut before it was stored', () => {
     const [cut, whole] = stepsOf([
       ...answer(1, [thinking('Hm.', { facts: { output_truncated: true } }), text('Yes.')]),

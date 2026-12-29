@@ -312,6 +312,26 @@ describe('the next turn of a conversation', () => {
     await steps.release();
     expect(page.result.current.loading).toBe(false);
   });
+
+  it('leaves the running turn before it to be read before it is followed again', async () => {
+    const running = runningTurn(1);
+    serve([running], [logOf(running, ['One'])]);
+    const page = await opened('job-1');
+    serve([running, waitingTurn(2)], [logOf(running, ['One', 'Missed'])]);
+    hold('steps');
+    page.rerender({ id: 'job-2' });
+    await settle(STEPS_WAIT_MS);
+    const steps = hold('steps');
+    page.rerender({ id: 'job-1' });
+    await settle(STEPS_WAIT_MS);
+    expect(page.result.current.job?.state).toBe('running');
+    expect(server.streams).toHaveLength(1);
+    await steps.release();
+    expect(server.streams.map(({ jobId, after }) => [jobId, after])).toEqual([
+      ['job-1', '1.1'],
+      ['job-1', '1.2'],
+    ]);
+  });
 });
 
 describe('another conversation', () => {

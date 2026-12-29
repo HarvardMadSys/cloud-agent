@@ -105,6 +105,17 @@ describe('the sandbox setup', () => {
     expect(stagesOf(names.map((name) => happened(name)))).toEqual(order);
   });
 
+  it('has the ready workspace before the stages that came after it', () => {
+    const prepared = stage('workspace_preparing', 2, { duration_ms: 1000 });
+    expect(stagesOf([STARTED, prepared, CHECKED_OUT, SCRIPTS])).toEqual([
+      'Container started',
+      'Preparing workspace',
+      'Workspace ready',
+      'Repository ready',
+      'Environment scripts',
+    ]);
+  });
+
   it('is not ready while its workspace is being prepared', () => {
     expect(stagesOf(CUT)).toEqual(['Container started', 'Preparing workspace', 'Repository ready']);
     const failed = [STARTED, stage('workspace_preparing', 2, { state: 'failed', duration_ms: 9 })];
