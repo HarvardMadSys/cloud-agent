@@ -1895,7 +1895,7 @@
         "type": "object"
       },
       "AdminOverview": {
-        "description": "The admin Overview's counts and its latest sensitive actions.",
+        "description": "The admin Overview's counts.",
         "properties": {
           "failed_turns": {
             "$ref": "#/components/schemas/OverviewFailedTurns"
@@ -1909,18 +1909,26 @@
             "$ref": "#/components/schemas/OverviewPendingApplications"
           },
           "sensitive_events": {
-            "description": "The latest ``SENSITIVE_ACTIONS`` taken by people, newest first.",
+            "description": "Replaced by the Audit log's ``kind=change`` and removed soon: the latest ``SENSITIVE_ACTIONS`` taken by people, newest first.",
             "items": {
               "$ref": "#/components/schemas/AdminAuditLogEntry"
             },
             "title": "Sensitive Events",
             "type": "array"
+          },
+          "turns": {
+            "$ref": "#/components/schemas/OverviewTurns"
+          },
+          "unfinished_deletions": {
+            "$ref": "#/components/schemas/OverviewUnfinishedDeletions"
           }
         },
         "required": [
           "generated_at",
           "pending_applications",
+          "turns",
           "failed_turns",
+          "unfinished_deletions",
           "sensitive_events"
         ],
         "title": "AdminOverview",
@@ -25329,6 +25337,17 @@
             "title": "Count",
             "type": "integer"
           },
+          "most_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewHostTurns"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The host most of them last ran on; null when no host had taken any."
+          },
           "since": {
             "format": "date-time",
             "title": "Since",
@@ -25343,9 +25362,35 @@
         "required": [
           "count",
           "since",
-          "until"
+          "until",
+          "most_on"
         ],
         "title": "OverviewFailedTurns",
+        "type": "object"
+      },
+      "OverviewHostTurns": {
+        "description": "How many of the counted turns one host had.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "name": {
+            "description": "The server name the host reports, else its id.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "name",
+          "count"
+        ],
+        "title": "OverviewHostTurns",
         "type": "object"
       },
       "OverviewPendingApplications": {
@@ -25354,6 +25399,14 @@
           "count": {
             "title": "Count",
             "type": "integer"
+          },
+          "names": {
+            "description": "Up to three who have waited longest: each account's own name, else its email, login name or phone.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "array"
           },
           "oldest_submitted_at": {
             "anyOf": [
@@ -25370,9 +25423,30 @@
           }
         },
         "required": [
-          "count"
+          "count",
+          "names"
         ],
         "title": "OverviewPendingApplications",
+        "type": "object"
+      },
+      "OverviewSandboxDeletion": {
+        "description": "A sandbox whose deletion has not finished.",
+        "properties": {
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "sandbox_id": {
+            "title": "Sandbox Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sandbox_id",
+          "requested_at"
+        ],
+        "title": "OverviewSandboxDeletion",
         "type": "object"
       },
       "OverviewTopUsers": {
@@ -25410,6 +25484,49 @@
           "by_user"
         ],
         "title": "OverviewTopUsers",
+        "type": "object"
+      },
+      "OverviewTurns": {
+        "description": "The turns that have not ended.",
+        "properties": {
+          "running": {
+            "title": "Running",
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "Turns waiting to be started. One that waits for an earlier turn of its own conversation is not counted.",
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "running",
+          "waiting"
+        ],
+        "title": "OverviewTurns",
+        "type": "object"
+      },
+      "OverviewUnfinishedDeletions": {
+        "description": "Sandbox deletions requested over six hours ago that have not finished.\n\nAlso those whose automatic retries stopped, which wait for an administrator.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "oldest": {
+            "description": "Up to three, the longest waiting first.",
+            "items": {
+              "$ref": "#/components/schemas/OverviewSandboxDeletion"
+            },
+            "title": "Oldest",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "oldest"
+        ],
+        "title": "OverviewUnfinishedDeletions",
         "type": "object"
       },
       "OwnJoinRequestListResponse": {
@@ -37713,6 +37830,29 @@
             }
           },
           {
+            "description": "Only actions of this kind: ``change`` leaves out those that only opened someone's data, ``access``, and accounts changing themselves, ``self_service``.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "change",
+                    "access",
+                    "self_service"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only actions of this kind: ``change`` leaves out those that only opened someone's data, ``access``, and accounts changing themselves, ``self_service``.",
+              "title": "Kind"
+            }
+          },
+          {
             "description": "``people``: administrators' sessions, their named admin tokens and break-glass access. ``all`` adds services, the control plane's own policy and accounts changing themselves.",
             "in": "query",
             "name": "actors",
@@ -41447,7 +41587,7 @@
     },
     "/admin/agent/overview": {
       "get": {
-        "description": "Applications waiting, turns failed in the last 24 hours, and recent sensitive actions.",
+        "description": "Who waits for approval, what runs now, what failed in 24 hours and what stands open.\n\nA named token gets the count of applications without the names: it may not read accounts.",
         "operationId": "get_admin_overview_admin_agent_overview_get",
         "parameters": [
           {
@@ -41541,7 +41681,8 @@
     },
     "/admin/agent/overview/top-users": {
       "get": {
-        "description": "The accounts with the most reported tokens over the last 7 days.",
+        "deprecated": true,
+        "description": "The accounts with the most reported tokens over the last 7 days, as Usage lists them.",
         "operationId": "get_overview_top_users_admin_agent_overview_top_users_get",
         "parameters": [
           {

@@ -110,12 +110,23 @@ export function useAgainAfterChange(again: () => void, enabled = true): void {
   }, [enabled]);
 }
 
+/** The pages of a list that were on screen when it was left, and how many came after the first. */
+export interface LeftPages<T> {
+  page: T;
+  later: number;
+}
+
+interface AdminKept<T, A extends readonly unknown[]> extends KeptRead<T, A> {
+  /** For a list with more than one page, whose first page alone is the kept answer. */
+  left: Pick<KeptRead<LeftPages<T>, A>, 'last' | 'keep' | 'forget'>;
+}
+
 /** `keptRead` for what only administrators may read. */
 export function adminKept<T, A extends readonly unknown[] = []>(
   name: string,
   load: (signal: AbortSignal, ...args: A) => Promise<T>,
   key?: (...args: A) => readonly unknown[],
-): KeptRead<T, A> {
+): AdminKept<T, A> {
   const attempt = async (signal: AbortSignal, ...args: A): Promise<T> => {
     // The answer to a read sent now could be from before the change.
     if (changes.size) {
@@ -128,10 +139,20 @@ export function adminKept<T, A extends readonly unknown[] = []>(
     return refusals === before ? answer : attempt(signal, ...args);
   };
   const read = keptRead(`admin-${name}`, attempt, { most: SELECTIONS_KEPT, key });
+  const left = keptRead<LeftPages<T>, A>(
+    `admin-${name}-left`,
+    () => Promise.reject(new Error('Only a list that is left keeps its pages')),
+    { most: SELECTIONS_KEPT, key },
+  );
   reads.add(read);
+  reads.add(left);
   return {
     ...read,
     last: (account, ...args) => (changes.size ? null : read.last(account, ...args)),
+    left: {
+      ...left,
+      last: (account, ...args) => (changes.size ? null : left.last(account, ...args)),
+    },
   };
 }
 
@@ -141,22 +162,34 @@ export interface AdminView<T> {
   read: () => Promise<T>;
   reread: () => Promise<T>;
   keep: (answer: T) => void;
+  /** The pages of a list as they were left, for `useCursorPages`. */
+  left?: {
+    last: () => LeftPages<T> | null;
+    keep: (pages: LeftPages<T>) => void;
+    forget: () => void;
+  };
 }
 
 /** The same view until the account or the selection changes, which is told by its JSON. */
 export function useAdminView<T, A extends readonly unknown[]>(
-  kept: KeptRead<T, A>,
+  kept: KeptRead<T, A> & Partial<Pick<AdminKept<T, A>, 'left'>>,
   ...selection: A
 ): AdminView<T> {
   const account = useSignedInAccount();
   const key = JSON.stringify(selection);
   return useMemo(() => {
     const args = JSON.parse(key) as A;
+    const { left } = kept;
     return {
       last: () => kept.last(account, ...args),
       read: () => kept.read(account, ...args),
       reread: () => kept.reread(account, ...args),
       keep: (answer) => kept.keep(account, answer, ...args),
+      left: left && {
+        last: () => left.last(account, ...args),
+        keep: (pages) => left.keep(account, pages, ...args),
+        forget: () => left.forget(account, ...args),
+      },
     };
   }, [account, kept, key]);
 }

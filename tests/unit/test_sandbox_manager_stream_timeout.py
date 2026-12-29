@@ -17,6 +17,7 @@ from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerError,
 )
 from cloud_agent_host.turn import turn_stream
+from cloud_agent_shared.contract.manager_host import READ_INVENTORY, InventoryRequest
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 
@@ -162,7 +163,9 @@ def test_quiet_turn_outlives_lifecycle_timeout(quiet_sandbox_manager):
     # A stream-specific allowance must not leak to ordinary control requests.
     quiet_sandbox_manager.release.clear()
     with pytest.raises(SandboxManagerError) as caught:
-        quiet_sandbox_manager.client.list()
+        quiet_sandbox_manager.client._send(
+            READ_INVENTORY, InventoryRequest.model_construct(), timeout=0.1
+        )
     assert isinstance(caught.value.__cause__, httpx.ReadTimeout)
 
 
