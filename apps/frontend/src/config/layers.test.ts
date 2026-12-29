@@ -96,6 +96,12 @@ describe('the order of imports', () => {
     ).toEqual([]);
   });
 
+  it('goes to the module itself, not to an index file that loads all of a feature', () => {
+    expect(
+      modules.filter((module) => /^components\/features(\/[\w-]+){1,2}\/index\./.test(module)),
+    ).toEqual([]);
+  });
+
   // Two branches that change the list then rarely touch the same lines.
   it('lists them in order', () => {
     expect(exceptions).toEqual([...new Set(exceptions)].sort());
