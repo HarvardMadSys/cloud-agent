@@ -622,4 +622,27 @@ describe('typing while a request is out', () => {
       variables: [],
     });
   });
+
+  it('marks a restore busy at its own version, not at another whose question opens meanwhile', async () => {
+    vi.mocked(getEnvironmentHistory).mockResolvedValue({
+      versions: [2, 1].map((revision) => ({
+        ...config,
+        changes: [],
+        created_at: config.updated_at,
+        revision,
+      })),
+    });
+    vi.mocked(restoreEnvironment).mockReturnValueOnce(held<SavedEnvironment>().promise);
+    open({ ...config, revision: 3 });
+    fireEvent.click(screen.getByRole('tab', { name: 'environment.tab.history' }));
+    const [second, first] = await screen.findAllByRole('button', { name: 'environment.restore' });
+    for (const version of [second, first]) version.closest('details')!.open = true;
+    fireEvent.click(second);
+    press('confirmRestore');
+    expectBusy('confirmRestore');
+    fireEvent.click(first);
+    const other = screen.getByRole('button', { name: 'environment.confirmRestore' });
+    expect(other).toHaveAttribute('aria-disabled', 'true');
+    expect(other).toHaveAttribute('aria-busy', 'false');
+  });
 });

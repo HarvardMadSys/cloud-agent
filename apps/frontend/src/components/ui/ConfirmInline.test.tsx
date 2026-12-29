@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConfirmInline } from './ConfirmInline';
 
@@ -85,11 +85,93 @@ describe('a question asked in place', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
     fireEvent.keyDown(yes, { key: 'Escape' });
     expect(yes).toHaveAttribute('aria-disabled', 'true');
-    // Busy, not only held: it keeps its colour.
-    expect(yes).toHaveAttribute('aria-busy', 'true');
     expect(yes).toHaveFocus();
     expect(onConfirm).not.toHaveBeenCalled();
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  describe('on a page with one flag for all its requests', () => {
+    const question = (title: ReactNode, busy: boolean, confirm = () => {}) => (
+      <ConfirmInline
+        title={title}
+        confirmLabel="Remove it"
+        cancelLabel="Keep it"
+        busy={busy}
+        onConfirm={confirm}
+        onCancel={vi.fn()}
+      />
+    );
+    function Page({ sends = true }: { sends?: boolean }) {
+      const [busy, setBusy] = useState(false);
+      const [name, setName] = useState('laptop');
+      return (
+        <>
+          <button onClick={() => setBusy(true)}>Send a test</button>
+          <button onClick={() => setBusy(false)}>Answer</button>
+          <button onClick={() => setName('server')}>Ask of the server</button>
+          <button onClick={() => setName('laptop')}>Ask of the laptop</button>
+          {question(`Remove ${name}?`, busy, () => setBusy(sends))}
+        </>
+      );
+    }
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    const expectYes = (state: 'ready' | 'busy' | 'held') => {
+      const yes = screen.getByRole('button', { name: 'Remove it' });
+      expect(yes).toHaveAttribute('aria-disabled', String(state !== 'ready'));
+      expect(yes).toHaveAttribute('aria-busy', String(state === 'busy'));
+    };
+
+    it('is busy with its own request, and only waits for another', () => {
+      render(<Page />);
+      click('Send a test');
+      expectYes('held');
+      click('Answer');
+      expectYes('ready');
+      click('Remove it');
+      expectYes('busy');
+      click('Answer');
+      expectYes('ready');
+      click('Send a test');
+      expectYes('held');
+    });
+
+    it('does not take the next request for its own after a yes that sent none', () => {
+      render(<Page sends={false} />);
+      click('Remove it');
+      expectYes('ready');
+      click('Send a test');
+      expectYes('held');
+    });
+
+    it('only waits while the request of the question before it is out', () => {
+      render(<Page />);
+      click('Remove it');
+      click('Ask of the server');
+      expectYes('held');
+      click('Ask of the laptop');
+      expectYes('busy');
+    });
+
+    it('only waits when it opens again while its request is out', () => {
+      const { rerender } = render(question('Remove laptop?', false));
+      click('Remove it');
+      rerender(<p>Closed</p>);
+      rerender(question('Remove laptop?', true));
+      expectYes('held');
+    });
+
+    it('is busy with a question that is not plain text', () => {
+      const title = () => (
+        <>
+          Remove <strong>laptop</strong>?
+        </>
+      );
+      const { rerender } = render(
+        question(title(), false, () => rerender(question(title(), true))),
+      );
+      click('Remove it');
+      expectYes('busy');
+    });
   });
 
   it('can hold only the yes', () => {

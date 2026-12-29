@@ -102,7 +102,7 @@ export function HistoryTab({
             {version.revision === value.revision ? null : (
               <RestoreVersion
                 confirming={restoring === version.revision}
-                busy={busy === 'restore'}
+                busy={busy === `restore ${version.revision}`}
                 held={busy !== false}
                 next={value.revision + 1}
                 onConfirming={(open) => setRestoring(open ? version.revision : null)}
@@ -114,7 +114,7 @@ export function HistoryTab({
                     setRestoring(null);
                     // The history is read again, without the confirmation.
                     focusHistoryTab();
-                  }, 'restore')
+                  }, `restore ${version.revision}`)
                 }
               />
             )}
