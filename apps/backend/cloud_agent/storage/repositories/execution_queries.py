@@ -5,14 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.execution import JobStreamState
-from cloud_agent.domain.thread_stats import summarize_thread_rollups
 from cloud_agent.ports.execution_queries import ExecutionQueries
-from cloud_agent.storage._sql.attempt_rollups import (
-    STALE_STATE_SQL,
-    partition_attempt_rollups,
-    refresh_attempt_rollups,
-    store_attempt_rollups,
-)
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 from cloud_agent.storage._sql.thread_event_pages import THREAD_PAGE_SQL, ShownEvents
@@ -104,79 +97,6 @@ class PostgresExecutionQueries(ExecutionQueries):
                 if search.keeps_answers_whole(last):
                     return _thread_events(rows), True, last
         return [], search.more, search.cursor
-
-    @override
-    async def thread_stats(self, *, job_id: str, user_id: str) -> dict[str, Any] | None:
-        # The existing ``(attempt_id, seq)`` index gives each attempt's newest
-        # sequence without transferring an event row. A matching versioned
-        # rollup is reusable; a stale attempt resumes from its stored state and
-        # loads the compact projection of only the events after it, and a
-        # missing one loads all of its events. Late snapshot events invalidate
-        # the same way as streamed events, without adding work to either insert
-        # path.
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                f"""
-                /* thread_stats_rollups */
-                WITH owned AS MATERIALIZED (
-                    SELECT j.thread_id
-                    FROM agent_jobs j
-                    JOIN agent_threads t ON t.id = j.thread_id
-                    WHERE j.id = $1 AND j.user_id = $2 AND t.deleted_at IS NULL
-                )
-                SELECT owned.thread_id,
-                       j.id AS job_id,
-                       j.runtime,
-                       a.id AS attempt_id,
-                       a.started_at,
-                       latest.event_seq,
-                       rollup.event_seq AS rollup_event_seq,
-                       rollup.reducer_version,
-                       rollup.rollup,
-                       {STALE_STATE_SQL}
-                FROM owned
-                JOIN agent_jobs j ON j.thread_id = owned.thread_id
-                LEFT JOIN agent_attempts a ON a.job_id = j.id
-                LEFT JOIN LATERAL (
-                    SELECT e.seq AS event_seq
-                    FROM agent_job_events e
-                    WHERE e.attempt_id = a.id
-                    ORDER BY e.seq DESC
-                    LIMIT 1
-                ) latest ON TRUE
-                LEFT JOIN agent_attempt_thread_stats rollup ON rollup.attempt_id = a.id
-                ORDER BY j.turn_no, a.id
-                """,
-                job_id,
-                user_id,
-            )
-            if not rows:
-                return None
-            job_ids = list(dict.fromkeys(str(row["job_id"]) for row in rows))
-            runtimes = {str(row["job_id"]): row["runtime"] for row in rows}
-            attempts = [
-                {
-                    "attempt_id": int(row["attempt_id"]),
-                    "job_id": str(row["job_id"]),
-                    "started_at": row["started_at"],
-                }
-                for row in rows
-                if row["attempt_id"] is not None
-            ]
-            rollups, stale = partition_attempt_rollups(rows)
-            if stale:
-                refreshed = await refresh_attempt_rollups(conn, stale)
-                rollups.extend(refreshed)
-                await store_attempt_rollups(conn, stale, refreshed)
-        return {
-            "thread_id": str(rows[0]["thread_id"]),
-            "stats": summarize_thread_rollups(
-                job_ids=job_ids,
-                attempts=attempts,
-                rollups=rollups,
-                runtimes=runtimes,
-            ),
-        }
 
     @override
     async def job_attempts_telemetry(self, *, job_id: str) -> list[dict[str, Any]]:

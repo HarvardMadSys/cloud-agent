@@ -1118,20 +1118,20 @@ account's allowance. The model relay keeps its own record of provided-model use
 the reported tokens as an estimated cost
 ([The admin Usage page](#the-admin-usage-page)).
 
-Each attempt's events are reduced into an `agent_attempt_thread_stats` rollup
-(reducer version 4), stored with the state of its reduction, so a later read
-reduces only the events after it: the usage a run's usage line is pushed after
-each model call does not read the turn again. A repeated report counts once, a
-retry's attempt counts as its own report, and a Fork's copied history is not
-counted again. A turn that reported nothing shows as pending, then unavailable,
-never as zero.
+Each count stands on the answer that it was reported for, or on the whole attempt
+where the agent counts only that, among the attempt's
+[spans](database-schema.md). What the spans of an attempt add up to is stored in
+`agent_attempt_totals` in the transaction that ends the attempt. An attempt that
+runs, or whose row is missing, is added up as it is read. A repeated report counts
+once, a retry's attempt counts as its own report, and a Fork's copied history is
+not counted again. A turn that reported nothing shows as pending, then
+unavailable, never as zero.
 
-The control plane builds this rollup and the context profile behind Context
-insights within about 15 seconds of an attempt's end, so that opening the Usage
-page does not wait for them. After a release that changes how either is reduced,
-it builds them again, the newest attempts first and up to 10,000 events in 15
-seconds. A page opened before that is done builds what it needs itself: the token
-history waits for all of it, and Context insights fills in as it asks again.
+The control plane builds the context profile behind Context insights within about
+15 seconds of an attempt's end, so that opening the page does not wait for it.
+After a release that changes how it is made, it builds the profiles again, the
+newest attempts first and up to 10,000 events in 15 seconds. Context insights
+opened before that is done fills in as it asks again.
 
 | Agent | What it reports | Input total |
 |---|---|---|

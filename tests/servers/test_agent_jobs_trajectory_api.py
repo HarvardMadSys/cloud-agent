@@ -16,7 +16,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     client,
     store,
 )
-from tests.support.trajectories import NOON, attempt
+from tests.support.trajectories import NOON, totals, trajectory_of
 
 from cloud_agent_shared.trajectory.spans import Span
 
@@ -33,10 +33,12 @@ async def test_the_times_of_turns_are_in_the_order_they_were_asked_for(
 ):
     ran = await _create_job(client)
     waiting = await _create_job(client)
-    first = attempt(
-        id=101, finished_at=NOON + timedelta(milliseconds=1_234), tools_ms=400, tools_exact=True
+    first = trajectory_of(
+        id=101,
+        finished_at=NOON + timedelta(milliseconds=1_234),
+        totals=totals(tool_calls=1, tools_ms=400, tools_exact=True),
     )
-    second = attempt(
+    second = trajectory_of(
         id=102,
         no=2,
         status="running",
@@ -116,7 +118,7 @@ async def test_the_times_of_invalid_or_unbounded_jobs_are_refused(
     job_ids: list[str],
 ):
     read = AsyncMock()
-    monkeypatch.setattr(store, "times", read)
+    monkeypatch.setattr(store, "attempts", read)
 
     response = await client.post(TIMES, json={"job_ids": job_ids})
 
@@ -131,14 +133,47 @@ async def test_the_times_of_too_many_attempts_are_refused(
     """Refused rather than cut, across all the turns together."""
     first = await _create_job(client)
     second = await _create_job(client)
-    store.attempt_trajectories[first] = [attempt()] * 1_500
-    store.attempt_trajectories[second] = [attempt()] * (500 + more)
+    store.attempt_trajectories[first] = [trajectory_of()] * 1_500
+    store.attempt_trajectories[second] = [trajectory_of()] * (500 + more)
 
     response = await client.post(TIMES, json={"job_ids": [first, second]})
 
     assert response.status_code == status
     if more:
         assert response.json() == {"detail": "Too many attempts in trajectory batch"}
+
+
+async def test_a_conversations_statistics_are_its_tokens_and_how_fast_they_were_written(
+    client: AsyncClient, store: FakeStorage
+):
+    job_id = await _create_job(client)
+    ran = totals(
+        prompt_tokens=100,
+        input_tokens=20,
+        output_tokens=30,
+        cache_read_tokens=80,
+        cache_write_tokens=0,
+        recorded_ms=2_000,
+        tools_ms=500,
+        tool_calls=1,
+    )
+    store.attempt_trajectories[job_id] = [trajectory_of(totals=ran), trajectory_of(id=101, no=2)]
+
+    response = await client.get(f"/v1/agent/jobs/{job_id}/thread/stats")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "turns": 1,
+        "prompt_tokens": 100,
+        "input_tokens": 20,
+        "uncached_input_tokens": 20,
+        "output_tokens": 30,
+        "cache_read_tokens": 80,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": None,
+        "cache_hit_ratio": 0.8,
+        "output_tokens_per_second": 20,
+    }
 
 
 async def test_an_attempts_spans_have_what_was_measured_and_leave_out_what_was_not(
@@ -171,8 +206,13 @@ async def test_an_attempts_spans_have_what_was_measured_and_leave_out_what_was_n
     text = Span(no=3, kind="text", opened=4)
     retried = Span(no=1, kind="tool", facts={"cpu_usec": 7}, opened=1)
     store.attempt_trajectories[job_id] = [
-        attempt(measured, process, text, tools_ms=9_523, tools_exact=True),
-        attempt(retried, id=101, no=2),
+        trajectory_of(
+            measured,
+            process,
+            text,
+            totals=totals(tool_calls=1, tools_ms=9_523, tools_exact=True),
+        ),
+        trajectory_of(retried, id=101, no=2),
     ]
 
     response = await client.get(
@@ -224,7 +264,7 @@ async def test_an_attempts_spans_are_fenced_to_the_owned_job(
 ):
     job_id = await _create_job(client)
     another = await _create_job(client)
-    store.attempt_trajectories[another] = [attempt(id=999)]
+    store.attempt_trajectories[another] = [trajectory_of(id=999)]
 
     async def status(of: str) -> int:
         path = f"/v1/agent/jobs/{of}/attempts/999/trajectory?kind=tool"

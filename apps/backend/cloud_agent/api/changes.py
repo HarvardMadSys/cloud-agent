@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
@@ -36,7 +36,7 @@ from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    from cloud_agent.ports import ConversationQueries, LedgerRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 router = APIRouter(prefix="/v1/agent")
@@ -50,13 +50,6 @@ _SSE_HEADERS = {
     "Connection": "keep-alive",
     "X-Accel-Buffering": "no",
 }
-
-
-class _ChangesStorage(Protocol):
-    """The capabilities the change stream reads through: rows, and usage."""
-
-    conversation_queries: ConversationQueries
-    ledger: LedgerRepository
 
 
 def _frame(event: str, data: dict[str, Any]) -> str:
@@ -97,7 +90,7 @@ def _thread(row: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _rows(
-    store: _ChangesStorage, signal: OwnerChangeSignal, user_id: str, changes: OwnerChanges
+    store: Storage, signal: OwnerChangeSignal, user_id: str, changes: OwnerChanges
 ) -> dict[str, list[dict[str, Any]]]:
     """The current values of the changed jobs and threads, as the owner holds them.
 
@@ -115,7 +108,7 @@ async def _rows(
 
 
 async def _usage(
-    store: _ChangesStorage,
+    store: Storage,
     signal: OwnerChangeSignal,
     user_id: str,
     job_id: str,
@@ -137,7 +130,7 @@ async def _usage(
 async def stream_owner_changes(
     request: Request,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ChangesStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     signal: OwnerChangeSignal | None = Depends(get_owner_change_signal),
 ) -> StreamingResponse:
     """Stream the caller's changed jobs and conversations as SSE.

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
 from fastapi import FastAPI
@@ -33,7 +33,6 @@ from cloud_agent.context.context_profile import CONTEXT_PROFILE_VERSION
 from cloud_agent.context.context_view import assemble_thread_context
 from cloud_agent.storage._sql.context import ASCII_CLASS, CJK_CLASS
 from cloud_agent.storage.repositories import context_queries
-from cloud_agent.usage.usage_batches import owner_usage
 from cloud_agent_shared.request_prefix import measure
 from cloud_agent_shared.text_tokens import estimate_from_counts, split_counts
 
@@ -409,10 +408,7 @@ async def test_a_codex_call_shows_its_size_and_window_in_context_and_insights(
     )
 
 
-async def test_all_sums_every_run_beyond_one_selections_bound(ledger_db, ledger_store, monkeypatch):
-    # The sums across selections, not the size of one: a 100-run selection
-    # bound, read by the routes as well, splits 150 runs as 10,000 would split more.
-    monkeypatch.setitem(owner_usage.__kwdefaults__, "max_runs", 100)
+async def test_all_time_sums_every_run_since_the_owners_first(ledger_db, ledger_store, monkeypatch):
     runs = 150
     expected = await _bulk_history(
         ledger_db, ledger_store, user_id=OWNER, runs=runs, span_days=400, reported=True
@@ -423,17 +419,6 @@ async def test_all_sums_every_run_beyond_one_selections_bound(ledger_db, ledger_
     first = await ledger_store.owner_usage.first_record_at(OWNER)
     assert first is not None and first < BASE + timedelta(days=1)
 
-    since = first.replace(hour=0, minute=0, second=0, microsecond=0)
-    usage = await owner_usage(
-        ledger_store.admin_usage, user_id=OWNER, since=since, until=datetime.now(UTC), size="week"
-    )
-    assert usage.batches >= 2
-    assert usage.summary.run_count == runs
-    assert usage.summary.totals is not None
-    assert usage.summary.totals.tokens_out == expected
-    assert sum(bucket.usage.run_count for bucket in usage.buckets) == runs
-
-    # The same through the routes, with the range the page sends.
     use_session_secret(monkeypatch)
     app = FastAPI()
     app.include_router(owner_usage_api.router)
@@ -459,6 +444,7 @@ async def test_all_sums_every_run_beyond_one_selections_bound(ledger_db, ledger_
         ).json()
     assert tokens["summary"]["run_count"] == runs
     assert tokens["summary"]["totals"]["tokens_out"] == expected
+    assert sum(week["usage"]["run_count"] for week in tokens["days"]) == runs
     assert tokens["period"]["bucket"] == "week"
     assert tokens["period"]["since"] == resources["period"]["since"] == insights["period"]["since"]
     assert insights["summary"]["conversations"] == runs

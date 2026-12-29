@@ -41,7 +41,7 @@ describe('RunUsageTab', () => {
         input_tokens: 36_100,
         cache_read_tokens: 332_800,
         cache_write_tokens: 2_000,
-        normalized_input_tokens: 370_900,
+        prompt_tokens: 370_900,
       }),
     );
     expect(value('Input tokens')).toBe('370,900');

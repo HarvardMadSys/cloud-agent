@@ -8,83 +8,50 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.support.storage import OneFake
-from tests.support.usage import END, START, rollups_from_events
+from tests.support.trajectories import attempt, totals
 
 from cloud_agent.api import usage
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
+from cloud_agent.domain.attempt_totals import TOKEN_COUNTS
+from cloud_agent.domain.trajectory import OwnTurn
 
 VERSION = "00000000000000000042.999999"
 
 
 @pytest.fixture
-def store():
-    events = [
-        {
-            "job_id": "ajob_1",
-            "attempt_id": attempt,
-            "seq": 1,
-            "event_type": "message",
-            "created_at": END,
-            "payload": {
-                "has_text": True,
-                "usage_id": "same-id",
-                "usage": {"input_tokens": 100, "output_tokens": 10, "cache_read_input_tokens": 80},
-            },
-        }
-        for attempt in (10, 11)
-    ]
-    fake = SimpleNamespace(
-        get_job=AsyncMock(return_value={"id": "ajob_1", "user_id": "owner"}),
-        job_usage_inputs=AsyncMock(
-            return_value={
-                "job_ids": ["ajob_1"],
-                "attempts": [{"job_id": "ajob_1", "started_at": START}],
-                "events": events,
-            }
-        ),
-    )
-
-    async def job_usage_reads(*, job_id: str, user_id: str) -> dict | None:
-        # The one-snapshot read, made of the rows each test sets above and
-        # reduced into attempt rollups as the store reduces them — and scoped
-        # the way the real snapshot read is: None for a job that is not this
-        # caller's own undeleted one. The stand-in's jobs carry no deleted_at,
-        # so the deleted-conversation case stays pinned by the real SQL's
-        # predicate, not here.
-        if job_id != "ajob_1" or user_id != "owner" or fake.get_job.return_value is None:
-            return None
-        job = fake.get_job.return_value
-        if job.get("deleted_at") is not None:
-            return None
-        return {
-            "job": job,
-            "rollups": rollups_from_events(fake.job_usage_inputs.return_value["events"]),
-            "version": VERSION,
-        }
-
-    fake.job_usage_reads = AsyncMock(side_effect=job_usage_reads)
-    return OneFake(fake)
+def own_turn() -> AsyncMock:
+    """The owner-scoped read of the turn, which answers None until a test sets the turn."""
+    return AsyncMock(return_value=None)
 
 
 @pytest.fixture
-def app(store):
+def app(own_turn):
     app = FastAPI()
     app.include_router(usage.router)
-    app.dependency_overrides[get_storage] = lambda: store
+    app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
+        trajectories=SimpleNamespace(own_turn=own_turn)
+    )
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "owner"}
     return app
 
 
-@pytest.mark.asyncio
-async def test_usage_is_what_the_agent_reported_and_nothing_else(app, store):
-    """Each attempt's report counts once; there is no cost, ledger or conversation total."""
+async def _read(app: FastAPI, job_id: str = "ajob_1"):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get("/v1/agent/jobs/ajob_1/usage")
+        return await client.get(f"/v1/agent/jobs/{job_id}/usage")
+
+
+@pytest.mark.asyncio
+async def test_usage_is_what_the_agent_reported_and_nothing_else(app, own_turn):
+    """Each attempt's report counts once; there is no cost, ledger or conversation total."""
+    reported = totals(input_tokens=100, output_tokens=10, cache_read_tokens=80)
+    ran = [attempt(id=number, totals=reported) for number in (10, 11)]
+    own_turn.return_value = OwnTurn(ran, model_connection_id=None, version=VERSION)
+
+    response = await _read(app)
+
     assert response.status_code == 200
-    body = response.json()
-    assert body == {
+    assert response.json() == {
         "runtime": {
             "input_tokens": 200,
             "output_tokens": 20,
@@ -92,81 +59,28 @@ async def test_usage_is_what_the_agent_reported_and_nothing_else(app, store):
             # Not reported, so unknown rather than zero.
             "cache_write_tokens": None,
             "reasoning_tokens": None,
-            "normalized_input_tokens": None,
+            "prompt_tokens": None,
         },
         # Whose connection the turn ran on; this one named none.
         "source": None,
         "version": VERSION,
     }
-    store.job_usage_reads.assert_awaited_once_with(job_id="ajob_1", user_id="owner")
+    own_turn.assert_awaited_once_with("ajob_1", user_id="owner")
 
 
 @pytest.mark.asyncio
-async def test_another_owner_cannot_read_usage(app, store):
-    store.get_job.return_value = {"id": "ajob_other", "user_id": "other"}
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get("/v1/agent/jobs/ajob_other/usage")
+async def test_a_turn_that_is_not_the_owners_is_absent(app, own_turn):
+    response = await _read(app, "ajob_other")
     assert response.status_code == 404
     # The read itself is owner-scoped: it refuses by answering None.
-    store.job_usage_reads.assert_awaited_once_with(job_id="ajob_other", user_id="owner")
+    own_turn.assert_awaited_once_with("ajob_other", user_id="owner")
 
 
 @pytest.mark.asyncio
-async def test_a_job_whose_agent_reported_nothing_has_no_counts(app, store):
+@pytest.mark.parametrize("ran", [[], [attempt(totals=None)]], ids=["not started", "no events"])
+async def test_a_job_whose_agent_reported_nothing_has_no_counts(app, own_turn, ran):
     """No report is unknown: never zero, never a promise of one."""
-    store.get_job.return_value = {"id": "ajob_1", "user_id": "owner", "state": "queued"}
-    store.job_usage_inputs.return_value = {"job_ids": ["ajob_1"], "attempts": [], "events": []}
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get("/v1/agent/jobs/ajob_1/usage")
+    own_turn.return_value = OwnTurn(ran, model_connection_id=None, version=VERSION)
+    response = await _read(app)
     assert response.status_code == 200
-    body = response.json()
-    assert body["runtime"] == {
-        "input_tokens": None,
-        "output_tokens": None,
-        "cache_read_tokens": None,
-        "cache_write_tokens": None,
-        "reasoning_tokens": None,
-        "normalized_input_tokens": None,
-    }
-    # The read answers from the owner-scoped snapshot alone.
-    store.get_job.assert_not_awaited()
-    store.job_usage_reads.assert_awaited_once_with(job_id="ajob_1", user_id="owner")
-
-
-@pytest.mark.asyncio
-async def test_codex_reasoning_is_shown_beside_output_never_added(app, store):
-    store.get_job.return_value = {"id": "ajob_1", "user_id": "owner", "runtime": "codex"}
-    store.job_usage_inputs.return_value["events"] = [
-        {
-            "job_id": "ajob_1",
-            "attempt_id": 10,
-            "seq": 1,
-            "event_type": "usage",
-            "created_at": END,
-            "payload": {
-                "input_tokens": 400,
-                "output_tokens": 30,
-                "cache_read_tokens": 250,
-                "cache_write_tokens": 0,
-                "reasoning_output_tokens": 12,
-                "usage_id": "codex:thread-a:430",
-            },
-        }
-    ]
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get("/v1/agent/jobs/ajob_1/usage")
-    runtime = response.json()["runtime"]
-    assert (runtime["output_tokens"], runtime["reasoning_tokens"]) == (30, 12)
-    assert runtime["normalized_input_tokens"] == 400
-
-
-@pytest.mark.asyncio
-async def test_claude_fallback_normalizes_cache_instead_of_changing_input_definition(app, store):
-    store.get_job.return_value = {"id": "ajob_1", "user_id": "owner", "runtime": "claude-code"}
-    for event in store.job_usage_inputs.return_value["events"]:
-        event["payload"]["usage"]["cache_creation_input_tokens"] = 20
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get("/v1/agent/jobs/ajob_1/usage")
-    runtime = response.json()["runtime"]
-    assert runtime["input_tokens"] == 200
-    assert runtime["normalized_input_tokens"] == 400
+    assert response.json()["runtime"] == dict.fromkeys(TOKEN_COUNTS)

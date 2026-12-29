@@ -347,7 +347,8 @@ export interface ApiSchemas {
     state: string;
     thread_id?: string | null;
     title?: string | null;
-    tool_calls?: number;
+    /** Null while an attempt is not converted from its events. */
+    tool_calls?: number | null;
     turn_no: number;
     updated_at: string;
     user_id: string;
@@ -395,7 +396,8 @@ export interface ApiSchemas {
     state: string;
     thread_id?: string | null;
     title?: string | null;
-    tool_calls?: number;
+    /** Null while an attempt is not converted from its events. */
+    tool_calls?: number | null;
     turn_no: number;
     updated_at: string;
     user_id: string;
@@ -1805,29 +1807,6 @@ export interface ApiSchemas {
     thread_id: string;
     title: string;
     updated_at?: string | null;
-  };
-  /**
-   * Aggregate numbers for a thread, derived from its stored events.
-   *
-   * Optional fields are ``null``, never ``0``, where the runtime reports no measure.
-   */
-  AgentThreadStatsResponse: {
-    cache_hit_ratio?: number | null;
-    cache_read_tokens?: number | null;
-    cache_write_tokens?: number | null;
-    failed_tool_calls: number;
-    first_output_seconds?: number | null;
-    input_tokens?: number | null;
-    model_seconds: number;
-    output_tokens?: number | null;
-    output_tokens_per_second?: number | null;
-    thread_id: string;
-    tokens_source: string;
-    tool_calls: number;
-    tool_seconds: number;
-    turns: number;
-    uncached_input_tokens?: number | null;
-    wall_seconds: number;
   };
   /** When an attempt ran, and how long at least one of its tool calls did. */
   AgentTrajectoryAttemptTiming: {
@@ -3937,7 +3916,7 @@ export interface ApiSchemas {
   };
   /** What one owner's run reported about its model use. */
   JobUsageResponse: {
-    runtime: ApiSchemas['RuntimeUsage'];
+    runtime: ApiSchemas['TokenCounts'];
     source?: 'personal' | 'provided' | null;
     /** Orders two reads of one job's usage, asked for or pushed: the one whose version compares greater as a string saw everything the other did. Opaque. */
     version?: string | null;
@@ -5215,15 +5194,6 @@ export interface ApiSchemas {
     registry_waiting_on?: string[];
     runtimes: ApiSchemas['RuntimeUpgradeItem'][];
   };
-  /** The agent's own token report for one job; ``None`` is unknown, never zero. */
-  RuntimeUsage: {
-    cache_read_tokens?: number | null;
-    cache_write_tokens?: number | null;
-    input_tokens?: number | null;
-    normalized_input_tokens?: number | null;
-    output_tokens?: number | null;
-    reasoning_tokens?: number | null;
-  };
   /** A workspace's variable, and which configuration it came from. */
   RuntimeVariableView: {
     name: string;
@@ -5437,7 +5407,7 @@ export interface ApiSchemas {
     key: string;
     tokens: number;
   };
-  /** Run performance estimates, with unavailable measurements left absent. */
+  /** Where the time of a turn's attempts went, as far as it was recorded. */
   SessionStatistics: {
     first_output_seconds?: number | null;
     model_seconds?: number | null;
@@ -6091,6 +6061,19 @@ export interface ApiSchemas {
     ordinal?: number;
     repo: string;
   };
+  /** A conversation's tokens, how much of its input was cached, and how fast it was written. */
+  ThreadStats: {
+    cache_hit_ratio?: number | null;
+    cache_read_tokens?: number | null;
+    cache_write_tokens?: number | null;
+    input_tokens?: number | null;
+    output_tokens?: number | null;
+    output_tokens_per_second?: number | null;
+    prompt_tokens?: number | null;
+    reasoning_tokens?: number | null;
+    turns: number;
+    uncached_input_tokens?: number | null;
+  };
   /** Where the executions' time went. */
   ThreadTiming: {
     active_ms: number;
@@ -6107,6 +6090,15 @@ export interface ApiSchemas {
     end_ms: number;
     kind: 'reasoning' | 'text' | 'toolarg' | 'tools' | 'unsplit';
     start_ms: number;
+  };
+  /** The tokens that agents reported of their own model calls, each call counted once. */
+  TokenCounts: {
+    cache_read_tokens?: number | null;
+    cache_write_tokens?: number | null;
+    input_tokens?: number | null;
+    output_tokens?: number | null;
+    prompt_tokens?: number | null;
+    reasoning_tokens?: number | null;
   };
   /**
    * Follow a verification or address-binding link.
