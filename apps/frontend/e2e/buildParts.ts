@@ -18,10 +18,16 @@ function scripts(page: string): string[] {
   return [...new Set(files)].filter((file) => file.endsWith('.js'));
 }
 
+/**
+ * What VS Code's files add to the script that lists every file. A build without them
+ * (`next.config.js`) counts it all the same, or a pull request could pass a limit that `dev` fails.
+ */
+const VSCODE_LISTED = process.env.CLOUD_AGENT_BUILD_WITHOUT_VSCODE === '1' ? 216 : 0;
+
 /** In bytes, as they are sent. */
 export function firstLoad(page: string): number {
   const sent = scripts(page).map((file) => gzipSync(readFileSync(join(BUILD, file))).length);
-  return sent.reduce((total, bytes) => total + bytes, 0);
+  return sent.reduce((total, bytes) => total + bytes, VSCODE_LISTED);
 }
 
 /**

@@ -711,6 +711,7 @@ FAMILIES: tuple[Family, ...] = (
             "CLOUD_AGENT_E2E_WORKERS",
             "CLOUD_AGENT_E2E_SKIP_BUILD",
             "CLOUD_AGENT_BUILD_SKIP_CHECKS",
+            "CLOUD_AGENT_BUILD_WITHOUT_VSCODE",
             "CI",
             "CI_LOG_DIR",
             "DEPLOY_PEER_JOB",

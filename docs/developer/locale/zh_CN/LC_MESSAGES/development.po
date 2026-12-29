@@ -607,6 +607,17 @@ msgstr ""
 "会为这些检查所做的构建设置它，因为它们另外单独运行 lint 和类型检查；发布镜像和直接运行的 `npm run build` 仍会保留这两项。"
 
 #: ../developer/development.md:196
+msgid ""
+"VS Code takes more than half of a build's time. "
+"`CLOUD_AGENT_BUILD_WITHOUT_VSCODE=1` leaves it out, and `/vscode/<task>` "
+"then says that the page could not be displayed. `npm run test:browser` "
+"with the same setting skips the tests that open the editor."
+msgstr ""
+"VS Code 占去一次构建的一半以上时间。设置 `CLOUD_AGENT_BUILD_WITHOUT_VSCODE=1` 后，构建中不含 VS "
+"Code，`/vscode/<task>` 会提示页面无法显示。以同样的设置运行 `npm run test:browser` "
+"时，会跳过需要打开编辑器的测试。"
+
+#: ../developer/development.md:196
 msgid "Browser recovery tests run the production Next.js build in Chromium:"
 msgstr "浏览器恢复测试在 Chromium 中运行 Next.js 的生产构建："
 
@@ -787,7 +798,7 @@ msgstr ""
 "把整个测试文件分配给各个 pytest 分片；Vitest 和 Playwright 使用 `--shard`。每个 `Web builds` "
 "分片运行四分之一的浏览器测试，前两个分片还各运行两个构建守卫中的一个。在本地运行其中一个分片："
 
-#: ../developer/development.md:304
+#: ../developer/development.md:309
 msgid ""
 "Within those jobs, a pull request runs only what its changes can affect. "
 "`scripts/ci_affected.py` decides this in `Classify Changes`, and prints "
@@ -802,7 +813,12 @@ msgid ""
 "tests.mjs`), and ESLint and Prettier check only the changed files their "
 "ignore files do not name. `Web builds` is skipped when the web app's "
 "changes are only unit tests, Markdown, the ESLint ratchets or the OpenAPI"
-" snapshot. TypeScript always checks the whole program."
+" snapshot. It builds without VS Code, and skips the browser tests that "
+"open it, unless the change is to VS Code's own files, the package "
+"manifest or lock, `next.config.js` or the Content-Security-Policy. What "
+"those tests alone would catch therefore shows on `dev`, after the merge. "
+"A push and an image always have VS Code. TypeScript always checks the "
+"whole program."
 msgstr ""
 "在这些任务内部，pull request 只运行其改动可能影响到的内容。这由 `scripts/ci_affected.py` 在 "
 "`Classify Changes` 中决定，它会在任务日志和运行摘要中打印每个选择及其原因。当所有改动都位于 `docs/` 或 "
@@ -811,8 +827,10 @@ msgstr ""
 "中列出的文件，源代码中提到其中任一目录、或导入了 `tests/` 下提到它们的模块的所有测试文件，以及位于提到它们的 `conftest.py`"
 " 之下的所有测试文件。Web 单元测试只运行直接或经由其他模块导入了改动模块的文件（`apps/frontend/scripts"
 "/affected-unit-tests.mjs`），ESLint 和 Prettier 只检查改动的文件中未被各自忽略文件列出的那些。当 Web"
-" 应用的改动只涉及单元测试、Markdown、ESLint 棘轮文件或 OpenAPI 快照时，跳过 `Web "
-"builds`。TypeScript 始终检查整个程序。"
+" 应用的改动只涉及单元测试、Markdown、ESLint 棘轮文件或 OpenAPI 快照时，跳过 `Web builds`。除非改动涉及 VS"
+" Code 自身的文件、包清单或锁文件、`next.config.js` 或 Content-Security-Policy，否则它构建时不含 "
+"VS Code，并跳过需要打开它的浏览器测试。因此，只有这些测试才能发现的问题会在合并之后出现在 `dev` 上。推送和镜像始终包含 VS "
+"Code。TypeScript 始终检查整个程序。"
 
 #: ../developer/development.md:318
 msgid ""

@@ -331,12 +331,72 @@ def test_the_builds_skip_only_changes_no_build_reads(path: str, built: bool) -> 
     assert _plan(WEB + path).web_build is built
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "src/components/features/agents/vscode/startEditor.ts",
+        "src/app/vscode/[jobId]/page.tsx",
+        "src/app/vscode-extension-host/route.ts",
+        "scripts/vscode-worker-loader.js",
+        "src/config/contentSecurityPolicy.ts",
+        "src/config/extensionRegistry.ts",
+        "src/middleware.ts",
+        "next.config.js",
+        "package.json",
+        "package-lock.json",
+        "e2e/vscode.spec.ts",
+        "e2e/extensionRegistry.ts",
+    ],
+)
+def test_a_change_to_vs_code_builds_it(path: str) -> None:
+    assert (ROOT / WEB / path).is_file()
+    assert _plan(f"{WEB}src/components/Button.tsx", WEB + path).web_vscode
+
+
+def test_other_changes_build_the_web_app_without_vs_code() -> None:
+    result = _plan(f"{WEB}src/components/Button.tsx", "docs/index.md")
+    assert result.web_build and not result.web_vscode
+    assert result.outputs()["web_vscode"] == "false"
+
+
+@pytest.mark.parametrize(
+    ("diff", "vscode"),
+    [
+        ("M\tapps/frontend/src/components/Button.tsx", "false"),
+        ("M\tapps/frontend/src/components/features/agents/vscode/startEditor.ts", "true"),
+        ('A\tapps/frontend/src/a.ts\nA\t"apps/frontend/src/a\\"b.ts"', "true"),
+        (None, "true"),
+    ],
+    ids=["another file", "its own file", "a name git quotes", "no diff"],
+)
+def test_vs_code_is_left_out_only_when_the_changed_files_are_known(
+    diff: str | None,
+    vscode: str,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """From the command line, as the `changes` job runs it: a diff that fails has no list."""
+
+    def git(command: str, *_: str) -> str:
+        if command == "diff" and diff is None:
+            raise subprocess.CalledProcessError(128, "git diff")
+        return diff if command == "diff" and diff else ""
+
+    monkeypatch.setattr(ci_affected, "_git", git)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    command = ["plan", "--event", "pull_request", "--base", "base", "--web", "true"]
+    assert ci_affected.main(command) == 0
+    outputs = dict(line.split("=", 1) for line in capsys.readouterr().out.splitlines())
+    assert outputs["web_build"] == "true"
+    assert outputs["web_vscode"] == vscode
+
+
 def test_a_huge_change_runs_the_web_checks_in_full() -> None:
     paths = [f"{WEB}src/c{index}.ts" for index in range(ci_affected.MAX_LISTED + 1)]
     result = _plan(*paths)
     assert result.pytest == "readers"  # still narrowed, unlike a full run
     assert (result.web_tests, result.web_lint, result.web_format) == ("all", "all", "all")
-    assert result.web_build and result.web_changed == []
+    assert result.web_build and result.web_vscode and result.web_changed == []
 
 
 def test_the_outputs_are_single_lines() -> None:
@@ -670,8 +730,11 @@ def test_the_unit_tests_run_in_full_when_the_selection_says_so(
 
 
 def test_the_builds_are_skipped_only_when_the_classifier_says_so() -> None:
-    """An empty output, as from a failed step, runs them."""
+    """An empty output, as from a failed step, runs them, and with VS Code."""
     jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
     assert jobs["web-build"]["if"] == (
         "needs.changes.outputs.web == 'true' && needs.changes.outputs.web_build != 'false'"
+    )
+    assert jobs["web-build"]["env"]["CLOUD_AGENT_BUILD_WITHOUT_VSCODE"] == (
+        "${{ needs.changes.outputs.web_vscode == 'false' && '1' || '' }}"
     )

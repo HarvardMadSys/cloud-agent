@@ -37,6 +37,11 @@ cannot tell the effect of runs in full, so a wrong choice runs too much:
   its runtime check and the browser tests read none of them, and the type
   check and ESLint that `next build` repeats run in `Web` on every such
   change.
+- `Web builds` leaves VS Code out unless the change is to its files, the
+  package manifest or lock, the Next.js configuration or the
+  Content-Security-Policy. It takes more than half of a build's time, and few
+  pull requests touch it. The run on `dev` after the merge has it, with its
+  browser tests, and so does every image.
 
 `readers` prints the test files a change under docs/ or apps/frontend/ can
 affect: `tests/reads_docs_or_web.txt`, which `readers-check` keeps complete
@@ -104,6 +109,14 @@ NOT_BUILT = re.compile(
     r"|eslint-ratchet\.json$|eslint-test-ratchet\.json$)"
     rf"|^{re.escape(OPENAPI)}$"
 )
+#: What VS Code on a task's workspace is made of: its own files, its packages,
+#: how Next.js builds them, and the policy its page runs under.
+VSCODE = re.compile(
+    r"^apps/frontend/(?:package(?:-lock)?\.json$|next\.config\.js$"
+    r"|scripts/vscode-|src/app/vscode|src/components/features/agents/vscode/"
+    r"|src/middleware\.ts$|src/config/(?:contentSecurityPolicy|extensionRegistry)\.ts$"
+    r"|e2e/(?:vscode\.spec|extensionRegistry)\.ts$)"
+)
 #: What decides how ESLint lints the web app. ESLint 8 merges every
 #: .eslintrc from the linted file's directory up to the root, and a
 #: package.json can carry an `eslintConfig`.
@@ -152,6 +165,7 @@ class Plan:
     web_lint: str = "all"
     web_format: str = "all"
     web_build: bool = True
+    web_vscode: bool = True
     web_changed: list[str] = field(default_factory=list)
     web_lint_files: list[str] = field(default_factory=list)
     web_format_files: list[str] = field(default_factory=list)
@@ -169,6 +183,7 @@ class Plan:
             "web_lint": self.web_lint,
             "web_format": self.web_format,
             "web_build": str(self.web_build).lower(),
+            "web_vscode": str(self.web_vscode).lower(),
             "web_changed": compact(self.web_changed),
             "web_lint_files": compact(self.web_lint_files),
             "web_format_files": compact(self.web_format_files),
@@ -380,6 +395,13 @@ def plan(
     built = [path for path in web_paths if not NOT_BUILT.search(path)]
     if built:
         result.reasons.append(f"Web builds: {built[0]} can change the build or the browser tests")
+        editor = [path for path in built if VSCODE.search(path)]
+        result.web_vscode = bool(editor)
+        result.reasons.append(
+            f"Web builds: with VS Code, for {editor[0]}"
+            if editor
+            else "Web builds: without VS Code, which no change is part of"
+        )
     else:
         result.web_build = False
         result.reasons.append("Web builds: skipped, no change reaches the build or browser tests")
