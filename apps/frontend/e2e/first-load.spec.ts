@@ -1,3 +1,5 @@
+import type { Page } from '@playwright/test';
+import { routeAdmin } from './adminTabFixtures';
 import { firstLoad, part } from './buildParts';
 import { expect, test } from './network-change';
 import { NO_SESSION } from './session';
@@ -37,6 +39,74 @@ test("a signed-in reader gets the visitors' home page with signing out, not befo
   await page.getByRole('button', { name: /^Account menu/ }).click();
   await page.getByRole('menuitem', { name: 'Log out', exact: true }).click();
   await expect.poll(() => landing.filter((file) => !requested.has(file))).toEqual([]);
+});
+
+test.describe("the admin console's sidebar", () => {
+  const frame = () => [...part('AdminSidebar'), ...part('AdminOutline')];
+  const sections = (page: Page) => page.getByRole('navigation', { name: 'Admin sections' });
+
+  test('is downloaded for an administrator before Admin is opened, and for nobody else', async ({
+    page,
+  }) => {
+    const files = frame();
+    const requested = new Set<string>();
+    page.on('request', (request) => {
+      const file = files.find((name) => request.url().endsWith(name));
+      if (file) requested.add(file);
+    });
+    const message = page.getByRole('textbox', { name: 'What shall we build?' });
+    const menu = page.getByRole('button', { name: /^Account menu/ });
+    const admin = page.getByRole('menuitem', { name: 'Admin', exact: true });
+    await page.goto('/');
+    await expect(message).toBeVisible();
+    await menu.click();
+    await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
+    await expect(admin).toHaveCount(0);
+    // Nor a little later, with what the page fetches ahead.
+    await page.waitForTimeout(1_000);
+    expect([...requested]).toEqual([]);
+
+    await routeAdmin(page);
+    await page.reload();
+    await expect(message).toBeVisible();
+    await expect.poll(() => files.filter((file) => !requested.has(file))).toEqual([]);
+    // Drawn whole by the click, with nothing left to fetch.
+    await menu.click();
+    const links = await admin.evaluate(async (item) => {
+      (item as HTMLElement).click();
+      await new Promise(requestAnimationFrame);
+      return document.querySelectorAll('[aria-label="Admin sections"] a').length;
+    });
+    expect(links).toBeGreaterThan(0);
+    await expect(sections(page).getByRole('link')).toHaveCount(links);
+  });
+
+  test('comes with an admin page that is opened by its address', async ({ page }) => {
+    const files = frame();
+    await routeAdmin(page);
+    await page.route('**/_next/static/chunks/**', (route) =>
+      files.some((file) => route.request().url().endsWith(file))
+        ? route.abort('internetdisconnected')
+        : route.fallback(),
+    );
+    // From the first time the sidebar is drawn.
+    await page.addInitScript(() => {
+      new MutationObserver(() => {
+        const sidebar = document.getElementById('agents-sidebar');
+        if (!sidebar || 'linksAtFirst' in window) return;
+        Object.assign(window, { linksAtFirst: sidebar.querySelectorAll('nav a').length });
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await page.goto('/admin/usage');
+    await expect(sections(page).getByRole('link', { name: 'Usage' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    const drawn = await sections(page).getByRole('link').count();
+    expect(
+      await page.evaluate(() => (window as unknown as { linksAtFirst: number }).linksAtFirst),
+    ).toBe(drawn);
+  });
 });
 
 test('the environment editor says that its download failed, over the page, and tries again', async ({
