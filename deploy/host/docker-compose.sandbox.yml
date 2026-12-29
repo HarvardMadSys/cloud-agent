@@ -279,11 +279,11 @@ services:
         bind:
           create_host_path: false
       - type: bind
-        source: /dev/shm
+        source: /dev/shm/.cloud-agent-probe
         target: /run/host-metrics/shm
         read_only: true
         bind:
-          create_host_path: false
+          create_host_path: true
     networks:
       - internal
     depends_on:
@@ -446,14 +446,15 @@ services:
         bind:
           create_host_path: false
       # Kata keeps the guests' memory in the host's /dev/shm, a tmpfs with a size
-      # of its own. Only its free space is read. The container's own /dev/shm is
-      # another file system.
+      # of its own. Only its free space is read, through an empty directory, so
+      # that no file in it can be. Docker makes the directory again after a
+      # restart of the host. The container's own /dev/shm is another file system.
       - type: bind
-        source: /dev/shm
+        source: /dev/shm/.cloud-agent-probe
         target: /run/host-metrics/shm
         read_only: true
         bind:
-          create_host_path: false
+          create_host_path: true
       # A restart changes the boot id, so a CPU delta spanning one is discarded.
       - type: bind
         source: /proc/sys/kernel/random/boot_id

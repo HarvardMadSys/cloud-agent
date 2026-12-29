@@ -3848,8 +3848,14 @@ left, the sandbox manager stops idle sandboxes early, the longest idle first and
 one at a time, until 4 GiB is free. A start that finds less than 2 GiB does it
 first, until 3 GiB is free. A stopped sandbox keeps its files and session and starts
 again with the next message. A sandbox with an open terminal or sign-in, or with
-a command that a turn left in the background, is not stopped early. The sandbox
+a command that a turn left in the background, is not stopped early. One used in the
+last two minutes is stopped only for a start that finds no older one, and one with
+services from its environment's start script only after all others. The sandbox
 manager logs each stop as `shared_chat_stopped_for_memory`.
+
+A stop that returns no memory is logged as `shared_chat_memory_not_returned`:
+something else on the server holds it. No idle sandbox is then stopped early for
+ten minutes, or for one minute if a start needs the room.
 
 If less than 2 GiB is left all the same, the runner takes no new sandbox until
 3 GiB is free, as it does below the storage reserve. The Servers page gives the
@@ -3859,9 +3865,9 @@ amounts shrink in proportion.
 
 Under Kata a second pool counts as well: the guests' memory is a file in the
 host's `/dev/shm`, a tmpfs that holds half the memory by default, and a guest
-that needs more than is left there dies. Host Compose mounts the host's
-`/dev/shm` read-only at `/run/host-metrics/shm` to read its free space. A figure
-that cannot be read stops and refuses nothing.
+that needs more than is left there dies. Host Compose mounts an empty directory of
+the host's `/dev/shm` read-only at `/run/host-metrics/shm` to read its free space.
+A figure that cannot be read stops and refuses nothing.
 
 ### Removing the images of earlier releases
 

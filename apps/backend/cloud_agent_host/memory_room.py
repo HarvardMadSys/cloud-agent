@@ -21,7 +21,9 @@ from cloud_agent_host import host_capacity
 _MIB = 1024 * 1024
 _GIB = 1024 * _MIB
 
-#: Below this much a server takes no new sandbox, and a start first stops idle ones.
+#: Below this much a server takes no new sandbox, and a start first stops idle ones. This is for
+#: what a sandbox touches as it starts and works. Its configured limit is far more, and neither
+#: Kata nor Docker sets that aside: counted in full, it would leave most of a server unused.
 NEW_SANDBOX_BYTES = 2 * _GIB
 #: Below this much the sandbox manager begins to stop idle sandboxes, before anybody waits for
 #: the memory. Also what ends the shortage at :data:`NEW_SANDBOX_BYTES`.
@@ -31,7 +33,7 @@ RECLAIMED_BYTES = 4 * _GIB
 #: From this size on the amounts above hold in full. A smaller pool keeps the same share free.
 _FULL_MARKS_BYTES = 8 * _GIB
 
-#: The server's ``/dev/shm``, beside the proc files (``host_capacity.DEFAULT_PROC_ROOT``).
+#: An empty directory of the server's ``/dev/shm``, beside the proc files (``host_capacity.DEFAULT_PROC_ROOT``).
 SHM_DIR = "shm"
 
 

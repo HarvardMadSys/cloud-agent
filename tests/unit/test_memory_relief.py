@@ -15,7 +15,13 @@ from tests.unit.test_shared_session_supervisor import _launch, _members, _spec
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import CommandsLeft
 from cloud_agent_host.memory_room import RECLAIM_BYTES, MemoryProbe, MemoryRoom
-from cloud_agent_host.supervisor import memory_relief
+from cloud_agent_host.supervisor import (
+    group_environment,
+    memory_relief,
+    shared_admission_proof,
+)
+from cloud_agent_host.supervisor.group_history import SERVICES
+from cloud_agent_host.supervisor.workspace_history import held_still
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -182,7 +188,7 @@ def test_a_sandbox_used_since_it_was_found_idle_is_not_stopped(
     relief = server.supervisor._memory
     found = relief._candidates()
     server.chat("athr_a")
-    monkeypatch.setattr(relief, "_candidates", lambda: found)
+    monkeypatch.setattr(relief, "_candidates", lambda _idle_for: found)
     assert [stopped.thread_id for stopped in server.supervisor.sweep()] == ["athr_b"]
 
 
@@ -235,8 +241,167 @@ def test_a_start_waits_for_the_memory_of_a_stopped_sandbox(
         memory_relief, "time", SimpleNamespace(monotonic=time.monotonic, sleep=sleep)
     )
     server.host.size -= GIB // 2
-    server.supervisor._memory.before_start()
+    server.supervisor._memory.before_start(None)
     # 1.5 GiB were left. Without the wait every idle sandbox would have been stopped.
     assert server.host.stopped == ["athr_0", "athr_1"]
     assert slow.short(RECLAIM_BYTES) is None
     assert len(waited) == 6
+
+
+NAMES = ("athr_a", "athr_b", "athr_c", "athr_d", "athr_e", "athr_f")
+
+
+@pytest.fixture
+def short(server: Server) -> Server:
+    """A server short of memory whose longest idle chat is ``athr_a``."""
+    for name in NAMES:
+        server.chat(name)
+    server.now += memory_relief.RECENT_S
+    return server
+
+
+def _sweep_after(server: Server, monkeypatch: pytest.MonkeyPatch, owner: Any, step: str) -> None:
+    """Sweep once ``step`` of an admission has returned, before the admission takes its hold."""
+    real = getattr(owner, step)
+
+    def then_sweep(*args: Any, **options: Any) -> Any:
+        answer = real(*args, **options)
+        server.supervisor.sweep()
+        return answer
+
+    monkeypatch.setattr(owner, step, then_sweep)
+
+
+def _message(server: Server) -> None:
+    server.chat("athr_a")
+
+
+def _terminal(server: Server) -> None:
+    server.supervisor.terminal_opened("athr_a")
+
+
+def _file_view(server: Server) -> None:
+    server.supervisor.operation_opened("athr_a", reads_only=True)
+
+
+def _hold_still(server: Server) -> None:
+    supervisor = server.supervisor
+    with held_still(supervisor.state, supervisor._lifecycle, "athr_a", start_seq=None):
+        pass
+
+
+@pytest.mark.parametrize("request_of", [_message, _terminal, _file_view, _hold_still])
+def test_a_sandbox_a_request_is_being_admitted_to_is_not_stopped(
+    short: Server, monkeypatch: pytest.MonkeyPatch, request_of: Any
+) -> None:
+    """The longest idle chat is just the one its owner opens again."""
+    _sweep_after(short, monkeypatch, short.supervisor._lifecycle, "start_and_prove")
+    request_of(short)
+    assert short.host.stopped == ["athr_b"]
+    assert "athr_a" in short.running()
+    assert not short.supervisor.state._admissions
+
+
+def test_a_file_view_that_needs_no_new_proof_keeps_its_sandbox_too(
+    short: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(shared_admission_proof, "standing_network_proof", lambda *_a, **_kw: 1.0)
+    group = short.supervisor.state.members["athr_a"]
+    group.network_proof = (group.life.generation, 1.0)
+    monkeypatch.setattr(short.supervisor._lifecycle, "ensure_running", None)
+    _sweep_after(short, monkeypatch, shared_admission_proof, "_standing_proof")
+    _file_view(short)
+    assert short.host.stopped == ["athr_b"]
+
+
+def test_a_preparation_an_owner_asked_for_keeps_its_sandbox(
+    short: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A terminal opens only after the environment is ready."""
+    environment = SimpleNamespace(binding_id="binding", start_script="", skip_start=False)
+    monkeypatch.setattr(
+        group_environment,
+        "ready_boot",
+        lambda *_a: short.supervisor.sweep() or {"ready": True},
+    )
+    short.supervisor.prepare_environment("athr_a", environment, None, start_seq=None)
+    short.supervisor.sweep()
+    assert "athr_a" in short.running()
+
+
+def test_an_admission_that_fails_leaves_its_sandbox_idle(
+    short: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def interrupted(*_args: Any, **_options: Any) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(short.supervisor._lifecycle, "start_and_prove", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        _terminal(short)
+    assert [stopped.thread_id for stopped in short.supervisor.sweep()] == ["athr_a"]
+
+
+def test_a_sweep_leaves_a_sandbox_alone_that_was_just_used(server: Server) -> None:
+    for name in NAMES:
+        server.chat(name)
+    server.now = server.supervisor.state.members["athr_a"].idle_since + memory_relief.RECENT_S - 1
+    assert server.supervisor.sweep() == []
+    # A start has nothing older to stop, so it takes the longest idle one.
+    server.host.size -= int(1.5 * GIB)
+    server.supervisor._memory.before_start(None)
+    assert server.host.stopped[0] == "athr_a"
+
+
+class Leak(Probe):
+    """Something else takes whatever a stopped sandbox gives back."""
+
+    def rooms(self) -> list[MemoryRoom]:
+        return [MemoryRoom("memory", GIB, self.host.size)]
+
+
+def test_idle_sandboxes_are_kept_when_stopping_one_returns_no_memory(
+    short: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(short.supervisor._memory, "_probe", Leak(short.host))
+    monkeypatch.setattr(memory_relief, "MEMORY_RETURN_S", 0.0)
+    for _ in range(20):
+        short.now += 5
+        short.supervisor.sweep()
+        short.supervisor._memory.before_start(None)
+    # One by the first sweep, and one by a start a minute later.
+    assert short.host.stopped == ["athr_a", "athr_b"]
+    short.now += memory_relief.FRUITLESS_SWEEP_S
+    short.supervisor.sweep()
+    assert short.host.stopped == ["athr_a", "athr_b", "athr_c"]
+
+
+def test_what_a_start_script_runs_ends_last_and_a_capture_is_waited_for(short: Server) -> None:
+    groups = short.supervisor.state.members
+    groups["athr_a"].history.opened(SERVICES)
+    groups["athr_b"].history.running = True
+    short.host.size -= 5 * GIB
+    assert [stopped.thread_id for stopped in short.supervisor.sweep()] == ["athr_c"]
+    for _ in range(6):
+        short.supervisor.sweep()
+    assert short.host.stopped == ["athr_c", "athr_d", "athr_e", "athr_f", "athr_a"]
+
+
+@pytest.mark.parametrize(("left_s", "stops"), [(memory_relief.STOP_S - 1, 0), (15.0, 1)])
+def test_no_stop_begins_that_could_outlast_the_starts_own_deadline(
+    short: Server, monkeypatch: pytest.MonkeyPatch, left_s: float, stops: int
+) -> None:
+    now = [100.0]
+    clock = SimpleNamespace(
+        monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s)
+    )
+    monkeypatch.setattr(memory_relief, "time", clock)
+    stop = short.host.stop
+
+    def slow_stop(spec: Any, **options: Any) -> Any:
+        now[0] += 6
+        return stop(spec, **options)
+
+    monkeypatch.setattr(short.host, "stop", slow_stop)
+    short.host.size -= 2 * GIB
+    short.supervisor._memory.before_start(100.0 + left_s)
+    assert len(short.host.stopped) == stops

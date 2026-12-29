@@ -161,4 +161,5 @@ def test_host_compose_mounts_what_the_probe_reads(service_name: str) -> None:
     }
     root = host_capacity.DEFAULT_PROC_ROOT
     assert mounted[f"{root}/{host_capacity.PROC_MEMINFO_FILE}"] == ("/proc/meminfo", True)
-    assert mounted[f"{root}/{memory_room.SHM_DIR}"] == ("/dev/shm", True)
+    # An empty directory of the tmpfs tells its free space and none of its files.
+    assert mounted[f"{root}/{memory_room.SHM_DIR}"] == ("/dev/shm/.cloud-agent-probe", True)
