@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import {
   cancelPreTaskSignIn,
@@ -158,14 +159,9 @@ export function PreTaskSignInDialog({
       onClose={handleClose}
       footer={
         status !== 'done' ? (
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={status === 'completing'}
-            className="ui-button ui-button-secondary text-[13px]"
-          >
+          <Button size="sm" onClick={handleClose} disabled={status === 'completing'}>
             {t('subscription.guidedCancel')}
-          </button>
+          </Button>
         ) : undefined
       }
     >

@@ -200,7 +200,8 @@ class PendingMessageRepository(Protocol):
 
         A turn waits for a host ``wait_seconds`` from the message or, if later, from the end of
         its last attempt. One that hosts keep giving back holds a message no longer than
-        ``longest_wait_seconds``.
+        ``longest_wait_seconds``. A turn that still runs may have taken the message, even once
+        its lease has expired or a Stop waits for it: that message is left to the turn's end.
         """
         ...
 
@@ -220,7 +221,7 @@ class PendingMessageRepository(Protocol):
         recovery status for a request whose original HTTP response is gone.
         ``attempt_id`` additionally fences a live sandbox manager answer to the exact
         live, unexpired attempt it addressed. If that attempt expires during
-        sandbox manager I/O, recovery owns the later target-ended requeue. Returns the
+        sandbox manager I/O, the turn's end decides what becomes of the message. Returns the
         message as it now is, or ``None`` when it is gone.
         """
         ...

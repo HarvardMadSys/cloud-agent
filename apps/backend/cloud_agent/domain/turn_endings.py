@@ -8,7 +8,7 @@ chat was lost, makes it ask again.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 from cloud_agent.domain.execution import CANCELLED, FAILED, QUEUED, SUCCEEDED, TERMINAL_STATES
@@ -27,6 +27,18 @@ def not_run_because(cause: str) -> str:
     return f"not run because {cause}"
 
 
+@dataclass(frozen=True, slots=True)
+class SettledOutcome:
+    """How the host has decided that a turn ends, stored as the turn settles.
+
+    Its finish says the same, once the turn's last events are stored.
+    """
+
+    #: One of ``TERMINAL_STATES``.
+    state: str
+    detail: str | None = None
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RunningTurn:
     """What a turn's own row says as its attempt ends."""
@@ -36,6 +48,8 @@ class RunningTurn:
     #: Why the platform stopped it or its run was cut short, for its owner to read.
     stop_reason: str | None = None
     detail: str | None = None
+    #: ``None`` if the turn has not settled, or if its host did not say or was not understood.
+    outcome: SettledOutcome | None = None
 
 
 class Reached(Enum):
@@ -83,6 +97,10 @@ class Ending:
     #: Why no turn queued in the chat can run any more. ``None`` if they may: only those whose
     #: chat was lost otherwise fail.
     chat_ends: str | None = None
+    #: The turn's last events may be missing. Its report on a goal counts as one that could not be
+    #: read, and a message sent into it that is still on its way stops the queue: the agent may
+    #: have it.
+    events_missing: bool = False
 
 
 def finished(
@@ -153,10 +171,16 @@ def how_far(
 def lease_expired(
     turn: RunningTurn, reached: Reached, *, attempts: int, max_attempts: int
 ) -> Ending:
-    """The attempt's lease ended, and nobody said how the turn did.
+    """The attempt's lease ended without a finish.
 
-    ``attempts`` counts those that ran, this one included. One that was handed back is free.
+    A settled turn ends as its host decided, if the host said so when it settled. ``attempts``
+    counts those that ran, this one included. One that was handed back is free.
     """
+    if turn.outcome is not None and reached is Reached.SETTLED and not turn.cancel_requested:
+        decided = finished(
+            turn, turn.outcome.state, turn.outcome.detail, terminals_left=True, chat_lost=False
+        )
+        return replace(decided, events_missing=True)
     said = _said_of_expired(turn, reached)
     if turn.cancel_requested:
         state = CANCELLED
