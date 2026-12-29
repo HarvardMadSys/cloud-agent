@@ -5,6 +5,8 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING, Any, TypeVar
 
+from cloud_agent_shared.log_context import carry
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -32,7 +34,7 @@ def run_beside(
         except BaseException as exc:
             outcome.append((False, exc))
 
-    worker = threading.Thread(target=work, name=name, daemon=True)
+    worker = threading.Thread(target=carry(work), name=name, daemon=True)
     try:
         worker.start()
     except RuntimeError:

@@ -91,7 +91,7 @@ async def append_records(conn: Any, attempt_id: int, records: Sequence[Record]) 
     )
     if not named:
         return
-    held = {row["no"]: _span(row) for row in rows if row["no"] is not None}
+    held = {row["no"]: span_of_row(row) for row in rows if row["no"] is not None}
     spans = dict(held)
     for position, record in enumerate(records, rows[0]["seq"] + 1):
         if not isinstance(record, Grow):
@@ -126,7 +126,7 @@ async def read_spans(conn: Any, attempt_id: int) -> dict[int, Span]:
     """The attempt's spans by number, in the order they were opened."""
     rows = await conn.fetch(_SPANS_SQL, attempt_id)
     # A log without records has the attempt's own span too.
-    return fold(()) | {row["no"]: _span(row) for row in rows}
+    return fold(()) | {row["no"]: span_of_row(row) for row in rows}
 
 
 def _columns(record: Record) -> tuple[int, str, datetime | None, str]:
@@ -136,7 +136,8 @@ def _columns(record: Record) -> tuple[int, str, datetime | None, str]:
     return value.pop("no"), value.pop("record"), record.at, json.dumps(value)
 
 
-def _span(row: Any) -> Span:
+def span_of_row(row: Any) -> Span:
+    """The span that a row with the columns of ``agent_spans`` holds."""
     return Span(**{name: row[name] for name in _SPAN_COLUMNS} | {"facts": load_json(row["facts"])})
 
 
