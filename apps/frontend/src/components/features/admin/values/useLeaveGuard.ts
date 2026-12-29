@@ -11,6 +11,9 @@ interface Pages extends EventTarget {
   currentEntry: { index: number } | null;
 }
 
+/** How long a move that was allowed has to begin. */
+const LEAVING_MS = 1000;
+
 /** The link that `event` follows in this tab to another page of the app. */
 function followedLink(event: MouseEvent): HTMLAnchorElement | null {
   if (event.defaultPrevented || event.button !== 0) return null;
@@ -37,6 +40,8 @@ export function useLeaveGuard(unsaved: boolean) {
     const ask = (go: () => void) =>
       setLeave(() => () => {
         open.current = true;
+        // It may come to nothing, and the changes are still here.
+        setTimeout(() => (open.current = false), LEAVING_MS);
         setLeave(null);
         go();
       });

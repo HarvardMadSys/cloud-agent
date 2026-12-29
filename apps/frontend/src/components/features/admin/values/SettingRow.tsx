@@ -8,7 +8,7 @@ import { SettingControl } from './SettingControl';
 import { SettingInfo } from './SettingInfo';
 import { SETTING_FIELD_ROW, SETTING_ROW_BOX } from './SettingRowsOutline';
 import type { Saved, SettingField, SettingValue } from './types';
-import { defaultInLine, isChange, valueInLine, valueInWords, valueWithout } from './words';
+import { defaultInLine, idOf, isChange, valueInLine, valueInWords, valueWithout } from './words';
 
 /** Switches and amounts take only their own width, so they stand beside the name on a phone too. */
 const BESIDE = {
@@ -250,7 +250,7 @@ function Row(props: SettingRowProps) {
   const said = described.filter(Boolean).join(' ') || undefined;
   return (
     <div
-      data-setting={field.key}
+      data-setting={idOf(field)}
       className={`relative text-sm ${SETTING_ROW_BOX} ${layout.row} ${unsaved ? UNSAVED : ''}`}
     >
       <RowName id={id} line={line} onReset={reset} row={props} saved={saved} />

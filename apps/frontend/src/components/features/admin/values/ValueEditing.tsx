@@ -111,7 +111,7 @@ export function ValueEditing({
   useReviewKey(count > 0, editor.review);
   const { leave, stay } = useLeaveGuard(count > 0);
   const first = useRef<string>();
-  if (count) first.current = unsaved[0].field.key;
+  if (count) first.current = unsaved[0].id;
   /** The first control that was changed, where its row is in view. */
   const focusRow = () => {
     const row = document.querySelector(`[data-setting="${CSS.escape(first.current ?? '')}"]`);

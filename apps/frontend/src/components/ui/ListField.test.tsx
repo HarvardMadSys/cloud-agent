@@ -130,15 +130,36 @@ describe('ListField', () => {
     expect(shown()).toEqual(['a', 'c', 'b']);
     expect(screen.getByRole('button', { name: 'Remove c' })).toHaveFocus();
 
-    const data = { setData: vi.fn(), effectAllowed: '' };
+    const data = { setData: vi.fn(), effectAllowed: '', dropEffect: 'move' };
     const [first, , last] = screen.getAllByRole('listitem');
     fireEvent.dragStart(first, { dataTransfer: data });
     fireEvent.dragEnter(last, { dataTransfer: data });
+    expect(shown()).toEqual(['c', 'b', 'a']);
+    fireEvent.dragEnd(first, { dataTransfer: data });
     expect(shown()).toEqual(['c', 'b', 'a']);
     unmount();
 
     render(<Harness entries={['a', 'b']} />);
     expect(screen.getAllByRole('listitem')[0]).not.toHaveAttribute('draggable');
+  });
+
+  it('puts an entry back whose drag is given up', () => {
+    render(<Harness entries={['a', 'b', 'c']} ordered />);
+    const data = { setData: vi.fn(), effectAllowed: '', dropEffect: 'none' };
+    const [first, second, last] = screen.getAllByRole('listitem');
+    fireEvent.dragStart(first, { dataTransfer: data });
+    fireEvent.dragEnter(second, { dataTransfer: data });
+    fireEvent.dragEnter(last, { dataTransfer: data });
+    expect(shown()).toEqual(['b', 'c', 'a']);
+    fireEvent.dragEnd(first, { dataTransfer: data });
+    expect(shown()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('sets typed entries apart as it does pasted ones', () => {
+    render(<Harness entries={[]} />);
+    fireEvent.change(input(), { target: { value: 'example.net  example.com' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(shown()).toEqual(['example.net', 'example.com']);
   });
 
   it('gives the whole of an entry on hover', () => {

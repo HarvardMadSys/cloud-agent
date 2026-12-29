@@ -17,7 +17,7 @@ import { CloseIcon } from './icons';
 /** What the end of an entry keeps when its middle is cut. */
 const TAIL = 10;
 
-/** What a paste may set entries apart with. */
+/** What sets entries apart in a text, so none holds a space. */
 const APART = /[\s,;]+/;
 
 function moved(entries: readonly string[], from: number, to: number): string[] {
@@ -81,13 +81,12 @@ export function ListField({
 }) {
   const [typed, setTyped] = useState('');
   const field = useRef<HTMLInputElement>(null);
-  const dragged = useRef<number | null>(null);
+  /** The entry that is dragged, by where it is now, and the order before. */
+  const dragged = useRef<{ at: number; before: readonly string[] } | null>(null);
   const { list, focus, focusAfter } = useFocusAfter(field);
 
-  const add = (parts: string[]) => {
-    const fresh = [...new Set(parts.map((part) => part.trim()))].filter(
-      (part) => part && !entries.includes(part),
-    );
+  const add = (text: string) => {
+    const fresh = [...new Set(text.split(APART))].filter((part) => part && !entries.includes(part));
     setTyped('');
     if (!fresh.length) return;
     onChange([...entries, ...fresh]);
@@ -111,7 +110,7 @@ export function ListField({
     if (isComposingText(event.nativeEvent)) return;
     if (event.key === 'Enter' || event.key === ',') {
       event.preventDefault();
-      add([typed]);
+      add(typed);
     } else if (event.key === 'Backspace' && !typed && entries.length) {
       event.preventDefault();
       remove(entries.length - 1, entries.length);
@@ -124,10 +123,10 @@ export function ListField({
   };
 
   const pasting = (event: ClipboardEvent<HTMLInputElement>) => {
-    const parts = event.clipboardData.getData('text').trim().split(APART);
-    if (parts.length < 2) return;
+    const text = event.clipboardData.getData('text').trim();
+    if (!APART.test(text)) return;
     event.preventDefault();
-    add([typed, ...parts]);
+    add(`${typed} ${text}`);
   };
 
   const onEntry = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -149,23 +148,27 @@ export function ListField({
     ordered && {
       draggable: true,
       onDragStart: (event: DragEvent) => {
-        dragged.current = index;
+        dragged.current = { at: index, before: entries };
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData('text/plain', entries[index]);
       },
-      onDragOver: (event: DragEvent) => {
-        if (dragged.current !== null) event.preventDefault();
-      },
       onDragEnter: () => {
-        if (dragged.current === null || dragged.current === index) return;
-        onChange(moved(entries, dragged.current, index));
-        dragged.current = index;
+        if (!dragged.current || dragged.current.at === index) return;
+        onChange(moved(entries, dragged.current.at, index));
+        dragged.current.at = index;
       },
-      onDrop: (event: DragEvent) => event.preventDefault(),
-      onDragEnd: () => {
+      onDragEnd: (event: DragEvent) => {
+        const { at, before } = dragged.current ?? { at: index, before: entries };
         dragged.current = null;
+        // Given up with Escape, or let go outside the field.
+        if (event.dataTransfer.dropEffect === 'none' && before[at] !== entries[at])
+          onChange([...before]);
       },
     };
+  /** The whole field takes what is dragged in it. */
+  const take = (event: DragEvent) => {
+    if (dragged.current) event.preventDefault();
+  };
 
   return (
     // A press beside the entries is one on the input, as in any text field.
@@ -175,6 +178,8 @@ export function ListField({
         event.preventDefault();
         field.current?.focus();
       }}
+      onDragOver={take}
+      onDrop={take}
       className="ui-input ui-input-around flex w-full min-w-0 cursor-text flex-wrap items-center gap-1 !p-[3px]"
     >
       <ul ref={list} aria-label={label} className="contents">
@@ -211,7 +216,7 @@ export function ListField({
         onChange={(event) => setTyped(event.target.value)}
         onKeyDown={typing}
         onPaste={pasting}
-        onBlur={() => add([typed])}
+        onBlur={() => add(typed)}
         className="h-6 min-w-[90px] flex-1 bg-transparent px-1.5 text-sm outline-none placeholder:text-muted [@media(pointer:coarse)]:h-9"
       />
     </div>

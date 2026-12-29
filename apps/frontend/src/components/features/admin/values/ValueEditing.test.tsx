@@ -1,6 +1,15 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import toast from 'react-hot-toast';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,6 +18,7 @@ import { deferred } from '@/test/deferred';
 import { openReview, saveBar, saveIn } from './editingTestHelpers';
 import { Editor, field, saver } from './editorTestFixture';
 import type { SaveOutcome } from './types';
+import { useValueEditor, type ValueEditorOptions } from './useValueEditor';
 import type { ConsequenceCount } from './ValueReview';
 
 const FIELDS = [
@@ -92,7 +102,7 @@ describe('unsaved changes', () => {
 
   it('leave out a setting that no longer applies, and keep it for when it does', () => {
     editor({
-      applies: ({ key }, valueOf) => key !== 'password' || valueOf('host') !== '',
+      applies: (one, valueOf) => one.key !== 'password' || valueOf({ ...one, key: 'host' }) !== '',
     });
     fireEvent.click(screen.getByRole('button', { name: 'Replace Mail password' }));
     fireEvent.change(screen.getByLabelText('Mail password'), { target: { value: 'new' } });
@@ -103,6 +113,23 @@ describe('unsaved changes', () => {
     expect(screen.getByLabelText('Mail password')).toHaveValue('new');
     expect(saveBar()).toHaveTextContent('2 unsaved changes');
   });
+});
+
+it('keeps apart settings of one name in two documents', () => {
+  const archive = field('enabled', 'boolean', { document: 'archive' });
+  const compute = field('enabled', 'boolean', { document: 'compute' });
+  const options: ValueEditorOptions = {
+    fields: [archive, compute],
+    savedOf: (one) => ({ value: one === archive }),
+    save: saver().save,
+    // Each applies while its own value is on.
+    applies: (one, valueOf) => valueOf(one) === true,
+  };
+  const { result } = renderHook(() => useValueEditor(options));
+  expect(result.current.fields).toEqual([archive]);
+  act(() => result.current.edit(compute, true));
+  expect(result.current.fields).toEqual([archive, compute]);
+  expect(result.current.unsaved.map(({ field: one }) => one)).toEqual([compute]);
 });
 
 describe('the review', () => {
@@ -471,6 +498,8 @@ describe('leaving with unsaved changes', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Leave' }));
     expect(go).toHaveBeenCalledWith(-2);
     expect(moves('/admin/users', -2)).toBe(true);
+    // The browser did not leave, so it asks again.
+    await waitFor(() => expect(moves('/admin/users', -2)).toBe(false), { timeout: 3000 });
     vi.unstubAllGlobals();
     go.mockRestore();
   });

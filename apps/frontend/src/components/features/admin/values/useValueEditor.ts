@@ -7,7 +7,16 @@ import { showActionToast } from '@/components/ui/ActionToast';
 import { useAction } from '@/lib/useAction';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import type { Change, Conflict, Refusal, Save, Saved, SettingField, SettingValue } from './types';
+import type {
+  Change,
+  Conflict,
+  Refusal,
+  Save,
+  Saved,
+  SettingField,
+  SettingValue,
+  ValueRef,
+} from './types';
 import { countOf, idOf, isChange, refusalOf, sameValue, valueWithout } from './words';
 
 /** What an administrator has entered and not saved. */
@@ -32,7 +41,7 @@ export interface Unsaved {
 }
 
 /** Reads a setting as the page shows it: what is entered, else what is saved. */
-export type ValueReader = (key: string) => SettingValue | undefined;
+export type ValueReader = (setting: ValueRef) => SettingValue | undefined;
 
 export interface ValueEditorOptions {
   /** Every setting of the editor, in the order of the page: the same array until they change. */
@@ -125,9 +134,9 @@ export function useValueEditor(options: ValueEditorOptions) {
   });
 
   const valueOf = useMemo((): ValueReader => {
-    const byKey = new Map(fields.map((field) => [field.key, field]));
-    return (key) => {
-      const field = byKey.get(key);
+    const known = new Map(fields.map((field) => [idOf(field), field]));
+    return (setting) => {
+      const field = known.get(idOf(setting));
       if (!field) return undefined;
       const saved = savedOf(field);
       const draft = drafts[idOf(field)];
