@@ -82,6 +82,8 @@ from cloud_agent.schemas.workers import (
     WorkerReleaseRequest,
     WorkerSandboxAbandonRequest,
     WorkerSandboxAdmissionRequest,
+    WorkerSandboxForgetRequest,
+    WorkerSandboxForgetResponse,
     WorkerSandboxProcessRequest,
     WorkerSandboxReserveRequest,
     WorkerSandboxResidencyRequest,
@@ -988,7 +990,6 @@ async def worker_abandon_thread_sandbox(
         lost=body.lost,
         interrupted=body.interrupted,
         native_session_id=body.native_session_id,
-        sandbox_discarded=body.sandbox_discarded,
         detail=body.detail,
         idle_timeout_seconds=body.idle_timeout_seconds,
         checkpoint_valid=body.checkpoint_valid,
@@ -1004,6 +1005,28 @@ async def worker_abandon_thread_sandbox(
             host=str(row["host"]),
         )
     return WorkerThreadSandbox.model_validate(row)
+
+
+@router.post("/worker/jobs/{job_id}/sandbox/forget", response_model=WorkerSandboxForgetResponse)
+async def worker_forget_unused_sandbox(
+    job_id: str,
+    body: WorkerSandboxForgetRequest,
+    authorization: str | None = Header(None),
+    store: _WorkerStorage | None = Depends(get_storage),
+) -> WorkerSandboxForgetResponse:
+    """Forget a new chat's sandbox that no turn got, so that another host may take the chat."""
+    job_store = require_store(store)
+    claims = _worker_claims(authorization, job_id)
+    forgotten = await job_store.sandbox.forget_unused_sandbox(
+        thread_id=await _worker_thread_id(job_store.conversation_queries, job_id),
+        **claims,
+        sandbox_id=body.sandbox_id,
+        sandbox_generation=body.sandbox_generation,
+        activation_generation=body.activation_generation,
+    )
+    if forgotten is None:
+        raise _lease_lost()
+    return WorkerSandboxForgetResponse(forgotten=forgotten)
 
 
 @router.post("/worker/jobs/{job_id}/resources", response_model=WorkerAckResponse)

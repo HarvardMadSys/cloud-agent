@@ -701,13 +701,8 @@ class SandboxRepository(Protocol):
         checkpoint_valid: bool | None = None,
         interrupted: bool = False,
         native_session_id: str | None = None,
-        sandbox_discarded: bool = False,
     ) -> ThreadSandboxRow | None:
         """Release a failed shared-member activation without replaying it.
-
-        ``sandbox_discarded``, without ``lost``, is the host's word that it has no sandbox of this
-        chat. If no turn ever got one, the chat's group is removed, so any host may take the chat.
-        The answer is then the group as it was.
 
         ``interrupted``, with ``lost``, is the host's word that the agent can go on from its saved
         session. The chat then keeps its context if the attempt still holds its lease and that
@@ -717,6 +712,24 @@ class SandboxRepository(Protocol):
 
         ``checkpoint_valid`` is what a failed restore found out about the stored checkpoint:
         whether it is what its record says, or ``None`` when it did not get that far.
+        """
+        ...
+
+    async def forget_unused_sandbox(
+        self,
+        *,
+        thread_id: str,
+        attempt_id: int,
+        lease_generation: int,
+        sandbox_id: str,
+        sandbox_generation: int,
+        activation_generation: int,
+    ) -> bool | None:
+        """Remove the group of a chat that never got its sandbox, so any host may take the chat.
+
+        The running attempt has released its activation, and its host says that nothing there uses
+        the sandbox. ``True`` once the chat has no group, so asking again is safe. ``False`` leaves
+        a group that has anything on record as it is. ``None``: the attempt's lease is over.
         """
         ...
 

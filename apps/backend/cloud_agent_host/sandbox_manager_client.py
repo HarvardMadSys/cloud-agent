@@ -16,7 +16,6 @@ from cloud_agent_host.bounded_output import MAX_PROTOCOL_LINE_BYTES, protocol_li
 from cloud_agent_host.manager_api.models import (
     EnvironmentSnapshotCaptureRequest,
     SharedAbandonRequest,
-    SharedDiscardRequest,
     SharedIdleStopRequest,
     SharedKeptLoginRequest,
     SharedLeaseRequest,
@@ -25,6 +24,7 @@ from cloud_agent_host.manager_api.models import (
     SharedRestorePointRequest,
     SharedSettleRequest,
     SharedTurnRequest,
+    SharedUnusedRequest,
 )
 from cloud_agent_host.session_lifecycle import (
     CHECKPOINT_VALID_HEADER,
@@ -870,19 +870,46 @@ class SandboxManagerClient:
             timeout=_FULL_STOP_TIMEOUT_S,
         )
 
-    def discard_unused_sandbox(self, thread_id: str, *, sandbox_id: str, generation: int) -> None:
-        """Remove what there is of a new chat's sandbox that no turn has got.
+    def require_unused_sandbox(
+        self, thread_id: str, *, sandbox_id: str, generation: int, activation_generation: int
+    ) -> None:
+        """Raise unless nothing here makes or uses a new chat's sandbox that no turn has got."""
+        self._unused(
+            thread_id, "unused", sandbox_id, generation, activation_generation, timeout=30.0
+        )
 
-        Once this returns, this server neither has it nor is making it.
+    def discard_unused_sandbox(
+        self, thread_id: str, *, sandbox_id: str, generation: int, activation_generation: int
+    ) -> None:
+        """Remove such a sandbox, which the control plane has no record of any more.
+
+        The sandbox manager goes on with it if the answer does not come in time.
         """
-        self._shared_request(
+        self._unused(
             thread_id,
             "discard-unused",
-            _body(
-                SharedDiscardRequest.model_construct(sandbox_id=sandbox_id, generation=generation)
-            ),
+            sandbox_id,
+            generation,
+            activation_generation,
             timeout=_FULL_STOP_TIMEOUT_S,
         )
+
+    def _unused(
+        self,
+        thread_id: str,
+        operation: str,
+        sandbox_id: str,
+        generation: int,
+        activation_generation: int,
+        *,
+        timeout: float,
+    ) -> None:
+        body = SharedUnusedRequest.model_construct(
+            sandbox_id=sandbox_id,
+            generation=generation,
+            activation_generation=activation_generation,
+        )
+        self._shared_request(thread_id, operation, _body(body), timeout=timeout)
 
 
 def sandbox_manager_from_env(*, timeout: float = 180) -> SandboxManagerClient:

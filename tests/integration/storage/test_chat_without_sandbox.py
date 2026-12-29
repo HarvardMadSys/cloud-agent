@@ -34,11 +34,24 @@ async def _first_turn(store: Storage) -> tuple[Any, Any, Any]:
     return job, claim, await reserve(store, job, claim, _FULL)
 
 
-async def _abandon(store: Storage, job: Any, claim: Any, sandbox: Any, **said: Any) -> Any:
-    options = {"lost": False, "sandbox_discarded": True, "detail": "no sandbox", **said}
-    return await store.sandbox.abandon_thread_sandbox(
-        **sandbox_fence(job, claim, sandbox), idle_timeout_seconds=1800, **options
+async def _release(store: Storage, job: Any, claim: Any, sandbox: Any, *, lost: bool) -> None:
+    left = await store.sandbox.abandon_thread_sandbox(
+        **sandbox_fence(job, claim, sandbox),
+        lost=lost,
+        detail="no sandbox",
+        idle_timeout_seconds=1800,
     )
+    assert left is not None
+
+
+async def _forget(store: Storage, job: Any, claim: Any, sandbox: Any, **other: Any) -> bool | None:
+    fence = {**sandbox_fence(job, claim, sandbox), "sandbox_id": sandbox["sandbox_id"], **other}
+    return await store.sandbox.forget_unused_sandbox(**fence)
+
+
+async def _leave(store: Storage, job: Any, claim: Any, sandbox: Any) -> bool | None:
+    await _release(store, job, claim, sandbox, lost=False)
+    return await _forget(store, job, claim, sandbox)
 
 
 async def _end(store: Storage, claim: Any, state: str = "failed") -> None:
@@ -58,12 +71,13 @@ async def test_the_next_message_starts_on_another_server(
 ):
     job, claim, sandbox = await _first_turn(job_store)
     if adopted:
-        # The server's report named a container that it has since removed.
+        # The server's report named the container that did not start.
         await job_pool.execute("UPDATE agent_sandboxes SET container_id = 'c'")
 
-    left = await _abandon(job_store, job, claim, sandbox)
+    assert await _leave(job_store, job, claim, sandbox) is True
 
-    assert (left["sandbox_id"], left["host"]) == (sandbox["sandbox_id"], _FULL)
+    # The answer may get lost.
+    assert await _forget(job_store, job, claim, sandbox) is True
     assert await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"]) is None
     assert await job_pool.fetchval("SELECT count(*) FROM agent_sandboxes") == 0
     await _end(job_store, claim)
@@ -78,7 +92,7 @@ async def test_the_next_message_starts_on_another_server(
 
 async def test_a_first_message_handed_back_starts_on_another_server(job_store: Storage):
     job, claim, sandbox = await _first_turn(job_store)
-    await _abandon(job_store, job, claim, sandbox)
+    assert await _leave(job_store, job, claim, sandbox)
     assert await job_store.attempt_commands.release_claim(
         job_id=claim["id"],
         attempt_id=claim["attempt_id"],
@@ -92,33 +106,53 @@ async def test_a_first_message_handed_back_starts_on_another_server(job_store: S
     assert elsewhere["id"] == job["id"]
 
 
+async def test_only_the_turn_that_has_the_message_can_free_the_chat(job_store: Storage):
+    job, claim, sandbox = await _first_turn(job_store)
+    # Before its release the turn still has the sandbox.
+    assert await _forget(job_store, job, claim, sandbox) is False
+    await _release(job_store, job, claim, sandbox, lost=False)
+    assert await _forget(job_store, job, claim, sandbox, activation_generation=2) is False
+    assert await _forget(job_store, job, claim, sandbox, sandbox_generation=2) is False
+    assert await _forget(job_store, job, claim, sandbox, sandbox_id="asbx_other") is False
+    await _end(job_store, claim)
+
+    assert await _forget(job_store, job, claim, sandbox) is None
+
+    assert await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"]) is not None
+
+
 @pytest.mark.parametrize(
-    ("change", "said"),
+    ("change", "lost"),
     [
-        (None, {"sandbox_discarded": False}),
-        (None, {"lost": True}),
-        ("UPDATE agent_sandboxes SET active_operation_count = 1", {}),
-        ("UPDATE agent_sandboxes SET stop_requested_at = now()", {}),
-        ("UPDATE agent_sandboxes SET deletion_state = 'pending'", {}),
-        ("UPDATE agent_thread_sandbox_memberships SET last_settled_job_id = $1", {}),
-        ("UPDATE agent_thread_sandbox_memberships SET residency_generation = 1", {}),
+        ("", True),
+        ("UPDATE agent_sandboxes SET active_operation_count = 1", False),
+        ("UPDATE agent_sandboxes SET stop_requested_at = now()", False),
+        ("UPDATE agent_sandboxes SET deletion_state = 'pending'", False),
+        # The owner opened the files or a terminal meanwhile, and may have left something.
+        ("UPDATE agent_sandboxes SET start_seq = start_seq + 1", False),
+        ("UPDATE agent_thread_sandbox_memberships SET last_settled_job_id = $1", False),
+        ("UPDATE agent_thread_sandbox_memberships SET residency_generation = 1", False),
         # What refers to the sandbox and may not go with it.
         (
             "INSERT INTO agent_sandbox_events (sandbox_id, generation, event_type, source) "
             "SELECT id, 1, 'something', 'host' FROM agent_sandboxes",
-            {},
+            False,
         ),
     ],
 )
 async def test_a_sandbox_with_anything_on_record_stays(
-    job_pool, job_store: Storage, change: str | None, said: dict[str, Any]
+    job_pool, job_store: Storage, change: str, lost: bool
 ):
     job, claim, sandbox = await _first_turn(job_store)
-    if change is not None:
+    await job_pool.execute("UPDATE agent_sandboxes SET container_id = 'c'")
+    if change:
         await job_pool.execute(change, *([job["id"]] if "$1" in change else []))
+    await _release(job_store, job, claim, sandbox, lost=lost)
 
-    assert await _abandon(job_store, job, claim, sandbox, **said) is not None
+    assert await _forget(job_store, job, claim, sandbox) is False
 
+    # Its server is told so and keeps the container that the record names.
     kept = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert kept is not None
     assert (kept["sandbox_id"], kept["host"]) == (sandbox["sandbox_id"], _FULL)
+    assert kept["container_id"] == "c"

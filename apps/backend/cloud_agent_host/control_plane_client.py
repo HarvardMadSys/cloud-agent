@@ -681,7 +681,6 @@ class ControlPlane:
         checkpoint_valid: bool | None = None,
         interrupted: bool = False,
         native_session_id: str | None = None,
-        sandbox_discarded: bool = False,
     ) -> dict[str, Any]:
         """Release a failed activation without claiming context continuity.
 
@@ -689,9 +688,6 @@ class ControlPlane:
         older control plane does not read it and gives the chat up. ``native_session_id`` names that
         session for a chat no turn of which has settled.
         The control plane refuses the whole release for a longer reason than its limit.
-
-        ``sandbox_discarded`` says that this server has no sandbox of a chat no turn of which
-        ever got one, so that another server may take the chat.
         """
         return self._post(
             "sandbox/abandon",
@@ -701,7 +697,6 @@ class ControlPlane:
                 "lost": lost,
                 **({"interrupted": True} if interrupted else {}),
                 **({"native_session_id": native_session_id} if native_session_id else {}),
-                **({"sandbox_discarded": True} if sandbox_discarded else {}),
                 "checkpoint_valid": checkpoint_valid,
                 "detail": (
                     None
@@ -711,6 +706,24 @@ class ControlPlane:
                 "idle_timeout_seconds": idle_timeout_seconds,
             },
         )
+
+    def forget_unused_sandbox(
+        self, *, sandbox_id: str, sandbox_generation: int, activation_generation: int
+    ) -> bool:
+        """Have the record of a new chat's released sandbox removed, which no turn has got.
+
+        ``True``: there is none, so this server must remove what it has of the sandbox, and another
+        may take the chat. An older control plane does not know the request.
+        """
+        answer = self._post(
+            "sandbox/forget",
+            {
+                "sandbox_id": sandbox_id,
+                "sandbox_generation": sandbox_generation,
+                "activation_generation": activation_generation,
+            },
+        )
+        return answer.get("forgotten") is True
 
     def release_turn(self, reason: str, *, retry_after_s: float | None = None) -> None:
         """Hand this never-admitted turn back to the queue without spending an attempt.

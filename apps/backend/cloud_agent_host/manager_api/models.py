@@ -206,11 +206,12 @@ class SharedIdleStopRequest(BaseModel):
         return self
 
 
-class SharedDiscardRequest(BaseModel):
-    """The sandbox that a new chat's turn could not get, so that another server may make one."""
+class SharedUnusedRequest(BaseModel):
+    """The sandbox that this activation of a new chat could not get."""
 
     sandbox_id: str = Field(..., min_length=1, max_length=256)
     generation: int = Field(..., ge=1)
+    activation_generation: int = Field(..., ge=1)
 
 
 class SandboxArchivePrepareRequest(BaseModel):

@@ -1,6 +1,6 @@
 """A server moves out or is removed after it gave back a new chat's first message.
 
-It has said that it holds nothing of the chat's sandbox.
+It has said that nothing there uses the chat's sandbox.
 """
 
 from __future__ import annotations
@@ -27,8 +27,10 @@ async def _given_back(pool, store) -> dict:
         **restores.sandbox_fence(job, claim, sandbox),
         lost=False,
         detail="the sandbox manager is restarting",
-        sandbox_discarded=True,
         idle_timeout_seconds=IDLE_TIMEOUT_S,
+    )
+    assert await store.sandbox.forget_unused_sandbox(
+        **restores.sandbox_fence(job, claim, sandbox), sandbox_id=sandbox["sandbox_id"]
     )
     assert await store.attempt_commands.release_claim(
         job_id=job["id"],

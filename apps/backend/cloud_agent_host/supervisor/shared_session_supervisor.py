@@ -120,7 +120,8 @@ class SharedChatSessionSupervisor:
         copies = WorkspaceCopies(
             self._state, lifecycle=self._lifecycle, registration=self._registration
         )
-        self.discard_unused = copies.remove
+        self.require_unused = copies.require_unused
+        self.remove_forgotten = copies.remove_forgotten
         self._forks = ForkService(
             self._state,
             lifecycle=self._lifecycle,

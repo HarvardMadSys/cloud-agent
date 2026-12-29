@@ -309,17 +309,9 @@ class WorkspaceCopies:
             files="point" if restored else "now",
         )
 
-    def remove(
-        self, thread_id: str, sandbox_id: str, *, unused_generation: int | None = None
-    ) -> None:
-        """Remove a new sandbox whose fork failed, whatever there is of it.
-
-        With ``unused_generation``, one of that generation that ``thread_id``'s first turn could
-        not get. It is refused as busy while anything here may still make or use it.
-        """
+    def remove(self, thread_id: str, sandbox_id: str) -> None:
+        """Remove a new sandbox whose fork failed, whatever there is of it."""
         with self._state.lock:
-            if unused_generation is not None:
-                self._require_unused_locked(thread_id, sandbox_id, unused_generation)
             # Listed as being created, so that no reconciliation takes the container for a chat's.
             self._state.creating.add(sandbox_id)
             group = self._state.groups.pop(sandbox_id, None)
@@ -340,23 +332,58 @@ class WorkspaceCopies:
                 self._state.creating.discard(sandbox_id)
                 self._state.condition.notify_all()
 
+    def require_unused(
+        self, thread_id: str, sandbox_id: str, *, generation: int, activation_generation: int
+    ) -> None:
+        """Refuse as busy a new chat's sandbox that anything here may still make or use."""
+        with self._state.lock:
+            self._refuse_later_activation_locked(thread_id, sandbox_id, activation_generation)
+            # A request whose caller gave up goes on here: it is listed as creating, then admitting.
+            group = self._state.groups.get(sandbox_id)
+            if sandbox_id in self._state.creating or (
+                group is not None
+                and (
+                    group.spec.generation != generation
+                    or group.spec.thread_id != thread_id
+                    or set(group.members) != {thread_id}
+                    or group.members[thread_id].last_settled_job_id is not None
+                    or self._state.is_admitting_locked(group)
+                    or not group.lifecycle.is_quiescent()
+                )
+            ):
+                raise SessionBusy("the sandbox is still being made or used")
+
+    def remove_forgotten(
+        self,
+        thread_id: str,
+        sandbox_id: str,
+        *,
+        activation_generation: int,
+        refuse_from_now_on: Callable[[], None],
+    ) -> None:
+        """Remove a sandbox that the control plane has no record of any more.
+
+        ``refuse_from_now_on`` keeps a request that still waits here from making it again. One that
+        makes it now is waited for.
+        """
+        with self._state.lock:
+            self._refuse_later_activation_locked(thread_id, sandbox_id, activation_generation)
+        refuse_from_now_on()
+        with self._state.lock:
+            while sandbox_id in self._state.creating:
+                self._state.condition.wait()
+        self.remove(thread_id, sandbox_id)
+
     # --- steps ---
 
-    def _require_unused_locked(self, thread_id: str, sandbox_id: str, generation: int) -> None:
-        # A request whose caller gave up goes on here: it is listed as creating, then admitting.
+    def _refuse_later_activation_locked(
+        self, thread_id: str, sandbox_id: str, activation_generation: int
+    ) -> None:
+        # A request can wait here until after its caller, and then finds the next turn's sandbox.
         group = self._state.groups.get(sandbox_id)
-        if sandbox_id in self._state.creating or (
-            group is not None
-            and (
-                group.spec.generation != generation
-                or group.spec.thread_id != thread_id
-                or set(group.members) != {thread_id}
-                or group.members[thread_id].last_settled_job_id is not None
-                or self._state.is_admitting_locked(group)
-                or not group.lifecycle.is_quiescent()
-            )
-        ):
-            raise SessionBusy("the sandbox is still being made or used")
+        member = None if group is None else group.members.get(thread_id)
+        if member is not None and member.activation_generation > activation_generation:
+            raise SessionBusy("a later turn has asked for the sandbox")
 
     def _require_room(self, source_id: str, copy_id: str) -> None:
         """Refuse a copy the disk has no room for: a full one would stop every chat's work.

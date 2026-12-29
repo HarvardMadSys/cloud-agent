@@ -85,16 +85,29 @@ _OPEN_RESIDENCY_SQL = """
 _FORGETTING_SQL = "SELECT set_config('agent.forgetting_sandbox', $1, true)"
 
 
-async def _forget_unused_group(conn: Any, thread_id: str, sandbox_id: str) -> None:
+async def _forget_unused_group(
+    conn: Any,
+    thread_id: str,
+    sandbox_id: str,
+    sandbox_generation: int,
+    activation_generation: int,
+) -> bool:
     """Make a chat no turn of which got a sandbox a new one again, which any host may claim.
 
-    Its host has removed what there was of the sandbox. A group with anything on record stays:
-    another chat, a settled turn, a deletion, an event or whatever else refers to it.
+    A group with anything on record stays: another chat, a settled turn, a deletion, an event or
+    whatever else refers to it.
     """
     try:
         async with conn.transaction():
-            if await conn.fetchval(FORGET_UNUSED_MEMBER_SQL, thread_id, sandbox_id) is None:
-                return
+            left = await conn.fetchval(
+                FORGET_UNUSED_MEMBER_SQL,
+                thread_id,
+                sandbox_id,
+                sandbox_generation,
+                activation_generation,
+            )
+            if left is None:
+                return False
             await conn.execute(_FORGETTING_SQL, sandbox_id)
             await conn.execute(
                 "DELETE FROM agent_sandbox_events WHERE sandbox_id = $1 AND source = 'system'",
@@ -104,13 +117,14 @@ async def _forget_unused_group(conn: Any, thread_id: str, sandbox_id: str) -> No
             await conn.execute(_FORGETTING_SQL, "")
     except asyncpg.ForeignKeyViolationError as exc:
         logger.info("unused sandbox %s stays on record: %s", sandbox_id, exc.constraint_name)
-        return
+        return False
     logger.info(
         "chat without a sandbox left its server: thread_id=%s sandbox_id=%s",
         thread_id,
         sandbox_id,
         extra={"event": "unused_sandbox_forgotten"},
     )
+    return True
 
 
 async def _number_turn(conn: Any, thread_id: str, job_id: str) -> int | None:
@@ -697,7 +711,6 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         checkpoint_valid: bool | None = None,
         interrupted: bool = False,
         native_session_id: str | None = None,
-        sandbox_discarded: bool = False,
     ) -> ThreadSandboxRow | None:
         async with self._pool.acquire() as conn, conn.transaction():
             if lost and interrupted:
@@ -775,9 +788,38 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 f"SELECT s.* FROM {THREAD_SANDBOX_SOURCE} WHERE s.thread_id = $1",
                 thread_id,
             )
-            if sandbox_discarded and not lost:
-                await _forget_unused_group(conn, thread_id, shared["sandbox_id"])
         return None if current is None else sandbox_row_to_dict(current)
+
+    @override
+    async def forget_unused_sandbox(
+        self,
+        *,
+        thread_id: str,
+        attempt_id: int,
+        lease_generation: int,
+        sandbox_id: str,
+        sandbox_generation: int,
+        activation_generation: int,
+    ) -> bool | None:
+        async with self._pool.acquire() as conn, conn.transaction():
+            # The attempt keeps every other turn of the chat from starting meanwhile.
+            if not await lock_running_attempt(conn, attempt_id, lease_generation, LockMode.SHARE):
+                return None
+            # The conversation, its membership and its group, in the order of an abandon.
+            await conn.execute(
+                "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", thread_id
+            )
+            held = await conn.fetchval(
+                "SELECT sandbox_id FROM agent_thread_sandbox_memberships "
+                "WHERE thread_id = $1 FOR UPDATE",
+                thread_id,
+            )
+            await conn.execute("SELECT id FROM agent_sandboxes WHERE id = $1 FOR UPDATE", held)
+            if not await attempt_lease_is_live(conn, attempt_id):
+                return None
+            return held is None or await _forget_unused_group(
+                conn, thread_id, sandbox_id, sandbox_generation, activation_generation
+            )
 
     @override
     async def thread_sandbox(self, *, thread_id: str) -> ThreadSandboxRow | None:

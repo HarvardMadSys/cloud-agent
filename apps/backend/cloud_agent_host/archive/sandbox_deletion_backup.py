@@ -788,6 +788,20 @@ class SandboxDeletionBackupService:
             "absent": True,
         }
 
+    def discard_unused(
+        self, thread_id: str, *, sandbox_id: str, generation: int, activation_generation: int
+    ) -> None:
+        """Remove a new chat's sandbox that the control plane has forgotten; never make it again.
+
+        Asking again is safe.
+        """
+        self._supervisor.remove_forgotten(
+            thread_id,
+            sandbox_id,
+            activation_generation=activation_generation,
+            refuse_from_now_on=lambda: self._deleted.add(sandbox_id, generation),
+        )
+
     def _discard_receipt(self, identity: ArchiveIdentity) -> dict[str, Any]:
         uploads = list(self._uploads(self._directory(identity)))
         return {

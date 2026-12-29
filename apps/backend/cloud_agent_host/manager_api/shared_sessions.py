@@ -23,7 +23,6 @@ from cloud_agent_host.manager_api.context import (
 )
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
     SharedAbandonRequest,
-    SharedDiscardRequest,
     SharedForkEndRequest,
     SharedForkRequest,
     SharedIdleStopRequest,
@@ -40,6 +39,7 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
     SharedSandboxIdentityRequest,
     SharedSettleRequest,
     SharedStopTurnRequest,
+    SharedUnusedRequest,
 )
 from cloud_agent_host.manager_api.routing import route
 from cloud_agent_host.resident_launch_config import resident_launch
@@ -427,14 +427,33 @@ class SharedSessionRoutes:
         )
         return asdict(descriptor)
 
+    @route("POST", "/shared-sandboxes/{thread_id}/unused")
+    async def require_unused_sandbox(
+        self, thread_id: str, body: SharedUnusedRequest
+    ) -> dict[str, Any]:
+        """Say that nothing here makes or uses a sandbox that no turn has got; busy otherwise."""
+        await self._context.supervisor_call(
+            lambda owner: owner.require_unused(
+                thread_id,
+                body.sandbox_id,
+                generation=body.generation,
+                activation_generation=body.activation_generation,
+            ),
+            SandboxError,
+        )
+        return {"ok": True}
+
     @route("POST", "/shared-sandboxes/{thread_id}/discard-unused")
     async def discard_unused_sandbox(
-        self, thread_id: str, body: SharedDiscardRequest
+        self, thread_id: str, body: SharedUnusedRequest
     ) -> dict[str, Any]:
-        """Remove what there is of a sandbox that no turn has got; busy if one still may."""
+        """Remove such a sandbox once the control plane has no record of it."""
         await self._context.supervisor_call(
-            lambda owner: owner.discard_unused(
-                thread_id, body.sandbox_id, unused_generation=body.generation
+            lambda _owner: self._context.deletion_backup.discard_unused(
+                thread_id,
+                sandbox_id=body.sandbox_id,
+                generation=body.generation,
+                activation_generation=body.activation_generation,
             ),
             SandboxError,
             ValueError,

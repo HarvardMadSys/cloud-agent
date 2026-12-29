@@ -6328,8 +6328,6 @@ export interface ApiSchemas {
     lost: boolean;
     /** With interrupted, for a chat no turn of which has settled: the session its agent saved the prompt in. */
     native_session_id?: string | null;
-    /** The host has no sandbox of this chat, no turn of which ever got one: another host may take the chat. */
-    sandbox_discarded?: boolean;
     sandbox_generation: number;
   };
   /** Durably reserve this job before its prompt can reach Agent CLI stdin. */
@@ -6341,6 +6339,16 @@ export interface ApiSchemas {
     files_restores_heard?: ApiSchemas['HeardFileRestores'] | null;
     residency_generation: number;
     sandbox_generation: number;
+  };
+  /** The sandbox of a new chat that its released turn did not get. */
+  WorkerSandboxForgetRequest: {
+    activation_generation: number;
+    sandbox_generation: number;
+    sandbox_id: string;
+  };
+  /** Whether the sandbox is off the record, so that its host must remove what it has of it. */
+  WorkerSandboxForgetResponse: {
+    forgotten: boolean;
   };
   /** One native chat session inside a shared retained sandbox group. */
   WorkerSandboxMember: {
