@@ -9,7 +9,6 @@ import asyncpg
 
 from cloud_agent.domain.execution import EVENT_ATTEMPT_ABORTED, FAILED
 from cloud_agent.domain.sandbox_group import GroupState
-from cloud_agent.domain.turn_endings import CONTEXT_LOST, not_run_because
 from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.storage._sql.rows import job_row_to_dict
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
@@ -240,42 +239,6 @@ class ChangedTurn:
     job_id: str
     thread_id: str
     state: str
-
-
-async def fail_unrunnable_follow_ups(
-    conn: Any,
-    *,
-    thread_id: str,
-    cause: str = CONTEXT_LOST,
-) -> list[ChangedTurn]:
-    """Fail a chat's queued turns once its context is LOST: no claim ever takes them.
-
-    ``cause`` completes a sentence: what lost the context. The chat's active goal
-    pauses with it, because a round that failed in the queue asks for no other
-    and the goal would stay active with nothing to run. Every LOST transition
-    calls this in the transaction that fences the sandbox row, holding the
-    conversation's lock.
-    """
-    failed = await conn.fetch(
-        """
-            UPDATE agent_jobs
-            SET state = 'failed', detail = $2, updated_at = NOW()
-            WHERE thread_id = $1 AND state = 'queued'
-            RETURNING id
-            """,
-        thread_id,
-        not_run_because(cause),
-    )
-    if failed:
-        await pause_goal_without_context(conn, thread_id=thread_id, cause=cause)
-    return [ChangedTurn(row["id"], thread_id, FAILED) for row in failed]
-
-
-async def pause_goal_without_context(conn: Any, *, thread_id: str, cause: str) -> None:
-    """Pause a chat's active goal once a turn failed because the context is LOST."""
-    await conn.execute(
-        PAUSE_GOALS_SQL, [thread_id], "context_lost", f"no round can run because {cause}"
-    )
 
 
 #: Take the conversation's row before any of its jobs'. The order is **attempt

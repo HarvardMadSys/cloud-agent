@@ -34,6 +34,7 @@ StoppedInQueue   Cancelled  Pauses if the turn was its round
 ChatsDeleted     Cancelled  Its caller pauses it
 AccessEnded      Cancelled  Its caller pauses it
 RoundsWithdrawn  Cancelled  Its caller writes it
+ContextLost      Failed     Pauses if a turn failed
 ===============  =========  ================================
 
 Both functions run in their caller's transaction and write the turn, its attempt, its chat's
@@ -76,6 +77,7 @@ from cloud_agent.domain.execution import (
 from cloud_agent.domain.goals import GoalReportEnvelope
 from cloud_agent.domain.pending_messages import QUEUE_PAUSED_FAILED
 from cloud_agent.domain.turn_endings import (
+    CONTEXT_LOST,
     Ending,
     Goal,
     Reached,
@@ -85,12 +87,14 @@ from cloud_agent.domain.turn_endings import (
     handed_back,
     how_far,
     lease_expired,
+    not_run_because,
     wait_before_retry,
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.storage._sql.events import insert_events
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.goals import (
+    PAUSE_GOALS_SQL,
     arm_finish_wakeup,
     free_parked_wakeups,
     goal_after_terminal,
@@ -99,9 +103,7 @@ from cloud_agent.storage._sql.hosts import release_host_slot
 from cloud_agent.storage._sql.jobs import (
     ChangedTurn,
     fail_discontinuous_follow_ups,
-    fail_unrunnable_follow_ups,
     lock_conversation_by_job,
-    pause_goal_without_context,
 )
 from cloud_agent.storage._sql.pending_messages import HAND_OVER_AGAIN_SQL, PAUSE_QUEUE_SQL
 from cloud_agent.storage._sql.residency_ends import release_due_residencies
@@ -230,8 +232,21 @@ class RoundsWithdrawn:
     thread_ids: Sequence[str]
 
 
+@dataclass(frozen=True, slots=True)
+class ContextLost:
+    """This chat's context was just lost: no claim ever takes its queued turns.
+
+    Every transition to LOST ends them so in the transaction that fences the sandbox row, and has
+    locked the conversation.
+    """
+
+    thread_id: str
+    #: What lost it, as the end of a sentence.
+    why: str = CONTEXT_LOST
+
+
 #: Why turns end that wait in the queue.
-type QueuedCause = StoppedInQueue | ChatsDeleted | AccessEnded | RoundsWithdrawn
+type QueuedCause = StoppedInQueue | ChatsDeleted | AccessEnded | RoundsWithdrawn | ContextLost
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,6 +289,8 @@ async def end_turns(conn: Any, cause: Finished | QueuedCause) -> Ended | list[Ch
             return await _cancel_with_access(conn, cause)
         case RoundsWithdrawn():
             return await _withdraw_rounds(conn, cause)
+        case ContextLost():
+            return await _fail_without_context(conn, cause)
 
 
 @overload
@@ -370,7 +387,7 @@ async def _fail_turns_behind(
 ) -> list[ChangedTurn]:
     """Fail the turns behind an ended one that can never run."""
     if ending.chat_ends is not None:
-        return await fail_unrunnable_follow_ups(conn, thread_id=thread_id, cause=ending.chat_ends)
+        return await _fail_without_context(conn, ContextLost(thread_id, ending.chat_ends))
     return await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
 
 
@@ -632,7 +649,7 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Ended | None:
         failed = await _fail_turns_behind(conn, ending, job_id=job_id, thread_id=thread_id)
         if this_failed and not failed:
             # An owner's message stops the goal too, as one that failed behind it would have.
-            await pause_goal_without_context(conn, thread_id=thread_id, cause=ending.chat_ends)
+            await _pause_goal_without_context(conn, ContextLost(thread_id, ending.chat_ends))
     if current and ending.state == CANCELLED:
         await _tell_goal(conn, ending, job_id=job_id, thread_id=thread_id)
         if ending.chat_ends is None:
@@ -834,7 +851,7 @@ async def _lose_member_context(
         if released is not None:
             cleanup_residency = dict(released)
     await _lose_attempt_context(conn, cause.attempt_id)
-    failed += await fail_unrunnable_follow_ups(conn, thread_id=cause.thread_id)
+    failed += await _fail_without_context(conn, ContextLost(cause.thread_id))
     return cleanup_residency
 
 
@@ -913,3 +930,33 @@ async def _withdraw_rounds(conn: Any, cause: RoundsWithdrawn) -> list[ChangedTur
         cause.thread_ids,
     )
     return [ChangedTurn(row["id"], row["thread_id"], CANCELLED) for row in rows]
+
+
+async def _fail_without_context(conn: Any, cause: ContextLost) -> list[ChangedTurn]:
+    """Fail the chat's queued turns, and pause its active goal with them.
+
+    A round that failed in the queue asks for no other, so the goal would stay active with nothing
+    to run.
+    """
+    failed = await conn.fetch(
+        """
+        UPDATE agent_jobs
+        SET state = 'failed', detail = $2, updated_at = NOW()
+        WHERE thread_id = $1 AND state = 'queued'
+        RETURNING id
+        """,
+        cause.thread_id,
+        not_run_because(cause.why),
+    )
+    if failed:
+        await _pause_goal_without_context(conn, cause)
+    return [ChangedTurn(row["id"], cause.thread_id, FAILED) for row in failed]
+
+
+async def _pause_goal_without_context(conn: Any, cause: ContextLost) -> None:
+    await conn.execute(
+        PAUSE_GOALS_SQL,
+        [cause.thread_id],
+        "context_lost",
+        f"no round can run because {cause.why}",
+    )

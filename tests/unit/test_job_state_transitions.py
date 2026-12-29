@@ -28,7 +28,7 @@ UNFINISHED = frozenset({QUEUED, RUNNING})
 SITES = (
     # Each of these is ``WHERE ... state = 'queued'``.
     (LEDGER, "_withdraw_rounds", {QUEUED}, {CANCELLED}),
-    ("_sql/jobs.py", "fail_unrunnable_follow_ups", {QUEUED}, {FAILED}),
+    (LEDGER, "_fail_without_context", {QUEUED}, {FAILED}),
     ("_sql/jobs.py", "fail_discontinuous_follow_ups", {QUEUED}, {FAILED}),
     (LEDGER, "_cancel_with_chats", {QUEUED}, {CANCELLED}),
     (LEDGER, "_cancel_with_access", {QUEUED}, {CANCELLED}),

@@ -15,6 +15,7 @@ from cloud_agent.storage._sql.turn_ledger import (
     RUNNING_TURN_SQL,
     AccessEnded,
     ChatsDeleted,
+    ContextLost,
     Ended,
     Finished,
     HandedBack,
@@ -311,3 +312,11 @@ async def test_a_withdrawn_round_is_the_only_turn_that_ends(scene: _Scene) -> No
     await _another_chat(scene)
     ended = await _ends_queued(scene, RoundsWithdrawn([scene.chat]))
     assert ended == {scene.turn["id"]: "cancelled"}
+
+
+async def test_a_lost_context_names_the_queued_turns_of_its_chat(scene: _Scene) -> None:
+    await scene.later_turn("admitted")
+    behind = await _two_behind(scene)
+    await _another_chat(scene)
+    ended = await _ends_queued(scene, ContextLost(scene.chat))
+    assert ended == dict.fromkeys(behind, "failed")
