@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 01:26+0000\n"
+"POT-Creation-Date: 2026-12-29 03:12+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -178,7 +178,10 @@ msgid ""
 "and compute encryption keys, signing secrets and GitHub App keys. Keys "
 "held in saved settings still need the settings root key to decrypt, and "
 "generating new keys recovers nothing."
-msgstr "在替换机器上，把这个文件用作部署的 `.env`，第一次启动时就能恢复这些密钥。还要保存每个部署根目录下的 `.env`（如果有）以及挂载的凭据文件：源码托管和计算凭据的加密密钥、签名 secret 和 GitHub App 密钥。保存在设置中的密钥仍需设置根密钥才能解密，生成新密钥无法恢复任何东西。"
+msgstr ""
+"在替换机器上，把这个文件用作部署的 `.env`，第一次启动时就能恢复这些密钥。还要保存每个部署根目录下的 "
+"`.env`（如果有）以及挂载的凭据文件：源码托管和计算凭据的加密密钥、签名 secret 和 GitHub App "
+"密钥。保存在设置中的密钥仍需设置根密钥才能解密，生成新密钥无法恢复任何东西。"
 
 #: ../developer/disaster-recovery.md:62
 msgid ""
@@ -430,10 +433,72 @@ msgstr ""
 "#sandbox-archives)）。"
 
 #: ../developer/disaster-recovery.md:196
+msgid "Restore an older database under intact hosts"
+msgstr "在主机完好的情况下恢复较旧的数据库"
+
+#: ../developer/disaster-recovery.md:198
+msgid ""
+"When only the control plane's database is lost, the hosts still hold the "
+"current sandboxes and chat files, and the restored dump is older than "
+"they are. Chats, turns and hosts added after the dump are missing from "
+"the database. Heartbeats remove nothing the database does not know, so "
+"the containers of missing chats stay on their hosts."
+msgstr "如果只丢失了控制平面的数据库，主机上仍有当前的沙箱和对话文件，而恢复的转储比它们旧。转储之后新增的对话、轮次和主机不在数据库里。心跳不会删除数据库不认识的内容，所以这些对话的容器会留在各自的主机上。"
+
+#: ../developer/disaster-recovery.md:204
+msgid ""
+"Each host also remembers a count of the activations and starts of every "
+"chat, and refuses a request with an earlier count, which an older "
+"database sends. The chat's messages then fail. Restore in this order, "
+"with ingress closed:"
+msgstr "每台主机还记着每个对话的激活次数和启动次数，并拒绝计数更早的请求，而较旧的数据库发出的正是这样的请求，对话的消息就会失败。请在入口关闭时按以下顺序恢复："
+
+#: ../developer/disaster-recovery.md:208
+msgid ""
+"Keep the API and the relays stopped, and stop every host stack with "
+"`deploy/host/sandbox_host.sh down`, which waits for running turns. This "
+"clears the counts in the sandbox manager's memory, and its archive "
+"policy, which it does not replace with an older revision."
+msgstr "保持 API 和各中继停止，并用 `deploy/host/sandbox_host.sh down` 停止每台主机的服务，它会等待正在运行的轮次。这会清除 sandbox manager 内存中的计数和归档策略；sandbox manager 不会用较旧的修订版替换已有的归档策略。"
+
+#: ../developer/disaster-recovery.md:212
+msgid ""
+"Restore the dump into the database with the matching root keys, as [above"
+"](#restore-and-verify-before-reopening)."
+msgstr "用匹配的根密钥把转储恢复到数据库，方法见[上文](#restore-and-verify-before-reopening)。"
+
+#: ../developer/disaster-recovery.md:214
+msgid ""
+"Raise the start counts before the API starts. A host keeps the start "
+"count of each sandbox's last [checkpoint](operations.md#restoring-a"
+"-removed-hosts-sandboxes) on disk, so stopping the stack does not clear "
+"it. Name every intact host, and leave out a host whose machine is gone: "
+"its sandboxes can only return from a checkpoint with the same count."
+msgstr "在 API 启动之前提高启动计数。主机会把每个沙箱最近一次[检查点](operations.md#restoring-a-removed-hosts-sandboxes)的启动计数保存在磁盘上，所以停止服务不会清除它。请列出每台完好的主机，不要列出机器已经不在的主机：它的沙箱只能从计数相同的检查点恢复。"
+
+#: ../developer/disaster-recovery.md:226
+msgid ""
+"The checkpoints in the dump then no longer count as current for these "
+"sandboxes, because a host may hold newer files. A sandbox gets a new "
+"checkpoint at its next stop after a start."
+msgstr "之后，转储中的检查点对这些沙箱不再算作最新，因为主机上可能有更新的文件。沙箱在下次启动后再停止时会得到新的检查点。"
+
+#: ../developer/disaster-recovery.md:229
+msgid ""
+"Start the API and the relays, then each host stack with "
+"`deploy/host/sandbox_host.sh activate`. Enroll a host again if it was "
+"enrolled, or got a new credential, after the dump."
+msgstr "启动 API 和各中继，再用 `deploy/host/sandbox_host.sh activate` 启动每台主机的服务。如果某台主机是在转储之后注册的，或在那之后换了新凭据，请重新注册它。"
+
+#: ../developer/disaster-recovery.md:232
+msgid "Continue a chat on each host before you reopen ingress."
+msgstr "重新开放入口之前，在每台主机上继续一个对话。"
+
+#: ../developer/disaster-recovery.md:234
 msgid "Recover a previous artifact release"
 msgstr "恢复到上一个产物发布"
 
-#: ../developer/disaster-recovery.md:198
+#: ../developer/disaster-recovery.md:236
 msgid ""
 "The host deployer is handed one release and does not restore an older "
 "manifest by itself. Keep each previous verified release in its own "
@@ -443,7 +508,7 @@ msgstr ""
 "主机部署程序每次只拿到一个版本，不会自己恢复旧的清单。把之前每个经过验证的版本连同审查过的锁文件，各自放在 `DEPLOY_ROOT` "
 "之外一个不可变的目录中，绝不要用失败的候选版本覆盖它。"
 
-#: ../developer/disaster-recovery.md:203
+#: ../developer/disaster-recovery.md:241
 msgid ""
 "Before rolling back, verify the previous manifest's pinned hash, the "
 "recipe hash, registry digests, platforms and labels, and the deployment "
@@ -462,13 +527,13 @@ msgstr ""
 " `upgrade head`，而 Alembic 会拒绝未知的更新版本，所以要先在隔离环境中对照当前 schema 验证。如果被拒绝，不要删除或"
 " stamp 迁移历史；请使用经过明确测试的兼容配方，或做一次停止所有写入方的完整恢复。"
 
-#: ../developer/disaster-recovery.md:214
+#: ../developer/disaster-recovery.md:252
 msgid ""
 "For a compatible rollback, on **each** machine select its previously "
 "verified directory and stable deployment root:"
 msgstr "确认兼容、准备回滚时，在**每台**机器上指定它之前验证过的发布目录和固定的部署根目录："
 
-#: ../developer/disaster-recovery.md:225
+#: ../developer/disaster-recovery.md:263
 #, python-brace-format
 msgid ""
 "Then run the [phased deployment sequence](releases.md#rolling-out-both-"
@@ -488,3 +553,4 @@ msgstr ""
 "`\"${RECOVERY_RELEASE}/recipe/deploy/host/deploy.sh\"`：准备两台机器，准备数据库，激活主机，再激活控制平面。所有确切代号和隔离检查依然有效。完成后，读取两个"
 " `.deployed-sha` 文件和主机就绪状态，在重新开放流量之前确认保留会话续接和 sandbox manager "
 "访问正常，并把这次事件记为候选版本上线失败，即使上一个版本已重新提供服务。"
+

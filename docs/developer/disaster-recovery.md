@@ -193,6 +193,44 @@ versions, and once a checkpoint or environment snapshot is stored the control
 plane refuses to change the bucket; moving a deployment to another bucket is not
 supported ([Sandbox archives](operations.md#sandbox-archives)).
 
+## Restore an older database under intact hosts
+
+When only the control plane's database is lost, the hosts still hold the current
+sandboxes and chat files, and the restored dump is older than they are. Chats,
+turns and hosts added after the dump are missing from the database. Heartbeats
+remove nothing the database does not know, so the containers of missing chats stay
+on their hosts.
+
+Each host also remembers a count of the activations and starts of every chat, and
+refuses a request with an earlier count, which an older database sends. The chat's
+messages then fail. Restore in this order, with ingress closed:
+
+1. Keep the API and the relays stopped, and stop every host stack with
+   `deploy/host/sandbox_host.sh down`, which waits for running turns. This clears the
+   counts in the sandbox manager's memory, and its archive policy, which it does not
+   replace with an older revision.
+2. Restore the dump into the database with the matching root keys, as
+   [above](#restore-and-verify-before-reopening).
+3. Raise the start counts before the API starts. A host keeps the start count of each
+   sandbox's last [checkpoint](operations.md#restoring-a-removed-hosts-sandboxes) on
+   disk, so stopping the stack does not clear it. Name every intact host, and leave
+   out a host whose machine is gone: its sandboxes can only return from a checkpoint
+   with the same count.
+
+   ```sql
+   UPDATE agent_sandboxes
+   SET start_seq = start_seq + 1000000, restore_checkpoint_id = NULL
+   WHERE host IN ('host-a', 'host-b') AND state NOT IN ('cold', 'restoring');
+   ```
+
+   The checkpoints in the dump then no longer count as current for these sandboxes,
+   because a host may hold newer files. A sandbox gets a new checkpoint at its next
+   stop after a start.
+4. Start the API and the relays, then each host stack with
+   `deploy/host/sandbox_host.sh activate`. Enroll a host again if it was enrolled, or
+   got a new credential, after the dump.
+5. Continue a chat on each host before you reopen ingress.
+
 ## Recover a previous artifact release
 
 The host deployer is handed one release and does not restore an older manifest
