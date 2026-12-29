@@ -23,7 +23,7 @@ from cloud_agent.api._body_limits import (
     payload_too_large,
     read_bounded_body,
 )
-from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
+from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS, database_unavailable
 from cloud_agent.api._sensitive_routes import no_store, no_store_exception
 from cloud_agent.api._workspace_access import _workspace_id, _workspace_not_ready
 from cloud_agent.api.deps import (
@@ -110,7 +110,7 @@ from cloud_agent_shared.subscriptions import is_subscription_source
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
 
-    from cloud_agent.domain.execution import JobRow
+    from cloud_agent.domain.execution import ClaimRow, JobRow
     from cloud_agent.ports import (
         ConversationCommands,
         ConversationQueries,
@@ -137,6 +137,13 @@ CLAIM_HAND_OVER_DEADLINE_S = CLAIM_REQUEST_TIMEOUT_S - 10
 
 #: How long a turn that was handed back stays in the queue before a host may claim it again.
 RELEASE_RETRY_DELAY_S = 30
+
+#: How long past the hand-over's deadline a claim is still given back while the database is out of
+#: reach. It ends before the host drops the request.
+CLAIM_RETURN_S = 8
+
+#: The pause between two tries of it.
+CLAIM_RETURN_PAUSE_S = 0.5
 
 
 class _BoundedTurnResourcesRoute(HostBodyLimitRoute):
@@ -358,6 +365,32 @@ def _failed_for_its_manager(job: JobRow, state: str, failure: SandboxManagerErro
     return not failure.answered or failure.status_code >= 500
 
 
+async def _return_claim(job_store: _WorkerStorage, claim: ClaimRow, *, deadline: float) -> bool:
+    """Give an unused claim back to the queue; whether that was done.
+
+    The outage that failed the hand-over often fails this as well, and the turn would then show as
+    running until its lease ends. So it is tried again while the database is out of reach. The
+    attempt's fence makes a repeat harmless.
+    """
+    until = max(deadline, asyncio.get_running_loop().time()) + CLAIM_RETURN_S
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout_at(until):
+            while True:
+                try:
+                    return await job_store.attempt_commands.release_claim(
+                        job_id=claim["id"],
+                        attempt_id=claim["attempt_id"],
+                        lease_generation=claim["lease_generation"],
+                        reason="claim_failed",
+                        retry_after_seconds=RELEASE_RETRY_DELAY_S,
+                    )
+                except Exception as exc:
+                    if not database_unavailable(exc):
+                        return False
+                await asyncio.sleep(CLAIM_RETURN_PAUSE_S)
+    return False
+
+
 @router.post("/worker/claim", response_model=WorkerClaimResponse | None)
 async def worker_claim(
     body: WorkerClaimRequest,
@@ -419,15 +452,7 @@ async def worker_claim(
             exc_info=True,
             extra={"event": "agent_job_claim_failed", "job_id": claim["id"]},
         )
-        released = False
-        with contextlib.suppress(Exception):
-            released = await job_store.attempt_commands.release_claim(
-                job_id=claim["id"],
-                attempt_id=claim["attempt_id"],
-                lease_generation=claim["lease_generation"],
-                reason="claim_failed",
-                retry_after_seconds=RELEASE_RETRY_DELAY_S,
-            )
+        released = await _return_claim(job_store, claim, deadline=deadline)
         raise typed_error(
             503,
             "claim_failed",
