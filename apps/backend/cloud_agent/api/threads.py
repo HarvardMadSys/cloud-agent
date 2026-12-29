@@ -226,6 +226,7 @@ async def list_agent_side_chats(
     )
     if rows is None:
         raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
     return AgentSideChatsResponse(
         side_chats=[
             AgentSideChat(**{**row, "last_activity_at": _iso(row["last_activity_at"])})
