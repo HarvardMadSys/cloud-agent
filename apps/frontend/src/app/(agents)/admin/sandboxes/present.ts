@@ -1,6 +1,8 @@
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 import { finiteMetric, formatBinaryBytes } from '@/lib/metricFormat';
 
+import { isIdle } from './inventory';
+
 export const STALE_RESOURCE_SECONDS = 90;
 
 /** Each row keeps its own monotonic page receipt time through pagination. */
@@ -78,7 +80,7 @@ export function summarizeSandboxes(observations: SandboxObservation[], nowMs: nu
   };
   for (const { sandbox, observedAtMs } of observations) {
     summary.activeTurns += finiteMetric(sandbox.active_attempt_count) ?? 0;
-    if (!sandbox.active_attempt_count && !sandbox.active_operation_count) summary.idle += 1;
+    if (isIdle(sandbox)) summary.idle += 1;
     summary.sessions += finiteMetric(sandbox.member_count) ?? 0;
     summary.hosts.add(sandbox.host);
     if (sampleFreshness(sandbox, observedAtMs, nowMs).stale) continue;
