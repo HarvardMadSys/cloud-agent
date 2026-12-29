@@ -112,7 +112,7 @@ export const accountAdminEn = english({
   'adminAccounts.explain.resume':
     'Lets the account sign in again; Agent access needs a new approval.',
   'adminAccounts.explain.listed':
-    'Refused while its email is in Administrator email addresses (Admin → Settings → Accounts): remove it there first, or suspend the account.',
+    'Refused while its email is under Always administrators (Admin → Settings → Accounts): remove it there first, or suspend the account.',
   'adminAccounts.heading.details': 'Details',
   'adminAccounts.heading.decision': 'Decision',
   'adminAccounts.heading.notes': 'Notes',
@@ -317,6 +317,29 @@ export const accountAdminEn = english({
   'adminAccounts.mail.untilThen': 'You can cancel it until then.',
   'adminAccounts.mail.back': 'Back',
   'adminAccounts.mail.doubt': 'An earlier attempt may already have been sent.',
+  'adminAccounts.mail.from': 'From',
+  'adminAccounts.mail.doubtRepeatable':
+    'An earlier attempt may already have been sent. If it was, sending it again does not send it twice.',
+  'adminAccounts.mail.gone':
+    'An earlier version of this announcement was already accepted. Sending this one is another email.',
+  'adminAccounts.mail.otherGone':
+    'An earlier version of this announcement was already accepted, so this one was not sent.',
+  'adminAccounts.mail.wasCancelled':
+    'An earlier attempt was accepted and then cancelled, so nothing was sent. Send it again to make a new one.',
+  'adminAccounts.mail.peopleUnread': 'The number of people could not be read.',
+  'adminAccounts.mail.failedCount': '{count} not confirmed',
+  'adminAccounts.mail.accepted': 'Accepted by the mail server',
+  'adminAccounts.mail.acceptedAbout':
+    'An accepted email may still be returned or filtered on its way. One that was not confirmed was refused, or the connection broke before the answer, so it may have arrived.',
+  'adminAccounts.mail.skippedCount': '{count} skipped, the address is no longer in use',
+  'adminAccounts.mail.erasedCount': '{count} erased since, outcome not kept',
+  'adminAccounts.mail.pendingCount': '{count} waiting',
+  'adminAccounts.mail.alreadySent':
+    'An earlier attempt had already sent this announcement. Nothing was sent again.',
+  'adminAccounts.mail.alreadyFailed':
+    'An earlier attempt had already tried to send this announcement, and the mail server confirmed none of it. Nothing was sent again.',
+  'adminAccounts.mail.acceptedOf': '{sent} of {count}',
+  'adminAccounts.mail.unread': 'Could not be read',
   'adminAccounts.mail.lookFirst': 'Look before you send it again:',
   'adminAccounts.mail.nobodyNow': 'Nobody matches this choice any more, so nothing was sent.',
   'adminAccounts.mail.discard': 'Discard draft',
@@ -351,11 +374,11 @@ export const accountAdminEn = english({
   'adminAccounts.mail.status.scheduled': 'Scheduled',
   'adminAccounts.mail.status.sending': 'Sending',
   'adminAccounts.mail.status.sent': 'Sent',
-  'adminAccounts.mail.status.failed': 'Failed',
+  'adminAccounts.mail.status.failed': 'Not confirmed',
   'adminAccounts.mail.status.cancelled': 'Cancelled',
   'adminAccounts.mail.recipient.pending': 'Waiting',
-  'adminAccounts.mail.recipient.sent': 'Sent',
-  'adminAccounts.mail.recipient.failed': 'Failed',
+  'adminAccounts.mail.recipient.sent': 'Accepted',
+  'adminAccounts.mail.recipient.failed': 'Not confirmed',
   'adminAccounts.mail.recipient.skipped': 'Skipped',
   'adminAccounts.list.more': 'Show more {what}',
 

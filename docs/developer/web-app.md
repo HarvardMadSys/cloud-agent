@@ -755,7 +755,8 @@ icon all read one state, derived from the turn's row and its records (`runState.
 is **Finishing** from the agent CLI's closing `result` record until the job
 ends, while the platform saves the workspace. **Stop** is a secondary button
 with a square for its icon, so it does not compete with the message box's send
-button, and it stays until the run has ended.
+button, and it stays until the run has ended. On a phone it is in the message
+box instead, and in the header only while no message box shows.
 
 Left of the pill, the context meter shows the input size of the main agent's
 latest finished request, such as `38.8K / 200K · 19%`, and opens the Context
@@ -861,8 +862,8 @@ model and reasoning pickers, and **Steer now** or Send. The row is a size
 container (`composer-controls` in `composer.css`). From 640px, in a composer
 narrower than 36rem, as beside the workspace or the inspector, it hides the
 words that repeat a control's name, such as **Reasoning** and **Auto only**,
-and cuts the model's name short, so the row does not wrap. A phone keeps two
-rows.
+and cuts the model's name short, so the row does not wrap. On a phone the box is
+one row ([On a phone](#on-a-phone)).
 
 The message box starts at one line, grows to eight and then scrolls. Its
 popovers (the **+** menu, **Prompt options**, the model and the reasoning
@@ -2212,7 +2213,7 @@ The Git tab says there are no changes only after a read of the workspace found
 none. While its first read is on the way it says it is loading. When the turn's
 workspace cannot be read yet, as before a host takes the turn, it says
 **Workspace not ready** and that the changes show once it is ready. The host
-returns at most 2 MiB of a Git read (the **Command output size limit** host
+returns at most 2 MiB of a Git read (the **Largest command output** host
 setting). A larger diff, such as thousands of generated files or one very large
 file, is answered with 413, and the tab says the changes are too large to
 preview there. It offers **Open Files**, whose **Changes** list names every
@@ -2698,6 +2699,45 @@ Return on a touch screen breaks the line in a message box, and **Send** or
 **Run** sends it: a message starts a run and cannot be taken back. Command or
 Control with Return still sends from a keyboard attached to it (`enterSends` in
 `composerKeys.ts`).
+
+Back closes what is open over the page before it leaves the page, one thing for
+one press: a dialog, a list inside a sheet, the task list, the workspace, the
+to-dos and subagents, a step's details, a subagent's conversation, and the
+Trajectory or Context tab, from which it goes to Chat. Whatever opens over a
+page says so with `useBackCloses(open, close)`
+([`backCloses.ts`](../../apps/frontend/src/lib/backCloses.ts)), as every modal
+dialog does already. Each open thing has an entry in the browser's history. One
+closed in another way leaves its entry behind, since taking it out would drop a
+page that is on its way. The next thing to open takes that entry over, and Back
+goes past it.
+
+A phone is a window up to 639px wide, or one as low as a phone held on its side
+([`phoneQuery.ts`](../../apps/frontend/src/lib/phoneQuery.ts)). Styles take it
+as the `phone:` variant, a stylesheet as `@media theme('phone')`, and a component
+that draws something else there reads `usePhone()`.
+
+A task's message box is one row there: the **+** button, the text, and one round
+button at its end (`PhoneMessageActions.tsx`). That button is **Stop** while the
+agent runs, **Send** once there is text, and both when a draft waits for the run
+to end; a box at rest has none. A waiting message's **Send now** steers. The
+**+** button opens a sheet (`PlusSheet.tsx`) with the model, the reasoning level,
+files, skills, MCP servers, SSH servers, the goal and **Prompt options**. The
+sheet's lists open inside it, at the height of its first page. A row that opens
+something else closes the sheet first, since nothing behind it can take the
+focus. A model or level other than the last turn's stands as a chip over the
+text, and its cross goes back.
+
+A question of the agent's is a card over the box in place of a dialog, at most
+half as high as the page, with its options scrolling and its two buttons in view.
+It takes no focus, since that would open the keyboard, and its title folds it.
+One message that waits is one line that starts with **Next**; more fold into a
+line with their number.
+
+A dialog with `sheet` rises from the foot of a window narrower than 900px and
+goes back there (`.ui-sheet-panel` in `motion.css`, `exitGhost.tsx`). Its lists
+are the cards and rows of
+[`SheetList.tsx`](../../apps/frontend/src/components/ui/SheetList.tsx), on the
+`cards` ground of `DialogFrame`.
 
 ## Buttons
 

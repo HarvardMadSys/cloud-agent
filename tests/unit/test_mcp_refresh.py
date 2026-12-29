@@ -10,9 +10,9 @@ import pytest
 
 from cloud_agent.mcp import refresh
 from cloud_agent.mcp.host import HostError
-from cloud_agent.mcp.net_policy import EgressPolicy
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.mcp.transports import TransportError
+from cloud_agent.outbound.addresses import EgressPolicy
 
 _KEY = "refresh-test-encryption-key"
 

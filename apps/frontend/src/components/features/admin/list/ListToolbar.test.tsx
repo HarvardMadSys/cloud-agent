@@ -360,6 +360,32 @@ describe('ticked rows', () => {
     expect(actions[3].onSelect).toHaveBeenCalledExactlyOnceWith(more);
   });
 
+  it('hold the actions while other rows are read, and keep the focus where it is', () => {
+    const actions = ['Stop', 'Remove'].map((label) => ({ label, onSelect: vi.fn() }));
+    const at = (held: boolean) => (
+      <List selection={{ count: 2, actions, held, onClear: vi.fn() }} />
+    );
+    const { rerender } = render(at(false));
+    const more = screen.getByRole('button', { name: 'More' });
+    fireEvent.click(more);
+    screen.getByRole('menuitem', { name: 'Remove' }).focus();
+    rerender(at(true));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(more).toHaveFocus();
+    for (const name of ['Stop', 'Remove', 'More']) {
+      const button = screen.getByRole('button', { name });
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(button);
+      fireEvent.keyDown(button, { key: 'ArrowDown' });
+    }
+    expect(screen.queryByRole('menu')).toBeNull();
+    for (const { onSelect } of actions) expect(onSelect).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeEnabled();
+    rerender(at(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(actions[0].onSelect).toHaveBeenCalledOnce();
+  });
+
   it('put what can be done with them in the place of the bar', () => {
     const onClear = vi.fn();
     const actions = [{ label: 'Stop', onSelect: vi.fn() }];

@@ -22,16 +22,16 @@ import httpx
 
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
 from cloud_agent.domain.loop_passes import pass_recorder
-from cloud_agent.mcp.net_policy import protected_policy
-from cloud_agent.mcp.network_failure import network_failure
-from cloud_agent.mcp.tls import shared_tls_context
-from cloud_agent.mcp.transports import TransportError, guard_target, pinned_transport
+from cloud_agent.outbound.addresses import EndpointRejected, checked_endpoint, protected_policy
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
+from cloud_agent.outbound.network_failure import network_failure
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.sandbox_manager.sandbox_manager_routing import refuses_our_credential
 from cloud_agent.settings import integer_setting, number_setting, setting_env
 from cloud_agent.tokens import ENV_SIGNING_SECRET, signing_key_configured
 
 if TYPE_CHECKING:
-    from cloud_agent.mcp.net_policy import NormalizedEndpoint
+    from cloud_agent.outbound.addresses import NormalizedEndpoint
     from cloud_agent.ports import HostPoolRepository
 
 logger = logging.getLogger(__name__)
@@ -55,22 +55,22 @@ async def guard_webhook(url: str) -> NormalizedEndpoint:
     """
     try:
         async with asyncio.timeout(WEBHOOK_TIMEOUT_S):
-            return await guard_target(url, protected_policy(allow_plain_http=True))
-    except TransportError as exc:
+            return await checked_endpoint(url, protected_policy(allow_plain_http=True))
+    except EndpointRejected as exc:
         raise WebhookRefused(str(exc)) from None
     except TimeoutError:
         raise WebhookRefused("the webhook's host was not resolved in time") from None
 
 
-#: The deployment cannot hand any turn to a host: its host and worker signing key is empty, and
+#: The deployment cannot hand any turn to a host: its server signing key is empty, and
 #: every claim is refused.
 EXECUTION_UNCONFIGURED = "execution_unconfigured"
 
 
 #: What an operator is told to do about it, in the log line.
 _UNCONFIGURED_FIX = (
-    "no agent turn can start: the host and worker signing key is empty; save it in "
-    "Admin > Settings (Host and worker signing key)"
+    "no agent turn can start: the server signing key is empty; save it in "
+    "Admin > Settings (Server signing key)"
 )
 
 
@@ -297,7 +297,7 @@ async def send_test_alert() -> AlertAnswer:
         status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
         return AlertAnswer(False, f"Not delivered: {delivery_failure(exc)}.", status)
     if response is None:
-        return AlertAnswer(False, "Nothing was sent: no alert webhook URL is saved.")
+        return AlertAnswer(False, "Nothing was sent: no alert webhook is saved.")
     return AlertAnswer(
         True,
         f"Delivered: the receiver answered {_status_words(response.status_code)}.",
@@ -343,10 +343,8 @@ async def _post(payload: dict[str, object]) -> httpx.Response | None:
     async with asyncio.timeout(WEBHOOK_DELIVERY_TIMEOUT_S):
         endpoint = await guard_webhook(url)
         async with (
-            httpx.AsyncClient(
-                timeout=WEBHOOK_TIMEOUT_S,
-                follow_redirects=False,
-                transport=pinned_transport(verify=shared_tls_context()),
+            outbound_client(
+                AddressPolicy.USER_NAMED, timeout=WEBHOOK_TIMEOUT_S, verify=shared_tls_context()
             ) as client,
             client.stream("POST", endpoint.url, json=payload) as response,
         ):

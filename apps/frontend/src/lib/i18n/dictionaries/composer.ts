@@ -8,6 +8,7 @@ export const composerEn = {
   'composer.options': 'Prompt options',
   'composer.followUp': 'Add a follow-up',
   'composer.followUpPlaceholder': 'Add a message for the agent, / for commands',
+  'composer.phonePlaceholder': 'Message',
   'composer.sandboxAsleep': 'Sending restarts the sandbox with its files.',
   'composer.continueRepository':
     'This task can’t take more messages. A new task keeps its repository, agent and model, but not this conversation or changes that weren’t pushed.',

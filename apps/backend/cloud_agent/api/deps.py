@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hmac
 import os
-from typing import TYPE_CHECKING, Any, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from fastapi import Depends, Header, HTTPException, Request
 
@@ -40,18 +40,11 @@ if TYPE_CHECKING:
 
     from cloud_agent.accounts.agent_access import AgentAccess
     from cloud_agent.accounts.directory import LocalOwnerDirectory
-    from cloud_agent.ports import AuditRepository
     from cloud_agent.ports.accounts import BrowserState, SessionOwner
     from cloud_agent.storage.assembly import Storage
     from cloud_agent.workers.job_event_signal import JobEventSignal
     from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
     from cloud_agent.workers.work_signal import WorkSignal
-
-
-class _Audited(Protocol):
-    """What recording an admin action reaches the store for."""
-
-    audit: AuditRepository
 
 
 # The providers that only read a service are ``async def``: FastAPI runs a plain
@@ -427,7 +420,7 @@ def get_client_ip(request: Request) -> str:
 
 
 async def log_admin_action(
-    store: _Audited | None,
+    store: Storage | None,
     admin_ip: str,
     action: str,
     details: dict[str, Any] | None = None,

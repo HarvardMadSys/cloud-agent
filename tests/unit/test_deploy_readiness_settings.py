@@ -148,4 +148,4 @@ async def test_preactivation_stops_without_a_signing_key(monkeypatch, capsys):
     assert not await deploy_readiness.wait_for_shared_live(
         timeout_seconds=10, interval_seconds=1, expected_deployment_sha="target-sha"
     )
-    assert "host and worker signing key" in capsys.readouterr().err
+    assert "server signing key" in capsys.readouterr().err

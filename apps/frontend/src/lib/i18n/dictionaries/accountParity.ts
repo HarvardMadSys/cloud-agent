@@ -59,7 +59,7 @@ export const accountParityEn = english({
   'setup.stepServer': 'First server',
   'setup.siteTitle': 'Confirm the site address',
   'setup.siteDescription': 'Use the address people type to open this site.',
-  'setup.siteUrl': 'Web app URL',
+  'setup.siteUrl': 'Web address',
   'setup.siteAbout':
     'Links in account emails lead to this address, and sign-in and connection callbacks must come from it. You can change it later in Admin → Settings.',
   'setup.siteHint': 'For example https://agent.example.edu',

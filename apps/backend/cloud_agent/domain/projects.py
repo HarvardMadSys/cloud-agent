@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.source_control import REPO_PATTERN
@@ -16,6 +16,8 @@ if TYPE_CHECKING:
 PROJECT_ID_PATTERN = r"^aproj_[0-9a-f]{16}$"
 MAX_PROJECT_REPOSITORIES = 10
 MAX_PROJECT_NAME_LENGTH = 80
+#: What becomes of a deleted project's conversations.
+ProjectConversationsAction = Literal["keep", "archive", "delete"]
 MOUNT_PATH_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,139}$"
 
 _REPO_RE = re.compile(REPO_PATTERN)

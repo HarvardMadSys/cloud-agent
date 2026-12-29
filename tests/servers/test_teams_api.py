@@ -273,6 +273,38 @@ async def test_approval_requires_the_applicants_current_admission(app):
     repository.decide_join_request.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("path", "body", "decides"),
+    [
+        ("join-requests/atjr_1/decision", {"approve": True}, "decide_join_request"),
+        (
+            "transfer-ownership",
+            {"user_id": "bob", "expected_revision": 3},
+            "transfer_ownership",
+        ),
+    ],
+)
+async def test_nobody_is_admitted_whose_account_cannot_be_read(app, path, body, decides):
+    repository = app.state.repository
+    repository.get_join_request.return_value = APPLICANT
+    repository.list_members.return_value = [
+        MemberRecord(user_id="bob", first_name="", last_name="", joined_at=NOW, role="member")
+    ]
+    # The owner who asks is read, so the request passes the route's own check.
+    owners = app.state.services.owners
+    owners.agent_access.side_effect = [
+        AgentAccess(allowed=True, permissions=["agent.use"]),
+        OwnerDirectoryError("down"),
+    ]
+
+    response = await call(app, "POST", f"/v1/agent/teams/ateam_1/{path}", json=body)
+
+    assert [c.args for c in owners.agent_access.await_args_list] == [("alice",), ("bob",)]
+    assert response.status_code == 503
+    assert response.json()["error"]["type"] == "unavailable"
+    getattr(repository, decides).assert_not_called()
+
+
 async def test_declining_asks_the_gateway_nothing_about_the_applicant(app):
     repository = app.state.repository
     repository.decide_join_request.return_value = ApplicantRecord(

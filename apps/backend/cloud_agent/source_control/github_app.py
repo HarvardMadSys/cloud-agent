@@ -25,6 +25,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 from cloud_agent.domain.source_control import github_api_url_is_usable, is_ref_name
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
 from cloud_agent.settings import SETTINGS_BY_KEY, number_setting
 from cloud_agent.source_control.github_cache import RepositoryCache
 from cloud_agent.source_control.github_refusals import (
@@ -442,11 +443,13 @@ class GitHubAppCredentials:
         # A call that began before an admin replaced this configuration finishes on a temporary
         # pool; the shared one closes with its last caller.
         if self._retired:
-            async with httpx.AsyncClient(timeout=effective_timeout_s) as client:
+            async with outbound_client(
+                AddressPolicy.CODE_NAMED, timeout=effective_timeout_s
+            ) as client:
                 yield client
             return
         if self._owned is None:
-            self._owned = httpx.AsyncClient(timeout=effective_timeout_s)
+            self._owned = outbound_client(AddressPolicy.CODE_NAMED, timeout=effective_timeout_s)
         else:
             self._owned.timeout = httpx.Timeout(effective_timeout_s)
         self._active_http += 1

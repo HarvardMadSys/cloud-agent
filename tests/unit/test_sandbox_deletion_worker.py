@@ -443,7 +443,7 @@ async def test_discard_says_which_host_it_waits_for_and_what_ends_the_wait(
         (
             {"host": "host-one", "sandbox_manager_url": "https://private.invalid"},
             "",
-            "control plane has no host and worker signing key",
+            "control plane has no server signing key",
         ),
     ],
 )

@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 from cloud_agent.domain.cursors import cursor_scope, encode_cursor
-from cloud_agent.ports.admin_queries import AdminConversationQueries
 from cloud_agent.schemas.admin_conversations import (
     AdminConversation,
     AdminConversationDetail,
@@ -80,14 +79,16 @@ _FROM = """
 """
 
 
-class PostgresAdminConversationQueries(AdminConversationQueries):
-    """Bounded admin projections, independent of owner-authenticated readers."""
+class PostgresAdminConversationQueries:
+    """Conversations whose turns match a run cohort, and one conversation's turns.
+
+    Bounded admin projections, independent of owner-authenticated readers.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Use the shared Agent database pool."""
         self._pool = pool
 
-    @override
     async def list_conversations(
         self,
         *,
@@ -97,6 +98,11 @@ class PostgresAdminConversationQueries(AdminConversationQueries):
         cursor: ConversationCursor | None,
         limit: int,
     ) -> AdminConversationList:
+        """Conversations ordered by their newest matching turn, then identity.
+
+        A Fork's copied turns match nothing, except that a Fork without a turn
+        of its own is listed by them while ``filters`` names no state.
+        """
         async with read_view(self._pool) as conn:
             rows = await conn.fetch(
                 f"""
@@ -144,7 +150,6 @@ class PostgresAdminConversationQueries(AdminConversationQueries):
             next_cursor=next_cursor,
         )
 
-    @override
     async def detail(
         self,
         thread_id: str,
@@ -155,6 +160,7 @@ class PostgresAdminConversationQueries(AdminConversationQueries):
         cursor: ConversationTurnsCursor | None,
         limit: int,
     ) -> AdminConversationDetail | None:
+        """Keep all turns in context, marking matches instead of hiding siblings."""
         async with read_view(self._pool) as conn:
             header = await conn.fetchrow(
                 f"SELECT {_COLUMNS} {_FROM} WHERE t.id = $1",

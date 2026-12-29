@@ -75,7 +75,7 @@ describe('AdminServersPage', () => {
     );
     expect(screen.queryByLabelText('Claude Code')).not.toBeInTheDocument();
     expect(screen.queryByText('Harness version')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Turn time limit for all servers')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Longest turn for all servers')).not.toBeInTheDocument();
     expect(
       location.compareDocumentPosition(server) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -225,15 +225,11 @@ describe('AdminServersPage', () => {
     mocked.forget.mockResolvedValue(pool([]));
     const confirm = answerConfirmations();
     renderPage();
-    fireEvent.click(await screen.findByText('Unavailable servers and removed Host records'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Forget retired' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Removed 1' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Forget' }));
     await waitFor(() => expect(mocked.forget).toHaveBeenCalledWith('retired'));
-    expect(confirm).toHaveBeenCalledWith(
-      expect.stringContaining('leaves the machine and its files intact'),
-    );
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'machine and its files were not deleted',
-    );
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('The machine and its files stay'));
+    expect(await screen.findByText('No removed servers.')).toBeInTheDocument();
   });
 
   it('keeps a record visible when retained dependencies block forgetting', async () => {
@@ -243,12 +239,12 @@ describe('AdminServersPage', () => {
     );
     answerConfirmations();
     renderPage();
-    fireEvent.click(await screen.findByText('Unavailable servers and removed Host records'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Forget retired' }));
-    expect(await screen.findByRole('status')).toHaveTextContent(
+    fireEvent.click(await screen.findByRole('button', { name: 'Removed 1' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Forget' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
       'Retained sandboxes block forgetting.',
     );
-    expect(screen.getByRole('button', { name: 'Forget retired' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Forget' })).toBeInTheDocument();
   });
 
   it('warns when the pinned host has gone quiet', async () => {
