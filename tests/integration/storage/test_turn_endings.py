@@ -944,6 +944,16 @@ async def reap_reserved(scene: _Scene) -> None:
 
 
 @_ending
+async def reap_reserved_access_ended(scene: _Scene) -> None:
+    """The lease of a turn with a reserved sandbox expires after its owner's access ended."""
+    await scene.later_turn("reserved")
+    await scene.access_ends()
+    await scene.expire()
+    async with scene.ending():
+        await scene.reap("cancelled")
+
+
+@_ending
 async def reap_admitted(scene: _Scene) -> None:
     """The lease expires after the prompt was admitted."""
     await scene.later_turn("admitted")
