@@ -27,5 +27,5 @@ export const forkRefusedEn = english({
   'fork.refused.pointTooFar':
     'This chat is too long to fork at this message. Fork it at an earlier message instead.',
   'fork.refused.pointUnknown':
-    "This chat cannot be forked at this message, because the agent's own history does not match the chat. You can go on with the chat, and fork it at a message sent from now on.",
+    "This chat cannot be forked at this message, because the agent's own history does not match the chat. You can go on with the chat. A Fork at another message, such as the newest, may still work.",
 });

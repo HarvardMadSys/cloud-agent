@@ -23,5 +23,5 @@ export const forkRefusedZhCN: Record<keyof typeof forkRefusedEn, string> = {
     '这个对话的一次 Fork 仍在进行。如果它中断了，这个对话会在约 15 分钟内恢复可用；如果装有插件，则在约 25 分钟内。',
   'fork.refused.pointTooFar': '这个对话太长，无法在这条消息处 Fork。请改为在更早的消息处 Fork。',
   'fork.refused.pointUnknown':
-    '无法在这条消息处 Fork，因为 Agent 自己的历史与这个对话不一致。你可以继续这个对话，并在之后发送的消息处 Fork。',
+    '无法在这条消息处 Fork，因为 Agent 自己的历史与这个对话不一致。你可以继续这个对话。在其他消息处（例如最新的一条）仍可能可以 Fork。',
 };

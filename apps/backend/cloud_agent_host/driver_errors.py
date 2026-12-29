@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from cloud_agent_shared.interrupted_runs import NumberedTurns
+
 
 class DriverError(Exception):
     """Raised when a driver cannot honour a request."""
@@ -63,7 +68,8 @@ class ForkPointUnknown(DriverError):
     def __init__(self) -> None:
         super().__init__(
             "This chat cannot be forked at this message, because the agent's own history does not "
-            "match the chat. You can go on with the chat, and fork it at a message sent from now on."
+            "match the chat. You can go on with the chat. A Fork at another message, such as the "
+            "newest, may still work."
         )
 
 
@@ -79,15 +85,26 @@ class QuestionWriteRefused(DriverError):
     """A queued native answer lost its exact question authority before admission."""
 
 
-def place_in_history(native_turn_no: int, *, prompts: int, numbered: int) -> int:
+def place_in_history(native_turn_no: int, *, prompts: int, numbered: NumberedTurns) -> int:
     """Where turn ``native_turn_no`` is in a history of ``prompts`` prompts.
 
-    ``numbered`` is the chat's highest number. A history with another count lacks a prompt that
-    has a number, or holds one that has none. Nothing tells where, so only the turn that ends it
-    can be found: any other raises :class:`ForkPointUnknown`.
+    A history that holds fewer prompts than the chat has numbers lacks some of its interrupted
+    turns'. The turn is found if it is certain how many of those come before its end: all, none,
+    or as many as leave no other choice. The turn that ends the chat always ends the history.
+    Anything else raises :class:`ForkPointUnknown`. ``claude-session-fork`` and
+    ``http-agent-live-bridge`` have the same rule for the histories that they read.
     """
-    if prompts == numbered:
+    missing = numbered.latest - prompts
+    if missing == 0:
         return native_turn_no
-    if native_turn_no == numbered > prompts > 0:
+    if native_turn_no == numbered.latest > prompts > 0:
         return prompts
-    raise ForkPointUnknown
+    before = min(missing, numbered.interrupted_to)
+    if (
+        missing < 0
+        or missing > numbered.interrupted_to + numbered.interrupted_after
+        or before > max(0, missing - numbered.interrupted_after)
+        or before >= native_turn_no
+    ):
+        raise ForkPointUnknown
+    return native_turn_no - before

@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.container.sandbox import SandboxProcess
+    from cloud_agent_shared.interrupted_runs import NumberedTurns
 
 logger = logging.getLogger(__name__)
 
@@ -707,11 +708,11 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         source_session_id: str,
         operation_id: str,
         source_native_turn_no: int,
-        latest_native_turn_no: int | None = None,
+        numbered: NumberedTurns | None = None,
     ) -> str:
         """Create an OpenCode/Kilo child at one settled native turn.
 
-        Refused if the history does not hold ``latest_native_turn_no`` prompts.
+        Refused if the turn cannot be told from the count of the history's prompts.
         """
         if source_session_id != self.runtime.session_id:
             raise DriverError(f"{self.runtime.name} fork source no longer matches")
@@ -721,7 +722,9 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
                 "id": request_id,
                 "type": "fork",
                 "source_native_turn_no": source_native_turn_no,
-                "latest_native_turn_no": latest_native_turn_no,
+                "latest_native_turn_no": numbered and numbered.latest,
+                "interrupted_to": numbered.interrupted_to if numbered else 0,
+                "interrupted_after": numbered.interrupted_after if numbered else 0,
             }
         )
         response = self._read_until(
