@@ -205,6 +205,11 @@ describe('the filters', () => {
     cleanup();
     render(<List start={{ state: 'running' }} />);
     expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+    cleanup();
+    // A search counts as one.
+    render(<List start={{ state: 'running', q: 'birch' }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(seen).toHaveBeenLastCalledWith({ ...INITIAL, team: '' });
   });
 
   it('close with Escape and with Tab past their end, back to the button', async () => {

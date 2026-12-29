@@ -9,6 +9,7 @@ import { SKELETON_DELAY_MS } from '@/lib/useSkeleton';
 import { ListStale } from './ListHead';
 import { rowOpener } from './listKeyboard';
 import { ListTable, RowLine, RowName, type ListColumn } from './ListTable';
+import { ENGLISH_LIST_WORDS, ListWordsProvider } from './listWords';
 
 vi.mock('next/link', () => ({
   default: ({ children, ...link }: ComponentProps<'a'> & { children: ReactNode }) => (
@@ -210,6 +211,29 @@ describe('the rows', () => {
     expect(onTick).toHaveBeenLastCalledWith(['birch', 'cedar', 'elm'], false);
   });
 
+  it('are drawn a screenful first, again for other rows, but not for more of the same', async () => {
+    const many = (name: string, count: number) =>
+      Array.from({ length: count }, (_, at) => ({ id: `${name}-${at}`, turns: at }));
+    const drawn = () => screen.getAllByRole('rowheader').length;
+    /** One step in each frame. */
+    const drawAll = async () => {
+      for (let frame = 0; frame < 6; frame += 1) await pass(20);
+    };
+    const { rerender } = render(table({ rows: many('birch', 50) }));
+    expect(drawn()).toBeLessThan(50);
+    await drawAll();
+    expect(drawn()).toBe(50);
+    rerender(table({ rows: many('birch', 50) }));
+    expect(drawn()).toBe(50);
+    rerender(table({ rows: many('birch', 60) }));
+    expect(drawn()).toBe(50);
+    await drawAll();
+    rerender(table({ rows: many('elm', 50) }));
+    expect(drawn()).toBeLessThan(50);
+    await drawAll();
+    expect(drawn()).toBe(50);
+  });
+
   it('lose the columns that fold, headings and cells alike', () => {
     render(table());
     expect(screen.getByRole('columnheader', { name: 'Turns' })).toHaveClass('list-phone:hidden');
@@ -294,4 +318,19 @@ it('says over rows from before when they were read, and why not since', () => {
   );
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
   expect(onRetry).toHaveBeenCalledOnce();
+});
+
+it('says an earlier read in the language of the page', () => {
+  const words = {
+    ...ENGLISH_LIST_WORDS,
+    stale: (time: string) => `无法刷新，显示 ${time} 的内容。`,
+    time: { locale: 'zh-CN', unavailable: '不可用' } as const,
+  };
+  vi.setSystemTime(new Date(2026, 11, 28, 20, 30));
+  render(
+    <ListWordsProvider value={words}>
+      <ListStale readAt={new Date(2026, 11, 27, 9, 12).getTime()} reason="" onRetry={vi.fn()} />
+    </ListWordsProvider>,
+  );
+  expect(screen.getByRole('status')).toHaveTextContent('无法刷新，显示 昨天 09:12 的内容。');
 });
