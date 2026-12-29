@@ -57,7 +57,7 @@ class AttachmentLimits(BaseModel):
 
 
 def attachment_max_files() -> int:
-    """Read the current staging and turn quota."""
+    """Read how many files one message can carry."""
     return integer_setting("attachments.max_files")
 
 
@@ -67,8 +67,13 @@ def attachment_max_file_bytes() -> int:
 
 
 def attachment_max_total_bytes() -> int:
-    """Read the combined staging and turn byte quota."""
+    """Read the bytes that the files of one message can total."""
     return integer_setting("attachments.max_total_bytes")
+
+
+def attachment_staged_retention_hours() -> int:
+    """Read how long an upload that no message took is kept."""
+    return integer_setting("attachments.staged_retention_hours")
 
 
 def attachment_max_user_bytes() -> int:

@@ -149,8 +149,6 @@ export interface PickerListProps {
   onChoose: (option: string) => void;
   /** A popup's own close: Escape and Tab call it. A list in a panel leaves them to the panel. */
   close?: () => void;
-  /** Once true, the search field takes focus, or the list where it has none. */
-  focusNow: boolean;
   /** Changes when the surrounding popup is placed or resized, to bring the active row into view. */
   layout?: unknown;
   /**
@@ -182,7 +180,6 @@ export function PickerList({
   groupNotes = {},
   onChoose,
   close,
-  focusNow,
   layout,
   of = '',
   children,
@@ -213,12 +210,6 @@ export function PickerList({
     ? active
     : bestMatch(matches, needle, (option) => optionLabels[option] ?? option);
   const activeId = matches.length ? `${id}-option-${matches.indexOf(current)}` : undefined;
-
-  useLayoutEffect(() => {
-    // A hidden popup cannot take focus; focus only once it is placed.
-    if (!focusNow) return;
-    (searchField.current ?? list.current)?.focus();
-  }, [focusNow]);
 
   useLayoutEffect(() => {
     reveal(scroller.current, activeId);

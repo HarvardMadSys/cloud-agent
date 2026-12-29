@@ -89,7 +89,6 @@ async def _validate_and_entitle(
     user_id: str,
     store: _ProjectsStorage,
     app_credentials: Any | None,
-    already_bound: frozenset[str] = frozenset(),
 ) -> list[ResolvedProjectRepository]:
     try:
         resolved = resolve_project_repositories(
@@ -99,7 +98,7 @@ async def _validate_and_entitle(
         raise typed_error(422, "invalid_project", str(exc)) from exc
     try:
         await require_repositories(
-            [item.repo for item in resolved if item.repo.casefold() not in already_bound],
+            [item.repo for item in resolved],
             lambda repo: require_entitled_repo(
                 repo,
                 user_id,

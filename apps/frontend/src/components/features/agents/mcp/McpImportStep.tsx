@@ -196,7 +196,7 @@ export function McpImportStep({
               type="button"
               disabled={saving}
               onClick={() => edit(EXAMPLES.remote)}
-              className="hover:text-gray-900 dark:hover:text-gray-100"
+              className="hover:text-foreground"
             >
               {t('mcpAdd.json.urlExample')}
             </button>
@@ -204,7 +204,7 @@ export function McpImportStep({
               type="button"
               disabled={saving}
               onClick={() => edit(EXAMPLES.command)}
-              className="hover:text-gray-900 dark:hover:text-gray-100"
+              className="hover:text-foreground"
             >
               {t('mcpAdd.json.commandExample')}
             </button>
@@ -221,7 +221,7 @@ export function McpImportStep({
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"
-          className="block w-full resize-y bg-transparent p-4 font-mono text-xs leading-6 text-gray-900 outline-none focus:ring-2 focus:ring-inset focus:ring-focus dark:text-gray-100"
+          className="block w-full resize-y bg-transparent p-4 font-mono text-xs leading-6 text-foreground max-md:[@media(pointer:coarse)]:text-base outline-none focus:ring-2 focus:ring-inset focus:ring-focus"
         />
       </div>
       <p className="mt-2 text-xs text-secondary">{t('mcpAdd.json.formats')}</p>
@@ -235,7 +235,7 @@ export function McpImportStep({
       ) : null}
       {preview ? (
         <div className="mt-4">
-          <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
+          <p className="text-sm font-medium text-foreground">
             {t(one ? 'mcpAdd.json.foundOne' : 'mcpAdd.json.found', { count })}
           </p>
           {preview.drafts.map((draft) => (
@@ -243,12 +243,12 @@ export function McpImportStep({
               key={draft.label}
               className="mt-3 rounded-xl border border-gray-200 p-3 dark:border-white/10"
             >
-              <p className="break-words text-sm font-medium text-gray-900 dark:text-gray-100">
+              <p className="break-words text-sm font-medium text-foreground">
                 {shownName(t, draft.label)}
               </p>
               <DraftBody draft={draft} />
               {draft.warnings.map((warning) => (
-                <p key={warning} className="mt-2 text-xs text-amber-800 dark:text-amber-300">
+                <p key={warning} className="mt-2 text-xs text-status-warning">
                   {warning}
                 </p>
               ))}

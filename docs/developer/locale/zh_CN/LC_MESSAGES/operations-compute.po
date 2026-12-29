@@ -1947,14 +1947,16 @@ msgstr "**没有确认槽位上限**但仍在上报的服务器，同样最多�
 
 #: ../developer/operations-compute.md:814
 msgid ""
-"**A server short of storage.** Below its [storage reserve](operations.md"
-"#how-full-is-the-sandbox-storage) a server runs its own chats and takes "
-"no new sandbox. The pool sizes it like the others and keeps it while "
-"chats are on it. Its free slots do not count for new chats and restores, "
-"so these make the pool grow."
+"**A server short of storage or memory.** Below its [storage "
+"reserve](operations.md#how-full-is-the-sandbox-storage), or [short of "
+"memory](operations.md#when-a-server-runs-short-of-memory), a server runs "
+"its own chats and takes no new sandbox. The pool sizes it like the others"
+" and keeps it while chats are on it. Its free slots do not count for new "
+"chats and restores, so these make the pool grow."
 msgstr ""
-"**存储空间不足的服务器**。可用空间低于[存储预留](operations.md#how-full-is-the-sandbox-"
-"storage)的服务器只运行自己的对话，不接收新沙箱。池照常确定它的槽位上限，只要上面还有对话就会保留它。它的空闲槽位不计入新对话和恢复可用的槽位，因此这些轮次会使池扩容。"
+"**存储空间或内存不足的服务器**。可用空间低于[存储预留](operations.md#how-full-is-the-sandbox-"
+"storage)，或者[内存不足](operations.md#when-a-server-runs-short-of-"
+"memory)的服务器只运行自己的对话，不接收新沙箱。池照常确定它的槽位上限，只要上面还有对话就会保留它。它的空闲槽位不计入新对话和恢复可用的槽位，因此这些轮次会使池扩容。"
 
 #: ../developer/operations-compute.md:819
 msgid ""
@@ -2964,6 +2966,23 @@ msgstr ""
 "被停止之前移除它，迁移会以已取消结束，并释放替换节点；之后的移除会在迁移结束后完成。如果替换节点已经持有一份副本，控制面会先通过 SSH "
 "询问旧服务器是否仍保有每个沙箱的容器。如果旧服务器没有应答，或者缺少其中一个，它会保留替换节点，操作受阻（`source_silent_copy_kept`）。**Retry**"
 " 会再次询问；如果容器已经不在了，就用需要确认的 **Cancel** 结束。"
+
+#: ../developer/operations-compute.md:1215
+msgid ""
+"The lease settings of the server go along when the Host changes its node:"
+" whether and how the lease is renewed, whether the node is replaced, and "
+"whether this deployment manages it. A change saved while the replacement "
+"is prepared holds on the new node, and one saved after the switch comes "
+"back if the move does. The audit log records it for the new node as a "
+"change by `service:compute-rotation`. Until the old node is released, a "
+"change on the node without the Host is refused with "
+"`allocation_without_its_host`."
+msgstr ""
+"Host 换到另一个节点时，服务器的租约设置会一起转移：是否续期以及如何续期、是"
+"否替换节点，以及是否由本部署管理。准备替换节点期间保存的改动在新节点上仍然"
+"有效；切换之后保存的改动，如果迁移退回，也会随之带回。审计日志会把它记录为"
+" `service:compute-rotation` 对新节点的改动。在旧节点释放之前，对没有 Host "
+"的那个节点的改动会以 `allocation_without_its_host` 拒绝。"
 
 #: ../developer/operations-compute.md:1214
 msgid ""

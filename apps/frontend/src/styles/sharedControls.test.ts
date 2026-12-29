@@ -18,7 +18,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
   },
   {
     name: 'a tint for a tick box or a radio button',
-    use: 'the `accent-color` rule in globals.css',
+    use: 'the `accent-color` rule in elements.css',
     pattern: /[\s"'`:]accent-(?:accent|crimson|\[|(?:gray|blue|red|rose|white|black)\b)/,
     allowed: {},
   },
@@ -177,7 +177,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
   },
   {
     name: 'the touch size a control already has',
-    use: 'the coarse pointer rule in globals.css',
+    use: 'the coarse pointer rule in touch.css',
     // Written out only where the control is made smaller than its own 32px for a mouse.
     pattern:
       /["'`](?=[^"'`]*\bui-(?:button|icon-button|tab|input)\b)(?=[^"'`]*pointer:coarse\)\]:min-h-11)(?![^"'`]*\smin-h-\d)[^"'`]*["'`]/,

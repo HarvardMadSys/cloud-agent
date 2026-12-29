@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fastapi import HTTPException
 from tests.support.model_urls import connection_url
+from tests.support.process_backend import ProcessBackend
 
 from cloud_agent_host import runtime_downloads, runtime_probe
 from cloud_agent_host.bounded_output import ReadyThread
@@ -27,12 +28,8 @@ from cloud_agent_host.container.chat_sandbox_models import (
     MEMBER_TMPFS_ROOT,
     MEMBER_UID_BASE,
 )
-from cloud_agent_host.container.sandbox import (
-    ProcessBackend,
-    SandboxError,
-    SandboxProcess,
-    SandboxSpec,
-)
+from cloud_agent_host.container.sandbox import SandboxError, SandboxProcess, SandboxSpec
+from cloud_agent_host.container.sandbox_commands import SandboxCommands
 from cloud_agent_host.manager_api.workspace_commands import _run_sandbox
 from cloud_agent_host.member_setup import tree_copy
 from cloud_agent_host.member_setup.plugins import run_plugin_command
@@ -87,7 +84,9 @@ class _Container:
         self.manager.backend = SimpleNamespace(
             docker_binary=str(client), uid=os.getuid(), gid=os.getgid(), runtime=None
         )
-        self.manager.exec_capture = self._exec_capture
+        exact: Any = SimpleNamespace(backend=self.manager.backend)
+        self.manager.commands = SandboxCommands(exact)
+        self.manager.commands.exec_capture = self._exec_capture
 
     def _exec_capture(
         self, spec: Any, argv: list[str], *, workdir: str, timeout_s: float, **user: Any

@@ -18,11 +18,7 @@ export async function createGitHubRepository(
 
 export type AgentIntegrationProvider = ApiSchemas['SourceControlProviderResponse']['provider'];
 
-/** The deployment's side of a provider, not the user's connection to it. */
-export type SourceControlLoadStatus = ApiSchemas['SourceControlProviderResponse']['load_status'];
-
-export type AgentIntegrationAccountApi = Sent<ApiSchemas['SourceControlAccount']>;
-
+/** `load_status` is the deployment's side of a provider, not the user's connection to it. */
 export type AgentIntegrationProviderApi = Sent<ApiSchemas['SourceControlProviderResponse']>;
 
 export type AgentIntegrationsApi = Sent<ApiSchemas['SourceControlIntegrationsResponse']>;

@@ -35,13 +35,12 @@ def _context(runtime_id="claude-code", **changes):
         reap_member_processes=lambda *_args, **_kwargs: None,
         # The sandbox's shared browser service, started before every CLI.
         exec_capture=lambda _spec, argv, **_kwargs: subprocess.CompletedProcess(argv, 0, b"", b""),
-        ensure_mcp_helpers=lambda *_args: None,
-        ensure_kilo_mcp_runtime=lambda *_args: None,
         spawn=lambda spec, argv, **kwargs: calls.append({"argv": argv, **kwargs}),
         await_member_launch=lambda spec, **kwargs: None,
         install_tool_hooks=lambda spec, update, **kwargs: calls.append({"hooks": update}),
         exact=HELPER_IN_PLACE,
     )
+    manager.commands = manager
     spec = ChatSandboxSpec(
         thread_id="athr_owner",
         sandbox_id="asbx_group",

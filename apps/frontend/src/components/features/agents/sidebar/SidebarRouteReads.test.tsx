@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentConversationApi, AgentJobApi } from '@/lib/api/agents';
 import type { AgentProjectApi } from '@/lib/api/agents/threads';
 import { jobRow } from '@/test/agentJobs';
+import { readNothingAhead } from '@/test/readNothingAhead';
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -100,6 +101,8 @@ const project = (fields: Partial<AgentProjectApi> = {}): AgentProjectApi => ({
   membership_token: 'members',
   ...fields,
 });
+
+readNothingAhead();
 
 beforeEach(() => {
   resetAgentPush();

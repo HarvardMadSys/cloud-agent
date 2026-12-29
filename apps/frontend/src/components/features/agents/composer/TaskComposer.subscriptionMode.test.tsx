@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createAgentJob, getAgentConfig, listRepoBranches } from '@/lib/api/agents';
 import type { AgentConfigApi } from '@/lib/api/agents';
@@ -19,11 +19,14 @@ import { composerDraftStorageKey } from './useComposerDraft';
 import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
 import { chooseIn, chosen, composerChoices, composerControl } from '@/test/runSettings';
 import { environmentList } from '@/test/environments';
+import '@/test/composerParts';
+import { loadPopupParts } from '@/test/popupParts';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: { id: 'alice' } } }),
+  useSignedInAccount: () => 'alice',
 }));
 vi.mock('@/lib/api/agents', () => ({
   createAgentJob: vi.fn(),
@@ -163,6 +166,8 @@ function savedDraft(): Record<string, unknown> {
   const stored = JSON.parse(localStorage.getItem(composerDraftStorageKey('alice', 'new-task'))!);
   return JSON.parse(stored.value);
 }
+
+beforeAll(loadPopupParts);
 
 beforeEach(() => {
   localStorage.clear();

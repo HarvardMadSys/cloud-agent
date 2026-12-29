@@ -1,570 +1,108 @@
 'use client';
 
-import { StatusText } from '@/components/ui/StatusText';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useId } from 'react';
 
-import { Select } from '@/components/ui/Select';
-import { RowMenu } from '@/components/ui/RowMenu';
-import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { SettingRow } from '@/components/features/admin/values/SettingRow';
+import type { SettingField } from '@/components/features/admin/values/types';
+import { idOf, sameValue } from '@/components/features/admin/values/words';
+import { Disclosure } from '@/components/ui/Disclosure';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { useReportPending } from '../AdvancedSettings';
 import type { ApplicationSettingsState } from './ApplicationSettings';
-import {
-  afterEdit,
-  afterReset,
-  placeRefusals,
-  withRefusal,
-  withoutRefusalOf,
-  type Changes,
-  type Refused,
-  type Review,
-} from './settingRefusals';
-import { CHANGED_SINCE_REVIEW, ReviewChangesDialog, type ReviewRow } from './ReviewChangesDialog';
-import { CardHeading, ReviewFooter } from './ReviewedEditing';
-import {
-  ISSUER_KEY,
-  IssuerChangeImpact,
-  unlinkedIssuer,
-  useProviderLinks,
-} from './IssuerChangeImpact';
-import { SettingAbout } from './SettingHelp';
-import {
-  ChangedMark,
-  SAVED_VALUE,
-  SETTING_GROUP,
-  SETTING_LABEL,
-  SETTING_ROW,
-  WasValue,
-} from './settingRows';
-import { secretsToEnterAgain } from './settingSecrets';
-import { namedOptions, parseValue, valueLabel } from './settingValues';
-import { WEB_APP_URL, webAppUrlWarning } from './webAppUrl';
+import { savedIn } from './applicationFields';
+import { SETTING_GROUP, SETTING_GROUP_HEAD } from './settingRows';
 
-const INPUT_CLASS = 'ui-input w-full disabled:cursor-not-allowed disabled:opacity-50';
-const BUTTON_CLASS = 'ui-button ui-button-secondary';
-const GITHUB_APP_PRIVATE_KEY = 'github_app_private_key';
-const NOT_READ =
-  'The current settings could not be read, so the values above may be out of date. Go back to editing and select Retry application settings.';
+/** The id of a setting's control. An address with it, as `#…`, opens the setting. */
+export const controlId = (key: string) => `application-setting-${key}`;
 
-/**
- * Says which key takes precedence, without claiming that every process has applied it or that a
- * mounted file is readable.
- */
-function keySourceNote(key: string, configured: boolean): string {
-  return key === GITHUB_APP_PRIVATE_KEY && configured
-    ? ' The saved key takes precedence over a mounted one.'
-    : '';
-}
-
-/** A reset saves the default. */
-function savedAndNext(review: Review, definition: AdminSettingDefinition) {
-  return {
-    current: review.snapshot.values[definition.key] ?? definition.default,
-    next: review.changes[definition.key] ?? definition.default,
-  };
-}
-
-function unlinkedByReview(review: Review): string | null {
-  const definition = review.snapshot.definitions.find((field) => field.key === ISSUER_KEY);
-  if (!definition || !(ISSUER_KEY in review.changes)) return null;
-  const { current, next } = savedAndNext(review, definition);
-  return unlinkedIssuer(ISSUER_KEY, current, next);
-}
-
-/** `issuerNote` goes under a change of the Issuer that unlinks accounts. */
-function reviewRows(review: Review, issuerNote: ReactNode): ReviewRow[] {
-  return Object.entries(review.changes).flatMap(([key, value]) => {
-    const definition = review.snapshot.definitions.find((field) => field.key === key);
-    if (!definition) return [];
-    const { current, next } = savedAndNext(review, definition);
-    return [
-      {
-        key,
-        label: definition.label,
-        current: definition.secret
-          ? review.snapshot.secret_configured[key]
-            ? 'Configured · hidden'
-            : 'Not configured'
-          : valueLabel(key, current) || '(empty)',
-        next: definition.secret
-          ? value === null
-            ? 'Not configured — secret will be cleared'
-            : 'New secret · hidden'
-          : valueLabel(key, next) || '(empty) — this setting will be cleared',
-        nextHeading: value === null ? 'Default value' : undefined,
-        note: key === WEB_APP_URL ? webAppUrlWarning(next) : key === ISSUER_KEY ? issuerNote : null,
-      },
-    ];
-  });
-}
-
-function ReviewChanges({
-  review,
-  settings,
-  refusal,
-  onClose,
-  onConfirm,
-  returnFocus,
-}: {
-  review: Review;
-  settings: ApplicationSettingsState;
-  refusal: string | null;
-  onClose: () => void;
-  onConfirm: () => void;
-  returnFocus: React.RefObject<HTMLElement>;
-}) {
-  // A newer read means settings were saved since the review opened.
-  const stale = !!settings.snapshot && settings.snapshot.revision !== review.snapshot.revision;
-  const unread = !settings.confirmed && settings.loadError !== null;
-  const reset = review.reset;
-  const unlinked = unlinkedByReview(review);
-  const links = useProviderLinks(unlinked);
-  return (
-    <ReviewChangesDialog
-      rows={reviewRows(review, unlinked ? <IssuerChangeImpact {...links} /> : null)}
-      busy={settings.busy}
-      held={links.counting || !settings.confirmed}
-      onClose={onClose}
-      onConfirm={onConfirm}
-      returnFocus={returnFocus}
-      reset={!!reset}
-      title={reset ? (reset.secret ? 'Clear saved secret?' : 'Restore default value?') : undefined}
-      description={
-        reset?.secret
-          ? 'Features that use it may stop working until a new one is saved.'
-          : undefined
-      }
-      confirmLabel={reset ? (reset.secret ? 'Clear secret' : 'Restore default') : undefined}
-      stale={stale ? CHANGED_SINCE_REVIEW : unread ? NOT_READ : null}
-      refusal={refusal}
-    />
-  );
-}
-
-function fieldWarning(key: string, value: string): string | null {
-  return key === WEB_APP_URL ? webAppUrlWarning(value) : null;
-}
-
-function FieldWarning({ id, warning }: { id: string; warning: string | null }) {
-  if (!warning) return null;
-  return (
-    <p id={`${id}-warning`} className="mt-2 break-words text-xs leading-5 text-status-warning">
-      {warning}
-    </p>
-  );
-}
-
-function describedBy(
-  id: string,
-  error: string | undefined,
-  warning: string | null,
-): string | undefined {
-  return (
-    [warning && `${id}-warning`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
-  );
-}
-
-/** Named choices, or the server's own with any unlisted value kept. */
-function selectOptions(field: AdminSettingDefinition, value: string, saved: string) {
-  const named = namedOptions(field.key, saved);
-  if (named || !field.choices?.length) return named;
-  return [
-    ...(field.choices.includes(value) ? [] : [{ value, label: value }]),
-    ...field.choices.map((choice) => ({ value: choice, label: choice || '(empty)' })),
-  ];
-}
-
-/** A model id is one token, so the free-text line toggle stays off it, as off a dropdown. */
-function offersMultiline(field: AdminSettingDefinition, showInput: boolean): boolean {
-  return (
-    showInput && field.kind === 'string' && !field.choices?.length && !namedOptions(field.key, '')
-  );
-}
-
-function savedIfChanged(
-  field: AdminSettingDefinition,
-  changed: AdminSettingDefinition[],
-  saved: string,
-  configured: boolean,
-): string | null {
-  if (!changed.includes(field)) return null;
-  if (field.secret) return configured ? 'configured' : 'not configured';
-  return valueLabel(field.key, saved) || '(empty)';
-}
-
-export function ApplicationSettingGroup({
-  title,
-  fields,
-  settings,
-  onPendingChange,
-}: {
+interface GroupProps {
   title: string;
-  fields: AdminSettingDefinition[];
+  fields: SettingField[];
   settings: ApplicationSettingsState;
-  /** Told while the editor holds an unsaved change or an error, which must stay in view. */
-  onPendingChange?: (title: string, pending: boolean) => void;
-}) {
-  const { snapshot, saved, busy, save, isSettingVisible, setGoverningDraft, clearGoverningDrafts } =
-    settings;
-  const [editing, setEditing] = useState(false);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [replacing, setReplacing] = useState<Record<string, boolean>>({});
-  const [multiline, setMultiline] = useState<Record<string, boolean>>({});
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [review, setReview] = useState<Review | null>(null);
-  // Why the server last refused each save of this group, or of one field's default, kept until an
-  // edit or a save answers it.
-  const [refusals, setRefusals] = useState<Refused[]>([]);
-  const previousSaved = useRef(saved);
-  const editButton = useRef<HTMLButtonElement>(null);
-  const returnFocus = useRef<HTMLElement | null>(null);
-  const form = useRef<HTMLFormElement>(null);
-  const groupId = useId();
-  const incoming = (field: AdminSettingDefinition) =>
-    field.secret ? '' : String(snapshot?.values[field.key] ?? field.default);
-  // Fields of an unselected provider or a disabled feature are not shown. Their drafts are kept for
-  // switching back, but never counted or submitted.
-  const shown = fields.filter((field) => isSettingVisible(field.key));
-  const changed = shown.filter(
-    (field) =>
-      !field.read_only && drafts[field.key] !== undefined && drafts[field.key] !== incoming(field),
+  /** Where the settings are in the console. Setup has no address to give. */
+  address?: string;
+}
+
+/** Those of `fields` that apply: a provider that is not chosen has none. */
+function useShown({ fields, settings }: Pick<GroupProps, 'fields' | 'settings'>) {
+  const ids = new Set(settings.editor.fields.map(idOf));
+  return fields.filter((field) => ids.has(idOf(field)));
+}
+
+function SettingRows({ fields, settings, address }: Omit<GroupProps, 'title'>) {
+  const { snapshot, editor } = settings;
+  const missing = new Set(
+    snapshot?.setup?.groups.flatMap((group) => group.missing.map(({ key }) => key)),
   );
-  const { reviewRefusal, fieldErrors, groupRefusals } = placeRefusals(errors, refusals, review);
-  useReportPending(
-    title,
-    editing && (changed.length > 0 || shown.some((field) => fieldErrors[field.key])),
-    onPendingChange,
-  );
+  return fields.map((field) => (
+    <SettingRow
+      key={field.key}
+      field={field}
+      value={savedIn(snapshot, field).value}
+      draft={editor.draftOf(field)}
+      refusal={editor.refusalAt(field)}
+      missing={missing.has(field.key)}
+      id={controlId(field.key)}
+      link={address && `${address}#${controlId(field.key)}`}
+      onChange={editor.edit}
+      onUndo={editor.undo}
+    />
+  ));
+}
 
-  // A save can also update a related field in another group. Clear only the saved fields' drafts,
-  // so unrelated edits survive.
-  useEffect(() => {
-    const keys = Object.keys(saved).filter((key) => saved[key] !== previousSaved.current[key]);
-    previousSaved.current = saved;
-    if (!keys.length) return;
-    const unsaved = <Value,>(previous: Record<string, Value>) =>
-      Object.fromEntries(Object.entries(previous).filter(([key]) => !keys.includes(key)));
-    setDrafts(unsaved);
-    setErrors(unsaved);
-    setReplacing(unsaved);
-  }, [saved]);
-
-  useEffect(() => {
-    if (!editing || !changed.length) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [editing, changed.length]);
-
-  const cancel = () => {
-    setDrafts({});
-    setReplacing({});
-    setMultiline({});
-    setErrors({});
-    setRefusals([]);
-    clearGoverningDrafts(fields.map((field) => field.key));
-    setEditing(false);
-    requestAnimationFrame(() => editButton.current?.focus());
-  };
-
-  const prepare = () => {
-    if (busy || !changed.length || !snapshot) return;
-    const changes: Changes = {};
-    let invalid: Record<string, string> = {};
-    for (const field of changed) {
-      const parsed = parseValue(field, drafts[field.key]);
-      if ('error' in parsed) invalid[field.key] = parsed.error;
-      else changes[field.key] = parsed.value;
-    }
-    invalid = { ...secretsToEnterAgain(shown, changes, snapshot), ...invalid };
-    setErrors(invalid);
-    if (Object.keys(invalid).length) {
-      document.getElementById(`application-setting-${Object.keys(invalid)[0]}`)?.focus();
-      return;
-    }
-    setReview({ changes, snapshot });
-  };
-
-  const apply = async () => {
-    if (!review || busy) return;
-    const notice = review.reset
-      ? `${review.reset.label} ${review.reset.secret ? 'cleared.' : 'restored to its default.'}`
-      : `${title} settings saved.`;
-    setRefusals((previous) => withoutRefusalOf(previous, review));
-    const { saved, refusal: refused } = await save(
-      review.changes,
-      notice,
-      review.snapshot.revision,
-    );
-    if (saved) {
-      if (review.reset) {
-        const { key } = review.reset;
-        const drafted = new Set(changed.map((field) => field.key));
-        setRefusals((previous) => afterReset(previous, key, drafted));
-      } else {
-        returnFocus.current = editButton.current;
-        cancel();
-      }
-      setReview(null);
-    } else if (refused) {
-      // The review says it; once it closes, the field it names does.
-      const setting = shown.some((field) => field.key === refused.setting) ? refused.setting : null;
-      setRefusals((previous) =>
-        withRefusal(previous, { message: refused.message, setting, review }),
-      );
-    }
-  };
-
-  // Back to editing from a refused review lands on the field it named.
-  const closeReview = () => {
-    const setting = refusals.find((refusal) => refusal.review === review)?.setting;
-    if (setting) returnFocus.current = document.getElementById(`application-setting-${setting}`);
-    setReview(null);
-  };
-
+export function ApplicationSettingGroup({ title, ...rows }: GroupProps) {
+  const heading = useId();
+  const shown = useShown(rows);
+  if (!shown.length) return null;
   return (
-    <div hidden={!shown.length} className={SETTING_GROUP}>
-      <CardHeading
-        editing={editing}
-        canEdit
-        busy={busy || shown.every((field) => field.read_only)}
-        editLabel={`Edit ${title} settings`}
-        editButton={editButton}
-        onEdit={() => {
-          setEditing(true);
-          requestAnimationFrame(() =>
-            form.current
-              ?.querySelector<HTMLElement>(
-                'input:not([type="checkbox"]):not([type="hidden"]), [role="combobox"], textarea, [data-replace]',
-              )
-              ?.focus(),
-          );
-        }}
-      >
-        <h4 id={groupId} className={SECTION_HEADING}>
+    <div role="group" aria-labelledby={heading} className={SETTING_GROUP}>
+      <div className={SETTING_GROUP_HEAD}>
+        <h4 id={heading} className={SECTION_HEADING}>
           {title}
         </h4>
-      </CardHeading>
-      <form
-        ref={form}
-        noValidate
-        aria-labelledby={groupId}
-        onSubmit={(event) => {
-          event.preventDefault();
-          prepare();
-        }}
-      >
-        {shown.map((field) => {
-          const key = field.key;
-          const id = `application-setting-${key}`;
-          const configured = snapshot?.secret_configured[key] ?? false;
-          const editable = editing && !field.read_only;
-          const cannotReset = busy || (field.secret && !configured);
-          const showInput = editable && (!field.secret || replacing[key]);
-          const value = drafts[key] ?? incoming(field);
-          const options = selectOptions(field, value, incoming(field));
-          const error = fieldErrors[key];
-          const about = `${field.description}${keySourceNote(key, configured)}`.trim();
-          const warning = fieldWarning(key, value);
-          const was = savedIfChanged(field, changed, incoming(field), configured);
-          const change = (next: string) => {
-            setDrafts((previous) => {
-              const updated = { ...previous };
-              if (next === incoming(field)) delete updated[key];
-              else updated[key] = next;
-              return updated;
-            });
-            setErrors((previous) => ({ ...previous, [key]: '' }));
-            setRefusals((previous) => afterEdit(previous, key));
-            setGoverningDraft(key, next === incoming(field) ? undefined : next);
-          };
-          const fieldProps = {
-            id,
-            name: key,
-            value,
-            disabled: busy,
-            'aria-invalid': !!error,
-            'aria-describedby': describedBy(id, error, warning),
-            className: INPUT_CLASS,
-          };
-          const selectProps = { ...fieldProps, onValueChange: change };
-          const inputProps = {
-            ...fieldProps,
-            onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-              change(event.target.value),
-          };
-          return (
-            <div key={key} className={SETTING_ROW}>
-              <div className="min-w-0">
-                <label
-                  id={`${id}-label`}
-                  htmlFor={showInput ? id : undefined}
-                  className={SETTING_LABEL}
-                >
-                  {field.label}
-                </label>
-                <ChangedMark changed={was !== null} />
-                <SettingAbout name={field.label} text={about} guide={field.guide} />
-                <WasValue was={was} />
-                {editable && !field.secret && (
-                  <p className="break-words text-xs leading-5 text-secondary">
-                    Default: {valueLabel(key, field.default) || '(empty)'}
-                  </p>
-                )}
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-start gap-2">
-                  <div className="min-w-0 flex-1">
-                    {!showInput ? (
-                      <div
-                        id={id}
-                        tabIndex={-1}
-                        aria-labelledby={`${id}-label`}
-                        aria-describedby={describedBy(id, error, warning)}
-                        className={SAVED_VALUE}
-                      >
-                        {field.secret ? (
-                          <StatusText tone={configured ? 'success' : 'neutral'}>
-                            {configured ? 'Configured · value hidden' : 'Not configured'}
-                          </StatusText>
-                        ) : (
-                          valueLabel(key, snapshot?.values[key] ?? field.default) || (
-                            <span className="text-muted">Not set</span>
-                          )
-                        )}
-                        {field.read_only && (
-                          <span className="ml-2 text-xs text-secondary">Read only</span>
-                        )}
-                      </div>
-                    ) : field.kind === 'boolean' ? (
-                      <Select
-                        {...selectProps}
-                        options={[
-                          { value: 'true', label: 'Enabled' },
-                          { value: 'false', label: 'Disabled' },
-                        ]}
-                      />
-                    ) : options ? (
-                      <Select {...selectProps} options={options} />
-                    ) : field.kind === 'string' && (multiline[key] ?? value.includes('\n')) ? (
-                      <textarea
-                        {...inputProps}
-                        rows={4}
-                        autoComplete="off"
-                        spellCheck={false}
-                        className={`${INPUT_CLASS} resize-y`}
-                      />
-                    ) : (
-                      <input
-                        {...inputProps}
-                        type={
-                          field.secret ? 'password' : field.kind === 'string' ? 'text' : 'number'
-                        }
-                        autoComplete={field.secret ? 'new-password' : 'off'}
-                        spellCheck={false}
-                        step={field.kind === 'integer' ? 1 : 'any'}
-                        min={field.minimum}
-                        max={field.maximum}
-                        placeholder={field.secret ? 'Enter new secret' : undefined}
-                      />
-                    )}
-                  </div>
-                  {editable && (
-                    <RowMenu
-                      label={`More actions for ${field.label}`}
-                      disabled={cannotReset}
-                      endsRow={false}
-                      items={[
-                        {
-                          label: field.secret ? 'Clear secret…' : 'Restore default…',
-                          name: `${field.secret ? 'Clear' : 'Restore default for'} ${field.label}`,
-                          destructive: true,
-                          disabled: cannotReset,
-                          onSelect: (trigger) => {
-                            if (!snapshot) return;
-                            returnFocus.current = trigger;
-                            setReview({ changes: { [key]: null }, reset: field, snapshot });
-                          },
-                        },
-                      ]}
-                    />
-                  )}
-                </div>
-                {editable && field.secret && !replacing[key] && (
-                  <button
-                    data-replace
-                    type="button"
-                    disabled={busy}
-                    className={`${BUTTON_CLASS} mt-2`}
-                    aria-label={`${configured ? 'Replace' : 'Set'} ${field.label}`}
-                    onClick={() => {
-                      setReplacing((previous) => ({ ...previous, [key]: true }));
-                      requestAnimationFrame(() => document.getElementById(id)?.focus());
-                    }}
-                  >
-                    {configured ? 'Replace secret' : 'Set secret'}
-                  </button>
-                )}
-                {offersMultiline(field, showInput) && (
-                  <label className="mt-2 flex min-h-9 cursor-pointer items-center gap-2 text-xs text-secondary">
-                    <input
-                      type="checkbox"
-                      checked={multiline[key] ?? value.includes('\n')}
-                      disabled={busy}
-                      onChange={(event) =>
-                        setMultiline((previous) => ({ ...previous, [key]: event.target.checked }))
-                      }
-                      aria-label={`Use multiple lines for ${field.label}`}
-                    />
-                    Multiple lines
-                  </label>
-                )}
-                <FieldWarning id={id} warning={warning} />
-                {error && (
-                  <ErrorText
-                    id={`${id}-error`}
-                    role="alert"
-                    className="mt-2 whitespace-pre-line text-sm"
-                  >
-                    {error}
-                  </ErrorText>
-                )}
-              </div>
-            </div>
-          );
-        })}
-        {groupRefusals.map(({ key, message }) => (
-          <ErrorText key={key} role="alert" className="break-words py-3 text-sm">
-            {message}
-          </ErrorText>
-        ))}
-        {editing && (
-          <ReviewFooter
-            subject={title}
-            changed={changed.length}
-            busy={busy}
-            onCancel={cancel}
-            onReview={(button) => {
-              returnFocus.current = button;
-            }}
-          />
-        )}
-      </form>
-      {review && (
-        <ReviewChanges
-          review={review}
-          settings={settings}
-          refusal={reviewRefusal}
-          onClose={closeReview}
-          onConfirm={() => void apply()}
-          returnFocus={returnFocus}
-        />
-      )}
+      </div>
+      <SettingRows {...rows} fields={shown} />
     </div>
+  );
+}
+
+/**
+ * A group most deployments keep at its defaults: one line that opens it. It stays open while
+ * something in it is unsaved or refused.
+ */
+export function FoldedSettingGroup({
+  title,
+  open,
+  onOpenChange,
+  ...rows
+}: GroupProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { snapshot, editor } = rows.settings;
+  const shown = useShown(rows);
+  if (!shown.length) return null;
+  const held = shown.some(
+    (field) => editor.draftOf(field) !== undefined || editor.refusalAt(field) !== undefined,
+  );
+  const changed = shown.filter(
+    (field) => !sameValue(savedIn(snapshot, field).value, field.default),
+  ).length;
+  return (
+    <Disclosure
+      open={open || held}
+      onOpenChange={onOpenChange}
+      held={held}
+      className="border-b border-border/60"
+      summaryClassName="min-h-11 min-w-full text-sm font-medium"
+      summary={
+        <>
+          <span>{title}</span>
+          <span className="ml-auto text-xs font-normal text-muted">
+            {changed ? `${changed} changed` : 'All at default'}
+          </span>
+        </>
+      }
+      bodyClassName="pb-2 pl-6"
+    >
+      <SettingRows {...rows} fields={shown} />
+    </Disclosure>
   );
 }

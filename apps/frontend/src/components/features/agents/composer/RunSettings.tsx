@@ -14,12 +14,11 @@ import type { Translator } from '@/lib/i18n/translate';
 import { USABLE_HEIGHT, useComposerPlacement } from './composerFrame';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
 import { AUTO_EFFORT, effortLabel, type useOfferedEffort } from './effort';
-import { NEW_MODELS_SECTION } from './NewModelsSection';
-import { ModelChoices, ReasoningChoice } from './RunSettingsChoices';
+import { ModelChoices, ReasoningChoice, useFocusOnArrival, usePopupPart } from './popupParts';
 import { ChoiceRows } from './ChoiceRows';
 import type { ComposerModes } from './useComposerMode';
 import type { useComposerModel } from './useComposerModel';
-import { useNewModels } from './useNewModels';
+import { NEW_MODELS_SECTION, useNewModels } from './useNewModels';
 
 // In a narrow box an icon replaces the agent name. Reserve its space
 // until the shared account artwork is ready, keeping the button's full accessible name.
@@ -96,6 +95,7 @@ export function RunSettings({
   runtime,
   unseen = 0,
   quiet = false,
+  whole = true,
   children,
 }: {
   open: boolean;
@@ -106,6 +106,8 @@ export function RunSettings({
   unseen?: number;
   /** The level is the default, Auto: said, but not shown on the chip. */
   quiet?: boolean;
+  /** Whether what the panel holds has been downloaded. */
+  whole?: boolean;
   children: ReactNode;
 }) {
   const t = useT();
@@ -123,10 +125,9 @@ export function RunSettings({
   );
   const placed = style.visibility !== 'hidden';
 
+  useFocusOnArrival(open && placed, whole, () => initialFocus(panel.current));
   useLayoutEffect(() => {
-    // A hidden panel cannot take focus, so wait until it is placed.
     if (!open || !placed) return;
-    initialFocus(panel.current)?.focus();
     // The chosen agent may be past the end of its list in a short panel.
     const chosen = panel.current
       ?.querySelector('[data-run-setting="agent"] input:checked')
@@ -323,12 +324,14 @@ export function TaskRunSettings({
   const id = useId();
   const { picker } = model;
   const newModels = useNewModels(config, modes.mode === 'subscription');
+  const whole = usePopupPart(ModelChoices);
   return (
     <RunSettings
       open={open}
       onOpenChange={onOpenChange}
       runtime={modes.runtime}
       unseen={newModels.unseen}
+      whole={whole}
       quiet={!effort.value || effort.value === AUTO_EFFORT}
       summary={runSettingsSummary(t, { value: modes.runtime, labels: modes.agentLabels }, picker, {
         value: effort.value,
@@ -349,7 +352,7 @@ export function TaskRunSettings({
             onChange={modes.chooseAgent}
           />
         </RunSetting>
-        <RunSetting name="model" lead={<NewModelsJump unseen={newModels.unseen} />}>
+        <RunSetting name="model" lead={whole ? <NewModelsJump unseen={newModels.unseen} /> : null}>
           <ModelChoices agent={modes.runtime} picker={picker} newModels={newModels} />
         </RunSetting>
       </RunSettingColumns>

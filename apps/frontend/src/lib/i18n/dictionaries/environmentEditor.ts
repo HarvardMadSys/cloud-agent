@@ -23,6 +23,8 @@ export const environmentEditorEn = english({
     'Everyone in {team} can use these Secrets, and the agent in their tasks can read them.',
   'environment.teamGlobals':
     'Each member’s personal global variables apply only while their task runs, not during install. This environment’s values win.',
+  'environment.changedElsewhere':
+    'This environment was changed elsewhere. Open it again to test it.',
   'environment.copy': 'Copy',
   'environment.copyName': '{name} copy',
   'environment.copySecrets': 'The copy includes the Secrets.',

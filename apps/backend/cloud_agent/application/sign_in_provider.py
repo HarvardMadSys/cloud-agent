@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlencode
 
@@ -32,7 +32,7 @@ from cloud_agent.accounts.config import (
 )
 from cloud_agent.application.accounts import SignedIn, refuse_unusable_account
 from cloud_agent.application.model_sign_in import NoAnswer, bounded_request, pkce_pair
-from cloud_agent.domain.accounts import IdentifierTaken
+from cloud_agent.domain.accounts import IdentifierTaken, ProviderLinkKept, ProviderLinkTaken
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.sign_in_provider import (
     CALLBACK_PATH,
@@ -73,9 +73,13 @@ PROVIDER_ACTOR = "sign-in-provider"
 #: provider's patience with this address for everyone.
 LINKS_PER_HOUR = 5
 #: How long the provider's keys are kept, and the least between two fetches for an
-#: unknown kid.
+#: unknown kid or after a failed one.
 KEYS_TTL_S = 300.0
 KEYS_REFETCH_S = 30.0
+#: How old the kept keys may be when they stand in for a fetch that failed.
+KEYS_OUTAGE_S = 3600.0
+#: Answers that mean the provider could not serve a request now, not that it declined it.
+_BUSY = (408, 429)
 #: Seconds of clock difference allowed with the provider on ``iat`` and ``exp``.
 LEEWAY_S = 60
 
@@ -164,6 +168,14 @@ def _refused(provider: IdentityProvider) -> Refused:
         "invalid",
         "provider_sign_in_refused",
         f"{provider.name} did not confirm who you are. Start again.",
+    )
+
+
+def _account_unavailable(provider: IdentityProvider) -> Refused:
+    return Refused(
+        "forbidden",
+        "provider_account_unavailable",
+        f"{provider.name} does not let your account there sign in. Ask {provider.name} about it.",
     )
 
 
@@ -266,6 +278,13 @@ async def _request(
         raise _down(provider) from None
 
 
+def _error_type(answer: Any) -> Any:
+    """The ``detail.error.type`` of a provider's refusal, or ``None``."""
+    for name in ("detail", "error", "type"):
+        answer = answer.get(name) if isinstance(answer, dict) else None
+    return answer
+
+
 async def exchange_code(
     provider: IdentityProvider,
     *,
@@ -277,8 +296,9 @@ async def exchange_code(
 ) -> str:
     """The identity token the provider issues for this code and verifier.
 
-    A 4xx is the provider declining this code (``Refused``); any other answer
-    that carries no token is an outage (``Unavailable``).
+    A 4xx is the provider declining this code, or the person's account there
+    (``Refused``); any other answer that carries no token is an outage
+    (``Unavailable``).
     """
     if not code or len(code) > _MAX_CODE_CHARS:
         raise _refused(provider)
@@ -295,12 +315,18 @@ async def exchange_code(
         resolve=resolve,
         transport=transport,
     )
-    if 400 <= status < 500 and status not in (408, 429):
+    if 400 <= status < 500 and status not in _BUSY:
+        unavailable = status == 403 and _error_type(answer) == "account_unavailable"
+        refusal = _account_unavailable(provider) if unavailable else _refused(provider)
         logger.info(
             "agent_provider_sign_in_refused",
-            extra={"event": "agent_provider_sign_in_refused", "http_status": status},
+            extra={
+                "event": "agent_provider_sign_in_refused",
+                "http_status": status,
+                "refusal": refusal.type,
+            },
         )
-        raise _refused(provider)
+        raise refusal
     token = answer.get("access_token") if isinstance(answer, dict) else None
     if status != 200 or not isinstance(token, str) or not 0 < len(token) <= _MAX_TOKEN_CHARS:
         logger.warning(
@@ -337,13 +363,19 @@ class _KeySet:
     url: str
     fetched_at: float
     keys: dict[str, RSAPublicKey]
+    #: When the provider last could not be asked for them since.
+    failed_at: float | None = None
 
 
 class ProviderKeys:
     """The provider's published keys, kept :data:`KEYS_TTL_S` seconds.
 
     An unknown kid fetches them again, so a rotation is seen at once, but at most once
-    every :data:`KEYS_REFETCH_S` seconds.
+    every :data:`KEYS_REFETCH_S` seconds. In an outage of the keys URL the kept keys serve
+    until they are :data:`KEYS_OUTAGE_S` old, and it is asked again only every
+    :data:`KEYS_REFETCH_S` seconds, so that sign-ins do not wait for one another. Any other
+    answer without keys drops the kept ones, so that a later outage does not bring a
+    withdrawn key back.
     """
 
     def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
@@ -351,11 +383,16 @@ class ProviderKeys:
         self._held: _KeySet | None = None
         self._lock = asyncio.Lock()
 
-    def _current(self, provider: IdentityProvider) -> _KeySet | None:
+    def _settled(self, provider: IdentityProvider, kid: str) -> _KeySet | None:
+        """The kept keys, where they decide about ``kid`` without asking the provider."""
         held = self._held
         if held is None or held.url != provider.jwks_url:
             return None
-        return held if self._clock() - held.fetched_at < KEYS_TTL_S else None
+        now = self._clock()
+        age = now - held.fetched_at
+        if held.failed_at is not None and now - held.failed_at < KEYS_REFETCH_S:
+            return held if age < KEYS_OUTAGE_S else None
+        return held if age < (KEYS_TTL_S if kid in held.keys else KEYS_REFETCH_S) else None
 
     async def key(
         self,
@@ -366,16 +403,16 @@ class ProviderKeys:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> RSAPublicKey:
         """The key ``kid`` names, fetching the keys when they are stale or lack it."""
-        held = self._current(provider)
-        if held is None or kid not in held.keys:
+        held = self._settled(provider, kid)
+        if held is None:
             async with self._lock:
-                held = self._current(provider)
-                if held is None or (
-                    kid not in held.keys and self._clock() - held.fetched_at >= KEYS_REFETCH_S
-                ):
+                held = self._settled(provider, kid)
+                if held is None:
                     held = await self._fetch(provider, resolve=resolve, transport=transport)
         key = held.keys.get(kid)
         if key is None:
+            if held.failed_at is not None:
+                raise _down(provider)
             logger.info(
                 "agent_provider_sign_in_unknown_key",
                 extra={"event": "agent_provider_sign_in_unknown_key"},
@@ -390,19 +427,39 @@ class ProviderKeys:
         resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None,
         transport: httpx.AsyncBaseTransport | None,
     ) -> _KeySet:
-        status, answer = await _request(
-            provider, "GET", provider.jwks_url, resolve=resolve, transport=transport
-        )
-        keys = public_keys(answer) if status == 200 else {}
-        if not keys:
-            logger.warning(
-                "agent_provider_sign_in_keys_failed",
-                extra={"event": "agent_provider_sign_in_keys_failed", "http_status": status},
+        status: int | None = None
+        answer = None
+        reason: str | None = None
+        try:
+            status, answer = await bounded_request(
+                "GET", provider.jwks_url, resolve=resolve, transport=transport
             )
-            raise _down(provider)
-        held = _KeySet(provider.jwks_url, self._clock(), keys)
-        self._held = held
-        return held
+        except NoAnswer as none:
+            reason = none.reason
+        keys = public_keys(answer) if status == 200 else {}
+        if keys:
+            self._held = _KeySet(provider.jwks_url, self._clock(), keys)
+            return self._held
+        logger.warning(
+            "agent_provider_sign_in_keys_failed",
+            extra={
+                "event": "agent_provider_sign_in_keys_failed",
+                "http_status": status,
+                "reason": reason,
+            },
+        )
+        outage = reason == "unreachable" if status is None else status >= 500 or status in _BUSY
+        held, now = self._held, self._clock()
+        self._held = None
+        if (
+            outage
+            and held is not None
+            and held.url == provider.jwks_url
+            and now - held.fetched_at < KEYS_OUTAGE_S
+        ):
+            self._held = replace(held, failed_at=now)
+            return self._held
+        raise _down(provider)
 
 
 PROVIDER_KEYS = ProviderKeys()
@@ -538,13 +595,33 @@ async def create_linked_account(
     return (await flows.after_verified_identity(account_id, applied=False)).account
 
 
+#: Why another account keeps the link: the refusal code, and how the person gets it free. They have
+#: just signed in at the provider, so the words may say what state their own other account is in.
+_LINK_KEPT: dict[ProviderLinkKept, tuple[str, str]] = {
+    "in_use": (
+        "provider_identity_in_use",
+        "Sign in with it, or unlink it there first. If that account has no other way to sign in, "
+        "add one before you unlink, or ask an administrator.",
+    ),
+    "until_deleted": (
+        "provider_identity_linked",
+        "Sign in with it, or delete that account first and then link again.",
+    ),
+    "out_of_use": (
+        "provider_identity_out_of_use",
+        "That account is closed or suspended. An administrator can restore it, or erase it so "
+        "that you can link here.",
+    ),
+}
+
+
 async def link(
     flows: LocalAccountFlows, provider: IdentityProvider, *, account_id: str, subject: str
 ) -> None:
     """Link the provider account to the signed-in account.
 
     Raises:
-        Refused: ``provider_identity_linked`` when another account here is
+        Refused: A code of :data:`_LINK_KEPT` when another account here is
             linked to it; ``provider_already_linked`` when this account is
             linked to another; ``account_changed`` when it is not active.
     """
@@ -552,13 +629,15 @@ async def link(
         linked = await flows.accounts.link_provider(
             account_id=account_id, subject=subject, identity_key=provider.identity_key(subject)
         )
-    except IdentifierTaken:
+    except ProviderLinkTaken as taken:
+        code, way_out = _LINK_KEPT[taken.reason]
         raise Refused(
             "conflict",
-            "provider_identity_linked",
-            f"That {provider.name} account is already linked to another account here. "
-            "Sign in with it, or unlink it from that account first.",
+            code,
+            f"That {provider.name} account is already linked to another account here. {way_out}",
         ) from None
+    except IdentifierTaken:
+        raise _changed() from None
     if linked:
         return
     current = await flows.accounts.get_account(account_id)

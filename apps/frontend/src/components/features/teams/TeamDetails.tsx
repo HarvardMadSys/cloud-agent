@@ -3,8 +3,9 @@
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useLocale, useT } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
 import { manages, teamDetails } from '@/components/features/settings/settingsReads';
 import { Badge } from '@/components/ui/Badge';
@@ -24,14 +25,13 @@ import {
   transferOwnership,
   type Team,
   type TeamInvitation,
-  type TeamJoinRequest,
-  type TeamMember,
   type TeamPerson,
 } from '@/lib/api/teams';
 import { useAction } from '@/lib/useAction';
 import { APIError } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
+import { useTeamRead } from './useTeamRead';
 import {
   DANGER,
   DETAILS,
@@ -42,13 +42,6 @@ import {
   teamErrorMessage,
 } from './teamUi';
 
-interface Details {
-  members: TeamMember[] | null;
-  requests: TeamJoinRequest[];
-  invitations: TeamInvitation[];
-}
-const UNREAD: Details = { members: null, requests: [], invitations: [] };
-
 interface CreatedLink {
   invitationId: string;
   url: string;
@@ -58,9 +51,9 @@ interface CreatedLink {
  * The new link while it can still be used: not once its invitation is revoked, used or expired. An
  * invitation missing from the list was created after the list was read.
  */
-function workingLink(created: CreatedLink | null, invitations: TeamInvitation[]): string | null {
+function workingLink(created: CreatedLink | null, invitations?: TeamInvitation[]): string | null {
   if (!created) return null;
-  const invitation = invitations.find(({ id }) => id === created.invitationId);
+  const invitation = invitations?.find(({ id }) => id === created.invitationId);
   return !invitation || invitation.status === 'open' ? created.url : null;
 }
 
@@ -68,54 +61,73 @@ type MemberAction = 'remove' | 'transfer' | 'promote' | 'demote';
 
 type Confirming = { kind: MemberAction; userId: string } | { kind: 'leave' | 'delete' } | null;
 
+/** Whether a team is no longer the reader's to see, or to run. */
+const refuses = (cause: unknown) =>
+  cause instanceof APIError && (cause.code === 'forbidden' || cause.code === 'not_found');
+
+/** Why the last change failed, and that the details could not be read again. */
+function Problems({ error, children }: { error: string | null; children: ReactNode }) {
+  if (!error && !children) return null;
+  return (
+    <div className="mb-4 space-y-3 last:mb-0">
+      {error ? (
+        <ErrorText role="alert" className="text-[13px] leading-5">
+          {error}
+        </ErrorText>
+      ) : null}
+      {children}
+    </div>
+  );
+}
+
+/** A team's details, null where they may not be shown. */
+function useDetails(team: Team, onRefused: () => void, onRetried: () => void) {
+  const account = useSignedInAccount();
+  const manager = manages(team);
+  const read = useTeamRead(teamDetails, [team.id, manager], onRetried);
+  // The reader has one role at a time: what was read in the other is older than this, and is not to
+  // take its place when the role changes back.
+  useEffect(() => teamDetails.forget(account, team.id, !manager), [account, team.id, manager]);
+  const refused = refuses(read.error);
+  // A team read as another role shows what was read before, until its answer.
+  const [last, setLast] = useState(read.data);
+  const gone = read.outdated || refused || (read.data === null && read.error !== null);
+  const details = gone ? null : (read.data ?? last);
+  if (details !== last) setLast(details);
+
+  // The role or membership this team was opened with is out of date: re-read the list, since a
+  // retry here would ask again as that role.
+  const told = useRef<unknown>(null);
+  useEffect(() => {
+    if (!refused || told.current === read.error) return;
+    told.current = read.error;
+    onRefused();
+  }, [refused, read.error, onRefused]);
+
+  return { read, details };
+}
+
 export function TeamDetails({
-  account,
   team,
   onChanged,
+  onRetried,
 }: {
-  account: string;
   team: Team;
+  /** The list of teams may have changed too. */
   onChanged: () => void;
+  /** Retry has read the team, and its button is gone. */
+  onRetried: () => void;
 }) {
   const t = useT();
   const owner = team.role === 'owner';
   const manager = manages(team);
-  const [{ members, requests, invitations }, setDetails] = useState<Details>(
-    () => teamDetails.last(account, team.id, manager) ?? UNREAD,
-  );
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [reload, setReload] = useState(0);
+  const { read, details } = useDetails(team, onChanged, onRetried);
   const { busy, error, run: send } = useAction((cause) => teamErrorMessage(t, cause));
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [newLink, setNewLink] = useState<CreatedLink | null>(null);
-  const link = workingLink(newLink, invitations);
+  const link = workingLink(newLink, details?.invitations);
   const [linkLost, setLinkLost] = useState(false);
   const inviteKey = useRef(newRequestKey());
-
-  useEffect(() => {
-    let current = true;
-    setLoadFailed(false);
-    void (reload === 0 ? teamDetails.read : teamDetails.reread)(account, team.id, manager)
-      .then((answer) => {
-        if (!current) return;
-        setDetails(answer);
-      })
-      .catch((cause) => {
-        if (!current) return;
-        setLoadFailed(true);
-        // The role or membership this team was opened with is out of date: re-read the list, since
-        // a retry here would ask again as that role.
-        if (
-          cause instanceof APIError &&
-          (cause.code === 'forbidden' || cause.code === 'not_found')
-        ) {
-          onChanged();
-        }
-      });
-    return () => {
-      current = false;
-    };
-  }, [account, team.id, manager, reload, onChanged]);
 
   /**
    * Run one change, then re-read this team and, when asked, the team list. A change that ends the
@@ -131,11 +143,11 @@ export function TeamDetails({
       try {
         await action();
         // Also where this team has been closed meanwhile, and nothing here reads it again.
-        teamDetails.forget(account, team.id, manager);
-        if (!ownRoleChanged) setReload((value) => value + 1);
+        if (ownRoleChanged) read.forget();
+        else void read.changed();
       } catch (cause) {
         // A refusal can mean the page is stale; show what is true now.
-        setReload((value) => value + 1);
+        void read.refresh();
         stale = true;
         throw cause;
       } finally {
@@ -144,28 +156,27 @@ export function TeamDetails({
       }
     });
 
-  if (loadFailed) {
-    return (
+  const unread =
+    read.error !== null ? (
       <RetryNotice
         className="text-sm"
         message={t('teams.loadFailed')}
-        onRetry={() => setReload((v) => v + 1)}
+        busy={read.refreshing}
+        onRetry={() => void read.retry()}
       />
-    );
-  }
-  if (members === null) {
+    ) : null;
+  const problems = <Problems error={error}>{unread}</Problems>;
+  if (details === null) {
+    if (error || unread) return problems;
     return <LoadingLine className="text-[13px] leading-5">{t('teams.loading')}</LoadingLine>;
   }
 
+  const { members, requests, invitations } = details;
   return (
     <div aria-busy={busy}>
-      {error ? (
-        <ErrorText role="alert" className="text-[13px] leading-5">
-          {error}
-        </ErrorText>
-      ) : null}
+      {problems}
 
-      <SettingsSection title={t('teams.members.title')} className={error ? '!mt-4' : '!mt-0'}>
+      <SettingsSection title={t('teams.members.title')} className="!mt-0">
         <SettingsGroup as="ul" rows={members.map((member) => member.user_id)}>
           {members.map((member) => {
             const name = nameOf(member);

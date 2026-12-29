@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from tests.support.audit import BY_ADMIN
 from tests.support.compute_workflow import rig, run_next
 
 from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
@@ -33,8 +34,8 @@ async def test_acquisition_to_global_placement_then_release_requires_empty_sandb
     async with host_pool_db.acquire() as conn:
         admitted, reasons = await host_compute_admission(conn, host)
     assert admitted, reasons
-    assert await hosts.set_active_runner_host(host=host)
-    assert await hosts.set_active_runner_host(host=None)
+    assert await hosts.set_active_runner_host(host=host, **BY_ADMIN)
+    assert await hosts.set_active_runner_host(host=None, **BY_ADMIN)
 
     async def release(ref, intent):
         assert ref.external_id == r.observation.ref.external_id

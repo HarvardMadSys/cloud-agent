@@ -11,6 +11,9 @@ interface Started {
   progress: number;
 }
 
+/** At rest: `0` and `0px` are the same place. */
+const IN_PLACE = expect.stringMatching(/^translateY\(0(px)?\)$/);
+
 const place = { top: 30, left: 0, width: 200 };
 
 describe('inPlace', () => {
@@ -51,7 +54,7 @@ describe('inPlace', () => {
     arriveInPlace(panel, host, 'p', -8);
     expect(started.map(({ frames }) => frames)).toEqual([
       [{ opacity: 0 }, { opacity: 1 }],
-      [{ transform: 'translateY(-8px)' }, { transform: 'translateY(0px)' }],
+      [{ transform: 'translateY(-8px)' }, { transform: IN_PLACE }],
     ]);
     expect(started[0].duration).toBe(UI_DURATION_ENTER_MS);
 

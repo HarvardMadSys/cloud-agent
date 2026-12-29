@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_settings
 from cloud_agent.app import install_admin_no_store
@@ -28,30 +29,39 @@ class FakeSettings:
             "name": "old",
         }
         self.updates: list[dict[str, Any]] = []
+        #: Who each update was recorded as. What the record says is checked in
+        #: ``tests/unit/test_audited_changes.py`` and against the database in
+        #: ``tests/integration/storage/test_configuration_audit.py``.
+        self.authors: list[tuple[str, str]] = []
 
     async def read_settings(self) -> tuple[int, dict[str, Any]]:
         return self.revision, deepcopy(self.values)
 
     async def update_settings(
-        self, changes: dict[str, Any], *, expected_revision: int | None = None
-    ) -> tuple[int, dict[str, Any], dict[str, Any]]:
+        self,
+        changes: dict[str, Any],
+        *,
+        actor_id: str,
+        admin_ip: str,
+        expected_revision: int | None = None,
+    ) -> tuple[int, dict[str, Any]]:
         if expected_revision is not None and expected_revision != self.revision:
             raise admin_settings.settings.SettingsRevisionConflict()
-        previous = deepcopy(self.values)
         self.values.update(changes)
         self.updates.append(changes)
+        self.authors.append((actor_id, admin_ip))
         self.revision += 1
-        return self.revision, deepcopy(self.values), previous
+        return self.revision, deepcopy(self.values)
 
 
 class ValidatingSettings(FakeSettings):
     """Merges as the Postgres repository does: checked against the values it replaces."""
 
     async def update_settings(
-        self, changes: dict[str, Any], *, expected_revision: int | None = None
-    ) -> tuple[int, dict[str, Any], dict[str, Any]]:
+        self, changes: dict[str, Any], **saving: Any
+    ) -> tuple[int, dict[str, Any]]:
         admin_settings.settings.validate_settings_update(self.values, {**self.values, **changes})
-        return await super().update_settings(changes, expected_revision=expected_revision)
+        return await super().update_settings(changes, **saving)
 
 
 class FakeAudit:
@@ -94,7 +104,7 @@ async def settings_api(monkeypatch):
     )
     repository, audit = FakeSettings(), FakeAudit()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -135,7 +145,7 @@ async def test_recovery_access_can_read_missing_setup_before_any_sign_in(monkeyp
     repository = FakeSettings()
     repository.values = {}
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=FakeAudit())
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=FakeAudit()))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     try:
@@ -185,13 +195,13 @@ async def test_a_change_reviewed_against_the_current_revision_applies(settings_a
     assert response.status_code == 200
     assert response.json()["revision"] == reviewed + 1
     assert repository.values["name"] == "reviewed"
-    assert len(audit.calls) == len(applied) == 1
+    assert len(repository.authors) == len(applied) == 1
+    # The repository records the change with it; a second record here would show it twice.
+    assert audit.calls == []
 
 
-async def test_partial_update_preserves_values_applies_locally_and_audits_safely(
-    settings_api,
-) -> None:
-    client, repository, audit, _, applied = settings_api
+async def test_partial_update_preserves_values_and_applies_locally(settings_api) -> None:
+    client, repository, _, _, applied = settings_api
     response = await client.put(
         "/admin/agent/settings",
         headers=ADMIN,
@@ -202,14 +212,9 @@ async def test_partial_update_preserves_values_applies_locally_and_audits_safely
     assert response.json()["values"] == {"limit": 7, "credential": None, "name": "old"}
     assert repository.values["credential"] == "encrypted-replacement"
     assert applied == [(5, repository.values)]
-    assert audit.calls[0]["actor_id"] == "admin-token"
-    assert audit.calls[0]["action"] == "agent.settings.update"
-    assert audit.calls[0]["details"]["changes"] == {
-        "limit": {"previous": 20, "value": 7},
-        "credential": {"previous": "[redacted]", "value": "[redacted]"},
-    }
-    assert SECRET not in response.text + repr(audit.calls)
-    assert "encrypted-replacement" not in response.text + repr(audit.calls)
+    assert repository.authors == [("admin-token", "127.0.0.1")]
+    assert SECRET not in response.text
+    assert "encrypted-replacement" not in response.text
 
 
 async def test_invalid_values_are_rejected_without_a_write(settings_api) -> None:
@@ -227,7 +232,7 @@ async def test_a_refused_value_names_its_setting_and_what_it_takes(monkeypatch) 
     monkeypatch.setenv("ADMIN_TOKEN", "test-settings-admin")
     repository, audit = FakeSettings(), FakeAudit()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -266,7 +271,7 @@ async def test_a_github_api_url_its_credentials_could_leak_through_is_refused(
     monkeypatch.setenv("ADMIN_TOKEN", "test-settings-admin")
     repository, audit = FakeSettings(), FakeAudit()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -317,7 +322,7 @@ async def test_secret_encryption_failure_is_safe_and_does_not_write(
 
 async def test_settings_require_database(settings_api) -> None:
     client, _, _, app, _ = settings_api
-    app.state.storage = None
+    use_services(app, storage=None)
     response = await client.get("/admin/agent/settings", headers=ADMIN)
     assert response.status_code == 503
     assert response.headers["cache-control"] == "no-store"
@@ -350,7 +355,7 @@ async def test_real_registry_encrypts_secrets_and_exposes_only_configured_status
     repository, audit = FakeSettings(), FakeAudit()
     repository.values = {"max_attempts": 3}
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -387,7 +392,7 @@ async def _save_alert_webhook(
     repository, audit = FakeSettings(), FakeAudit()
     repository.values = {}
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -447,7 +452,7 @@ async def test_a_saved_smtp_password_goes_to_a_new_host_only_when_entered_again(
     )
     stored = deepcopy(repository.values)
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     moved = {"accounts.smtp_host": "smtp.elsewhere.example"}
@@ -472,9 +477,7 @@ async def test_a_saved_smtp_password_goes_to_a_new_host_only_when_entered_again(
 
 
 @pytest.mark.parametrize("value", [None])
-async def test_a_credential_update_is_stored_encrypted_and_redacted_in_the_audit(
-    monkeypatch, value
-) -> None:
+async def test_a_cleared_credential_is_no_longer_stored_or_answered(monkeypatch, value) -> None:
     settings = admin_settings.settings
     monkeypatch.setenv("ADMIN_TOKEN", "test-settings-admin")
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "settings-test-key-at-least-32-bytes")
@@ -484,7 +487,7 @@ async def test_a_credential_update_is_stored_encrypted_and_redacted_in_the_audit
     repository.values = settings.encode_changes({"serper_api_key": "previous-" + SECRET})
     previous_ciphertext = repository.values["serper_api_key"]["ciphertext"]
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.put(
@@ -497,11 +500,5 @@ async def test_a_credential_update_is_stored_encrypted_and_redacted_in_the_audit
     assert settings.text_setting("serper_api_key") == (value or "")
     assert response.json()["values"]["serper_api_key"] is None
     assert response.json()["secret_configured"]["serper_api_key"] is bool(value)
-    assert audit.calls[0]["details"]["changes"] == {
-        "serper_api_key": {
-            "previous": "[redacted]",
-            "value": "[redacted]" if value else None,
-        }
-    }
-    assert SECRET not in response.text + repr(audit.calls)
-    assert previous_ciphertext not in response.text + repr(audit.calls)
+    assert SECRET not in response.text
+    assert previous_ciphertext not in response.text

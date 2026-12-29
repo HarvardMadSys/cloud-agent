@@ -6,7 +6,7 @@ import type {
 } from '@/lib/api/agents';
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { namedProjectId } from '@/lib/temporaryWorkspace';
-import type { EnvironmentSelection } from '../environment/EnvironmentPicker';
+import type { EnvironmentSelection } from '../environment/useEnvironmentChoice';
 
 /** What the new-task composer holds that its create request names. */
 export interface NewTaskChoices {

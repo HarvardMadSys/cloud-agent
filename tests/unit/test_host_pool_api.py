@@ -17,10 +17,11 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.sandbox_checkpoints import checkpoint as host_receipt
+from tests.support.services import use_services
 from tests.support.storage import AllCapabilities
 
 from cloud_agent.api import admin_hosts, hosts
-from cloud_agent.api.deps import get_storage, verify_admin_access
+from cloud_agent.api.deps import get_storage, get_work_signal, verify_admin_access
 from cloud_agent.domain.host_pool import (
     HOST_DISABLED,
     HOST_DRAINING,
@@ -496,7 +497,7 @@ class FakeHostPoolStore(AllCapabilities):
             "rows": self.history.get(host, []),
         }
 
-    async def set_runtime_version(self, *, runtime: str, version: str | None) -> bool:
+    async def set_runtime_version(self, *, runtime: str, version: str | None, **_by) -> bool:
         if version is None:
             self.runtime_versions.pop(runtime, None)
             return True
@@ -1213,8 +1214,8 @@ async def claim_client(monkeypatch):
 
     store = ClaimRecorder()
     app = FastAPI()
+    use_services(app, storage=store)
     app.include_router(routes.router)
-    app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[get_agent_app_credentials] = lambda: None
 
     transport = ASGITransport(app=app)
@@ -1354,14 +1355,13 @@ async def test_a_revoked_host_credential_cannot_claim(claim_client):
 async def wait_client(monkeypatch):
     """The worker router with the work signal the main listener has."""
     from cloud_agent.api import routes
-    from cloud_agent.workers.work_signal import WorkSignal
 
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "unit-test-control-secret")
     store = ClaimRecorder()
     app = FastAPI()
     app.include_router(routes.router)
     app.dependency_overrides[get_storage] = lambda: store
-    app.state.work_signal = WorkSignal()
+    use_services(app)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as async_client:
         yield async_client, store, app
@@ -1393,7 +1393,7 @@ async def test_waiting_for_work_takes_an_enrolled_host_credential(wait_client):
 async def test_a_wait_with_a_stale_token_is_answered_at_once(wait_client):
     async_client, store, app = wait_client
     headers = _enrolled_host(store)
-    signal = app.state.work_signal
+    signal = app.state.services.work_signal
 
     first = await asyncio.wait_for(
         async_client.post("/v1/agent/worker/wait", json={"timeout_seconds": 30}, headers=headers),
@@ -1420,7 +1420,7 @@ async def test_a_wait_with_a_stale_token_is_answered_at_once(wait_client):
 async def test_a_turn_only_another_host_can_take_leaves_the_wait_parked(wait_client):
     async_client, store, app = wait_client
     headers = _enrolled_host(store)
-    signal = app.state.work_signal
+    signal = app.state.services.work_signal
     held = {"token": signal.token_for("runner-a"), "environment": signal.environment_token()}
 
     parked = asyncio.create_task(
@@ -1443,7 +1443,7 @@ async def test_a_turn_only_another_host_can_take_leaves_the_wait_parked(wait_cli
 
 async def test_with_nothing_queued_a_wait_ends_at_its_timeout(wait_client):
     async_client, store, app = wait_client
-    signal = app.state.work_signal
+    signal = app.state.services.work_signal
     held = {"token": signal.token_for("runner-a"), "environment": signal.environment_token()}
     response = await async_client.post(
         "/v1/agent/worker/wait",
@@ -1472,7 +1472,7 @@ async def test_a_wait_is_bounded(wait_client, body):
 async def test_a_listener_that_does_not_signal_work_sends_hosts_back_to_polling(wait_client):
     """The same 404 a control plane predating the wait gives, which hosts poll after."""
     async_client, store, app = wait_client
-    app.state.work_signal = None
+    app.dependency_overrides[get_work_signal] = lambda: None
 
     response = await async_client.post(
         "/v1/agent/worker/wait", json={}, headers=_enrolled_host(store)

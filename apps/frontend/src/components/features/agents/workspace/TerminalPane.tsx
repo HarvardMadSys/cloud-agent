@@ -466,7 +466,7 @@ export function TerminalPane({
     <section
       ref={paneRef}
       aria-label={t('terminal.pane', { name: selectedLabel })}
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 shadow-sm"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-200 dark:border-white/10 bg-surface shadow-sm"
     >
       <header className="flex min-h-11 shrink-0 items-center gap-1 border-b border-gray-200 dark:border-white/10 px-2.5">
         <span aria-hidden="true" className="ml-0.5 text-gray-500 dark:text-gray-400">
@@ -559,7 +559,7 @@ export function TerminalPane({
             <div
               role="application"
               aria-label={t('terminal.application', { name: selectedLabel })}
-              className="agent-xterm flex min-h-0 flex-1 flex-col bg-white dark:bg-gray-900 p-3"
+              className="agent-xterm flex min-h-0 flex-1 flex-col bg-surface p-3"
             >
               <div ref={mountRef} className="relative min-h-0 min-w-0 flex-1" />
             </div>

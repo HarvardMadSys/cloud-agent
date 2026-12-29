@@ -7,7 +7,7 @@ created it, and a malformed request is refused without echoing its input.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Annotated, Any, Protocol
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.exceptions import RequestValidationError
@@ -54,7 +54,7 @@ from cloud_agent_shared.storable_fields import DbBigint
 if TYPE_CHECKING:
     from cloud_agent.accounts.directory import LocalOwnerDirectory
     from cloud_agent.domain.teams import TeamRecord
-    from cloud_agent.ports.teams import TeamRepository
+    from cloud_agent.storage.assembly import Storage
 
 _STATUS: dict[type[TeamError], int] = {
     TeamNotFound: 404,
@@ -95,16 +95,6 @@ class _TeamRoute(SensitiveRoute):
 router = APIRouter(prefix="/v1/agent", tags=["teams"], route_class=_TeamRoute)
 
 
-class _TeamStorage(Protocol):
-    """The team surface reaches only the team repository."""
-
-    teams: TeamRepository
-
-
-def _teams(store: _TeamStorage | None) -> TeamRepository:
-    return require_store(store).teams
-
-
 def _team(team: TeamRecord) -> TeamResponse:
     return TeamResponse(
         id=team.id,
@@ -121,10 +111,10 @@ def _team(team: TeamRecord) -> TeamResponse:
 async def create_team(
     body: CreateTeamRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> TeamResponse:
     """Create a team owned by the caller; the same ``request_key`` returns the same team."""
-    team = await _teams(store).create_team(
+    team = await require_store(store).teams.create_team(
         user["user_id"], name=body.name, request_key=body.request_key
     )
     return _team(team)
@@ -133,10 +123,10 @@ async def create_team(
 @router.get("/teams", response_model=TeamListResponse)
 async def list_teams(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> TeamListResponse:
     """List only the teams the caller is an active member of."""
-    teams = await _teams(store).list_teams(user["user_id"])
+    teams = await require_store(store).teams.list_teams(user["user_id"])
     return TeamListResponse(teams=[_team(team) for team in teams])
 
 
@@ -144,10 +134,10 @@ async def list_teams(
 async def get_team(
     team_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> TeamResponse:
     """Read one team the caller belongs to."""
-    return _team(await _teams(store).get_team(user["user_id"], team_id))
+    return _team(await require_store(store).teams.get_team(user["user_id"], team_id))
 
 
 @router.patch("/teams/{team_id}", response_model=TeamResponse)
@@ -155,10 +145,10 @@ async def rename_team(
     team_id: str,
     body: RenameTeamRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> TeamResponse:
     """Rename as an owner or admin at the revision the caller read."""
-    team = await _teams(store).rename_team(
+    team = await require_store(store).teams.rename_team(
         user["user_id"], team_id, name=body.name, expected_revision=body.expected_revision
     )
     return _team(team)
@@ -169,10 +159,12 @@ async def delete_team(
     team_id: str,
     expected_revision: Annotated[DbBigint, Query(ge=1)],
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Delete the team and close its outstanding invitations; owner only."""
-    await _teams(store).delete_team(user["user_id"], team_id, expected_revision=expected_revision)
+    await require_store(store).teams.delete_team(
+        user["user_id"], team_id, expected_revision=expected_revision
+    )
     return Response(status_code=204)
 
 
@@ -180,11 +172,11 @@ async def delete_team(
 async def list_members(
     team_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     owners: LocalOwnerDirectory = Depends(get_owner_directory),
 ) -> TeamMemberListResponse:
     """List active members, owner first, with display names and account emails."""
-    members = await _teams(store).list_members(user["user_id"], team_id)
+    members = await require_store(store).teams.list_members(user["user_id"], team_id)
     return TeamMemberListResponse(
         members=await flows.member_responses(owners, user["user_id"], members)
     )
@@ -194,10 +186,10 @@ async def list_members(
 async def leave_team(
     team_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Leave the team; the owner must transfer ownership or delete it first."""
-    await _teams(store).leave_team(user["user_id"], team_id)
+    await require_store(store).teams.leave_team(user["user_id"], team_id)
     return Response(status_code=204)
 
 
@@ -206,10 +198,10 @@ async def remove_member(
     team_id: str,
     member_user_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Remove a non-owner; admins may only remove ordinary members."""
-    await _teams(store).remove_member(user["user_id"], team_id, member_user_id)
+    await require_store(store).teams.remove_member(user["user_id"], team_id, member_user_id)
     return Response(status_code=204)
 
 
@@ -219,10 +211,10 @@ async def set_member_role(
     member_user_id: str,
     body: SetTeamMemberRoleRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> TeamResponse:
     """Grant or revoke admin; only the team owner may change roles."""
-    team = await _teams(store).set_member_role(
+    team = await require_store(store).teams.set_member_role(
         user["user_id"],
         team_id,
         member_user_id,
@@ -237,12 +229,12 @@ async def transfer_ownership(
     team_id: str,
     body: TransferOwnershipRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     owners: LocalOwnerDirectory = Depends(get_owner_directory),
 ) -> TeamResponse:
     """Make an admitted active member the owner; the caller stays as a member."""
     team = await flows.transfer_ownership(
-        _teams(store),
+        require_store(store),
         owners,
         user["user_id"],
         team_id,
@@ -259,11 +251,11 @@ async def create_invitation(
     team_id: str,
     body: CreateInvitationRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> InvitationCreatedResponse:
     """Create a single-use, 24-hour link; its token is returned only here, once."""
     return await flows.create_invitation(
-        _teams(store), user["user_id"], team_id, request_key=body.request_key
+        require_store(store), user["user_id"], team_id, request_key=body.request_key
     )
 
 
@@ -271,10 +263,10 @@ async def create_invitation(
 async def list_invitations(
     team_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> InvitationListResponse:
     """List actionable invitations and recent history; owner or admin."""
-    invitations = await _teams(store).list_invitations(user["user_id"], team_id)
+    invitations = await require_store(store).teams.list_invitations(user["user_id"], team_id)
     return InvitationListResponse(
         invitations=[flows.invitation_response(invitation) for invitation in invitations]
     )
@@ -285,10 +277,10 @@ async def revoke_invitation(
     team_id: str,
     invitation_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Revoke an invitation and any undecided request made with it."""
-    await _teams(store).revoke_invitation(user["user_id"], team_id, invitation_id)
+    await require_store(store).teams.revoke_invitation(user["user_id"], team_id, invitation_id)
     return Response(status_code=204)
 
 
@@ -296,11 +288,11 @@ async def revoke_invitation(
 async def claim_invitation(
     body: ClaimInvitationRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     owners: LocalOwnerDirectory = Depends(get_owner_directory),
 ) -> OwnJoinRequestResponse:
     """Ask to join with a link; the owner or an admin still has to approve."""
-    request = await _teams(store).claim_invitation(
+    request = await require_store(store).teams.claim_invitation(
         user["user_id"], token_hash=flows.hash_invitation_token(body.token)
     )
     (response,) = await flows.own_request_responses(owners, [request])
@@ -310,11 +302,11 @@ async def claim_invitation(
 @router.get("/team-join-requests", response_model=OwnJoinRequestListResponse)
 async def list_own_join_requests(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     owners: LocalOwnerDirectory = Depends(get_owner_directory),
 ) -> OwnJoinRequestListResponse:
     """The caller's own recent requests and where each stands."""
-    requests = await _teams(store).list_own_join_requests(user["user_id"])
+    requests = await require_store(store).teams.list_own_join_requests(user["user_id"])
     return OwnJoinRequestListResponse(requests=await flows.own_request_responses(owners, requests))
 
 
@@ -322,11 +314,11 @@ async def list_own_join_requests(
 async def list_join_requests(
     team_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     owners: LocalOwnerDirectory = Depends(get_owner_directory),
 ) -> JoinRequestListResponse:
     """List pending requests for an owner or admin to decide."""
-    requests = await _teams(store).list_join_requests(user["user_id"], team_id)
+    requests = await require_store(store).teams.list_join_requests(user["user_id"], team_id)
     return JoinRequestListResponse(requests=await flows.applicant_responses(owners, requests))
 
 
@@ -338,12 +330,12 @@ async def decide_join_request(
     request_id: str,
     body: DecideJoinRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     owners: LocalOwnerDirectory = Depends(get_owner_directory),
 ) -> JoinRequestResponse:
     """Approve or decline; repeating the same decision returns its result."""
     return await flows.decide_join_request(
-        _teams(store), owners, user["user_id"], team_id, request_id, approve=body.approve
+        require_store(store), owners, user["user_id"], team_id, request_id, approve=body.approve
     )
 
 
@@ -353,10 +345,10 @@ async def list_audit_events(
     before: DbBigint | None = Query(default=None, ge=1),
     limit: int = Query(default=50, ge=1, le=AUDIT_PAGE_LIMIT),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TeamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> TeamAuditEventListResponse:
     """The team's administrative history, newest first; owner only."""
-    events = await _teams(store).list_audit_events(
+    events = await require_store(store).teams.list_audit_events(
         user["user_id"], team_id, before=before, limit=limit + 1
     )
     page = events[:limit]

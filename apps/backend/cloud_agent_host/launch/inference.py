@@ -57,7 +57,7 @@ class InferenceFacet(LaunchFacet):
     @override
     def prepare(self, context: PrepareContext) -> None:
         if self.client_protocol or self.metered:
-            install_compat_helper(context.manager, context.spec)
+            install_compat_helper(context.commands, context.spec)
 
     @override
     def env(self) -> dict[str, str]:

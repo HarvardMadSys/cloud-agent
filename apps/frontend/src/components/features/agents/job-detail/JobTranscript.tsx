@@ -471,7 +471,7 @@ export function JobTranscript({
                     }}
                     className={`rounded-md px-2 py-1 ${
                       attempt.no === attemptNo
-                        ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900'
+                        ? 'bg-foreground text-surface'
                         : 'bg-gray-100 dark:bg-white/5 text-secondary hover:bg-gray-200 dark:hover:bg-white/15'
                     }`}
                   >

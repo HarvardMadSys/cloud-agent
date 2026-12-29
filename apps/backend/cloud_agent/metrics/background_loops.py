@@ -7,47 +7,17 @@ loop it did not start has no series, rather than one that says it is down.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator
 
     from prometheus_client import CollectorRegistry
     from prometheus_client.core import Metric
 
-
-class BackgroundLoopHealth(Protocol):
-    """One background loop of this process."""
-
-    @property
-    def name(self) -> str:
-        """The name it was started under."""
-        ...
-
-    @property
-    def working(self) -> bool:
-        """Whether it does its work now: running, and not crashing again and again."""
-        ...
-
-    @property
-    def restarts(self) -> int:
-        """How often it was started again after a crash, since the process started."""
-        ...
-
-    @property
-    def succeeded_at(self) -> float:
-        """When a pass last ended without a failure, in seconds since 1970."""
-        ...
-
-
-class BackgroundLoopStates(Protocol):
-    """What this process knows of its loops, which its lifespan keeps."""
-
-    def states(self) -> Sequence[BackgroundLoopHealth]:
-        """Every loop this process started. Called from a thread of its own."""
-        ...
+    from cloud_agent.workers.process_services import BackgroundLoopStates
 
 
 class BackgroundLoopMetrics:

@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.skills.imports import (
@@ -41,13 +42,8 @@ if TYPE_CHECKING:
     from cloud_agent.ports.source_control import SourceControlRepository
 
 
-def _no_store(response: Response) -> None:
-    """The owner's library is read again each time, and never kept."""
-    response.headers["Cache-Control"] = "no-store"
-
-
 router = APIRouter(
-    prefix="/v1/agent/skills", tags=["agent-skills"], dependencies=[Depends(_no_store)]
+    prefix="/v1/agent/skills", tags=["agent-skills"], dependencies=[Depends(never_cached)]
 )
 
 

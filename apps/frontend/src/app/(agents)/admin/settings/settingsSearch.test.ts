@@ -9,7 +9,7 @@ import {
   type SettingsSearchItem,
 } from './settingsSearchIndex';
 import { accountProviderSnapshot } from './settingsTestFixtures';
-import { inactiveSettingGovernor, settingReader } from './settingsVisibility';
+import { inactiveSettingGovernor } from './settingsVisibility';
 
 const snapshot: AgentAdminSettings = {
   revision: 1,
@@ -304,7 +304,7 @@ describe('provider-aware search items', () => {
 
   it('leaves out fields that do not apply to the saved providers', () => {
     const snapshot = accountProviderSnapshot({ 'accounts.sms_provider': 'tencent' });
-    const read = settingReader(snapshot, {});
+    const read = (key: string) => String(snapshot.values[key] ?? '');
     const items = buildSettingsSearchItems({
       snapshot,
       hostDefinitions: [],

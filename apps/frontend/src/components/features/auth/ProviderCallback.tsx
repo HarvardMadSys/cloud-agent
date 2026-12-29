@@ -22,11 +22,14 @@ import '@/lib/i18n/dictionaries/providerSignIn';
 const REFUSALS: Readonly<Record<string, TranslationKey>> = {
   provider_sign_in_expired: 'providerSignIn.expired',
   provider_sign_in_refused: 'providerSignIn.refused',
+  provider_account_unavailable: 'providerSignIn.accountUnavailable',
   provider_sign_in_unavailable: 'providerSignIn.unavailable',
   sign_in_provider_unavailable: 'providerSignIn.notOffered',
   sign_in_provider_unconfigured: 'providerSignIn.notOffered',
   signup_disabled: 'providerSignIn.signupClosed',
   provider_identity_linked: 'providerSignIn.identityLinked',
+  provider_identity_in_use: 'providerSignIn.identityInUse',
+  provider_identity_out_of_use: 'providerSignIn.identityOutOfUse',
   provider_already_linked: 'providerSignIn.alreadyLinked',
   account_changed: 'providerSignIn.accountChanged',
 };
