@@ -305,6 +305,14 @@ The Sandbox Manager's allowed hosts, which earlier releases saved as
 allowlist** in Admin → Settings: until then, the control plane accepts any
 hostname.
 
+### Mail settings take only the values they list
+
+**Email provider** and **SMTP security** in **Admin → Settings → Accounts** no
+longer take any text. A wrong value saved earlier stays, and keeps account mail
+off as before, until a listed one replaces it. A value that differs from a
+listed one only in case or surrounding space now stands for it: a provider saved
+as `SMTP`, which kept account mail off, sends mail after the upgrade.
+
 ### Each host has its own sandbox manager credential
 
 One `AGENT_SANDBOX_MANAGER_TOKEN` used to be saved in Admin → Settings and held
@@ -883,10 +891,12 @@ deployment has a private Compose override, add it with a second `-f`.
 ### Host settings that never applied are gone
 
 `AGENT_SANDBOX_RUNTIME`, `AGENT_SANDBOX_UID`, `AGENT_SANDBOX_GID`,
-`AGENT_SANDBOX_HOME`, `AGENT_SANDBOX_DOCKER`, `AGENT_SANDBOX_EXTRA_ARGS` and
-`AGENT_RUNNER_VERSION` were documented for a host, but its Compose file never
-passed them on, so they had no effect. Delete these lines from a host's `.env`.
-`AGENT_SANDBOX_BACKEND` alone chooses the sandboxes' runtime, as before.
+`AGENT_SANDBOX_HOME`, `AGENT_SANDBOX_DOCKER`, `AGENT_SANDBOX_EXTRA_ARGS`,
+`AGENT_SANDBOX_ALLOW_UNISOLATED` and `AGENT_RUNNER_VERSION` were documented for a
+host, but its Compose file never passed them on, so they had no effect. Delete
+these lines from a host's `.env`. `AGENT_SANDBOX_BACKEND` alone chooses the
+sandboxes' runtime, as before. Its value `process`, with which no host could
+start, is gone.
 
 ### `AGENT_WEB_VARIANT` is gone
 
@@ -1061,6 +1071,34 @@ Update the control plane first, then the hosts. The older control plane refuses 
 resource report of an updated host, so the turns that end in between keep no
 tool calls' times or resources and no processes. The turns themselves are not
 affected.
+
+### Servers keep 5 GiB free for new sandboxes
+
+The default of **Storage reserve for new sandboxes** rises from 1024 to 5120 MiB.
+Once a server runs this release, it takes no new chats while its sandbox storage
+has less than that free, unless a value was saved for it or for all servers.
+Chats whose sandbox it already holds go on. The Servers page gives the reason on
+its row, and it logs `agent_host_storage_low`.
+
+Before upgrading, look at the **Storage** column of the Servers page. On a server
+with less free space, delete the images of earlier releases, or save a lower
+reserve in the
+[sandbox settings](configuration.md#sandbox-settings-from-the-admin-pages), for
+that server or for all. Host Compose now also passes
+`AGENT_STORAGE_MIN_AVAILABLE_MIB` to the runner, which it did not before. Like the
+other values there, it counts until the server's first report. A first report of
+1024 is taken for the old default and not saved.
+
+### Attempts name why they went back to the queue
+
+`0193_release_reason` adds `agent_attempts.release_reason`, by which a claim now
+counts how often a turn went back to the queue because its sandbox manager was
+away. It is empty for every row the database already holds, and for an attempt that
+the control plane being replaced still releases. The reason of those is read from
+their events, so turns that wait during the upgrade, or after a rollback, are tried
+again as before. The revision changes only the catalog and waits at most five
+seconds for the table's lock. The control plane being replaced serves on it. The
+downgrade drops the column, and the events keep the reasons.
 
 ### Records stored by earlier builds
 

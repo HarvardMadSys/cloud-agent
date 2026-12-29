@@ -9,7 +9,7 @@ import { Fact, Facts } from './Facts';
 afterEach(cleanup);
 
 describe('facts', () => {
-  it.each(['rows', 'columns', 'plain', 'small', 'tiles'] as const)(
+  it.each(['rows', 'columns', 'plain', 'small', 'tiles', 'drawer'] as const)(
     'are a list of labels and values set as %s',
     (look) => {
       const { container } = render(

@@ -21,6 +21,13 @@ class EnvironmentConflict(Exception):
         self.current_revision = current_revision
 
 
+class EnvironmentChanged(EnvironmentConflict):
+    """A task or test names a version of the environment, or of the globals, that is not current.
+
+    The client reads them again and repeats the request.
+    """
+
+
 class EnvironmentForbidden(Exception):
     """The caller may use this environment but not change it: a team's members only select it."""
 

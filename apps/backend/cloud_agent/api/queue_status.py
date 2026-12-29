@@ -12,10 +12,12 @@ import os
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
 
+from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_storage, verify_admin_access
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
 from cloud_agent.deployment.operational_health import (
@@ -85,8 +87,8 @@ class OwnerQueueStatus(BaseModel):
     waits_for_sandbox_storage: bool = Field(
         description=(
             "Whether the turn named by `job_id` needs a new sandbox and waits because every "
-            "server that could run it is short of storage. Always false while `stalled` or "
-            "`at_running_turn_cap` is set."
+            "server that could run it is short of storage or memory. Always false while "
+            "`stalled` or `at_running_turn_cap` is set."
         )
     )
     sandbox_restore_failed: bool = Field(
@@ -114,7 +116,7 @@ class AdminQueueStatus(BaseModel):
         description=(
             "`queued` (turns waiting past the alert age), `unavailable` (of "
             "those, turns no serving host may take), `storage_low` (turns that only "
-            "hosts short of storage could take), `update_outstanding` (turns that wait for a "
+            "hosts short of storage or memory could take), `update_outstanding` (turns that wait for a "
             "server that takes none until it is updated), `restore_failing` (sandboxes "
             "with a waiting turn that several restores have failed), `running`, and when the "
             "host and worker signing key is empty `control_signing_key_missing` and "
@@ -141,15 +143,8 @@ def get_queue_status_reader() -> QueueStatusReader:
     return _READER
 
 
-def _no_store(response: Response) -> None:
-    """A stale answer would say turns start, or do not, when that has changed."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(dependencies=[Depends(_no_store)])
-admin_router = APIRouter(
-    prefix="/admin", dependencies=[Depends(_no_store), Depends(verify_admin_access)]
-)
+router = APIRouter(dependencies=[Depends(never_cached)])
+administrators = admin_router("/admin")
 
 
 async def _at_running_turn_cap(
@@ -285,7 +280,7 @@ async def owner_queue_status(
     )
 
 
-@admin_router.get("/agent/queue-status", response_model=AdminQueueStatus)
+@administrators.get("/agent/queue-status", response_model=AdminQueueStatus)
 async def admin_queue_status(
     _admin_id: str = Depends(verify_admin_access),
     store: _QueueStorage | None = Depends(get_storage),
@@ -301,4 +296,4 @@ async def admin_queue_status(
     )
 
 
-router.include_router(admin_router)
+router.include_router(administrators)

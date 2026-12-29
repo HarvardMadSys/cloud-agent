@@ -17,9 +17,9 @@ const service = [
 
 describe('the sentences the service says about a fork it did not make', () => {
   it('are written here as the service writes them', () => {
-    expect(Object.values(forkRefusedEn).filter((text) => !service.includes(`"${text}"`))).toEqual(
-      [],
-    );
+    const { 'fork.refused.pointUnknownEarlier': earlier, ...now } = forkRefusedEn;
+    expect(Object.values(now).filter((text) => !service.includes(`"${text}"`))).toEqual([]);
+    expect(service).not.toContain(earlier);
   });
 
   it('are found by their text, and any other is shown as it came', () => {

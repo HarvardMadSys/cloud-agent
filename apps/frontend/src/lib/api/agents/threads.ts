@@ -14,8 +14,6 @@ export type AgentThreadApi = Omit<ApiSchemas['AgentThreadResponse'], 'jobs' | 'm
   messages: AgentThreadMessageApi[];
 };
 
-export type AgentThreadForkSourceApi = ApiSchemas['AgentThreadForkSource'];
-
 /** Every field is sent; one the runtime does not report is null, shown as a dash, never as zero. */
 export type AgentThreadStatsApi = Required<ApiSchemas['AgentThreadStatsResponse']>;
 

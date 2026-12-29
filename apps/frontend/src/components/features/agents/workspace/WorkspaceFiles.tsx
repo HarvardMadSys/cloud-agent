@@ -261,7 +261,7 @@ export function WorkspaceFiles({
         )}
 
         {sourceLabel ? (
-          <span className="ml-auto shrink-0 rounded bg-white dark:bg-gray-900 px-2 py-0.5 text-[12px] text-secondary ring-1 ring-gray-200 dark:ring-white/10">
+          <span className="ml-auto shrink-0 rounded bg-surface px-2 py-0.5 text-[12px] text-secondary ring-1 ring-gray-200 dark:ring-white/10">
             {sourceLabel}
           </span>
         ) : null}
@@ -294,7 +294,7 @@ export function WorkspaceFiles({
           maxLength={4096}
           spellCheck={false}
           autoComplete="off"
-          className="ui-input min-w-0 flex-1 font-mono text-xs"
+          className="ui-input ui-input-code min-w-0 flex-1"
         />
         <button
           type="submit"
@@ -313,7 +313,7 @@ export function WorkspaceFiles({
         <div className="flex min-h-0 flex-1">
           {showTree ? (
             <aside
-              className={`flex shrink-0 flex-col border-r border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 ${
+              className={`flex shrink-0 flex-col border-r border-gray-200 dark:border-white/10 bg-surface ${
                 narrow ? 'w-full' : 'w-56'
               }`}
             >

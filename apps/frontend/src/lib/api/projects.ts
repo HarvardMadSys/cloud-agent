@@ -12,9 +12,6 @@ import type { Sent } from './sent';
 
 export type NamedProjectApi = Sent<ApiSchemas['NamedProjectResponse']>;
 export type ProjectRepositoryInputApi = ApiSchemas['ProjectRepositoryInput'];
-export type ProjectRepositoryViewApi = Sent<ApiSchemas['ProjectRepositoryView']>;
-export type ThreadRepositoryViewApi = Sent<ApiSchemas['ThreadRepositoryView']>;
-export type WorkspacePullRequestViewApi = Sent<ApiSchemas['AgentPullRequestSummary']>;
 export type NamedProjectDeleteApi = Sent<ApiSchemas['NamedProjectDeleteResponse']>;
 export type ProjectConversationsAction = 'keep' | 'archive' | 'delete';
 

@@ -1,0 +1,14 @@
+{
+  "why": "A tool's exact window and its CPU time are known when the turn ends. They take the place of the times that were read, and the length read is kept.",
+  "records": [
+    {"record": "open", "no": 1, "kind": "tool", "name": "Bash", "at": "2026-12-29T10:00:00.000000+00:00", "input": {"command": "make"}},
+    {"record": "end", "no": 1, "at": "2026-12-29T10:00:02.000000+00:00", "output": "ok"},
+    {"record": "note", "no": 1, "window": {"started_at": "2026-12-29T10:00:00.200000+00:00", "duration_ms": 1500}, "facts": {"cpu_usec": 1200000}},
+    {"record": "note", "no": 0, "facts": {"cpu_usec": 5000000}}
+  ],
+  "spans": [
+    {"no": 0, "kind": "attempt", "name": null, "parent": 0, "agent": null, "state": "open", "started_at": null, "duration_ms": null, "clock": "read", "facts": {"cpu_usec": 5000000}, "opened": 0, "ended": null},
+    {"no": 1, "kind": "tool", "name": "Bash", "parent": 0, "agent": null, "state": "done", "started_at": "2026-12-29T10:00:00.200000+00:00", "duration_ms": 1500, "clock": "exact", "facts": {"read_ms": 2000, "cpu_usec": 1200000}, "opened": 1, "ended": 2}
+  ],
+  "outputs": {"1": "ok"}
+}

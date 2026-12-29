@@ -7,13 +7,13 @@ from __future__ import annotations
 
 from typing import Any, Literal, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import Depends, HTTPException, Query
 
+from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import (
     get_owner_directory,
     get_storage,
     require_store,
-    verify_admin_access,
 )
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application.teams import (
@@ -47,15 +47,7 @@ def get_team_admin_queries(
     return require_store(store).team_admin
 
 
-def _no_store(response: Response) -> None:
-    """Membership is current-state information; never serve it from a cache."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(
-    prefix="/admin/agent/teams",
-    dependencies=[Depends(_no_store), Depends(verify_admin_access)],
-)
+router = admin_router("/admin/agent/teams")
 
 
 def _not_found(exc: TeamNotFound) -> HTTPException:

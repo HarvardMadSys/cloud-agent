@@ -38,6 +38,7 @@ def _session_call(name: str) -> dict[str, Any]:
             "model_base_url": connection_url(name),
             "config_dir": "/agent-state/claude",
             "cli_version": "2.1.337",
+            "context_length": None,
         }
     call |= {
         "session_state_dir": "/agent-state/chat",

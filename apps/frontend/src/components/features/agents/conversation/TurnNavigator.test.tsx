@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ConversationTurnNavigationEntry } from './conversationTurnNavigation';
+import { pushLayer } from '@/components/ui/escapeLayers';
 import { BackToBottom, TurnRail } from './TurnNavigator';
 
 function entry(
@@ -145,6 +146,22 @@ describe('TurnRail', () => {
     }
   });
 
+  it('closes before a part of a pane that began to use Escape after it, such as a side run', () => {
+    render(<TurnRail entries={ENTRIES} activeKey="t1" onNavigate={vi.fn()} />);
+    fireEvent.pointerOver(screen.getByRole('button', { name: 'Go to run 2' }));
+    const stop = vi.fn();
+    const remove = pushLayer({ level: 'part', take: stop });
+    try {
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+      expect(stop).not.toHaveBeenCalled();
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(stop).toHaveBeenCalledTimes(1);
+    } finally {
+      remove();
+    }
+  });
+
   it('leaves the preview open when an open panel has taken Escape', () => {
     const take = (event: KeyboardEvent) => event.preventDefault();
     document.body.addEventListener('keydown', take);
@@ -241,6 +258,6 @@ describe('BackToBottom', () => {
     expect(
       screen.getByRole('button', { name: 'Back to bottom · New content below' }),
     ).toBeInTheDocument();
-    expect(screen.getByTitle('New content below')).toHaveClass('bg-crimson');
+    expect(screen.getByTitle('New content below')).toHaveClass('bg-accent');
   });
 });

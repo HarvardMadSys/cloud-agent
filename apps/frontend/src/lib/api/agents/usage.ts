@@ -2,13 +2,6 @@ import type { ApiSchemas } from '../generated';
 import { getJsonOrNull } from '../request';
 import type { Sent } from '../sent';
 
-export type AgentUsageStatus = keyof NonNullable<
-  ApiSchemas['AdminUsageAggregate']['status_counts']
->;
-
-/** A metric nothing reported is null, never zero. `reasoning` is part of `tokens_out`. */
-export type AgentUsageTotalsApi = ApiSchemas['UsageSums'];
-
 /**
  * Across the job's retries; a counter that no call reported is null. `reasoning_tokens` is part of
  * `output_tokens`; `normalized_input_tokens` is cache-inclusive, null when the agent's

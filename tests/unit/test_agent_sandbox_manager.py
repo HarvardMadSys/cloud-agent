@@ -23,6 +23,7 @@ import pytest
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import launch_connection
+from tests.support.process_backend import ProcessBackend
 from tests.support.sandbox_checkpoints import checkpoint
 from tests.support.sandbox_manager_stand_ins import (
     ArchiveController,
@@ -51,13 +52,13 @@ from cloud_agent_host.container.chat_sandbox_models import (
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import (
     ContainerBackend,
-    ProcessBackend,
     SandboxError,
     SandboxSpec,
     TerminalProcess,
 )
 from cloud_agent_host.drivers import TurnResult
 from cloud_agent_host.environment_tests import environment_run_spec
+from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.manager_api import archives as archives_mod, workspaces as workspaces_mod
 from cloud_agent_host.manager_api.models import SharedIdleStopRequest, SharedTurnRequest
 from cloud_agent_host.manager_api.terminal_manager import (
@@ -139,7 +140,7 @@ async def test_resource_checkpoint_is_forwarded_before_any_native_event():
         def lines():
             turn_started.set()
             gate.wait(60)
-            yield SimpleNamespace(event_type="message", payload={"text": "done"}, raw_line="done")
+            yield HarnessEvent("message", {"text": "done"}, raw_line="done")
 
     supervisor = SharedSupervisor()
     supervisor.start_turn = lambda *_args, **_kw: QuietTurn()  # type: ignore[attr-defined]
@@ -179,10 +180,10 @@ async def test_a_dropped_turn_stream_aborts_its_turn_without_a_collector(cli):
     class QuietTurn(QuestionlessTurn):
         @staticmethod
         def lines():
-            yield SimpleNamespace(event_type="message", payload={"text": "hi"}, raw_line="hi")
+            yield HarnessEvent(event_type="message", payload={"text": "hi"}, raw_line="hi")
             if cli == "speaks":
                 assert disconnected.wait(30)
-                yield SimpleNamespace(event_type="message", payload={"text": "and"}, raw_line="and")
+                yield HarnessEvent(event_type="message", payload={"text": "and"}, raw_line="and")
             released.wait(60)  # the model keeps working until someone interrupts it
 
     supervisor = SharedSupervisor()
@@ -2518,7 +2519,7 @@ async def test_shared_turn_returns_closed_member_telemetry_and_exact_tool_marks(
     class Turn(QuestionlessTurn):
         @staticmethod
         def lines():
-            yield SimpleNamespace(
+            yield HarnessEvent(
                 event_type="tool_use",
                 payload={"id": "toolu_exact", "name": "Bash"},
                 raw_line='{"type":"tool_use"}',
@@ -2526,11 +2527,8 @@ async def test_shared_turn_returns_closed_member_telemetry_and_exact_tool_marks(
             marks["pre"] = time.monotonic()
             time.sleep(0.001)
             marks["post"] = time.monotonic()
-            yield SimpleNamespace(
-                event_type="tool_result",
-                payload={"tool_use_id": "toolu_exact"},
-                raw_line='{"type":"tool_result"}',
-            )
+            result = {"tool_use_id": "toolu_exact"}
+            yield HarnessEvent("tool_result", result, raw_line='{"type":"tool_result"}')
 
         @staticmethod
         def wait():

@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { isComposingText } from '@/lib/keyboardShortcuts';
-import { popupOpenIn } from './useTopLayerEscape';
+import { popupOpenIn, pushLayer } from './escapeLayers';
 
 const FOCUSABLE =
   'button, input:not([type="hidden"]), select, textarea, a[href], summary, [tabindex]';
@@ -49,10 +49,8 @@ function popupOwner(element: Element | null): HTMLElement | null {
 }
 
 /** Whether an open popup inside the dialog closes itself on this Escape first. */
-function popupTakesEscape(event: KeyboardEvent, panel: HTMLElement): boolean {
-  if (event.key === 'Escape' && popupOpenIn(panel)) return true;
-  const target = event.target instanceof Element ? event.target : null;
-  if (event.key !== 'Escape' || !target || !panel.contains(target)) return false;
+function popupTakesEscape({ target }: KeyboardEvent, panel: HTMLElement): boolean {
+  if (!(target instanceof Element) || !panel.contains(target)) return false;
   if (target.closest(`[${MODAL_POPUP}]`)) return true;
   return (
     target.id !== '' &&
@@ -167,16 +165,23 @@ export function useModalDialog(
     const contain = (event: FocusEvent) => {
       if (isTop() && !node.contains(event.target as Node)) focus();
     };
-    const keyboard = (event: KeyboardEvent) => {
-      if (!isTop() || (event.key !== 'Escape' && event.key !== 'Tab')) return;
-      if (popupTakesEscape(event, node) || popupTakesTab(event, node)) return;
-      event.stopImmediatePropagation();
-      if (isComposingText(event)) return;
-      event.preventDefault();
-      if (event.key === 'Escape') {
+    const leaveStack = pushLayer({
+      level: 'popup',
+      take: (event) => {
+        // A popup that opens together with the dialog is on the stack before it, and still over it.
+        if (!isTop() || popupOpenIn(node) || popupTakesEscape(event, node)) return false;
         if (!options.current.busy) options.current.onClose();
-        return;
-      }
+        return undefined;
+      },
+    });
+    const keyboard = (event: KeyboardEvent) => {
+      if (!isTop() || popupTakesTab(event, node)) return;
+      const composing = isComposingText(event);
+      // The layers leave an Escape that drops a word to its field, and nothing behind may hear it.
+      if (event.key !== 'Tab' && !(composing && event.key === 'Escape')) return;
+      event.stopImmediatePropagation();
+      if (composing) return;
+      event.preventDefault();
       const items = controls(node);
       const step = event.shiftKey ? -1 : 1;
       const focused = document.activeElement;
@@ -195,6 +200,7 @@ export function useModalDialog(
     return () => {
       document.removeEventListener('focusin', contain);
       window.removeEventListener('keydown', keyboard, true);
+      leaveStack();
       const index = dialogs.indexOf(node);
       if (index >= 0) dialogs.splice(index, 1);
       release();

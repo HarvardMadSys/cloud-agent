@@ -10,10 +10,12 @@ import pytest
 from tests.support.owners import launch_connection
 from tests.support.supervisor_stand_ins import StandInManager
 
-from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
+from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE, ChatSandboxSpec
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.member_setup.member_homes import empty_place_steps
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+from cloud_agent_shared.interrupted_runs import NumberedTurns
 
 _OPERATION = "fork-operation"
 
@@ -143,6 +145,43 @@ def test_a_ready_journal_returns_its_child_without_forking_again(
     assert writes == []
 
 
+@pytest.mark.parametrize("journal", [None, "preparing", "ready"])
+def test_the_place_is_emptied_only_before_the_first_try_for_its_child(
+    factory: tuple[ResidentTransportFactory, list[Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    journal: str | None,
+) -> None:
+    """A repeated Fork may find its child's own files there, also after a try that was cut."""
+    transport, _writes = factory
+    manager: Any = transport._manager
+    if journal is not None:
+        found = _journal(journal, target_session_id="native-child")
+        monkeypatch.setattr(transport, "_read_fork_journal", lambda *_args: found)
+    monkeypatch.setattr(transport, "_recover_preparing_fork", lambda *_args: (None, ""))
+    monkeypatch.setattr(transport, "_settle_forked_state", lambda *_args: None)
+    monkeypatch.setattr(transport, "_make_fork_child", lambda *_args: "native-child")
+    journaled_after: list[Any] = []
+    monkeypatch.setattr(
+        transport,
+        "_write_fork_journal",
+        lambda *_args: journaled_after.append(list(manager.member_steps)),
+    )
+    source = _source(_launch("athr_source", native_session_id="native-source", slot=0))
+    target = _launch("athr_child", native_session_id=None, slot=2)
+
+    assert transport.fork_native(_spec(), source, _OPERATION, target, 1) == "native-child"
+
+    if journal is not None:
+        assert manager.member_steps == []
+        return
+    before = journaled_after[0]
+    assert before[0] == ("reap", 2)
+    assert manager.member_steps == before
+    assert {uid for uid, *_ in before[1:]} == {MEMBER_UID_BASE + 2}
+    ran = [argv[-len(step.argv) :] for step in empty_place_steps(2) for _, *argv in before[1:]]
+    assert all(list(step.argv) in ran for step in empty_place_steps(2))
+
+
 def test_a_preparing_journal_is_refused_for_a_runtime_that_cannot_recover_it(
     factory: tuple[ResidentTransportFactory, list[Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -175,8 +214,11 @@ def test_the_session_is_told_how_many_prompts_its_history_holds(
     )
     target = replace(_launch("athr_child", native_session_id=None, slot=2), runtime_id=runtime_id)
 
-    assert transport.fork_native(_spec(), source, _OPERATION, target, 1, 4) == "native-child"
-    assert asked[0]["latest_native_turn_no"] == 4
+    assert (
+        transport.fork_native(_spec(), source, _OPERATION, target, 1, NumberedTurns(4))
+        == "native-child"
+    )
+    assert asked[0]["numbered"] == NumberedTurns(4)
 
 
 def test_a_fork_that_answers_with_its_own_source_is_never_marked_ready(

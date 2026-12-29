@@ -78,9 +78,7 @@ export function McpAddDialog({
           >
             <span className="flex items-center gap-3">
               <McpServerIcon name={template.name} label={template.label} />
-              <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                {template.label}
-              </span>
+              <span className="text-sm font-semibold text-foreground">{template.label}</span>
             </span>
             <span className="mt-3 block text-xs leading-5 text-secondary">
               {serviceText(t, template.description)}
@@ -102,7 +100,7 @@ export function McpAddDialog({
               href={selected.documentation_url}
               target="_blank"
               rel="noreferrer"
-              className="mt-2 inline-block text-xs text-blue-600 dark:text-blue-400"
+              className="mt-2 inline-block text-xs text-focus"
             >
               {t('mcpAdd.guide', { name: selected.label })} ↗
             </a>
@@ -129,16 +127,14 @@ export function McpAddDialog({
           ) : null}
           {selected.name === 'github' && authKind === 'static' ? (
             <div className="mt-4 rounded-lg bg-gray-50 p-4 text-sm leading-6 text-gray-600 dark:bg-white/5 dark:text-gray-400">
-              <p className="font-medium text-gray-900 dark:text-gray-100">
-                {t('mcpAdd.steps.title')}
-              </p>
+              <p className="font-medium text-foreground">{t('mcpAdd.steps.title')}</p>
               <ol className="mt-2 list-decimal space-y-2 pl-5">
                 <li>
                   <a
                     href="https://github.com/settings/personal-access-tokens/new"
                     target="_blank"
                     rel="noreferrer"
-                    className="text-blue-600 underline dark:text-blue-400"
+                    className="text-focus underline"
                   >
                     {t('mcpAdd.steps.create')} ↗
                   </a>

@@ -63,6 +63,7 @@ from cloud_agent_host.member_setup.member_homes import (
     PRIVATE_MEMBER_STATE_ROOTS,
     UNTRUSTED_COLLECTION_EXIT,
     close_member_home_step,
+    empty_place_steps,
     member_home,
     member_key,
     member_state_dir,
@@ -96,6 +97,8 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.launch.facet import LaunchFacet
     from cloud_agent_shared.environment import BoundEnvironment
+    from cloud_agent_shared.fork_prompt import ForkPrompt
+    from cloud_agent_shared.interrupted_runs import NumberedTurns
     from cloud_agent_shared.kept_logins import KeptLogin
     from cloud_agent_shared.sandbox_mcp import SandboxMcpServer
 
@@ -888,7 +891,8 @@ class ResidentTransportFactory:
         operation_id: str,
         target_launch: ResidentLaunch,
         source_native_turn_no: int,
-        latest_native_turn_no: int | None = None,
+        numbered: NumberedTurns | None = None,
+        prompt: ForkPrompt | None = None,
     ) -> str:
         """Materialize or recover one prompt-free, journaled native fork."""
         source_id = self._check_fork_request(
@@ -919,6 +923,7 @@ class ResidentTransportFactory:
         else:
             # A failure here made no child, so nothing of it is journaled.
             member_launch(runtime_id).prepare_fork(self._manager, spec)
+            self._empty_place(spec, target_launch)
             baseline = self._begin_fork_journal(spec, source, operation_id, expected, source_id)
             child_id = ""
 
@@ -929,7 +934,8 @@ class ResidentTransportFactory:
                 operation_id,
                 source_id,
                 source_native_turn_no,
-                latest_native_turn_no,
+                numbered,
+                prompt,
                 baseline,
             )
         if not child_id or child_id == source_id:
@@ -1009,6 +1015,24 @@ class ResidentTransportFactory:
             self._manager, spec, source.launch, journal=existing, source_id=source_id
         )
 
+    def _empty_place(self, spec: ChatSandboxSpec, launch: ResidentLaunch) -> None:
+        """Clear the slot a new child takes of the processes and files of the chat before it.
+
+        The supervisor has refused a slot that a member has (:mod:`.supervisor.native_session_fork`).
+        """
+        uid, gid = MEMBER_UID_BASE + launch.slot_id, self._manager.backend.gid
+        place = MemberPreparation(self._manager, spec, user_uid=uid, user_gid=gid)
+        self._manager.reap_member_processes(
+            spec,
+            slot_id=launch.slot_id,
+            user_uid=uid,
+            user_gid=gid,
+            login_dir=member_login_dir(launch.slot_id, launch.thread_id),
+            batch=place,
+        )
+        place.add(*empty_place_steps(launch.slot_id), user_uid=uid, user_gid=gid)
+        place.run()
+
     def _begin_fork_journal(
         self,
         spec: ChatSandboxSpec,
@@ -1034,7 +1058,8 @@ class ResidentTransportFactory:
         operation_id: str,
         source_id: str,
         source_native_turn_no: int,
-        latest_native_turn_no: int | None,
+        numbered: NumberedTurns | None,
+        prompt: ForkPrompt | None,
         baseline: set[str] | None,
     ) -> str:
         """Ask the runtime for the fork's child session and return its id."""
@@ -1045,7 +1070,8 @@ class ResidentTransportFactory:
             operation_id=operation_id,
             source_id=source_id,
             source_native_turn_no=source_native_turn_no,
-            latest_native_turn_no=latest_native_turn_no,
+            numbered=numbered,
+            prompt=prompt,
             baseline=baseline,
         )
 

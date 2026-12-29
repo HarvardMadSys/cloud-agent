@@ -403,7 +403,15 @@ async def _save_verified(
 
 
 class NoAnswer(Exception):
-    """The provider could not be dialled safely, did not answer, or answered too much."""
+    """The provider could not be dialled safely, did not answer, or answered too much.
+
+    ``reason`` is ``unreachable`` for an outage, ``too_large``, or what refused the address.
+    """
+
+    def __init__(self, reason: str = "unreachable") -> None:
+        """Keep the reason."""
+        super().__init__(reason)
+        self.reason = reason
 
 
 async def bounded_request(
@@ -439,9 +447,11 @@ async def bounded_request(
                 async for chunk in iter_response_bytes(response):
                     total += len(chunk)
                     if total > _MAX_ANSWER_BYTES:
-                        raise NoAnswer
+                        raise NoAnswer("too_large")
                     chunks.append(chunk)
-    except (CheckStop, httpx.HTTPError, OSError):
+    except CheckStop as stop:
+        raise NoAnswer(stop.category) from None
+    except (httpx.HTTPError, OSError):
         raise NoAnswer from None
     try:
         return status, json.loads(b"".join(chunks))
