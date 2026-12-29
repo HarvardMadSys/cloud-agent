@@ -762,7 +762,7 @@ but keeps its native context. See
 
 The six default versions are pinned in both
 `deploy/sandbox/Dockerfile.agent-sandbox` and
-`apps/backend/cloud_agent_shared/shared_protocol.py`. The image installs and
+`apps/backend/cloud_agent_shared/runtime_catalog.py`. The image installs and
 labels them, and runners and the control plane use the matching constants to
 decide whether `shared-sandbox-v1` may be advertised or claimed, so they are
 source pins, not `.env` settings. Change both together and rerun the agent-loop
