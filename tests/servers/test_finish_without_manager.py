@@ -200,6 +200,21 @@ async def test_a_turn_that_reached_its_agent_fails_without_its_manager(
     assert store.jobs[running[0]]["state"] == "failed"
 
 
+async def test_a_sandbox_that_another_attempt_holds_does_not_fail_the_turn(
+    client: AsyncClient,  # noqa: F811
+    store: FakeStorage,  # noqa: F811
+    running: tuple[str, dict[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The end of this attempt's lease leaves that one alone, and returns the turn to the queue."""
+    _manager(monkeypatch, _SILENT)
+    job = store.jobs[running[0]]
+    job["thread_sandbox"]["active_attempt_id"] = job["current_attempt_id"] + 1
+
+    assert (await _finish(client, running, "failed")).status_code == 503
+    assert store.jobs[running[0]]["state"] == "running"
+
+
 async def test_a_turn_that_still_holds_its_sandbox_fails_and_keeps_the_context(
     client: AsyncClient,  # noqa: F811
     store: FakeStorage,  # noqa: F811

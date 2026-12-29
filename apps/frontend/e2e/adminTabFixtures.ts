@@ -152,6 +152,18 @@ const sandbox = {
 };
 
 /** Each read's answer, by its path under `/api`. */
+/** A healthy writer of samples. */
+export const NOTHING_LOST = {
+  counts: {
+    rejected: 0,
+    conflict: 0,
+    dropped_full: 0,
+    dropped_timeout: 0,
+    dropped_shutdown: 0,
+    failed: 0,
+  },
+};
+
 const ANSWERS: Record<string, unknown> = {
   '/admin/agent/settings': settings(),
   '/admin/agent/queue-status': answerTo('queue', 'many'),
@@ -193,7 +205,7 @@ const ANSWERS: Record<string, unknown> = {
     limit: 50,
     next_cursor: null,
   },
-  '/admin/agent/measurement-writer': { counts: {} },
+  '/admin/agent/measurement-writer': NOTHING_LOST,
   '/admin/agent/profiling-control': {
     revision: 3,
     configured: true,

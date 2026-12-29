@@ -10,7 +10,9 @@ import {
   trajectoryKeyAction,
   type TrajectoryKeyAction,
 } from '@/lib/keyboardShortcuts';
+import { useSingleKeysPreference } from '@/lib/singleKeysPreference';
 import { OTHER_DIALOG } from './narrowSheet';
+import type { JobDetailPanels } from './useJobDetailPanels';
 
 const OWNS_KEYS = `${KEYBOARD_INPUT_SELECTOR}, ${OTHER_DIALOG}, [role="menu"], [data-shortcut-recorder], #job-workspace-pane, .xterm`;
 
@@ -42,4 +44,16 @@ export function useViewKeys(
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [show, enabled]);
+}
+
+/** Whether the task's page answers keys pressed alone; those of its views are answered here. */
+export function useSingleKeys(
+  { phone, workspaceOpen, setTab }: Pick<JobDetailPanels, 'phone' | 'workspaceOpen' | 'setTab'>,
+  userId: string | undefined,
+): boolean {
+  const [chosen] = useSingleKeysPreference(userId);
+  // A phone's bar keeps the focus over a part of the workspace, which covers the views.
+  const answers = chosen && !(phone && workspaceOpen);
+  useViewKeys(setTab, answers);
+  return answers;
 }

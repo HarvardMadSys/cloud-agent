@@ -6,14 +6,18 @@ from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.execution import JobStreamState
 from cloud_agent.ports.execution_queries import ExecutionQueries
+from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 from cloud_agent.storage._sql.thread_event_pages import THREAD_PAGE_SQL, ShownEvents
+from cloud_agent.storage._sql.turn_tries import read_tries
 
 if TYPE_CHECKING:
     from typing import Any
 
     import asyncpg
+
+    from cloud_agent.domain.turn_endings import Tries
 
 
 #: A page of events ends with the event that takes its payloads past this many bytes. A page is
@@ -133,6 +137,12 @@ class PostgresExecutionQueries(ExecutionQueries):
         attempt = dict(row)
         attempt["thread_sandbox"] = load_json(attempt.get("thread_sandbox"))
         return attempt
+
+    @override
+    async def tries_so_far(self, *, attempt_id: int, lease_generation: int) -> Tries | None:
+        async with self._pool.acquire() as conn:
+            leased = leased_attempt_sql("$1", "$2")
+            return await read_tries(conn, leased, attempt_id, lease_generation)
 
     @override
     async def list_events_after(

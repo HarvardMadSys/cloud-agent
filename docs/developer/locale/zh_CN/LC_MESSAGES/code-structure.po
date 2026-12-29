@@ -1385,8 +1385,9 @@ msgstr "`turn/startup_stages.py` 在每一轮中上报其启动的各个阶段�
 #: ../developer/code-structure.md:173
 msgid ""
 "`turn/startup_requests.py` repeats the requests made before the prompt, "
-"and decides when a turn goes back to the queue;"
-msgstr "`turn/startup_requests.py` 重复提示词之前的请求，并决定轮次何时回到队列；"
+"and asks the control plane whether a turn that could not start is tried "
+"again;"
+msgstr "`turn/startup_requests.py` 重复提示词之前的请求，并询问控制平面无法启动的轮次是否要再试一次；"
 
 #: ../developer/code-structure.md:175
 msgid "`turn/turn_stream.py` relays the admitted turn;"

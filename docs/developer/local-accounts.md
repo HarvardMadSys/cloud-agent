@@ -384,7 +384,10 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   accounts** on, it is approved at once, audited as `sign-in-provider`;
   otherwise the approval policy applies as to any verified account, and under
   `manual` the person applies from the waiting-list page. While public sign-up
-  is off (`accounts.signup_enabled`) no account is created. Whether a mail
+  is off (`accounts.signup_enabled`) no account is created, and none while
+  **Create accounts** is off: Continue then signs in only to linked accounts,
+  answers 403 `provider_not_linked_here` to anyone else, and the sign-up page
+  does not offer it. Whether a mail
   transport is set does not matter: nothing is mailed, so where email sign-up
   is closed for want of one the sign-up page still offers **Continue**.
 - **After that**, the linked account signs in, from any browser, with the
@@ -396,6 +399,18 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   account. Nothing is linked because an email or any other detail matches:
   someone with an account who presses Continue instead gets a second account,
   so the sign-in page says to link from Account settings.
+- **Where the same service also makes accounts for models**
+  ([one click](operations.md#one-click-where-the-provider-makes-the-account)),
+  an owner has one account there
+  ([design](../agents/specs/2026-12-29-separate-linked-accounts.md)). The
+  account a setup makes is linked to its owner, unless they linked one
+  already. Linking an account asks its owner, on the provider's page, to allow
+  an API key too: their models then use that account, and a connection an
+  earlier setup saved moves to it. **Account settings** shows this under the
+  link: **Allow** for an account linked without that permission, and **Open
+  account** for the one the models use. For an account a setup made, that opens
+  the provider's page where the owner gives it an email and a password. Until
+  they first sign in here with it, it does not count as a way in.
 - **Unlinking** is allowed while the account keeps another way in: a phone, or
   a password with a login name or verified email. Its owner confirms it as for
   linking, with the password or, for an account without one, a code sent to
@@ -424,7 +439,8 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
 
 Configure it under **Admin → Settings → Accounts → Sign-in provider**: the name
 the button shows, the authorization page, the token address, the keys address, the
-issuer, and the client id (`cloud-agent` by default), and whether to **Approve
+issuer, and the client id (`cloud-agent` by default), whether to **Create
+accounts** (on by default), and whether to **Approve
 new accounts**. Each URL must be HTTPS, without a
 query or fragment. Register `<web address>/sign-in/provider` with the provider
 as an allowed redirect, exactly. The web address must be set too, to the
@@ -691,6 +707,7 @@ repeating a password or token.
 | `GET /v1/auth/accounts`, `POST /v1/auth/switch`, `DELETE /v1/auth/accounts/{id}`, `POST /v1/auth/logout-all` | The browser's signed-in accounts: list, switch, sign one out, sign all out |
 | `GET /v1/auth/account`, `POST /v1/auth/account/password`, `/email`, `/phone`, `/delete`, `DELETE /v1/auth/account/phone`, `/provider`, `PUT /v1/auth/account/locale` | [The owner's own changes](#the-owners-own-changes). Each change but the language carries the proof, `{password?, phone_code?}`, in its JSON body, the two `DELETE`s included |
 | `POST /v1/auth/provider/start`, `/provider/link`, `/provider/finish` | [Signing in with another service](#signing-in-with-another-service). `start` (`{accepted_tos}`) and `link` (`{password?, phone_code?}`) answer `{authorization_url}`; `finish` (`{code, state}`) answers `{outcome, session?}`, the outcome being `signed_in`, `created` or `linked`. A sign-in finishes only in the browser that started it, which an `HttpOnly` cookie binds |
+| `GET /v1/auth/provider/account`, `POST /v1/auth/provider/open` | Whether the linked account serves the owner's models: `{models}` is `given`, `needed` or `off`. `open` (`{password?, phone_code?}`) answers `{authorization_url}`, where the owner opens that account; 409 `provider_not_linked` when it does not |
 | `POST /v1/auth/setup/admin` | First-run setup |
 | `GET /v1/session/me`, `POST /v1/session/logout` | The account (`id`, `agent_access`, `email`, `waitlist`, `identity`, `is_local_admin`); sign the browser's active account out |
 | `GET`/`POST /v1/waitlist` | A verified account's application. Submitting again while pending changes nothing |
