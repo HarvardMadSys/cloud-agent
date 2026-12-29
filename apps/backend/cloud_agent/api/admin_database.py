@@ -31,6 +31,7 @@ from cloud_agent.api.deps import (
     require_store,
     verify_admin_access,
 )
+from cloud_agent.application.configuration import use_saved_settings
 from cloud_agent.deployment.pgadmin_setup import initialize_pgadmin
 from cloud_agent.outbound.clients import AddressPolicy, outbound_client
 from cloud_agent.settings import setting_env
@@ -494,7 +495,7 @@ async def setup_pgadmin(
         revision, encoded = await storage.settings.update_settings(
             changes, actor_id=admin, admin_ip=get_client_ip(request)
         )
-        settings.apply_settings(revision, encoded)
+        use_saved_settings(revision, encoded)
     try:
         await run_in_threadpool(
             initialize_pgadmin, root, str(body.email), body.password.get_secret_value()

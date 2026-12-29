@@ -6,8 +6,9 @@ It holds no credentials and no user-owned configuration.
 from __future__ import annotations
 
 from contextlib import aclosing, asynccontextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from cloud_agent import settings
 from cloud_agent.domain.mcp_catalog import (
     McpCatalogSave,
     McpCatalogSync,
@@ -67,10 +68,8 @@ class PostgresMcpCatalogRepository:
                           nextval('agent_mcp_catalog_generation_seq') AS generation
                    FROM agent_settings WHERE id = TRUE"""
             )
-        if row is None or not isinstance(row["registry_url"], str):
-            raise RuntimeError("MCP Registry setting is not initialized")
         return McpCatalogSync(
-            registry_url=row["registry_url"].rstrip("/"),
+            registry_url=_registry_url(row),
             generation=int(row["generation"]),
         )
 
@@ -95,9 +94,7 @@ class PostgresMcpCatalogRepository:
                 """SELECT revision, "values" ->> 'mcp_registry_url' AS registry_url
                    FROM agent_settings WHERE id = TRUE FOR SHARE"""
             )
-            if current is None or not isinstance(current["registry_url"], str):
-                raise RuntimeError("MCP Registry setting is not initialized")
-            current_registry_url = current["registry_url"].rstrip("/")
+            current_registry_url = _registry_url(current)
             if current_registry_url != sync.registry_url:
                 return McpCatalogSave(None, registry_url=current_registry_url)
             # Nothing reads settings_revision: a CHECK wants it wherever there is an address.
@@ -129,6 +126,16 @@ class PostgresMcpCatalogRepository:
                     )
                     position += len(batch)
         return McpCatalogSave(saved_at, registry_url=current_registry_url)
+
+
+def _registry_url(row: Any) -> str:
+    """The address the settings row names; one that was returned to its default is not in it."""
+    if row is None:
+        raise RuntimeError("MCP Registry setting is not initialized")
+    url = row["registry_url"]
+    if url is None:
+        url = settings.SETTINGS_BY_KEY["mcp_registry_url"].default
+    return str(url).rstrip("/")
 
 
 async def _entry_batches(

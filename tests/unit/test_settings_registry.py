@@ -85,7 +85,7 @@ def test_secret_configuration_requires_a_stable_key(monkeypatch):
     monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY", raising=False)
     with pytest.raises(SettingsEncryptionError):
         settings.encode_changes({"serper_api_key": "secret-that-must-never-be-persisted"})
-    assert settings.encode_changes({"serper_api_key": None}) == {"serper_api_key": ""}
+    assert settings.encode_changes({"serper_api_key": None}) == {"serper_api_key": None}
 
 
 def test_unchanged_and_stale_snapshots_do_not_decode_secrets(monkeypatch):
@@ -160,6 +160,20 @@ def test_merged_validation_refuses_inconsistent_limits():
     }
     with pytest.raises(ValueError, match="cannot exceed"):
         settings.validate_settings_update(initial, values)
+
+
+@pytest.mark.parametrize(
+    ("changed", "value"),
+    [("goals.wakeup_backoff_seconds", 20.0), ("goals.wakeup_backoff_max_seconds", 1.0)],
+)
+def test_a_crossed_pair_is_refused_first_at_what_was_changed(changed: str, value: int) -> None:
+    initial = {**settings.initial_settings(), "goals.wakeup_backoff_max_seconds": 10.0}
+    refused: dict[str, ValueError] = {}
+    settings.validate_settings_update(
+        initial, {**initial, **settings.encode_changes({changed: value})}, refused
+    )
+    assert set(refused) == {"goals.wakeup_backoff_seconds", "goals.wakeup_backoff_max_seconds"}
+    assert next(iter(refused)) == changed
 
 
 def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
@@ -267,7 +281,7 @@ def test_a_short_signing_key_or_credential_is_refused_when_new_and_reported_when
     assert "cloudagent2026" not in str(short.value)
     assert settings.encode_changes({key: "k" * 32})[key]
     # Clearing a new one is still a supported answer.
-    assert settings.encode_changes({key: None}) == {key: ""}
+    assert settings.encode_changes({key: None}) == {key: None}
     assert definition.env
     monkeypatch.setenv(definition.env, "k" * 31)
     with pytest.raises(ValueError, match="at least 32 bytes") as refused:

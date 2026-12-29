@@ -15,6 +15,7 @@ from cloud_agent.storage.repositories.command_execution_queries import (
     PostgresCommandExecutionQueries,
 )
 from cloud_agent.storage.repositories.compute import PostgresComputeResourceRepository
+from cloud_agent.storage.repositories.configuration import PostgresConfigurationRepository
 from cloud_agent.storage.repositories.context_queries import PostgresContextQueries
 from cloud_agent.storage.repositories.conversation_commands import PostgresConversationCommands
 from cloud_agent.storage.repositories.conversation_queries import PostgresConversationQueries
@@ -83,6 +84,7 @@ __all__ = [
     "PostgresChangeWakes",
     "PostgresCommandExecutionQueries",
     "PostgresComputeResourceRepository",
+    "PostgresConfigurationRepository",
     "PostgresContextQueries",
     "PostgresConversationCommands",
     "PostgresConversationQueries",
