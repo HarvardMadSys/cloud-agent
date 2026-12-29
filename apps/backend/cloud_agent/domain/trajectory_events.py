@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from datetime import timedelta
+from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from cloud_agent.domain.bridge_lines import bridge_event
@@ -43,8 +44,14 @@ _REPLY_PREVIEW: Final = "reply-preview"
 _WITHOUT_ANSWERS: Final = frozenset({"antigravity", "grok", "muse"})
 #: Agents whose whole texts are stored only once the turn is over, long after their answers.
 _TEXTS_AT_THE_END: Final = frozenset({"kilo", "opencode"})
+#: Codex runs calls one after another, each written by then, and counts tokens after the last.
+_QUEUES_CALLS: Final = "codex"
+#: Claude Code names each text by its answer's id and its place in it, ``msg_1:0``.
+_NAMES_BLOCKS: Final = "claude-code"
+#: Codex's call that starts a subagent, which returns while the agent works.
+_RETURNS_AT_ONCE: Final = "spawn_agent"
 #: The calls that start a subagent, for one that is told of before its call is named.
-_STARTS_AN_AGENT: Final = frozenset({"spawn_agent", "task"})
+_STARTS_AN_AGENT: Final = frozenset({_RETURNS_AT_ONCE, "task"})
 #: No block of an answer took a week to write.
 _LONGEST_MS: Final = 7 * 24 * 3600 * 1000
 
@@ -115,6 +122,8 @@ class EventReader:
         self.records: list[Record] = []
         self._tells_answers = runtime not in _WITHOUT_ANSWERS
         self._tells_texts_late = runtime in _TEXTS_AT_THE_END
+        self._queues_calls = runtime == _QUEUES_CALLS
+        self._names_blocks = runtime == _NAMES_BLOCKS
         self._last_no = last_no
         self._at: datetime | None = None
         self._clock: Clock = "read"
@@ -164,6 +173,8 @@ class EventReader:
         facts = {"output_truncated": payload.get("truncated")}
         text = str(payload.get("text") or "")
         written = self._being_written(kind, block_id, agent)
+        # Nothing else says that a turn is over that the owner stopped.
+        stopped = self._tells_texts_late and self._stopped
         if written is None:
             told = payload.get("block_ms")
             length = min(told, _LONGEST_MS) if is_count(told) else None
@@ -172,17 +183,28 @@ class EventReader:
                 parent=self._answer(agent, payload),
                 agent=agent,
                 at=self._at and known_time(self._at - timedelta(milliseconds=length or 0)),
-                state="done",
+                state="stopped" if stopped else "done",
                 duration_ms=length,
                 output=text,
                 facts={**facts, "block_id": block_id},
                 data=said.else_,
             )
+        if stopped:
+            self._break_off(agent, "stopped")
+        if written is None:
             return
         answer = self._spans.get(written.parent)
         over = answer is not None and answer.state != "open"
         at = _end_of(answer) if answer is not None and over else self._at
-        self._write(End(no=written.no, at=at, output=text, facts=_held(facts), data=said.else_))
+        end = End(
+            no=written.no,
+            at=at,
+            state=_ENDINGS.get(str(written.facts.get("status")), "done"),
+            output=text,
+            facts=_held(facts),
+            data=said.else_,
+        )
+        self._write(end)
         beside = self._being_written(kind, f"{block_id}{BESIDE}", agent)
         if beside is not None:
             self._write(End(no=beside.no, at=at))
@@ -194,12 +216,13 @@ class EventReader:
         agent, block_id = self._agent(piece), piece["native_item_id"]
         text, reset = str(piece.get("delta") or ""), piece.get("reset") is True
         block = self._being_written(kind, block_id, agent)
+        named = {"usage_id": piece.get("usage_id")} if self._names_blocks else {}
         no = (
             block.no
             if block is not None
             else self._open(
                 kind,
-                parent=self._answer(agent, {}),
+                parent=self._answer(agent, named),
                 agent=agent,
                 facts={"block_id": block_id, "summary": piece.get("summary")},
             )
@@ -226,8 +249,7 @@ class EventReader:
             self._learn(current, facts)
             return current.no
         if current is not None:
-            # Its own end was never told, only that another one began.
-            self._end_answer(current, at=None)
+            self._end_untold(current)
         return self._open("answer", agent=agent, facts=facts)
 
     def _usage(self, event_type: str, payload: Mapping[str, Any]) -> None:
@@ -248,10 +270,15 @@ class EventReader:
         known = self._having("response_id", response_id)
         answer = known or self._current_answer(agent)
         if answer is not None and known is None and not _may_be_of(answer, response_id, {}):
-            self._end_answer(answer, at=None)
+            self._end_untold(answer)
             answer = None
+        state = self._ending(payload)
         if answer is None:
-            self._open("answer", agent=agent, state="done", facts=facts, data=data)
+            # One that wrote nothing was cut, and what follows says why.
+            cut = tokens.get("output_tokens") == 0 and not self._tells_texts_late
+            self._open(
+                "answer", agent=agent, state="open" if cut else state, facts=facts, data=data
+            )
         elif answer.state != "open":
             self._learn(answer, facts)
             # Codex repeats its last count for an answer that it has no count of.
@@ -262,7 +289,8 @@ class EventReader:
             self._learn(answer, facts)
         else:
             news = _news(answer, facts)
-            self._end_answer(answer, at=self._last_written(answer), facts=news, data=data)
+            at = self._last_written(answer)
+            self._end_answer(answer, at=at, state=state, facts=news, data=data)
         return None
 
     def _learn(self, answer: Span, facts: Mapping[str, Any]) -> None:
@@ -280,13 +308,22 @@ class EventReader:
         """When the model had written ``answer``, of which something was just told.
 
         Codex, OpenCode and Kilo tell what an answer cost only once its calls are over. The model
-        had written the last of them as it began.
+        had written the last of them as it began, or before, if it waited for others to end.
         """
         parts = [self._spans[no] for no in self._parts.get(answer.no, ())]
         if all(part.kind != "tool" for part in parts):
             return self._at
-        last = parts[-1].started_at if self._ends_in_a_call(answer) else _end_of(parts[-1])
-        return last or self._at
+        if not self._ends_in_a_call(answer):
+            return _end_of(parts[-1]) or self._at
+        calls = [part for part in parts if part.kind == "tool"]
+        written = calls[-1].started_at
+        if written is None:
+            return self._at
+        for call, next_ in pairwise(calls) if self._queues_calls else ():
+            ended = _end_of(call)
+            if ended and next_.started_at and ended <= next_.started_at:
+                written -= timedelta(milliseconds=call.duration_ms or 0)
+        return written
 
     def _ends_in_a_call(self, answer: Span) -> bool:
         parts = self._parts.get(answer.no, [])
@@ -301,12 +338,24 @@ class EventReader:
         facts: Mapping[str, Any] | None = None,
         data: Mapping[str, Any] | None = None,
     ) -> None:
-        """End an answer and the texts of it that are open, unless those are told whole later."""
+        """End an answer and the texts of it that are open.
+
+        One that is told whole later only has noted that it was cut, if it was the last.
+        """
+        texts = [part for part in self._texts(answer) if part.state == "open"]
         if not self._tells_texts_late:
-            for text in self._texts(answer):
-                if text.state == "open":
-                    self._write(End(no=text.no, at=at, state=state))
+            for text in texts:
+                self._write(End(no=text.no, at=at, state=state))
+        elif state != "done" and texts and texts[-1].no == self._parts[answer.no][-1]:
+            self._write(Note(no=texts[-1].no, at=self._at, facts={"status": state}))
         self._write(End(no=answer.no, at=at, state=state, facts=facts or {}, data=data or {}))
+
+    def _end_untold(self, answer: Span) -> None:
+        """End an answer whose own end was never told, only that another one began."""
+        at = self._last_written(answer) if self._ends_in_a_call(answer) else None
+        # A call alone says when its answer was over, not how long it took.
+        known = at is not None and answer.started_at is not None and at > answer.started_at
+        self._end_answer(answer, at=at if known else None)
 
     def _break_off(self, agent: int | None, state: Ending) -> None:
         """End the answer an agent was at when something cut it. One that made a call was whole."""
@@ -390,7 +439,8 @@ class EventReader:
                 data=data,
             )
         )
-        self._end_agent(call.no)
+        if call.name != _RETURNS_AT_ONCE:
+            self._end_agent(call.no)
 
     def _end_agent(self, agent: int) -> None:
         """End the answer that a subagent was at when its call ended."""
@@ -502,8 +552,6 @@ class EventReader:
         self._open("message", state="done", input=payload.get("text"), data=said.else_)
 
     def _raw(self, event_type: str, payload: Mapping[str, Any]) -> None:
-        if payload.get("protocol") == _REPLY_PREVIEW and is_name(payload.get("preview_id")):
-            return self._piece("text", {**payload, "native_item_id": payload["preview_id"]})
         found = _stored_as_told(event_type, payload)
         if found is None:
             return self._other(event_type, payload)
@@ -532,6 +580,7 @@ class EventReader:
             total = attempt.facts if attempt is not None else {}
             summed = {name: total.get(name, 0) + count for name, count in tokens.items()}
             self._write(Note(no=ATTEMPT, at=self._at, facts=summed))
+            tokens = {}
         name = payload.get("phase") if event_type == "lifecycle" else event_type
         said = _Said(payload, "truncated", *(("phase",) if event_type == "lifecycle" else ()))
         output = None if state == "open" else said.words()
@@ -581,7 +630,8 @@ class EventReader:
         name = call_id if is_name(call_id) else thread
         if not is_name(name):
             return None
-        known = self._having("call_id", name)
+        # One that was told of before its call was named keeps the span it got then.
+        known = self._having("call_id", thread) or self._having("call_id", name)
         if known is not None:
             return known.no
         if name == thread:
@@ -701,6 +751,11 @@ def _stored_as_told(
     """What a line of the runtime that was stored as it came says in the words of other events."""
     if event_type != "raw":
         return None
+    preview_id = payload.get("preview_id")
+    if payload.get("protocol") == _REPLY_PREVIEW and is_name(preview_id):
+        answer = {"usage_id": preview_id.rpartition(":")[0] or None}
+        said = {"native_item_id": preview_id, "delta": payload.get("delta")}
+        return "message", {**payload, **answer, **said}
     return codex_event(payload) or bridge_event(payload)
 
 

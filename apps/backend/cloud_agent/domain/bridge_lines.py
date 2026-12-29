@@ -11,6 +11,8 @@ from cloud_agent_shared.step_usage import step_usage
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+#: What OpenCode and Kilo each say in place of a reason.
+_NO_REASON: Final = ("unknown", "other")
 _PART: Final = '"message.part.updated"'
 #: In a line that was cut to size: the call, and what it printed up to there. Quotes in a command
 #: or its output are escaped, so neither can look like one of these.
@@ -21,7 +23,7 @@ _OUTPUT: Final = re.compile(r'"output":\s*"((?:[^"\\]|\\u[0-9a-fA-F]{4}|\\["\\/b
 def bridge_event(payload: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:
     """The type and payload of the event that a ``raw`` event's line stands for.
 
-    That is what a model request cost, and all that a running command has printed so far.
+    That is the end of a model's answer and what it cost, and all that a running command has printed so far.
     """
     text = payload.get("text")
     if "protocol" in payload or not isinstance(text, str) or _PART not in text:
@@ -34,9 +36,12 @@ def bridge_event(payload: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | Non
     except (AttributeError, KeyError, TypeError):
         return None
     if kind == "step-finish":
-        usage = step_usage(part)
-        told = {"stop_reason": part.get("reason"), "cost": part.get("cost")}
-        return ("usage", {**usage, **told}) if usage is not None else None
+        usage, reason = step_usage(part), part.get("reason")
+        # An answer that broke off has no counts and no reason. One whose provider counts
+        # nothing has a reason.
+        broke_off = usage is None and reason in _NO_REASON
+        told = {"stop_reason": reason, "cost": part.get("cost"), "is_error": broke_off or None}
+        return "usage", {**(usage or {}), **told}
     metadata = state.get("metadata") if isinstance(state, dict) else None
     output = metadata.get("output") if isinstance(metadata, dict) else None
     if not isinstance(output, str) or state.get("status") != "running":

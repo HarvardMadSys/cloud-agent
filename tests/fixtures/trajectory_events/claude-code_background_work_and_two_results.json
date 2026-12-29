@@ -27,7 +27,7 @@
     {"no": 5, "kind": "tool", "name": "Agent", "parent": 4, "state": "done", "started_at": "2026-12-29T12:00:03+00:00", "duration_ms": 12000, "facts": {"call_id": "ag", "returned_ms": 1000, "status": "completed"}, "output": "Async agent launched successfully."},
     {"no": 6, "kind": "answer", "state": "done", "started_at": "2026-12-29T12:00:05+00:00", "duration_ms": 1000, "facts": {"response_id": "m3", "input_tokens": 10, "output_tokens": 1}},
     {"no": 7, "kind": "text", "parent": 6, "state": "done", "started_at": "2026-12-29T12:00:05+00:00", "output": "Waiting."},
-    {"no": 8, "kind": "event", "name": "result", "state": "done", "started_at": "2026-12-29T12:00:06+00:00", "facts": {"input_tokens": 30, "output_tokens": 12}, "output": "Waiting."},
+    {"no": 8, "kind": "event", "name": "result", "state": "done", "started_at": "2026-12-29T12:00:06+00:00", "output": "Waiting."},
     {"no": 9, "kind": "answer", "parent": 5, "agent": 5, "state": "done", "started_at": "2026-12-29T12:00:07+00:00", "facts": {"response_id": "k-1", "input_tokens": 10, "output_tokens": 1}},
     {"no": 10, "kind": "tool", "name": "Bash", "parent": 9, "agent": 5, "state": "done", "started_at": "2026-12-29T12:00:07+00:00", "duration_ms": 1000, "facts": {"call_id": "k1"}, "output": "f"},
     {"no": 11, "kind": "answer", "parent": 5, "agent": 5, "state": "done", "started_at": "2026-12-29T12:00:09+00:00", "facts": {"response_id": "k-2", "input_tokens": 10, "output_tokens": 1}},
@@ -35,6 +35,6 @@
     {"no": 13, "kind": "event", "name": "init", "state": "done", "started_at": "2026-12-29T12:00:15+00:00"},
     {"no": 14, "kind": "answer", "state": "done", "started_at": "2026-12-29T12:00:16+00:00", "duration_ms": 1000, "facts": {"response_id": "m4", "input_tokens": 10, "output_tokens": 1}},
     {"no": 15, "kind": "text", "parent": 14, "state": "done", "started_at": "2026-12-29T12:00:16+00:00", "output": "Both ended."},
-    {"no": 16, "kind": "event", "name": "result", "state": "done", "started_at": "2026-12-29T12:00:17+00:00", "facts": {"input_tokens": 10, "output_tokens": 4}, "output": "Both ended."}
+    {"no": 16, "kind": "event", "name": "result", "state": "done", "started_at": "2026-12-29T12:00:17+00:00", "output": "Both ended."}
   ]
 }

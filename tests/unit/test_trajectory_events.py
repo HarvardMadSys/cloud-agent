@@ -196,3 +196,153 @@ def test_events_of_any_shape_have_records_that_read_back() -> None:
             reader.read(event)
             assert len(reader.records) > before, "each event leaves a record"
         assert [read_record(write_record(record)) for record in reader.records] == reader.records
+
+
+def _preview(block_id: str, text: str) -> tuple[str, dict[str, Any]]:
+    return "raw", {"protocol": "reply-preview", "preview_id": block_id, "delta": text}
+
+
+def _of(kind: str, spans: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [span for span in spans if span["kind"] == kind]
+
+
+@pytest.mark.parametrize("shown", [True, False])
+def test_an_answer_the_owner_stopped_is_stopped_where_only_its_text_says_so(shown: bool) -> None:
+    """OpenCode tells the texts of a stopped turn, and nothing after them."""
+    spans = _read(
+        "opencode",
+        _preview("early", "First."),
+        ("tool_use", {"name": "bash", "id": "c", "input": {}}),
+        ("tool_result", {"tool_use_id": "c", "content": "x"}),
+        ("usage", {"input_tokens": 1, "output_tokens": 1}),
+        *([_preview("late", "Half an ans")] if shown else []),
+        ("lifecycle", {"phase": "cancelled_by_owner"}),
+        ("message", {"text": "First.", "preview_id": "early"}),
+        ("message", {"text": "Half an answ", "preview_id": "late"}),
+    )
+    assert [span["state"] for span in _of("answer", spans)] == ["done", "stopped"]
+    texts = [(span["state"], span["output"]) for span in _of("text", spans)]
+    assert texts == [("done", "First."), ("stopped", "Half an answ")]
+
+
+def test_a_text_is_of_the_answer_its_name_begins_with() -> None:
+    """Hosts from before each call's own usage told of an answer first by a piece of its text."""
+    counts = {"usage": {"input_tokens": 10, "output_tokens": 1}}
+    spans = _read(
+        "claude-code",
+        ("tool_use", {"name": "Bash", "id": "c", "input": {}, "usage_id": "m1", **counts}),
+        ("tool_result", {"tool_use_id": "c", "content": "x"}),
+        _preview("m2:0", "Do"),
+        ("message", {"text": "Done.", "preview_id": "m2:0", "usage_id": "m2", **counts}),
+    )
+    first, second = _of("answer", spans)
+    [text] = _of("text", spans)
+    assert text["parent"] == second["no"]
+    assert (second["facts"]["response_id"], second["started_at"]) == ("m2", text["started_at"])
+    # One call says when its answer was over, and not when it began.
+    assert first["state"] == "done" and "duration_ms" not in first
+
+
+def test_a_step_without_counts_ends_its_answer() -> None:
+    def step(reason: str) -> tuple[str, dict[str, Any]]:
+        tokens = {"input": 0, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}
+        part = {"type": "step-finish", "id": "p", "reason": reason, "tokens": tokens, "cost": 0}
+        return "raw", {"text": _bridge(part)}
+
+    spans = _read(
+        "kilo", _preview("a", "One."), step("tool-calls"), _preview("b", "T"), step("other")
+    )
+    ended = [(span["state"], span["duration_ms"]) for span in _of("answer", spans)]
+    assert ended == [("done", 1000), ("failed", 1000)]
+
+
+def test_a_request_that_failed_before_any_text_failed() -> None:
+    none = {"input_tokens": 0, "output_tokens": 0}
+    spans = _read(
+        "pi",
+        ("usage", {**none, "usage_id": "r1"}),
+        ("lifecycle", {"phase": "api_retry", "message": "500"}),
+        ("usage", {**none, "usage_id": "r2"}),
+        ("error", {"text": "500"}),
+    )
+    assert [span["state"] for span in _of("answer", spans)] == ["failed", "failed"]
+
+
+def test_an_answer_of_codex_is_as_long_as_it_was_written() -> None:
+    """Its second call waited for the first to end, and was written before."""
+    spans = _read(
+        "codex",
+        _preview("t", "On it."),
+        ("tool_use", {"name": "shell", "id": "a", "input": {}}),
+        *[("lifecycle", {"phase": "waiting"})] * 7,
+        ("tool_result", {"tool_use_id": "a", "content": ""}),
+        ("tool_use", {"name": "shell", "id": "b", "input": {}}),
+        ("tool_result", {"tool_use_id": "b", "content": ""}),
+        ("usage", {"input_tokens": 1, "output_tokens": 1}),
+    )
+    [answer] = _of("answer", spans)
+    assert answer["duration_ms"] == 2000
+
+
+def _collaboration(stage: str, call_id: str) -> tuple[str, dict[str, Any]]:
+    status = "inProgress" if stage == "started" else "completed"
+    item = {"type": "collabAgentToolCall", "id": call_id, "tool": "spawnAgent", "status": status}
+    return _codex_item(stage, item)
+
+
+def _codex_item(stage: str, item: dict[str, Any], **owner: str) -> tuple[str, dict[str, Any]]:
+    told = {"method": f"item/{stage}", "params": {"item": item}}
+    return "raw", {"protocol": "codex-app-server", "notification": told, **owner}
+
+
+def test_a_codex_agent_goes_on_after_the_call_that_started_it() -> None:
+    spans = _read(
+        "codex",
+        _collaboration("started", "s"),
+        _codex_item(
+            "started", {"type": "agentMessage", "id": "m", "text": ""}, agent_thread_id="t"
+        ),
+        _collaboration("completed", "s"),
+        (
+            "message",
+            {
+                "text": "Hi.",
+                "native_item_id": "m",
+                "agent_thread_id": "t",
+                "parent_tool_use_id": "s",
+            },
+        ),
+    )
+    [call] = _of("tool", spans)
+    [text] = _of("text", spans)
+    [_, answer] = _of("answer", spans)
+    assert (text["output"], text["parent"]) == ("Hi.", answer["no"])
+    assert text["agent"] == answer["agent"] == call["no"]
+
+
+def test_an_agent_told_of_before_its_call_is_one_agent() -> None:
+    named = {"agent_thread_id": "t", "parent_tool_use_id": "s1"}
+    spans = _read(
+        "codex",
+        _collaboration("started", "s1"),
+        _collaboration("started", "s2"),
+        ("tool_use", {"name": "shell", "id": "k", "input": {}, "agent_thread_id": "t"}),
+        _collaboration("completed", "s1"),
+        _collaboration("completed", "s2"),
+        ("tool_result", {"tool_use_id": "k", "content": "x", **named}),
+        ("message", {"text": "Hi.", **named}),
+    )
+    [agent] = [span for span in spans if span.get("name") == "agent"]
+    assert {span["agent"] for span in spans if "agent" in span} == {agent["no"]}
+
+
+def test_a_whole_turns_count_is_only_on_the_attempt() -> None:
+    """So the counts of a turn's other spans can be summed."""
+    total = {"usage_scope": "attempt", "usage": {"input_tokens": 9, "output_tokens": 2}}
+    turn = {
+        "runtime": "grok",
+        "events": [{"event_type": "usage", "payload": total, "at": str(NOON)}],
+    }
+    attempt, told = spans_of(turn)
+    assert attempt["facts"] == {"input_tokens": 9, "output_tokens": 2}
+    assert "facts" not in told
