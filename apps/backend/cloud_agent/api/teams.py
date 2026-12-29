@@ -18,7 +18,7 @@ from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.deps import get_owner_directory, get_storage, require_store
 from cloud_agent.api.errors import error_detail
 from cloud_agent.application import teams as flows
-from cloud_agent.application.owner_access import AgentAccessUnavailable
+from cloud_agent.application.conversation_access import AgentAccessUnavailable
 from cloud_agent.domain.teams import (
     AUDIT_PAGE_LIMIT,
     InvitationUnavailable,

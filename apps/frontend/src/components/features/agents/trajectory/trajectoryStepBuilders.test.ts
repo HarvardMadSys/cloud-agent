@@ -425,7 +425,7 @@ describe('readRecord', () => {
       runtimeNotification: true,
       notification: null,
     });
-    for (const kind of ['usage', 'model_request']) {
+    for (const kind of ['usage', 'model_request', 'stage']) {
       const record = stored(3, kind, { output_tokens: 3 });
       expect(readRecord(record, record.payload!)).toMatchObject({
         runtimeNotification: false,

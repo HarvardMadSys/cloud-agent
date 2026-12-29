@@ -17,11 +17,11 @@ from cloud_agent.domain.projects import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from cloud_agent.ports.projects import ProjectConversationsAction
+    from cloud_agent.domain.projects import ProjectConversationsAction
 
 
 class FakeProjectsMixin:
-    """In-memory implementation of :class:`~cloud_agent.ports.projects.ProjectRepository`."""
+    """In-memory implementation of ``Storage.projects``."""
 
     def _named_projects_map(self) -> dict[str, dict[str, Any]]:
         return self.__dict__.setdefault("named_projects", {})

@@ -98,7 +98,6 @@ async function routeRunTiming(page: Page) {
                 context_status: null,
                 duration_ms: 100_000,
                 tool_time_ms: 4000,
-                tool_calls_truncated: false,
                 tool_timing_exact: true,
               },
             ],

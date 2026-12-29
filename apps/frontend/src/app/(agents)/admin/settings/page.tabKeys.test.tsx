@@ -8,9 +8,15 @@ import AdminSettingsPage from './page';
 import { applicationSnapshot } from './settingsTestFixtures';
 import { followAddressBar } from '../searchParamsTestFixtures';
 
-vi.mock('next/navigation', async () =>
-  (await import('../searchParamsTestFixtures')).navigationMock(),
+const redirect = vi.hoisted(() =>
+  vi.fn((to: string) => {
+    throw new Error(`To ${to}`);
+  }),
 );
+vi.mock('next/navigation', async () => ({
+  ...(await import('../searchParamsTestFixtures')).navigationMock(),
+  redirect,
+}));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
   setAgentAdminSettings: vi.fn(),
@@ -28,10 +34,6 @@ vi.mock('@/lib/api/adminArchiveSettings', async (original) => ({
   ...(await original<typeof import('@/lib/api/adminArchiveSettings')>()),
   getSandboxArchiveSettings: vi.fn(async () => null),
 }));
-vi.mock('@/lib/api/adminRuntimeUpgrades', async (original) => ({
-  ...(await original<typeof import('@/lib/api/adminRuntimeUpgrades')>()),
-  getRuntimeUpgrades: vi.fn(async () => ({ runtimes: [] })),
-}));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -47,6 +49,14 @@ afterEach(() => {
 const tabKey = () => new URLSearchParams(window.location.search).get('tab');
 
 describe('settings tab keys', () => {
+  it('leads a link that adds an account to the page that has its form', () => {
+    window.history.replaceState(null, '', '/admin/settings?tab=compute&add=cloud%26lab#accounts');
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(() => render(<AdminSettingsPage />)).toThrow(
+      'To /admin/settings/servers/cloud-accounts?add=cloud%26lab',
+    );
+  });
+
   it('gives every tab one lower-case key, which the address bar carries', async () => {
     window.history.replaceState(null, '', '/admin/settings');
     render(<AdminSettingsPage />);
@@ -62,7 +72,6 @@ describe('settings tab keys', () => {
       Accounts: 'accounts',
       Compute: 'compute',
       Sandbox: 'sandbox',
-      'Agent versions': 'versions',
       'Admin tokens': 'admin-tokens',
       'Future / category ✓': 'future-category',
     });

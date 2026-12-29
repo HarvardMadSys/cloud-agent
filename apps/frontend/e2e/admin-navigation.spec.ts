@@ -85,8 +85,8 @@ const sessions = {
 const settings = {
   revision: 1,
   definitions: [
-    ['site.app_name', 'Appearance', 'Application name'],
-    ['accounts.signup_enabled', 'Accounts', 'Registration enabled'],
+    ['site.app_name', 'Appearance', 'Service name'],
+    ['accounts.signup_enabled', 'Accounts', 'Public sign-up'],
   ].map(([key, category, label]) => ({
     key,
     category,
@@ -155,7 +155,7 @@ test('the sections are in named groups, and Servers keeps what its old address s
   await expect(servers).toHaveAttribute('aria-current', 'page');
   await expect(
     sections(page).getByRole('group', { name: 'Infrastructure' }).getByRole('link'),
-  ).toHaveText(['Servers', 'Sandboxes', 'Models']);
+  ).toHaveText(['Servers', 'Sandboxes', 'Agents', 'Models']);
   await expect(
     sections(page).getByRole('group', { name: 'Diagnostics' }).getByRole('link'),
   ).toHaveText(['Activity', 'Measurements', 'Database']);
@@ -285,6 +285,7 @@ test.describe('at 1,440px', () => {
       }),
     );
     await page.goto('/admin/servers');
+    await page.getByRole('button', { name: 'Table', exact: true }).click();
     const row = page.getByRole('table', { name: 'Server inventory' }).getByRole('row').nth(1);
     await expect(row).toContainText('33%');
     const tops = await row.evaluate((element) =>

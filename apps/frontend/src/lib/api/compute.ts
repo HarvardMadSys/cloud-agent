@@ -77,6 +77,33 @@ export const getComputeConnections = (signal?: AbortSignal) =>
   get<{ connections: ComputeConnection[] }>('/compute-connections', signal);
 export const saveComputeDeploymentProfile = (body: DeploymentProfileRequest) =>
   write<ApiSchemas['ComputeDeploymentProfileResponse']>('/compute-deployment-profiles', body);
+/** A saved server setup, and what keeps it. */
+export interface ComputeSetup {
+  id: string;
+  label: string;
+  revision: number;
+  /** Made by a prepare run, not by hand. */
+  automatic: boolean;
+  ready: boolean;
+  /** The run that makes it is not finished. */
+  pending: boolean;
+  created_at: string | null;
+  /** Left out by a control plane that does not send it yet. */
+  deployment_sha?: string;
+  servers: { id: string; name: string }[];
+  autoscaling: boolean;
+  removable: boolean;
+  /** What a prepare run made for it on the control plane's machine, which stays there. */
+  control_plane: { accounts: string[]; ssh_policy_files: string[] } | null;
+}
+export const getComputeSetups = (signal?: AbortSignal) =>
+  get<{ setups: ComputeSetup[] }>('/compute-deployment-profiles', signal);
+export const removeComputeSetup = (id: string, expectedRevision: number) =>
+  write<Pick<ComputeSetup, 'control_plane'>>(
+    `/compute-deployment-profiles/${encodeURIComponent(id)}`,
+    { expected_revision: expectedRevision },
+    'DELETE',
+  );
 export const getComputeAutomaticSetup = (signal?: AbortSignal) =>
   get<AutomaticComputeSetupStatus>('/compute-automatic-setup', signal);
 export const createAutomaticComputeSetup = (body: AutomaticComputeSetupRequest) =>

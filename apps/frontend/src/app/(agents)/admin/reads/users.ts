@@ -4,6 +4,7 @@ import {
   listMail,
   listOwnedTeams,
   listSignupDomains,
+  mailAudience,
   mailDetail,
 } from '@/lib/api/accountAdmin';
 import { listAccounts, type AccountEntry } from '@/lib/api/accounts';
@@ -43,6 +44,7 @@ export const accountMail = adminKept('account-mail', async (_signal, offset: num
   ...(await listMail(offset)),
   read_at: Date.now(),
 }));
+export const mailPeople = adminKept('account-mail-audience', () => mailAudience());
 /** One message and a page of its people. Null inside where there is no such message. */
 export const mailMessage = adminKept(
   'account-mail-message',

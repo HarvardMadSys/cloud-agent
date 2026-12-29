@@ -140,7 +140,8 @@ async def deliver_handoff(
 
     The host call happens outside the transaction: a later owner increments ``revision``,
     so an expired one can no longer acknowledge or requeue. If the target attempt's own
-    lease expired meanwhile, neither answer counts, and recovery returns the handoff.
+    lease expired meanwhile, neither answer counts, and the turn's end decides what becomes of
+    the message.
     """
     claimed = await store.pending_messages.claim_send_now_handoff(
         message_id=message_id,

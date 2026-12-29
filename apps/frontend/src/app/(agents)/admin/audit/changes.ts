@@ -2,12 +2,18 @@
 // `to`; and `old_<name>` beside `new_<name>`, each a single value or a whole snapshot. Earlier rows
 // stay in the log, with `changes` beside `old_values` and a secret as `[redacted]`.
 
-import type { HostSettingDefinition } from '@/lib/api/admin';
 import { isRecord } from '@/lib/record';
 
 import { formatSettingValue } from '../hosts/settings';
 
 type Details = Record<string, unknown>;
+
+/** What the audit log says about a setting: a definition of any document has it. */
+export interface NamedSetting {
+  key: string;
+  label: string;
+  unit?: string;
+}
 
 export interface AuditChange {
   field: string;
@@ -79,15 +85,15 @@ export function auditChanges(details: Details | null): AuditChange[] {
   );
 }
 
-export function changeField(field: string, definitions: HostSettingDefinition[]): string {
-  return definitions.find((item) => item.key === field)?.label ?? field;
+/** The name the setting has now, with its key where another setting has the same name. */
+export function changeField(field: string, definitions: NamedSetting[]): string {
+  const label = definitions.find((item) => item.key === field)?.label;
+  if (!label) return field;
+  const shared = definitions.some((item) => item.label === label && item.key !== field);
+  return shared ? `${label} (${field})` : label;
 }
 
-export function changeValue(
-  value: unknown,
-  field: string,
-  definitions: HostSettingDefinition[],
-): string {
+export function changeValue(value: unknown, field: string, definitions: NamedSetting[]): string {
   if (value === undefined) return 'Not recorded';
   if (value === null) return 'Not set';
   const definition = definitions.find((item) => item.key === field);

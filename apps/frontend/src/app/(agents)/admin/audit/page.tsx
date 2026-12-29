@@ -7,14 +7,11 @@ import { ListTable } from '@/components/features/admin/list/ListTable';
 import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
 import { useAuth } from '@/components/providers';
 import { Callout } from '@/components/ui/Callout';
-import type {
-  AdminAuditLogEntry,
-  AdminAuditLogResponse,
-  HostSettingDefinition,
-} from '@/lib/api/admin';
+import type { AdminAuditLogEntry, AdminAuditLogResponse } from '@/lib/api/admin';
 import { listAdminAuditLog } from '@/lib/api/admin';
 
 import { useAdminView } from '../adminKept';
+import { useApplicationDefinitions } from '../adminReads';
 import { AdminPage } from '../AdminPage';
 import { LoadMore } from '../CursorList';
 import { auditLog } from '../reads/audit';
@@ -28,6 +25,7 @@ import { auditColumns } from './auditColumns';
 import { AuditDrawer, LinkedEntry } from './AuditDrawer';
 import { AuditHead } from './AuditExport';
 import { auditListFilters, withCategory } from './auditListFilters';
+import type { NamedSetting } from './changes';
 import {
   auditFiltersFromQuery,
   auditQuery,
@@ -54,12 +52,14 @@ const merge = (previous: AuditPage, next: AuditPage): AuditPage => ({
 });
 
 /** Without these a settings change still reads, with the setting's key in place of its name. */
-const NO_DEFINITIONS: HostSettingDefinition[] = [];
+const NO_DEFINITIONS: NamedSetting[] = [];
 
-/** What each setting a change names is called. */
-function useSettingDefinitions(onDenied: () => void): HostSettingDefinition[] {
+/** What each setting a change names is called now. */
+function useSettingDefinitions(onDenied: () => void): NamedSetting[] {
   const { data } = useAdminRead(useAdminView(runnerPool), 0, onDenied);
-  return data?.pool.host_setting_definitions ?? NO_DEFINITIONS;
+  const servers: NamedSetting[] = data?.pool.host_setting_definitions ?? NO_DEFINITIONS;
+  const application: NamedSetting[] = useApplicationDefinitions() ?? NO_DEFINITIONS;
+  return useMemo(() => [...servers, ...application], [servers, application]);
 }
 
 const openEntry = ({ entry }: AuditFilters) => (entry === null ? null : String(entry));

@@ -1,5 +1,5 @@
 import type {
-  AgentAttemptTelemetryApi,
+  AgentAttemptTrajectoryApi,
   AgentJobApiState,
   AgentJobUsageApi,
   RunResourceSummaryApi,
@@ -44,6 +44,14 @@ export interface AdminRunFilters {
 
 export type AdminRunsPage = Omit<Sent<ApiSchemas['AdminRunList']>, 'runs'> & { runs: AdminRun[] };
 
+/** What the counts are held to: they tell every result. */
+export type AdminRunCountFilters = Omit<AdminRunFilters, 'state' | 'cursor' | 'limit'> & {
+  step_hours: number;
+};
+
+/** The turns of a window by when they were created; a step without any is left out. */
+export type AdminRunCounts = Sent<ApiSchemas['AdminRunCounts']>;
+
 export type AdminAttempt = Sent<ApiSchemas['AdminAttempt']>;
 
 /** Turn start to first recorded output, startup included; not TTFT. */
@@ -63,6 +71,10 @@ export type AdminRunDetail = Omit<Sent<ApiSchemas['AdminRunDetail']>, 'run' | 'u
   usage: AgentJobUsageApi;
 };
 
+/** `member_window`: what the sandbox measured of all the attempt's processes together. */
+export type AdminAttemptTrajectory = AgentAttemptTrajectoryApi &
+  Pick<Sent<ApiSchemas['AdminAttemptTrajectory']>, 'member_window'>;
+
 function runPath(jobId: string): string {
   return `${RUNS}/${encodeURIComponent(jobId)}`;
 }
@@ -74,14 +86,22 @@ export function getAdminRuns(
   return getJson(withQuery(RUNS, { ...filters }), signal);
 }
 
+export function getAdminRunCounts(
+  filters: AdminRunCountFilters,
+  signal?: AbortSignal,
+): Promise<AdminRunCounts> {
+  return getJson(withQuery(`${RUNS}/counts`, { ...filters }), signal);
+}
+
 export function getAdminRun(jobId: string, signal?: AbortSignal): Promise<AdminRunDetail> {
   return getJson(runPath(jobId), signal);
 }
 
-export function getAdminAttemptResources(
+/** The spans of the attempt itself, its tool calls and its processes. */
+export function getAdminAttemptTrajectory(
   jobId: string,
   attemptId: number,
   signal?: AbortSignal,
-): Promise<AgentAttemptTelemetryApi> {
-  return getJson(`${runPath(jobId)}/attempts/${attemptId}/resources`, signal);
+): Promise<AdminAttemptTrajectory> {
+  return getJson(`${runPath(jobId)}/attempts/${attemptId}/trajectory`, signal);
 }

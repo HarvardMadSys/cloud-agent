@@ -1,0 +1,18 @@
+== all granted
+nothing is left to end: True
+turn human queued
+== account withdrawn
+nothing is left to end: True
+turn human cancelled
+== account unknown
+nothing is left to end: True
+turn human cancelled
+== account store silent
+raised ConnectionError
+turn human queued
+== everything lost
+nothing is left to end: True
+turn human cancelled
+== account withdrawn, then silent
+raised ConnectionError
+turn human queued

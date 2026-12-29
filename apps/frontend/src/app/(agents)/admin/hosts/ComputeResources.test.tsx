@@ -504,7 +504,7 @@ describe('server acquisition UI', () => {
     renderAdd(vi.fn(), observedCatalog);
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'No server setup is configured. Configure it before this server can run sandboxes.',
+      'No servers are prepared yet. Prepare them before this one can run sandboxes.',
     );
     expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
     fireEvent.click(screen.getByRole('radio', { name: 'Connect existing' }));
@@ -519,7 +519,7 @@ describe('server acquisition UI', () => {
     fireEvent.click(
       screen.getByRole('checkbox', { name: 'Only track this resource (skip server setup)' }),
     );
-    expect(screen.queryByText(/No server setup is configured/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No servers are prepared yet/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText('CloudLab SSH user')).not.toBeInTheDocument();
     // Only tracked: no sign-in SSH key is needed, or shown.
     expect(screen.queryByRole('region', { name: 'SSH key' })).not.toBeInTheDocument();
@@ -545,7 +545,7 @@ describe('server acquisition UI', () => {
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Create new' })).toBeEnabled());
     fireEvent.click(screen.getByRole('radio', { name: 'Create new' }));
     expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
-    expect(screen.getByRole('alert')).toHaveTextContent('No server setup is configured.');
+    expect(screen.getByRole('alert')).toHaveTextContent('No servers are prepared yet.');
     expect(screen.queryByRole('button', { name: 'Import resource' })).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'SSH key' })).toHaveTextContent('Lab key');
     expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('/mnt/unused-data');
@@ -602,7 +602,7 @@ describe('server acquisition UI', () => {
     ).toBeVisible();
     expect(screen.getByRole('link', { name: 'Add an account in Settings' })).toHaveAttribute(
       'href',
-      '/admin/settings?tab=compute&add=cloudlab#compute-setting-accounts',
+      '/admin/settings/servers/cloud-accounts?add=cloudlab',
     );
     // The SSH key comes from Settings: none is chosen or added here.
     expect(screen.queryByRole('link', { name: /SSH key in Settings/ })).not.toBeInTheDocument();

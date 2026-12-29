@@ -230,8 +230,8 @@ def test_a_vendor_release_nobody_installed_tells_its_owner_who_installs_it() -> 
     reason = runtime_version_unavailable(_job(None, runtime="muse"), backend)
 
     assert reason == (
-        "Muse Code is not installed on this server. An admin installs it from Settings → "
-        "Agent versions, which downloads Meta's release to every server."
+        "Muse Code is not installed on this server. An admin installs it from Admin → "
+        "Agents, which downloads Meta's release to every server."
     )
     assert backend.asked == []
 
@@ -376,6 +376,7 @@ def _full_claim() -> WorkerClaimResponse:
         kept_login=KeptLogin(runtime="codex", state="none"),
         native_memory_import=True,
         waits_for_sign_in=True,
+        reads_stages=True,
         unserved_attempts=1,
         unserved_seconds=45.0,
     )

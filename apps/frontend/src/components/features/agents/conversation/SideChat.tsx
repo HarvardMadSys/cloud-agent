@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/Button';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
@@ -14,6 +15,7 @@ import { describeConversationTurns } from './conversationTurnNavigation';
 import { useOfferedEffort } from '@/components/features/agents/models/effort';
 import { isModelUnavailable, turnChoice, turnModelPicker } from '../composer/modelSource';
 import { NativeQuestionPrompt } from './NativeQuestionPrompt';
+import { alreadyArrivedText } from '../composer/messageChoices';
 import { PendingMessageQueue } from '../composer/PendingMessageQueue';
 import { BackToBottom } from './TurnNavigator';
 import type { AgentJob } from '../types';
@@ -24,13 +26,14 @@ import { usePendingMessages } from '../composer/usePendingMessages';
 import { sideChatFailure, useSideChatSession, type SideChatSource } from './useSideChatSession';
 import { usePageVisible } from './usePageVisible';
 import { useSideChatSend } from './useSideChatSend';
+import { useSideChatStop } from './useSideChatStop';
 import { liveTurnOf, sideChatReview, sideChatTurnState } from './sideChatState';
 import { SideChatComposer } from './SideChatComposer';
 import { SideChatNotices } from './SideChatNotices';
 import { SideChatTranscript } from './SideChatTranscript';
 import type { TranscriptPresentation } from './transcriptPresentation';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
-import { useMountedRef } from '@/lib/useMountedRef';
+import { useAction } from '@/lib/useAction';
 import { ScrollArea } from '@/components/ui/ScrollArea';
 
 interface SideChatProps {
@@ -94,17 +97,18 @@ function SideChatContent({
   const text = useComposerDraftValue(draft);
   const [model, setModel] = useState(() => turnChoice(sourceJob));
   const [effort, setEffort] = useState(sourceJob.reasoningEffort ?? '');
-  const [submitting, setSubmitting] = useState(false);
-  const [stopping, setStopping] = useState(false);
-  // A `sideChat.*` key or the service's words, translated as it is shown.
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [sendWhenReady, setSendWhenReady] = useState(false);
+  // Its error is a `sideChat.*` key or the service's words, translated as it is shown. `fail` takes
+  // either.
+  const action = useAction<'draft' | 'fix'>((cause, name) =>
+    name === true
+      ? String(cause)
+      : (alreadyArrivedText(cause, t) ?? sideChatFailure(cause, 'sideChat.sendFailed')),
+  );
+  const { fail } = action;
+  const submitting = Boolean(action.busy);
   const pickedModel = useRef(false);
   const pickedEffort = useRef(false);
   const modelInitialized = useRef(false);
-  const submission = useRef(false);
-  const stopRequested = useRef(false);
-  const mounted = useMountedRef();
 
   const { belongsToSide, current, ready, running, unavailable } = sideChatTurnState({
     session,
@@ -142,12 +146,6 @@ function SideChatContent({
   const picker = turnModelPicker(config, runtime, model, setModel, t, turnChoice(inheritedTurn));
   const modelUnavailable = isModelUnavailable(config, runtime, model);
 
-  useEffect(() => {
-    if (running) return;
-    stopRequested.current = false;
-    setStopping(false);
-  }, [running]);
-
   // Turns submitted to the child elsewhere, such as its own page, are followed; never the
   // source's.
   useEffect(() => {
@@ -155,12 +153,12 @@ function SideChatContent({
     const latest = latestJob(threadJobs);
     if (latest && latest.id !== session.jobId) {
       try {
-        if (!advance(latest)) setActionError('sideChat.invalidChild');
+        if (!advance(latest)) fail('sideChat.invalidChild');
       } catch (cause) {
-        setActionError(sideChatFailure(cause, 'sideChat.openFailed'));
+        fail(sideChatFailure(cause, 'sideChat.openFailed'));
       }
     }
-  }, [advance, ready, session, threadJobs]);
+  }, [advance, fail, ready, session, threadJobs]);
 
   const turns = useMemo(() => {
     if (!belongsToSide || !job) return [];
@@ -219,14 +217,14 @@ function SideChatContent({
     userId,
   ]);
 
-  const { send, fixReview, stop } = useSideChatSend({
+  const { stop, stopping } = useSideChatStop({ action, current, running, reload });
+  const { send, fixReview, sendWhenReady } = useSideChatSend({
+    action,
     ready,
     status,
     current,
-    session,
     unavailable,
     modelUnavailable,
-    running,
     canFixReview,
     draft,
     text,
@@ -237,14 +235,6 @@ function SideChatContent({
     advance,
     reload,
     scroll,
-    submission,
-    stopRequested,
-    mounted,
-    setSubmitting,
-    setStopping,
-    setActionError,
-    sendWhenReady,
-    setSendWhenReady,
   });
 
   // From its own parts, the tab among them, the key is the chat's before any pane's. With nothing
@@ -306,23 +296,23 @@ function SideChatContent({
           <PendingMessageQueue queue={queue} disabled={unavailable} />
           {completedReview ? (
             <div className="mb-2 flex justify-end">
-              <button
-                type="button"
+              <Button
+                look="primary"
+                size="sm"
                 title={t('review.fixHint')}
                 disabled={!canFixReview && !submitting}
-                aria-disabled={submitting}
-                aria-busy={submitting}
+                busy={action.busy === 'fix'}
+                held={submitting}
                 onClick={() => void fixReview()}
-                className="ui-button ui-button-primary ui-button-held text-[13px]"
               >
-                {t(submitting ? 'review.fixing' : 'review.fix')}
-              </button>
+                {t(action.busy === 'fix' ? 'review.fixing' : 'review.fix')}
+              </Button>
             </div>
           ) : null}
           <SideChatComposer
             send={send}
             attachments={attachments}
-            setActionError={setActionError}
+            onError={fail}
             draft={draft}
             text={text}
             userId={userId}
@@ -354,7 +344,7 @@ function SideChatContent({
             resetAttachments={resetAttachments}
             error={error}
             loadError={loadError}
-            actionError={actionError}
+            actionError={action.error}
             recoverable={recoverable}
             restart={restart}
             retry={retry}

@@ -178,7 +178,7 @@ repository then imports only where its owner turned the import on.
 ### An account can have its own limit on running turns
 
 `0165_account_running_turns` adds `agent_local_accounts.max_running_turns`, one
-account's own limit in place of **Running turns per user**
+account's own limit in place of **Running turns**
 ([operations](operations.md#running-turns-per-user)): empty follows the setting,
 and `0` is no limit. Every existing account starts empty, so nothing changes.
 Adding the column changes only the catalog, and validating its `CHECK` reads the
@@ -301,13 +301,21 @@ upgrading.
 
 The Sandbox Manager's allowed hosts, which earlier releases saved as
 `broker_url_allowed_hosts`, are now read only as
-`sandbox_manager_url_allowed_hosts`. Save them again as **Sandbox manager host
-allowlist** in Admin → Settings: until then, the control plane accepts any
+`sandbox_manager_url_allowed_hosts`. Save them again as **Allowed sandbox
+manager addresses** in Admin → Settings: until then, the control plane accepts any
 hostname.
+
+### Settings have shorter names
+
+Most settings in Admin → Settings have a shorter name, and a unit is written
+beside the value instead of in the name: **Session lifetime (days)** is now
+**Sign in again after**, with `30 days`. Search settings still finds each one by
+the name it had before. Keys, values, environment variables and the admin API's
+routes are the same.
 
 ### Mail settings take only the values they list
 
-**Email provider** and **SMTP security** in **Admin → Settings → Accounts** no
+**Send email with** and **SMTP security** in **Admin → Settings → Accounts** no
 longer take any text. A wrong value saved earlier stays, and keeps account mail
 off as before, until a listed one replaces it. A value that differs from a
 listed one only in case or surrounding space now stands for it: a provider saved
@@ -316,8 +324,8 @@ as `SMTP`, which kept account mail off, sends mail after the upgrade.
 ### Each host has its own sandbox manager credential
 
 One `AGENT_SANDBOX_MANAGER_TOKEN` used to be saved in Admin → Settings and held
-by every host. The control plane now derives one for each host from the host and
-worker signing key and the host's name, and server setup writes it. The saved
+by every host. The control plane now derives one for each host from the server
+signing key and the host's name, and server setup writes it. The saved
 setting is no longer read, and the variable can be removed from the control
 plane's environment.
 
@@ -501,7 +509,8 @@ stop its runners, which cannot be cancelled.
 The revision changes only those rows, which no worker holds, and waits at most
 five seconds for each lock. The control plane being replaced serves on it. If
 that control plane leaves another operation `unknown` before its replacement
-starts, retry it under **Activity**. The downgrade changes nothing.
+starts, retry it under **Operations** on the Servers page. The downgrade changes
+nothing.
 
 ### The table of held MCP calls is dropped
 
@@ -691,7 +700,7 @@ serves on the revision. The revision waits at most five seconds for its lock and
 fails without a change when it cannot get it; apply it again. The downgrade drops
 the column.
 
-A host below its **Storage reserve for new sandboxes** no longer restores a paused
+A host below its **Free disk to keep** no longer restores a paused
 chat, which it did before. With a single server such a chat waits until storage is
 free or the reserve is lowered.
 
@@ -731,8 +740,8 @@ script need less. With the default settings nothing changes.
 
 ### Environment tests and prebuilds follow the repository size limit
 
-An environment test or a prebuild now imports a repository up to the **Repository
-size limit** set in Admin ([Sandbox settings](operations.md#sandbox-settings)), as
+An environment test or a prebuild now imports a repository up to the size of
+**Largest repository** in Admin ([Sandbox settings](operations.md#sandbox-settings)), as
 a chat's first turn does. Earlier releases used the server's own
 `AGENT_SOURCE_IMPORT_MAX_MIB`. Where Admin's limit is the higher one, a test or a
 prebuild that failed for its repository's size now works. Where it is the lower
@@ -1054,6 +1063,19 @@ with `503` until the control plane is replaced.
 - The API takes at most 16 MiB for a server setup, so a release bundle of up to
   about 11 MiB.
 
+### An announcement is not sent twice
+
+`0199_announcement_request_key` adds `agent_local_broadcasts.request_key`, with a
+unique index. It is empty for the messages the database already holds. The table has
+one row for each announcement, so the index is built at once, and the revision waits
+at most five seconds for the table's lock. The downgrade drops the column, and
+with it the protection of a send that is repeated.
+
+The same revision adds `sent_count`, `failed_count` and `skipped_count`, and counts the
+recipients of every finished announcement once (about 3 s for 20 announcements to 100,000
+accounts each). The control plane being replaced serves on the new schema. Counts it does
+not store are counted when they are read.
+
 ### Turns record when their steps began
 
 `0192_trajectory_times` adds `agent_job_events.occurred_at`, `started_at` on
@@ -1083,10 +1105,10 @@ tried again from there. The downgrade drops the columns.
 ### Sign-ups through the sign-in provider have their own limits
 
 New accounts made through the sign-in provider no longer count against the limits
-of email and phone sign-up, but against **Sign-ups through the sign-in provider per
-address**: 50 an hour and 100 a day. The defaults assume a provider that limits who
-gets an account there. If anyone can make one, lower both under
-**Admin → Settings**.
+of email and phone sign-up, but against **Provider sign-ups per address** (50 an
+hour) and **Provider sign-ups per address, daily** (100). The defaults assume a
+provider that limits who gets an account there. If anyone can make one, lower both
+under **Admin → Settings**.
 
 ### Two unused tables and four unused columns are dropped
 
@@ -1117,9 +1139,26 @@ waits at most five seconds for each lock. When it cannot get one it fails, and
 what it dropped until then stays dropped; the running control plane serves in
 that state too. Apply it again to drop the rest.
 
+### One save for several parts of the configuration
+
+`0201_settings_revision_start` starts the `settings_revision` of every server at
+a number of its own, a million apart, so that a server added again under an
+earlier name never repeats that server's revisions. It writes each row of
+`agent_runner_hosts` once and waits at most five seconds for the table's lock.
+The downgrade restores the default 0 and keeps the revisions, and a later upgrade
+starts above every number in the rows and the audit records.
+
+A setting returned to its default is no longer stored, so it follows the default
+of a later release, also when the stored value already was the default. After a
+rollback, an earlier release cannot refresh the MCP directory while the **MCP
+registry URL** is not stored: save an address there.
+
+A save of the application settings is refused with 409 only when one of the same
+settings was changed since the review. Before, any save in between refused it.
+
 ### Servers keep 5 GiB free for new sandboxes
 
-The default of **Storage reserve for new sandboxes** rises from 1024 to 5120 MiB.
+The default of **Free disk to keep** rises from 1024 to 5120 MiB.
 Once a server runs this release, it takes no new chats while its sandbox storage
 has less than that free, unless a value was saved for it or for all servers.
 Chats whose sandbox it already holds go on. The Servers page gives the reason on
@@ -1157,7 +1196,12 @@ those from before the update included, newest first: up to about 10,000 events e
 15 seconds, and one attempt per transaction. They take about as much space as the
 events of the same turns, so have that much free before the update. A turn that
 cannot be converted is logged as `agent_trajectory_conversion_failed` and left as it
-is until the control plane starts again. No page reads the tables yet.
+is until the control plane starts again.
+
+The measurements in a run's details, the time its tools took, and the resources of a
+run in Admin read the new tables. For a turn from before the update they stay empty
+until the worker has come to it, and so they do for one that runs during the update
+until it has ended.
 
 ### Hosts report whether their loops work
 
@@ -1178,6 +1222,17 @@ old, and the second alert fires. Clear them on the control plane's database:
 ```sql
 UPDATE agent_runner_hosts SET host_loops = '{}' WHERE host = '<host>';
 ```
+
+### Settlements say how the turn ends
+
+`0200_settled_outcome` adds `agent_jobs.settled_outcome`, by which a turn whose
+host is lost between the settlement and the `finish` ends as its host had decided.
+Before, it failed. The column is empty for every row the database already holds.
+Hosts and the control plane can be updated in either order. A host of the release
+before sends no outcome, and a control plane of the release before does not read
+one, so with either of them such a turn fails as it did. The revision changes only
+the catalog and waits at most five seconds for the table's lock. The control plane
+being replaced serves on it. The downgrade drops the column.
 
 ### Records stored by earlier builds
 

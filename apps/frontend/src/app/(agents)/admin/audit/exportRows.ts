@@ -1,11 +1,8 @@
-import type {
-  AdminAuditLogEntry,
-  AdminAuditLogQuery,
-  HostSettingDefinition,
-} from '@/lib/api/admin';
+import type { AdminAuditLogEntry, AdminAuditLogQuery } from '@/lib/api/admin';
 import { listAdminAuditLog } from '@/lib/api/admin';
 
 import { csvCell } from '../csv';
+import type { NamedSetting } from './changes';
 import { describeAuditEntry, type ServerNames } from './describe';
 
 /** 50 pages of the largest page the server serves. */
@@ -37,11 +34,7 @@ export async function collectAuditRows(
 }
 
 /** The sentence names a server as the page does; its id is in `target_id` and `details`. */
-function exported(
-  entry: AdminAuditLogEntry,
-  definitions: HostSettingDefinition[],
-  servers: ServerNames,
-) {
+function exported(entry: AdminAuditLogEntry, definitions: NamedSetting[], servers: ServerNames) {
   const { id, created_at, action, ...rest } = entry;
   const description = describeAuditEntry(entry, definitions, servers);
   return { id, created_at, action, description, ...rest };
@@ -50,7 +43,7 @@ function exported(
 /** A byte-order mark first, so a spreadsheet reads non-English names as UTF-8. */
 export function auditCsv(
   entries: AdminAuditLogEntry[],
-  definitions: HostSettingDefinition[],
+  definitions: NamedSetting[],
   servers: ServerNames,
 ): string {
   const rows = entries.map((entry) => exported(entry, definitions, servers));
@@ -67,7 +60,7 @@ export function auditCsv(
 export function auditJson(
   collected: CollectedRows,
   query: AdminAuditLogQuery,
-  definitions: HostSettingDefinition[],
+  definitions: NamedSetting[],
   servers: ServerNames,
   exportedAt: Date = new Date(),
 ): string {

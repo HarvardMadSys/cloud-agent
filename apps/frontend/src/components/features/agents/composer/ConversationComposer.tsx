@@ -53,7 +53,7 @@ export function ComposerTextarea({
     />
   );
 }
-function SendMark({ busy }: { busy: boolean }) {
+export function SendMark({ busy }: { busy: boolean }) {
   return busy ? (
     <Spinner />
   ) : (

@@ -33,14 +33,13 @@ import { forgetAgentConfig } from '@/components/features/agents/lastAgentConfig'
 import { SOURCE_CONTROL_RECHECK_MS } from '@/components/features/agents/sourceControlRecovery';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { Bone } from '@/components/ui/Bone';
+import { buttonClass } from '@/components/ui/Button';
 import { GitHubMark, MoreIcon } from '@/components/ui/icons';
 import '@/lib/i18n/dictionaries/integrations';
 import '@/lib/i18n/dictionaries/settings';
 import { IconButton } from '@/components/ui/IconButton';
 
 const PROVIDERS: AgentIntegrationProvider[] = ['github', 'gitlab'];
-
-const ACTION = 'ui-button ui-button-secondary';
 
 /**
  * How soon to look again while GitHub is still listing the repositories. Not as soon as New task:
@@ -177,14 +176,19 @@ function withheldDetails(
               : t('integrations.withheld.unnamed')}
           </p>
           {organization && signOnUrl ? (
-            <a href={signOnUrl} target="_blank" rel="noreferrer" className={ACTION}>
+            <a
+              href={signOnUrl}
+              target="_blank"
+              rel="noreferrer"
+              className={buttonClass('secondary')}
+            >
               {t('integrations.withheld.signIn', { organization })}
             </a>
           ) : null}
         </div>
       ))}
       {signsOn && integration.connect_url && !linksOld ? (
-        <a href={integration.connect_url} className={ACTION}>
+        <a href={integration.connect_url} className={buttonClass('secondary')}>
           {t('integrations.reauthorize', { name: PROVIDER_COPY[integration.provider].name })}
         </a>
       ) : null}
@@ -205,7 +209,7 @@ function disconnectedAction(integration: AgentIntegrationProviderApi, t: Transla
     return <StatusText>{t('integrations.adminSetup')}</StatusText>;
   }
   return integration.connect_url ? (
-    <a href={integration.connect_url} className={ACTION}>
+    <a href={integration.connect_url} className={buttonClass('secondary')}>
       {t('integrations.connect')}
       <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" aria-hidden="true">
         <path
@@ -264,7 +268,7 @@ function ProviderActions({
   return (
     <>
       {integration.error_code === 'reconnect' && integration.connect_url ? (
-        <a href={integration.connect_url} className={ACTION}>
+        <a href={integration.connect_url} className={buttonClass('secondary')}>
           {t('integrations.reauthorize', { name: copy.name })}
         </a>
       ) : integration.load_status === 'unavailable' || integration.error_code ? (
@@ -274,7 +278,7 @@ function ProviderActions({
       )}
       {/* Out of the menu: it is the one way to add repositories. */}
       {configureUrl ? (
-        <a href={configureUrl} className={ACTION}>
+        <a href={configureUrl} className={buttonClass('secondary')}>
           {t('integrations.configureRepositories')}
         </a>
       ) : null}

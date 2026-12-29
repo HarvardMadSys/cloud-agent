@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import KW_ONLY, dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import SplitResult, urlsplit
 
 from pydantic import AnyHttpUrl, ValidationError
@@ -55,6 +55,8 @@ class SettingsRevisionConflict(Exception):
     """Settings were saved after the revision an update was reviewed against."""
 
 
+#: NUL and half of a surrogate pair, which PostgreSQL does not take in a text.
+_UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 _CONTACT_MAILTO = re.compile(
     r"mailto:[A-Za-z0-9.!#$%&'*+/=^_`{|}~-]+"
     r"@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+",
@@ -66,12 +68,13 @@ _CONTACT_MAILTO = re.compile(
 class Setting:
     """One value administrators can change, with its rules and the words the admin pages show."""
 
-    #: The settings that are stored, given a revision and saved together with this one.
-    document: ClassVar[Literal["application"]] = "application"
-
     key: str
     label: str
     _: KW_ONLY
+    #: The name the admin pages showed before, which their search still finds.
+    former_label: str = ""
+    #: The settings that are stored, given a revision and saved together with this one.
+    document: Literal["application", "servers"] = "application"
     default: SettingValue
     minimum: float | None = None
     maximum: float | None = None
@@ -91,6 +94,8 @@ class Setting:
     applies_to: AppliesTo | None = None
     #: What follows from a change, said before it is saved.
     consequence: Consequence | None = None
+    #: What a text names, where it is not free: the page offers what there is.
+    refers_to: Literal["server"] | None = None
     #: A text of entries separated by commas.
     comma_separated: bool = False
     #: A text of several lines.
@@ -115,6 +120,11 @@ class Setting:
     #: For a secret: the settings that say where it is sent. An update that changes one must replace
     #: or clear the secret as well, so it never goes where it was not entered for.
     sent_to: tuple[str, ...] = ()
+
+    @property
+    def full_name(self) -> str:
+        """The name with the key, for messages read away from the page: labels repeat."""
+        return f"{self.label} ({self.key})"
 
     @property
     def kind(self) -> SettingKind:
@@ -152,7 +162,7 @@ class Setting:
         else:
             valid = (
                 isinstance(value, str)
-                and "\x00" not in value
+                and not _UNSTORABLE.search(value)
                 and len(value) <= self.length_limit
                 and (not self.choices or value in self.choices)
                 and (not self.url or not value or self._accepts_link(value, saved=saved))
@@ -163,17 +173,18 @@ class Setting:
             # Before any other reason: the text must be shortened first.
             if self.kind == "string" and isinstance(value, str) and len(value) > self.length_limit:
                 hint = f": use at most {self.length_limit:,} characters"
+            elif self.kind == "string" and isinstance(value, str) and _UNSTORABLE.search(value):
+                hint = ": it has a character that cannot be saved; enter it again"
             refusal = (
                 RefusedSettingKept if saved and self.keep_refused_saved_value else InvalidSetting
             )
-            raise refusal(self.key, f"Invalid value for {self.label} ({self.key}){hint}")
+            raise refusal(self.key, f"Invalid value for {self.full_name}{hint}")
         # Its own error: a saved key shorter than its minimum is still the key everything was signed
         # or encrypted with.
         if isinstance(value, str) and value and len(value.encode()) < self.minimum_bytes:
             raise SettingTooShort(
                 self.key,
-                f"Invalid value for {self.label} ({self.key}): "
-                f"use at least {self.minimum_bytes} bytes",
+                f"Invalid value for {self.full_name}: use at least {self.minimum_bytes} bytes",
             )
         return value
 
@@ -224,8 +235,12 @@ class Setting:
             "default": self.default,
             "secret": self.secret,
         }
+        if self.former_label:
+            result["former_label"] = self.former_label
         if self.guide:
             result["guide"] = self.guide
+        if self.unit:
+            result["unit"] = self.unit
         if self.minimum is not None:
             result["minimum"] = self.minimum
         if self.maximum is not None:

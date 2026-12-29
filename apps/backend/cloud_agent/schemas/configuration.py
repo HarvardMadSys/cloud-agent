@@ -1,14 +1,18 @@
-"""The published form of the Settings pages: every setting with its place, rules and words."""
+"""The published form of the configuration: the Settings pages, and one save of their values."""
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from cloud_agent.domain.configuration import DocumentName, Edit
+from cloud_agent.schemas.hosts import HOST_NAME_PATTERN
 from cloud_agent.setting_definition import Setting, SettingKind, SettingUnit, SettingValue
 from cloud_agent.settings_pages import SETTINGS_PAGES
 from cloud_agent_shared.host_settings import AppliesTo, Consequence, HostSetting
+from cloud_agent_shared.storable_fields import NO_NUL_PATTERN, DbBigint, StorableName
 
 
 class SettingChoice(BaseModel):
@@ -39,6 +43,9 @@ class SettingDefinition(BaseModel):
     )
     key: str = Field(..., description="Unique in its document.")
     label: str
+    former_label: str | None = Field(
+        None, description="The name the admin pages showed before, a search word."
+    )
     description: str | None = None
     guide: str | None = Field(
         None, description="The guide section that explains the setting, as page.md#section."
@@ -56,6 +63,9 @@ class SettingDefinition(BaseModel):
         None, description='What 0 means where it is not an amount, such as "No limit".'
     )
     choices: list[SettingChoice] | None = Field(None, description="The only texts it takes.")
+    refers_to: Literal["server"] | None = Field(
+        None, description="What a text names; empty is any of them."
+    )
     comma_separated: bool = Field(False, description="A text of entries separated by commas.")
     multiline: bool = Field(False, description="A text of several lines.")
     secret: bool = Field(False, description="Write-only: its value is never read back.")
@@ -98,6 +108,154 @@ class ConfigurationResponse(BaseModel):
     pages: list[SettingsPageView]
 
 
+_SettingKey = Annotated[str, Field(min_length=1, max_length=128, pattern=NO_NUL_PATTERN)]
+
+
+class DocumentChanges(BaseModel):
+    """What a save changes in one document."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    document: DocumentName
+    host: str | None = Field(
+        None,
+        max_length=253,
+        pattern=HOST_NAME_PATTERN,
+        description="The server, for the document server and no other.",
+    )
+    reviewed_revision: DbBigint = Field(
+        ..., ge=0, strict=True, description="The revision the changes were reviewed against."
+    )
+    reviewed: dict[_SettingKey, Annotated[DbBigint, Field(ge=0, strict=True)]] = Field(
+        default_factory=dict,
+        max_length=1000,
+        description="The same of single settings of changes, for each that was reviewed at another "
+        "revision.",
+    )
+    changes: dict[_SettingKey, SettingValue | None] = Field(
+        ...,
+        min_length=1,
+        max_length=1000,
+        description="The new value of each changed setting. null returns one to its default, or on "
+        "one server to the value for every server.",
+    )
+
+    @model_validator(mode="after")
+    def _names_a_server(self) -> Self:
+        if (self.host is None) == (self.document == "server"):
+            raise ValueError("host names the server of the document server, and goes with no other")
+        return self
+
+    @model_validator(mode="after")
+    def _reviews_what_it_changes(self) -> Self:
+        if not self.reviewed.keys() <= self.changes.keys():
+            raise ValueError("reviewed names a setting that is not in changes")
+        return self
+
+    def edit(self) -> Edit:
+        """The same, as the save takes it."""
+        return Edit(self.document, self.changes, self.host, self.reviewed_revision, self.reviewed)
+
+
+class SaveConfigurationRequest(BaseModel):
+    """Changes to one or more documents, saved together or not at all."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    note: StorableName | None = Field(
+        None, max_length=300, description="Why, for the audit record of each document."
+    )
+    documents: list[DocumentChanges] = Field(..., min_length=1, max_length=10)
+
+    @model_validator(mode="after")
+    def _names_each_document_once(self) -> Self:
+        if len({(one.document, one.host) for one in self.documents}) < len(self.documents):
+            raise ValueError("each document, and each server, goes into a save once")
+        return self
+
+
+class DocumentPlace(BaseModel):
+    """A document of the configuration."""
+
+    document: DocumentName
+    host: str | None = Field(None, description="The server, for the document server.")
+
+
+class SavedDocumentView(DocumentPlace):
+    """A document after a save."""
+
+    revision: int
+
+
+class SaveConfigurationResponse(BaseModel):
+    """Every document of the save, with its revision now."""
+
+    documents: list[SavedDocumentView]
+
+
+class RefusedSetting(DocumentPlace):
+    """A setting whose value cannot be saved, or the other half of a pair that does not fit."""
+
+    key: str
+    message: str
+
+
+class ChangedSetting(DocumentPlace):
+    """A setting of the save that somebody else changed since the review."""
+
+    key: str
+    value: SettingValue | None = Field(
+        ...,
+        description="What it is now, saved or default: of a secret whether it is set, and null on "
+        "one server that has no value of its own.",
+    )
+    by: str | None = Field(None, description="Who changed it. Absent when no record says so.")
+    at: datetime | None = None
+
+
+class SettingsRefusedError(BaseModel):
+    """Nothing was saved: every setting that needs a change, of every document."""
+
+    type: Literal["settings_refused"]
+    message: str
+    settings: list[RefusedSetting]
+
+
+class ConfigurationChangedError(BaseModel):
+    """Nothing was saved: what somebody else changed since the review.
+
+    Of a secret it may be the setting that says where it is sent.
+    """
+
+    type: Literal["configuration_changed"]
+    message: str
+    settings: list[ChangedSetting]
+
+
+class SettingsRefusedDetail(BaseModel):
+    """The typed envelope of the refusal."""
+
+    error: SettingsRefusedError
+
+
+class ConfigurationChangedDetail(BaseModel):
+    """The typed envelope of the conflict."""
+
+    error: ConfigurationChangedError
+
+
+class SettingsRefusedAnswer(BaseModel):
+    """The body of the 422 answer."""
+
+    detail: SettingsRefusedDetail
+
+
+class ConfigurationChangedAnswer(BaseModel):
+    """The body of the 409 answer."""
+
+    detail: ConfigurationChangedDetail
+
+
 def _consequence(consequence: Consequence | None) -> SettingConsequence | None:
     if consequence is None:
         return None
@@ -116,6 +274,7 @@ def _application_rules(setting: Setting) -> dict[str, Any]:
         "maximum_length": setting.length_limit if setting.kind == "string" else None,
         "minimum_bytes": setting.minimum_bytes or None,
         "choices": choices or None,
+        "refers_to": setting.refers_to,
         "comma_separated": setting.comma_separated,
         "multiline": setting.multiline,
         "secret": setting.secret,
@@ -128,6 +287,7 @@ def _definition(setting: Setting | HostSetting) -> SettingDefinition:
         document=setting.document,
         key=setting.key,
         label=setting.label,
+        former_label=setting.former_label or None,
         description=setting.description or None,
         guide=setting.guide or None,
         kind="integer" if isinstance(setting, HostSetting) else setting.kind,

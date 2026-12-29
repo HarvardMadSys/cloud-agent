@@ -221,19 +221,20 @@ def test_a_model_the_sign_in_refuses_still_leaves_the_models_it_listed(tmp_path)
 def test_a_failed_start_sends_the_models_its_cli_listed_and_the_client_reads_them() -> None:
     from cloud_agent_host.drivers import DriverError
     from cloud_agent_host.manager_api.context import supervisor_error
-    from cloud_agent_host.sandbox_manager_client import _listed_models
-    from cloud_agent_host.session_lifecycle import LISTED_MODELS_HEADER
+    from cloud_agent_shared.contract.manager_start import ModelsListed
 
     refused = DriverError("Antigravity refused the model: unknown model")
     assert supervisor_error(refused).headers is None
     refused.listed_models = ("gemini-4-hydrogen", "gemini-4-neon")
     answer = supervisor_error(refused)
     assert answer.status_code == 503
-    assert answer.headers == {LISTED_MODELS_HEADER: "gemini-4-hydrogen,gemini-4-neon"}
+    assert answer.headers == {"X-Sandbox-Listed-Models": "gemini-4-hydrogen,gemini-4-neon"}
 
     sent = httpx.Response(503, headers=answer.headers, json={"detail": "refused"})
-    assert _listed_models(sent) == ("gemini-4-hydrogen", "gemini-4-neon")
-    assert _listed_models(httpx.Response(503)) == ()
+    read = ModelsListed.read(sent.headers)
+    assert read is not None and read.listed_models == ("gemini-4-hydrogen", "gemini-4-neon")
+    none = ModelsListed.read(httpx.Response(503).headers)
+    assert none is not None and none.listed_models == ()
 
 
 def test_the_worker_reports_the_models_a_failed_start_carried_before_failing(monkeypatch) -> None:
@@ -241,9 +242,15 @@ def test_the_worker_reports_the_models_a_failed_start_carried_before_failing(mon
     from unittest.mock import Mock
 
     from cloud_agent_host.claimed_job import ClaimedJob
-    from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
+    from cloud_agent_host.resident_launch_config import resident_launch
     from cloud_agent_host.sandbox_manager_client import SandboxManagerError
     from cloud_agent_host.turn import shared_live_attempt
+    from cloud_agent_host.turn.startup_stages import StartupStages
+    from cloud_agent_shared.contract.manager_start import (
+        AGENT_NOT_STARTED,
+        ModelsListed,
+        SharedResidentLaunchConfig,
+    )
     from cloud_agent_shared.model_connections import ModelConnectionAccess
 
     access = ModelConnectionAccess(
@@ -274,7 +281,10 @@ def test_the_worker_reports_the_models_a_failed_start_carried_before_failing(mon
     )
     supervisor = Mock()
     supervisor.ensure_shared_resident.side_effect = SandboxManagerError(
-        503, "Antigravity refused the model", listed_models=("gemini-4-hydrogen",)
+        503,
+        "Antigravity refused the model",
+        refusal=AGENT_NOT_STARTED,
+        facts=ModelsListed(listed_models=("gemini-4-hydrogen",)),
     )
     events: list[Any] = []
     control = SimpleNamespace(
@@ -288,6 +298,7 @@ def test_the_worker_reports_the_models_a_failed_start_carried_before_failing(mon
         control=control,
         _ask=lambda _operation, call: call(),
         measurement=None,
+        startup=StartupStages(),
         spec=SimpleNamespace(sandbox_id="asbx_1"),
         _acquired=lambda: (supervisor, "lease"),
         _chat_is_gone=lambda _exc: False,

@@ -1,7 +1,8 @@
 // The reads behind Admin's tables, answered with none, a few or many rows, and held until a spec
 // lets each one go; and the layout shifts that follow.
 import type { Page } from '@playwright/test';
-import { host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
+import { capacity, GIB, host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
+import type { AgentHostCapacityHistory } from '../src/lib/api/admin';
 
 export type Size = 'none' | 'few' | 'many';
 
@@ -242,8 +243,19 @@ const servers = (size: Size) => ({
   observed_at: iso(0),
 });
 
+/** The versions each server starts new tasks with. */
+const VERSIONS = { 'claude-code': '2.1.0', codex: '0.150.0', kilo: '7.1.0' };
+
 const runnerHosts = (size: Size) => ({
-  hosts: rows(size, 1, 8, (index) => host({ host: hostId(index) })),
+  hosts: rows(size, 1, 8, (index) =>
+    host({
+      host: hostId(index),
+      runtime_versions: VERSIONS,
+      runtime_versions_available: Object.fromEntries(
+        Object.entries(VERSIONS).map(([runtime, version]) => [runtime, [version]]),
+      ),
+    }),
+  ),
   active_host: null,
   execution_profile: 'trusted-v1',
   host_settings: {},
@@ -251,6 +263,61 @@ const runnerHosts = (size: Size) => ({
   runtime_versions: {},
   observed_at: iso(0),
 });
+
+/** Kilo Code only comes with the sandbox image, so nothing newer is ever offered. */
+const upgrades = (size: Size) => ({
+  runtimes: rows(size, 2, 2, (index) => {
+    const runtime = ['claude-code', 'codex'][index] as 'claude-code' | 'codex';
+    return {
+      runtime,
+      current_version: VERSIONS[runtime],
+      default_version: VERSIONS[runtime],
+      latest_version: ['2.1.9', VERSIONS.codex][index],
+      latest_error: null,
+      update_available: index === 0,
+      upgrade: null,
+      source: 'npm',
+      publisher: null,
+    };
+  }),
+  registry_waiting_on: [],
+});
+
+/** The first server's load: an hour with a point a minute, up to the reading `runnerHosts` has. */
+const capacityHistory = (): AgentHostCapacityHistory => {
+  const now = capacity();
+  const total = now.memory_total_bytes!;
+  const until = Math.floor(Date.now() / 60_000) * 60_000;
+  const points = Array.from({ length: 61 }, (_, index) => {
+    const minutesAgo = 60 - index;
+    const at = new Date(until - minutesAgo * 60_000).toISOString();
+    const used = now.memory_used_bytes! - minutesAgo * 0.2 * GIB;
+    return {
+      bucket_at: at,
+      sampled_at: at,
+      linux_boot_id: now.linux_boot_id,
+      cpu_percent: now.cpu_percent! + 20 * Math.sin(minutesAgo / 6),
+      cpu_logical_count: now.cpu_logical_count,
+      cpu_window_seconds: now.cpu_window_seconds,
+      cpu_missing_reason: null,
+      memory_total_bytes: total,
+      memory_available_bytes: total - used,
+      memory_used_bytes: used,
+      memory_used_percent: (100 * used) / total,
+      memory_missing_reason: null,
+    };
+  });
+  return {
+    host: hostId(0),
+    capacity_epoch: 'epoch-1',
+    since: points[0]!.bucket_at,
+    until: points.at(-1)!.bucket_at,
+    observed_at: iso(0),
+    resolution_seconds: 60,
+    semantics: 'sampled_observation',
+    points,
+  };
+};
 
 const modelStatus = (model: string, runtimes = ['claude-code', 'codex']) => ({
   model,
@@ -446,7 +513,7 @@ const MAIL_SETUP = {
   label: 'Account mail links',
   required: true,
   needs_setup: true,
-  missing: [{ key: 'web_base_url', label: 'Web app URL' }],
+  missing: [{ key: 'web_base_url', label: 'Web address' }],
 };
 
 export const settings = (required = false) => {
@@ -483,6 +550,8 @@ const READS = {
   security: [`${ADMIN}/overview/security-checks`, securityChecks],
   servers: [`${ADMIN}/servers`, servers],
   hosts: [`${ADMIN}/runner-hosts`, runnerHosts],
+  upgrades: [`${ADMIN}/runtime-upgrades`, upgrades],
+  capacityHistory: [`${ADMIN}/runner-hosts/*/capacity-history?*`, capacityHistory],
   modelConnections: [`${ADMIN}/operator-model-connections`, modelConnections],
   modelUsage: [`${ADMIN}/operator-model-connections/*/usage?*`, modelUsage],
   providers: [`${ADMIN}/compute-providers`, () => providers],
@@ -517,7 +586,16 @@ export const PAGES = {
   ],
   '/admin/users': ['accounts'],
   '/admin/servers': ['providers', 'connections', 'servers', 'operations', 'hosts'],
+  '/admin/servers/alloc-0': [
+    'providers',
+    'connections',
+    'servers',
+    'operations',
+    'hosts',
+    'capacityHistory',
+  ],
   '/admin/sandboxes': ['sandboxes', 'servers'],
+  '/admin/agents': ['hosts', 'upgrades'],
   '/admin/models': ['modelConnections', 'modelUsage'],
   '/admin/database': ['tables', 'pgAdmin', 'backup'],
   '/admin/settings': ['hosts', 'archive'],

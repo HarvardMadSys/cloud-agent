@@ -13,6 +13,7 @@ import { announceModelConnectionsChanged } from '@/lib/api/modelConnectionEvents
 import type { AgentJob } from '@/components/features/agents/types';
 import { undeclaredEfforts } from '@/test/connectionConfig';
 import { loadPopupParts } from '@/test/popupParts';
+import '@/test/composerParts';
 
 answerQueue('ajob_1', 'succeeded');
 

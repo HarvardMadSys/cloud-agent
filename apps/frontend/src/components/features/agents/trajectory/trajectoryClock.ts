@@ -35,8 +35,9 @@ export function recordsByAttempt(steps: TrajectoryStep[]): Map<string, Received[
   const byAttempt = new Map<string, Received[]>();
   for (const step of steps) {
     for (const event of step.sourceEvents) {
-      // Stored as the answer ends, often just ahead of it: the step would begin there.
-      if (event.event_type === 'model_request') continue;
+      // Stored as the answer ends, often just ahead of it: the step would begin there. A stage of
+      // the startup is older than the attempt's first milestone, where its time begins.
+      if (event.event_type === 'model_request' || event.event_type === 'stage') continue;
       const at = receivedAt(event);
       if (at === null) continue;
       const scope = scopeOf(event);

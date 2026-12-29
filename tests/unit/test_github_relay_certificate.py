@@ -16,7 +16,7 @@ import yaml
 from prometheus_client.parser import text_string_to_metric_families
 from tests.unit.test_relay_metrics import _Relay
 
-from cloud_agent.api import _github_relay_certificate as certificate
+from cloud_agent.relays.github import certificate
 
 pytestmark = pytest.mark.asyncio
 

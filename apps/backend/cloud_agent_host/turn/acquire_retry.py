@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent_host.control_plane_client import pause_unless
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.session_lifecycle import CONFLICT_CHANGED, CONFLICT_TRANSITION
+from cloud_agent_shared.contract.manager_members import CHANGED, TRANSITION, ContainerChange
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -22,15 +22,17 @@ ACQUIRE_RETRY_BUDGET_S = 10.0
 _ACQUIRE_RETRY_FIRST_DELAY_S = 0.5
 #: An operation in progress, and a group that moved on during the request. Never
 #: a stale lease: a newer activation owns the member.
-_RETRIED_CONFLICTS = frozenset({CONFLICT_TRANSITION, CONFLICT_CHANGED})
+_RETRIED_CONFLICTS = frozenset({TRANSITION, CHANGED})
 
 
-def acquire_container_action(refused: list[str | None], answered: str) -> str:
+def acquire_container_action(refusals: list[SandboxManagerError], answered: str) -> str:
     """The most the acquire stage did to the container, over every request it made.
 
     A repeat finds the container a refused request created and reports only what was left.
     """
-    actions = [*refused, answered]
+    told = (refusal.facts for refusal in refusals)
+    done = (facts.container_action for facts in told if isinstance(facts, ContainerChange))
+    actions = {answered, *done}
     if "create" in actions:
         return "create"
     if "start" in actions:
@@ -84,7 +86,7 @@ def acquire_retrying_conflicts(
             if first_refused is None:
                 first_refused = refused_at
             retryable = (
-                exc.conflict in _RETRIED_CONFLICTS
+                exc.refusal in _RETRIED_CONFLICTS
                 and refused_at - first_refused + delay <= ACQUIRE_RETRY_BUDGET_S
             )
             cut_short = retryable and not pause_unless(delay, stopped)
@@ -93,7 +95,7 @@ def acquire_retrying_conflicts(
                 "supervisor_acquire_conflict job_id=%s conflict=%s retrying=%s stopped=%s "
                 "elapsed_s=%.2f",
                 job_id,
-                exc.conflict or "unknown",
+                "unknown" if exc.refusal is None else exc.refusal.code,
                 retryable and not cut_short,
                 cut_short,
                 refused_at - started,

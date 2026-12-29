@@ -370,9 +370,9 @@ async def test_a_version_no_image_holds_is_refused_rather_than_stored(admin_clie
 
     assert response.status_code == 404
     # The refusal has to say how to make it true, or it is a dead end. An
-    # agent Settings can update is downloaded by updating to the version…
+    # agent the Agents page can update is downloaded by updating to the version…
     detail = response.json()["detail"]
-    assert "Update to it from Settings" in detail
+    assert "Update to it from Admin → Agents" in detail
     assert "SHARED_SANDBOX_RUNTIME_PINS" not in detail
     # …and only one it cannot, Kilo, changes with the image's reviewed pin.
     kilo = await client.put(
@@ -384,7 +384,7 @@ async def test_a_version_no_image_holds_is_refused_rather_than_stored(admin_clie
     kilo_detail = kilo.json()["detail"]
     assert "pinned in the sandbox image" in kilo_detail
     assert "SHARED_SANDBOX_RUNTIME_PINS" in kilo_detail
-    assert "Update to it from Settings" not in kilo_detail
+    assert "Update to it from Admin → Agents" not in kilo_detail
     assert store.runtime_versions == {}
 
 

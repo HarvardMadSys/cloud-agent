@@ -10,6 +10,9 @@ import type { SetupProgress } from '@/lib/api/modelSetup';
 import { ModelSignInCard } from './ModelSignInButton';
 import { setModelSetup } from './modelSetup';
 import { press } from '@/test/heldRequest';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import './ModelSetupProgress';
+import './runModelSetup';
 
 const api = vi.hoisted(() => ({ start: vi.fn(), create: vi.fn() }));
 

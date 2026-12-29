@@ -112,99 +112,99 @@ After changing one, run `uv run python scripts/render_environment_settings.py`;
 
 | Variable | Admin group | Admin label | Default | Accepts |
 |---|---|---|---|---|
-| `AGENT_LOCAL_ADMIN_EMAILS` | Accounts | Administrator email addresses | Empty |  |
-| `AGENT_LOCAL_EMAIL_PROVIDER` | Accounts | Email provider | `smtp` | `smtp`, `tencent_ses` |
-| `AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN` | Accounts | Sign-in attempts per account from every address (15 min) | 50 | 1 to 10,000 |
-| `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_15MIN` | Accounts | Sign-in attempts per account per address (15 min) | 5 | 1 to 1,000 |
-| `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_HOUR_PER_IP` | Accounts | Sign-in attempts per address (hour) | 20 | 1 to 10,000 |
-| `AGENT_LOCAL_SESSION_TTL_DAYS` | Accounts | Session lifetime (days) | 30 | 1 to 365 |
-| `AGENT_LOCAL_SIGNUP_ADMIN_NOTIFY` | Accounts | Email administrators about new applications | `true` |  |
-| `AGENT_LOCAL_SIGNUP_APPROVAL` | Accounts | Agent approval | `manual` | `manual`, `domains` |
+| `AGENT_LOCAL_ADMIN_EMAILS` | Accounts | Always administrators | Empty |  |
+| `AGENT_LOCAL_EMAIL_PROVIDER` | Accounts | Send email with | `smtp` | `smtp`, `tencent_ses` |
+| `AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN` | Accounts | Sign-ins per account | 50 per 15 minutes | 1 to 10,000 per 15 minutes |
+| `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_15MIN` | Accounts | Sign-ins per account and address | 5 per 15 minutes | 1 to 1,000 per 15 minutes |
+| `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_HOUR_PER_IP` | Accounts | Sign-ins per address | 20 per hour | 1 to 10,000 per hour |
+| `AGENT_LOCAL_SESSION_TTL_DAYS` | Accounts | Sign in again after | 30 days | 1 to 365 days |
+| `AGENT_LOCAL_SIGNUP_ADMIN_NOTIFY` | Accounts | Email administrators about applications | `true` |  |
+| `AGENT_LOCAL_SIGNUP_APPROVAL` | Accounts | Approval | `manual` | `manual`, `domains` |
 | `AGENT_LOCAL_SIGNUP_ENABLED` | Accounts | Public sign-up | `true` |  |
-| `AGENT_LOCAL_SIGNUP_NOTIFY_EMAILS` | Accounts | New application recipients | Empty |  |
-| `AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_DAY` | Accounts | Sign-ups per address (day) | 10 | 1 to 10,000 |
-| `AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_HOUR` | Accounts | Sign-ups per address (hour) | 5 | 1 to 1,000 |
-| `AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION` | Accounts | Require email verification | `true` |  |
+| `AGENT_LOCAL_SIGNUP_NOTIFY_EMAILS` | Accounts | Send applications to | Empty |  |
+| `AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_DAY` | Accounts | Sign-ups per address, daily | 10 per day | 1 to 10,000 per day |
+| `AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_HOUR` | Accounts | Sign-ups per address | 5 per hour | 1 to 1,000 per hour |
+| `AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION` | Accounts | Verify email addresses | `true` |  |
 | `AGENT_LOCAL_SIGNUP_REQUIRE_RESOLVED_CLIENT_IP` | Accounts | Refuse sign-up without a client address | `false` |  |
-| `AGENT_LOCAL_SMS_ALLOWED_PREFIXES` | Accounts | Allowed number prefixes | Empty |  |
+| `AGENT_LOCAL_SMS_ALLOWED_PREFIXES` | Accounts | Allowed country codes | Empty |  |
 | `AGENT_LOCAL_SMS_DEFAULT_COUNTRY_CODE` | Accounts | Default country code | Empty |  |
 | `AGENT_LOCAL_SMS_ENABLED` | Accounts | Phone sign-in | `false` |  |
-| `AGENT_LOCAL_SMS_PROVIDER` | Accounts | Text message provider | `none` | `none`, `tencent` |
-| `AGENT_LOCAL_TERMS_TEXT` | Accounts | Terms of Service text | Empty |  |
-| `AGENT_LOCAL_TERMS_URL` | Accounts | Terms of Service URL | Empty | URL |
-| `AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_DAY` | Accounts | Sign-ups without a client address (day, all together) | 10 | 1 to 10,000 |
-| `AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_HOUR` | Accounts | Sign-ups without a client address (hour, all together) | 5 | 1 to 1,000 |
+| `AGENT_LOCAL_SMS_PROVIDER` | Accounts | Send text messages with | `none` | `none`, `tencent` |
+| `AGENT_LOCAL_TERMS_TEXT` | Accounts | Terms text | Empty |  |
+| `AGENT_LOCAL_TERMS_URL` | Accounts | Terms address | Empty | URL |
+| `AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_DAY` | Accounts | Sign-ups without an address, daily | 10 per day | 1 to 10,000 per day |
+| `AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_HOUR` | Accounts | Sign-ups without an address | 5 per hour | 1 to 1,000 per hour |
 | `AGENT_SMTP_FROM` | Accounts | Sender address | Empty |  |
 | `AGENT_SMTP_HOST` | Accounts | SMTP host | Empty |  |
 | `AGENT_SMTP_PASSWORD` | Accounts | SMTP password | Empty | Secret, encrypted |
 | `AGENT_SMTP_PORT` | Accounts | SMTP port | 0 | 0 to 65,535 |
 | `AGENT_SMTP_SECURITY` | Accounts | SMTP security | `starttls` | `starttls`, `tls`, `none` |
 | `AGENT_SMTP_USERNAME` | Accounts | SMTP username | Empty |  |
-| `AGENT_TENCENT_CLOUD_SECRET_ID` | Accounts | Tencent Cloud SecretId | Empty | Secret, encrypted |
-| `AGENT_TENCENT_CLOUD_SECRET_KEY` | Accounts | Tencent Cloud SecretKey | Empty | Secret, encrypted |
-| `AGENT_TENCENT_CLOUD_TOKEN` | Accounts | Tencent Cloud session token | Empty | Secret, encrypted |
-| `AGENT_TENCENT_SES_FROM_EMAIL` | Accounts | Tencent SES sender address | Empty |  |
-| `AGENT_TENCENT_SES_FROM_NAME` | Accounts | Tencent SES sender name | Empty |  |
-| `AGENT_TENCENT_SES_REGION` | Accounts | Tencent SES region | `ap-guangzhou` | `ap-guangzhou`, `ap-hongkong` |
-| `AGENT_TENCENT_SES_TEMPLATE_ADMIN_SIGNUP` | Accounts | Tencent SES new application template ID | 0 | 0 to 2,147,483,647 |
-| `AGENT_TENCENT_SES_TEMPLATE_APPROVAL` | Accounts | Tencent SES approval template ID | 0 | 0 to 2,147,483,647 |
-| `AGENT_TENCENT_SES_TEMPLATE_NOTICE` | Accounts | Tencent SES plain notice template ID | 0 | 0 to 2,147,483,647 |
-| `AGENT_TENCENT_SES_TEMPLATE_PASSWORD_RESET` | Accounts | Tencent SES password reset template ID | 0 | 0 to 2,147,483,647 |
-| `AGENT_TENCENT_SES_TEMPLATE_REJECTION` | Accounts | Tencent SES rejection template ID | 0 | 0 to 2,147,483,647 |
-| `AGENT_TENCENT_SES_TEMPLATE_VERIFICATION` | Accounts | Tencent SES verification template ID | 0 | 0 to 2,147,483,647 |
-| `AGENT_TENCENT_SES_TEMPLATE_VERIFICATION_CODE` | Accounts | Tencent SES verification template with code ID | 0 | 0 to 2,147,483,647 |
-| `AGENT_TENCENT_SMS_REGION` | Accounts | Tencent SMS region | `ap-guangzhou` |  |
-| `AGENT_TENCENT_SMS_SDK_APP_ID` | Accounts | Tencent SMS application ID | Empty |  |
-| `AGENT_TENCENT_SMS_SIGN_NAME` | Accounts | Tencent SMS signature | Empty |  |
-| `AGENT_TENCENT_SMS_TEMPLATE_ID` | Accounts | Tencent SMS template ID | Empty |  |
+| `AGENT_TENCENT_CLOUD_SECRET_ID` | Accounts | SecretId | Empty | Secret, encrypted |
+| `AGENT_TENCENT_CLOUD_SECRET_KEY` | Accounts | SecretKey | Empty | Secret, encrypted |
+| `AGENT_TENCENT_CLOUD_TOKEN` | Accounts | Session token | Empty | Secret, encrypted |
+| `AGENT_TENCENT_SES_FROM_EMAIL` | Accounts | Sender address | Empty |  |
+| `AGENT_TENCENT_SES_FROM_NAME` | Accounts | Sender name | Empty |  |
+| `AGENT_TENCENT_SES_REGION` | Accounts | Region | `ap-guangzhou` | `ap-guangzhou`, `ap-hongkong` |
+| `AGENT_TENCENT_SES_TEMPLATE_ADMIN_SIGNUP` | Accounts | New application | 0 | 0 to 2,147,483,647 |
+| `AGENT_TENCENT_SES_TEMPLATE_APPROVAL` | Accounts | Approved | 0 | 0 to 2,147,483,647 |
+| `AGENT_TENCENT_SES_TEMPLATE_NOTICE` | Accounts | Plain notice | 0 | 0 to 2,147,483,647 |
+| `AGENT_TENCENT_SES_TEMPLATE_PASSWORD_RESET` | Accounts | Reset password | 0 | 0 to 2,147,483,647 |
+| `AGENT_TENCENT_SES_TEMPLATE_REJECTION` | Accounts | Declined | 0 | 0 to 2,147,483,647 |
+| `AGENT_TENCENT_SES_TEMPLATE_VERIFICATION` | Accounts | Verify address | 0 | 0 to 2,147,483,647 |
+| `AGENT_TENCENT_SES_TEMPLATE_VERIFICATION_CODE` | Accounts | Verify address with a code | 0 | 0 to 2,147,483,647 |
+| `AGENT_TENCENT_SMS_REGION` | Accounts | Region | `ap-guangzhou` |  |
+| `AGENT_TENCENT_SMS_SDK_APP_ID` | Accounts | Application ID | Empty |  |
+| `AGENT_TENCENT_SMS_SIGN_NAME` | Accounts | Signature | Empty |  |
+| `AGENT_TENCENT_SMS_TEMPLATE_ID` | Accounts | Template ID | Empty |  |
 | `AGENT_TURNSTILE_SECRET_KEY` | Accounts | Turnstile secret key | Empty | Secret, encrypted |
 | `AGENT_TURNSTILE_SITE_KEY` | Accounts | Turnstile site key | Empty |  |
-| `AGENT_RUNTIME_REGISTRY_URL` | Agent versions | Agent package registry | Empty |  |
-| `AGENT_WEB_APP_NAME` | Appearance | Application name | `Cloud Agent` |  |
-| `AGENT_WEB_CONTACT_URL` | Appearance | Contact URL | Empty | URL |
-| `AGENT_WEB_DOCS_URL` | Appearance | Documentation URL | Empty | URL |
+| `AGENT_RUNTIME_REGISTRY_URL` | Agent versions | Package registry | Empty |  |
+| `AGENT_WEB_APP_NAME` | Appearance | Service name | `Cloud Agent` |  |
+| `AGENT_WEB_CONTACT_URL` | Appearance | Contact | Empty | URL |
+| `AGENT_WEB_DOCS_URL` | Appearance | Documentation | Empty | URL |
 | `AGENT_WEB_ORG_NAME` | Appearance | Organization name | Empty |  |
-| `AGENT_WEB_ORG_URL` | Appearance | Organization URL | Empty | URL |
-| `AGENT_WEB_STATUS_URL` | Appearance | Status page URL | Empty | URL |
-| `AGENT_CLOUDLAB_API_URL` | Compute | CloudLab API URL | Empty | HTTPS URL |
-| `AGENT_COMPUTE_REGISTRATION_URL` | Compute | Compute node registration URL | Empty | HTTPS URL |
-| `AGENT_PGADMIN_PUBLIC_URL` | Database tools | Public pgAdmin proxy URL | Empty | URL |
-| `AGENT_PGADMIN_URL` | Database tools | Private pgAdmin URL | Empty | URL |
-| `AGENT_DEFAULT_EXECUTION_PROFILE` | Execution | New session isolation policy | `trusted-v1` | `trusted-v1`, `untrusted-kata-v1` |
-| `AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS` | Execution | Sandbox manager host allowlist | Empty |  |
-| `AGENT_MCP_ALLOW_PLAIN_HTTP` | MCP | Allow HTTP MCP targets | `false` |  |
-| `AGENT_MCP_ALLOW_PRIVATE_TARGETS` | MCP | Allow private MCP targets | `false` |  |
-| `AGENT_MCP_GITHUB_CLIENT_ID` | MCP | GitHub MCP sign-in client ID | Empty |  |
-| `AGENT_MCP_GITHUB_CLIENT_SECRET` | MCP | GitHub MCP sign-in client secret | Empty | Secret, encrypted |
-| `AGENT_MCP_PUBLIC_BASE_URL` | MCP | MCP OAuth callback base URL | Empty | URL |
-| `AGENT_ALERT_WEBHOOK_URL` | Operations | Alert webhook URL | Empty | Secret, encrypted |
-| `AGENT_API_DOCS` | Operations | Serve API documentation | `false` |  |
-| `AGENT_LOG_FORMAT` | Operations | Control-plane log format | `text` | `text`, `json` |
-| `AGENT_LOG_LEVEL` | Operations | Control-plane log level | `INFO` | `NOTSET`, `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
-| `AGENT_MAX_STREAMS_PER_USER` | Operations | Live streams per account | 24 | 1 to 1,000,000 |
-| `AGENT_RESIDENCY_TTL_S` | Operations | Residency lease duration (seconds) | 1,800 | 120 to 86,400 |
-| `AGENT_COMPUTE_SECRET_KEY` | Security | Compute credential encryption key | Generated on first start | Secret, encrypted |
-| `AGENT_CONTROL_TOKEN_SECRET` | Security | Host and worker signing key | Generated on first start | Secret, encrypted |
-| `AGENT_SESSION_COOKIE_SECURE` | Security | Require HTTPS session cookies | `true` |  |
-| `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` | Security | User credential encryption key | Generated on first start | Secret, encrypted |
-| `AGENT_TRUST_PROXY_HEADERS` | Security | Trust forwarded client addresses | `false` |  |
-| `AGENT_PUBLIC_API_URL` | Sign-in | Public API URL | Empty | URL |
-| `AGENT_WEB_BASE_URL` | Sign-in | Web app URL | Empty | URL |
-| `AGENT_GITHUB_API` | Source control | GitHub API URL | `https://api.github.com` | HTTPS URL |
-| `AGENT_GITHUB_APP_CLIENT_ID` | Source control | GitHub OAuth client ID | Empty |  |
-| `AGENT_GITHUB_APP_CLIENT_SECRET` | Source control | GitHub OAuth client secret | Empty | Secret, encrypted |
-| `AGENT_GITHUB_APP_ID` | Source control | GitHub App ID | Empty |  |
-| `AGENT_GITHUB_APP_INSTALL_URL` | Source control | GitHub installation URL | Empty | URL |
-| `AGENT_GITHUB_APP_PRIVATE_KEY` | Source control | GitHub App private key | Empty | Secret, encrypted |
-| `AGENT_GITHUB_COAUTHOR` | Source control | Agent commit co-author | Empty |  |
-| `AGENT_GITLAB_OAUTH_CLIENT_ID` | Source control | GitLab OAuth client ID | Empty |  |
-| `AGENT_GITLAB_OAUTH_CLIENT_SECRET` | Source control | GitLab OAuth client secret | Empty | Secret, encrypted |
-| `AGENT_GITLAB_OAUTH_REDIRECT_URI` | Source control | GitLab callback URL | Empty | URL |
-| `AGENT_REPO_ALLOWLIST` | Source control | Repository allowlist | Empty |  |
+| `AGENT_WEB_ORG_URL` | Appearance | Organization address | Empty | URL |
+| `AGENT_WEB_STATUS_URL` | Appearance | Status page | Empty | URL |
+| `AGENT_CLOUDLAB_API_URL` | Compute | API address | Empty | HTTPS URL |
+| `AGENT_COMPUTE_REGISTRATION_URL` | Compute | Registration address | Empty | HTTPS URL |
+| `AGENT_PGADMIN_PUBLIC_URL` | Database tools | pgAdmin, public address | Empty | URL |
+| `AGENT_PGADMIN_URL` | Database tools | pgAdmin, private address | Empty | URL |
+| `AGENT_DEFAULT_EXECUTION_PROFILE` | Execution | Isolation | `trusted-v1` | `trusted-v1`, `untrusted-kata-v1` |
+| `AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS` | Execution | Allowed sandbox manager addresses | Empty |  |
+| `AGENT_MCP_ALLOW_PLAIN_HTTP` | MCP | Plain HTTP | `false` |  |
+| `AGENT_MCP_ALLOW_PRIVATE_TARGETS` | MCP | Private addresses | `false` |  |
+| `AGENT_MCP_GITHUB_CLIENT_ID` | MCP | GitHub client ID | Empty |  |
+| `AGENT_MCP_GITHUB_CLIENT_SECRET` | MCP | GitHub client secret | Empty | Secret, encrypted |
+| `AGENT_MCP_PUBLIC_BASE_URL` | MCP | OAuth callback address | Empty | URL |
+| `AGENT_ALERT_WEBHOOK_URL` | Operations | Webhook | Empty | Secret, encrypted |
+| `AGENT_API_DOCS` | Operations | Public API documentation | `false` |  |
+| `AGENT_LOG_FORMAT` | Operations | Format | `text` | `text`, `json` |
+| `AGENT_LOG_LEVEL` | Operations | Level | `INFO` | `CRITICAL`, `ERROR`, `WARNING`, `INFO`, `DEBUG`, `NOTSET` |
+| `AGENT_MAX_STREAMS_PER_USER` | Operations | Open live views | 24 | 1 to 1,000,000 |
+| `AGENT_RESIDENCY_TTL_S` | Operations | Keep a sandbox reserved for | 1,800 seconds | 120 to 86,400 seconds |
+| `AGENT_COMPUTE_SECRET_KEY` | Security | Server credential key | Generated on first start | Secret, encrypted |
+| `AGENT_CONTROL_TOKEN_SECRET` | Security | Server signing key | Generated on first start | Secret, encrypted |
+| `AGENT_SESSION_COOKIE_SECURE` | Security | HTTPS only | `true` |  |
+| `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` | Security | User credential key | Generated on first start | Secret, encrypted |
+| `AGENT_TRUST_PROXY_HEADERS` | Security | Trust client addresses from the proxy | `false` |  |
+| `AGENT_PUBLIC_API_URL` | Sign-in | API address | Empty | URL |
+| `AGENT_WEB_BASE_URL` | Sign-in | Web address | Empty | URL |
+| `AGENT_GITHUB_API` | Source control | GitHub API address | `https://api.github.com` | HTTPS URL |
+| `AGENT_GITHUB_APP_CLIENT_ID` | Source control | OAuth client ID | Empty |  |
+| `AGENT_GITHUB_APP_CLIENT_SECRET` | Source control | OAuth client secret | Empty | Secret, encrypted |
+| `AGENT_GITHUB_APP_ID` | Source control | App ID | Empty |  |
+| `AGENT_GITHUB_APP_INSTALL_URL` | Source control | Installation page | Empty | URL |
+| `AGENT_GITHUB_APP_PRIVATE_KEY` | Source control | Private key | Empty | Secret, encrypted |
+| `AGENT_GITHUB_COAUTHOR` | Source control | Commit co-author | Empty |  |
+| `AGENT_GITLAB_OAUTH_CLIENT_ID` | Source control | OAuth client ID | Empty |  |
+| `AGENT_GITLAB_OAUTH_CLIENT_SECRET` | Source control | OAuth client secret | Empty | Secret, encrypted |
+| `AGENT_GITLAB_OAUTH_REDIRECT_URI` | Source control | Callback address | Empty | URL |
+| `AGENT_REPO_ALLOWLIST` | Source control | Allowed repositories | Empty |  |
 | `BRAVE_SEARCH_API_KEY` | Web search | Brave Search API key | Empty | Secret, encrypted |
 | `PARALLEL_API_KEY` | Web search | Parallel API key | Empty | Secret, encrypted |
 | `SERPER_API_KEY` | Web search | Serper API key | Empty | Secret, encrypted |
-| `WEB_SEARCH_PROVIDER` | Web search | Web search provider | `auto` | `auto`, `serper`, `brave`, `parallel` |
+| `WEB_SEARCH_PROVIDER` | Web search | Search with | `auto` | `auto`, `serper`, `brave`, `parallel` |
 
 <!-- saved-settings:end -->
 
@@ -307,7 +307,7 @@ saved connections persist in `agent-pgadmin`.
 
 | Variable | Value / who provisions |
 |---|---|
-| `AGENT_PGADMIN_URL` | *Initial import*, as **Private pgAdmin URL**: the private origin, `http://pgadmin:5050` for the bundled service. Empty disables the launch link; credentials, paths, queries and fragments are refused. Start the service with `COMPOSE_PROFILES=pgadmin`. The saved setting may only name the bundled service or the scheme, host and port of this variable or `AGENT_PGADMIN_BOOTSTRAP_URL`, so keep a custom address set here. |
+| `AGENT_PGADMIN_URL` | *Initial import*, as **pgAdmin, private address**: the private origin, `http://pgadmin:5050` for the bundled service. Empty disables the launch link; credentials, paths, queries and fragments are refused. Start the service with `COMPOSE_PROFILES=pgadmin`. The saved setting may only name the bundled service or the scheme, host and port of this variable or `AGENT_PGADMIN_BOOTSTRAP_URL`, so keep a custom address set here. |
 | `AGENT_PGADMIN_PUBLIC_URL` | *Initial import.* Optional public proxy URL ending in `/admin/agent/pgadmin`. Empty derives it from the saved web base URL plus `/api/admin/agent/pgadmin`; set it for a separately mounted API. Never derived from browser headers. |
 | `AGENT_PGADMIN_BOOTSTRAP_DIR` | *Required for dashboard setup.* `/var/lib/cloud-agent/pgadmin-bootstrap` for the bundled service. The first administrator chooses pgAdmin's email and password in **Admin → Database**. They are written once to the private `agent-pgadmin-bootstrap` volume, readable only by the control plane and pgAdmin's supplementary group, and never appear in responses, audit records, Compose or source control. pgAdmin manages accounts and passwords after that. |
 | `AGENT_PGADMIN_BOOTSTRAP_URL` | *Required for dashboard setup.* Private origin used only to initialize the bundled service, normally `http://pgadmin:5050`. Setup saves it as the pgAdmin URL when none is saved; later requests follow the saved setting, including a reset that disables access. |
@@ -374,7 +374,7 @@ secrets are encrypted and never shown again. See
 
 ### Sandbox archives
 
-Automatic lifecycle archives and **Archive to S3 and delete** share one policy,
+Automatic lifecycle archives and **Archive and delete** share one policy,
 set only in **Admin → Settings → Sandbox**; no environment variable sets it or
 its destination. Archives go to `s3://<bucket>/cloud-agent/sandbox`, and the
 bucket defaults to `freeinference`. The policy holds the bucket, region, upload
@@ -410,10 +410,10 @@ lists the permissions, retention and verification requirements.
 | `AGENT_SITE_CONTENT_DIR` | Host-side directory of [site content files](#site-content-files) mounted read-only by the control plane at `/etc/cloud-agent/site`. Default `./site-content`, relative to the Compose file: the recipe's empty directory, which configures none of them. |
 | `AGENT_NETWORK_NAME` | Control-plane Compose network name, default `cloud-agent`. Use distinct names for independent stacks. |
 | `AGENT_SESSION_COOKIE_SECURE` | *Initial import*, default on. Set `false` **only** for a whole stack on plain `http://localhost`: a cookie without `Secure` can be taken by anyone on the network path. On, the session and device cookies are `__Host-cloud_agent_local_session` and `__Host-cloud_agent_device`, names another host on the same site cannot set. Off, they use the plain names `cloud_agent_local_session` and `cloud_agent_device`, which are never read while it is on. |
-| `AGENT_API_DOCS` | *Initial import.* Saved as **Serve API documentation** in Admin → Settings → Operations, under Advanced; default off, checked on every request. On, the main API serves `/docs`, `/redoc` and `/openapi.json`; turn it on only on a development stack, because the schema is unauthenticated and the two pages load scripts from a CDN at a floating version. The MCP-only listener never serves them. |
-| `AGENT_MAX_STREAMS_PER_USER` | *Initial import.* Saved as **Live streams per account** in Admin → Settings → Operations, under Advanced (default and range: [Saved settings](#saved-settings)), checked when a stream opens: how many live-update streams (the change stream and job event streams) one account may hold open on one control-plane process. One more answers 429 with `Retry-After`, which the web app backs off on. A browser tab holds one change stream plus one per conversation it watches. |
+| `AGENT_API_DOCS` | *Initial import.* Saved as **Public API documentation** in Admin → Settings → Operations, under Advanced; default off, checked on every request. On, the main API serves `/docs`, `/redoc` and `/openapi.json`; turn it on only on a development stack, because the schema is unauthenticated and the two pages load scripts from a CDN at a floating version. The MCP-only listener never serves them. |
+| `AGENT_MAX_STREAMS_PER_USER` | *Initial import.* Saved as **Open live views** in Admin → Settings → Operations, under Advanced (default and range: [Saved settings](#saved-settings)), checked when a stream opens: how many live-update streams (the change stream and job event streams) one account may hold open on one control-plane process. One more answers 429 with `Retry-After`, which the web app backs off on. A browser tab holds one change stream plus one per conversation it watches. |
 | `AGENT_TRUST_PROXY_HEADERS` | *Initial import*, default off. The shipped edge needs no setting: the control plane believes `X-Forwarded-For` from it alone, recognising it as the peer its Compose service name, `edge`, resolves to, and the edge overwrites the header with the client it derived (`deploy/control-plane/edge.nginx.conf`: the header of a hop on loopback or a private network is believed, a load balancer with a public address has to be named there). Set `true` only when a proxy of your own is the only way to the control plane and writes `X-Forwarded-For`: the header is then believed from every peer, so anything else that reaches the API, a host through its tunnel for one, chooses its own address. Only the rightmost entry, the one that proxy wrote, is read, as an address, for the audit trail and the per-address rate limits: a port after it is dropped, with the brackets around an IPv6 address (`198.51.100.7:40001` and `[2001:db8::7]:40001` count as `198.51.100.7` and `2001:db8::7`), the address is recorded in one spelling (`::ffff:198.51.100.7` as `198.51.100.7`, `2001:DB8:0::7` as `2001:db8::7`), and an entry that still names no IP address counts as the socket peer, as a request without the header does. An address in a loopback, private or link-local range is a proxy's or a local network's, not one client's: it keys no per-address limit. Sign-in attempts, mail and phone-code sends from all such addresses share one window per limit, at ten times it, beside the per-account and per-number windows, device cookies and the captcha (sign-up treats them as clients it cannot resolve), and the control plane logs `agent_client_addresses_collapsed` once. |
-| `AGENT_RUNTIME_REGISTRY_URL` | *Initial import.* Saved as **Agent package registry** in Admin → Settings → Agent versions; empty is `https://registry.npmjs.org`. Version lists come from it, and each heartbeat answer tells hosts to download from it. Until every online host that downloads agent versions reports the saved registry, the Agent versions tab names the hosts still missing it and updates are refused. On a host, this variable is only the registry before its first heartbeat answer. An unreachable registry blocks updating and nothing else. |
+| `AGENT_RUNTIME_REGISTRY_URL` | *Initial import.* Saved as **Package registry** in Admin → Settings → Compute; empty is `https://registry.npmjs.org`. Version lists come from it, and each heartbeat answer tells hosts to download from it. Until every online host that downloads agent versions reports the saved registry, the Agents page names the hosts still missing it and updates are refused. On a host, this variable is only the registry before its first heartbeat answer. An unreachable registry blocks updating and nothing else. |
 | `AGENT_DEPLOYMENT_SHA` | The exact commit this API serves. The production Compose stack requires it and `deploy/control-plane/deploy.sh` exports it; do not edit it by hand during a rollout. A host replica claims new retained groups only while it advertises the completed marker for this commit, so a pending or failed host deployment cannot claim through a freshly started API. The local stack generates its own marker. |
 
 ### Source control
@@ -480,8 +480,8 @@ minute. The MCP tunnel is a host setting
 The host settings in the table below are set from the admin pages, not in each
 host's `.env`. **Admin → Settings → Sandbox** sets a value for every server
 (`PUT /admin/agent/host-settings`), with the terminal, workspace and storage
-limits and **Turn lease** under Advanced, and a server's settings under
-**Servers** set one for that server alone
+limits and **Move a turn after silence of** under Advanced, and a server's
+settings under **Servers** set one for that server alone
 (`PUT /admin/agent/runner-hosts/<host>/settings`).
 A host uses, highest first:
 
@@ -531,32 +531,32 @@ the registry, run `uv run python scripts/render_environment_settings.py`;
 
 | Variable | Admin label | Default | Range | What it sets |
 |---|---|---|---|---|
-| `AGENT_SANDBOX_CPU_MILLICORES` | Container CPU | 2,000 millicores | 100 to 256,000 millicores | CPU limit shared by all sessions in one new sandbox. Existing sandboxes and their forks keep the limit they were created with. |
-| `AGENT_SANDBOX_MEMORY_MIB` | Container memory | 4,096 MiB | 128 to 1,048,576 MiB | Memory limit shared by all sessions in one new sandbox. Existing sandboxes and their forks keep the limit they were created with. |
-| `AGENT_SANDBOX_DISK_MIB` | Container disk | 0 MiB | 0 to 16,777,216 MiB | Writable disk limit for one new sandbox; 0 means no quota. Needs XFS with project quotas. Existing sandboxes keep their limit. |
-| `AGENT_TIMEOUT_S` | Turn time limit | 7,200 seconds | 60 to 86,400 seconds | How long one agent turn may run before the host stops it. Applies to turns that start after the server picks the value up. |
-| `AGENT_SOURCE_IMPORT_MAX_MIB` | Repository size limit | 1,024 MiB | 1 to 65,536 MiB | Largest repository a session, environment test or prebuild may import, files and Git objects together. A larger one fails at the start. |
-| `AGENT_CHAT_IDLE_TIMEOUT_S` | Sandbox idle timeout | 1,800 seconds | 60 to 604,800 seconds | How long an unused sandbox keeps running before it is stopped; it restarts on the next turn. Applies from each sandbox's next idle period. |
-| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | Storage reserve for new sandboxes | 5,120 MiB | 1 to 1,048,576 MiB | New sandboxes are declined below this much free sandbox storage. Existing sessions can resume. Raise it with the repository size limit. |
-| `AGENT_SHARED_RESIDENT_CAPACITY` | Sessions per sandbox | 8 | 2 to 128 | How many sessions, a conversation and its forks, one new sandbox can hold. Fork is refused once it is full. Existing sandboxes keep theirs. |
-| `AGENT_RESTORE_POINTS_PER_SANDBOX` | Restore points per sandbox | 0 | 0 to 100 | How many earlier states of a sandbox's files are kept, so that owners can undo a run's file changes. 0 turns it off. |
-| `AGENT_LEASE_TTL` | Turn lease | 120 seconds | 41 to 900 seconds | How long a claimed turn stays with its server between renewals before another server may take it. Applies to turns claimed later. |
-| `AGENT_TERMINAL_IDLE_TTL_SECONDS` | Terminal idle timeout | 1,800 seconds | 60 to 86,400 seconds | How long an interactive terminal may sit with no input or output before it is closed. Applies to open terminals too. |
-| `AGENT_TERMINAL_HARD_TTL_SECONDS` | Terminal max lifetime | 28,800 seconds | 60 to 86,400 seconds | The longest one terminal may stay open, even in use. A shorter value also closes open terminals already past it. |
+| `AGENT_SANDBOX_CPU_MILLICORES` | CPU | 2,000 millicores | 100 to 256,000 millicores | CPU limit shared by all sessions in one new sandbox. Existing sandboxes and their forks keep the limit they were created with. |
+| `AGENT_SANDBOX_MEMORY_MIB` | Memory | 4,096 MiB | 128 to 1,048,576 MiB | Memory limit shared by all sessions in one new sandbox. Existing sandboxes and their forks keep the limit they were created with. |
+| `AGENT_SANDBOX_DISK_MIB` | Disk | 0 MiB | 0 to 16,777,216 MiB | Writable disk limit for one new sandbox; 0 means no quota. Needs XFS with project quotas. Existing sandboxes keep their limit. |
+| `AGENT_TIMEOUT_S` | Longest turn | 7,200 seconds | 60 to 86,400 seconds | How long one agent turn may run before the host stops it. Applies to turns that start after the server picks the value up. |
+| `AGENT_SOURCE_IMPORT_MAX_MIB` | Largest repository | 1,024 MiB | 1 to 65,536 MiB | Largest repository a session, environment test or prebuild may import, files and Git objects together. A larger one fails at the start. |
+| `AGENT_CHAT_IDLE_TIMEOUT_S` | Stop an idle sandbox after | 1,800 seconds | 60 to 604,800 seconds | How long an unused sandbox keeps running before it is stopped; it restarts on the next turn. Applies from each sandbox's next idle period. |
+| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | Free disk to keep | 5,120 MiB | 1 to 1,048,576 MiB | New sandboxes are declined below this much free sandbox storage. Existing sessions can resume. Raise it when you raise Largest repository. |
+| `AGENT_SHARED_RESIDENT_CAPACITY` | Tasks per sandbox | 8 | 2 to 128 | How many sessions, a conversation and its forks, one new sandbox can hold. Fork is refused once it is full. Existing sandboxes keep theirs. |
+| `AGENT_RESTORE_POINTS_PER_SANDBOX` | Restore points | 0 | 0 to 100 | How many earlier states of a sandbox's files are kept, so that owners can undo a run's file changes. 0 turns it off. |
+| `AGENT_LEASE_TTL` | Move a turn after silence of | 120 seconds | 41 to 900 seconds | How long a claimed turn stays with its server between renewals before another server may take it. Applies to turns claimed later. |
+| `AGENT_TERMINAL_IDLE_TTL_SECONDS` | Close an idle terminal after | 1,800 seconds | 60 to 86,400 seconds | How long an interactive terminal may sit with no input or output before it is closed. Applies to open terminals too. |
+| `AGENT_TERMINAL_HARD_TTL_SECONDS` | Close any terminal after | 28,800 seconds | 60 to 86,400 seconds | The longest one terminal may stay open, even in use. A shorter value also closes open terminals already past it. |
 | `AGENT_TERMINAL_MAX_SESSIONS` | Terminals per server | 64 | 1 to 4,096 | How many interactive terminals one server may hold open at once, across all sessions. A lower value refuses new terminals and closes none. |
-| `AGENT_TERMINAL_MAX_SESSIONS_PER_WORKSPACE` | Terminals per workspace | 4 | 1 to 4 | Maximum open terminals in one shared workspace. A lower value refuses new terminals and closes none. |
-| `AGENT_WORKSPACE_COMMAND_TIMEOUT_S` | Workspace command timeout | 60 seconds | 1 to 120 seconds | Default time limit for commands and Git inspection in the workspace. Applies to new requests. |
-| `AGENT_WORKSPACE_FILE_WRITE_MAX_MIB` | File write size limit | 2 MiB | 1 to 2 MiB | Largest UTF-8 file replacement accepted by the workspace editor. Applies to new requests. |
-| `AGENT_WORKSPACE_FILE_PREVIEW_MAX_KIB` | File preview size limit | 512 KiB | 1 to 512 KiB | Largest file preview returned by the workspace browser. Applies to new requests. |
-| `AGENT_WORKSPACE_COMMAND_OUTPUT_MAX_MIB` | Command output size limit | 2 MiB | 1 to 2 MiB | Maximum output from a workspace command or Git inspection. Larger command output stops the command. |
-| `AGENT_WORKSPACE_DIRECTORY_MAX_ENTRIES` | Directory listing limit | 5,000 | 1 to 5,000 | Maximum entries returned for one directory in the workspace browser. Applies to new requests. |
-| `AGENT_WORKSPACE_DOWNLOAD_MAX_MIB` | Workspace download size limit | 1,024 MiB | 1 to 16,384 MiB | Largest workspace one download may hold, before compression. Its Git data counts too, though it is left out. Applies to new requests. |
-| `AGENT_TERMINAL_BUFFER_MAX_MIB` | Terminal output buffer size | 2 MiB | 1 to 2 MiB | Output history retained for reconnecting terminal viewers. Applies to open terminals too. |
-| `AGENT_TERMINAL_BUFFER_MAX_EVENTS` | Terminal output buffer events | 4,096 | 2 to 4,096 | Maximum events retained in a terminal's output history. Applies to open terminals too. |
-| `AGENT_TERMINAL_OUTPUT_MAX_MIB` | Terminal total output limit | 32 MiB | 1 to 32 MiB | Total output allowed during one terminal's lifetime. An open terminal exceeding a lower limit stops on its next output. |
-| `AGENT_TERMINAL_INPUT_MAX_KIB` | Terminal input size limit | 64 KiB | 1 to 64 KiB | Maximum input accepted in one terminal request, including pasted text. Applies to new requests. |
+| `AGENT_TERMINAL_MAX_SESSIONS_PER_WORKSPACE` | Terminals per sandbox | 4 | 1 to 4 | Maximum open terminals in one shared workspace. A lower value refuses new terminals and closes none. |
+| `AGENT_WORKSPACE_COMMAND_TIMEOUT_S` | Command timeout | 60 seconds | 1 to 120 seconds | Default time limit for commands and Git inspection in the workspace. Applies to new requests. |
+| `AGENT_WORKSPACE_FILE_WRITE_MAX_MIB` | Largest file write | 2 MiB | 1 to 2 MiB | Largest UTF-8 file replacement accepted by the workspace editor. Applies to new requests. |
+| `AGENT_WORKSPACE_FILE_PREVIEW_MAX_KIB` | Largest file preview | 512 KiB | 1 to 512 KiB | Largest file preview returned by the workspace browser. Applies to new requests. |
+| `AGENT_WORKSPACE_COMMAND_OUTPUT_MAX_MIB` | Largest command output | 2 MiB | 1 to 2 MiB | Maximum output from a workspace command or Git inspection. Larger command output stops the command. |
+| `AGENT_WORKSPACE_DIRECTORY_MAX_ENTRIES` | Entries per folder | 5,000 | 1 to 5,000 | Maximum entries returned for one directory in the workspace browser. Applies to new requests. |
+| `AGENT_WORKSPACE_DOWNLOAD_MAX_MIB` | Largest download | 1,024 MiB | 1 to 16,384 MiB | Largest workspace one download may hold, before compression. Its Git data counts too, though it is left out. Applies to new requests. |
+| `AGENT_TERMINAL_BUFFER_MAX_MIB` | History kept | 2 MiB | 1 to 2 MiB | Output history retained for reconnecting terminal viewers. Applies to open terminals too. |
+| `AGENT_TERMINAL_BUFFER_MAX_EVENTS` | History kept, events | 4,096 | 2 to 4,096 | Maximum events retained in a terminal's output history. Applies to open terminals too. |
+| `AGENT_TERMINAL_OUTPUT_MAX_MIB` | Largest output | 32 MiB | 1 to 32 MiB | Total output allowed during one terminal's lifetime. An open terminal exceeding a lower limit stops on its next output. |
+| `AGENT_TERMINAL_INPUT_MAX_KIB` | Largest paste | 64 KiB | 1 to 64 KiB | Maximum input accepted in one terminal request, including pasted text. Applies to new requests. |
 | `AGENT_TERMINAL_MAX_STREAMS_PER_SESSION` | Viewers per terminal | 4 | 1 to 4 | Maximum concurrent streams viewing one terminal. A lower value refuses new viewers and disconnects none. |
-| `AGENT_KATA_GUEST_NETWORK_RESYNC_S` | Kata guest network rewrite interval | 0 seconds | 0 to 600 seconds | Keep 0 until qualified on a Kata host. Above 0, a Kata sandbox's network files are rewritten less often. Applies from the next activation. |
+| `AGENT_KATA_GUEST_NETWORK_RESYNC_S` | Rewrite Kata network files every | 0 seconds | 0 to 600 seconds | Keep 0 until qualified on a Kata host. Above 0, a Kata sandbox's network files are rewritten less often. Applies from the next activation. |
 
 <!-- host-settings:end -->
 
@@ -609,7 +609,7 @@ Compose: they name the stack rather than configure it.
 | Variable | Notes |
 |---|---|
 | `AGENT_HOST_CREDENTIAL` | What `/v1/agent/host/register` returns. It authenticates and names this machine's heartbeats and claims; there is no shared claim credential. Removing the host revokes it. The runner normally reads the persisted file (`AGENT_HOST_CREDENTIAL_FILE`) instead. |
-| `AGENT_LEASE_TTL` | Attempt lease length. *Host bootstrap*: the admin **Turn lease** setting (for all servers or one) replaces it from the next heartbeat, and a host imports this value once as its own server setting. Default and range: [admin pages](#sandbox-settings-from-the-admin-pages). A turn renews with the lease it was claimed with. See [Runner lease failures](docs/developer/runner-lease-troubleshooting.md). |
+| `AGENT_LEASE_TTL` | Attempt lease length. *Host bootstrap*: the admin **Move a turn after silence of** setting (for all servers or one) replaces it from the next heartbeat, and a host imports this value once as its own server setting. Default and range: [admin pages](#sandbox-settings-from-the-admin-pages). A turn renews with the lease it was claimed with. See [Runner lease failures](docs/developer/runner-lease-troubleshooting.md). |
 | `AGENT_TIMEOUT_S` | Hard limit on one running Agent CLI turn. Reaching it interrupts and fails the turn; the chat goes on if the CLI ended the turn itself. It has nothing to do with chat idleness or the sandbox lifecycle. The [admin pages](#sandbox-settings-from-the-admin-pages) override it and give its default and range. |
 | `AGENT_RUNNER_HOST` | Execution environment name redeemed by `AGENT_ENROLL_TOKEN` at first registration. After enrollment the credential decides the identity, and changing this value renames nothing; use `AGENT_PHYSICAL_HOST` to group environments for display. |
 
@@ -777,14 +777,14 @@ arrives only when the instant moves: move it with every pin, and on its own when
 a dependency needs a fix. A pin published after it fails the build.
 
 **Updating an agent without a rebuild.** Claude Code, Codex, OpenCode and pi can
-be updated from the admin Settings page (_Agent versions_ → _Update to …_).
-Every host downloads that exact npm release into a local image beside the
+be updated from **Admin → Agents**, with **Update**. Every host downloads that
+exact npm release into a local image beside the
 sandbox image, checks it with one real turn against a model on loopback, and
 reports progress on its heartbeat. The download's containers and the check are
-sized like the host's next sandbox, by its **Container CPU** and **Container
-memory** settings as each download starts, with no more CPUs than Docker counts
+sized like the host's next sandbox, by its **CPU** and **Memory**
+settings as each download starts, with no more CPUs than Docker counts
 on the host. Once every online host holds it, new chats use it and existing
-chats keep their version; _Roll back_ returns new chats to the previous one.
+chats keep their version; **Go back** returns new chats to the previous one.
 Kilo runs only its pin, a source build carrying a reviewed isolation patch.
 
 | Variable | Notes |

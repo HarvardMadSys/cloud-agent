@@ -363,6 +363,18 @@ class ControlPlane:
         with self._appending:
             self._queue(self._streams.rows(event, self._redactor, self._secret_values))
 
+    def append_quietly(self, event: NormalizedEvent) -> None:
+        """Queue one event that keeps its place among the others and that nothing waits for.
+
+        It brings about no upload before a prompt: it goes with the next one, or by itself after a
+        while. It never raises what stopped the sender, and is dropped if the queue is full.
+        """
+        with self._appending:
+            for row in self._streams.rows(event, self._redactor, self._secret_values):
+                # Only an event that is queued takes a number.
+                if self._events.put_quietly(_event_json(row, self._event_seq + 1)):
+                    self._event_seq += 1
+
     def _queue(self, rows: list[Row]) -> None:
         """Number and queue ``rows``, already masked; the caller holds ``_appending``."""
         for row in rows:
@@ -370,7 +382,10 @@ class ControlPlane:
             self._events.put(_event_json(row, self._event_seq))
 
     def flush(self) -> None:
-        """Wait until every queued event is stored, or raise what made the sender give up."""
+        """Wait until the queued events are stored, or raise what made the sender give up.
+
+        Those of :meth:`append_quietly` are not waited for.
+        """
         self._events.flush()
 
     def _drain_events(self) -> None:
@@ -383,7 +398,7 @@ class ControlPlane:
         try:
             with self._appending:
                 self._queue(self._streams.drain())
-            self.flush()
+            self._events.flush(quiet=True)
         except LeaseLost:
             raise
         except Exception as exc:
@@ -667,10 +682,16 @@ class ControlPlane:
         native_session_id: str | None,
         idle_timeout_seconds: float,
         base_sha: str | None,
+        final_state: str,
+        final_detail: str,
         repository_bases: dict[str, str] | None = None,
         prompt_lost: bool = False,
     ) -> dict[str, Any]:
-        """Persist a native context boundary before the host starts its idle timer."""
+        """Persist a native context boundary before the host starts its idle timer.
+
+        The turn ends with ``final_state`` and ``final_detail`` if this attempt never gets to its
+        finish. An older control plane does not read them, and fails the turn then.
+        """
         return self._post(
             "sandbox/settle",
             {
@@ -683,6 +704,7 @@ class ControlPlane:
                 **({"repository_bases": repository_bases} if repository_bases else {}),
                 "idle_timeout_seconds": idle_timeout_seconds,
                 "prompt_lost": prompt_lost,
+                "outcome": {"state": final_state, "detail": final_detail},
             },
             timeout=10.0,
         )

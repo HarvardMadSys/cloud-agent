@@ -13,6 +13,7 @@ import { EMPTY_VALUE } from '../console';
 import { SERVERS_HREF } from '../serverName';
 import { number } from '../shared';
 import { reportedTokens } from '../usage/dashboard';
+import { hasNoPrice } from '../usage/dashboard';
 import { costHint } from '../usage/Headline';
 import { isIdle } from '../sandboxes/inventory';
 import { isOnline, RUNNING_HREF, SANDBOXES_HREF, USAGE_DAYS, usageHref } from './present';
@@ -90,7 +91,8 @@ const WEEK = `Last ${USAGE_DAYS} days`;
 
 function costOf(cost: AdminUsageProvidedCost | null): Shown {
   if (cost === null) return NO_READING;
-  return { value: formatUsd(cost.cost_microusd), title: costHint(cost), note: WEEK };
+  const value = hasNoPrice(cost) ? NO_READING.value : formatUsd(cost.cost_microusd);
+  return { value, title: costHint(cost), note: WEEK };
 }
 
 export function Figures({ label, reads }: { label?: string; reads: OverviewReads }) {

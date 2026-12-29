@@ -32,13 +32,9 @@ from cloud_agent_host.operation_call import SandboxManagerCall
 from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.retained_workspace import NOT_BEGUN, SAVE_S, RetainedWorkspaceError
 from cloud_agent_host.session_lifecycle import (
-    CHECKPOINT_VALID_HEADER,
     CONFLICT_HEADER,
-    CONTAINER_ACTION_HEADER,
-    LISTED_MODELS_HEADER,
     MANAGER_NOT_READY,
     OWNER_READABLE_HEADER,
-    SIGN_IN_REQUIRED_HEADER,
     SessionBusy,
     SessionLeaseLost,
     conflict_refusal,
@@ -48,7 +44,16 @@ from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifes
 from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
 from cloud_agent_shared import log_context
 from cloud_agent_shared.contract.call import INVALID, NOT_FOUND, UNAVAILABLE
-from cloud_agent_shared.contract.manager_members import GONE, RESTORE_FAILED
+from cloud_agent_shared.contract.manager_members import GONE, ContainerChange
+from cloud_agent_shared.contract.manager_start import (
+    AGENT_NOT_STARTED,
+    RESTORE_FAILED,
+    SIGN_IN_REQUIRED,
+    CheckpointRead,
+    ModelsListed,
+    SignInNeeded,
+    StagesHad,
+)
 from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER, parse_start_fence
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -77,6 +82,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
     from cloud_agent_shared.owner_requests import WorkspaceGate
     from cloud_agent_shared.sandbox_manager_wire import SharedMember
+    from cloud_agent_shared.trajectory.stages import StageLog
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
 
@@ -170,26 +176,26 @@ def _translated(exc: Exception, safe_detail: str | None) -> Refused:
     brief = str(exc)[:300] if safe_detail is None else safe_detail
     if isinstance(exc, SandboxRestoreFailed):
         # The chat is intact in its checkpoint; the caller hands the turn back.
-        valid = exc.checkpoint_valid
-        read = None if valid is None else {CHECKPOINT_VALID_HEADER: str(int(valid))}
+        read = CheckpointRead.model_construct(checkpoint_valid=exc.checkpoint_valid)
         return Refused(RESTORE_FAILED, brief, read)
     if isinstance(exc, (RetainedChatLost, NativeSessionGone)):
         return Refused(GONE, detail)
     if isinstance(exc, (SessionBusy, SessionLeaseLost)):
         # Its code tells a caller which conflict it is, and so whether to ask again.
         conflict = conflict_refusal(exc)
-        headers = {CONFLICT_HEADER: conflict.code}
-        if exc.container_action is not None:
-            headers[CONTAINER_ACTION_HEADER] = exc.container_action
-        return Refused(conflict, detail, headers)
+        done = ContainerChange.model_construct(container_action=exc.container_action)
+        return Refused(conflict, detail, done, headers={CONFLICT_HEADER: conflict.code})
     if isinstance(exc, (ValueError, EnvironmentScriptFailed)):
         return Refused(INVALID, detail)
-    headers = {}
-    if isinstance(exc, DriverError) and exc.listed_models:
-        headers[LISTED_MODELS_HEADER] = ",".join(exc.listed_models)
     if isinstance(exc, SubscriptionSignInRequired):
-        headers[SIGN_IN_REQUIRED_HEADER] = str(exc.sign_ins)
-    return Refused(UNAVAILABLE, brief, headers)
+        needed = SignInNeeded.model_construct(
+            listed_models=exc.listed_models, sign_ins=exc.sign_ins
+        )
+        return Refused(SIGN_IN_REQUIRED, brief, needed)
+    if isinstance(exc, DriverError) and exc.listed_models:
+        listed = ModelsListed.model_construct(listed_models=exc.listed_models)
+        return Refused(AGENT_NOT_STARTED, brief, listed)
+    return Refused(UNAVAILABLE, brief)
 
 
 @contextlib.contextmanager
@@ -208,6 +214,17 @@ def supervised(
         raise supervisor_error(
             exc, safe_detail=None if safe_detail is None else safe_detail(exc)
         ) from exc
+
+
+@contextlib.contextmanager
+def with_stages(stages: StageLog) -> Iterator[None]:
+    """Have the answer to a call that failed tell the stages it had, as its result would."""
+    try:
+        yield
+    except HTTPException as refused:
+        had = StagesHad.that_fit(stages.told())
+        refused.headers = {**(refused.headers or {}), **had.headers()} or None
+        raise
 
 
 def terminal_error_detail(

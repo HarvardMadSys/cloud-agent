@@ -14,7 +14,7 @@ class DriverError(Exception):
     """Raised when a driver cannot honour a request."""
 
     #: What a CLI on its owner's sign-in listed before it failed to start, sent on with the
-    #: failure (``LISTED_MODELS_HEADER``).
+    #: failure (``ModelsListed``).
     listed_models: tuple[str, ...] = ()
 
 

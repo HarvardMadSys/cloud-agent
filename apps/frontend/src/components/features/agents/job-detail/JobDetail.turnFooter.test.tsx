@@ -6,7 +6,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  getAgentAttemptTelemetry,
+  getAgentAttemptTrajectory,
   getAgentJobGit,
   type AgentJobApi,
   type AgentThreadApi,
@@ -258,10 +258,10 @@ describe('the footer every turn ends with', () => {
     ['finished', {}],
     ['stopped', { state: 'cancelled' }],
   ] as const)('reads and shows no process figures of a %s turn', async (_name, turn) => {
-    vi.mocked(getAgentAttemptTelemetry).mockClear();
+    vi.mocked(getAgentAttemptTrajectory).mockClear();
     render(<JobDetail {...conversation(turn, { calls: 3 })} />);
     await act(async () => {});
-    expect(getAgentAttemptTelemetry).not.toHaveBeenCalled();
+    expect(getAgentAttemptTrajectory).not.toHaveBeenCalled();
     expect(screen.queryByText(/Tool call measurements|peak memory/)).toBeNull();
   });
 
