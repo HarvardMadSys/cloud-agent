@@ -78,13 +78,17 @@ ended, and a heartbeat leaves a group that is being restored alone.
 
 A trigger counts too. The admin inventory marks a changed group or host in
 ``agent_admin_sandbox_changes`` right after that row: a membership write's
-trigger locks its group before marking it. Renaming a conversation marks its
-group without the group, as the last thing the rename does. Renaming a project
-marks the groups of its conversations so too, in id order. A turn's activity
-is its conversation's: inserting or deleting a turn, or changing its
-``updated_at``, locks its conversation ``FOR NO KEY UPDATE`` and writes the
-conversation's ``last_activity_at`` (``agent_jobs_track_activity``). So a
-writer of a turn takes the turn's conversation first, as the order asks. A
+trigger locks its group before marking it. A write of several groups marks
+them in the order of its plan, which is safe because a transaction takes each
+group before its marker, and several groups in id order. So renaming a
+project, which marks the groups of its conversations, locks them too, in id
+order. Renaming a conversation marks its group without the group: it is one
+statement that waits for nothing after that marker.
+
+A turn's activity is its conversation's: inserting or deleting a turn, or
+changing its ``updated_at``, locks its conversation ``FOR NO KEY UPDATE`` and
+writes the conversation's ``last_activity_at`` (``agent_jobs_track_activity``).
+So a writer of a turn takes the turn's conversation first, as the order asks. A
 claim takes its turn ``SKIP LOCKED`` and then the conversation, out of order,
 so it waits for the conversation only briefly: at most
 ``CLAIM_CONVERSATION_WAIT_MS`` (200 ms) at a time, under a ``lock_timeout``
@@ -137,12 +141,6 @@ machine its provider reclaimed. The claim holds one of those turns while it
 waits for the group, so both take the queued turns ``NOWAIT`` after the group,
 and give way to the claim when they cannot have them
 (``try_lock_queued_turns``).
-
-Three writes of several groups do not take them in id order yet, because one
-statement locks them in whatever order its plan scans them: handing on the
-stopped groups of a machine that its provider ended
-(``release_terminated_groups``), handing on those of hosts that were already
-revoked (``release_late_covered_sandboxes``), and the erasure of an account.
 
 A cycle is fixed by fixing the order. An event append, whose loss its runner
 takes for a lost turn, is also run again when Postgres aborts it as a

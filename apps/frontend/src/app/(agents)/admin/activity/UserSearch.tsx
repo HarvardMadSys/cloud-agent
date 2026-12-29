@@ -2,11 +2,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import { useSearchKey } from '@/components/features/admin/list/listKeyboard';
+import { LIST_SEARCH } from '@/components/features/admin/list/ListToolbar';
+import { SearchField } from '@/components/ui/SearchField';
 import { SuggestionInput } from '@/components/ui/SuggestionInput';
-import { AppliedFilter } from '@/components/ui/FilterChip';
 import { listAccounts, type AccountEntry } from '@/lib/api/accounts';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 
-import { TOOLBAR_SELECT } from '../shared';
 import { accountName, signInLabel } from '../users/naming';
 
 /** How many accounts a search offers. */
@@ -98,55 +100,19 @@ function accountFor(text: string, accounts: AccountEntry[]): AccountEntry | unde
   return exact ?? (accounts.length === 1 ? accounts[0] : undefined);
 }
 
-/** The applied account's name, read once per account; its ID until then or if none is found. */
-function useAccountLabel(userId: string | undefined, known: { id: string; label: string } | null) {
-  const [read, setRead] = useState<{ id: string; label: string } | null>(null);
-  const knownLabel = known && known.id === userId ? known.label : null;
-  useEffect(() => {
-    if (!userId || knownLabel) return;
-    const controller = new AbortController();
-    listAccounts('', 0, controller.signal, { q: userId })
-      .then((page) => {
-        const account = page.accounts.find((item) => item.id === userId);
-        if (account) setRead({ id: userId, label: accountChoice(account) });
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [userId, knownLabel]);
-  if (!userId) return '';
-  return knownLabel ?? (read?.id === userId ? read.label : userId);
-}
-
 /**
- * Activity's user filter: a search by name, email or ID while no user is
- * chosen, then the chosen user with a button that removes the filter. Focus
- * moves between the two, so the keyboard stays where the admin was.
+ * Activity's search: it offers the accounts that match a name, email or ID, and holds the list to
+ * the one chosen. Text that names none is taken as an ID.
  */
-export function UserFilter({
-  userId,
-  onChange,
-}: {
-  userId: string | undefined;
-  onChange: (userId: string | undefined) => void;
-}) {
+export function UserSearch({ onChoose }: { onChoose: (userId: string) => void }) {
   const [text, setText] = useState('');
-  const [known, setKnown] = useState<{ id: string; label: string } | null>(null);
   const { accounts, settle, cancel } = useAccountSearch(text);
-  const label = useAccountLabel(userId, known);
   const field = useRef<HTMLInputElement>(null);
-  const remove = useRef<HTMLButtonElement>(null);
-  const moveFocus = useRef(false);
-  useEffect(() => {
-    if (!moveFocus.current) return;
-    moveFocus.current = false;
-    (userId ? remove.current : field.current)?.focus();
-  }, [userId]);
+  useSearchKey(field);
 
-  function applied(typed: string, account: AccountEntry | undefined) {
-    setKnown(account ? { id: account.id, label: accountChoice(account) } : null);
+  function chosen(userId: string) {
     setText('');
-    moveFocus.current = true;
-    onChange(account?.id ?? typed);
+    onChoose(userId);
   }
 
   function apply(value: string) {
@@ -155,54 +121,38 @@ export function UserFilter({
     // A chosen suggestion, or the one account the shown search found.
     const offered = accountFor(typed, accounts);
     if (offered) {
-      applied(typed, offered);
+      chosen(offered.id);
       return;
     }
     // Otherwise what the search for exactly this text finds decides.
-    settle(typed, (found) => applied(typed, accountFor(typed, found)));
+    settle(typed, (found) => chosen(accountFor(typed, found)?.id ?? typed));
   }
 
-  if (userId) {
-    const title = label === userId ? userId : `${label} · ${userId}`;
-    return (
-      <AppliedFilter
-        ref={remove}
-        label="User"
-        title={title}
-        removeLabel="Remove the user filter"
-        onRemove={() => {
-          moveFocus.current = true;
-          onChange(undefined);
-        }}
-      >
-        <span className={label === userId ? 'font-mono' : undefined}>{label}</span>
-      </AppliedFilter>
-    );
-  }
   return (
-    <form
-      className="min-w-0"
-      onSubmit={(event) => {
-        event.preventDefault();
-        apply(text);
+    <SearchField
+      as={SuggestionInput}
+      ref={field}
+      label="User"
+      placeholder="Find a user"
+      autoComplete="off"
+      spellCheck={false}
+      value={text}
+      onChange={(value) => {
+        cancel();
+        setText(value);
       }}
-    >
-      <SuggestionInput
-        ref={field}
-        aria-label="User"
-        title="Show one user’s activity: type a name, email or user ID, then choose or press Enter."
-        placeholder="User name, email or ID"
-        autoComplete="off"
-        spellCheck={false}
-        className={`${TOOLBAR_SELECT} w-72 max-w-full placeholder:text-muted`}
-        value={text}
-        onChange={(event) => {
-          cancel();
-          setText(event.target.value);
-        }}
-        suggestions={accounts.map(accountChoice)}
-        onChoose={apply}
-      />
-    </form>
+      suggestions={accounts.map(accountChoice)}
+      onChoose={apply}
+      onKeyDown={(event) => {
+        if (isComposingText(event.nativeEvent)) return;
+        if (event.key === 'Enter') apply(text);
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        cancel();
+        if (text) setText('');
+        else event.currentTarget.blur();
+      }}
+      className={LIST_SEARCH}
+    />
   );
 }
