@@ -11,7 +11,7 @@ import base64
 import binascii
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
@@ -95,11 +95,6 @@ def _decode_upload(content: str) -> bytes:
     )
 
 
-def upload_http_error(exc: AttachmentError) -> HTTPException:
-    """Map a domain refusal to a useful owner-facing error."""
-    return typed_error(400, "invalid_upload", str(exc))
-
-
 async def create_upload(
     body: CreateUpload,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -110,24 +105,19 @@ async def create_upload(
         path = safe_attachment_path(body.path)
         # Off the event loop: a 5 MiB file takes about 10 ms to decode.
         content = await asyncio.to_thread(_decode_upload, body.content_base64)
-    except AttachmentError as exc:
-        raise upload_http_error(exc) from exc
     except (binascii.Error, ValueError) as exc:
-        raise upload_http_error(AttachmentError("Upload content is not valid base64.")) from exc
-    try:
-        max_file_bytes = attachment_max_file_bytes()
-        if len(content) > max_file_bytes:
-            raise AttachmentError(
-                f"Each file must be {attachment_size_label(max_file_bytes)} or smaller."
-            )
-        row = await require_store(store).attachments.create_attachment(
-            user_id=user["user_id"],
-            path=path,
-            content=content,
-            content_type=body.content_type,
+        raise AttachmentError("Upload content is not valid base64.") from exc
+    max_file_bytes = attachment_max_file_bytes()
+    if len(content) > max_file_bytes:
+        raise AttachmentError(
+            f"Each file must be {attachment_size_label(max_file_bytes)} or smaller."
         )
-    except AttachmentError as exc:
-        raise upload_http_error(exc) from exc
+    row = await require_store(store).attachments.create_attachment(
+        user_id=user["user_id"],
+        path=path,
+        content=content,
+        content_type=body.content_type,
+    )
     return AttachmentView.model_validate(row)
 
 

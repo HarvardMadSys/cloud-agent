@@ -365,6 +365,16 @@ async def _arrange_chain(store: Storage) -> tuple[dict[str, Any], dict[str, Any]
         execution_profile=str(job["execution_profile"]),
     )
     assert sandbox is not None
+    sandbox = await store.sandbox.mark_thread_sandbox_running(
+        thread_id=str(job["thread_id"]),
+        attempt_id=int(claim["attempt_id"]),
+        lease_generation=int(claim["lease_generation"]),
+        sandbox_generation=int(sandbox["generation"]),
+        activation_generation=int(sandbox["activation_generation"]),
+        container_id="container-acceptance",
+        context_status="new",
+    )
+    assert sandbox is not None
     assert await store.attempt_commands.append_event(
         attempt_id=int(claim["attempt_id"]),
         lease_generation=int(claim["lease_generation"]),

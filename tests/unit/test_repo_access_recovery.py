@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from cloud_agent.app import install_repository_access_errors
+from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.source_control import entitlement
 from cloud_agent.source_control.entitlement import RepoAccessUnavailable, RepoNotAllowed
 from cloud_agent.source_control.github_app import AppConfig, GitHubAppCredentials
@@ -328,7 +328,7 @@ async def test_token_refresh_outage_is_retryable(monkeypatch):
 
 def test_repository_unavailability_is_a_bounded_uncached_retry_response():
     app = FastAPI()
-    install_repository_access_errors(app)
+    install_domain_errors(app)
 
     @app.get("/permissions")
     async def permissions():

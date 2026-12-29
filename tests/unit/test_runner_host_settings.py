@@ -399,7 +399,7 @@ def test_recovered_initial_archive_imports_a_replacement_jobs_new_uploads(monkey
     assert run.supervisor.initial_archive_status.call_args.kwargs["preparation_id"] == (
         replacement.job_id
     )
-    [upload] = run.manager.import_archive.call_args_list
+    [upload] = run.manager.files.import_archive.call_args_list
     assert upload.args[1] == CHAT_UPLOADS_DIR
     assert run.finish.call_args.kwargs["base_sha"] == recovered_base
 

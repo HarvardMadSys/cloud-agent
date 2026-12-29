@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from cloud_agent.domain.errors import Refused
+from cloud_agent.domain.execution import LeaseLost
 from cloud_agent.settings import integer_setting
 from cloud_agent_shared.git.source_archive import (
     DEFAULT_MAX_UPLOAD_ARCHIVE_BYTES,
@@ -39,11 +41,14 @@ _DRIVE_PREFIX = re.compile(r"^[A-Za-z]:[\\/]")
 _CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f]")
 
 
-class AttachmentError(ValueError):
+class AttachmentError(Refused):
     """An upload the owner can correct."""
 
+    def __init__(self, message: str) -> None:
+        super().__init__("invalid", "invalid_upload", message)
 
-class AttachmentLeaseLost(PermissionError):
+
+class AttachmentLeaseLost(LeaseLost):
     """A worker no longer authorized to read its conversation's uploads."""
 
 
