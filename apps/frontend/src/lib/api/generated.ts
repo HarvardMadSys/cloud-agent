@@ -3120,6 +3120,8 @@ export interface ApiSchemas {
     variables: ApiSchemas['SavedVariableView'][];
     verify_script: string;
   };
+  /** What the workspace host answers a preparation with. */
+  EnvironmentPreparationReceipt: Record<string, unknown>;
   /** An environment test or snapshot build. */
   EnvironmentRunView: {
     base_sha: string;
