@@ -111,7 +111,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 31
+max_exceptions = 30
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -206,6 +206,5 @@ foundation = [
     # Data declared beside the code that uses it moves down.
     "bounded_output -> container.sandbox (types)",
     "line_guard -> runtimes",
-    "session_lifecycle -> container.sandbox",
     "stream_redaction -> runtimes (types)",
 ]
