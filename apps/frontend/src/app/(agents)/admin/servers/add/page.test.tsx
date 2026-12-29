@@ -14,13 +14,20 @@ import { APIError } from '@/lib/utils/errors';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { connectionFields, operationFields, passingCheck, providerFields } from '@/test/compute';
 import { held } from '@/test/heldRequest';
+import { serverDrafts } from '@/lib/serverDrafts';
 
+import { emptyAdminAnswers } from '../../adminKept';
+import { ADMIN_READ_LIMIT_MS } from '../../adminReads';
 import ServerSetupPage from '../../settings/servers/setup/page';
 import { createEncryptionKey } from './createEncryptionKey';
 import AddServerPage from './page';
-import { forgetDraft } from './serverDraft';
 
 const push = vi.hoisted(() => vi.fn());
+const signedIn = vi.hoisted(() => ({ id: 'ada' }));
+vi.mock('@/components/providers/AuthProvider', async (original) => ({
+  ...(await original<typeof import('@/components/providers/AuthProvider')>()),
+  useSignedInAccount: () => signedIn.id,
+}));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push }),
   useSearchParams: () => new URLSearchParams(window.location.search),
@@ -135,7 +142,9 @@ const named = (id: string) => has.saved.find((item) => item.id === id)!;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  forgetDraft();
+  serverDrafts.clear();
+  emptyAdminAnswers();
+  signedIn.id = 'ada';
   sessionStorage.clear();
   has = {
     encryption: true,
@@ -553,6 +562,43 @@ describe('when another administrator changes the settings meanwhile', () => {
       'Changed',
     );
   });
+
+  it('asks once more after the check, during which the key may become another', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('radio', { name: 'Own server' }));
+    fill();
+    vi.mocked(api.checkComputeServer).mockImplementationOnce(async () => {
+      has.key = 'other';
+      keep({ ...key, id: 'other', name: 'Other key' });
+      return { check: passingCheck() };
+    });
+    const add = screen.getByRole('button', { name: 'Check and add' });
+    fireEvent.click(add);
+    expect(await screen.findByRole('alert')).toHaveTextContent('this has changed: SSH key. Press');
+    expect(created()).toEqual([]);
+
+    // The other key is checked on the machine before it is used there.
+    fireEvent.click(add);
+    await waitFor(() => expect(created()).toHaveLength(1));
+    expect(api.checkComputeServer).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up a read that is not answered, and can be pressed again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await open();
+      fill();
+      vi.mocked(api.getComputeProviders).mockReturnValue(new Promise(() => {}));
+      fireEvent.click(create());
+      expect(await screen.findByRole('button', { name: 'Adding…' })).toBeVisible();
+      await act(() => vi.advanceTimersByTimeAsync(ADMIN_READ_LIMIT_MS));
+      expect(screen.getByRole('alert')).toHaveTextContent('Request timeout');
+      expect(created()).toEqual([]);
+      expect(create()).not.toHaveAttribute('aria-disabled', 'true');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('what was typed', () => {
@@ -610,6 +656,36 @@ describe('what was typed', () => {
     fireEvent.click(create());
     await waitFor(() => expect(created()).toHaveLength(2));
     expect(created()[1].request_id).toBe(created()[0].request_id);
+  });
+
+  it('is shown to no other account, and is there again for its own', async () => {
+    const page = await open();
+    fill();
+    page.unmount();
+    signedIn.id = 'grace';
+    const other = await open();
+    expect(typed()).toEqual(['', '/mydata']);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'rowan' } });
+    other.unmount();
+    signedIn.id = 'ada';
+    await open();
+    expect(typed()).toEqual(['willow', '/mnt/data']);
+  });
+
+  it('stays when an earlier server is created that was asked for before it', async () => {
+    const answer = held<Awaited<ReturnType<typeof api.createComputeServer>>>();
+    vi.mocked(api.createComputeServer).mockReturnValue(answer.promise);
+    const page = await open();
+    fill();
+    fireEvent.click(create());
+    await waitFor(() => expect(created()).toHaveLength(1));
+    page.unmount();
+    const again = await open();
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'rowan' } });
+    await answer.answer({ operation: operationFields as never });
+    again.unmount();
+    await open();
+    expect(typed()).toEqual(['rowan', '/mnt/data']);
   });
 });
 
@@ -673,15 +749,42 @@ describe('an account that has not passed its check', () => {
   });
 });
 
-describe('leaving while the machine is checked', () => {
-  const checkOwn = async () => {
-    const page = await open();
-    fireEvent.click(screen.getByRole('radio', { name: 'Own server' }));
-    fill();
+const checkOwn = async () => {
+  const page = await open();
+  fireEvent.click(screen.getByRole('radio', { name: 'Own server' }));
+  fill();
+  fireEvent.click(screen.getByRole('button', { name: 'Check and add' }));
+  return page;
+};
+
+describe('an own server that was not added', () => {
+  const again = async (page: { unmount: () => void }) => {
+    await screen.findByRole('alert');
+    page.unmount();
+    await open();
     fireEvent.click(screen.getByRole('button', { name: 'Check and add' }));
-    return page;
+    await waitFor(() => expect(created()).toHaveLength(2));
   };
 
+  it('is checked again after a refusal, also when the page was left', async () => {
+    vi.mocked(api.createComputeServer).mockRejectedValueOnce(
+      new APIError('invalid_compute_request', 'This name is taken', 409),
+    );
+    await again(await checkOwn());
+    expect(api.checkComputeServer).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['its answer was lost', new APIError('NETWORK_ERROR', 'No answer')],
+    ['the service failed', new APIError('SERVER_ERROR', 'Internal error', 500)],
+  ])('is not checked again where %s: it may be there', async (_, cause) => {
+    vi.mocked(api.createComputeServer).mockRejectedValueOnce(cause);
+    await again(await checkOwn());
+    expect(api.checkComputeServer).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('leaving while the machine is checked', () => {
   it('stops there: no server is added and Operations does not open', async () => {
     const answer = held<Awaited<ReturnType<typeof api.checkComputeServer>>>();
     vi.mocked(api.checkComputeServer).mockReturnValue(answer.promise);
@@ -694,6 +797,35 @@ describe('leaving while the machine is checked', () => {
     expect(api.createComputeServer).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
   });
+
+  it.each(['before the check', 'after it'])(
+    'adds nothing where the page is left during the read %s',
+    async (when) => {
+      const answer = held<ComputeCatalog>();
+      const readHeld = () => vi.mocked(api.getComputeProviders).mockReturnValueOnce(answer.promise);
+      const page = await open();
+      const catalog = await api.getComputeProviders();
+      fireEvent.click(screen.getByRole('radio', { name: 'Own server' }));
+      fill();
+      if (when === 'after it')
+        vi.mocked(api.checkComputeServer).mockImplementationOnce(async () => {
+          readHeld();
+          return { check: passingCheck() };
+        });
+      else readHeld();
+      const reads = vi.mocked(api.getComputeProviders).mock.calls.length;
+      fireEvent.click(screen.getByRole('button', { name: 'Check and add' }));
+      const more = when === 'after it' ? 2 : 1;
+      await waitFor(() =>
+        expect(vi.mocked(api.getComputeProviders).mock.calls).toHaveLength(reads + more),
+      );
+      page.unmount();
+      await answer.answer(catalog);
+      await act(async () => {});
+      expect(api.checkComputeServer).toHaveBeenCalledTimes(more - 1);
+      expect(created()).toEqual([]);
+    },
+  );
 
   it('adds nothing either after Cancel, while the list of servers opens', async () => {
     const answer = held<Awaited<ReturnType<typeof api.checkComputeServer>>>();

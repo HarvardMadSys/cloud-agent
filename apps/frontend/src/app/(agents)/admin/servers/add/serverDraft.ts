@@ -1,4 +1,5 @@
 import type { ComputeProvider } from '@/lib/api/compute';
+import { serverDrafts } from '@/lib/serverDrafts';
 
 export type ServerMode = 'attach' | 'provision';
 type Action = 'deploy' | 'import';
@@ -20,8 +21,6 @@ export interface ServerDraft {
   moreOpen: boolean;
   /** The request IDs of these values. Sent again, one finds what the first try may have made. */
   requests: Partial<Record<Action, string>>;
-  /** The request ID that was last sent to add a server. */
-  sent: string | null;
 }
 
 export const NEW_DRAFT: ServerDraft = {
@@ -34,7 +33,6 @@ export const NEW_DRAFT: ServerDraft = {
   observeOnly: false,
   moreOpen: false,
   requests: {},
-  sent: null,
 };
 
 export const firstMode = (provider: ComputeProvider): ServerMode =>
@@ -42,17 +40,19 @@ export const firstMode = (provider: ComputeProvider): ServerMode =>
 
 type Account = string | undefined;
 
-/** For as long as the tab is open: a look at the settings loses nothing that was typed. */
-let kept: { account: Account; draft: ServerDraft } | null = null;
+export const keptDraft = (account: Account) =>
+  (serverDrafts.get(account) as ServerDraft | undefined) ?? NEW_DRAFT;
 
-export const keptDraft = (account: Account): ServerDraft =>
-  kept?.account === account && kept ? kept.draft : NEW_DRAFT;
+export const keepDraft = (account: Account, draft: ServerDraft) => serverDrafts.set(account, draft);
 
-export function keepDraft(account: Account, draft: ServerDraft) {
-  kept = { account, draft };
+/**
+ * Once the form is cancelled, or the server that `requestId` asked for is being added. A draft that
+ * was changed since that request is of another server, and stays.
+ */
+export function forgetDraft(account: Account, requestId?: string) {
+  if (requestId && !Object.values(keptDraft(account).requests).includes(requestId)) return;
+  serverDrafts.delete(account);
 }
 
-/** Once the server is being added, or the form is cancelled. */
-export function forgetDraft() {
-  kept = null;
-}
+/** The requests to add a server that were sent and not refused: the server may be there. */
+export const sentRequests = new Set<string>();

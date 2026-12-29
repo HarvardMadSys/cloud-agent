@@ -25,7 +25,7 @@ import {
   serverHost,
 } from '@/test/compute';
 import { openAbout } from '../aboutTestFixtures';
-import { forgetDraft } from '../servers/add/serverDraft';
+import { serverDrafts } from '@/lib/serverDrafts';
 import AddComputeServer from './AddComputeServer';
 import ComputeConnectionForm from './ComputeConnectionForm';
 import ComputeResourcePanel from './ComputeResourcePanel';
@@ -206,7 +206,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  forgetDraft();
+  serverDrafts.clear();
 });
 
 function renderAdd(onOperation = vi.fn(), testCatalog = catalog, saved = connections) {

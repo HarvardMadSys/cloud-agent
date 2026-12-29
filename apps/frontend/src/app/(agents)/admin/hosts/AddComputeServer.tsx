@@ -21,13 +21,20 @@ import {
   type ComputeProvider,
   type ServerRequest,
 } from '@/lib/api/compute';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
+import { withinLimit } from '../adminReads';
 import { CheckRow, EMPTY_VALUE, LINK_REACH, Notice } from '../console';
 import type { ServerChoices } from '../reads/connections';
 import { SERVERS_HREF } from '../serverName';
 import { fromAddServer } from '../servers/add/fromAddServer';
-import { forgetDraft, keepDraft, keptDraft, type ServerDraft } from '../servers/add/serverDraft';
+import {
+  forgetDraft,
+  keepDraft,
+  keptDraft,
+  sentRequests,
+  type ServerDraft,
+} from '../servers/add/serverDraft';
 import {
   changedSince,
   CLOUDLAB_DATA_MOUNT,
@@ -232,7 +239,7 @@ function AccountField({
 // is checked again before anything is installed there.
 async function checkBeforeAdding(
   body: ServerRequest,
-  signal: AbortSignal | undefined,
+  signal: AbortSignal,
 ): Promise<FailedServerCheck | null> {
   const { check } = await checkComputeServer(
     {
@@ -292,6 +299,10 @@ function requestOf(offer: ServerOffer, draft: ServerDraft, requestId: string): S
   };
 }
 
+/** The control plane answered that it adds no server. Any other failure leaves that open. */
+const isRefusal = (cause: unknown) =>
+  cause instanceof APIError && cause.statusCode !== undefined && cause.statusCode < 500;
+
 /** Fails where the server would now get anything else than the form shows. */
 function refuseChanged(offer: ServerOffer, now: ServerOffer | null, button: string) {
   const changed = now ? changedSince(offer, now) : [];
@@ -342,11 +353,11 @@ export default function AddComputeServer({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [failedCheck, setFailedCheck] = useState<FailedServerCheck | null>(null);
   /** Aborted when the page is left: a check stops there, and nothing is sent after it. */
-  const stay = useRef<AbortController>();
+  const stay = useRef(new AbortController());
   useEffect(() => {
-    const controller = new AbortController();
-    stay.current = controller;
-    return () => controller.abort();
+    const page = new AbortController();
+    stay.current = page;
+    return () => page.abort();
   }, []);
   useEffect(() => {
     if (Object.keys(fieldErrors).length) {
@@ -378,44 +389,51 @@ export default function AddComputeServer({
     offer.values.host_key_source === 'registration';
   const canObserve = mode === 'attach' && provider.capabilities.import;
 
-  function added(operation: ComputeOperation, left: AbortSignal | undefined) {
-    forgetDraft();
-    if (!left?.aborted) onOperation(operation, true);
-  }
-
   async function send(shown: ServerOffer) {
-    const left = stay.current?.signal;
+    const { signal: left } = stay.current;
     const action = observeOnly ? 'import' : 'deploy';
     // Kept after an ambiguous network result; repeated submits use the same intent.
     const requestId = latest.current.requests[action] ?? crypto.randomUUID();
     edit({ requests: { ...latest.current.requests, [action]: requestId } });
     const body = requestOf(shown, draft, requestId);
-    refuseChanged(shown, serverOffer(await reread(), draft), label);
-    if (left?.aborted) return;
+    const refuseIfChanged = async () => {
+      const now = await withinLimit(() => reread(), left);
+      if (!left.aborted) refuseChanged(shown, serverOffer(now, draft), label);
+    };
+    const added = (operation: ComputeOperation) => {
+      forgetDraft(admin, requestId);
+      if (!left.aborted) onOperation(operation, true);
+    };
+    await refuseIfChanged();
+    if (left.aborted) return;
     accept();
     // Sending a request ID again recovers its server without checking the machine again: the first
     // send may already hold the setup a new check would need.
-    if (!cloud && !observeOnly && latest.current.sent !== requestId) {
+    if (!cloud && !observeOnly && !sentRequests.has(requestId)) {
       setChecking(true);
       const failed = await checkBeforeAdding(body, left);
-      if (left?.aborted) return;
+      // The check can take a minute, and the server has to get the key that was checked.
+      if (!failed) await refuseIfChanged();
+      if (left.aborted) return;
       setChecking(false);
       if (failed) {
         setFailedCheck(failed);
         return;
       }
     }
-    edit({ sent: requestId });
+    sentRequests.add(requestId);
     try {
-      const { operation } = await (observeOnly ? importComputeResource : createComputeServer)(body);
-      added(operation, left);
+      added((await (observeOnly ? importComputeResource : createComputeServer)(body)).operation);
     } catch (cause) {
       // A lost response does not justify creating a second resource. Ask by the
       // stable request ID before allowing a retry with the same payload.
       const found = await getComputeOperations(requestId).catch(() => null);
       const operation = found?.operations.find((item) => item.request_id === requestId);
-      if (!operation) throw cause;
-      added(operation, left);
+      if (!operation) {
+        if (isRefusal(cause)) sentRequests.delete(requestId);
+        throw cause;
+      }
+      added(operation);
     }
   }
 
@@ -581,8 +599,8 @@ export default function AddComputeServer({
             href={SERVERS_HREF}
             className={buttonClass('ghost')}
             onNavigate={() => {
-              stay.current?.abort();
-              forgetDraft();
+              stay.current.abort();
+              forgetDraft(admin);
             }}
           >
             Cancel

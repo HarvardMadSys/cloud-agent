@@ -16,7 +16,7 @@ import { connectionFields, operationFields, passingCheck, providerFields } from 
 import { expectReady } from '@/test/heldRequest';
 import { optionNames } from '@/components/ui/__tests__/select';
 
-import { forgetDraft } from '../servers/add/serverDraft';
+import { serverDrafts } from '@/lib/serverDrafts';
 import AddComputeServer from './AddComputeServer';
 
 vi.mock('@/lib/api/compute', () => ({
@@ -89,7 +89,7 @@ function operation(): ComputeOperation {
 }
 
 beforeEach(() => {
-  forgetDraft();
+  serverDrafts.clear();
   vi.resetAllMocks();
   vi.mocked(api.checkComputeServer).mockResolvedValue({ check: passingCheck() });
   vi.mocked(api.createComputeServer).mockResolvedValue({ operation: operation() });
