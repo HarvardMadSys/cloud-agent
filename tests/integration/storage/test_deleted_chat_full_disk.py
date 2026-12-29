@@ -12,6 +12,7 @@ import pytest
 from tests.support.sandbox_restores import settled_stopped_group
 
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent.storage.repositories.sandbox import admin_deletion
 from cloud_agent.workers import sandbox_deletion as worker
 
 if TYPE_CHECKING:
@@ -192,6 +193,36 @@ async def test_it_is_asked_for_again_when_the_worker_ended_before_it_recorded_th
     assert (await _group(job_pool))["deletion_state"] == "failed"
     await _age(job_pool, 61)
     assert await worker.retire_deleted_session_sandboxes(job_store) == 1
+
+
+@pytest.mark.parametrize("answers_aborts", [True, False])
+async def test_a_request_from_before_the_events_held_the_status_is_asked_for_again(
+    job_pool, job_store: Storage, host: _Host, monkeypatch, answers_aborts: bool
+):
+    # Only the attempt history names the full disk, so here it has to be written.
+    monkeypatch.setattr(worker, "ATTEMPT_TELEMETRY_TIMEOUT_SECONDS", 30)
+    monkeypatch.setattr(admin_deletion, "_DELETION_ATTEMPT_TELEMETRY_TIMEOUT_SECONDS", 30)
+    host.answers_aborts = answers_aborts
+    await _refused(
+        job_pool, job_store, minutes_ago=59, state="failed" if answers_aborts else "pending"
+    )
+    async with job_pool.acquire() as conn, conn.transaction():
+        await conn.execute("SET LOCAL session_replication_role = replica")
+        await conn.execute(
+            "DELETE FROM agent_sandbox_events WHERE event_type = 'deletion_cleanup_started'"
+        )
+        await conn.execute(
+            "UPDATE agent_sandbox_events SET details = details - 'sandbox_manager_status'"
+        )
+
+    # The second round's own events hold a status, which is not that of the full disk.
+    for hours in (1, 2):
+        await _age(job_pool, hours * 60 - 1)
+        assert await worker.retire_deleted_session_sandboxes(job_store) == 0
+        await _age(job_pool, hours * 60 + 1)
+        assert await worker.retire_deleted_session_sandboxes(job_store) == 1
+        assert await worker.delete_one_archived_sandbox(job_store)
+    assert (host.packs, host.discards) == (3 if answers_aborts else 1, 0)
 
 
 async def test_it_waits_longer_after_each_refusal_up_to_a_day(

@@ -85,7 +85,8 @@ _SWEEP_MAY_DELETE_SQL = f"""(
 #: used up its tries to have the host drop what it packed. Going on with it repeats only that, so
 #: nothing is packed again before the host has answered. The host's answer and its time are read from the
 #: sandbox's events, which commit with the request's changes. A write of the attempt history may be
-#: dropped.
+#: dropped, but only that history names the full disk of a request from before the events held the
+#: host's status.
 _FULL_DISK_RETRY_SQL = f"""(
     $2::boolean AND NOT g.deletion_discard AND g.state = {GroupState.STOPPED.sql}
     AND (
@@ -96,7 +97,14 @@ _FULL_DISK_RETRY_SQL = f"""(
         )
     )
     AND (
-        SELECT bool_or(tried.details->>'sandbox_manager_status' = '507')
+        SELECT (
+                   bool_or(tried.details->>'sandbox_manager_status' = '507')
+                   OR EXISTS (
+                       SELECT 1 FROM agent_sandbox_deletion_attempts attempt
+                       WHERE attempt.request_id = g.deletion_request_id
+                         AND attempt.sandbox_manager_status = 507
+                   )
+               )
                AND max(tried.created_at) < NOW() - {_sweep_wait_sql(FULL_DISK_RETRY_SECONDS)}
         FROM agent_sandbox_events tried
         WHERE tried.sandbox_id = g.id
