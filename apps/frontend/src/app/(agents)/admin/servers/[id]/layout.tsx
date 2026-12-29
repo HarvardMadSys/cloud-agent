@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 
 import { useAuth } from '@/components/providers';
 
-import { SERVERS_HREF } from '../../serverName';
+import { SERVERS_HREF, serverId } from '../../serverName';
 import ServerPage from './ServerPage';
 import { serverTab } from './tabs';
 
@@ -23,9 +23,7 @@ export default function AdminServerLayout({ children }: { children: ReactNode })
   const tab = serverTab(params?.tab);
   return (
     <>
-      {tab && (
-        <ServerPage key={state.user?.id ?? 'admin'} id={decodeURIComponent(part)} tab={tab} />
-      )}
+      {tab && <ServerPage key={state.user?.id ?? 'admin'} id={serverId(part)} tab={tab} />}
       {children}
     </>
   );

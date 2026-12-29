@@ -8,6 +8,7 @@ import * as api from '@/lib/api/compute';
 import { deferred } from '@/test/deferred';
 import { APIError } from '@/lib/utils/errors';
 
+import { serverId } from '../../serverName';
 import { answerPool, host, managed, mocked, pool, resetCalls } from '../poolTestFixtures';
 import { openServer, serverShown } from './serverPageTestFixtures';
 import { serverTab } from './tabs';
@@ -38,6 +39,11 @@ describe("the server a page's address names", () => {
     answerPool(pool([host(), boxed('gpu-box-kata'), boxed('gpu-box-runc')]), [managed()]);
     openServer(address);
     await serverShown(name);
+  });
+
+  it('is read as it stands when it is typed wrong', () => {
+    expect(serverId('runner%20b')).toBe('runner b');
+    expect(serverId('50%')).toBe('50%');
   });
 
   it('is the current server of a host that an ended one ran before', async () => {
