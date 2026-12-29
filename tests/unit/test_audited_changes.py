@@ -6,6 +6,8 @@ import json
 
 from cloud_agent import settings
 from cloud_agent.domain.audited_changes import audited_changes
+from cloud_agent.domain.configuration import Edit
+from cloud_agent.storage._sql.documents import ApplicationDocument
 
 
 def test_only_the_fields_that_differ_are_recorded() -> None:
@@ -81,7 +83,9 @@ def test_no_secret_setting_reaches_the_record() -> None:
     saved = {setting.key: {"ciphertext": "stored-canary"} for setting in secrets}
     replaced = {setting.key: {"ciphertext": "replacing-canary"} for setting in secrets}
 
-    recorded = settings.recorded_changes(saved, {**replaced, "max_attempts": 2})
+    document = ApplicationDocument(Edit("application", {**replaced, "max_attempts": 2}))
+    document.before, document.after = saved, dict(document.edit.changes)
+    recorded = document.changes
 
     assert recorded.pop("max_attempts") == {
         "previous": settings.SETTINGS_BY_KEY["max_attempts"].default,

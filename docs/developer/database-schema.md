@@ -274,8 +274,8 @@ are deleted, and its turns, attempts, events and transcript stay.
 
 Rows that belong to one attempt record what it measured, what its agent was
 told and what it was admitted to do, and go with the attempt. The context
-profile and the thread stats are caches: a reader rebuilds a row that is
-missing or older than the attempt's events. A sandbox incident is an
+profile is a cache: a reader rebuilds a row that is missing or older than the
+attempt's events. A sandbox incident is an
 `incident.*` row of `agent_sandbox_events` that a host reported, and the
 prompt of a conversation's next turn tells its agent of those it has not been
 told yet. An `incident.files_restored` row is no incident: the control plane
@@ -301,7 +301,7 @@ makes the log that it lacks from those tables.
 |---|---|---|
 | `agent_records` | One record of an attempt's log: that a span opened, grew, was noted on or ended (`record`), the span's number (`no`), when (`at`) and the rest of what the record says (`value`). `seq` counts an attempt's records from 1 without gaps. Append-only. | `0194_trajectory.py` |
 | `agent_spans` | What the records of one span add up to: one answer, text, tool call, request or process of an attempt, with its kind, name, times, state and facts. `opened` and `ended` name its records in the log, which has its text. | `0194_trajectory.py` |
-| `agent_attempt_totals` | What the spans of an attempt that is over add up to: its tool calls, times and reported tokens. An attempt without a row is added up as it is read, with the same result. | `0201_attempt_totals.py` |
+| `agent_attempt_totals` | What the spans of an attempt that is over add up to: its tool calls, times and reported tokens. An attempt without a row is added up as it is read, with the same result. | `0202_attempt_totals.py` |
 | `agent_attempt_resources` | What an attempt's container used, sampled: CPU, memory, disk and network totals with their coverage, and the cumulative summary of its turn. | `baseline/conversations.py` |
 | `agent_tool_call_resources` | One tool call of an attempt: when it began, how long it took and the resources attributed to it, alone or shared with the calls that overlapped it. Replaced on every report. | `baseline/conversations.py` |
 | `agent_process_observations` | One process seen in an attempt's container during its turn: its ids, command, timing, exit code and resources, and the tool calls it served. It holds no arguments or environment. Replaced on every report. | `baseline/conversations.py` |

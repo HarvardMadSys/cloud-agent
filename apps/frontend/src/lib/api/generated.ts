@@ -2138,6 +2138,18 @@ export interface ApiSchemas {
     count?: number;
     paths?: string[];
   };
+  /** A setting of the save that somebody else changed since the review. */
+  ChangedSetting: {
+    at?: string | null;
+    /** Who changed it. Absent when no record says so. */
+    by?: string | null;
+    document: 'application' | 'servers' | 'server';
+    /** The server, for the document server. */
+    host?: string | null;
+    key: string;
+    /** What it is now, saved or default: of a secret whether it is set, and null on one server that has no value of its own. */
+    value: string | number | boolean | null;
+  };
   /** Check an existing SSH machine against server setup before it is added. */
   CheckServerRequest: {
     configuration?: Record<string, unknown>;
@@ -2610,6 +2622,24 @@ export interface ApiSchemas {
     revision: number;
     ssh_connection_id: string;
   };
+  /** The body of the 409 answer. */
+  ConfigurationChangedAnswer: {
+    detail: ApiSchemas['ConfigurationChangedDetail'];
+  };
+  /** The typed envelope of the conflict. */
+  ConfigurationChangedDetail: {
+    error: ApiSchemas['ConfigurationChangedError'];
+  };
+  /**
+   * Nothing was saved: what somebody else changed since the review.
+   *
+   * Of a secret it may be the setting that says where it is sent.
+   */
+  ConfigurationChangedError: {
+    message: string;
+    settings: ApiSchemas['ChangedSetting'][];
+    type: 'configuration_changed';
+  };
   /** What administrators can configure, in the order the admin pages show it. */
   ConfigurationResponse: {
     pages: ApiSchemas['SettingsPageView'][];
@@ -3020,6 +3050,18 @@ export interface ApiSchemas {
     folded_tokens?: number;
     index: number;
     items: [string, string, number][];
+  };
+  /** What a save changes in one document. */
+  DocumentChanges: {
+    /** The new value of each changed setting. null returns one to its default, or on one server to the value for every server. */
+    changes: Record<string, unknown>;
+    document: 'application' | 'servers' | 'server';
+    /** The server, for the document server and no other. */
+    host?: string | null;
+    /** The same of single settings of changes, for each that was reviewed at another revision. */
+    reviewed?: Record<string, unknown>;
+    /** The revision the changes were reviewed against. */
+    reviewed_revision: number;
   };
   /**
    * What the provider's listings declared about one API's reasoning levels for a model.
@@ -4976,6 +5018,14 @@ export interface ApiSchemas {
     runtimes: string[];
     updated_at: string;
   };
+  /** A setting whose value cannot be saved, or the other half of a pair that does not fit. */
+  RefusedSetting: {
+    document: 'application' | 'servers' | 'server';
+    /** The server, for the document server. */
+    host?: string | null;
+    key: string;
+    message: string;
+  };
   /** Release only the automated drain owned by this opaque token. */
   ReleaseHostDrainFenceRequest: {
     fence_token: string;
@@ -5286,6 +5336,16 @@ export interface ApiSchemas {
     scope?: 'container';
     source?: 'docker-stats';
   };
+  /** Changes to one or more documents, saved together or not at all. */
+  SaveConfigurationRequest: {
+    documents: ApiSchemas['DocumentChanges'][];
+    /** Why, for the audit record of each document. */
+    note?: string | null;
+  };
+  /** Every document of the save, with its revision now. */
+  SaveConfigurationResponse: {
+    documents: ApiSchemas['SavedDocumentView'][];
+  };
   /** Publish all scripts and explicit variable edits atomically. */
   SaveEnvironment: {
     actions?: ApiSchemas['EnvironmentAction'][];
@@ -5308,6 +5368,13 @@ export interface ApiSchemas {
     update_script?: string;
     variables?: ApiSchemas['VariableEdit'][];
     verify_script?: string;
+  };
+  /** A document after a save. */
+  SavedDocumentView: {
+    document: 'application' | 'servers' | 'server';
+    /** The server, for the document server. */
+    host?: string | null;
+    revision: number;
   };
   /** A saved variable; a Secret's value is never sent. */
   SavedVariableView: {
@@ -5475,6 +5542,8 @@ export interface ApiSchemas {
     minimum_bytes?: number | null;
     /** A text of several lines. */
     multiline?: boolean;
+    /** What a text names; empty is any of them. */
+    refers_to?: 'server' | null;
     /** Write-only: its value is never read back. */
     secret?: boolean;
     /** For a secret, the settings that say where it is sent; changing one needs the secret entered again or cleared. */
@@ -5508,6 +5577,20 @@ export interface ApiSchemas {
     key: string;
     section: 'Service' | 'Work' | 'Infrastructure' | 'Administration';
     title: string;
+  };
+  /** The body of the 422 answer. */
+  SettingsRefusedAnswer: {
+    detail: ApiSchemas['SettingsRefusedDetail'];
+  };
+  /** The typed envelope of the refusal. */
+  SettingsRefusedDetail: {
+    error: ApiSchemas['SettingsRefusedError'];
+  };
+  /** Nothing was saved: every setting that needs a change, of every document. */
+  SettingsRefusedError: {
+    message: string;
+    settings: ApiSchemas['RefusedSetting'][];
+    type: 'settings_refused';
   };
   /** First-run setup: the code from the startup log and the administrator to create. */
   SetupAdminRequest: {
