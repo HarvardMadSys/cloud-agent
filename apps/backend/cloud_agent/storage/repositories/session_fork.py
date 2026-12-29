@@ -860,13 +860,23 @@ class PostgresSessionForkRepository(SessionForkRepository):
             )
             if collision is not None:
                 return None
-            if own_sandbox_id is not None and (
-                not copy.get("container_id")
-                or not await conn.fetchval(
-                    RECORD_SESSION_FORK_OWN_GROUP_SQL, own_sandbox_id, copy["container_id"]
+            if own_sandbox_id is not None:
+                if not copy.get("container_id"):
+                    return None
+                # Both members, then both groups in id order, before any is written: the removal
+                # of their host takes them so.
+                await lock_memberships(
+                    conn, [operation["source_thread_id"], operation["target_thread_id"]]
                 )
-            ):
-                return None
+                await conn.execute(
+                    "SELECT id FROM agent_sandboxes WHERE id = ANY($1::text[]) "
+                    "ORDER BY id FOR NO KEY UPDATE",
+                    [operation["sandbox_id"], own_sandbox_id],
+                )
+                if not await conn.fetchval(
+                    RECORD_SESSION_FORK_OWN_GROUP_SQL, own_sandbox_id, copy["container_id"]
+                ):
+                    return None
             await conn.execute(
                 """
                 UPDATE agent_session_forks

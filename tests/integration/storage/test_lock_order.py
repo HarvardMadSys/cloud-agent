@@ -7,9 +7,11 @@ lets the held writer go on: two orders over the same rows is a deadlock, and Pos
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import time
 from datetime import timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import asyncpg
@@ -40,13 +42,23 @@ from tests.support.local_accounts import (
     act as _act,
     make_account as _make_account,
 )
-from tests.support.sandbox_restores import covered as _covered, state as _restore_state
+from tests.support.sandbox_restores import (
+    RESTORE_HOST as _RESTORE_HOST,
+    claim_on_host as _claim_on_host,
+    covered as _covered,
+    enrol_host as _enrol_host,
+    reserve as _reserve_restore,
+    state as _restore_state,
+)
 from tests.support.session_forks import (
+    fork_of as _fork_of,
     forked as _forked,
+    hosts_can_copy_workspaces as _hosts_can_copy_workspaces,
     materialized as _materialized,
     run_turn as _run_turn,
 )
 
+from cloud_agent import storage
 from cloud_agent.accounts import config as account_config
 from cloud_agent.storage._sql.attempt_rollups import (
     refresh_attempt_rollups,
@@ -674,6 +686,92 @@ async def test_the_attempt_reaper_gives_a_slot_back_after_writing_the_group(
     ]
 
 
+async def _turn_on_a_group(job_pool, job_store: Storage, group: str) -> tuple[dict, str, str]:
+    """A claimed turn that has not started its agent, the group it holds and that group's host.
+
+    ``group`` is ``running``, or ``restoring`` before or after the host ``reserved`` it.
+    """
+    if group == "running":
+        _job, claim, sandbox = await _reserve_shared_chat(job_store)
+        return claim, sandbox["sandbox_id"], _HOST
+    job, stopped = await _covered(job_pool, job_store)
+    assert await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id=job["user_id"], prompt="and update the docs"
+    )
+    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    await _enrol_host(job_store, "runner-c", _RESTORE_HOST)
+    claim = await _claim_on_host(job_store, "runner-c", _RESTORE_HOST)
+    assert claim is not None
+    if group == "restoring, reserved":
+        await _reserve_restore(job_store, claim, claim, "runner-c")
+    assert (await _restore_state(job_pool))["restore_attempt_id"] == claim["attempt_id"]
+    return claim, stopped["sandbox_id"], "runner-c"
+
+
+#: Each function that gives a host's slot back, and the call that reaches it.
+_SLOT_GIVERS = {
+    "release_claim": "release_claim",
+    "transition": "transition",
+    "_reap_attempt": "reap_expired",
+}
+
+
+async def test_every_function_that_gives_a_slot_back_is_run_below():
+    """A new one is not in the documented order just because these are."""
+    found = {
+        function.name
+        for module in Path(storage.__file__).parent.rglob("*.py")
+        for function in ast.walk(ast.parse(module.read_text(encoding="utf-8")))
+        if isinstance(function, ast.AsyncFunctionDef)
+        for call in ast.walk(function)
+        if isinstance(call, ast.Call) and getattr(call.func, "id", None) == "release_host_slot"
+    }
+    assert found == set(_SLOT_GIVERS)
+
+
+@pytest.mark.parametrize("group", ["running", "restoring", "restoring, reserved"])
+@pytest.mark.parametrize("ended_by", _SLOT_GIVERS.values())
+async def test_a_turns_end_gives_its_slot_back_after_writing_the_group(
+    job_pool, job_store: Storage, ended_by: str, group: str
+):
+    """Whoever ends an attempt holds no host row while it waits for the turn's group."""
+    claim, sandbox_id, host = await _turn_on_a_group(job_pool, job_store, group)
+    fence = {
+        "job_id": claim["id"],
+        "attempt_id": claim["attempt_id"],
+        "lease_generation": claim["lease_generation"],
+    }
+    if ended_by == "reap_expired":
+        await _expire_attempt(job_pool, job_store, claim["attempt_id"])
+
+    def end() -> Awaitable[object]:
+        commands = job_store.attempt_commands
+        if ended_by == "release_claim":
+            return commands.release_claim(**fence, reason="sandbox_restore_failed")
+        if ended_by == "transition":
+            return commands.transition(**fence, from_states=("running",), to_state="failed")
+        return commands.reap_expired()
+
+    ending = None
+    async with job_pool.acquire() as rival:
+        try:
+            async with rival.transaction():
+                # Another writer of the group and then its host, in the documented order.
+                await rival.execute(
+                    "SELECT id FROM agent_sandboxes WHERE id = $1 FOR UPDATE", sandbox_id
+                )
+                ending = asyncio.create_task(end())
+                await _blocked_by(job_pool, await rival.fetchval("SELECT pg_backend_pid()"))
+                await _close_a_cycle(
+                    rival, "SELECT host FROM agent_runner_hosts WHERE host = $1 FOR UPDATE", host
+                )
+            assert await asyncio.wait_for(ending, timeout=10)
+        finally:
+            await _settle(ending)
+    ended = await job_store.host_pool.get_host(host=host)
+    assert ended is not None and ended["slots_used"] == 0
+
+
 async def test_an_attempt_the_reaper_cannot_close_does_not_undo_the_others(
     job_pool, job_store: Storage, monkeypatch
 ):
@@ -970,6 +1068,43 @@ async def test_fork_finalization_takes_both_conversations_in_id_order(
         finally:
             await _settle(finalize)
     assert anchor is not None and anchor["thread_id"] == operation["target_thread_id"]
+
+
+_LOCK_GROUP = "SELECT id FROM agent_sandboxes WHERE id = $1 FOR UPDATE"
+
+
+@pytest.mark.parametrize("own_sorts_first", [True, False], ids=["own-first", "source-first"])
+@pytest.mark.parametrize("rival_holds", ["member", "group"])
+async def test_recording_a_forks_own_sandbox_takes_its_rows_in_order(
+    job_pool, job_store: Storage, monkeypatch, rival_holds: str, own_sorts_first: bool
+):
+    """The members come before either group, and the groups in id order, as a removal takes them."""
+    _hosts_can_copy_workspaces(monkeypatch)
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
+    await _run_turn(job_store, job, claim, sandbox)
+    own = "asbx_" + ("0" if own_sorts_first else "z") * 16
+    monkeypatch.setattr(session_fork_module, "new_sandbox_id", lambda: own)
+    operation = await _fork_of(
+        job_store, monkeypatch, job, target="athr_fork", idempotency_key="own", own_workspace=True
+    )
+    first, second = sorted((own, sandbox["sandbox_id"]))
+    record = None
+    async with job_pool.acquire() as rival:
+        try:
+            async with rival.transaction():
+                if rival_holds == "member":
+                    await rival.execute(_LOCK_MEMBER, job["thread_id"])
+                else:
+                    await rival.execute(_LOCK_GROUP, first)
+                record = asyncio.create_task(_materialized(job_store, operation, files="now"))
+                await _blocked_by(job_pool, await rival.fetchval("SELECT pg_backend_pid()"))
+                await _close_a_cycle(rival, _LOCK_GROUP, second)
+                await rival.execute(_LOCK_GROUP, first)
+            await asyncio.wait_for(record, timeout=10)
+        finally:
+            await _settle(record)
+    groups = [await _restore_state(job_pool, group) for group in (first, second)]
+    assert [group["state"] for group in groups] == ["running", "running"]
 
 
 @pytest.mark.parametrize("in_fork_order", [False, True], ids=["reversed", "in-order"])

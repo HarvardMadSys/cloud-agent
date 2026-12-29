@@ -14,7 +14,7 @@ the same two rows in opposite orders deadlock, and Postgres aborts one of them:
 4. the conversation (``agent_threads``), several in id order;
 5. its jobs, several in id order;
 6. the conversation's sandbox membership, several in thread id order;
-7. the sandbox group;
+7. the sandbox group, several in id order;
 8. the runner host row, then the enrollment tokens issued for it.
 
 While queued turns per user are limited, a transaction that inserts a queued
