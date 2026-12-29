@@ -386,39 +386,40 @@ def held_still(
     """
     with state.lock:
         group, _member = state.member(thread_id)
-    finish_thaw(state, group)
-    lifecycle.ensure_running(group, start_seq=start_seq)
-    with state.lock:
-        group, _member = state.member(thread_id)
-        group.lifecycle.admit(Operation.MUTATION)
-        if not group.inspection.running:
-            raise SessionInTransition("the sandbox has just stopped")
-        if any(
-            member.lease_token is not None or member.current_turn is not None
-            for member in group.members.values()
-        ):
-            raise SessionBusy("this waits for the workspace's runs to end")
-        state.join_run_locked(group, start_seq)
-        hold = group.life.begin_exclusive_locked(ExclusiveHolder.HISTORY)
-        group.idle_deadline = None
-        container_id = group.inspection.container_id
-        slots = [member.resident_slot_id for member in group.members.values()]
-        try:
-            state.wait_while_locked(
-                lambda: (
-                    "the workspace is still in use"
-                    if any(
-                        not (forking and token.startswith(FORK_TOKEN))
-                        for token in group.operation_tokens
-                    )
-                    else None
-                ),
-                deadline=time.monotonic() + DRAIN_S,
-            )
-        except BaseException:
-            group.life.end_exclusive_locked(hold)
-            state.arm_idle_if_quiescent(group)
-            raise
+    with state.admitting(group.spec.sandbox_id):
+        finish_thaw(state, group)
+        lifecycle.ensure_running(group, start_seq=start_seq)
+        with state.lock:
+            group, _member = state.member(thread_id)
+            group.lifecycle.admit(Operation.MUTATION)
+            if not group.inspection.running:
+                raise SessionInTransition("the sandbox has just stopped")
+            if any(
+                member.lease_token is not None or member.current_turn is not None
+                for member in group.members.values()
+            ):
+                raise SessionBusy("this waits for the workspace's runs to end")
+            state.join_run_locked(group, start_seq)
+            hold = group.life.begin_exclusive_locked(ExclusiveHolder.HISTORY)
+            group.idle_deadline = None
+            container_id = group.inspection.container_id
+            slots = [member.resident_slot_id for member in group.members.values()]
+            try:
+                state.wait_while_locked(
+                    lambda: (
+                        "the workspace is still in use"
+                        if any(
+                            not (forking and token.startswith(FORK_TOKEN))
+                            for token in group.operation_tokens
+                        )
+                        else None
+                    ),
+                    deadline=time.monotonic() + DRAIN_S,
+                )
+            except BaseException:
+                group.life.end_exclusive_locked(hold)
+                state.arm_idle_if_quiescent(group)
+                raise
     try:
         try:
             manifest = freeze_writers(

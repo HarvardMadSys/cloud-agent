@@ -20,6 +20,7 @@ import { APIError } from '@/lib/utils/errors';
 import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
 import { formatTeamTime, teamErrorMessage } from './teamUi';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { JoinRequestForm } from './JoinRequestForm';
 import { TeamJoinIcon } from './TeamJoinIcon';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { LoadingLine } from '@/components/ui/LoadingLine';
@@ -216,20 +217,7 @@ export function JoinTeamView() {
       </>
     );
   } else {
-    body = (
-      <>
-        <p className="text-sm leading-6 text-secondary">{t('teams.join.explain')}</p>
-        <button
-          type="button"
-          className={`${primary} ui-button-held`}
-          aria-disabled={busy}
-          aria-busy={busy}
-          onClick={() => void claim()}
-        >
-          {busy ? t('teams.join.requesting') : t('teams.join.request')}
-        </button>
-      </>
-    );
+    body = <JoinRequestForm key={token} busy={busy} onRequest={() => void claim()} />;
   }
 
   return (

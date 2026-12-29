@@ -647,9 +647,6 @@ pull_published_sandbox_image() {
 # sandbox. Docker's containerd image store can forget an image whose name a build
 # takes over (moby/moby#48907), so a second name holds it until `activate` has
 # replaced the containers.
-#
-# A locally built sandbox image is not held: running turns only enter sandboxes
-# that exist, and a chat pinned to a replaced image is told so.
 keep_serving_images() {
   local ids_text id image problem
   ids_text="$(compose ps -q runner sandbox-manager)" \
@@ -670,15 +667,45 @@ keep_serving_images() {
   done <<< "$ids_text"
 }
 
-# Gives back what `keep_serving_images` held, for an earlier update that failed too.
+# Holds the sandbox image that the build below takes the name of, for the same
+# reason: until `activate` this host starts each new chat from the image it read
+# when it started. A chat is pinned to `<repository>@sha256:...`, which Docker finds
+# only while a name in that same repository is left. The image goes by its current
+# name, so an update that is run again also holds what the failed one built.
+keep_serving_sandbox_image() {
+  local image id repository="$SANDBOX_IMAGE"
+  if ! image="$(docker image inspect --format '{{.Id}}' "$SANDBOX_IMAGE" 2>&1)"; then
+    # A new host has none yet.
+    [[ "$image" == *"No such image"* ]] && return 0
+    die "could not look up the sandbox image ${SANDBOX_IMAGE}; refusing to build over it: ${image}"
+  fi
+  # A colon before the last slash is a registry's port.
+  [[ "${repository##*/}" != *:* ]] || repository="${repository%:*}"
+  id="${image#sha256:}"
+  docker tag "$image" "${repository}:${COMPOSE_PROJECT}-serving-${id:0:12}" \
+    || die "could not keep the sandbox image ${SANDBOX_IMAGE}; refusing to build over it"
+}
+
+# Gives back what the two functions above held, for an earlier update that failed
+# too. Docker refuses to remove the last name of an image that a container uses, so
+# the sandbox image of a chat that is still here stays until an update after the
+# chat's container is gone.
 release_serving_images() {
-  local names_text name
-  names_text="$(docker image ls --filter "reference=${COMPOSE_PROJECT}-serving" \
-    --format '{{.Repository}}:{{.Tag}}')" || names_text=""
+  local names_text name problem
+  names_text="$(docker image ls --format '{{.Repository}}:{{.Tag}}')" || names_text=""
   while read -r name; do
-    [[ -n "$name" ]] || continue
-    docker image rm "$name" >/dev/null \
-      || warn "could not remove ${name}; the next update tries again"
+    case "$name" in
+      "${COMPOSE_PROJECT}-serving:"*) ;;
+      *":${COMPOSE_PROJECT}-serving-"*) ;;
+      *) continue ;;
+    esac
+    if ! problem="$(docker image rm "$name" 2>&1 >/dev/null)"; then
+      if [[ "$problem" == *"is using its referenced image"* ]]; then
+        log "keeping ${name}: a sandbox still uses it"
+      else
+        warn "could not remove ${name}; the next update tries again: ${problem}"
+      fi
+    fi
   done <<< "$names_text"
 }
 
@@ -704,6 +731,7 @@ cmd_prepare() {
   elif [[ "${SANDBOX_IMAGE_PULL:-false}" == "true" ]]; then
     pull_published_sandbox_image
   else
+    keep_serving_sandbox_image
     log "building the sandbox image (${SANDBOX_IMAGE})"
     # Buildx otherwise attaches an attestation that changes on every build. With
     # the containerd image store that moves the image's identity, so an

@@ -38,6 +38,8 @@ CONTROL_PLANE_UNAVAILABLE = "control_plane_unavailable"
 SNAPSHOT_LOAD_UNANSWERED = "sandbox_manager_timeout"
 #: The release reason of a turn whose sandbox had no process left. The hand-back makes room.
 SANDBOX_OUT_OF_PROCESSES = "sandbox_out_of_processes"
+#: The release reason of a turn whose sandbox did not start, or ended before the prompt was sent.
+SANDBOX_STOPPED = "sandbox_stopped"
 #: The attempt that fails a turn released for one of these reasons instead. A hand-back spends no
 #: attempt, so without this a turn that can never start would return to the queue for ever. A
 #: claim does not say how earlier attempts ended, so all but the unserved ones count.
@@ -55,6 +57,7 @@ _LAST_ATTEMPT = {
     CONTROL_PLANE_UNAVAILABLE: LAST_UNANSWERED_ATTEMPT,
     SNAPSHOT_LOAD_UNANSWERED: LAST_UNANSWERED_ATTEMPT,
     SANDBOX_OUT_OF_PROCESSES: LAST_FULL_SANDBOX_ATTEMPT,
+    SANDBOX_STOPPED: LAST_UNANSWERED_ATTEMPT,
 }
 
 

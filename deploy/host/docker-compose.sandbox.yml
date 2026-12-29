@@ -270,6 +270,20 @@ services:
       # Files of containers that Docker could not take back after a move of this
       # host. Only the deletion of their sandbox removes them.
       - /var/lib/containerd/cloud-agent-kept:/var/lib/hybridinference/aside-containers
+      # How much memory is left for sandboxes, as for the runner below. The
+      # sandbox manager stops idle ones early when it runs short.
+      - type: bind
+        source: /proc/meminfo
+        target: /run/host-metrics/meminfo
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /dev/shm/.cloud-agent-probe
+        target: /run/host-metrics/shm
+        read_only: true
+        bind:
+          create_host_path: true
     networks:
       - internal
     depends_on:
@@ -342,6 +356,7 @@ services:
       # Largest first-turn checkout, Git objects included. Spooled through this
       # container's disk, not its memory.
       AGENT_SOURCE_IMPORT_MAX_MIB: ${AGENT_SOURCE_IMPORT_MAX_MIB:-1024}
+      AGENT_STORAGE_MIN_AVAILABLE_MIB: ${AGENT_STORAGE_MIN_AVAILABLE_MIB:-5120}
       # Container sizes are bootstrap values; admin settings take over on heartbeat.
       AGENT_SANDBOX_CPU_MILLICORES: ${AGENT_SANDBOX_CPU_MILLICORES:-2000}
       AGENT_SANDBOX_MEMORY_MIB: ${AGENT_SANDBOX_MEMORY_MIB:-4096}
@@ -415,7 +430,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
-      # The machine's load, as three read-only files. Not `/proc`, whose `stat`
+      # The machine's load, as read-only files. Not `/proc`, whose `stat`
       # would describe the container, and not `pid: host`, which would show this
       # process every process on the host.
       # `create_host_path: false`, so a host without them fails loudly.
@@ -431,6 +446,16 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      # Kata keeps the guests' memory in the host's /dev/shm, a tmpfs with a size
+      # of its own. Only its free space is read, through an empty directory, so
+      # that no file in it can be. Docker makes the directory again after a
+      # restart of the host. The container's own /dev/shm is another file system.
+      - type: bind
+        source: /dev/shm/.cloud-agent-probe
+        target: /run/host-metrics/shm
+        read_only: true
+        bind:
+          create_host_path: true
       # A restart changes the boot id, so a CPU delta spanning one is discarded.
       - type: bind
         source: /proc/sys/kernel/random/boot_id

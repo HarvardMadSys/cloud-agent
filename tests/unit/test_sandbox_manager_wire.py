@@ -221,6 +221,15 @@ async def test_the_fork_sends_the_group_generation_and_container_it_recorded(for
     assert request.start_seq == 9, "the count this Fork took, not the one its row was read with"
 
 
+async def test_the_fork_sends_how_the_interrupted_runs_lie_around_its_message(fork_bodies):
+    interrupted = {"interrupted_run": True, "interrupted_to": 1, "interrupted_after": 2}
+    await _materialize({**_FORK_OPERATION, **interrupted})
+
+    request = SharedForkRequest.model_validate(fork_bodies[0])
+    assert request.latest_native_turn_no == 1
+    assert (request.interrupted_to, request.interrupted_after) == (1, 2)
+
+
 #: The same Fork with no container on record.
 _NO_CONTAINER = {key: value for key, value in _FORK_OPERATION.items() if key != "container_id"}
 
