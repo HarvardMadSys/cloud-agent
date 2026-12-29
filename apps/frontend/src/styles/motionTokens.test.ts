@@ -45,6 +45,7 @@ const TOKENS: Record<string, string> = {
   '--ui-duration-gentle': `${UI_DURATION_GENTLE_MS}ms`,
   '--ui-spring-snappy': UI_SPRING_SNAPPY,
   '--ui-spring-smooth': UI_SPRING_SMOOTH,
+  // The same curve over a longer time. No script uses it, so it has no name of its own there.
   '--ui-spring-gentle': UI_SPRING_SMOOTH,
   '--ui-shift-sm': `${UI_SHIFT_SM_PX}px`,
   '--ui-shift-lg': `${UI_SHIFT_LG_PX}px`,
