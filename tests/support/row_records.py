@@ -142,7 +142,7 @@ class Recorder:
         self._refuse_two_connections()
         ended = await self._observer.fetchval("SELECT clock_timestamp()")
         after = await self._snapshot()
-        names = _Names(before, after, started, ended, self._delays_s)
+        names = _Names(before, after, started, ended, self._delays_s, self._keys)
         lines = [*self._locks(names), "", *_changes(before, after, names, self._keys)]
         self._text = _numbered("\n".join(lines)) + "\n"
 
@@ -358,8 +358,9 @@ class _Names:
         started: datetime,
         ended: datetime,
         delays_s: Collection[int],
+        keys: dict[str, list[str]],
     ) -> None:
-        self._before = before
+        self._before, self._keys = before, keys
         self._started, self._ended, self._delays_s = started, ended, delays_s
         #: What an id is called wherever a text holds it.
         self._texts: dict[str, str] = {}
@@ -429,7 +430,10 @@ class _Names:
         values = json.loads(key)
         if table == "agent_attempts":
             return self._attempts[values[0]]
-        return " ".join(self._words(str(value)) for value in values)
+        return " ".join(
+            self._attempts[value] if column == "attempt_id" else self._words(str(value))
+            for column, value in zip(self._keys[table], values, strict=True)
+        )
 
     def show(self, row: _Row, column: str, value: Any, *, new: bool = True) -> str:
         """A row's value as JSON, with stable names in it; ``new`` if the call wrote it."""

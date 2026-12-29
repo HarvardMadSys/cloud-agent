@@ -19,6 +19,7 @@ from tests.unit.test_live_sessions import _protocol_context
 from cloud_agent_host.drivers import DriverError, TurnInput
 from cloud_agent_host.runtimes.live import get_driver
 from cloud_agent_host.runtimes.pi import session as pi_session, turn as pi_turn
+from cloud_agent_host.runtimes.pi.fork_point import TURNS_COMMAND
 
 _START = {"type": "agent_start"}
 
@@ -69,8 +70,8 @@ _SETTLED = {"type": "agent_settled", "aborted": False}
 class _Pi:
     """A pi session with one turn at a time, read on a thread of its own."""
 
-    def __init__(self, tmp_path: Any) -> None:
-        self.process = PiProcess()
+    def __init__(self, tmp_path: Any, process: PiProcess | None = None) -> None:
+        self.process = process or PiProcess()
         context, _spawned = _protocol_context(self.process, tmp_path)
         self.session = get_driver("pi").launch_live(context)
         self.start()
@@ -308,6 +309,65 @@ def test_stop_ends_a_turn_that_waits_before_a_retry(pi, after):
     result = pi.ended()
     assert (result.status, result.native_turn_settled) == ("cancelled", True)
     assert not pi.session.retire_after_turn
+
+
+def test_a_stopped_turn_ends_once_pi_has_saved_the_note_for_the_model(pi):
+    """The host may end the process right after the turn."""
+    pi.process.holds_note = True
+    pi.accept(_START, _end(_failed("500: busy"), willRetry=True), _retry())
+    pi.goes_on()
+    pi.turn.interrupt()
+    pi.process.say({"type": "auto_retry_end", "success": False})
+    pi.until(lambda: len(pi.process.sent_of("prompt")) == 2)
+    note = pi.process.sent_of("prompt")[-1]
+    assert note["message"] == f"/{TURNS_COMMAND} stopped"
+    pi.process.say(pi_answer("get_state", "idle-prompt-2-99", **pi.process.state))
+    pi.goes_on()
+    pi.process.say(pi_answer("prompt", note["id"]))
+    result = pi.ended()
+    assert (result.status, result.native_turn_settled) == ("cancelled", True)
+    assert not pi.session.retire_after_turn
+
+    # The next turn, which nobody stops, has no such command.
+    pi.start()
+    pi.accept(_START, *_said("two"), _end(_ANSWERED))
+    assert pi.ended().final_output == "two"
+    assert len(pi.process.sent_of("prompt")) == 3
+
+
+def test_a_stop_is_not_noted_with_a_bridge_that_lacks_the_command(tmp_path):
+    """The model would be sent the text."""
+    process = PiProcess()
+    process.command = {**(process.command or {}), "name": "other"}
+    pi = _Pi(tmp_path, process)
+    pi.accept(_START, *_said("one"))
+    pi.goes_on()
+    pi.turn.interrupt()
+    pi.process.say(_end({"role": "assistant", "stopReason": "aborted"}))
+    result = pi.ended()
+    pi.session.close()
+    assert (result.status, result.native_turn_settled) == ("cancelled", True)
+    assert len(process.sent_of("prompt")) == 1
+
+
+def test_a_stopped_command_of_a_plugin_is_not_noted(pi):
+    """It gave the model no message, so the note would stand behind an earlier one."""
+    pi.turn.interrupt()
+    pi.accept()
+    assert pi.ended().status == "cancelled"
+    assert len(pi.process.sent_of("prompt")) == 1
+
+
+def test_a_note_that_pi_does_not_confirm_replaces_the_process(pi, monkeypatch):
+    monkeypatch.setattr(pi_turn, "PI_STOP_S", 0.3)
+    pi.process.holds_note = True
+    pi.accept(_START, *_said("one"))
+    pi.goes_on()
+    pi.turn.interrupt()
+    pi.process.say(_end({"role": "assistant", "stopReason": "aborted"}))
+    result = pi.ended()
+    assert (result.status, result.native_turn_settled) == ("cancelled", True)
+    assert pi.session.retire_after_turn
 
 
 def test_a_run_that_ends_while_its_interrupt_is_written_waits_for_the_interrupt(pi):

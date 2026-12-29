@@ -223,6 +223,13 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
         shares=None,
     ),
     Loop(
+        name="trajectory_conversion_task",
+        run=lambda needs: attempt_summaries.convert_trajectories(needs.storage),
+        interval=attempt_summaries.INTERVAL_S,
+        stop_place=24,
+        shares=None,
+    ),
+    Loop(
         name="agent_memory_task",
         run=lambda needs: agent_memory.maintain_agent_memories(needs.storage.agent_memory),
         interval=agent_memory.PURGE_INTERVAL_S,
