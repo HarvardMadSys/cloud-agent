@@ -870,46 +870,10 @@ class SandboxManagerClient:
             timeout=_FULL_STOP_TIMEOUT_S,
         )
 
-    def require_unused_sandbox(
-        self, thread_id: str, *, sandbox_id: str, generation: int, activation_generation: int
-    ) -> None:
-        """Raise unless nothing here makes or uses a new chat's sandbox that no turn has got."""
-        self._unused(
-            thread_id, "unused", sandbox_id, generation, activation_generation, timeout=30.0
-        )
-
-    def discard_unused_sandbox(
-        self, thread_id: str, *, sandbox_id: str, generation: int, activation_generation: int
-    ) -> None:
-        """Remove such a sandbox, which the control plane has no record of any more.
-
-        The sandbox manager goes on with it if the answer does not come in time.
-        """
-        self._unused(
-            thread_id,
-            "discard-unused",
-            sandbox_id,
-            generation,
-            activation_generation,
-            timeout=_FULL_STOP_TIMEOUT_S,
-        )
-
-    def _unused(
-        self,
-        thread_id: str,
-        operation: str,
-        sandbox_id: str,
-        generation: int,
-        activation_generation: int,
-        *,
-        timeout: float,
-    ) -> None:
-        body = SharedUnusedRequest.model_construct(
-            sandbox_id=sandbox_id,
-            generation=generation,
-            activation_generation=activation_generation,
-        )
-        self._shared_request(thread_id, operation, _body(body), timeout=timeout)
+    def require_unmade_sandbox(self, thread_id: str, *, sandbox_id: str) -> None:
+        """Raise unless this host has no container of a chat's sandbox and makes none."""
+        body = SharedUnusedRequest.model_construct(sandbox_id=sandbox_id)
+        self._shared_request(thread_id, "unused", _body(body), timeout=60.0)
 
 
 def sandbox_manager_from_env(*, timeout: float = 180) -> SandboxManagerClient:

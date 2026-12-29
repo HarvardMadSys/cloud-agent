@@ -463,7 +463,7 @@ class WorkerSandboxAbandonRequest(BaseModel):
 
 
 class WorkerSandboxForgetRequest(BaseModel):
-    """The sandbox of a new chat that its released turn did not get."""
+    """The sandbox of a new chat for which its host never made a container."""
 
     sandbox_id: StorableName = Field(..., min_length=1, max_length=256)
     sandbox_generation: DbBigint = Field(..., ge=1)
@@ -471,7 +471,7 @@ class WorkerSandboxForgetRequest(BaseModel):
 
 
 class WorkerSandboxForgetResponse(BaseModel):
-    """Whether the sandbox is off the record, so that its host must remove what it has of it."""
+    """Whether the sandbox is off the record, so that any host may take the chat."""
 
     forgotten: bool
 

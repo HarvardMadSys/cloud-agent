@@ -2,22 +2,15 @@
 
 from __future__ import annotations
 
-import time
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.control_plane_client import _log_control_failure
-from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service.attempt_lease import _retry_control_receipt
 from cloud_agent_shared.interrupted_runs import interrupted_detail
 from cloud_agent_shared.runtime_catalog import runtime_resumes_interrupted
 
 if TYPE_CHECKING:
-    from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
     from cloud_agent_host.turn.shared_live_attempt import _SharedLiveAttempt
-
-
-#: How long to wait after each failure to remove a forgotten sandbox.
-_DISCARD_PAUSES_S = (1.0, 5.0)
 
 
 def can_go_on(attempt: _SharedLiveAttempt) -> bool:
@@ -45,11 +38,10 @@ def can_go_on(attempt: _SharedLiveAttempt) -> bool:
 
 
 def leave_server(attempt: _SharedLiveAttempt) -> None:
-    """Free a new chat of this server, if the turn just released got no sandbox here.
+    """Free a new chat of this server, if no container was ever made for it here.
 
-    Its next turn may then start on another. The chat stays while something here may still use the
-    sandbox, or if anybody does not answer. The control plane forgets the sandbox before it is
-    removed here, so it never names a container that is gone.
+    Its next turn may then start on another. The chat stays if there is a container, if one may
+    still be made, or if anybody does not answer.
     """
     if (
         attempt.supervisor is None  # nothing was asked for
@@ -62,20 +54,16 @@ def leave_server(attempt: _SharedLiveAttempt) -> None:
         or len(attempt.manifest) != 1
     ):
         return
-    sandbox: dict[str, Any] = {
-        "sandbox_id": attempt.spec.sandbox_id,
-        "generation": attempt.spec.generation,
-        "activation_generation": attempt.activation_generation,
-    }
+    sandbox_id = attempt.spec.sandbox_id
     try:
         # A manager that is away has not begun, unless an earlier turn asked it too.
         if not attempt.lease_not_begun or attempt.activation_generation > 1:
-            attempt.supervisor.require_unused_sandbox(attempt.job.thread_id, **sandbox)
-        forgotten = _retry_control_receipt(
+            attempt.supervisor.require_unmade_sandbox(attempt.job.thread_id, sandbox_id=sandbox_id)
+        _retry_control_receipt(
             "unused_sandbox_forget",
             attempt.job.job_id,
             lambda: attempt.control.forget_unused_sandbox(
-                sandbox_id=attempt.spec.sandbox_id,
+                sandbox_id=sandbox_id,
                 sandbox_generation=attempt.spec.generation,
                 activation_generation=attempt.activation_generation,
             ),
@@ -83,25 +71,6 @@ def leave_server(attempt: _SharedLiveAttempt) -> None:
         )
     except Exception as exc:
         _log_control_failure("unused_sandbox", attempt.job.job_id, exc)
-        return
-    if forgotten:
-        try:
-            _discard(attempt.supervisor, attempt.job.thread_id, sandbox)
-        except Exception as exc:
-            _log_control_failure("unused_sandbox_removal", attempt.job.job_id, exc)
-
-
-def _discard(supervisor: SandboxManagerClient, thread_id: str, sandbox: dict[str, Any]) -> None:
-    """Remove the sandbox here. Nothing asks for that later, so a failure is tried again."""
-    for pause_s in _DISCARD_PAUSES_S:
-        try:
-            supervisor.discard_unused_sandbox(thread_id, **sandbox)
-            return
-        except SandboxManagerError as exc:
-            if exc.timed_out:
-                raise  # the sandbox manager goes on with it
-            time.sleep(pause_s)
-    supervisor.discard_unused_sandbox(thread_id, **sandbox)
 
 
 def tell_control_plane(

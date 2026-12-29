@@ -502,14 +502,14 @@ ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                 """
 
 #: Take chat ``$1`` out of group ``$2``, which it alone was in and no turn has ever used. The
-#: caller holds both rows. A start beyond those of its turns is the owner's, who may have left files.
+#: caller holds both rows. A container on record may hold files, and its host may still have it.
 #: What the deletion of the group would silently delete too keeps it, each table named here.
 FORGET_UNUSED_MEMBER_SQL = f"""
                 DELETE FROM agent_thread_sandbox_memberships m
                 USING agent_sandboxes g
                 WHERE m.thread_id = $1 AND m.sandbox_id = $2 AND g.id = m.sandbox_id
                   AND g.generation = $3 AND m.activation_generation = $4
-                  AND g.start_seq = m.activation_generation
+                  AND g.container_id IS NULL
                   AND g.origin_thread_id = m.thread_id AND g.restore_checkpoint_id IS NULL
                   AND g.active_operation_count = 0 AND g.stop_requested_at IS NULL
                   AND g.deletion_state = {DeletionState.NONE.sql}

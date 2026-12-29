@@ -727,8 +727,8 @@ class SandboxRepository(Protocol):
     ) -> bool | None:
         """Remove the group of a chat that never got its sandbox, so any host may take the chat.
 
-        The running attempt has released its activation, and its host says that nothing there uses
-        the sandbox. ``True`` once the chat has no group, so asking again is safe. ``False`` leaves
+        The running attempt has released its activation, and its host says that it has no container
+        of the sandbox and makes none. ``True`` once the chat has no group, so asking again is safe. ``False`` leaves
         a group that has anything on record as it is. ``None``: the attempt's lease is over.
         """
         ...

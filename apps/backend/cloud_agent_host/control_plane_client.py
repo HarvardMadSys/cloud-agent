@@ -710,10 +710,10 @@ class ControlPlane:
     def forget_unused_sandbox(
         self, *, sandbox_id: str, sandbox_generation: int, activation_generation: int
     ) -> bool:
-        """Have the record of a new chat's released sandbox removed, which no turn has got.
+        """Have the record of a new chat's released sandbox removed, which this server never made.
 
-        ``True``: there is none, so this server must remove what it has of the sandbox, and another
-        may take the chat. An older control plane does not know the request.
+        ``True``: there is none, so another server may take the chat. An older control plane does
+        not know the request.
         """
         answer = self._post(
             "sandbox/forget",

@@ -36244,7 +36244,7 @@
         "type": "object"
       },
       "WorkerSandboxForgetRequest": {
-        "description": "The sandbox of a new chat that its released turn did not get.",
+        "description": "The sandbox of a new chat for which its host never made a container.",
         "properties": {
           "activation_generation": {
             "maximum": 9.223372036854776e+18,
@@ -36275,7 +36275,7 @@
         "type": "object"
       },
       "WorkerSandboxForgetResponse": {
-        "description": "Whether the sandbox is off the record, so that its host must remove what it has of it.",
+        "description": "Whether the sandbox is off the record, so that any host may take the chat.",
         "properties": {
           "forgotten": {
             "title": "Forgotten",
@@ -61829,7 +61829,7 @@
     },
     "/v1/agent/worker/jobs/{job_id}/sandbox/forget": {
       "post": {
-        "description": "Forget a new chat's sandbox that no turn got, so that another host may take the chat.",
+        "description": "Forget a new chat's sandbox that was never made, so that another host may take the chat.",
         "operationId": "worker_forget_unused_sandbox_v1_agent_worker_jobs__job_id__sandbox_forget_post",
         "parameters": [
           {

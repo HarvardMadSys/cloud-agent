@@ -67,14 +67,8 @@ async def _end(store: Storage, claim: Any, state: str = "failed") -> None:
     )
 
 
-@pytest.mark.parametrize("adopted", [False, True])
-async def test_the_next_message_starts_on_another_server(
-    job_pool, job_store: Storage, adopted: bool
-):
+async def test_the_next_message_starts_on_another_server(job_pool, job_store: Storage):
     job, claim, sandbox = await _first_turn(job_store)
-    if adopted:
-        # The server's report named the container that did not start.
-        await job_pool.execute("UPDATE agent_sandboxes SET container_id = 'c'")
 
     assert await _leave(job_store, job, claim, sandbox) is True
 
@@ -130,8 +124,8 @@ async def test_only_the_turn_that_has_the_message_can_free_the_chat(job_store: S
         ("UPDATE agent_sandboxes SET active_operation_count = 1", False),
         ("UPDATE agent_sandboxes SET stop_requested_at = now()", False),
         ("UPDATE agent_sandboxes SET deletion_state = 'pending'", False),
-        # The owner opened the files or a terminal meanwhile, and may have left something.
-        ("UPDATE agent_sandboxes SET start_seq = start_seq + 1", False),
+        # The server's report named a container after all.
+        ("UPDATE agent_sandboxes SET container_id = 'c'", False),
         ("UPDATE agent_thread_sandbox_memberships SET last_settled_job_id = $1", False),
         ("UPDATE agent_thread_sandbox_memberships SET residency_generation = 1", False),
         # What refers to the sandbox and may not go with it.
@@ -151,18 +145,15 @@ async def test_a_sandbox_with_anything_on_record_stays(
     job_pool, job_store: Storage, change: str, lost: bool
 ):
     job, claim, sandbox = await _first_turn(job_store)
-    await job_pool.execute("UPDATE agent_sandboxes SET container_id = 'c'")
     if change:
         await job_pool.execute(change, *([job["id"]] if "$1" in change else []))
     await _release(job_store, job, claim, sandbox, lost=lost)
 
     assert await _forget(job_store, job, claim, sandbox) is False
 
-    # Its server is told so and keeps the container that the record names.
     kept = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert kept is not None
     assert (kept["sandbox_id"], kept["host"]) == (sandbox["sandbox_id"], _FULL)
-    assert kept["container_id"] == "c"
 
 
 async def test_nothing_goes_with_a_sandbox_unseen(job_pool):
@@ -175,6 +166,14 @@ async def test_nothing_goes_with_a_sandbox_unseen(job_pool):
     # Nothing writes the last of them any more.
     unseen = {row["name"] for row in tables if row["name"] not in FORGET_UNUSED_MEMBER_SQL}
     assert unseen == {"agent_model_connection_scan_keys"}
+
+
+async def test_a_reservation_whose_answer_was_lost_does_not_keep_the_chat(job_store: Storage):
+    """The server asks for it again, which counts another start."""
+    job, claim, _unanswered = await _first_turn(job_store)
+    sandbox = await reserve(job_store, job, claim, _FULL)
+
+    assert await _leave(job_store, job, claim, sandbox) is True
 
 
 async def test_a_turn_can_tell_that_another_asked_for_the_sandbox_before(job_store: Storage):

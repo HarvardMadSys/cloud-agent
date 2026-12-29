@@ -1,30 +1,27 @@
-"""A server that could not give a new chat its sandbox leaves nothing of it, and lets the chat go."""
+"""A server that could not make a new chat's sandbox lets the chat go."""
 
 from __future__ import annotations
 
+import asyncio
 import threading
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.copying_manager import CopyingManager
+from tests.support.sandbox_manager_stand_ins import manager_app
 from tests.support.supervisor_stand_ins import StandInTransportFactory
 from tests.unit.test_agent_runner import _run_shared_boundary_case
-from tests.unit.test_shared_session_supervisor import _spec
+from tests.unit.test_sandbox_manager_thread_pools import AUTH, IDENTITY
 
-from cloud_agent_host.archive.sandbox_deletion_backup import SandboxDeletionBackupService
-from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager_client import MANAGER_NOT_READY, SandboxManagerError
 from cloud_agent_host.service.attempt_lease import LeaseLost
-from cloud_agent_host.session_lifecycle import SessionBusy
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
-from cloud_agent_host.turn import interrupted_turn
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import AsyncIterator
 
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
@@ -36,7 +33,6 @@ def _turn(
     *,
     error: Exception | None = _NOT_MADE,
     unused_error: Exception | None = None,
-    discard_error: Any = None,
     forget: Any = (True,),
     release: Any = ({"state": "provisioning"},),
     **reserved: Any,
@@ -69,54 +65,24 @@ def _turn(
         control.reserve_chat_sandbox.side_effect = lambda seed: {**reserve(seed), **new}
         control.abandon_chat_sandbox.side_effect = answers("release", *release)
         control.forget_unused_sandbox.side_effect = answers("forget", *forget)
-        supervisor.require_unused_sandbox.side_effect = answers("unused", unused_error)
-        removals = discard_error if isinstance(discard_error, tuple) else (discard_error,)
-        supervisor.discard_unused_sandbox.side_effect = answers("remove", *removals)
+        supervisor.require_unmade_sandbox.side_effect = answers("unused", unused_error)
         if error is not None:
             supervisor.acquire_shared.side_effect = error
         else:
             supervisor.ensure_shared_resident.side_effect = _NOT_MADE
 
-    monkeypatch.setattr(interrupted_turn.time, "sleep", lambda _seconds: None)
     _run_shared_boundary_case(monkeypatch, 0, None, "claude-code", configure=configure)
     return asked
 
 
-def test_a_new_chat_that_got_no_sandbox_is_free_for_another_server(
+def test_a_new_chat_whose_sandbox_was_never_made_is_free_for_another_server(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The record goes first, so it never names a container that is gone."""
-    assert _turn(monkeypatch) == ["release", "unused", "forget", "remove"]
+    assert _turn(monkeypatch) == ["release", "unused", "forget"]
 
 
-_REQUEST = httpx.Request("POST", "http://control-plane")
-
-
-@pytest.mark.parametrize(
-    "answer",
-    [
-        False,  # something else on record refers to the sandbox
-        # An older control plane does not know the request.
-        httpx.HTTPStatusError("", request=_REQUEST, response=httpx.Response(404)),
-        LeaseLost("lease lost"),
-    ],
-)
-def test_a_sandbox_that_stays_on_record_is_not_removed(
-    monkeypatch: pytest.MonkeyPatch, answer: Any
-) -> None:
-    assert _turn(monkeypatch, forget=(answer,)) == ["release", "unused", "forget"]
-
-
-def test_a_sandbox_whose_release_did_not_get_through_is_not_removed(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_chat_stays_if_its_release_did_not_get_through(monkeypatch: pytest.MonkeyPatch) -> None:
     assert set(_turn(monkeypatch, release=(LeaseLost("lease lost"),))) == {"release"}
-
-
-def test_a_removal_that_fails_is_tried_again(monkeypatch: pytest.MonkeyPatch) -> None:
-    asked = _turn(monkeypatch, discard_error=(_NOT_MADE, None))
-
-    assert asked == ["release", "unused", "forget", "remove", "remove"]
 
 
 def _unreached() -> SandboxManagerError:
@@ -149,7 +115,6 @@ def test_a_chat_leaves_a_server_whose_manager_is_away_only_if_that_never_began(
         monkeypatch,
         error=error,
         unused_error=_unreached(),
-        discard_error=_unreached(),
         activation_generation=activation,
     )
 
@@ -173,7 +138,7 @@ def test_a_chat_stays_while_its_server_may_still_make_the_sandbox(
         {"error": None},
     ],
 )
-def test_a_sandbox_that_a_turn_has_had_is_not_discarded(
+def test_a_sandbox_that_a_turn_has_had_is_not_forgotten(
     monkeypatch: pytest.MonkeyPatch, kept: dict[str, Any]
 ) -> None:
     assert _turn(monkeypatch, **kept) == ["release"]
@@ -191,29 +156,57 @@ def _host() -> tuple[CopyingManager, SharedChatSessionSupervisor]:
     return manager, supervisor
 
 
-def _acquire(supervisor: SharedChatSessionSupervisor, activation: int = 1) -> Any:
-    return supervisor.acquire(
-        _spec(),
-        thread_id=_CHAT,
-        owner=f"attempt:{activation}",
-        activation_generation=activation,
-        has_settled_context=False,
-        manifest=[SharedMemberManifest(thread_id=_CHAT, resident_slot_id=0)],
-    )
+def _new_chat(sandbox_id: str = _SANDBOX) -> dict[str, Any]:
+    member = {"thread_id": _CHAT, "context_status": "new", "resident_slot_id": 0}
+    return {
+        **IDENTITY,
+        "sandbox_id": sandbox_id,
+        "generation": 1,
+        "expected_container_id": None,
+        "members": [member],
+        "owner": "attempt:1",
+        "activation_generation": 1,
+        "has_settled_context": False,
+    }
 
 
-def _require_unused(supervisor: SharedChatSessionSupervisor, *, generation: int = 1) -> None:
-    supervisor.require_unused(_CHAT, _SANDBOX, generation=generation, activation_generation=1)
+@asynccontextmanager
+async def _client(supervisor: SharedChatSessionSupervisor) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(app=manager_app(supervisor))
+    async with httpx.AsyncClient(
+        transport=transport, base_url=f"http://host/shared-sandboxes/{_CHAT}/", headers=AUTH
+    ) as client:
+        yield client
 
 
-def _discard(supervisor: SharedChatSessionSupervisor, tmp_path: Path) -> None:
-    SandboxDeletionBackupService(supervisor, state_dir=tmp_path).discard_unused(
-        _CHAT, sandbox_id=_SANDBOX, generation=1, activation_generation=1
-    )
+async def _unused(client: httpx.AsyncClient) -> int:
+    return (await client.post("unused", json={"sandbox_id": _SANDBOX})).status_code
 
 
-def test_a_sandbox_that_did_not_start_is_removed(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.asyncio
+async def test_a_sandbox_that_could_not_be_made_leaves_nothing_in_the_way(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The chat may come back later, with another sandbox."""
+    manager, supervisor = _host()
+    create = manager.create
+
+    def refuse(*_args: Any, **_kwargs: Any) -> Any:
+        raise SandboxError("the disk is full")
+
+    async with _client(supervisor) as client:
+        monkeypatch.setattr(manager, "create", refuse)
+        assert (await client.post("acquire", json=_new_chat())).status_code == 503
+
+        assert await _unused(client) == 200
+
+        monkeypatch.setattr(manager, "create", create)
+        assert (await client.post("acquire", json=_new_chat("asbx_next"))).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_a_sandbox_that_was_made_but_did_not_start_stays_with_its_server(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     manager, supervisor = _host()
 
@@ -221,102 +214,41 @@ def test_a_sandbox_that_did_not_start_is_removed(
         raise SandboxError("the machine did not start")
 
     monkeypatch.setattr(manager, "start", refuse)
-    with pytest.raises(SandboxError):
-        _acquire(supervisor)
+    async with _client(supervisor) as client:
+        assert (await client.post("acquire", json=_new_chat())).status_code == 503
 
-    _require_unused(supervisor)
-    _discard(supervisor, tmp_path)
-
-    assert manager.did[-1] == f"remove {_SANDBOX}"
-    assert not manager.items
-    assert not supervisor.state.groups
-    assert not supervisor.state.members
-    _discard(supervisor, tmp_path)  # an answer that got lost is asked for again
+        assert await _unused(client) == 409
 
 
-def test_a_request_that_comes_after_the_removal_makes_no_sandbox(tmp_path: Path) -> None:
-    """It waited in the sandbox manager until after its caller, and nothing would own the result."""
-    manager, supervisor = _host()
-    _discard(supervisor, tmp_path)
-
-    with pytest.raises(RetainedChatLost):
-        _acquire(supervisor)
-
-    assert not manager.items
-
-
-def test_a_sandbox_made_during_the_removal_is_removed_too(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    manager, supervisor = _host()
-    service = SandboxDeletionBackupService(supervisor, state_dir=tmp_path)
-    create, removals = manager.create, []
-
-    def create_meanwhile(*args: Any, **kwargs: Any) -> Any:
-        removal = threading.Thread(
-            target=service.discard_unused,
-            args=(_CHAT,),
-            kwargs={"sandbox_id": _SANDBOX, "generation": 1, "activation_generation": 1},
-        )
-        removal.start()
-        removals.append(removal)
-        removal.join(0.2)
-        assert removal.is_alive()
-        return create(*args, **kwargs)
-
-    monkeypatch.setattr(manager, "create", create_meanwhile)
-    with suppress(Exception):  # as far as it gets before the removal
-        _acquire(supervisor)
-    removals[0].join(10)
-
-    assert not manager.items
-    assert not supervisor.state.groups
-
-
-def test_a_late_removal_leaves_the_sandbox_a_later_turn_got(tmp_path: Path) -> None:
-    manager, supervisor = _host()
-    lease = _acquire(supervisor, activation=2)
-    supervisor.abandon(_CHAT, token=lease.token, lost=False)
-
-    with pytest.raises(SessionBusy):
-        _require_unused(supervisor)
-    with pytest.raises(SessionBusy):
-        _discard(supervisor, tmp_path)
-
-    assert f"remove {_SANDBOX}" not in manager.did
-    assert _acquire(supervisor, activation=3).container_id == lease.container_id
-
-
-@pytest.mark.parametrize("step", ["create", "start"])
-def test_a_sandbox_that_is_still_being_made_is_not_unused(
+@pytest.mark.parametrize("step", ["acquire", "create", "start"])
+@pytest.mark.asyncio
+async def test_a_sandbox_that_may_still_be_made_stays_with_its_server(
     monkeypatch: pytest.MonkeyPatch, step: str
 ) -> None:
-    """A request whose caller gave up goes on in the sandbox manager."""
+    """A request whose caller gave up goes on here, also one that had not begun."""
     manager, supervisor = _host()
-    refused: list[str] = []
-    do = getattr(manager, step)
+    owner: Any = supervisor if step == "acquire" else manager
+    do = getattr(owner, step)
+    reached, go_on = threading.Event(), threading.Event()
 
-    def ask_meanwhile(*args: Any, **kwargs: Any) -> Any:
-        def ask() -> None:
-            try:
-                _require_unused(supervisor)
-            except SessionBusy:
-                refused.append(step)
-
-        other = threading.Thread(target=ask)
-        other.start()
-        other.join(10)
+    def wait(*args: Any, **kwargs: Any) -> Any:
+        reached.set()
+        assert go_on.wait(10)
         return do(*args, **kwargs)
 
-    monkeypatch.setattr(manager, step, ask_meanwhile)
+    monkeypatch.setattr(owner, step, wait)
+    async with _client(supervisor) as client:
+        acquire = asyncio.ensure_future(client.post("acquire", json=_new_chat()))
+        assert await asyncio.to_thread(reached.wait, 10)
+        acquire.cancel()
+        with suppress(asyncio.CancelledError):
+            await acquire
 
-    lease = _acquire(supervisor)
+        assert await _unused(client) == 409
 
-    assert set(refused) == {step}
-    assert lease.container_id == f"container-{_SANDBOX}"
-    # A turn has it now, and its caller may only have missed the answer.
-    with pytest.raises(SessionBusy):
-        _require_unused(supervisor)
-    supervisor.abandon(_CHAT, token=lease.token, lost=False)
-    with pytest.raises(SessionBusy):
-        _require_unused(supervisor, generation=2)
+        go_on.set()
+        async with asyncio.timeout(10):
+            while not supervisor.owns(_CHAT):
+                await asyncio.sleep(0.01)
+        # A turn has it now.
+        assert await _unused(client) == 409

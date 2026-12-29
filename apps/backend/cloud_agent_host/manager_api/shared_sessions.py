@@ -12,6 +12,7 @@ from fastapi import HTTPException, Query, Request
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.manager_api.calls import _Underway
 from cloud_agent_host.manager_api.context import (
     fork_error_detail,
     shared_manifest,
@@ -67,6 +68,7 @@ class SharedSessionRoutes:
 
     def __init__(self, context: ManagerContext) -> None:
         self._context = context
+        self._acquiring = _Underway()
 
     @route("POST", "/shared-sandboxes/{thread_id}/acquire")
     async def acquire_shared_chat_sandbox(
@@ -81,7 +83,7 @@ class SharedSessionRoutes:
         try:
             lease = await self._context.endpoint_calls.run_on(
                 self._context.archive_pool if loads_image else self._context.container_pool,
-                owner.acquire,
+                self._acquiring.tracked(thread_id, owner.acquire),
                 shared_spec(body),
                 thread_id=thread_id,
                 owner=body.owner,
@@ -433,37 +435,19 @@ class SharedSessionRoutes:
         return asdict(descriptor)
 
     @route("POST", "/shared-sandboxes/{thread_id}/unused")
-    async def require_unused_sandbox(
+    async def require_unmade_sandbox(
         self, thread_id: str, body: SharedUnusedRequest
     ) -> dict[str, Any]:
-        """Say that nothing here makes or uses a sandbox that no turn has got; busy otherwise."""
-        await self._context.supervisor_call(
-            lambda owner: owner.require_unused(
-                thread_id,
-                body.sandbox_id,
-                generation=body.generation,
-                activation_generation=body.activation_generation,
+        """Say that this host has no container of a sandbox and makes none; busy otherwise."""
+        # A request whose caller gave up may still wait for its thread here.
+        if thread_id in self._acquiring or not await self._context.supervisor_call(
+            lambda owner: owner.admin_deletion_target_absent(
+                thread_id, sandbox_id=body.sandbox_id, container_id=None
             ),
             SandboxError,
-        )
-        return {"ok": True}
-
-    @route("POST", "/shared-sandboxes/{thread_id}/discard-unused")
-    async def discard_unused_sandbox(
-        self, thread_id: str, body: SharedUnusedRequest
-    ) -> dict[str, Any]:
-        """Remove such a sandbox once the control plane has no record of it."""
-        await self._context.supervisor_call(
-            lambda _owner: self._context.deletion_backup.discard_unused(
-                thread_id,
-                sandbox_id=body.sandbox_id,
-                generation=body.generation,
-                activation_generation=body.activation_generation,
-            ),
-            SandboxError,
-            ValueError,
-            executor=self._context.stop_pool,
-        )
+            executor=self._context.container_pool,
+        ):
+            raise HTTPException(status_code=409, detail="the sandbox was made, or still may be")
         return {"ok": True}
 
     @route("POST", "/shared-sandboxes/{thread_id}/fork")
