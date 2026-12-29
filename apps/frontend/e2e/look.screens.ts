@@ -241,6 +241,12 @@ const SCREENS: Screen[] = [
     serve: (page) => routePublic(page),
   },
   {
+    name: 'resend-verification',
+    path: '/resend-verification',
+    answered: 'Send email',
+    serve: (page) => routePublic(page),
+  },
+  {
     name: 'reset-password',
     path: '/reset-password#token=fixture',
     answered: 'Confirm password',
