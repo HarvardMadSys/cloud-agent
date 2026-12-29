@@ -137,8 +137,15 @@ describe('admin measurements page', () => {
     return screen.getByRole('heading', { name: 'Samples' }).closest('section')!;
   }
 
+  /** The name of a sample's row. The views over the table have the same words. */
   async function sampleButton(label: string): Promise<HTMLElement> {
-    return within(await drawnSamples()).findByRole('button', { name: label });
+    const table = await within(await drawnSamples()).findByRole('table', { name: 'Samples' });
+    return within(table).findByRole('button', { name: label });
+  }
+
+  function chooseOperation(name: string): void {
+    const views = within(samples()).getByRole('group', { name: 'Show' });
+    fireEvent.click(within(views).getByRole('button', { name }));
   }
 
   it('reads the newest run, its timings and its samples, says they are server-side, and counts what the summary left out', async () => {
@@ -151,26 +158,41 @@ describe('admin measurements page', () => {
     expect(getMeasurement).not.toHaveBeenCalled();
 
     expect(openAbout('Measurements')).toHaveTextContent(/none of these is the wait a user saw/);
-    expect(
-      within(await timings()).getByText('Run Sep 17, 6:00 AM EDT · host-a'),
-    ).toBeInTheDocument();
-    const fileListing = await within(await timings()).findByRole('rowheader', {
-      name: 'File listing',
-    });
-    expect(fileListing).toBeInTheDocument();
-    const summary = fileListing.closest('tr')!;
-    expect(within(summary).getByText('30')).toBeInTheDocument();
-    const excluded = within(summary).getByText('(5 not counted)');
-    expect(excluded).toHaveAttribute(
+    expect(within(await timings()).getByText('Sep 17, 6:00 AM EDT · host-a')).toHaveAttribute(
+      'title',
+      'run-1',
+    );
+    const heads = within(await timings()).getAllByRole('columnheader');
+    expect(heads.map((head) => head.textContent)).toEqual([
+      'Operation',
+      'Samples',
+      'Shortest',
+      'Median',
+      '95th percentile',
+      'Longest',
+    ]);
+    const summary = (
+      await within(await timings()).findByRole('button', { name: 'File listing' })
+    ).closest('tr')!;
+    const cells = within(summary).getAllByRole('cell');
+    expect(cells.map((cell) => cell.textContent)).toEqual([
+      '30 (5 not counted)',
+      '500 µs',
+      '2.5 ms',
+      '9 ms',
+      '20 ms',
+    ]);
+    expect(within(cells[0]).getByText('(5 not counted)')).toHaveAttribute(
       'title',
       expect.stringMatching(
         /3 with collection incomplete, 2 not successful.*one sample can be both/,
       ),
     );
-    expect(within(summary).getByText('500 µs')).toBeInTheDocument();
-    expect(within(summary).getByText('2.5 ms')).toBeInTheDocument();
-    expect(within(summary).getByText('9 ms')).toBeInTheDocument();
-    expect(within(summary).getByText('20 ms')).toBeInTheDocument();
+    expect(within(cells[3]).getByText('9 ms')).toHaveAttribute('title', '9,000 µs');
+    // What a phone has no columns for stands under the name.
+    expect(within(summary).getByRole('rowheader')).toHaveTextContent(
+      'File listing30 samples (5 not counted)Shortest 500 µs, 95th percentile 9 ms',
+    );
 
     expect(screen.queryByText(/lost on this server/)).not.toBeInTheDocument();
   });
@@ -195,7 +217,7 @@ describe('admin measurements page', () => {
   it('reads every run for a link that names records, and shows what narrows it', async () => {
     search.value = 'job_id=ajob_1&attempt_id=42';
     render(<AdminMeasurementsPage />);
-    await within(samples()).findByText('From every run, only');
+    await within(await drawnSamples()).findByText('From every run');
 
     expect(vi.mocked(listMeasurements).mock.calls[0][0]).toMatchObject({
       job_id: 'ajob_1',
@@ -204,13 +226,15 @@ describe('admin measurements page', () => {
     expect(vi.mocked(listMeasurements).mock.calls[0][0].run_id).toBeUndefined();
     expect(summarizeProfilingRun).not.toHaveBeenCalled();
     expect(screen.queryByRole('heading', { name: 'Timings' })).not.toBeInTheDocument();
+    expect(within(samples()).getByText('#42')).toBeInTheDocument();
+    expect(within(samples()).getByText('ajob_1')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Startup #42' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the filter Startup' }));
     await waitFor(() => expect(listMeasurements).toHaveBeenCalledTimes(2));
     expect(vi.mocked(listMeasurements).mock.calls[1][0]).toMatchObject({ job_id: 'ajob_1' });
     expect(vi.mocked(listMeasurements).mock.calls[1][0].attempt_id).toBeUndefined();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Turn ajob_1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the filter Turn' }));
     await waitFor(() => expect(listMeasurements).toHaveBeenCalledTimes(3));
     expect(vi.mocked(listMeasurements).mock.calls[2][0]).toMatchObject({ run_id: 'run-1' });
     await waitFor(() => expect(summarizeProfilingRun).toHaveBeenCalledTimes(1));
@@ -267,15 +291,11 @@ describe('admin measurements page', () => {
     const startup = await sampleButton('Sandbox startup · new sandbox');
     const row1 = startup.closest('tr')!;
     expect(within(row1).getByText('12.40 s')).toHaveAttribute('title', '12,401,792 µs');
-    expect(within(row1).getByText('OK')).toBeInTheDocument();
-    expect(
-      within((await sampleButton('File listing')).closest('tr')!).getByText('Failed'),
-    ).toBeInTheDocument();
-    expect(
-      within((await sampleButton('File opening · read file')).closest('tr')!).getByText(
-        'Partly measured',
-      ),
-    ).toBeInTheDocument();
+    const result = (name: HTMLElement) =>
+      within(name.closest('tr')!).getAllByRole('cell')[1].textContent;
+    expect(result(startup)).toBe('OK');
+    expect(result(await sampleButton('File listing'))).toBe('Failed');
+    expect(result(await sampleButton('File opening · read file'))).toBe('Partly measured');
   });
 
   it('filters by operation and writes the selection to the address bar', async () => {
@@ -283,7 +303,7 @@ describe('admin measurements page', () => {
     render(<AdminMeasurementsPage />);
     await sampleButton('File listing');
 
-    chooseOption(within(samples()).getByLabelText('Operation'), 'File opening');
+    chooseOperation('File opening');
     await waitFor(() => expect(listMeasurements).toHaveBeenCalledTimes(2));
     expect(vi.mocked(listMeasurements).mock.calls[1][0]).toMatchObject({
       run_id: 'run-1',
@@ -299,24 +319,68 @@ describe('admin measurements page', () => {
     search.value = 'operation=files.list&operation=files.open';
     render(<AdminMeasurementsPage />);
     await sampleButton('File listing');
-    expect(within(samples()).getByLabelText('Operation')).toHaveTextContent(
-      'File listing, File opening',
+    const views = within(samples()).getByRole('group', { name: 'Show' });
+    for (const view of within(views).getAllByRole('button'))
+      expect(view).toHaveAttribute('aria-pressed', 'false');
+    expect(within(samples()).getByText('File listing, File opening')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the filter Operation' }));
+    await waitFor(() => expect(listMeasurements).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(listMeasurements).mock.calls[1][0].operation).toEqual([]);
+    expect(within(views).getByRole('button', { name: 'All' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
     );
   });
 
-  it('expands a sample into where its time went, without re-reading the list', async () => {
+  it('opens the samples of a row of the timings, of its operation and request alone', async () => {
+    const dims = { operation: 'files.open', request_kind: 'files.read' };
+    vi.mocked(summarizeProfilingRun).mockResolvedValue(
+      summary([group(), group({ ...dims, group: { ...group().group, ...dims } })]),
+    );
+    search.value = 'outcome=failed&operation=files.list';
     const replace = vi.spyOn(window.history, 'replaceState');
     render(<AdminMeasurementsPage />);
-    const button = await sampleButton('File listing');
-    expect(button).toHaveAttribute('aria-expanded', 'false');
+    await sampleButton('File listing');
+    fireEvent.click(
+      within(await timings()).getByRole('button', { name: 'File opening · read file' }),
+    );
+    await waitFor(() => expect(listMeasurements).toHaveBeenCalledTimes(2));
+    const asked = vi.mocked(listMeasurements).mock.calls[1][0];
+    expect(asked).toMatchObject({
+      run_id: 'run-1',
+      operation: ['files.open'],
+      request_kind: ['files.read'],
+    });
+    expect(asked.outcome).toBeUndefined();
+    expect(samples().parentElement).toHaveFocus();
+    await waitFor(() =>
+      expect(String(replace.mock.calls.at(-1)?.[2])).toBe(
+        '?operation=files.open&request_kind=files.read',
+      ),
+    );
+    replace.mockRestore();
+  });
 
-    fireEvent.click(button);
-    const timeline = await screen.findByRole('table', { name: 'Where the time went' });
+  it('opens a sample in a drawer, with where its time went, without re-reading the list', async () => {
+    const push = vi.spyOn(window.history, 'pushState');
+    render(<AdminMeasurementsPage />);
+    fireEvent.click(await sampleButton('File listing'));
+
+    // What the list knows is there at once.
+    const drawer = screen.getByRole('dialog', { name: 'File listing' });
+    expect(within(drawer).getByText('host-a')).toBeInTheDocument();
+    expect(within(drawer).getByText('OK')).toBeInTheDocument();
+    const timeline = await within(drawer).findByRole('table', { name: 'Where the time went' });
     expect(vi.mocked(getMeasurement).mock.calls[0][0]).toBe('msm_1');
     expect(listMeasurements).toHaveBeenCalledTimes(1);
-    expect(button).toHaveAttribute('aria-expanded', 'true');
-    await waitFor(() => expect(String(replace.mock.calls.at(-1)?.[2])).toBe('?measurement=msm_1'));
+    // An entry of the history of its own, so that Back closes it.
+    await waitFor(() => expect(String(push.mock.calls.at(-1)?.[2])).toBe('?measurement=msm_1'));
 
+    expect(
+      within(drawer).getByText('From the request being authorized to its result being ready'),
+    ).toBeInTheDocument();
+    expect(openAbout('Where the time went')).toHaveTextContent(/^Server request\./);
     expect(within(timeline).getByRole('rowheader', { name: 'Resolve' })).toBeInTheDocument();
     const read = within(timeline).getByRole('rowheader', { name: 'Read' }).closest('tr')!;
     expect(within(read).getByText('2 ms')).toBeInTheDocument();
@@ -324,17 +388,21 @@ describe('admin measurements page', () => {
     const fetch = within(timeline).getByText('Sandbox Manager fetch').closest('tr')!;
     expect(within(fetch).getByText('· Sandbox Manager')).toBeInTheDocument();
     expect(within(fetch).getByText('1.8 ms')).toBeInTheDocument();
-    expect(fetch.querySelectorAll('td')[2]).toHaveTextContent('');
+    // It has no share of the total, and no place in it.
+    expect([...fetch.querySelectorAll('td')].at(-1)).toHaveTextContent('');
+    expect(fetch.querySelector('[aria-hidden]')).toBeNull();
+    expect(read.querySelector('[aria-hidden]')).not.toBeNull();
     expect(within(timeline).getByRole('rowheader', { name: 'Total' })).toBeInTheDocument();
     expect(screen.getByText('Raw record')).toBeInTheDocument();
     expect(screen.getByText(/"payload_hash": "sha256:abc"/)).not.toBeVisible();
 
-    fireEvent.click(button);
-    await waitFor(() =>
-      expect(screen.queryByRole('table', { name: 'Where the time went' })).not.toBeInTheDocument(),
-    );
-    await waitFor(() => expect(String(replace.mock.calls.at(-1)?.[2])).toBe('/'));
-    replace.mockRestore();
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(await sampleButton('File listing')).toHaveFocus();
+    back.mockRestore();
+    push.mockRestore();
   });
 
   it('lists every reason a sample is partial, and marks a floor as a floor', async () => {
@@ -412,14 +480,12 @@ describe('admin measurements page', () => {
     render(<AdminMeasurementsPage />);
     fireEvent.click(await sampleButton('Terminal opening · create terminal'));
 
-    expect(await screen.findByRole('link', { name: 'Session' })).toHaveAttribute(
-      'href',
-      '/admin/sessions/athr_1',
-    );
-    expect(screen.getByRole('link', { name: 'Turn' })).toHaveAttribute(
-      'href',
-      '/admin/runs/ajob_1',
-    );
+    const linked = (label: string) =>
+      within(screen.getByText(label, { selector: 'dt' }).parentElement!).getByRole('link');
+    expect(linked('Task')).toHaveAttribute('href', '/admin/sessions/athr_1');
+    expect(linked('Task')).toHaveTextContent('athr_1');
+    expect(linked('Turn')).toHaveAttribute('href', '/admin/runs/ajob_1');
+    expect(linked('Turn')).toHaveTextContent('ajob_1');
     expect(screen.queryByText(/Attempt/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Every request of this terminal opening' }));
@@ -428,22 +494,32 @@ describe('admin measurements page', () => {
       run_id: 'run-1',
       interaction_id: 'aint_1',
     });
-    expect(within(samples()).getByText('Only')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(within(samples()).getByText('aint_1')).toBeInTheDocument();
     expect(
-      within(samples()).getByRole('button', { name: 'Remove filter: Interaction aint_1' }),
+      within(samples()).getByRole('button', { name: 'Remove the filter Interaction' }),
     ).toBeInTheDocument();
+    // Of this run still, so its timings stay.
+    expect(within(samples()).queryByText('From every run')).not.toBeInTheDocument();
+    expect(await timings()).toBeInTheDocument();
   });
 
   it('opens a sample a link names even when it is not on the page it read', async () => {
-    vi.mocked(getMeasurement).mockResolvedValue(detail({ measurement_id: 'msm_9' }));
+    const read = deferred<MeasurementDetail>();
+    vi.mocked(getMeasurement).mockReturnValue(read.promise);
     search.value = 'measurement=msm_9';
     render(<AdminMeasurementsPage />);
-    expect(await within(await drawnSamples()).findByText('Sample msm_9')).toBeInTheDocument();
+    const drawer = await screen.findByRole('dialog', { name: 'Sample msm_9' });
+    expect(within(drawer).getByRole('status')).toHaveTextContent('Loading the sample…');
+    await act(async () =>
+      read.resolve(detail({ measurement_id: 'msm_9', operation: 'files.open' })),
+    );
+    expect(drawer).toHaveAccessibleName('File opening · files.list');
     await screen.findByRole('table', { name: 'Where the time went' });
     expect(vi.mocked(getMeasurement).mock.calls[0][0]).toBe('msm_9');
 
-    fireEvent.click(within(samples()).getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByText('Sample msm_9')).not.toBeInTheDocument());
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('follows the address bar when a link changes it', async () => {
@@ -463,13 +539,16 @@ describe('admin measurements page', () => {
     );
     render(<AdminMeasurementsPage />);
     const empty = await within(await drawnSamples()).findByText(/No samples yet\./);
-    expect(empty).toHaveAttribute('title', 'no stored samples match this selection');
+    expect(empty.closest('[title]')).toHaveAttribute(
+      'title',
+      'no stored samples match this selection',
+    );
     expect(screen.queryByText('0 µs')).not.toBeInTheDocument();
 
-    chooseOption(within(samples()).getByLabelText('Operation'), 'File opening');
-    expect(
-      await within(samples()).findByText('No samples match these filters.'),
-    ).toBeInTheDocument();
+    chooseOperation('File opening');
+    expect(await within(samples()).findByText('No samples match')).toBeInTheDocument();
+    fireEvent.click(within(samples()).getByRole('button', { name: 'Clear filters' }));
+    expect(await within(samples()).findByText(/No samples yet\./)).toBeInTheDocument();
   });
 
   it('loads more samples after the last one it has', async () => {
@@ -502,13 +581,15 @@ describe('admin measurements page', () => {
     );
     render(<AdminMeasurementsPage />);
     const row = (
-      await within(await timings()).findByRole('rowheader', { name: 'File listing' })
+      await within(await timings()).findByRole('button', { name: 'File listing' })
     ).closest('tr')!;
-    const dashes = within(row).getAllByText('—');
+    const dashes = within(row)
+      .getAllByRole('cell')
+      .flatMap((cell) => within(cell).queryAllByText('—'));
     expect(dashes).toHaveLength(4);
     expect(dashes[0]).toHaveAttribute('title', expect.stringMatching(/nothing to compute/));
     expect(openAbout('Measurements')).toHaveTextContent(
-      'With fewer than 20 counted samples a median or p95 is only a rough figure.',
+      'With fewer than 20 counted samples a median or 95th percentile is only a rough figure.',
     );
   });
 
@@ -522,7 +603,7 @@ describe('admin measurements page', () => {
     const replace = vi.spyOn(window.history, 'replaceState');
     render(<AdminMeasurementsPage />);
     const picker = await within(await timings()).findByLabelText('Run');
-    expect(picker).toHaveTextContent('Sep 18, 5:30 AM EDT · all hosts');
+    expect(picker).toHaveTextContent('Sep 18, 5:30 AM EDT · all servers');
     expect(vi.mocked(summarizeProfilingRun).mock.calls[0][0]).toBe('run-2');
 
     chooseOption(picker, 'Sep 17, 6:00 AM EDT · host-a');
@@ -541,17 +622,15 @@ describe('admin measurements page', () => {
     );
     render(<AdminMeasurementsPage />);
     const lost = await screen.findByText(/3 samples were lost on this server/);
-    expect(lost).toHaveAttribute(
-      'title',
-      expect.stringMatching(/2 dropped with the queue full, 1 timed out.*not across every replica/),
-    );
+    expect(lost).toHaveTextContent(/: 2 dropped with the queue full, 1 timed out\.$/);
+    expect(lost).toHaveAttribute('title', expect.stringMatching(/not across every replica/));
   });
 
   it('reports a revoked session instead of keeping the records it already read', async () => {
     render(<AdminMeasurementsPage />);
     await sampleButton('File listing');
     vi.mocked(listMeasurements).mockRejectedValueOnce(new APIError('INVALID_TOKEN', 'no', 403));
-    chooseOption(within(samples()).getByLabelText('Operation'), 'File opening');
+    chooseOperation('File opening');
     await screen.findByText('Admin access required');
     expect(screen.queryByRole('button', { name: 'File listing' })).not.toBeInTheDocument();
   });
@@ -561,22 +640,26 @@ describe('admin measurements page', () => {
     await sampleButton('File listing');
     vi.mocked(listMeasurements).mockRejectedValueOnce(new APIError('SERVER_ERROR', 'boom', 500));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    await within(samples()).findByText(
-      'Server error. Please try again in a moment. The samples below are from the previous read.',
-    );
+    await within(samples()).findByText(/^Could not refresh\. Showing \d\d:\d\d\.$/);
+    expect(
+      within(samples()).getByText('Server error. Please try again in a moment'),
+    ).toBeInTheDocument();
     expect(await sampleButton('File listing')).toBeInTheDocument();
+    fireEvent.click(within(samples()).getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(within(samples()).queryByText(/^Could not refresh/)).not.toBeInTheDocument(),
+    );
   });
 
   it('drops the previous list when a new filter’s read fails, rather than showing it under the new one', async () => {
     render(<AdminMeasurementsPage />);
     await sampleButton('File listing');
     vi.mocked(listMeasurements).mockRejectedValueOnce(new APIError('list_failed', 'boom', 500));
-    chooseOption(within(samples()).getByLabelText('Operation'), 'File opening');
+    chooseOperation('File opening');
     await within(samples()).findByText('boom');
-    expect(
-      within(samples()).queryByRole('button', { name: 'File listing' }),
-    ).not.toBeInTheDocument();
-    expect(within(samples()).queryByText(/previous read/)).not.toBeInTheDocument();
+    expect(within(samples()).getByText('Could not load samples.')).toBeInTheDocument();
+    expect(within(samples()).queryByRole('table')).not.toBeInTheDocument();
+    expect(within(samples()).queryByText(/Could not refresh/)).not.toBeInTheDocument();
   });
 
   it('re-reads every panel on Refresh without losing the selection', async () => {
@@ -604,28 +687,41 @@ describe('measurement collection control', () => {
     vi.mocked(getProfilingControl).mockImplementation(async () => live);
   });
 
+  /** The page's title with the state, the switch, what is collected, and what is said of them. */
   function card(): HTMLElement {
-    return screen.getByRole('heading', { name: 'Measurement collection' }).closest('section')!;
+    const title = screen.getByRole('heading', { level: 1, hidden: true });
+    return title.closest('header')!.parentElement!.parentElement!;
   }
+
+  /** The switch, beside Refresh. */
+  function switches(): HTMLElement[] {
+    const all = within(card()).queryAllByRole('button', { hidden: true });
+    return all.filter((button) => !button.matches('[aria-label]'));
+  }
+
+  function dialog(): HTMLElement {
+    return screen.getByRole('dialog', { name: 'Turn on measurement' });
+  }
+
+  const server = () => within(dialog()).getByLabelText('Server');
 
   async function openForm(): Promise<void> {
     fireEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
-    await waitFor(() => expect(optionNames(screen.getByLabelText('Host'))).toContain('host-a'));
+    await waitFor(() => expect(optionNames(server())).toContain('host-a'));
   }
 
   function submit(): void {
-    fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Turn on' }));
   }
 
   it('says off and offers exactly one button, labelled Turn on, with the sync note in a tooltip and no diagnostics', async () => {
     render(<AdminMeasurementsPage />);
     await screen.findByRole('button', { name: 'Turn on' });
 
-    expect(within(card()).getByText('Measurement off')).toBeInTheDocument();
-    expect(within(card()).getAllByRole('button')).toHaveLength(1);
-    expect(within(card()).queryByRole('button', { name: /disable/i })).not.toBeInTheDocument();
+    expect(within(card()).getByText('Off')).toBeInTheDocument();
+    expect(switches()).toHaveLength(1);
 
-    expect(within(card()).getByText('Measurement off')).toHaveAttribute(
+    expect(within(card()).getByText('Off').parentElement).toHaveAttribute(
       'title',
       expect.stringMatching(/^The configuration reaches .*allow up to 30 seconds.*\.$/),
     );
@@ -639,7 +735,7 @@ describe('measurement collection control', () => {
 
   it.each<[ProfilingControlStatus, RegExp]>([
     ['unavailable', /not set up to switch it on here/],
-    ['unmanaged', /^Measurement set by deployment configuration$/],
+    ['unmanaged', /^Set by deployment configuration$/],
   ])('renders %s without a button at all, and says why', async (status, reason) => {
     // What the control plane answers for a deployment it cannot command.
     live = control({
@@ -652,12 +748,12 @@ describe('measurement collection control', () => {
     await within(card()).findByText(reason);
 
     if (status === 'unavailable')
-      expect(within(card()).getByText('Measurement unavailable')).toBeInTheDocument();
-    expect(within(card()).queryByText('Measurement off')).not.toBeInTheDocument();
-    expect(within(card()).queryAllByRole('button')).toHaveLength(0);
+      expect(within(card()).getByText('Unavailable')).toBeInTheDocument();
+    expect(within(card()).queryByText('Off')).not.toBeInTheDocument();
+    expect(switches()).toHaveLength(0);
   });
 
-  it('opens the inline form on Turn on, with every group on, no host chosen, and only enrolled online runners offered', async () => {
+  it('asks in a dialog on Turn on, with every group on, no server chosen, and only enrolled online ones offered', async () => {
     vi.mocked(getAgentRunnerHosts).mockResolvedValue(
       runnerPool({
         hosts: [
@@ -672,18 +768,23 @@ describe('measurement collection control', () => {
     render(<AdminMeasurementsPage />);
     await openForm();
 
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(startProfilingRun).not.toHaveBeenCalled();
     expect(screen.getByRole('checkbox', { name: 'Sandbox startup' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Terminal opening' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'File access' })).toBeChecked();
-    expect(screen.getByLabelText('Host')).toHaveTextContent('Choose a host…');
+    expect(server()).toHaveTextContent('Choose a server…');
     expect(screen.queryByLabelText('Duration')).not.toBeInTheDocument();
     // A draining runner is still offered.
-    const hosts = optionNames(screen.getByLabelText('Host'));
-    expect(hosts).toEqual(['Choose a host…', 'All hosts', 'host-a', 'host-b', 'draining-runner']);
+    const hosts = optionNames(server());
+    expect(hosts).toEqual([
+      'Choose a server…',
+      'All servers',
+      'host-a',
+      'host-b',
+      'draining-runner',
+    ]);
     expect(hosts).not.toContain('old-runner');
     expect(hosts).not.toContain('not-enrolled');
-    expect(within(card()).queryByRole('button', { name: /disable/i })).not.toBeInTheDocument();
   });
 
   it('turns on the chosen operations until turned off, with the revision it read', async () => {
@@ -704,7 +805,7 @@ describe('measurement collection control', () => {
     render(<AdminMeasurementsPage />);
     await openForm();
 
-    chooseOption(screen.getByLabelText('Host'), 'host-a');
+    chooseOption(server(), 'host-a');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Terminal opening' }));
     submit();
 
@@ -717,7 +818,7 @@ describe('measurement collection control', () => {
     expect(typeof body.request_id).toBe('string');
     expect(body.request_id.length).toBeGreaterThan(0);
 
-    expect(await within(card()).findByText('Measurement on')).toBeInTheDocument();
+    expect(await within(card()).findByText('On')).toBeInTheDocument();
     expect(within(card()).getByText('Sandbox startup, File access')).toBeInTheDocument();
     expect(within(card()).getByText('host-a')).toBeInTheDocument();
     expect(within(card()).getByText('since Sep 21, 6:00 AM EDT')).toBeInTheDocument();
@@ -729,7 +830,7 @@ describe('measurement collection control', () => {
     expect(screen.queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument();
   });
 
-  it('sends an all-hosts target as null when All hosts is the choice', async () => {
+  it('sends a null target when All servers is the choice', async () => {
     vi.mocked(startProfilingRun).mockImplementation(async () => {
       live = control({
         revision: 4,
@@ -742,20 +843,20 @@ describe('measurement collection control', () => {
     render(<AdminMeasurementsPage />);
     await openForm();
 
-    chooseOption(screen.getByLabelText('Host'), 'All hosts');
+    chooseOption(server(), 'All servers');
     submit();
 
     await waitFor(() => expect(startProfilingRun).toHaveBeenCalledTimes(1));
     expect(vi.mocked(startProfilingRun).mock.calls[0][0].target).toEqual({ host: null });
-    expect(await within(card()).findByText('All hosts')).toBeInTheDocument();
+    expect(await within(card()).findByText('All servers')).toBeInTheDocument();
   });
 
-  it('refuses a submission with no host or no group instead of guessing one', async () => {
+  it('refuses a submission with no server or no group instead of guessing one', async () => {
     render(<AdminMeasurementsPage />);
     await openForm();
 
     submit();
-    await screen.findByText(/Choose a host, or All hosts/);
+    await screen.findByText(/Choose a server, or All servers/);
     expect(startProfilingRun).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Sandbox startup' }));
@@ -774,16 +875,15 @@ describe('measurement collection control', () => {
     await openForm();
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'File access' }));
-    chooseOption(screen.getByLabelText('Host'), 'host-b');
+    chooseOption(server(), 'host-b');
     submit();
 
     await screen.findByText('measurement storage is unavailable');
     expect(screen.getByRole('checkbox', { name: 'File access' })).not.toBeChecked();
-    expect(screen.getByLabelText('Host')).toHaveTextContent('host-b');
+    expect(server()).toHaveTextContent('host-b');
     expect(screen.queryByLabelText('Duration')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Turn on' })).toBeInTheDocument();
-    expect(within(card()).getByText('Measurement off')).toBeInTheDocument();
-    expect(within(card()).queryByRole('button', { name: /disable/i })).not.toBeInTheDocument();
+    expectReady(within(dialog()).getByRole('button', { name: 'Turn on' }));
+    expect(within(card()).getByText('Off')).toBeInTheDocument();
   });
 
   it('retries an identical enable with the same request id instead of a second run', async () => {
@@ -795,7 +895,7 @@ describe('measurement collection control', () => {
       });
     render(<AdminMeasurementsPage />);
     await openForm();
-    chooseOption(screen.getByLabelText('Host'), 'host-a');
+    chooseOption(server(), 'host-a');
     submit();
     await screen.findByText(/Network error/);
 
@@ -830,8 +930,8 @@ describe('measurement collection control', () => {
     try {
       render(<AdminMeasurementsPage />);
       const turnOff = await screen.findByRole('button', { name: 'Turn off' });
-      expect(within(card()).getByText('Measurement on')).toBeInTheDocument();
-      expect(within(card()).getAllByRole('button')).toHaveLength(1);
+      expect(within(card()).getByText('On')).toBeInTheDocument();
+      expect(switches()).toHaveLength(1);
       expect(within(card()).queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument();
       press(turnOff);
 
@@ -847,7 +947,7 @@ describe('measurement collection control', () => {
         release();
       });
 
-      expect(await within(card()).findByText('Measurement off')).toBeInTheDocument();
+      expect(await within(card()).findByText('Off')).toBeInTheDocument();
       expect(within(card()).getByText('last run stopped Sep 21, 6:03 AM EDT')).toHaveAttribute(
         'title',
         'prun-1',
@@ -875,8 +975,8 @@ describe('measurement collection control', () => {
     vi.mocked(getProfilingControl).mockRejectedValue(new APIError('INVALID_TOKEN', 'no', 403));
     render(<AdminMeasurementsPage />);
     await screen.findByText('Admin access required');
-    expect(screen.queryByText('Measurement collection')).not.toBeInTheDocument();
-    expect(screen.queryByText('Measurement off')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Measurements' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Off')).not.toBeInTheDocument();
   });
 
   it('keeps the last successful read when a background poll fails, flagged as stale', async () => {
@@ -887,12 +987,12 @@ describe('measurement collection control', () => {
     expect(within(card()).queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    await within(card()).findByText('Measurement off');
+    await within(card()).findByText('Off');
 
     vi.mocked(getProfilingControl).mockRejectedValueOnce(new APIError('SERVER_ERROR', 'boom', 500));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await screen.findByText(/showing the last successful read/);
-    expect(within(card()).getByText('Measurement off')).toBeInTheDocument();
+    expect(within(card()).getByText('Off')).toBeInTheDocument();
     expectReady(within(card()).getByRole('button', { name: 'Turn on' }));
   });
 

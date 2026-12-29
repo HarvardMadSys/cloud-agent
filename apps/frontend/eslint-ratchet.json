@@ -11,7 +11,6 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/HostSettings.tsx",
-        "src/app/(agents)/admin/measurements/SamplesPanel.tsx",
         "src/components/features/agents/conversation/NativeQuestionPrompt.tsx",
         "src/components/features/agents/conversation/useNativeQuestions.ts"
       ],
@@ -41,7 +40,6 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/measurements/Timeline.tsx",
         "src/components/features/agents/composer/ComposerPlusMenu.tsx",
         "src/components/features/agents/conversation/recordedTurnOutputs.ts",
         "src/components/features/agents/sidebar/useConversationReadState.ts",
@@ -95,10 +93,6 @@
     {
       "files": ["src/components/features/agents/job-detail/JobComposer.tsx"],
       "rules": { "complexity": ["error", 29] }
-    },
-    {
-      "files": ["src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx"],
-      "rules": { "complexity": ["error", 31] }
     },
     {
       "files": [

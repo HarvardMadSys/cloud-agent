@@ -1,5 +1,7 @@
 'use client';
 
+import { Callout } from '@/components/ui/Callout';
+
 import { useAdminView } from '../adminKept';
 import { measurementWriter } from '../reads/measurements';
 import { number } from '../shared';
@@ -25,12 +27,13 @@ export function WriterLoss({ onDenied, refreshKey }: { onDenied: () => void; ref
     .map(([label, count]) => `${number(count)} ${label}`)
     .join(', ');
   return (
-    <p
-      className="text-xs leading-5 text-status-warning"
-      title={`${breakdown}. Counted by the server process that answered this page, not across every replica.`}
+    <Callout
+      as="p"
+      role="status"
+      title="Counted by the server process that answered this page, not across every replica."
     >
       {number(lost)} sample{lost === 1 ? ' was' : 's were'} lost on this server before they could be
-      stored.
-    </p>
+      stored: {breakdown}.
+    </Callout>
   );
 }

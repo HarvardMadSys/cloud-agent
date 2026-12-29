@@ -15,7 +15,6 @@ const ALLOWED: Record<string, string[]> = {
     'app/(agents)/admin/database/DatabaseBackup.tsx',
     'app/(agents)/admin/database/DatabaseExplorer.tsx',
     'app/(agents)/admin/database/PgAdminTools.tsx',
-    'app/(agents)/admin/measurements/MeasurementControlPanel.tsx',
     'app/(agents)/admin/sandboxes/useSandboxReview.ts',
     'app/(agents)/admin/settings/ApplicationSettings.tsx',
     'components/features/agents/conversation/ThreadActions.tsx',

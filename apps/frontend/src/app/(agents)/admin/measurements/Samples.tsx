@@ -1,0 +1,218 @@
+'use client';
+
+import { useCallback, useMemo } from 'react';
+
+import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
+import { linkFilter } from '@/components/features/admin/list/listFilters';
+import { ListArea, ListStale } from '@/components/features/admin/list/ListHead';
+import {
+  ListTable,
+  RowLine,
+  RowName,
+  type ListColumn,
+} from '@/components/features/admin/list/ListTable';
+import { listTime } from '@/components/features/admin/list/listTime';
+import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
+import { Section } from '@/components/ui/Section';
+import { listMeasurements, type MeasurementSummary } from '@/lib/api/adminMeasurements';
+
+import { useAdminView } from '../adminKept';
+import { LoadMore } from '../CursorList';
+import { samples } from '../reads/measurements';
+import { dateTime, timeTitle } from '../shared';
+import { useCursorPages } from '../useCursorPages';
+import { LISTED_OPERATIONS, operationLabel, operationName } from './present';
+import { SampleDrawer } from './SampleDrawer';
+import { SampleDuration, SampleResult } from './sampleParts';
+import {
+  EMPTY_SELECTION,
+  linkedFilters,
+  sampleFilters,
+  type MeasurementSelection,
+} from './selection';
+
+const ALL = 'all';
+const VIEWS = [
+  { value: ALL, label: 'All' },
+  ...LISTED_OPERATIONS.map((operation) => ({ value: operation, label: operationName(operation) })),
+];
+
+const sampleKey = (row: MeasurementSummary) => row.measurement_id;
+
+const columnsOf = (onOpen: (id: string) => void): ListColumn<MeasurementSummary>[] => [
+  {
+    key: 'operation',
+    label: 'Operation',
+    bones: ['w-32'],
+    cell: (row) => (
+      <>
+        <RowName reach onOpen={() => onOpen(row.measurement_id)}>
+          {operationLabel(row)}
+        </RowName>
+        <RowLine className={PHONE_LINE}>
+          <SampleResult of={row} />
+          {row.host_id ? ` · ${row.host_id}` : null}
+        </RowLine>
+      </>
+    ),
+  },
+  {
+    key: 'duration',
+    label: 'Duration',
+    end: true,
+    width: 'w-[12%] list-phone:w-[23%]',
+    cell: (row) => <SampleDuration of={row} />,
+  },
+  {
+    key: 'result',
+    label: 'Result',
+    folds: 'phone',
+    width: 'w-[18%] list-narrow:w-[21%]',
+    cell: (row) => <SampleResult of={row} />,
+  },
+  {
+    key: 'server',
+    label: 'Server',
+    folds: 'phone',
+    width: 'w-[18%]',
+    cell: (row) => <span className="text-muted">{row.host_id}</span>,
+  },
+  {
+    key: 'time',
+    label: 'Time',
+    end: true,
+    width: 'w-40 list-phone:w-[28%]',
+    bones: ['w-24'],
+    cell: (row) => (
+      <span
+        className="text-muted"
+        title={`${timeTitle(row.observed_at) ?? ''}\nReceived ${dateTime(row.received_at)}`}
+      >
+        {listTime(row.observed_at)}
+      </span>
+    ),
+  },
+];
+
+/** The view that the selection stands for: none for several operations, or one not listed. */
+function viewOf({ operation }: MeasurementSelection): string | null {
+  if (operation.length === 0) return ALL;
+  const [only] = operation;
+  return operation.length === 1 && LISTED_OPERATIONS.includes(only) ? only : null;
+}
+
+/** Every sample of the run, or of every run, newest first. One opens in a drawer. */
+export function Samples({
+  selection,
+  runId,
+  everyRun,
+  update,
+  onDenied,
+  refreshKey,
+  unsettled,
+}: {
+  selection: MeasurementSelection;
+  runId: string | null;
+  /** The link names records, wherever they are. */
+  everyRun: boolean;
+  update: (patch: Partial<MeasurementSelection>) => void;
+  onDenied: () => void;
+  refreshKey: number;
+  /** The list may still say that the run is gone, so no error about it is shown yet. */
+  unsettled: boolean;
+}) {
+  const filters = sampleFilters(selection, runId);
+  const list = useCursorPages({
+    first: useAdminView(samples, filters),
+    refreshKey,
+    next: async (after, { read_at }, signal) => ({
+      ...(await listMeasurements({ ...filters, after }, signal)),
+      read_at,
+    }),
+    merge: (previous, next) => ({
+      ...next,
+      measurements: [...previous.measurements, ...next.measurements],
+    }),
+    onDenied,
+  });
+  const { page } = list;
+  const error = unsettled ? null : list.error;
+  const rows = page?.measurements ?? null;
+  const open = selection.measurement;
+  const onOpen = useCallback((id: string) => update({ measurement: id }), [update]);
+  const columns = useMemo(() => columnsOf(onOpen), [onOpen]);
+  const linked = linkedFilters(selection);
+  const clear = () => update({ ...EMPTY_SELECTION, run: selection.run });
+
+  return (
+    <Section
+      id="samples-heading"
+      title="Samples"
+      ruled={false}
+      actions={everyRun ? <span className="text-[13px] text-muted">From every run</span> : null}
+    >
+      <ListArea>
+        <ListToolbar
+          views={{
+            items: VIEWS,
+            current: viewOf(selection),
+            onChange: (view) =>
+              update({ operation: view === ALL ? [] : [view], measurement: null }),
+          }}
+          filters={linked.map((filter) =>
+            linkFilter({
+              key: filter.key,
+              label: filter.label,
+              applied: filter.value,
+              onRemove: () => update({ ...filter.clear, measurement: null }),
+            }),
+          )}
+          onClearFilters={clear}
+        />
+        {page && error !== null ? (
+          <ListStale
+            readAt={page.read_at}
+            reason={error}
+            busy={list.reading}
+            onRetry={list.retry}
+          />
+        ) : null}
+        {/* Why there are none, in the server's words. */}
+        <div title={page?.empty_reason}>
+          <ListTable
+            // The rows of another run are gone at once, where those of another view are dimmed.
+            key={runId}
+            name="admin:measurements:samples"
+            label="Samples"
+            what="samples"
+            columns={columns}
+            rows={rows}
+            rowKey={sampleKey}
+            open={open}
+            onWalk={onOpen}
+            loading={page === null && (list.loading || unsettled)}
+            error={error}
+            onRetry={list.retry}
+            filtered={linked.length > 0 || selection.operation.length > 0}
+            onClearFilters={clear}
+            empty="No samples yet. Turn measurement on, then use a sandbox, open a terminal or browse files."
+            more={<LoadMore list={list} what="samples" className="pt-3" />}
+          />
+        </div>
+      </ListArea>
+
+      {open === null ? null : (
+        <SampleDrawer
+          id={open}
+          listed={rows?.find((row) => row.measurement_id === open)}
+          onOpening={(interaction_id) =>
+            update({ ...(runId ? { run: runId } : {}), interaction_id, measurement: null })
+          }
+          onClose={() => update({ measurement: null })}
+          onDenied={onDenied}
+          refreshKey={refreshKey}
+        />
+      )}
+    </Section>
+  );
+}

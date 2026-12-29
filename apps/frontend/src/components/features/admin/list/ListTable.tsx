@@ -170,11 +170,20 @@ const Tick = (props: {
   </label>
 );
 
-function OutlineRows<Row>({ columns, ticks }: { columns: ListColumn<Row>[]; ticks: boolean }) {
+function OutlineRows<Row>({
+  columns,
+  count,
+  ticks,
+}: {
+  columns: ListColumn<Row>[];
+  count: number;
+  ticks: boolean;
+}) {
   return (
     <>
-      {Array.from({ length: 8 }, (_, row) => (
-        <tr key={row} className={EDGES}>
+      {Array.from({ length: count }, (_, row) => (
+        // As in `DATA_ROW`, the last one has no hairline.
+        <tr key={row} className={`${EDGES} [&:last-child>*]:border-b-0`}>
           {ticks ? <td className={DATA_TD} /> : null}
           {columns.map((column, at) => (
             <td key={column.key} className={`${DATA_TD} ${columnClass(column)}`}>
@@ -351,6 +360,8 @@ interface ListTableProps<Row> extends TableProps<Row> {
   /** Null until they are read, for each search and filter anew. */
   rows: Row[] | null;
   loading: boolean;
+  /** How many grey rows stand for them. For a list whose length is known, so that nothing moves. */
+  outlineRows?: number;
   /** Why they could not be read. Beside rows from before, `ListStale` says it over them. */
   error?: string | null;
   onRetry?: () => void;
@@ -390,6 +401,7 @@ export function ListTable<Row>({
   what,
   rows,
   loading,
+  outlineRows = 8,
   error = null,
   onRetry,
   filtered = false,
@@ -426,7 +438,11 @@ export function ListTable<Row>({
         <table className={`${DATA_TABLE} table-fixed`}>
           <Head columns={table.columns} rows={[]} rowKey={table.rowKey} ticks={table.ticks} />
           <tbody>
-            <OutlineRows columns={table.columns} ticks={table.ticks !== undefined} />
+            <OutlineRows
+              columns={table.columns}
+              count={outlineRows}
+              ticks={table.ticks !== undefined}
+            />
           </tbody>
         </table>
       }
