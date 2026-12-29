@@ -30,7 +30,7 @@ describe('admin settings client', () => {
 
   it('keeps which setting a refused save named', async () => {
     const message =
-      'Invalid value for Status page URL (site.status_url). Use an http:// or https:// address without a fragment.';
+      'Invalid value for Status page (site.status_url). Use an http:// or https:// address without a fragment.';
     vi.spyOn(client, 'fetchWithAuth').mockResolvedValue(
       new Response(
         JSON.stringify({

@@ -115,7 +115,7 @@ the facts it is worded from. The checks and when each fails are listed once, in
 
 The response never holds a secret. For a secret setting it says only whether
 it is set; for a short credential, only its name. Required setup that is
-missing, such as the host and worker signing key, is not repeated here: the
+missing, such as the server signing key, is not repeated here: the
 setup notice at the foot of every admin page names it.
 
 ## Admin Settings
@@ -126,7 +126,7 @@ and workspace limits, and sandbox archives, stored in the Agent database. It is
 operator access: grant `agent.admin` only to people you trust to operate the
 deployment, because it edits the host signing key, the account settings
 (sign-up, approval, mail transport, administrator addresses) and the GitHub API
-URL that GitHub credentials are sent to. Saved credentials stay write-only.
+address that GitHub credentials are sent to. Saved credentials stay write-only.
 
 ### Editing settings
 
@@ -161,8 +161,8 @@ the drafts. Accounts and SSH
 keys, **Server setup**, provided models and the GitHub App are saved when you
 add or change them, without a review.
 
-The control plane builds sign-in callbacks and emailed links from **Web app
-URL**, never from the address a request came to. When it names another origin
+The control plane builds sign-in callbacks and emailed links from **Web
+address**, never from the address a request came to. When it names another origin
 than the one the console is open at, the field and the review say so. Saving is
 still allowed, because the console may be open at another address of the same
 app.
@@ -173,9 +173,13 @@ explains the setting. The setting's definition names that section as its `guide`
 (`page.md#section` under `docs/developer`), and a test checks that the section
 exists, so renaming a heading means updating the settings that link to it.
 
+**Search settings** finds a setting by its name, its description or its key. A
+renamed setting is still found by the name it had before (`former_label` in its
+definition).
+
 A saved credential is sent only where it was entered for. The SMTP password
 goes with the SMTP host, port and security, and the provider sign-in
-**Application secret** with the **Inference Base URL**: while one is saved, a
+**Application secret** with the **Base URL**: while one is saved, a
 change to where it goes must replace it, or remove it, in the same save. The
 editor asks for it at the credential's field before the review, and the API
 refuses such an update with `422 invalid_setting` naming the credential.
@@ -216,7 +220,7 @@ When a release narrows what a setting accepts, a saved value it refuses does not
 stop the listeners. Each logs `saved setting not applied as stored: …` once per
 settings revision, naming the key but never the value, and uses the built-in
 default. A signing key, encryption key or service token below a new minimum
-length stays in use until you replace it. A GitHub API URL that is not HTTPS,
+length stays in use until you replace it. A GitHub API address that is not HTTPS,
 or carries a user name, password, query or fragment, is kept instead of the
 default, which would send GitHub credentials somewhere you never chose: GitHub
 stays unavailable until you replace it. Save another
@@ -545,7 +549,7 @@ writes and arbitrary SQL, use pgAdmin.
 
 **Admin → Database → Download backup** saves a full backup of the Agent
 database to the administrator's computer. It is off until an administrator turns
-on **Allow database backup download** under **Settings → Operations → Database
+on **Backup download** under **Settings → Operations → Database
 tools**. The
 control plane runs `pg_dump --format=custom` against `AGENT_DATABASE_URL` and
 streams the archive to the browser without writing it to its own disk; the
@@ -617,7 +621,7 @@ Sign in with the email and password you chose. The server definition points to
 when you connect. pgAdmin imports that definition only once, so after changing
 either variable, edit the connection in pgAdmin.
 
-**Private pgAdmin URL** can only select a pgAdmin the deployment names: the
+**pgAdmin, private address** can only select a pgAdmin the deployment names: the
 bundled `http://pgadmin:5050`, or the scheme, host and port of
 `AGENT_PGADMIN_URL` or `AGENT_PGADMIN_BOOTSTRAP_URL` in the control plane's
 environment. Any other saved URL gets 503 without being contacted, because the
@@ -650,7 +654,7 @@ unavailable, check `docker compose logs pgadmin`. Before setup, the container is
 healthy and logs `Waiting for first-time setup in Admin -> Database.`; after
 setup, unreadable bootstrap storage or an unavailable PostgreSQL stops it. A
 setup that cannot write the bootstrap volume is recorded as failed: fix the
-volume and set up again. To turn access off, reset **Private pgAdmin URL**;
+volume and set up again. To turn access off, reset **pgAdmin, private address**;
 removing the profile keeps the volume.
 
 ## What a job does
@@ -800,11 +804,11 @@ in `agent_repo_grants`; reconnecting removes grants the user can no longer reach
 The composer, job creation, claims and workspace reads check repositories
 **as the user** through `/user/installations/{id}/repositories`, and only
 repositories the user can **push** to qualify. The answer is cached per user for
-**GitHub repository cache duration** (60 seconds by default; under Advanced on
-**Admin → Settings → Integrations**). Do not replace this
-check with an installation-token listing: GitHub can report an organization's
-installation to a collaborator who can see only one of its repositories, and the
-installation token would expose the rest.
+the time in **Keep GitHub repository lists for** (60 seconds by default; under
+Advanced on **Admin → Settings → Integrations**). Do not replace this check with
+an installation-token listing: GitHub can report an organization's installation
+to a collaborator who can see only one of its repositories, and the installation
+token would expose the rest.
 
 The user token stays in the control plane, encrypted with
 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`. GitHub App user tokens last eight hours,
@@ -1424,8 +1428,8 @@ licensed under CC BY 4.0, which requires attribution. Read
 [Open-Meteo's terms](https://open-meteo.com/en/terms) before you offer it. A
 commercial deployment must turn it off.
 
-**Turning it off.** It is on by default. Turn off **Local weather for the
-mascot** under **Admin → Settings → General → Mascot**. The control plane then
+**Turning it off.** It is on by default. Turn off **Local weather**
+under **Admin → Settings → General → Mascot**. The control plane then
 calls Open-Meteo for nobody, and `weather_enabled` in `GET /v1/agent/config` is
 false, so the web app does not show it.
 
@@ -1472,7 +1476,7 @@ Source: [`startEditor.ts`](../../apps/frontend/src/components/features/agents/vs
 
 ### Extensions
 
-Owners can use the VS Code extensions listed in **VS Code extensions**, under the
+Owners can use the VS Code extensions listed in **Extensions**, under the
 switch for VS Code: `publisher.name` for one, `publisher` for all of a
 publisher's, or `*` for any, separated by commas. The **Extensions** view
 recommends each one named. An installed extension that leaves the list stops
@@ -2089,7 +2093,7 @@ identity by itself.
 
 **Sandbox manager credential.** Each host has its own
 `AGENT_SANDBOX_MANAGER_TOKEN`, which no other host's sandbox manager accepts. The
-control plane derives it from the host and worker signing key and the host's
+control plane derives it from the server signing key and the host's
 name, and server setup writes it into the host's `.env`. It authorizes file,
 terminal, Git and session-lifecycle calls, is not a claim credential, and never
 enters a chat container. After the signing key changes, every host must be set up
@@ -2112,7 +2116,7 @@ administrator can skip registering the App by hand: **Admin → Settings →
 Integrations → Create the GitHub App** opens a setup page that posts a
 manifest to GitHub (GitHub's
 [App-manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)).
-The control plane builds the manifest from **Web app URL**: the connect
+The control plane builds the manifest from **Web address**: the connect
 callback below, the permissions under _App permissions_, and no webhook. The
 administrator picks the App's name, an organization they manage or their own
 account, and whether any account may install it (users who install it on
@@ -2120,7 +2124,7 @@ their own accounts need that). GitHub sends the browser back to
 `/admin/settings/github-app` with a one-time code, and the control plane
 exchanges it at `POST /app-manifests/{code}/conversions` and saves the App ID,
 client ID and secret, private key and installation URL in **one** settings
-write, with the App's bot as **Agent commit co-author** when GitHub names it.
+write, with the App's bot as **Commit co-author** when GitHub names it.
 The state is single-use and bound to the administrator, and the audit trail
 records `agent.source_control.github_app_created` and, for the settings write,
 `agent.settings.update`, both without a secret. Replacing
@@ -2159,7 +2163,7 @@ service user, with `chmod 600`. Alternatively, save an inline PEM in Admin
 Settings: it is encrypted and takes precedence over the mounted file. An inline
 `AGENT_GITHUB_APP_PRIVATE_KEY` is imported once, like the other initial imports.
 
-**The saved GitHub App ID decides whether GitHub is configured.** It is imported
+**The saved App ID decides whether GitHub is configured.** It is imported
 once from `AGENT_GITHUB_APP_ID`. The key path always has a default, and
 `/dev/null` is mounted there when there is no App. With the App ID set, a key
 that cannot be loaded (missing, empty, unreadable or invalid) does not stop the
@@ -2172,7 +2176,7 @@ control plane (issue #47):
 - The log has one `ERROR` event, `source_control_load_failed`, with a `reason`
   (`key_file_unreadable`, `key_missing`, `key_invalid`, `api_url_unusable`,
   `unexpected`) and, for a file, its path and the OS error. It repeats only when
-  the reason changes. `api_url_unusable` means the GitHub API URL is not an
+  the reason changes. `api_url_unusable` means the GitHub API address is not an
   `https://` address without a user name, password, query or fragment: every
   App request carries a credential, so none is sent until the URL is replaced.
   Queued jobs that cannot start also fire the `queue_not_starting` alert.
@@ -2377,7 +2381,7 @@ To turn it on:
    as well. `permitopen` limits only local TCP forwards: without the block, the
    key could still reach Unix sockets on that machine and listen on its
    loopback.
-4. Set **Agent commit co-author** under **Admin → Settings → Integrations**
+4. Set **Commit co-author** under **Admin → Settings → Integrations**
    (initially `AGENT_GITHUB_COAUTHOR`) to the App bot's noreply address.
 
 Nothing on the platform scans what goes through the relay; branch protection,
@@ -2496,7 +2500,7 @@ sharding.
 | `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. |
 | `AGENT_SANDBOX_IMAGE` | required | Image built from `Dockerfile.agent-sandbox`, or an equivalent deployment-owned image |
 | `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off and `/bin/false` as its script shell, or, for a vendor's release such as Muse Code, `curl`, which fetches only the HTTPS file pinned by digest: under the sandboxes' runtime on `bridge`, and on Docker's default runtime on any other network, which a Kata guest may not be able to use; the scripts and the check run with no network, under the sandboxes' runtime |
-| `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Agent package registry** in Admin → Settings → Agent versions. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
+| `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Package registry** in Admin → Settings → Agent versions. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
 | `AGENT_EGRESS_CHAT_NETWORK_POOL` | required | This deployment's RFC1918 IPv4 pool, one `/29` per active group bridge. Keep it disjoint from every other deployment's pool on the machine (of two that overlap, the host rules refuse the one installed later) and from the host's Docker, VPN and private-service routes |
 | `AGENT_EGRESS_DNS_SERVER` | required | The one IPv4 resolver sandboxes may use, on TCP and UDP 53, and the only exception to the protected ranges. Not loopback, and not inside the pool; see [Choosing the resolver](#choosing-the-resolver) |
 | `AGENT_EGRESS_PROTECTED_CIDRS` | none | Extra IPv4 blocks to refuse on top of the built-in ranges, such as an institution's services on public addresses. It can only add protection. Set the same value on the control plane, whose SSH server and model connection checks and MCP connections refuse these blocks too |
@@ -2506,7 +2510,7 @@ sharding.
 | `AGENT_HOST_SLOTS` | `3` | Turns at once until an admin sets a number in the server's settings; 2 to 128 |
 | `AGENT_RETAINED_DOCKER_DATA_ROOT` | `/var/lib/docker` | Expected daemon `DockerRootDir`. Keep the default; see [Retained Docker storage](#retained-docker-storage-on-a-host) |
 | `AGENT_HOST_STORAGE_PROBE` | `overlay_root` | Probe behind the **Storage** figure on a server's page; `off` turns it off. See [How full is the sandbox storage?](#how-full-is-the-sandbox-storage) |
-| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | `5120` | Bootstrap value for **Storage reserve for new sandboxes**, replaced by the admin setting after the first settings heartbeat. Below it, the host claims only turns of sandboxes it already holds; new chats and restores wait or go to another host. It is an admission guard, not a disk quota |
+| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | `5120` | Bootstrap value for **Free disk to keep**, replaced by the admin setting after the first settings heartbeat. Below it, the host claims only turns of sandboxes it already holds; new chats and restores wait or go to another host. It is an admission guard, not a disk quota |
 | `AGENT_SANDBOX_MCP_URL` | derived | Host only: the MCP-only relay URL as this host's sandboxes see it, derived from the MCP tunnel alias. Never point it at the full control API |
 | `AGENT_MCP_TUNNEL_*` | none | MCP-only listener destination and its own restricted SSH key and known-hosts; see `ENVIRONMENT.md` |
 
@@ -2588,7 +2592,7 @@ sudo KATA_STATIC_SANDBOX_RESOURCES=true KATA_DEFAULT_MEMORY_MIB=512 \
   is 2048 MiB), added to every VM on top of its container's limit for the guest
   kernel, its page tables and the Kata agent. The kernel's page descriptors
   alone need 64 MiB of it for every 4 GiB the VM has, so the smallest size that
-  works grows with **Container memory**. The installer refuses less than
+  works grows with **Memory**. The installer refuses less than
   256 MiB: Kata would boot its 2048 MiB default instead.
 
 They go into one drop-in, `config.d/cloud-agent-vm-boot.toml`, which `--check`
@@ -2613,7 +2617,7 @@ times, so only the differences between settings carry over:
   `docker start` returns, so the time to full memory is about the same either
   way. Static sizing buys memory a process can count on from its start, not a
   faster boot.
-- At 4 GiB of **Container memory**, 256 MiB worked with and without static
+- At 4 GiB of **Memory**, 256 MiB worked with and without static
   sizing. At 12 GiB, 512 MiB with hot-plug and 256 MiB with static sizing
   worked, but 256 MiB with hot-plug lost the guest's agent connection about
   50 s after start. Give it about 64 MiB more for every further 4 GiB.
@@ -2869,14 +2873,14 @@ counts there. A positive disk limit bounds the writable layer with
 **Set a disk limit on servers that run untrusted work.** A Kata sandbox's
 writable layer, workspace and installed files included, shares one disk with
 every other sandbox on the server, so without a limit one tenant can fill it for
-all. Set **Container disk** above 0 once the Docker data root is on XFS with
+all. Set **Disk** above 0 once the Docker data root is on XFS with
 project quotas. It is not enforced, but the control plane and runner log
 `agent_untrusted_sandbox_without_disk_quota` when an unlimited server gets an
 untrusted group, and the server's page shows **No container disk quota**.
 
 #### Restore points
 
-**Restore points per sandbox** on the same page is how many earlier states of a
+**Restore points** on the same page is how many earlier states of a
 sandbox's files a server keeps, one from before each run. 0, the default, turns
 it off: nothing is saved then. 20 is a good value to turn it on with. A server's
 own value lets you try it on one server first.
@@ -3473,7 +3477,7 @@ limit how many turns one user runs at once.
 
 #### Running turns per user
 
-**Admin → Settings → Operations → Running turns per user**
+**Admin → Settings → Operations → Running turns**
 (`turns.max_running_per_user`) is how many turns of one user may run at the same
 time. The default is `4`, and `0` sets no limit. It applies to every user
 without a limit of their own (below), administrators included, and to every
@@ -3512,7 +3516,7 @@ limit does not hold them back, although each uses a slot on its host.
 
 #### Queued turns per user
 
-**Admin → Settings → Operations → Queued turns per user**
+**Admin → Settings → Operations → Queued turns**
 (`turns.max_queued_per_user`) is how many turns of one user, administrators
 included, may wait to start at the same time. The default is `20`, and `0` sets
 no limit. A change applies to the next turn created, within about five seconds.
@@ -3934,7 +3938,7 @@ never create a blank replacement elsewhere.
 the sandbox writable layers is in use, in `df` terms. It covers the filesystem,
 not one chat; a stopped container still holds its repository, dependencies,
 changes and native session there. The same reading feeds
-**Storage reserve for new sandboxes** (default 5120 MiB): below it, the runner
+**Free disk to keep** (default 5120 MiB): below it, the runner
 claims only turns of sandboxes the host already holds. New chats and restores
 from a checkpoint stay queued for another host. The server's page gives the reason
 until the host reports enough room again, and the host logs
@@ -4910,7 +4914,7 @@ key flow
    single-use state for the owner, with a PKCE verifier only it holds
    (encrypted, ten minutes), and answers the provider's authorization page with
    `callback_url`, `code_challenge` and `code_challenge_method=S256` added. The
-   callback is `<web app URL>/settings/models/connected?state=…`.
+   callback is `<web address>/settings/models/connected?state=…`.
 2. At the provider, the owner signs up or signs in, and approves a key. The
    provider sends the browser back to the callback with a one-time `code`
    added, or with `error` if the owner declined.
@@ -4919,7 +4923,7 @@ key flow
    state for that owner and re-checks the setting and the owner's connections.
    It reserves the hourly checks for the configured models; models already on
    another of the owner's connections are skipped. Only then does it exchange
-   the code and the verifier at the key exchange URL: a JSON POST of `code`,
+   the code and the verifier at the key exchange address: a JSON POST of `code`,
    `code_verifier` and `code_challenge_method`, answered with `{"key": "…"}`.
    That call follows the same address rules as verification.
 4. The key is verified on each configured model. A connection named after the
@@ -4941,10 +4945,10 @@ without this cap one account sending back made-up codes could use up that
 allowance for every owner.
 
 Configure it under **Admin → Settings → Models → Provider sign-in**. Fill in
-the provider's name, its authorization page URL, its key exchange URL, the
-inference Base URL the connection uses, and up to sixteen model ids.
-Then register `<web app URL>/settings/models/connected` as an allowed callback
-with the provider. The web app URL (`AGENT_WEB_BASE_URL`) must be set, to the
+the provider's name, its authorization page, its key exchange address, the
+Base URL the connection uses, and up to sixteen model ids.
+Then register `<web address>/settings/models/connected` as an allowed callback
+with the provider. The web address (`AGENT_WEB_BASE_URL`) must be set, to the
 address people use: the owner always comes back to it, so a sign-in started at
 another address the deployment answers on first moves the browser to the same
 page there, where the owner signs in to Cloud Agent again. With any of these
@@ -5032,8 +5036,8 @@ saves is named after the provider, as a sign-in's is.
    meantime gets 409 `model_sign_in_in_progress`. It re-checks the owner's
    connections and reserves the hourly checks, as a sign-in does before its
    exchange.
-2. It asks the account creation URL for a key: a JSON POST of `application`,
-   the web app URL's host, and `handle`, with the application secret in
+2. It asks the account creation address for a key: a JSON POST of `application`,
+   the web address's host, and `handle`, with the application secret in
    `X-Application-Secret`, answered with `{"key": "…"}`. The handle is a random
    value made for the owner on their first setup and sent unchanged after, so
    the provider comes back to the account it made. Nothing else about the
@@ -5045,7 +5049,7 @@ saves is named after the provider, as a sign-in's is.
    however the setup ends, only by the setup that holds it, and lapses after
    ten minutes if the control plane stopped in the middle.
 
-To turn it on, set **Account creation URL** in the same section, and the
+To turn it on, set **Account creation address** in the same section, and the
 **Application secret**. The URL must be on the inference Base URL's origin,
 the only place the secret goes. With the secret unset or the URL elsewhere,
 nothing is offered. The authorization page and key exchange URLs are not used

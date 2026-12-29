@@ -1952,7 +1952,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `host_removed` (turns that can only run on a server that was removed, in none of the counts before), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`.",
+            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `host_removed` (turns that can only run on a server that was removed, in none of the counts before), `running`, and when the server signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`.",
             "title": "Queue",
             "type": "object"
           },
@@ -22257,6 +22257,18 @@
             "title": "Env",
             "type": "string"
           },
+          "former_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name the admin pages showed before, a search word.",
+            "title": "Former Label"
+          },
           "guide": {
             "description": "The guide section that explains the setting, as page.md#section.",
             "title": "Guide",
@@ -31463,6 +31475,18 @@
             ],
             "title": "Document",
             "type": "string"
+          },
+          "former_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name the admin pages showed before, a search word.",
+            "title": "Former Label"
           },
           "guide": {
             "anyOf": [
@@ -45624,7 +45648,7 @@
             "description": "Successful Response"
           },
           "409": {
-            "description": "No alert webhook URL is saved."
+            "description": "No alert webhook is saved."
           },
           "422": {
             "content": {

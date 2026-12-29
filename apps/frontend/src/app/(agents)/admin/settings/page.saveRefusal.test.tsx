@@ -71,7 +71,7 @@ function pool(): AgentRunnerHostPool {
       {
         key: 'sandbox_disk_mib',
         env: 'AGENT_SANDBOX_DISK_MIB',
-        label: 'Container disk',
+        label: 'Disk',
         description: 'Disk quota for new sandboxes. Zero disables the per-container quota.',
         unit: 'MiB',
         default: 0,
@@ -83,7 +83,7 @@ function pool(): AgentRunnerHostPool {
       {
         key: 'sandbox_memory_mib',
         env: 'AGENT_SANDBOX_MEMORY_MIB',
-        label: 'Container memory',
+        label: 'Memory',
         description: 'Memory limit for new sandboxes.',
         unit: 'MiB',
         default: 4096,
@@ -133,14 +133,14 @@ function openSandbox() {
   fireEvent.click(screen.getByRole('tab', { name: 'Sandbox' }));
 }
 
-const REFUSED = 'Container disk is above what a server allows.';
+const REFUSED = 'Disk is above what a server allows.';
 
 /** Leaves the review, so the tab has to say why. */
 async function refuseSave() {
   setLimit.mockRejectedValueOnce(new APIError('invalid_setting', REFUSED, 422));
-  await screen.findByLabelText('Container disk');
+  await screen.findByLabelText('Disk');
   fireEvent.click(screen.getByRole('button', { name: 'Edit Session resources' }));
-  const input = screen.getByLabelText('Container disk for all servers');
+  const input = screen.getByLabelText('Disk for all servers');
   fireEvent.change(input, { target: { value: '0' } });
   submit(input);
   const review = screen.getByRole('dialog', { name: 'Review changes' });

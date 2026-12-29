@@ -262,8 +262,8 @@ accounts.
 | `AGENT_LOCAL_SESSION_SECRET` | At least 32 random bytes. Keys the stored hashes of sessions, emailed tokens and abuse counters. The `keys` service generates it on a new installation with the bundled database. |
 | `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` | Required at startup. Encrypts personal model keys and other stored credentials, each in its own domain. A new deployment generates it into its settings. |
 | `AGENT_MODEL_CONNECTIONS_ENABLED` | On unless `0`, `false` or `no`. When off, no model can be set up and no new turn starts, on any connection. |
-| `AGENT_WEB_BASE_URL` | Seeds the **Web app URL** setting (Admin → Settings → General), which first-run setup also asks for. It is the only base for emailed links; a request's `Host` is never used. |
-| `AGENT_PUBLIC_API_URL` | Seeds the **Public API URL** setting, beside it: this API's public address, which OAuth callbacks name. |
+| `AGENT_WEB_BASE_URL` | Seeds the **Web address** setting (Admin → Settings → General), which first-run setup also asks for. It is the only base for emailed links; a request's `Host` is never used. |
+| `AGENT_PUBLIC_API_URL` | Seeds the **API address** setting, beside it: this API's public address, which OAuth callbacks name. |
 
 Everything else is under **Admin → Settings → Accounts**, imported once from
 its variable ([ENVIRONMENT.md](../../ENVIRONMENT.md)): public sign-up and
@@ -309,7 +309,7 @@ an administrator; add `--approve` to approve its application first, since
 only an approved account can administer. Each step is the audited action the
 administration API uses, with the actor `deployment-bootstrap`.
 
-An account whose proven email is on the **administrator email addresses**
+An account whose proven email is listed in the **Always administrators**
 setting (seeded by `AGENT_LOCAL_ADMIN_EMAILS`) is approved and made an
 administrator when it signs in. Proven means that a link sent to the address
 was followed (verification, an address change or a password reset), or that
@@ -373,7 +373,7 @@ under their own form, which stays the main way in, and the sign-in page shows
 it with the form rather than a moment later; where email and phone sign-up are
 both closed, it is the sign-up page's only button. The browser goes to the
 provider's authorization page, where the person signs in there and continues.
-The provider sends the browser back to `<web app URL>/sign-in/provider` with a
+The provider sends the browser back to `<web address>/sign-in/provider` with a
 one-time code, which the control plane exchanges for a signed token naming the
 person's account at the provider (its subject). It is the authorization code
 flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
@@ -423,11 +423,11 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   its id, in Admin and where deleting it asks for its identifier.
 
 Configure it under **Admin → Settings → Accounts → Sign-in provider**: the name
-the button shows, the authorization page URL, the token URL, the keys URL, the
+the button shows, the authorization page, the token address, the keys address, the
 issuer, and the client id (`cloud-agent` by default), and whether to **Approve
 new accounts**. Each URL must be HTTPS, without a
-query or fragment. Register `<web app URL>/sign-in/provider` with the provider
-as an allowed redirect, exactly. The web app URL must be set too, to the
+query or fragment. Register `<web address>/sign-in/provider` with the provider
+as an allowed redirect, exactly. The web address must be set too, to the
 address people use: the browser always comes back to it, so a sign-in started
 at another address the deployment answers on first moves the browser to the
 same page there. With any of
@@ -482,7 +482,7 @@ off. Only `link` and `operator` prove
 a mailbox, which the administrator address list and the signup domain list
 require.
 
-**Require email verification** (Admin → Settings → Accounts, on by default)
+**Verify email addresses** (Admin → Settings → Accounts, on by default)
 decides how a new email address is verified. Off, sign-up accepts it at once,
 as `policy`, and sends no link, so sign-up works without mail; the address
 proves nothing until a link sent to it is followed. Accounts created while it

@@ -9,6 +9,7 @@ def _ses_template(
     key: str,
     label: str,
     *,
+    former_label: str,
     env: str,
     description: str = "0 means no template. Verification and password reset are required.",
     guide: str = "",
@@ -17,6 +18,7 @@ def _ses_template(
     return Setting(
         key,
         label,
+        former_label=former_label,
         default=0,
         minimum=0,
         maximum=2**31 - 1,
@@ -37,7 +39,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "accounts.email_provider",
-                    "Email provider",
+                    "Send email with",
+                    former_label="Email provider",
                     default="smtp",
                     choices={"smtp": "SMTP", "tencent_ses": "Tencent SES"},
                     keep_refused_saved_value=True,
@@ -104,19 +107,22 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "accounts.tencent_ses_from_email",
-                    "Tencent SES sender address",
+                    "Sender address",
+                    former_label="Tencent SES sender address",
                     default="",
                     env="AGENT_TENCENT_SES_FROM_EMAIL",
                 ),
                 Setting(
                     "accounts.tencent_ses_from_name",
-                    "Tencent SES sender name",
+                    "Sender name",
+                    former_label="Tencent SES sender name",
                     default="",
                     env="AGENT_TENCENT_SES_FROM_NAME",
                 ),
                 Setting(
                     "accounts.tencent_ses_region",
-                    "Tencent SES region",
+                    "Region",
+                    former_label="Tencent SES region",
                     default="ap-guangzhou",
                     choices={"ap-guangzhou": "Guangzhou", "ap-hongkong": "Hong Kong"},
                     env="AGENT_TENCENT_SES_REGION",
@@ -129,12 +135,14 @@ PAGE = SettingsPage(
             (
                 _ses_template(
                     "accounts.tencent_ses_template_verification",
-                    "Tencent SES verification template ID",
+                    "Verify address",
+                    former_label="Tencent SES verification template ID",
                     env="AGENT_TENCENT_SES_TEMPLATE_VERIFICATION",
                 ),
                 _ses_template(
                     "accounts.tencent_ses_template_verification_code",
-                    "Tencent SES verification template with code ID",
+                    "Verify address with a code",
+                    former_label="Tencent SES verification template with code ID",
                     env="AGENT_TENCENT_SES_TEMPLATE_VERIFICATION_CODE",
                     description=(
                         "A template that also shows a six-digit code. 0 means none: verification "
@@ -144,27 +152,32 @@ PAGE = SettingsPage(
                 ),
                 _ses_template(
                     "accounts.tencent_ses_template_password_reset",
-                    "Tencent SES password reset template ID",
+                    "Reset password",
+                    former_label="Tencent SES password reset template ID",
                     env="AGENT_TENCENT_SES_TEMPLATE_PASSWORD_RESET",
                 ),
                 _ses_template(
                     "accounts.tencent_ses_template_approval",
-                    "Tencent SES approval template ID",
+                    "Approved",
+                    former_label="Tencent SES approval template ID",
                     env="AGENT_TENCENT_SES_TEMPLATE_APPROVAL",
                 ),
                 _ses_template(
                     "accounts.tencent_ses_template_rejection",
-                    "Tencent SES rejection template ID",
+                    "Declined",
+                    former_label="Tencent SES rejection template ID",
                     env="AGENT_TENCENT_SES_TEMPLATE_REJECTION",
                 ),
                 _ses_template(
                     "accounts.tencent_ses_template_admin_signup",
-                    "Tencent SES new application template ID",
+                    "New application",
+                    former_label="Tencent SES new application template ID",
                     env="AGENT_TENCENT_SES_TEMPLATE_ADMIN_SIGNUP",
                 ),
                 _ses_template(
                     "accounts.tencent_ses_template_notice",
-                    "Tencent SES plain notice template ID",
+                    "Plain notice",
+                    former_label="Tencent SES plain notice template ID",
                     env="AGENT_TENCENT_SES_TEMPLATE_NOTICE",
                 ),
             ),
@@ -175,7 +188,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "accounts.sms_provider",
-                    "Text message provider",
+                    "Send text messages with",
+                    former_label="Text message provider",
                     default="none",
                     choices={"none": "Nothing", "tencent": "Tencent SMS"},
                     env="AGENT_LOCAL_SMS_PROVIDER",
@@ -187,26 +201,30 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "accounts.tencent_sms_app_id",
-                    "Tencent SMS application ID",
+                    "Application ID",
+                    former_label="Tencent SMS application ID",
                     default="",
                     env="AGENT_TENCENT_SMS_SDK_APP_ID",
                 ),
                 Setting(
                     "accounts.tencent_sms_sign_name",
-                    "Tencent SMS signature",
+                    "Signature",
+                    former_label="Tencent SMS signature",
                     default="",
                     env="AGENT_TENCENT_SMS_SIGN_NAME",
                 ),
                 Setting(
                     "accounts.tencent_sms_template_id",
-                    "Tencent SMS template ID",
+                    "Template ID",
+                    former_label="Tencent SMS template ID",
                     default="",
                     env="AGENT_TENCENT_SMS_TEMPLATE_ID",
                     description="An approved template taking the code and its lifetime in minutes.",
                 ),
                 Setting(
                     "accounts.tencent_sms_region",
-                    "Tencent SMS region",
+                    "Region",
+                    former_label="Tencent SMS region",
                     default="ap-guangzhou",
                     env="AGENT_TENCENT_SMS_REGION",
                 ),
@@ -218,21 +236,24 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "accounts.tencent_secret_id",
-                    "Tencent Cloud SecretId",
+                    "SecretId",
+                    former_label="Tencent Cloud SecretId",
                     default="",
                     secret=True,
                     env="AGENT_TENCENT_CLOUD_SECRET_ID",
                 ),
                 Setting(
                     "accounts.tencent_secret_key",
-                    "Tencent Cloud SecretKey",
+                    "SecretKey",
+                    former_label="Tencent Cloud SecretKey",
                     default="",
                     secret=True,
                     env="AGENT_TENCENT_CLOUD_SECRET_KEY",
                 ),
                 Setting(
                     "accounts.tencent_token",
-                    "Tencent Cloud session token",
+                    "Session token",
+                    former_label="Tencent Cloud session token",
                     default="",
                     secret=True,
                     env="AGENT_TENCENT_CLOUD_TOKEN",

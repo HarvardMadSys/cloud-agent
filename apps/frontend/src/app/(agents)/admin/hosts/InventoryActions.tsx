@@ -14,7 +14,7 @@ import { buttonClass, primaryClass } from './compute-ui';
 
 /** The text of the notice under the inventory, and of the tooltip, when no key is set. */
 export const NO_SECRET_STORE =
-  'Set the compute credential encryption key, under Settings → Operations → Advanced, to add servers.';
+  'Set the server credential key, under Settings → Operations → Advanced, to add servers.';
 
 /** What Add server says when the latest read of the providers failed. */
 export const PROVIDERS_UNREAD =
