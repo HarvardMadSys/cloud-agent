@@ -27,15 +27,16 @@ the statements of :mod:`cloud_agent.storage._sql.sandbox_transitions`.
 The other causes end turns that wait in the queue. They have no attempt and are often several.
 :func:`end_turns` takes them too:
 
-===============  =========  ================================
-Cause            The turns  The goal
-===============  =========  ================================
-StoppedInQueue   Cancelled  Pauses if the turn was its round
-ChatsDeleted     Cancelled  Its caller pauses it
-AccessEnded      Cancelled  Its caller pauses it
-RoundsWithdrawn  Cancelled  Its caller writes it
-ContextLost      Failed     Pauses if a turn failed
-===============  =========  ================================
+================  =========  ================================
+Cause             The turns  The goal
+================  =========  ================================
+StoppedInQueue    Cancelled  Pauses if the turn was its round
+ChatsDeleted      Cancelled  Its caller pauses it
+AccessEnded       Cancelled  Its caller pauses it
+RoundsWithdrawn   Cancelled  Its caller writes it
+ContextLost       Failed     Pauses if a turn failed
+ContextFoundLost  Failed     Pauses if a turn failed
+================  =========  ================================
 
 Both functions run in their caller's transaction and write the turn, its attempt, its chat's
 membership and group, the goal, the turns queued behind it, the messages sent into it, the host's
@@ -51,8 +52,8 @@ The ends of a running turn differ in three ways that nobody chose. Each is kept 
 - The reaper decides by a membership that it read without a lock, and looks again when its write
   finds nothing.
 
-Other turns that end in the queue are still written elsewhere:
-``tests/unit/test_job_state_transitions.py`` lists every statement that writes a turn's state.
+Nothing else ends a turn: ``tests/unit/test_job_state_transitions.py`` lists every statement that
+writes a turn's state.
 """
 
 from __future__ import annotations
@@ -76,6 +77,7 @@ from cloud_agent.domain.execution import (
 )
 from cloud_agent.domain.goals import GoalReportEnvelope
 from cloud_agent.domain.pending_messages import QUEUE_PAUSED_FAILED
+from cloud_agent.domain.sandbox_group import GroupState
 from cloud_agent.domain.turn_endings import (
     CONTEXT_LOST,
     Ending,
@@ -100,11 +102,7 @@ from cloud_agent.storage._sql.goals import (
     goal_after_terminal,
 )
 from cloud_agent.storage._sql.hosts import release_host_slot
-from cloud_agent.storage._sql.jobs import (
-    ChangedTurn,
-    fail_discontinuous_follow_ups,
-    lock_conversation_by_job,
-)
+from cloud_agent.storage._sql.jobs import lock_conversation_by_job
 from cloud_agent.storage._sql.pending_messages import HAND_OVER_AGAIN_SQL, PAUSE_QUEUE_SQL
 from cloud_agent.storage._sql.residency_ends import release_due_residencies
 from cloud_agent.storage._sql.rows import load_json
@@ -245,8 +243,33 @@ class ContextLost:
     why: str = CONTEXT_LOST
 
 
+@dataclass(frozen=True, slots=True)
+class ContextFoundLost:
+    """Chats may have lost their context or their group without an end of their queued turns.
+
+    Failing a turn writes its conversation's activity time, so the conversations are locked here
+    first, in id order and ``SKIP LOCKED``. A caller that ends a turn has locked its own already, and
+    one that somebody else holds is left to the next sweep.
+    """
+
+    #: Only the chat whose queued turn follows this one. ``None`` for the sweep, which finds the
+    #: rest, such as a Fork sibling's queued turns.
+    parent_job_id: str | None = None
+
+
 #: Why turns end that wait in the queue.
-type QueuedCause = StoppedInQueue | ChatsDeleted | AccessEnded | RoundsWithdrawn | ContextLost
+type QueuedCause = (
+    StoppedInQueue | ChatsDeleted | AccessEnded | RoundsWithdrawn | ContextLost | ContextFoundLost
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ChangedTurn:
+    """A turn whose state a call wrote."""
+
+    job_id: str
+    thread_id: str
+    state: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,6 +314,8 @@ async def end_turns(conn: Any, cause: Finished | QueuedCause) -> Ended | list[Ch
             return await _withdraw_rounds(conn, cause)
         case ContextLost():
             return await _fail_without_context(conn, cause)
+        case ContextFoundLost():
+            return await _fail_discontinuous(conn, cause)
 
 
 @overload
@@ -388,7 +413,7 @@ async def _fail_turns_behind(
     """Fail the turns behind an ended one that can never run."""
     if ending.chat_ends is not None:
         return await _fail_without_context(conn, ContextLost(thread_id, ending.chat_ends))
-    return await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
+    return await _fail_discontinuous(conn, ContextFoundLost(job_id))
 
 
 async def _tell_goal(
@@ -873,7 +898,7 @@ async def _stop_in_queue(conn: Any, cause: StoppedInQueue) -> list[ChangedTurn]:
         state=CANCELLED,
         detail="the automatic round was cancelled before it ran",
     )
-    failed = await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
+    failed = await _fail_discontinuous(conn, ContextFoundLost(job_id))
     return [ChangedTurn(job_id, thread_id, CANCELLED), *failed]
 
 
@@ -960,3 +985,63 @@ async def _pause_goal_without_context(conn: Any, cause: ContextLost) -> None:
         "context_lost",
         f"no round can run because {cause.why}",
     )
+
+
+#: The conversations with a queued turn that cannot keep its native session:
+#: the chat's context or its group is lost. ``$1`` narrows it to the children
+#: of one turn.
+_DISCONTINUOUS_THREADS_SQL = f"""
+    SELECT DISTINCT child.thread_id
+    FROM agent_jobs child
+    JOIN agent_jobs parent ON parent.id = child.parent_job_id
+    JOIN agent_thread_sandbox_memberships m ON m.thread_id = child.thread_id
+    JOIN agent_sandboxes g ON g.id = m.sandbox_id
+    WHERE child.state = 'queued'
+      AND ($1::text IS NULL OR parent.id = $1)
+      AND (
+            m.context_status = 'lost' OR m.native_state = 'lost'
+            OR g.state = {GroupState.LOST.sql}
+      )
+"""
+
+
+async def _fail_discontinuous(conn: Any, cause: ContextFoundLost) -> list[ChangedTurn]:
+    """Fail queued turns that cannot preserve native continuity.
+
+    A chat whose own context or whose group is lost is never claimed again.
+    """
+    candidates = await conn.fetch(_DISCONTINUOUS_THREADS_SQL, cause.parent_job_id)
+    if not candidates:
+        return []
+    held = await conn.fetch(
+        "SELECT id FROM agent_threads WHERE id = ANY($1::text[]) "
+        "ORDER BY id FOR NO KEY UPDATE SKIP LOCKED",
+        [row["thread_id"] for row in candidates],
+    )
+    if not held:
+        return []
+    invalid = await conn.fetch(
+        f"""
+            WITH invalid_threads AS ({_DISCONTINUOUS_THREADS_SQL})
+            UPDATE agent_jobs pending
+            SET state = 'failed',
+                detail = 'not run because the chat''s sandbox was lost',
+                updated_at = NOW()
+            FROM invalid_threads invalid
+            WHERE pending.thread_id = invalid.thread_id
+              AND pending.thread_id = ANY($2::text[])
+              AND pending.state = 'queued'
+            RETURNING pending.id, pending.thread_id
+            """,
+        cause.parent_job_id,
+        [row["id"] for row in held],
+    )
+    failed_threads = sorted({str(row["thread_id"]) for row in invalid})
+    if failed_threads:
+        await conn.execute(
+            PAUSE_GOALS_SQL,
+            failed_threads,
+            "context_lost",
+            "the conversation's session is gone; it cannot be resumed from a transcript",
+        )
+    return [ChangedTurn(row["id"], row["thread_id"], FAILED) for row in invalid]

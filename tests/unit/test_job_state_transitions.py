@@ -29,7 +29,7 @@ SITES = (
     # Each of these is ``WHERE ... state = 'queued'``.
     (LEDGER, "_withdraw_rounds", {QUEUED}, {CANCELLED}),
     (LEDGER, "_fail_without_context", {QUEUED}, {FAILED}),
-    ("_sql/jobs.py", "fail_discontinuous_follow_ups", {QUEUED}, {FAILED}),
+    (LEDGER, "_fail_discontinuous", {QUEUED}, {FAILED}),
     (LEDGER, "_cancel_with_chats", {QUEUED}, {CANCELLED}),
     (LEDGER, "_cancel_with_access", {QUEUED}, {CANCELLED}),
     # ``request_cancel`` cancels a queued turn; a running one is only flagged.

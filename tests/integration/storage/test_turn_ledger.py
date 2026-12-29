@@ -14,7 +14,9 @@ from cloud_agent.storage._sql.jobs import lock_conversation_by_job
 from cloud_agent.storage._sql.turn_ledger import (
     RUNNING_TURN_SQL,
     AccessEnded,
+    ChangedTurn,
     ChatsDeleted,
+    ContextFoundLost,
     ContextLost,
     Ended,
     Finished,
@@ -31,8 +33,6 @@ from cloud_agent_shared.sandbox_restore import CHECKPOINT_INVALID_RELEASE_REASON
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
-
-    from cloud_agent.storage._sql.jobs import ChangedTurn
 
 _TURN = ("cancel_requested", "stop_reason", "detail", "settled_outcome")
 
@@ -320,3 +320,16 @@ async def test_a_lost_context_names_the_queued_turns_of_its_chat(scene: _Scene) 
     await _another_chat(scene)
     ended = await _ends_queued(scene, ContextLost(scene.chat))
     assert ended == dict.fromkeys(behind, "failed")
+
+
+@pytest.mark.parametrize("scoped", [False, True])
+async def test_a_context_found_lost_names_the_queued_turns_of_its_chat(
+    scene: _Scene, scoped: bool
+) -> None:
+    await scene.later_turn("admitted")
+    behind = await _two_behind(scene)
+    await _another_chat(scene)
+    await scene.sandbox_lost()
+    cause = ContextFoundLost(scene.turn["id"]) if scoped else ContextFoundLost()
+    assert await _ends_queued(scene, cause) == dict.fromkeys(behind, "failed")
+    assert await _ends_queued(scene, cause) == {}
