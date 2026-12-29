@@ -8,11 +8,11 @@
 
 The set of programs is right and almost no code is dead. Three things are wrong:
 
-1. **Decisions without an owner.** Ten statements in seven modules end a turn. Four loops work out what a conversation does next. Each feature opens a chat's files, maps errors and caches reads in its own way.
+1. **Decisions without an owner.** Ten statements in seven modules end a turn or put it back in the queue. Four loops work out what a conversation does next. Each feature opens a chat's files, maps errors and caches reads in its own way.
 2. **Imports against the layers.** 104 of 4,482 pairs of modules: 32 of 3,194 in the control plane and 72 of 1,288 on the host. In the web app no order is written down, and 30 of its 44 folders are in one import cycle.
 3. **Parts with too many jobs.** `ChatSandboxManager` has 81 public methods. `application/` holds 79 modules in one folder. Two host programs work on the same container.
 
-This is a targeted refactor and no rewrite. Behaviour stays the same except where this document names a change.
+This is a targeted refactor. Behaviour stays the same except where this document names a change.
 
 ## The programs
 
@@ -67,7 +67,7 @@ The picture leaves out three things:
 A module imports only from its own layer and the layers below it. Packages in one layer do not form a cycle.
 
 ```text
-WEB            routes > features > data (one resource store) > domain > ui > platform (API client)
+WEB            app (routes) > features > data (one resource store) > domain > ui > platform (API client)
 
 CONTROL PLANE  one main process, three relay processes
  routes        owner, admin and worker API; relays
@@ -103,7 +103,7 @@ Most are one type or one function in the wrong place.
 | `settings` to `domain`, `accounts`, `ports` (6), and to `source_control` (1) | The registry imports each owner's list of settings | Owners hand their lists to the registry at assembly |
 | `accounts` to `application`, `storage` (4) | Two command-line programs | They move to `deployment/` |
 | Three single ones (3) | `storage` to `goals`, `mcp` to `application`, `schemas` to `ports` | One type or function moves down |
-| Host, `containers` upward (27) | The container manager installs CLIs, names checkpoints and builds the network guard | See [The container](#the-host) |
+| Host, `container` upward (27) | The container manager installs CLIs, names checkpoints and builds the network guard | See [The container](#the-host) |
 | Host, `agents` and the rest upward (45) | Mostly plain data declared beside the code that uses it. 34 of the host's 72 are for types only | The data moves down |
 
 
@@ -126,7 +126,7 @@ Most are one type or one function in the wrong place.
 
 ### The end of a turn
 
-`end_turns` and `requeue_turn` take rows that their caller has locked, since the ways differ: a fence for the runner, `SKIP LOCKED` for expired leases, `NOWAIT` for a withdrawn goal round. They write in the order that `storage/__init__.py` documents. The reason an attempt ended is stored on the attempt, so a claim no longer reads it from the events. The [vocabulary](../../developer/code-structure.md#vocabulary) explains attempt, member and group. A prompt is *admitted* when it is given to the agent CLI, and a turn *settles* when the control plane has stored the state in which the turn left the CLI's session.
+`end_turns` and `requeue_turn` take rows that their caller has locked, since the ways differ: a fence for the runner, `SKIP LOCKED` for expired leases, `NOWAIT` for a withdrawn goal round. They write in the order that `storage/__init__.py` documents. The reason an attempt ended is stored on the attempt, so a claim no longer reads it from the events. The [vocabulary](../../developer/code-structure.md#vocabulary) explains attempt, member, group and residency. A prompt is *admitted* when it is given to the agent CLI, and a turn *settles* when the control plane has stored the state in which the turn left the CLI's session.
 
 | Cause | The turn becomes | Its attempt | Its sandbox member | Its goal |
 |---|---|---|---|---|
@@ -144,13 +144,13 @@ Most are one type or one function in the wrong place.
 
 The host reports what happened, as a code with a sentence for the owner. The control plane decides whether to try again. Today the host decides that for some reasons.
 
-**One change of behaviour.** A settlement also stores the outcome that the host has decided. The finish follows once the turn's events are uploaded, as today. If the lease lapses between the two, the reaper applies the stored outcome, with the goal report unavailable. Today it fails a turn whose agent had completed it. If a message that was sent into the turn has no stored event yet, the queue pauses as today, so the agent does not get it twice.
+**One change of behaviour.** A settlement also stores the outcome that the host has decided. The finish follows once the turn's events are uploaded, as today. If the lease lapses between the two, the reaper, the loop that ends attempts whose lease has expired, applies the stored outcome, with the goal report unavailable. Today it fails a turn whose agent had completed it. If a message that was sent into the turn has no stored event yet, the queue pauses as today, so the agent does not get it twice.
 
 ### What a conversation does next
 
 `advance(thread_id)` runs after the commit, sends a waiting message or judges the goal, and returns the turn it started. A mark for each conversation says only when to look. The transaction that creates the work writes it, only when a message waits or a goal is active. It has a counter, and is cleared only if the counter has not moved. Goal wakeups keep their rows, because an owner's edit and the end of a round can both be pending and decide differently.
 
-One sweep reads turns, messages and goals, never only the marks, so a missing mark costs a delay and no work. It replaces four loops.
+One sweep reads turns, messages and goals, never only the marks, so a missing mark delays work and loses none. It replaces four loops.
 
 A failure of `advance` is logged and left to the sweep. It never becomes the answer to a request whose turn has ended.
 
@@ -228,7 +228,7 @@ One store keeps what is read, by resource and owner, and the change feed refresh
 
 ## What goes
 
-No program reads these, so they go: unused functions and constants, resets of goal reports that are always empty, columns that only the baseline migration names, the tables `agent_native_session_edges` and `agent_model_connection_scan_keys`, and `ProcessBackend`, which moves to the tests that use it.
+No program reads these, so they go: unused functions and constants, resets of goal reports that are always empty, columns that only the baseline migration names, and the tables `agent_native_session_edges` and `agent_model_connection_scan_keys`. `ProcessBackend`, which the host builds only for a test setting, moves to the tests that use it.
 
 ## Open decisions
 
