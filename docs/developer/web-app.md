@@ -2718,6 +2718,18 @@ a `ReadNotice`, which says so when the page still shows the answer from before.
 A list read page by page is a `CursorList`, or has an `OffsetPager` where the
 page is an offset into it. Its filters are kept in the address by `useQueryFilters`.
 
+Values that an administrator changes use the parts in
+[`features/admin/values`](../../apps/frontend/src/components/features/admin/values).
+[`useValueEditor`](../../apps/frontend/src/components/features/admin/values/useValueEditor.ts)
+holds the unsaved changes of one editor. It knows a setting by its document and
+key, and saves through one function of the type `Save`
+([`types.ts`](../../apps/frontend/src/components/features/admin/values/types.ts)),
+so it does not know where a value is stored. `SettingRow` is one setting, whose
+control can always be edited. `ValueEditing` adds the bar of unsaved changes,
+the review before a save, Undo after it, and the question before the page is
+left. What a setting needs beside its value, such as a unit, the names of its
+choices or what follows from a change, is a field of `SettingField`.
+
 What parts and pages do is shared too:
 
 | For | Use | Note |

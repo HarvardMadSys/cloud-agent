@@ -1,0 +1,220 @@
+'use client';
+
+import { useEffect, useLayoutEffect, useRef, type ClipboardEvent, type Ref } from 'react';
+
+import { AmountField } from '@/components/ui/AmountField';
+import { ListField } from '@/components/ui/ListField';
+import { Select } from '@/components/ui/Select';
+import { Switch } from '@/components/ui/Switch';
+
+import type { SettingField, SettingValue } from './types';
+import { valueInWords } from './words';
+
+export interface ControlProps {
+  field: SettingField;
+  /** What the page shows: what is entered, else what is saved. */
+  value: SettingValue;
+  saved: SettingValue;
+  /** What is entered, undefined where nothing is. */
+  draft: SettingValue | null | undefined;
+  onChange: (value: SettingValue | null) => void;
+  onUndo: () => void;
+  id: string;
+  'aria-describedby'?: string;
+  'aria-invalid'?: boolean;
+}
+
+/**
+ * A text on one line. A text with several lines, which a field of one line would run together, gets
+ * the field that keeps them: a private key is pasted into the same place as a password.
+ */
+function TextControl({
+  field,
+  value,
+  onChange,
+  ...input
+}: Omit<ControlProps, 'value' | 'saved' | 'draft' | 'onUndo'> & { value: string }) {
+  const secret = field.kind === 'secret';
+  const long = field.kind === 'longText' || value.includes('\n');
+  const box = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
+  const caret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const at = caret.current;
+    if (at === null) return;
+    caret.current = null;
+    box.current?.focus();
+    box.current?.setSelectionRange(at, at);
+  });
+
+  const pasting = (event: ClipboardEvent<HTMLInputElement>) => {
+    const text = event.clipboardData.getData('text').replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+    if (!text.includes('\n')) return;
+    event.preventDefault();
+    const { selectionStart, selectionEnd } = event.currentTarget;
+    const before = value.slice(0, selectionStart ?? value.length);
+    onChange(`${before}${text}${value.slice(selectionEnd ?? value.length)}`);
+    caret.current = before.length + text.length;
+  };
+
+  const shared = {
+    ...input,
+    value,
+    spellCheck: false,
+    autoComplete: secret ? 'new-password' : 'off',
+    placeholder: secret ? 'New value' : 'Not set',
+  };
+  if (long) {
+    return (
+      <textarea
+        {...shared}
+        ref={box as Ref<HTMLTextAreaElement>}
+        rows={3}
+        onChange={(event) => onChange(event.target.value)}
+        className="ui-input w-full"
+      />
+    );
+  }
+  return (
+    <input
+      {...shared}
+      ref={box as Ref<HTMLInputElement>}
+      type={secret ? 'password' : 'text'}
+      onChange={(event) => onChange(event.target.value)}
+      onPaste={pasting}
+      className="ui-input w-full min-w-0"
+    />
+  );
+}
+
+/** Says whether it is set. Its field opens on a press, and its value is never shown. */
+function SecretControl(props: Omit<ControlProps, 'saved'>) {
+  const { field, value, draft, onChange, onUndo, id, ...said } = props;
+  const open = typeof draft === 'string';
+  const pressed = useRef(false);
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    const closed = wasOpen.current && !open;
+    wasOpen.current = open;
+    // The field took the focus with it, or takes it from the button that opened it.
+    const lost = closed && document.activeElement === document.body;
+    if (pressed.current || lost) document.getElementById(id)?.focus();
+    pressed.current = false;
+  }, [open, id]);
+
+  if (open) {
+    return (
+      <>
+        <TextControl {...said} field={field} id={id} value={draft} onChange={onChange} />
+        <button type="button" onClick={onUndo} className="ui-button ui-button-ghost shrink-0">
+          Cancel
+        </button>
+      </>
+    );
+  }
+  const set = value === true;
+  return (
+    <>
+      <span className={`text-sm ${set ? 'text-foreground' : 'text-muted'}`}>
+        {valueInWords(field, set)}
+      </span>
+      <button
+        id={id}
+        type="button"
+        aria-label={`${set ? 'Replace' : 'Add'} ${field.label}`}
+        aria-describedby={said['aria-describedby']}
+        onClick={() => {
+          pressed.current = true;
+          onChange('');
+        }}
+        className="ui-button ui-button-secondary shrink-0"
+      >
+        {set ? 'Replace' : 'Add'}
+      </button>
+    </>
+  );
+}
+
+/** A saved value outside the choices stays one of them, since saving it was once possible. */
+function choicesWith({ choices = [] }: SettingField, saved: string) {
+  if (choices.some(({ value }) => value === saved)) return choices;
+  return [...choices, { value: saved, label: saved || 'Not set' }];
+}
+
+type ValueControlProps = Omit<ControlProps, 'draft' | 'onUndo' | 'saved'>;
+
+function SwitchControl({ field, value, onChange, id, ...said }: ValueControlProps) {
+  return (
+    <Switch
+      id={id}
+      aria-label={field.label}
+      aria-describedby={said['aria-describedby']}
+      checked={value === true}
+      onChange={onChange}
+    />
+  );
+}
+
+function ChoiceControl({
+  field,
+  value,
+  saved,
+  onChange,
+  ...props
+}: ValueControlProps & Pick<ControlProps, 'saved'>) {
+  return (
+    <Select
+      {...props}
+      value={String(value)}
+      options={choicesWith(field, String(saved))}
+      onValueChange={onChange}
+      className="ui-input w-full min-w-0"
+    />
+  );
+}
+
+function NumberControl({ field, value, onChange, ...props }: ValueControlProps) {
+  return (
+    <AmountField
+      {...props}
+      label={field.label}
+      value={typeof value === 'number' ? value : Number.NaN}
+      unit={field.unit}
+      minimum={field.minimum}
+      maximum={field.maximum}
+      // An emptied field has no number to save yet, and its row says so.
+      onChange={(next) => onChange(next ?? Number.NaN)}
+    />
+  );
+}
+
+function EntriesControl({ field, value, onChange, ...props }: ValueControlProps) {
+  const entries = Array.isArray(value) ? value : [];
+  return (
+    <ListField
+      {...props}
+      label={field.label}
+      ordered={field.ordered}
+      entries={entries}
+      placeholder={entries.length ? 'Add' : 'Not set'}
+      onChange={onChange}
+    />
+  );
+}
+
+const CONTROLS = {
+  boolean: SwitchControl,
+  number: NumberControl,
+  list: EntriesControl,
+};
+
+/** The control of a setting, by what kind of value it holds. */
+export function SettingControl({ draft, onUndo, saved, ...props }: ControlProps) {
+  const { field, value } = props;
+  if (field.kind === 'secret') return <SecretControl {...props} draft={draft} onUndo={onUndo} />;
+  if (field.kind === 'choice') return <ChoiceControl {...props} saved={saved} />;
+  if (field.kind === 'text' || field.kind === 'longText') {
+    return <TextControl {...props} value={String(value)} />;
+  }
+  const Control = CONTROLS[field.kind];
+  return <Control {...props} />;
+}
