@@ -14,7 +14,7 @@ import type {
 import { useRefocus } from '@/lib/useRefocus';
 import { ModelConnectionCard, cardFocus } from './ModelConnectionCard';
 import { ModelConnectionForm } from './ModelConnectionForm';
-import { ModelSignInCard } from './ModelSignInButton';
+import { ModelSignInCard } from '@/components/features/agents/models/ModelSignInButton';
 import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { MovingRows } from '@/components/ui/MovingRows';
 import { APIError } from '@/lib/utils/errors';
@@ -29,10 +29,14 @@ import {
   MODEL_CONNECTIONS_ANCHOR,
   MODEL_CONNECTIONS_REQUESTED,
   NEW_MODELS_ANCHOR,
-} from '@/lib/navigation';
-import { setAsideModels, useNewModelsLanding } from './newModels';
-import { useConnectionList, withAnswer, type ConnectionList } from './useConnectionList';
-import { useKeptModels } from './useKeptModels';
+} from '@/lib/appPaths';
+import { setAsideModels, useNewModelsLanding } from '@/components/features/agents/models/newModels';
+import {
+  useConnectionList,
+  withAnswer,
+  type ConnectionList,
+} from '@/components/features/agents/models/useConnectionList';
+import { useKeptModels } from '@/components/features/agents/models/useKeptModels';
 import { useLostCard } from './useLostCard';
 import '@/lib/i18n/dictionaries/modelConnections';
 

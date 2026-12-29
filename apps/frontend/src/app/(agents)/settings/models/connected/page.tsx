@@ -10,10 +10,10 @@ import {
   markCallbackUsed,
   takeReturnPath,
 } from '@/components/features/agents/githubReturn';
-import { SETTINGS_PATHS } from '@/lib/navigation';
-import { useModelSetup } from '@/components/features/settings/modelSetup';
-import { ModelSetupProgress } from '@/components/features/settings/ModelSetupProgress';
-import { showSetup } from '@/components/features/settings/runModelSetup';
+import { SETTINGS_PATHS } from '@/lib/appPaths';
+import { useModelSetup } from '@/components/features/agents/models/modelSetup';
+import { ModelSetupProgress } from '@/components/features/agents/models/ModelSetupProgress';
+import { showSetup } from '@/components/features/agents/models/runModelSetup';
 import { Button, buttonClass } from '@/components/ui/Button';
 import type { ModelSignInResult } from '@/lib/api/modelConnections';
 import { finishModelSignIn } from '@/lib/api/modelSetup';

@@ -30,7 +30,7 @@ import { AboutProvider } from '@/components/AboutDialog';
 import { AccountMenu } from '@/components/features/agents/sidebar/AccountMenu';
 import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sidebarIconButton';
 import { useKeyboardShortcuts } from '@/lib/keyboardShortcutPreferences';
-import { isChatPath, isSettingsPath } from '@/lib/navigation';
+import { isChatPath, isSettingsPath } from '@/lib/appPaths';
 import { matchesShortcut } from '@/lib/keyboardShortcuts';
 import { useLoadWhen } from '@/lib/onDemand';
 import { quietPointerFocus } from '@/lib/pointerFocus';

@@ -4,7 +4,7 @@ import type {
   ProvidedModelSourceApi,
   SubscriptionModelSourceApi,
 } from '@/lib/api/agents';
-import type { SubscriptionSignInTarget } from '../workspace/SubscriptionSignIn';
+import type { SubscriptionSignInTarget } from '@/components/features/agents/workspace/SubscriptionSignIn';
 
 const PROVIDED_PREFIX = 'oconn_';
 const SUBSCRIPTION_PREFIX = 'sub_';

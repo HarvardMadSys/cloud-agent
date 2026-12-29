@@ -8,7 +8,7 @@ import { createModelAccount, type SetupProgress } from '@/lib/api/modelSetup';
 import { APIError } from '@/lib/utils/errors';
 import { held } from '@/test/heldRequest';
 import { connectionList, modelConnection } from '@/test/modelConnections';
-import { onModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
+import { onModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
 import { setModelSetup, useModelSetup } from './modelSetup';
 import { ModelSetupProgress } from './ModelSetupProgress';
 import { setUpModels } from './runModelSetup';

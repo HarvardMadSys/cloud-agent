@@ -7,7 +7,7 @@ import {
   type RewritePromptResult,
 } from '@/lib/api/promptRewrite';
 import { failure, type Message } from '@/lib/i18n/translate';
-import { isSubscriptionId } from './providedModels';
+import { isSubscriptionId } from '@/components/features/agents/models/providedModels';
 
 export interface RewriteSource {
   value: string;
