@@ -4419,11 +4419,10 @@ msgstr ""
 #: ../developer/configuration.md:1
 msgid ""
 "Defaults to `kata`, the runtime `io.containerd.kata.v2`. `container` is "
-"the explicit trusted-repository downgrade to Docker's default runtime. "
-"`process` is a non-claimable test seam and cannot serve retained chats."
+"the explicit trusted-repository downgrade to Docker's default runtime."
 msgstr ""
 "默认 `kata`，即运行时 `io.containerd.kata.v2`。`container` 是明确选择的降级方案，使用 Docker "
-"的默认运行时，只用于受信任的仓库。`process` 只是测试用的接口，不能被认领，也不能服务保留对话。"
+"的默认运行时，只用于受信任的仓库。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_SANDBOX_IMAGE`"
@@ -4490,19 +4489,6 @@ msgstr ""
 "守护进程上并存的几套服务无法发现、停止或清理彼此的对话。它还用作这个部署的 nftables 表名和网桥接口前缀；没有它的 runner 或 "
 "sandbox manager 会拒绝启动。主机这套服务使用自己的 Compose 项目名；完整的本地环境根据 "
 "`LOCAL_PROJECT_NAME` 推导。"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_SANDBOX_ALLOW_UNISOLATED`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid ""
-"**Isolation escape hatch.** It only opens the `process` backend, a non-"
-"claimable test seam that can never serve a retained chat. It must be "
-"unset in any environment untrusted repositories can reach."
-msgstr ""
-"**隔离的逃生口**。它只开放 `process` "
-"后端，那是一个只供测试、不能认领工作的后端，永远不能服务保留对话。在不可信仓库可能接触到的任何环境中，都必须保持未设置。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_EGRESS_CHAT_NETWORK_POOL`"

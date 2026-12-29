@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
+from tests.support.process_backend import ProcessBackend
 from tests.support.sandbox_manager_stand_ins import (
     ArchiveController,
     SharedSupervisor,
@@ -17,7 +18,7 @@ from tests.support.sandbox_manager_stand_ins import (
 from tests.unit.test_agent_runner import _run_shared_boundary_case
 
 from cloud_agent_host import environment_preparation
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.environment_preparation import (
     SCRIPT_ERROR_OUTPUT_CHARS,
     EnvironmentPreparation,
