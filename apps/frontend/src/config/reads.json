@@ -23,7 +23,6 @@
   "app/(agents)/admin/settings/ChameleonSettings.tsx",
   "app/(agents)/admin/settings/CloudLabSettings.tsx",
   "app/(agents)/admin/settings/IssuerChangeImpact.tsx",
-  "app/(agents)/admin/settings/ProvidedModelUsage.tsx",
   "app/(agents)/admin/settings/useRuntimeVersions.ts",
   "app/(agents)/admin/users/AccountDetails.tsx",
   "app/(agents)/admin/users/AccountImpact.tsx",
