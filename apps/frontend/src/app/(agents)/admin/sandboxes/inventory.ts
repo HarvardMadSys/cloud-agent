@@ -3,6 +3,7 @@ import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 import { finiteMetric } from '@/lib/metricFormat';
 
 import type { SandboxObservation } from './present';
+import { doesActivity, type SandboxActivityFilter } from './sandboxKinds';
 
 export type SandboxSortKey =
   | 'id'
@@ -23,8 +24,6 @@ export interface SandboxSort {
   key: SandboxSortKey;
   direction: 'asc' | 'desc';
 }
-
-export type SandboxActivityFilter = 'all' | 'executing' | 'idle';
 
 export const SORT_OPTIONS: { key: SandboxSortKey; label: string }[] = [
   { key: 'id', label: 'Sandbox ID' },
@@ -83,12 +82,6 @@ function compare(a: string | number, b: string | number): number {
     : String(a).localeCompare(String(b), 'en', { numeric: true, sensitivity: 'base' });
 }
 
-/** Whether a sandbox runs with nothing at work in it: no turn, and no file or terminal request. */
-export function isIdle(sandbox: AdminSandbox): boolean {
-  const busy = sandbox.active_attempt_count > 0 || sandbox.active_operation_count > 0;
-  return sandbox.state === 'running' && !busy;
-}
-
 /** Sort the complete inventory by what each column shows; unavailable readings always come last. */
 export function selectSandboxes(
   observations: SandboxObservation[],
@@ -99,12 +92,13 @@ export function selectSandboxes(
     host?: (host: string) => string | null | undefined;
     owner?: (id: string) => string[];
   } = {},
+  /** The hosts that have stopped answering. */
+  silent?: { has: (host: string) => boolean },
 ): SandboxObservation[] {
   const terms = filters.search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const filtered = observations.filter(({ sandbox }) => {
     if (filters.host && sandbox.host !== filters.host) return false;
-    if (filters.activity === 'executing' && sandbox.active_attempt_count === 0) return false;
-    if (filters.activity === 'idle' && !isIdle(sandbox)) return false;
+    if (!doesActivity(sandbox, filters.activity, silent?.has(sandbox.host) ?? false)) return false;
     const searchable = [
       sandbox.id,
       sandbox.origin_thread_id,

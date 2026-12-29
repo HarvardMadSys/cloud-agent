@@ -142,7 +142,7 @@ Most are one type or one function in the wrong place.
 | Context lost, sandbox lost | Failed, for every queued turn of the chat | | | Pauses |
 
 
-The host reports what happened, as a code with a sentence for the owner. The control plane decides whether to try again. Today the host decides that for some reasons.
+The host reports what happened, as a code with a sentence for the owner. The control plane decides whether to try again.
 
 **One change of behaviour.** A settlement also stores the outcome that the host has decided. The finish follows once the turn's events are uploaded, as today. If the lease lapses between the two, the reaper, the loop that ends attempts whose lease has expired, applies the stored outcome, with the goal report unavailable. Before, it failed a turn whose agent had completed it. If a message that was sent into the turn has no stored event yet, the queue pauses as today, so the agent does not get it twice.
 
@@ -164,7 +164,7 @@ SETTLE = Call(
 )
 ```
 
-A call does not say the largest answer to read or whether it may start the container, since no caller acts on either yet. The rules:
+A call also says three things that the control plane acts on: whether it may start the container of the chat's sandbox, which places it waits for, and the largest answer to read if that is more than the usual limit. The control plane counts a start for exactly the calls that may start a container. The rules:
 
 - The caller says how long to repeat it. A settlement is repeated while the lease holds. A repeatable route answers a repeat with what the first try stored. A test sends each one twice.
 - The host's client masks secrets in what it sends to the control plane. A call that must not be masked says so with the reason. Calls to the Sandbox Manager are never masked, since that would corrupt prompts and launch credentials.
@@ -189,8 +189,10 @@ Six are not declared:
 |---|---|
 | `archive-initial`, `archive-initial/status` | Whether the initial archive stays is one of the [open decisions](#open-decisions) |
 | `environment/prepare`, `ssh-access` | The control plane sends both too, so they become calls with its other workspace requests, in step 3 |
-| `environment/cancel` | It belongs to `environment/prepare`. It is also a POST whose value is in the query, where a call puts it in the body |
+| `environment/cancel` | It belongs to `environment/prepare`. |
 | `/health` | The control plane and the host's update script read it too. The runner reads one field, and takes an answer that it cannot read for a manager that serves |
+
+The control plane's own requests become calls one group at a time. Those about files and Git are declared in `manager_files`: open, save and download, the artifacts' images, the comparison with an earlier state and the restore, and Git's views. The download is answered with bytes, which the control plane passes on. The refusals of all requests about a chat's workspace are in `manager_workspaces`. The control plane acts on three. It still understands two of them from a host that sends the sentence and no code, until every enrolled host is newer. The third has a status of its own.
 
 ### Opening a chat's workspace
 

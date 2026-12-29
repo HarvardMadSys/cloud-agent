@@ -1,6 +1,6 @@
-// One run's input tokens with cache reads and writes included (`normalized_input_tokens`). An
-// agent whose counters cannot say whether they include the cache has its own count shown under its
-// own name, never as input tokens.
+// One run's input tokens with cache reads and writes included (`prompt_tokens`). An agent whose
+// counters cannot say whether they include the cache has its own count shown under its own name,
+// never as input tokens.
 
 import type { AgentJobUsageApi } from '@/lib/api/agents';
 
@@ -17,8 +17,8 @@ export function counted(value: number | null | undefined): value is number {
 export function reportedInput(
   runtime: AgentJobUsageApi['runtime'] | null | undefined,
 ): ReportedInput | null {
-  if (counted(runtime?.normalized_input_tokens)) {
-    return { tokens: runtime.normalized_input_tokens, withCache: true };
+  if (counted(runtime?.prompt_tokens)) {
+    return { tokens: runtime.prompt_tokens, withCache: true };
   }
   if (counted(runtime?.input_tokens)) return { tokens: runtime.input_tokens, withCache: false };
   return null;

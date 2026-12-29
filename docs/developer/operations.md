@@ -195,10 +195,11 @@ to its default and removes the saved value. Writes appear in the Audit log.
 
 `PUT /admin/agent/configuration` saves changes to several documents together, or
 none of them: `application`, `servers` (the settings of every server and the
-server for new sandboxes) and `server` (one server's own settings and its turns
-at once, with `host`). Each names in `reviewed_revision` the revision its changes
-were reviewed against, and in `reviewed` that of each setting that was reviewed
-at another one, such as `{"slots": 9}`. `note` is recorded as the reason:
+server for new sandboxes), `sandbox-archive` and `server` (one server's own
+settings and its turns at once, with `host`). Each names in `reviewed_revision`
+the revision its changes were reviewed against, and in `reviewed` that of each
+setting that was reviewed at another one, such as `{"slots": 9}`. `note` is
+recorded as the reason:
 
 ```json
 {"note": "Builds ran out of memory",
@@ -214,6 +215,22 @@ that was reviewed before it is a conflict. `422 settings_refused` names every
 setting that cannot be saved. Nothing is saved in either case.
 `503 settings_saved_not_loaded` means that the changes are saved, and that the
 process that answered cannot decrypt a saved secret.
+
+`GET /admin/agent/configuration` returns the Settings pages and, for every
+document but `server`, its revision and the value of each setting, saved or
+default. Of a secret it says only whether it is set, and `read_only` says why a
+setting cannot be changed. `problem` says why a saved value cannot be used, such
+as a secret that no longer decrypts; the other settings can still be read. An
+application setting is then saved only together with that secret, entered again
+or cleared. `servers` counts the connected servers that use a
+value and names those that do not yet, and those with a value of their own. The
+values of one server are in `GET /admin/agent/runner-hosts`.
+
+`GET /admin/agent/configuration/history` lists the saves with who made them, when
+and why, newest first, from the audit log: of all documents, of one
+(`document`, and `host` for a server), or of one setting (`key`). To undo a
+change, save its `previous` value. `final` says where that is not possible: a
+secret is not recorded, and of a text over 4,096 characters only the start is.
 
 Listeners pick up saved changes every five seconds; a setting's summary says so
 when a change waits for more than that. The web server reads the public
@@ -559,7 +576,7 @@ the bucket does not redirect verification of an existing request.
 
 **Admin → Database** browses the Agent database in the dashboard: select a table,
 add filters (combined with AND; Contains matches a literal, case-insensitive
-substring), choose a sort column and page size, then select **Run query**. It
+substring), choose a sort column and page size, then select **Run**. It
 shows only reviewed metadata columns, never stored credentials, raw user content
 or opaque configuration documents. Queries are read-only, parameterized, bounded
 and time-limited, each checks current `agent.admin`, and outcomes appear under
@@ -1118,20 +1135,20 @@ account's allowance. The model relay keeps its own record of provided-model use
 the reported tokens as an estimated cost
 ([The admin Usage page](#the-admin-usage-page)).
 
-Each attempt's events are reduced into an `agent_attempt_thread_stats` rollup
-(reducer version 4), stored with the state of its reduction, so a later read
-reduces only the events after it: the usage a run's usage line is pushed after
-each model call does not read the turn again. A repeated report counts once, a
-retry's attempt counts as its own report, and a Fork's copied history is not
-counted again. A turn that reported nothing shows as pending, then unavailable,
-never as zero.
+Each count stands on the answer that it was reported for, or on the whole attempt
+where the agent counts only that, among the attempt's
+[spans](database-schema.md). What the spans of an attempt add up to is stored in
+`agent_attempt_totals` in the transaction that ends the attempt. An attempt that
+runs, or whose row is missing, is added up as it is read. A repeated report counts
+once, a retry's attempt counts as its own report, and a Fork's copied history is
+not counted again. A turn that reported nothing shows as pending, then
+unavailable, never as zero.
 
-The control plane builds this rollup and the context profile behind Context
-insights within about 15 seconds of an attempt's end, so that opening the Usage
-page does not wait for them. After a release that changes how either is reduced,
-it builds them again, the newest attempts first and up to 10,000 events in 15
-seconds. A page opened before that is done builds what it needs itself: the token
-history waits for all of it, and Context insights fills in as it asks again.
+The control plane builds the context profile behind Context insights within about
+15 seconds of an attempt's end, so that opening the page does not wait for it.
+After a release that changes how it is made, it builds the profiles again, the
+newest attempts first and up to 10,000 events in 15 seconds. Context insights
+opened before that is done fills in as it asks again.
 
 | Agent | What it reports | Input total |
 |---|---|---|
@@ -1190,6 +1207,12 @@ shows:
   as every admin page names an account ([Local accounts](local-accounts.md)).
   The name opens the account's page, and the rest of the row narrows the page
   to that user.
+- **One user or model.** Held to one user or one model and nothing else, the
+  page also reads all turns of the same window. Each day then shows the
+  selection's part of all turns, and the ranking it was chosen from keeps every
+  row with the chosen one marked. If all turns cannot be read, the part is
+  drawn alone and the page says so. With more filters, only the selection is
+  shown.
 - **Estimated cost.** What the model relay recorded for provided models: each
   request's tokens at the model's listed prices then, added up over the whole
   UTC days the window touches and narrowed by the user and model filters (the
@@ -1241,25 +1264,25 @@ can override who controls it. The page uses
 **Turn on** and **Turn off** under `measurements`.
 
 - **Turn on** asks what to measure (**Sandbox startup**, **Terminal opening**,
-  **File access**) and where (one online or draining host, or **All hosts**),
-  then collects until **Turn off**, whether or not the page stays open.
+  **File access**) and where (one online or draining server, or **All
+  servers**), then collects until **Turn off**, whether or not the page stays
+  open.
 - **Samples come only from real use.** Sandbox startup times each claimed turn
   from its claim to the prompt reaching the agent; the other two time opening a
   terminal and listing or opening files in a workspace. The switch starts no
   work of its own. One terminal interaction can store several samples.
 - **Turn off** stops selecting new operations. Measurements already under way
   finish, and stored samples stay.
-- **The status line is the stored configuration,** not what every process has
+- **On and Off are the stored configuration,** not what every process has
   applied. The control plane applies a change at once; each runner picks it up
-  at its next sync and passes it to its sandbox manager, so a host can take
+  at its next sync and passes it to its sandbox manager, so a server can take
   about 30 seconds to start collecting and about 5 seconds to stop. A runner
   that cannot reach the control plane keeps its last configuration until it
   can.
-- **No switch.** **Measurement set by deployment configuration** means the
-  control plane is in environment mode
-  (`AGENT_OPERATION_PROFILING_MODE=environment`): a static run descriptor
-  decides, and the deployment may still be collecting. **Measurement
-  unavailable** means profiling is disabled on the control plane
+- **No switch.** **Set by deployment configuration** means the control plane is
+  in environment mode (`AGENT_OPERATION_PROFILING_MODE=environment`): a static
+  run descriptor decides, and the deployment may still be collecting.
+  **Unavailable** means profiling is disabled on the control plane
   (`AGENT_OPERATION_PROFILING_MODE=disabled`, or an invalid value).
 
 ### The stages of every startup
@@ -5081,6 +5104,19 @@ saves is named after the provider, as a sign-in's is.
    whole setup ends within seven minutes, inside its claim. The claim is given back
    however the setup ends, only by the setup that holds it, and lapses after
    ten minutes if the control plane stopped in the middle.
+
+Where the [sign-in provider](local-accounts.md#signing-in-with-another-service)
+is the same service, its token address on the Base URL's origin, the owner's account
+there is also their linked one
+([design](../agents/specs/2026-12-29-separate-linked-accounts.md)). The
+provider's answer then names the account in an `identity_token`, and the setup
+links it. An owner who linked an account of their own is set up on that one. If
+they have not allowed it a key, the setup answers 409
+`model_account_permission_needed`, and they allow it in **Account settings**.
+Two more requests go to the provider, under the account creation address: `/link`
+binds the owner's handle to the account they just signed in to, and `/open`
+answers where they open an account a setup made. Usage before a link stays on
+the account it was made on.
 
 To turn it on, set **Account creation address** in the same section, and the
 **Application secret**. The URL must be on the inference Base URL's origin,

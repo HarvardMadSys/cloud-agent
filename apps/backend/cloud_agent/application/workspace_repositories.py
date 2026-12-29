@@ -7,6 +7,7 @@ terminal, the whole download or a restore, needs all of them.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -14,8 +15,9 @@ from cloud_agent.application.conversation_access import Denied, Unknown, closed_
 from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.source_control.entitlement import RepoNotAllowed, RepoRenamed, project_refusal
+from cloud_agent_shared.contract.manager_workspaces import REPOSITORY_CLOSED
 from cloud_agent_shared.shared_protocol import CLOSED_REPOSITORIES_CAPABILITY
-from cloud_agent_shared.workspace_browser import CLOSED_REPOSITORY_STATUS, repository_folders
+from cloud_agent_shared.workspace_browser import repository_folders
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -51,6 +53,10 @@ def _passing(closed: Mapping[str, _Closed]) -> _Closed:
     return next(unknown, None) or next(iter(closed.values()))
 
 
+def _compact(value: list[Any]) -> str:
+    return json.dumps(value, separators=(",", ":"))
+
+
 @dataclass(frozen=True)
 class WorkspaceRepositories:
     """The repositories of one workspace, and why each that is closed is, by its folder."""
@@ -67,30 +73,39 @@ class WorkspaceRepositories:
 
     def require_led_open(self, exc: SandboxManagerError) -> None:
         """Answer the host's refusal of a path that led into a closed repository's folder."""
-        if self.closed and exc.status_code == CLOSED_REPOSITORY_STATUS:
+        if self.closed and exc.status_code == REPOSITORY_CLOSED.status:
             _raise(_passing(self.closed), self.project)
 
     @property
-    def closed_folders(self) -> dict[str, list[str]]:
+    def closed_folders(self) -> str | None:
         """What a file request tells the host, which finds where a path leads."""
         if not self.closed:
-            return {}
+            return None
         folders = [(str(entry["mount_path"]), str(entry["repo"])) for entry in self.entries]
-        return {
-            "closed": repository_folders(
-                (folder, repo, folder in self.closed) for folder, repo in folders
-            )
-        }
+        return _compact(
+            repository_folders((folder, repo, folder in self.closed) for folder, repo in folders)
+        )
 
     @property
-    def git_mounts(self) -> list[dict[str, Any]] | None:
+    def git_mounts(self) -> str | None:
         """What a Git request tells the host of the project's repositories."""
-        return [
-            {**entry, "closed": _reason(self.closed[entry["mount_path"]])}
-            if entry["mount_path"] in self.closed
-            else entry
-            for entry in self.entries
-        ] or None
+        if not self.entries:
+            return None
+        return _compact(
+            [
+                {
+                    "repo": entry["repo"],
+                    "mount_path": entry["mount_path"],
+                    "base_sha": entry.get("base_sha"),
+                    **(
+                        {"closed": _reason(self.closed[entry["mount_path"]])}
+                        if entry["mount_path"] in self.closed
+                        else {}
+                    ),
+                }
+                for entry in self.entries
+            ]
+        )
 
     def mark_closed(self, body: dict[str, Any]) -> dict[str, Any]:
         """Say in the listing of the workspace's own folder which repositories are closed."""

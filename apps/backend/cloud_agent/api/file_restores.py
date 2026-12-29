@@ -34,7 +34,14 @@ from cloud_agent.schemas.file_restores import (
     FileRestoreList,
     FileRestoreRequest,
 )
-from cloud_agent_shared.shared_protocol import LOST_RUN_CLEANUP_CAPABILITY, RUNS_NOT_ENDED
+from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.manager_files import (
+    COMPARE_FILES,
+    RESTORE_FILES,
+    RestoreRequest,
+)
+from cloud_agent_shared.contract.manager_workspaces import RUNS_NOT_ENDED
+from cloud_agent_shared.shared_protocol import LOST_RUN_CLEANUP_CAPABILITY
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import JobRow
@@ -141,7 +148,7 @@ async def _require_restorable(job: JobRow, store: _RestoreStorage) -> None:
 
 def _restore_error(job: JobRow, exc: SandboxManagerError) -> Refused | Unavailable:
     """A server's failure to restore, as the owner reads it."""
-    if exc.status_code != 409 or exc.message != RUNS_NOT_ENDED or not _session_lost(job):
+    if not exc.refused_with(RUNS_NOT_ENDED) or not _session_lost(job):
         return host_failure(exc)
     # The page shows no run, and the server may not have heard yet that the lost one was given up.
     return Refused(
@@ -194,7 +201,7 @@ async def preview_file_restore(
         job, user, store=job_store, app_credentials=app_credentials, whole=True
     )
     try:
-        answer = await workspace.host.compare_files(workspace.id, target.point)
+        answer = await workspace.ask(COMPARE_FILES, NoFields(), point=target.point)
     except SandboxManagerError as exc:
         raise host_failure(exc) from exc
     if answer.get("error"):
@@ -248,11 +255,10 @@ async def restore_files(
     if begun.outdated:
         raise _outdated()
     try:
-        answer = await workspace.host.restore_files(
-            workspace.id,
-            target.point,
-            request_id=body.request_id,
-            asked_at=asked_at(asked),
+        answer = await workspace.ask(
+            RESTORE_FILES,
+            RestoreRequest.model_construct(request_id=body.request_id, asked_at=asked_at(asked)),
+            point=target.point,
         )
     except SandboxManagerError as exc:
         # A server that refuses did nothing. Any other failure may have come after its work.

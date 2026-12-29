@@ -106,6 +106,7 @@ _BODIES: list[tuple[str, str, dict[str, Any]]] = [
     # The provider's code and state, which the person's browser brings back to the web app.
     ("POST", "/v1/auth/provider/finish", {"code": "code-from-the-provider", "state": "S" * 43}),
     ("POST", "/v1/auth/provider/link", {"password": _PASSWORD, "phone_code": _CODE}),
+    ("POST", "/v1/auth/provider/open", {"password": _PASSWORD, "phone_code": _CODE}),
     # No text: its one field is the Terms checkbox.
     ("POST", "/v1/auth/provider/start", {"accepted_tos": True}),
 ]

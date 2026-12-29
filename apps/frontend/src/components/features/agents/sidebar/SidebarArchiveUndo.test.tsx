@@ -40,6 +40,8 @@ vi.mock('@/lib/api/agents/readReceipts', () => ({
   listAgentReadReceipts: vi.fn(async () => ({ user_id: 'ada', receipts: [], next_cursor: null })),
   saveAgentReadReceipts: vi.fn(async () => ({ user_id: 'ada', receipts: [], next_cursor: null })),
 }));
+import { taskList } from '../taskList';
+import type { AgentJob } from '../types';
 import { AgentsSidebar } from './AgentsSidebar';
 
 const conversation = (id: string): AgentConversationApi => ({
@@ -227,4 +229,19 @@ it('keeps the rows it has read while collapsed, reads none there, and shows them
   view.rerender(<AgentsSidebar />);
   expect(screen.getByRole('link', { name: 'Task a' })).toBeInTheDocument();
   expect(screen.queryByText('Loading…')).toBeNull();
+});
+
+it('says in a notice that a task was not archived, where the list is out of sight', async () => {
+  api.archive.mockRejectedValueOnce(new Error('refused'));
+  render(
+    <>
+      <AgentsSidebar collapsed />
+      {toaster}
+    </>,
+  );
+  act(() => taskList.archive?.({ id: 'a', threadId: 'thread-a', title: 'Task a' } as AgentJob));
+  await screen.findByText('refused');
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  await screen.findByText('Task archived');
+  expect(api.archive).toHaveBeenCalledTimes(2);
 });

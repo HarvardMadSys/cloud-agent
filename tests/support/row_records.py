@@ -415,7 +415,9 @@ class _Names:
     def _is_untold(self, table: str, key: str) -> bool:
         """Whether the row's key is a count or random, so that it tells a reader nothing."""
         values = json.loads(key)
-        if table == "agent_attempts" or len(values) != 1 or str(values[0]) in self._texts:
+        if table == "agent_attempts" or "attempt_id" in self._keys[table]:
+            return False
+        if len(values) != 1 or str(values[0]) in self._texts:
             return False
         return isinstance(values[0], int) or bool(_RANDOM.search(str(values[0])))
 

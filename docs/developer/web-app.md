@@ -45,15 +45,15 @@ these that holds.
 | Mark | Meaning |
 |---|---|
 | Amber, an exclamation mark | The run waits for its owner: an answer to a question, or a sign-in |
-| Grey, turning | Running |
+| Blue, turning | Running |
 | Grey, a clock's hands | Queued |
 | Red, a cross | The latest turn failed |
-| Blue, a check | An unread result |
+| Green, a check | An unread result |
 
 All are one 14px circle with one line in it, in the 1.2px outline of the
-sidebar's other icons (`StatusGlyph.tsx`). A mark has a colour where the owner
-has something to do or read, and is grey while the task goes on by itself.
-Each has its own line, so none depends on colour alone. A turn that is done
+sidebar's other icons (`StatusGlyph.tsx`). Each colour is that of the
+state everywhere: blue at work, green done, amber waiting for the reader, red
+failed. Each has its own line, so none depends on colour alone. A turn that is done
 has no mark once it is read, and one that was stopped has none, since they ask
 for nothing. The mark's
 label says the rest: whether the result is unread, the state and when the
@@ -687,7 +687,7 @@ will have. In two rows the title's row is two lines tall whether it needs the
 second one or not, so the view tabs are at one height in a fork and in any
 other task. The repository, a fork's source and its badge are one line, beside
 the title or under it, and the names are cut short where they do not fit; only
-in a header narrower than 26rem, a phone's, do they wrap onto more lines. The
+in a header narrower than 26rem do they wrap onto more lines. The
 view tabs are plain words; the current one is drawn in the foreground's ink
 with a rule under it. All three have one weight, so a tab
 keeps its width when it becomes current. With forced colours (Windows High
@@ -717,9 +717,9 @@ narrow header keeps no place for a control that is not shown. Below 42rem the
 to-dos and subagent toggles take no room before the turn has to-dos or
 subagents; they lead the row, so the controls after them stay put when they
 come. Below 34rem, as beside the open sidebar on a 768px screen, **Changes**
-takes no room before the turn has changed a file, and below 22rem, as on a
-320px phone, neither do the activity control on another tab nor **Stop**
-between runs. Below 38rem the controls keep one row whatever the task records,
+takes no room before the turn has changed a file, and below 22rem, as with a
+large font beside the sidebar, neither do the activity control on another tab
+nor **Stop** between runs. Below 38rem the controls keep one row whatever the task records,
 so the header takes no second row of controls as a task's data arrives, and the
 outline shown while it loads needs no more than that row. The view tabs give up
 the width the controls need: first the space between them, then the ends of
@@ -742,8 +742,8 @@ was not signed in to its owner's own plan reads **Waiting for sign-in** while
 it is still the conversation's latest turn, as its sidebar row does: signing
 in is the owner's next step, and the turn's card offers it. While the agent waits for an answer to a
 question it reads **Needs review**. Its dot has the colour of the state
-(blue while the run is under way, green when done, amber when stopped or waiting for a sign-in or an
-answer, red when failed, grey while queued or stopping; `stateTones.ts`) and pulses while the run is
+(blue while the run is under way, green when done, amber when waiting for a sign-in or an
+answer, red when failed, grey when stopped, queued or stopping; `stateTones.ts`) and pulses while the run is
 live, except under reduced motion. The pill keeps one width whatever it says,
 12rem, so the title does not move as the run goes from one state to the next.
 Below 42rem it shows the time while the run is live and the state once it has
@@ -755,8 +755,8 @@ icon all read one state, derived from the turn's row and its records (`runState.
 is **Finishing** from the agent CLI's closing `result` record until the job
 ends, while the platform saves the workspace. **Stop** is a secondary button
 with a square for its icon, so it does not compete with the message box's send
-button, and it stays until the run has ended. On a phone it is in the message
-box instead, and in the header only while no message box shows.
+button, and it stays until the run has ended. A phone has no such header, but
+one bar ([On a phone](#on-a-phone)).
 
 Left of the pill, the context meter shows the input size of the main agent's
 latest finished request, such as `38.8K / 200K · 19%`, and opens the Context
@@ -774,8 +774,8 @@ Its name and tooltip say that it is the latest request and not what the window
 holds now, which no agent reports. The meter keeps one width, also while
 nothing is recorded. Below 42rem it shows the size and the share, with a
 triangle in place of **High** and a filled octagon in place of **Nearly
-full**, and the rest is in its name. Below 22rem, as on a 320px phone, the
-header has no meter, so the title stays readable.
+full**, and the rest is in its name. Below 22rem the header has no meter, so the
+title stays readable.
 
 Some endpoints report no input size, or count it as 0. No request has an empty
 input, so the size is then unknown: the meter says **Not reported**, beside the
@@ -1344,12 +1344,10 @@ chip, the `e` key and the overview's red marks pass over it
 (`trajectoryStepRecords.ts`, `transcriptFold.ts`). In the Context tab's **File
 activity** such an edit reads **skipped** in grey, and a cancelled call
 **cancelled**; neither counts as a write or as failed
-(`file_activity/normalize.py`). The `failed_tool_calls` of `GET …/thread/stats`
-still counts both, since leaving them out would rebuild every stored usage
-rollup; nothing in the web app shows it. Claude Code checks for identical
-strings before it looks for the file, so an edit whose two strings are the same
-reads as skipped even when its path was wrong. Results stored before the host
-recorded them as skipped still read as failed.
+(`file_activity/normalize.py`). Claude Code checks for identical strings before
+it looks for the file, so an edit whose two strings are the same reads as skipped
+even when its path was wrong. Results stored before the host recorded them as
+skipped still read as failed.
 
 ### To-dos and subagents
 
@@ -1749,8 +1747,8 @@ says what it counts and names the other view's number where the two differ:
 | Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. Each step is on one of the overview's lanes, **User**, **Assistant**, **Tools** or **Other**. The rows listed without a number, such as **Sandbox setup**, are not steps and are not in this count (see [The platform's records in the Trajectory](#the-platforms-records-in-the-trajectory)). They are not model requests. The tool-call count is lower than **Tools** when the Tools lane holds diff records or results whose call was not stored. |
 | Model requests | The figures under **What the agent sees now** | The main agent's requests, with the subagents' given apart. |
 | Recent growth | The figures under **What the agent sees now** | `recentGrowth` in [`insights.ts`](../../apps/frontend/src/components/features/agents/context/dashboard/insights.ts): the mean change of the reported input over the last ten requests, or since the last compaction where that is nearer, and how many more requests like them fit the reported window. It needs four requests with a reported size, and says so when there are fewer. |
-| Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups that the latest run's **Run N usage** line in Context also reads (see [Usage](operations.md#usage)). Token stats splits the input into uncached input, cache reads and cache writes. |
-| Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and the **Usage** page | Cache reads and cache writes included: `normalized_input_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
+| Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, which adds up what the latest run's **Run N usage** line in Context shows of one run (see [Usage](operations.md#usage)). Token stats splits the input into uncached input, cache reads and cache writes. |
+| Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and the **Usage** page | Cache reads and cache writes included: `prompt_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
 | Estimated tokens | Token stats in Context, **Estimated**, and the Context browser | Stored text priced from its characters. A turn a Fork copied counts in neither the totals nor a request's composition: its text belongs to the conversation it was copied from. |
 | A request's composition | The parts under **What the agent sees now** and the Context browser | One read of `GET …/thread/context/requests/{event_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the stored items by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again. |
 
@@ -2181,15 +2179,15 @@ tabs show none. The tabs inside the views, such as Git's **preview** and
 fill, which forced colours drop, so there the current one is outlined in the
 highlight colour, except while it has focus and its focus ring shows.
 
-From 1024px wide the workspace is a column beside the conversation. On a
-narrower screen it opens as a sheet over the page, at the pane's default width
-from the right edge, or across the whole screen below 640px. The page behind it
-is dimmed and cannot be reached, and its **Chat**, **Trajectory** and
-**Context** tabs go on naming the view underneath. Focus moves into the sheet
-when it opens and back to the control that opened it when it closes. The
-sheet's close button, a click on the dimmed page and Escape each close it, and
-an Escape while it is open never stops the run. Step and run details open the
-same way
+From 1024px wide the workspace is a column beside the conversation, and on a
+phone each of its tabs is a page ([On a phone](#on-a-phone)). On a screen
+between the two it opens as a sheet over the page, at the pane's default width
+from the right edge. The page behind it is dimmed and cannot be reached, and its
+**Chat**, **Trajectory** and **Context** tabs go on naming the view underneath.
+Focus moves into the sheet when it opens and back to the control that opened it
+when it closes. The sheet's close button, a click on the dimmed page and Escape
+each close it, and an Escape while it is open never stops the run. Step and run
+details open the same way
 ([`narrowSheet.tsx`](../../apps/frontend/src/components/features/agents/job-detail/narrowSheet.tsx)).
 
 The Git tab shows every changed file one after another in its own scroll,
@@ -2715,6 +2713,34 @@ A phone is a window up to 639px wide, or one as low as a phone held on its side
 ([`phoneQuery.ts`](../../apps/frontend/src/lib/phoneQuery.ts)). Styles take it
 as the `phone:` variant, a stylesheet as `@media theme('phone')`, and a component
 that draws something else there reads `usePhone()`.
+
+A phone's window has one bar, the shell's. Where the app's name stands on other
+pages, a task's page puts its title over one line: the state of the shown turn's
+run with its mark, the run's time, and as much of the project's name as fits.
+Between them come **Archived** and a context that is **High** or **Nearly full**.
+The bar keeps its height and the places of its controls whatever the task
+records. `ShellHeader` in `shellChrome.tsx` draws it and hands out the place,
+which `PhoneBar` in
+[`phoneBar.tsx`](../../apps/frontend/src/components/features/agents/phoneBar.tsx)
+fills, so the bar is there before the page knows the task.
+
+**...** at its end opens a sheet (`TaskSheet.tsx`) with what a wider window's
+header has: a tile for each part of the task, **Changes** with its number and
+**Context** with its share, how much of the steps Chat shows, the to-dos and
+subagents once there are any, and the task's actions, **Archive task** and
+**Permanently delete…** among them. **Stop** is there only while no message box
+shows. **Side chats** opens a list inside the sheet, with those that nothing was
+sent in yet, which only this browser has.
+
+Each part of a task, a tab of the workspace or a side chat as well as Trajectory
+and Context, is a page over the conversation under the bar (`PART_PAGE` in
+`narrowSheet.tsx`). It slides in from the right by its whole width while the
+conversation goes a part of the way to the left, and out the same way; a part
+opened from another fades in over it (`PaneMotion.tsx`). The conversation stays
+laid out beneath, so it keeps its place and its draft, but cannot be reached. The
+bar has the part's name over the task's title and the mark of its run, with an
+arrow back in place of the task list's button. The name takes the focus as the
+part opens, and **...** as the reader comes back.
 
 A task's message box is one row there: the **+** button, the text, and one round
 button at its end (`PhoneMessageActions.tsx`). That button is **Stop** while the

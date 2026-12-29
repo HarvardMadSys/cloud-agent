@@ -365,63 +365,6 @@ describe('resource dashboard', () => {
     );
   });
 
-  it('links the missing-profile CloudLab callout to Server setup in Settings', async () => {
-    vi.mocked(api.getComputeProviders).mockResolvedValue({
-      ...catalog,
-      deployment_profiles: [],
-    });
-    render(<ComputeResources onHostsChanged={vi.fn()} />);
-    const addServer = screen.getByRole('button', { name: 'Add server' });
-    await waitFor(() => expect(addServer).toBeEnabled());
-    fireEvent.click(addServer);
-    const addDialog = screen.getByRole('dialog', { name: 'Add server' });
-    fireEvent.click(within(addDialog).getByRole('radio', { name: /CloudLab/ }));
-    expect(within(addDialog).getByRole('button', { name: 'Create server' })).toBeDisabled();
-    expect(within(addDialog).getByRole('alert')).toHaveTextContent(
-      'No servers are prepared yet. Prepare them before this one can run sandboxes.',
-    );
-    expect(within(addDialog).getByRole('link', { name: 'Prepare servers' })).toHaveAttribute(
-      'href',
-      '/admin/settings/servers/setup',
-    );
-    expect(api.createComputeServer).not.toHaveBeenCalled();
-  });
-
-  it('adds a server with the saved key alone, and sends the same request again after a failure', async () => {
-    vi.mocked(api.createComputeServer)
-      .mockRejectedValueOnce(new Error('Try again'))
-      .mockResolvedValueOnce({ operation: operation() });
-    const local = vi.spyOn(Storage.prototype, 'setItem');
-    render(<ComputeResources onHostsChanged={vi.fn()} />);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add server' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
-    const dialog = screen.getByRole('dialog', { name: 'Add server' });
-    fireEvent.change(within(dialog).getByLabelText('Server name'), {
-      target: { value: 'Pending new server' },
-    });
-    fireEvent.change(within(dialog).getByLabelText('Host address'), {
-      target: { value: 'host.example' },
-    });
-    fireEvent.change(within(dialog).getByLabelText('Sandbox storage path'), {
-      target: { value: '/mnt/user-data' },
-    });
-    // The one key Settings names; no key is chosen or typed here.
-    expect(within(dialog).getByRole('region', { name: 'SSH key' })).toHaveTextContent('Lab key');
-    expect(within(dialog).queryByLabelText('SSH private key')).not.toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add server' }));
-    await within(dialog).findByText('Try again');
-    expect(within(dialog).getByLabelText('Server name')).toHaveValue('Pending new server');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add server' }));
-    await waitFor(() => expect(api.createComputeServer).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(api.createComputeServer).mock.calls[1][0]).toEqual(
-      vi.mocked(api.createComputeServer).mock.calls[0][0],
-    );
-    expect(vi.mocked(api.createComputeServer).mock.calls[0][0]).not.toHaveProperty('connection_id');
-    expect(api.saveComputeConnection).not.toHaveBeenCalled();
-    expect(local).not.toHaveBeenCalled();
-    local.mockRestore();
-  });
-
   it('lists all enrollments of one machine as one server, by the one its page acts on', async () => {
     vi.mocked(api.getComputeServers).mockResolvedValue({
       allocations: [],
@@ -483,9 +426,12 @@ describe('resource dashboard', () => {
       secret_store_configured: false,
     });
     render(<ComputeResources onHostsChanged={vi.fn()} />);
-    await screen.findByText(/Set the server credential key/);
-    expect(screen.getByRole('button', { name: 'Add server' })).toHaveAttribute('aria-disabled');
-    expect(screen.getByRole('link', { name: 'CloudLab experiment' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'CloudLab experiment' })).toBeInTheDocument();
+    // Its page says what is needed first.
+    expect(screen.getByRole('link', { name: 'Add server' })).toHaveAttribute(
+      'href',
+      '/admin/servers/add',
+    );
   });
 
   it('removes sensitive management forms when authorization is revoked', async () => {
@@ -494,6 +440,6 @@ describe('resource dashboard', () => {
     );
     render(<ComputeResources onHostsChanged={vi.fn()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('access was revoked');
-    expect(screen.queryByRole('button', { name: 'Add server' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Add server' })).not.toBeInTheDocument();
   });
 });

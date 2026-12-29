@@ -55,6 +55,7 @@ from cloud_agent.domain.conversation_refusals import (
     SelectedSessionsNotFound,
     SessionArchived,
 )
+from cloud_agent.domain.turn_endings import Tries
 from cloud_agent.memory import memory_tool
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent_host.observe.tool_windows import MAX_TOOL_CALLS
@@ -1231,6 +1232,36 @@ async def test_invalid_skill_selections_never_create_jobs(client, store, selecti
 
 
 # ── Returning a turn that never started ─────────────────────────────────
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("attempt_no", "goes_back"), [(2, True), (3, False)])
+async def test_the_control_plane_decides_whether_a_turn_is_tried_again(
+    store: FakeStorage, attempt_no: int, goes_back: bool
+):
+    """It answers and changes nothing. A turn whose lease is over is another's to decide."""
+    store.tries = Tries(attempt_no=attempt_no)
+    transport = ASGITransport(app=_build_app(store))
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        job_id = await _create_job(client)
+        claim = await client.post("/v1/agent/worker/claim", json=_claim_body("worker-1"))
+        auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
+        path = f"/v1/agent/worker/jobs/{job_id}/start-failed"
+        before = dict(store.jobs[job_id])
+
+        answers = [
+            await client.post(path, json={"reason": "sandbox_stopped"}, headers=auth)
+            for _ in range(2)
+        ]
+        assert store.jobs[job_id] == before
+        assert (await client.post(path, json={"reason": "sandbox_stopped"})).status_code == 401
+        refused = await client.post(path, json={"reason": "Not a code"}, headers=auth)
+        assert refused.status_code == 422
+        store.jobs[job_id]["state"] = "queued"
+        late = await client.post(path, json={"reason": "sandbox_stopped"}, headers=auth)
+
+    assert [answer.json() for answer in answers] == [{"goes_back": goes_back}] * 2
+    assert (late.status_code, late.json()["detail"]["error"]["type"]) == (409, "lease_lost")
 
 
 @pytest.mark.asyncio

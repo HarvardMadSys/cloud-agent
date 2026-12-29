@@ -50,9 +50,10 @@ from cloud_agent_host.session_lifecycle import (
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
-from cloud_agent_shared.contract import manager_host, manager_members, manager_start
+from cloud_agent_shared.contract import manager_files, manager_host, manager_members, manager_start
 from cloud_agent_shared.contract.call import REFUSAL_HEADER, Call
 from cloud_agent_shared.contract.manager_start import SharedResidentLaunchConfig
+from cloud_agent_shared.contract.manager_workspaces import TOO_LARGE, WORKSPACE_REFUSALS
 from cloud_agent_shared.kept_logins import encode_login, login_digest
 from cloud_agent_shared.subscriptions import subscription_vendor
 
@@ -383,7 +384,7 @@ _ROUTES_OF_EACH_KIND = (
 #: The routes that answer a call of the shared contract.
 _CALLS = {
     (value.method, value.path): value
-    for module in (manager_members, manager_start, manager_host)
+    for module in (manager_files, manager_members, manager_start, manager_host)
     for value in vars(module).values()
     if isinstance(value, Call)
 }
@@ -430,15 +431,21 @@ def _assert_unexpected(response: Any, route: Route, error: str) -> None:
 
 
 def _headers_of(route: Route, failure: Failure) -> dict[str, str]:
-    """What a refusal says beside its status: its code in one header, once the route is a call."""
+    """What a refusal says beside its status: its code, once the route declares its refusals.
+
+    A call has it in place of the older header.
+    """
     call = _CALLS.get((route.method, route.path.partition("?")[0]))
-    if call is None:
-        return dict(failure.headers)
-    kept = {name: value for name, value in failure.headers.items() if name != CONFLICT_HEADER}
-    code = failure.headers.get(CONFLICT_HEADER) or _CODES[failure.status]
+    refusals = call.refusals if call else ()
+    if route.path.startswith(_WORKSPACE):
+        refusals = WORKSPACE_REFUSALS
+    kept = dict(failure.headers)
+    code = kept.get(CONFLICT_HEADER) or _CODES[failure.status]
+    if call:
+        kept.pop(CONFLICT_HEADER, None)
     if "X-Sandbox-Listed-Models" in kept:
         code = "agent_not_started"
-    declared = call.refusal(failure.status, code) is not None
+    declared = any((known.status, known.code) == (failure.status, code) for known in refusals)
     return {**kept, REFUSAL_HEADER: code} if declared else kept
 
 
@@ -490,7 +497,7 @@ async def test_only_the_routes_that_say_so_translate_a_refused_value_or_a_driver
 async def test_a_workspace_refusal_keeps_its_status_only_where_the_route_says_so(
     monkeypatch, route
 ):
-    response = await _answer(monkeypatch, route, RetainedWorkspaceError(413, "too large"))
+    response = await _answer(monkeypatch, route, RetainedWorkspaceError(TOO_LARGE, "too large"))
 
     assert response.status_code == (413 if route.keeps_workspace_status else 503)
     assert response.json() == {"detail": "too large"}

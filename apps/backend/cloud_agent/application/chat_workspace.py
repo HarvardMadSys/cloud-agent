@@ -31,15 +31,19 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     hydrate_shared_sandbox_manager,
     sandbox_manager_for_host,
 )
+from cloud_agent_shared.contract.manager_members import WORKSPACE_MISSING
 from cloud_agent_shared.owner_requests import WorkspaceGate
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from pydantic import BaseModel
+
     from cloud_agent.domain.errors import RefusalKind
     from cloud_agent.domain.execution import JobRow
     from cloud_agent.ports import SandboxRepository, SourceControlRepository
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
+    from cloud_agent_shared.contract.call import Call
 
 
 class _SandboxStorage(Protocol):
@@ -114,7 +118,7 @@ class NoWorkspaceHost(Refused):
 
 def workspace_missing(exc: SandboxManagerError) -> bool:
     """Whether the host answered that it does not have the chat's workspace."""
-    return exc.status_code == 404 and exc.message == "shared chat workspace is not materialized"
+    return exc.refused_with(WORKSPACE_MISSING)
 
 
 #: What an owner can act on. A host's 401 or 403 is about the control plane's own token: passed
@@ -313,3 +317,23 @@ class ChatWorkspace:
             host.with_start_fence(partial(fence_workspace_start, store, job)),
             repositories,
         )
+
+    async def ask[Request: BaseModel](
+        self,
+        call: Call[Request, Any],
+        request: Request,
+        *,
+        in_query: BaseModel | None = None,
+        profiling: Mapping[str, Any] | None = None,
+        **path_values: str,
+    ) -> dict[str, Any]:
+        """What the chat's host answers to ``request``: the fields that it sent."""
+        answer = await self.host.send(
+            call,
+            request,
+            in_query=in_query,
+            profiling=profiling,
+            workspace_id=self.id,
+            **path_values,
+        )
+        return answer.model_dump(exclude_unset=True)

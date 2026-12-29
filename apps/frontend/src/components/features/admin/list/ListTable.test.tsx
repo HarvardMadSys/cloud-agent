@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { ComponentProps, ReactNode } from 'react';
+import { useInsertionEffect, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SKELETON_DELAY_MS } from '@/lib/useSkeleton';
@@ -255,11 +255,18 @@ describe('the rows', () => {
     });
 
     it('leave the entry of another visit alone, as by the link in the sidebar', () => {
-      const { rerender } = render(list(rows, true));
+      // The router adds the entry as the page is drawn, not before.
+      function At({ to }: { to: string }) {
+        useInsertionEffect(() => {
+          if (to !== '/') window.history.pushState({ router: 'its own' }, '', to);
+        }, [to]);
+        return list(rows, true);
+      }
+      const { rerender } = render(<At to="/" />);
       expect(link('server-5')).toHaveFocus();
-      window.history.pushState({ router: 'its own' }, '', '?view=all');
-      rerender(list(rows.slice(1), true));
-      rerender(list(rows, true));
+      rerender(<At to="/?view=all" />);
+      expect(window.history.state).toEqual({ router: 'its own' });
+      rerender(<At to="/?view=all" />);
       expect(window.history.state).toEqual({ router: 'its own' });
       window.history.replaceState(null, '', '/');
     });
@@ -319,9 +326,26 @@ describe('the rows', () => {
     press('j', screen.getByRole('textbox'));
     press('j', screen.getByRole('menu'));
     expect(onWalk).toHaveBeenCalledTimes(2);
-    expect(rowOpener('elm').current).toBe(screen.getByRole('button', { name: 'elm' }));
-    // A row that is not here gives it to the first.
-    expect(rowOpener('oak').current).toBe(screen.getByRole('button', { name: 'birch' }));
+  });
+
+  it('give the focus back to the row of a drawer, else to the first of the same list, else to its heading', () => {
+    const other = SERVERS.map(({ id, turns }) => ({ id: `old-${id}`, turns }));
+    const lists = (rows: Server[]) => (
+      <>
+        <h1 tabIndex={-1}>Servers</h1>
+        {table({ rows: other, name: 'admin:servers:removed' })}
+        <h2 id="here">Here</h2>
+        {table({ rows })}
+      </>
+    );
+    const { rerender } = render(lists(SERVERS));
+    const opener = (key: string, heading?: string) =>
+      rowOpener(key, 'admin:servers', heading).current;
+    expect(opener('elm')).toBe(screen.getByRole('button', { name: 'elm' }));
+    expect(opener('old-elm')).toBe(screen.getByRole('button', { name: 'birch' }));
+    rerender(lists([]));
+    expect(opener('elm')).toBe(screen.getByRole('heading', { name: 'Servers' }));
+    expect(opener('elm', '#here')).toBe(screen.getByRole('heading', { name: 'Here' }));
   });
 
   it('are sorted by a heading that says which way', () => {

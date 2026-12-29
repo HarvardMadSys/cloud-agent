@@ -13,11 +13,11 @@ from tests.support.agent_jobs import (
 )
 from tests.support.db import db_config
 
+from cloud_agent.ports.admin_queries import UsageSelection
 from cloud_agent.schemas.admin_observability import RunFilters
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.storage.repositories.admin.runs import PostgresAdminRunQueries
 from cloud_agent.storage.repositories.admin.usage import PostgresAdminUsageQueries
-from cloud_agent.usage.usage_batches import window_usage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -168,8 +168,8 @@ async def test_the_admin_listings_read_the_window_through_the_index(job_store, j
         page = await PostgresAdminRunQueries(listing_pool).list_runs(
             filters=RunFilters(), since=since, until=now, cursor=None, limit=50
         )
-        usage = await window_usage(
-            PostgresAdminUsageQueries(listing_pool), since=since, until=now, deadline_s=30
+        usage = await PostgresAdminUsageQueries(listing_pool).sums(
+            UsageSelection(since=since, until=now), by=("bucket", "user_id", "model")
         )
     finally:
         await listing_pool.close()
@@ -181,7 +181,7 @@ async def test_the_admin_listings_read_the_window_through_the_index(job_store, j
         )
     assert 50 < in_window < _TURNS / 10
     assert len(page.runs) == 50 and page.next_cursor is not None
-    assert usage.summary.run_count == in_window
+    assert usage.total.run_count == in_window
 
     (runs,) = [item for item in captured if "ORDER BY j.created_at DESC, j.id DESC" in item.query]
     (sums,) = [item for item in captured if "GROUPING SETS" in item.query]

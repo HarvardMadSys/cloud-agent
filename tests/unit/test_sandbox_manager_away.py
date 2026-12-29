@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -16,6 +15,7 @@ from tests.unit.test_runner_host_service import _queue, _serve, _SettingsSandbox
 from tests.unit.test_runner_restore_handback import _restoring_turn
 from tests.unit.test_shared_session_supervisor import _launch, _Manager, _members, _spec
 
+from cloud_agent.domain.turn_endings import UNSERVED_LIMIT_S
 from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
@@ -27,13 +27,8 @@ from cloud_agent_host.session_lifecycle import (
     SessionLeaseLost,
 )
 from cloud_agent_host.turn import run_failure, shared_live_attempt, turn_child
-from cloud_agent_host.turn.startup_requests import (
-    CONTROL_PLANE_UNAVAILABLE,
-    UNSERVED_LIMIT_S,
-    HandBack,
-    fails_instead,
-)
 from cloud_agent_shared.contract.manager_members import ACTIVATION_UNKNOWN, TRANSITION
+from cloud_agent_shared.shared_protocol import CONTROL_PLANE_UNAVAILABLE
 
 __all__ = ["service"]
 
@@ -85,9 +80,7 @@ def test_a_message_goes_back_when_the_sandbox_manager_was_away(monkeypatch, erro
     turn = _turn(monkeypatch, error, ready=ready)
 
     assert turn.control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
-    turn.control.release_turn.assert_called_once_with(
-        "sandbox_manager_unavailable", retry_after_s=30
-    )
+    turn.control.release_turn.assert_called_once_with("sandbox_manager_unavailable")
     turn.finish.assert_not_called()
     assert turn.result == 0
 
@@ -150,30 +143,6 @@ def test_a_message_that_never_finds_its_sandbox_manager_fails_in_the_end(monkeyp
     assert turn.finish.call_args.args[:2] == ("failed", run_failure.SERVER_AWAY)
 
 
-def test_each_hand_back_waits_longer_and_none_is_one_too_many_by_count(monkeypatch):
-    waits = []
-    for before in range(6):
-        turn = _turn(
-            monkeypatch,
-            _REFUSED,
-            ready=False,
-            attempt_no=before + 9,
-            unserved_attempts=before,
-            unserved_s=UNSERVED_LIMIT_S - 1,
-        )
-        waits.append(turn.control.release_turn.call_args.kwargs["retry_after_s"])
-
-    assert waits == [30, 60, 120, 240, 240, 240]
-
-
-@pytest.mark.parametrize(("unserved", "goes_back"), [(2, True), (0, False)])
-def test_an_outage_uses_up_no_other_limit(unserved, goes_back):
-    job = replace(_JOB, attempt_no=3, unserved_attempts=unserved)
-    unanswered = HandBack(CONTROL_PLANE_UNAVAILABLE, "no answer")
-
-    assert fails_instead(job, unanswered) is not goes_back
-
-
 @pytest.mark.parametrize("error", [_REFUSED, _FORGOTTEN])
 def test_a_message_the_agent_may_have_is_never_sent_again(monkeypatch, error):
     def configure(_control: Any, supervisor: Any, _finish: Any) -> None:
@@ -230,7 +199,7 @@ def test_a_message_goes_back_when_its_restore_point_finds_no_sandbox_manager(mon
 
     assert result == 0
     control.admit_chat_turn.assert_not_called()
-    control.release_turn.assert_called_once_with("sandbox_manager_unavailable", retry_after_s=30)
+    control.release_turn.assert_called_once_with("sandbox_manager_unavailable")
     finish.assert_not_called()
 
 

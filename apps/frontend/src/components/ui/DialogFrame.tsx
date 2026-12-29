@@ -160,7 +160,7 @@ const GROUNDS = {
   page: { panel: 'bg-surface', head: 'px-6 pb-4 pt-5', body: 'px-6 pb-5' },
   cards: {
     panel: 'bg-surface-hover dark:bg-surface',
-    head: 'px-5 pb-1 pt-4 [&>:first-child]:items-center',
+    head: 'px-5 pb-1 pt-4 [&>:first-child]:items-center [&>:nth-child(2)]:-mt-1.5',
     body: 'px-4 pb-4',
   },
 };
@@ -205,7 +205,7 @@ function DialogHead({
           {back}
           {icon ? (
             <span
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${iconTone === 'danger' ? 'bg-status-error/10 text-status-error' : 'bg-surface-muted text-foreground'}`}
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${iconTone === 'danger' ? 'bg-status-error-tint text-status-error' : 'bg-surface-muted text-foreground'}`}
             >
               {icon}
             </span>

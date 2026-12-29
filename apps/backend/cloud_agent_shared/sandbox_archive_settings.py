@@ -67,6 +67,33 @@ def _check_bucket(bucket: object) -> None:
         raise SandboxArchivePolicyError("the archive bucket must be a valid S3 bucket name")
 
 
+def is_kms_key_arn(value: str) -> bool:
+    """Whether ``value`` is the ARN of a KMS key; an alias is not."""
+    return _KMS_KEY_ARN_RE.fullmatch(value) is not None
+
+
+def kms_key_place(arn: str) -> tuple[str, str]:
+    """The region and the account of a valid KMS key ARN."""
+    found = _KMS_KEY_ARN_RE.fullmatch(arn)
+    assert found is not None
+    return found["region"], found["account"]
+
+
+def is_account_id(value: str) -> bool:
+    """Whether ``value`` is an AWS account id."""
+    return _ACCOUNT_ID_RE.fullmatch(value) is not None
+
+
+def is_access_key_id(value: str) -> bool:
+    """Whether ``value`` is an AWS access key id."""
+    return _ACCESS_KEY_ID_RE.fullmatch(value) is not None
+
+
+def is_secret_access_key(value: str) -> bool:
+    """Whether ``value`` is an AWS secret access key."""
+    return _SECRET_ACCESS_KEY_RE.fullmatch(value) is not None
+
+
 def _bounded_int(name: str, value: Any, *, minimum: int, maximum: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise SandboxArchivePolicyError(f"{name} must be an integer")

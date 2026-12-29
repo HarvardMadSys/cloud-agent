@@ -72,6 +72,7 @@ from cloud_agent.domain.turn_endings import (
     handed_back,
     how_far,
     lease_expired,
+    wait_before_retry,
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.storage._sql.events import insert_events
@@ -102,6 +103,8 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     TRANSITION_GROUP_SQL,
     TRANSITION_MEMBERS_SQL,
 )
+from cloud_agent.storage._sql.trajectory_events import record_end
+from cloud_agent.storage._sql.turn_tries import read_tries
 from cloud_agent_shared.sandbox_restore import (
     CHECKPOINT_INVALID_RELEASE_REASON,
     RESTORE_FAILED_RELEASE_REASON,
@@ -141,7 +144,8 @@ class HandedBack:
 
     attempt_id: int
     reason: str
-    retry_after_seconds: float = 0
+    #: How long no host claims the turn again. ``None``: as the rules say for the reason.
+    retry_after_seconds: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,7 +262,7 @@ async def end_turns(conn: Any, cause: Finished) -> Ended | None:
     )
     # Only the call that closed the attempt gives its slot back.
     if closed is not None:
-        await _attempt_ended(conn, host_id=closed["host_id"])
+        await _attempt_ended(conn, attempt_id, host_id=closed["host_id"])
     await conn.execute(
         "UPDATE agent_jobs SET terminal_resume_pending = $2 WHERE id = $1",
         job_id,
@@ -450,11 +454,12 @@ async def _write_finished_turn(conn: Any, cause: Finished, ending: Ending) -> An
     )
 
 
-async def _attempt_ended(conn: Any, *, host_id: str | None) -> None:
+async def _attempt_ended(conn: Any, attempt_id: int, *, host_id: str | None) -> None:
     """Every attempt passes here once, whoever ended it, after its row and its group are written.
 
     The host's row is the last in the lock order, so nothing here may lock one that comes before.
     """
+    await record_end(conn, attempt_id)
     await release_host_slot(conn, host_id)
 
 
@@ -511,6 +516,11 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Ended | None:
         await conn.execute("SELECT 1 FROM agent_jobs WHERE id = $1 FOR NO KEY UPDATE", job_id)
         checkpoint_lost = await _give_sandbox_back(conn, cause, facts, thread_id=thread_id)
     ending = handed_back(facts.turn, checkpoint_lost=checkpoint_lost)
+    wait_s = cause.retry_after_seconds
+    if wait_s is None:
+        tries = await read_tries(conn, "a.id = $1", attempt_id)
+        assert tries is not None, "the attempt was just written"
+        wait_s = wait_before_retry(reason, tries)
     # Fenced on this attempt still being current.
     current = await conn.fetchval(
         """
@@ -528,7 +538,7 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Ended | None:
         ending.state,
         ending.detail,
         ending.terminals_left,
-        cause.retry_after_seconds,
+        wait_s,
     )
     if current and ending.state == QUEUED:
         await conn.execute(HAND_OVER_AGAIN_SQL, job_id)
@@ -551,7 +561,7 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Ended | None:
     # The slot last, as in :func:`_expire`: the host row comes after the group, which the restore
     # above may take. Hung off the guarded attempt UPDATE, so it runs once even when the job UPDATE
     # changed no row.
-    await _attempt_ended(conn, host_id=aborted["host_id"])
+    await _attempt_ended(conn, attempt_id, host_id=aborted["host_id"])
     if current:
         failed.insert(0, ChangedTurn(job_id, thread_id, ending.state))
     return Ended(job_id, tuple(failed))
@@ -613,7 +623,7 @@ async def _expire(conn: Any, cause: LeaseExpired) -> Ended:
     if cause.current_attempt_id == attempt_id and cause.state not in TERMINAL_STATES:
         changed = [*await _end_expired_turn(conn, cause, got), *changed]
     # The slot last: claiming or finishing a sibling takes the group before the host row.
-    await _attempt_ended(conn, host_id=cause.host_id)
+    await _attempt_ended(conn, attempt_id, host_id=cause.host_id)
     return Ended(job_id, tuple(changed), cleanup_residency)
 
 

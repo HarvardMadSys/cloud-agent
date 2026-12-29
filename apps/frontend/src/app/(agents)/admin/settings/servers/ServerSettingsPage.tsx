@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 
 import { AdminPage } from '../../AdminPage';
 import { ReadNotice } from '../../ReadNotice';
+import { useBackToAddServer } from '../../servers/add/fromAddServer';
 import { AdminRequired } from '../../shared';
 import type { useAdminRead } from '../../useAdminRead';
 
@@ -37,12 +38,13 @@ export function ServerSettingsPage({
   read?: Pick<ReturnType<typeof useAdminRead<unknown>>, 'data' | 'error' | 'stale' | 'retry'>;
   children: ReactNode;
 }) {
+  const { href, label } = useBackToAddServer() ?? back;
   if (denied) return <AdminRequired />;
   return (
     <AdminPage section="settings">
       <DocumentTitle title={`${title} · Admin`} />
       <PageHeader
-        back={<BackLink href={back.href}>{back.label}</BackLink>}
+        back={<BackLink href={href}>{label}</BackLink>}
         title={title}
         titleRef={titleRef}
         about={about}

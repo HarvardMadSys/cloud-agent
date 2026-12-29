@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import get_type_hints
 
 import pytest
-from tests.support.trajectories import NOON, attempt
+from tests.support.trajectories import NOON, attempt, totals, trajectory_of
 
 from cloud_agent.api._trajectory_views import trajectory_fields
 from cloud_agent.schemas.trajectory import AgentAttemptTrajectory, SpanFacts
@@ -39,7 +39,7 @@ def test_the_api_names_every_fact_with_the_type_that_is_stored() -> None:
 )
 def test_a_span_that_did_not_end_stands_as_its_attempt_ended(state, status, standing) -> None:
     span = Span(no=1, kind="tool", state=state)
-    trajectory = attempt(span, status=status)
+    trajectory = trajectory_of(span, status=status)
 
     assert trajectory.standing(span) == standing
     [shown] = AgentAttemptTrajectory(**trajectory_fields(trajectory)).spans
@@ -49,7 +49,7 @@ def test_a_span_that_did_not_end_stands_as_its_attempt_ended(state, status, stan
 def test_the_attempts_own_span_is_done_once_the_attempt_finished() -> None:
     own = Span(no=ATTEMPT, kind="attempt")
     stands = {
-        status: attempt(own, status=status).standing(own)
+        status: trajectory_of(own, status=status).standing(own)
         for status in ("running", "finished", "superseded")
     }
     assert stands == {"running": "open", "finished": "done", "superseded": "lost"}
@@ -57,7 +57,7 @@ def test_the_attempts_own_span_is_done_once_the_attempt_finished() -> None:
 
 def test_the_owner_is_not_shown_what_only_admins_are() -> None:
     facts = {"process_events_lost": 0, "member_window": {"measurement_id": "measured-1"}}
-    trajectory = attempt(Span(no=ATTEMPT, kind="attempt", facts=facts))
+    trajectory = trajectory_of(Span(no=ATTEMPT, kind="attempt", facts=facts))
 
     [shown] = AgentAttemptTrajectory(**trajectory_fields(trajectory)).spans
 
@@ -74,4 +74,19 @@ def test_the_owner_is_not_shown_what_only_admins_are() -> None:
     ids=["running", "whole milliseconds", "a clock that went back"],
 )
 def test_how_long_an_attempt_ran(finished_at, duration_ms) -> None:
-    assert attempt(finished_at=finished_at).time.duration_ms == duration_ms
+    assert attempt(finished_at=finished_at).duration_ms == duration_ms
+
+
+@pytest.mark.parametrize(
+    ("sums", "tools_ms", "exact"),
+    [
+        (None, None, False),
+        (totals(), 0, False),
+        (totals(tool_calls=1, tools_ms=9, tools_exact=True), 9, True),
+        (totals(tool_calls=2, tools_ms=9, untimed_tool_calls=1), None, False),
+    ],
+    ids=["no spans", "no calls", "measured", "a call that never returned"],
+)
+def test_how_long_the_tools_of_an_attempt_ran(sums, tools_ms, exact) -> None:
+    ran = attempt(totals=sums)
+    assert (ran.tools_ms, ran.tools_exact) == (tools_ms, exact)

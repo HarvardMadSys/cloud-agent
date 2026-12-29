@@ -7,20 +7,20 @@ from typing import TYPE_CHECKING, Any, cast
 from cloud_agent.schemas.trajectory import SpanFacts, SpanView
 
 if TYPE_CHECKING:
-    from cloud_agent.domain.trajectory import AttemptTime, AttemptTrajectory
+    from cloud_agent.domain.trajectory import Attempt, AttemptTrajectory
 
 
-def timing_fields(time: AttemptTime) -> dict[str, Any]:
+def timing_fields(attempt: Attempt) -> dict[str, Any]:
     """The fields of ``AgentTrajectoryAttemptTiming``."""
     return {
-        "attempt_id": time.id,
-        "attempt_no": time.no,
-        "continuity_mode": time.continuity_mode,
-        "context_status": time.context_status,
-        "started_at": time.started_at.isoformat(),
-        "duration_ms": time.duration_ms,
-        "tool_time_ms": time.tools_ms,
-        "tool_timing_exact": time.tools_exact,
+        "attempt_id": attempt.id,
+        "attempt_no": attempt.no,
+        "continuity_mode": attempt.continuity_mode,
+        "context_status": attempt.context_status,
+        "started_at": attempt.started_at.isoformat(),
+        "duration_ms": attempt.duration_ms,
+        "tool_time_ms": attempt.tools_ms,
+        "tool_timing_exact": attempt.tools_exact,
     }
 
 
@@ -44,4 +44,4 @@ def trajectory_fields(trajectory: AttemptTrajectory) -> dict[str, Any]:
         )
         for span in trajectory.spans
     ]
-    return timing_fields(trajectory.time) | {"spans": spans, "spans_cut": trajectory.cut}
+    return timing_fields(trajectory.attempt) | {"spans": spans, "spans_cut": trajectory.cut}

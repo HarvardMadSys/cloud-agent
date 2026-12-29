@@ -152,7 +152,7 @@ export function sideChatFixture() {
 }
 
 export function measuredUsage(): AgentJobUsageApi {
-  return jobUsage({ input_tokens: 1200, output_tokens: 80, normalized_input_tokens: 1200 });
+  return jobUsage({ input_tokens: 1200, output_tokens: 80, prompt_tokens: 1200 });
 }
 
 export const PROVIDED = /a model this deployment provides/;

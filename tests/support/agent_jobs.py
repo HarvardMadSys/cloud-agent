@@ -84,6 +84,16 @@ async def expire_attempt(pool, store: Storage, attempt_id: int) -> None:
         )
 
 
+async def give_back(store: Storage, claim: dict) -> bool:
+    """Hand a claim back whose turn a host may claim again at once, unlike in production."""
+    return await store.attempt_commands.release_claim(
+        job_id=claim["id"],
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        retry_after_seconds=0,
+    )
+
+
 async def as_released_by(pool, attempt_id: int, release: str) -> None:
     """Leave of a released attempt's reason only what a control plane of that release wrote.
 

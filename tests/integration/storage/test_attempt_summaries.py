@@ -10,25 +10,24 @@ from datetime import timedelta
 import pytest
 from tests.support.context_queries import BASE, OWNER, claude, events, thread
 
-from cloud_agent.storage._sql import attempt_rollups
 from cloud_agent.storage.repositories import attempt_summaries, context_queries
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _STORED = """
-    SELECT a.job_id, s.event_seq AS usage_seq, s.rollup, p.event_seq AS profile_seq, p.profile
+    SELECT a.job_id, p.event_seq, p.profile
     FROM agent_attempts a
-    LEFT JOIN agent_attempt_thread_stats s ON s.attempt_id = a.id
     LEFT JOIN agent_attempt_context_profiles p ON p.attempt_id = a.id
     WHERE a.lease_owner = 'ctx-test'
     ORDER BY a.id
 """
 
 
-async def _stored(db) -> dict[str, tuple[int | None, int | None]]:
+async def _stored(db) -> dict[str, int | None]:
+    """The newest event that each turn's profile covers."""
     async with db.acquire() as conn:
         rows = await conn.fetch(_STORED)
-    return {row["job_id"]: (row["usage_seq"], row["profile_seq"]) for row in rows}
+    return {row["job_id"]: row["event_seq"] for row in rows}
 
 
 async def _insights(store, **limits):
@@ -44,7 +43,7 @@ async def _insights(store, **limits):
     )
 
 
-async def test_the_usage_page_finds_every_ended_turn_summarized(ledger_db, ledger_store):
+async def test_the_insights_page_finds_every_ended_turn_summarized(ledger_db, ledger_store):
     jobs = await thread(ledger_db, ledger_store, "athr_s", turns=3)
     for index, job in enumerate(jobs):
         await events(ledger_db, job, [claude(f"a{index}", 1000), claude(f"b{index}", 2000)])
@@ -53,7 +52,7 @@ async def test_the_usage_page_finds_every_ended_turn_summarized(ledger_db, ledge
     seen = await ledger_store.attempt_summaries.settle(before=None, window=100, max_events=1000)
 
     assert (seen.attempts, seen.events, seen.settled, seen.oldest) == (3, 6, True, None)
-    assert await _stored(ledger_db) == dict.fromkeys(jobs, (2, 2))
+    assert await _stored(ledger_db) == dict.fromkeys(jobs, 2)
     page = await _insights(ledger_store)
     assert page["pending"] == 0
     assert page["summary"]["main_requests"] == 6
@@ -64,7 +63,7 @@ async def test_the_usage_page_finds_every_ended_turn_summarized(ledger_db, ledge
     await events(ledger_db, jobs[1], [claude("late", 3000)])
     late = await ledger_store.attempt_summaries.settle(before=None, window=100, max_events=1000)
     assert late.attempts == 1
-    assert (await _stored(ledger_db))[jobs[1]] == (3, 3)
+    assert (await _stored(ledger_db))[jobs[1]] == 3
 
 
 async def test_what_it_builds_is_what_a_read_would_build(ledger_db, ledger_store):
@@ -74,13 +73,11 @@ async def test_what_it_builds_is_what_a_read_would_build(ledger_db, ledger_store
     async def built():
         async with ledger_db.acquire() as conn:
             [row] = await conn.fetch(_STORED)
-            await conn.execute("DELETE FROM agent_attempt_thread_stats")
             await conn.execute("DELETE FROM agent_attempt_context_profiles")
-        return [json.loads(row[name]) for name in ("rollup", "profile")]
+        return json.loads(row["profile"])
 
     await ledger_store.attempt_summaries.settle(before=None, window=100, max_events=1000)
     ahead = await built()
-    await ledger_store.ledger.job_usage_reads(job_id=job, user_id=OWNER)
     await ledger_store.context_queries.thread_context(job_id=job, user_id=OWNER)
     assert await built() == ahead
 
@@ -98,7 +95,7 @@ async def test_a_running_attempt_is_left_to_its_readers(ledger_db, ledger_store)
     seen = await ledger_store.attempt_summaries.settle(before=None, window=100, max_events=1000)
 
     assert (seen.attempts, seen.settled) == (1, True)
-    assert await _stored(ledger_db) == {ended: (1, 1), running: (None, None)}
+    assert await _stored(ledger_db) == {ended: 1, running: None}
 
 
 async def test_a_pass_starts_nothing_past_its_budget_and_windows_go_back(ledger_db, ledger_store):
@@ -109,18 +106,12 @@ async def test_a_pass_starts_nothing_past_its_budget_and_windows_go_back(ledger_
 
     first = await settle(before=None, window=2, max_events=1)
     assert (first.attempts, first.settled) == (1, False)
-    done = (2, 2)
-    assert await _stored(ledger_db) == {
-        jobs[0]: (None, None),
-        jobs[1]: (None, None),
-        jobs[2]: (None, None),
-        jobs[3]: done,
-    }
+    assert await _stored(ledger_db) == dict.fromkeys(jobs[:3]) | {jobs[3]: 2}
     second = await settle(before=None, window=2, max_events=100)
     assert (second.attempts, second.settled) == (1, True)
     third = await settle(before=second.oldest, window=2, max_events=100)
     assert (third.attempts, third.settled) == (2, True)
-    assert await _stored(ledger_db) == dict.fromkeys(jobs, done)
+    assert await _stored(ledger_db) == dict.fromkeys(jobs, 2)
 
 
 async def test_one_unreadable_attempt_does_not_hold_up_the_others(
@@ -142,7 +133,7 @@ async def test_one_unreadable_attempt_does_not_hold_up_the_others(
     settle = ledger_store.attempt_summaries.settle
     await settle(before=None, window=100, max_events=1000)
     assert tried == [broken, older]
-    assert (await _stored(ledger_db))[older] == (1, 1)
+    assert (await _stored(ledger_db))[older] == 1
 
     assert (await settle(before=None, window=100, max_events=1000)).settled
     assert tried == [broken, older], "not tried again while nothing about it changed"
@@ -171,7 +162,7 @@ async def test_an_attempt_the_deadline_cuts_short_is_not_started_again(
             await settle(before=None, window=100, max_events=1000)
     async with asyncio.timeout(10):
         await settle(before=None, window=100, max_events=1000)
-    assert (await _stored(ledger_db))[older] == (1, 1)
+    assert (await _stored(ledger_db))[older] == 1
 
 
 async def test_events_are_folded_off_the_event_loop(ledger_db, ledger_store, monkeypatch):
@@ -179,19 +170,16 @@ async def test_events_are_folded_off_the_event_loop(ledger_db, ledger_store, mon
     await events(ledger_db, job, [claude("a", 1000)])
     threads: list[threading.Thread] = []
 
-    def recorded(fold):
-        def run(*args):
-            threads.append(threading.current_thread())
-            return fold(*args)
+    fold = context_queries.ContextReduction.fold
 
-        return run
+    def recorded(self, rows):
+        threads.append(threading.current_thread())
+        return fold(self, rows)
 
-    reduction = context_queries.ContextReduction
-    monkeypatch.setattr(reduction, "fold", recorded(reduction.fold))
-    monkeypatch.setattr(attempt_rollups, "_fold", recorded(attempt_rollups._fold))
+    monkeypatch.setattr(context_queries.ContextReduction, "fold", recorded)
     await ledger_store.attempt_summaries.settle(before=None, window=100, max_events=1000)
 
-    assert len(threads) == 2 and threading.main_thread() not in threads
+    assert len(threads) == 1 and threading.main_thread() not in threads
 
 
 async def test_insights_read_only_the_new_events_of_a_running_turn(

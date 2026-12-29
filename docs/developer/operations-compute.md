@@ -65,13 +65,13 @@ asks for no key. Servers already added keep the key they were added with.
 It is saved with `PUT /admin/agent/compute-ssh-key` (`ssh_connection_id`, a
 saved SSH key) and audited as `agent.compute.ssh_key.set`. The catalog, `GET
 /admin/agent/compute-providers`, reports it as `ssh_connection_id`. Until one is
-chosen, **Add server** refuses to create or connect any server except a resource
-it only tracks, and autoscaling cannot be enabled. On a fresh deployment, a
-key created or added in **Server setup** is named once its check passes, unless
-another was chosen by then; one added under **SSH keys** is not. The upgrade
-that introduced it named the first saved key it found among Server setup's key,
-CloudLab's and then Chameleon's sign-in key, the autoscaling policy's key and
-the newest server's key, preferring a verified one while autoscaling was on.
+chosen, **Add server** creates and connects no server except one it only lists,
+and autoscaling cannot be enabled. On a fresh deployment, a key created or
+added in **Server setup** or **Add server** is named once its check passes,
+unless another was chosen by then; one added under **SSH keys** is not. The
+upgrade that introduced it named the first saved key it found among Server setup's key, CloudLab's and
+then Chameleon's sign-in key, the autoscaling policy's key and the newest
+server's key, preferring a verified one while autoscaling was on.
 
 Wherever the console names a saved SSH key (**Sign-in to this server** in a
 server's settings, **SSH key** and the **SSH keys** page in Settings → Compute,
@@ -140,16 +140,16 @@ storage path in place of `/mydata`:
 **Add server** checks an existing machine before it records anything. It signs
 in with the selected key and runs setup's read-only checks of the operating
 system, architecture, `sudo`, KVM and the sandbox storage path. If the machine
-fails, the form lists what to fix, with these commands for the user and path
-you entered, and adds nothing; press **Add server** again once the machine is
+fails, the page lists what to fix, with these commands for the user and path you
+entered, and adds nothing; press **Check and add** again once the machine is
 fixed. Without `sudo` the check cannot read the root-owned Docker and containerd
 stores, so a storage conflict shows only once `sudo` works. A storage conflict
 names each part that failed: a daemon off its default storage, another mount or
-link at the daemon stores, or data already in them. Setup checks again before
-it installs anything. A CloudLab node does not exist until its server is added,
-so setup checks it once it boots. The API for the check is
-`POST /admin/agent/servers/check`, with the provider, credential, configuration
-and storage path of the server it would add; it records nothing.
+link at the daemon stores, or data already in them. Setup checks again before it
+installs anything. A CloudLab node does not exist until its server is added, so
+setup checks it once it boots. The API for the check is `POST
+/admin/agent/servers/check`, with the provider, credential, configuration and
+storage path of the server it would add; it records nothing.
 
 If setup stops after a server is added, the server's **Overview** shows why,
 with the same commands, and **Retry setup**. The setup operation in the
@@ -227,16 +227,14 @@ policy's types one candidate at a time. Cloud Agent never reserves a node.
 
 ### Sandbox storage path
 
-When you add or create a server, enter **Sandbox storage path**: a writable
-mount point on the server, usually a mounted data disk, for example `/mydata`. A
-machine with one disk can bind a folder onto itself
-([Preparing an existing SSH server](#preparing-an-existing-ssh-server)). New CloudLab
-servers start with `/mydata`, where the `small-lan` and Cloud Agent profiles
-mount their data disk; change it if your template mounts the disk elsewhere.
-New Chameleon servers do not ask for it: every Chameleon node type has one
-disk, its root disk, so each new node binds `/srv/cloud-agent` onto itself on
-that disk at first boot. A Chameleon autoscaling policy with no path uses the
-same folder. Observation-only imports need no path.
+When you add or create a server, enter the **Folder for sandboxes**: a writable mount point on the
+server, usually a mounted data disk, for example `/mydata`. A machine with one disk can bind a
+folder onto itself ([Preparing an existing SSH server](#preparing-an-existing-ssh-server)). New
+CloudLab servers start with `/mydata`, where the `small-lan` and Cloud Agent profiles mount their
+data disk; change it if your template mounts the disk elsewhere. New Chameleon servers do not ask
+for it: every Chameleon node type has one disk, its root disk, so each new node binds
+`/srv/cloud-agent` onto itself on that disk at first boot. A Chameleon autoscaling policy with no
+path uses the same folder. Observation-only imports need no path.
 
 Bootstrap keeps sandbox workspaces and native sessions in `<path>/docker` and
 `<path>/containerd`, bound onto the daemons' standard `/var/lib/docker` and
@@ -402,8 +400,8 @@ gh attestation verify oci://ghcr.io/harvardmadsys/cloud-agent-sandbox@sha256:<di
   --source-ref refs/heads/dev --source-digest <commit>
 ```
 
-Automatic setup needs a control-plane image built with its full release revision, plus the compute
-encryption key and the server signing key, which a new deployment generates. The page shows what is
+Automatic setup needs a control-plane image built with its full release revision, plus the server
+credential key and the server signing key, which a new deployment generates. The page shows what is
 missing, with the way to it; deploy an image built with its release revision, or use manual setup.
 
 ### Manual setup
@@ -461,14 +459,15 @@ never sourced as shell. The supported substitutions are `{deploy_root}`,
 ### Removing an unused setup or account
 
 `GET /admin/agent/compute-deployment-profiles` lists every saved setup, ready or
-not, with its `revision` and what keeps it: the servers that use it, whether
-CloudLab autoscaling lists or reserves it, and whether a setup run is still
-preparing it (`pending`). It never shows the settings. The Servers form picks
-a free setup on the running release, or else the oldest free setup, so remove
-one whose tunnels no longer work. A setup moves to a new release only when a
-server using it upgrades, so an idle one can fall behind, to a release whose
-sandbox image has no provenance attestation (`sandbox_image_unverified`).
-`DELETE /admin/agent/compute-deployment-profiles/{profile_id}` with
+not, with its `revision`, its release (`deployment_sha`) and what keeps it: the
+servers that use it, whether CloudLab autoscaling lists or reserves it, and
+whether a setup run is still preparing it (`pending`). It never shows the
+settings. The Servers form picks a free setup on the running release, or else
+the oldest free setup, so remove one whose tunnels no longer work. A setup moves
+to a new release only when a server using it upgrades, so an idle one can fall
+behind, to a release whose sandbox image has no provenance attestation
+(`sandbox_image_unverified`). `DELETE
+/admin/agent/compute-deployment-profiles/{profile_id}` with
 `{"expected_revision": N}` removes a setup marked `removable`.
 
 A server's record names its setup; it does not hold the setup's bundle, inputs
@@ -857,37 +856,36 @@ chosen under **SSH key**.
    gets when it is created (`POST /admin/agent/compute-connections/ssh-key` with a `name`, audited
    as `agent.compute.connection.create`). **Check** on an SSH key loads its private key; host keys
    are optional there, because each use that connects with them refuses a key without them.
-2. In **Admin → Servers**, choose **Add server**, then existing SSH or
-   CloudLab, and for CloudLab select the saved account. Add server only chooses
-   among saved accounts; its **Add an account in Settings** link opens the
-   form. Every server signs in with the one SSH key, which Add server shows and
-   does not ask for.
-3. Enter the details: for existing SSH, an address, port and user; for
+2. In **Admin → Servers**, choose **Add server**, then **CloudLab**,
+   **Chameleon** or **Own server**, and for a cloud server the saved account.
+   While a part is missing, **Needed first** lists it with the button that makes
+   it: the server credential key, the SSH key, the server setup
+   and the account. Every server signs in with the one SSH key, which Add server
+   shows and does not ask for.
+3. Enter the details: for your own server, an address, port and user; for
    CloudLab, an experiment UUID to attach, or a profile and project to
-   provision.
-4. Submit and follow the operation until it is ready. An existing SSH server is
-   checked first and added only once it passes
-   ([Preparing an existing SSH server](#preparing-an-existing-ssh-server)).
-   HTTP 202 only means the operation was recorded; allocation, installation,
-   enrollment and readiness follow. A new CloudLab node usually boots in 10 to
-   15 minutes, a Chameleon one in 10 to 20; the server shows **Creating** and
-   when it started meanwhile. A status read that times out, fails on the
-   provider's side or is rate limited leaves the operation's message as it
-   was, and is reported only after reads have failed for 10 minutes.
-   A server its provider has not shown ready, with all its nodes listed, within
-   two hours stops as `blocked` with `boot_timeout`, and
-   `compute_server_boot_timeout` alerts. Time the control
-   plane was away or the operation was stopped counts as ten minutes at most. Look
-   the server up at the provider, then retry to wait two more hours. If it will
-   not boot, delete it there, then
-   [force its removal](operations.md#removing-a-server). One that the auto-scaling
-   pool added is released instead, unless its Host was already installed: its
-   operation ends as `failed` with that reason, and the pool can add another.
-   A Host that is installed but not reached for 30 minutes, for example because its
-   tunnel does not connect, stops as `blocked` with `host_not_answering`, and
-   `compute_operation_failing` alerts. Check its tunnel settings and its network,
-   then retry to wait 30 more minutes, or release the server. The pool
-   [releases its own](#when-the-auto-scaling-pool-grows) instead.
+   provision. The form keeps them while the browser tab is open, until the server
+   is added or **Cancel** is pressed.
+4. Submit. The page reads the settings, the SSH key and the account once more. If one of them has
+   changed since you saw it, nothing is sent: the new value is marked **Changed**, and pressing the
+   button again accepts it. The Servers page then opens with **Operations**; follow the new server
+   there until it is ready. An existing SSH server is checked first and added only once it passes
+   ([Preparing an existing SSH server](#preparing-an-existing-ssh-server)). HTTP 202 only means the
+   operation was recorded; allocation, installation, enrollment and readiness follow. A new CloudLab
+   node usually boots in 10 to 15 minutes, a Chameleon one in 10 to 20; the server
+   shows **Creating** and when it started meanwhile. A status read that times out, fails on the provider's side or is rate limited
+   leaves the operation's message as it was, and is reported only after reads have failed for 10
+   minutes. A server its provider has not shown ready, with all its nodes listed, within two hours
+   stops as `blocked` with `boot_timeout`, and `compute_server_boot_timeout` alerts. Time the
+   control plane was away or the operation was stopped counts as ten minutes at most. Look the
+   server up at the provider, then retry to wait two more hours. If it will not boot, delete it
+   there, then [force its removal](operations.md#removing-a-server). One that the auto-scaling pool
+   added is released instead, unless its Host was already installed: its operation ends as `failed`
+   with that reason, and the pool can add another. A Host that is installed but not reached for 30
+   minutes, for example because its tunnel does not connect, stops as `blocked` with
+   `host_not_answering`, and `compute_operation_failing` alerts. Check its tunnel settings and its
+   network, then retry to wait 30 more minutes, or release the server. The pool [releases its
+   own](#when-the-auto-scaling-pool-grows) instead.
 5. Optionally select the ready Host as the **global sandbox location**.
    Readiness does not change the saved location.
 6. Before enabling renewal, review the allocation's full scope. Attached or

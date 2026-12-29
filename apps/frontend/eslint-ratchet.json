@@ -11,7 +11,6 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/HostSettings.tsx",
-        "src/app/(agents)/admin/measurements/SamplesPanel.tsx",
         "src/components/features/agents/conversation/NativeQuestionPrompt.tsx",
         "src/components/features/agents/conversation/useNativeQuestions.ts"
       ],
@@ -19,7 +18,6 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/components/features/agents/composer/PendingMessageQueue.tsx",
         "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/settings/ProfileSettings.tsx",
@@ -41,7 +39,6 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/measurements/Timeline.tsx",
         "src/components/features/agents/composer/ComposerPlusMenu.tsx",
         "src/components/features/agents/conversation/recordedTurnOutputs.ts",
         "src/components/features/agents/sidebar/useConversationReadState.ts",
@@ -97,10 +94,6 @@
       "rules": { "complexity": ["error", 29] }
     },
     {
-      "files": ["src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx"],
-      "rules": { "complexity": ["error", 31] }
-    },
-    {
       "files": [
         "src/components/features/agents/conversation/toolActivity.ts",
         "src/components/features/agents/mcp/McpConnectionsSection.tsx"
@@ -108,16 +101,12 @@
       "rules": { "complexity": ["error", 32] }
     },
     {
-      "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
-      "rules": { "complexity": ["error", 33] }
-    },
-    {
       "files": ["src/components/features/agents/conversation/useSideChatSession.ts"],
       "rules": { "complexity": ["error", 34] }
     },
     {
       "files": ["src/components/features/agents/goal/GoalBar.tsx"],
-      "rules": { "complexity": ["error", 36] }
+      "rules": { "complexity": ["error", 32] }
     },
     {
       "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],

@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 from tests.support.model_urls import connection_url
+from tests.support.usage import reported_tokens
 
 from cloud_agent.context.context_profile import ContextProfileAccumulator
-from cloud_agent.domain.thread_stats import AttemptStatsAccumulator
 from cloud_agent_host.runtimes import (
     MAX_INIT_TOOLS,
     MERGED_MCP_SERVER_NAME,
@@ -579,13 +579,8 @@ def test_claude_previews_the_answer_text_and_nothing_else():
     assert (
         sum(u["usage"]["output_tokens"] for u in usage) == result.payload["usage"]["output_tokens"]
     )
-    before_result = AttemptStatsAccumulator(attempt_id=1, job_id="ajob_1")
-    before_result.extend(
-        {"event_type": e.event_type, "payload": e.payload, "seq": seq}
-        for seq, e in enumerate(events, start=1)
-        if e.payload.get("usage_scope") != "attempt"
-    )
-    assert before_result.finish().output_tokens == 14
+    before_result = [e for e in events if e.payload.get("usage_scope") != "attempt"]
+    assert reported_tokens("claude-code", before_result).output_tokens == 14
 
 
 def test_claude_batches_pieces_and_drops_the_rest_at_the_complete_block():
@@ -622,20 +617,15 @@ def test_a_call_reporting_its_output_twice_counts_the_later_total():
     start = {"type": "message_start", "message": {"id": "msg_1", "usage": {"output_tokens": 1}}}
     assert stream(start) is None
     reported = [
-        event.payload
+        event
         for count in (2, 9, 9, 4)
         if (event := stream({"type": "message_delta", "usage": {"output_tokens": count}}))
     ]
-    assert reported == [
+    assert [event.payload for event in reported] == [
         {"usage": {"output_tokens": 2}, "usage_id": "msg_1"},
         {"usage": {"output_tokens": 9}, "usage_id": "msg_1"},
     ]
-    rollup = AttemptStatsAccumulator(attempt_id=1, job_id="ajob_1")
-    rollup.extend(
-        {"event_type": "usage", "payload": payload, "seq": seq}
-        for seq, payload in enumerate(reported, start=1)
-    )
-    assert rollup.finish().output_tokens == 9
+    assert reported_tokens("claude-code", reported).output_tokens == 9
 
 
 def _claude_call_usage(start: dict[str, Any], *deltas: dict[str, Any]) -> list[dict[str, Any]]:
@@ -698,18 +688,15 @@ def test_the_size_of_a_call_through_our_chat_translator_reaches_the_context_and_
 
     runtime = ClaudeCodeRuntime()
     events = [e for line in lines if (e := runtime.parse_event(json.dumps(line))) is not None]
-    rows = _rows(events)
     [message] = [e.payload for e in events if e.event_type == "message"]
     assert message["usage"]["input_tokens"] == 0
     profile = ContextProfileAccumulator(attempt_id=1, job_id="ajob_1")
-    profile.extend(rows)
+    profile.extend(_rows(events))
     assert profile.finish()["summary"]["latest_prompt_tokens"] == 50_900
-    stats = AttemptStatsAccumulator(attempt_id=1, job_id="ajob_1")
-    stats.extend(rows)
-    rollup = stats.finish()
+    tokens = reported_tokens("claude-code", events)
     # Claude Code counts cache reads beside the input.
-    assert (rollup.input_tokens, rollup.cache_read_tokens) == (2_900, 48_000)
-    assert rollup.output_tokens == 7
+    assert (tokens.input_tokens, tokens.cache_read_tokens) == (2_900, 48_000)
+    assert tokens.output_tokens == 7
 
 
 def test_a_call_with_no_input_size_anywhere_reports_its_output_alone():
@@ -772,11 +759,9 @@ def test_a_stopped_turn_on_a_translated_model_adds_the_input_of_its_finished_cal
     ]
     runtime = ClaudeCodeRuntime()
     events = [e for line in lines if (e := runtime.parse_event(json.dumps(line))) is not None]
-    stats = AttemptStatsAccumulator(attempt_id=1, job_id="ajob_1")
-    stats.extend(_rows(events))
-    rollup = stats.finish()
-    assert (rollup.input_tokens, rollup.cache_read_tokens) == (140, 90)
-    assert rollup.output_tokens == 12
+    tokens = reported_tokens("claude-code", events)
+    assert (tokens.input_tokens, tokens.cache_read_tokens) == (140, 90)
+    assert tokens.output_tokens == 12
 
 
 def test_a_message_the_claude_cli_wrote_itself_is_no_model_request():

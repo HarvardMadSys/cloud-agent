@@ -22,7 +22,7 @@ from cloud_agent_host.retained_workspace import (
     read_retained_file,
     write_retained_file,
 )
-from cloud_agent_shared.workspace_browser import CLOSED_REPOSITORY_STATUS
+from cloud_agent_shared.contract.manager_workspaces import REPOSITORY_CLOSED
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="the programs run on Linux")
 
@@ -264,7 +264,7 @@ def web(tmp_path):
 def _refused_as_closed(act) -> None:
     with pytest.raises(RetainedWorkspaceError) as refused:
         act()
-    assert refused.value.status_code == CLOSED_REPOSITORY_STATUS
+    assert refused.value.refusal is REPOSITORY_CLOSED
 
 
 @pytest.mark.parametrize(

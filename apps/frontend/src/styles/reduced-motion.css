@@ -7,8 +7,8 @@
     scroll-behavior: auto !important;
   }
 
-  .ui-button:active:not(:disabled),
-  .ui-icon-button:active:not(:disabled),
+  .ui-button:active:not(:disabled, [aria-disabled='true']),
+  .ui-icon-button:active:not(:disabled, [aria-disabled='true']),
   .ui-press:active:not(:disabled, [aria-disabled='true']),
   .ui-press-wide:active:not(:disabled, [aria-disabled='true']) {
     transform: none;
@@ -16,7 +16,7 @@
 
   /* With no scale, a press shows as a tint laid over whatever ground the
      control has. A filled button keeps its own ground, which already darkens. */
-  .ui-icon-button:active:not(:disabled),
+  .ui-icon-button:active:not(:disabled, [aria-disabled='true']),
   .ui-press:active:not(:disabled, [aria-disabled='true'], .ui-button-primary),
   .ui-press-wide:active:not(:disabled, [aria-disabled='true'], .ui-button-primary) {
     background-image: linear-gradient(

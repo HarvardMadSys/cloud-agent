@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentThreadStatsApi, ContextPointApi, ThreadTimingApi } from '@/lib/api/agents';
 import { translate, type TranslationKey } from '@/lib/i18n/translate';
+import { threadStats } from '@/test/responses';
 import { basePoint } from './ContextBrowser';
 import { TOP_PAIR_PX, TWO_COLUMNS_PX, layoutFor } from './ContextDashboard';
 import { shareText } from './DashCard';
@@ -408,25 +409,15 @@ describe('timingRows', () => {
 });
 
 describe('reportedValues', () => {
-  const stats = (overrides: Partial<AgentThreadStatsApi>): AgentThreadStatsApi => ({
-    thread_id: 't',
-    turns: 2,
-    tool_calls: 0,
-    failed_tool_calls: 0,
-    wall_seconds: 0,
-    model_seconds: 0,
-    tool_seconds: 0,
-    first_output_seconds: null,
-    input_tokens: 1000,
-    output_tokens: 50,
-    cache_read_tokens: 700,
-    cache_write_tokens: 100,
-    uncached_input_tokens: 200,
-    cache_hit_ratio: 0.7,
-    output_tokens_per_second: null,
-    tokens_source: 'runtime',
-    ...overrides,
-  });
+  const stats = (overrides: Partial<AgentThreadStatsApi>) =>
+    threadStats({
+      input_tokens: 1000,
+      output_tokens: 50,
+      cache_read_tokens: 700,
+      cache_write_tokens: 100,
+      uncached_input_tokens: 200,
+      ...overrides,
+    });
 
   it('splits input into cache reads, writes and the uncached rest', () => {
     const reported = reportedValues(stats({}));
@@ -450,7 +441,7 @@ describe('reportedValues', () => {
 
   it('shows the raw input when the counters cannot be split by cache', () => {
     const reported = reportedValues(
-      stats({ uncached_input_tokens: null, cache_read_tokens: null, cache_hit_ratio: null }),
+      stats({ uncached_input_tokens: null, cache_read_tokens: null }),
     );
     expect(reported?.parts.map(([key]) => key)).toEqual(['input', 'output']);
     expect(reported?.values).toEqual({ input: 1000, output: 50 });
@@ -461,18 +452,7 @@ describe('reportedValues', () => {
   });
 
   it('has nothing to draw when the agent reports no counts', () => {
-    expect(
-      reportedValues(
-        stats({
-          tokens_source: 'unavailable',
-          input_tokens: null,
-          output_tokens: null,
-          cache_read_tokens: null,
-          cache_write_tokens: null,
-          uncached_input_tokens: null,
-        }),
-      ),
-    ).toBeNull();
+    expect(reportedValues(threadStats())).toBeNull();
   });
 });
 

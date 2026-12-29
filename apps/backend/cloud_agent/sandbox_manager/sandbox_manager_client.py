@@ -10,7 +10,9 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import quote, urlsplit
 
 import httpx
+from pydantic import ValidationError
 
+from cloud_agent.logging_utils import get_logger
 from cloud_agent.outbound.http_body import (
     IDENTITY_ENCODING_HEADERS,
     iter_response_bytes,
@@ -18,8 +20,10 @@ from cloud_agent.outbound.http_body import (
 from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.sandbox_manager.manager_address import manager_transport
 from cloud_agent_shared import log_context
+from cloud_agent_shared.contract.call import REFUSAL_HEADER
+from cloud_agent_shared.contract.manager_members import WORKSPACE_MISSING
+from cloud_agent_shared.contract.manager_workspaces import RUNS_NOT_ENDED
 from cloud_agent_shared.environment import environment_payload
-from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 from cloud_agent_shared.operation_profiling import (
     MAX_CONTEXT_CHARS,
     PROFILING_CONTEXT_HEADER,
@@ -35,12 +39,16 @@ from cloud_agent_shared.shared_protocol import (
 from cloud_agent_shared.storable_text import storable_json
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+    from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
     from contextlib import AbstractAsyncContextManager
 
+    from pydantic import BaseModel
+
+    from cloud_agent_shared.contract.call import Bytes, Call, Refusal
     from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 
+logger = get_logger(__name__)
 
 SHARED_SESSION_FORK_TIMEOUT_S = 180.0
 # A new member can install its selected plugins before opening the native CLI.
@@ -51,21 +59,10 @@ SHARED_SANDBOX_TIMEOUT_S = 60.0
 SHARED_FORK_END_TIMEOUT_S = 20.0
 #: How long a request waits for a host to run an environment's scripts.
 ENVIRONMENT_PREPARATION_TIMEOUT_S = 1050.0
-#: How long a Git read waits: the longest an administrator may let one run on the host, and a
-#: little more for its answer to arrive.
-GIT_READ_TIMEOUT_S = HOST_SETTINGS_BY_KEY["workspace_command_timeout_s"].maximum + 10.0
 
-#: The most this process buffers from a reply carrying workspace content. The manager's
-#: own bounds, which a misbehaving host need not keep, stop an honest one at 24 MiB.
-MAX_SANDBOX_MANAGER_CONTENT_BYTES = 32 * 1024 * 1024
-#: The same for every other reply; native questions are the largest, at most 8 MiB.
+#: The most this process buffers from a reply, unless its call allows more. Native questions are
+#: the largest of these, at most 8 MiB.
 MAX_SANDBOX_MANAGER_CONTROL_BYTES = 16 * 1024 * 1024
-#: A comparison waits for one that runs already, up to 50 s, and may itself take 45.
-COMPARE_FILES_TIMEOUT_S = 110.0
-#: A restore waits for requests and a capture to end, and then replaces files however large.
-RESTORE_FILES_TIMEOUT_S = 1200.0
-#: The route suffixes whose replies are workspace content.
-_CONTENT_ROUTES = frozenset({"files", "files/image", "files/bytes", "git", "git/file"})
 
 
 def shared_fork_timeout_s(*, plugins: bool, own_files: bool) -> float:
@@ -154,9 +151,14 @@ def identity_from_row(row: Mapping[str, Any], *, members: list[dict[str, Any]]) 
     }
 
 
-def _closed_folders(closed: Sequence[str]) -> dict[str, str]:
-    """The query parameter that names the chat's repositories, if any is closed."""
-    return {"closed": json.dumps(list(closed), separators=(",", ":"))} if closed else {}
+#: What a host says for a refusal that the control plane acts on, in a build from before
+#: 2026-12-30, which sends no code. Hosts are updated after the control plane, once their turns
+#: have ended, so it has to understand both. This can go when every enrolled host has a newer
+#: build: the pool view names each one's (``runner_version``).
+_SAID_WITHOUT_CODE = {
+    WORKSPACE_MISSING: "shared chat workspace is not materialized",
+    RUNS_NOT_ENDED: "this waits for the workspace's runs to end",
+}
 
 
 @dataclass
@@ -178,9 +180,19 @@ class SandboxManagerError(RuntimeError):
     #: False for an error reply without the manager's own reason: something between may have
     #: answered in its place.
     explained: bool = field(default=True, compare=False, repr=False)
+    #: The code of the refusal that the manager named (:data:`REFUSAL_HEADER`), if it did.
+    code: str | None = field(default=None, compare=False, repr=False)
 
     def __str__(self) -> str:
         return self.message
+
+    def refused_with(self, refusal: Refusal) -> bool:
+        """Whether the manager declined the request with ``refusal``."""
+        if self.status_code != refusal.status:
+            return False
+        if self.code is None:
+            return self.message == _SAID_WITHOUT_CODE.get(refusal)
+        return self.code == refusal.code
 
     @property
     def workspace_gone(self) -> bool:
@@ -211,6 +223,15 @@ class SandboxManagerStream:
             await self._client.aclose()
 
 
+class _Reply(NamedTuple):
+    """What a sandbox manager answered; ``body`` is ``None`` for one over its limit."""
+
+    status_code: int
+    body: bytes | None
+    #: The refusal that it names.
+    code: str | None
+
+
 class SandboxManagerClient:
     """Talk to the sandbox manager without exposing its credential to the browser."""
 
@@ -236,6 +257,11 @@ class SandboxManagerClient:
         self._count_start: Callable[[], Awaitable[int | None]] | None = None
         #: Names the start fence taken; a stream goes without it.
         self._fence: dict[str, str] = {}
+
+    @property
+    def _address(self) -> str:
+        """Which manager this is, as a log names it."""
+        return urlsplit(self._base_url).netloc.rpartition("@")[2]
 
     def with_start_seq(self, start_seq: int | None) -> SandboxManagerClient:
         """This client, naming the start fence its caller's request took.
@@ -290,12 +316,15 @@ class SandboxManagerClient:
             yield client
 
     @staticmethod
-    def _response_error(status_code: int, body: bytes | None) -> SandboxManagerError:
+    def _response_error(
+        status_code: int, body: bytes | None, code: str | None = None
+    ) -> SandboxManagerError:
         """Read a bounded, owner-safe error from a sandbox manager's error reply.
 
         ``body`` is ``None`` when the reply passed its ceiling; the generic
-        message stands in for whatever detail it held. A refused credential is
-        explained in the log only, because an owner can do nothing about it.
+        message stands in for whatever detail it held. ``code`` is the refusal it
+        names. A refused credential is explained in the log only, because an owner
+        can do nothing about it.
         """
         message = "The live workspace request failed."
         decoded = _json_object(body) if body is not None else None
@@ -310,14 +339,13 @@ class SandboxManagerClient:
                 log_reason=f"HTTP {status_code}: {message}",
                 credential_refused=True,
             )
-        return SandboxManagerError(status_code, message, explained=explained)
+        return SandboxManagerError(status_code, message, explained=explained, code=code)
 
     def _unanswered(self, message: str, exc: httpx.HTTPError) -> SandboxManagerError:
         """The owner-safe failure of a request the manager gave no whole answer to."""
         reason = None
         if isinstance(exc, httpx.TransportError):
-            address = urlsplit(self._base_url).netloc.rpartition("@")[2]
-            reason = f"{address} {type(exc).__name__}: {exc}"
+            reason = f"{self._address} {type(exc).__name__}: {exc}"
         never_left = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
         return SandboxManagerError(
             503,
@@ -339,8 +367,8 @@ class SandboxManagerClient:
         places: str | None = None,
         may_start: bool = False,
         **request: Any,
-    ) -> tuple[int, bytes | None]:
-        """Send one request; return its status and its body read under ``limit``.
+    ) -> _Reply:
+        """Send one request and read its body under ``limit``.
 
         ``limit`` defaults to the control cap. ``read_success=False`` leaves a success
         body unread; an error's is always read. ``may_start`` is a request that can start the
@@ -361,33 +389,104 @@ class SandboxManagerClient:
                 timeout=timeout,
                 **request,
             ) as response:
-                if response.status_code < 400 and not read_success:
-                    return response.status_code, b""
-                return response.status_code, await _read_capped(
-                    response, limit or MAX_SANDBOX_MANAGER_CONTROL_BYTES
+                unread = response.status_code < 400 and not read_success
+                return _Reply(
+                    response.status_code,
+                    b""
+                    if unread
+                    else await _read_capped(response, limit or MAX_SANDBOX_MANAGER_CONTROL_BYTES),
+                    response.headers.get(REFUSAL_HEADER),
                 )
 
-    async def _call(
-        self, method: str, path: str, *, route: str, words: _Words, **request: Any
-    ) -> dict[str, Any]:
-        """Exchange one request for its JSON object, or raise an owner-safe failure."""
-        limit = (
-            MAX_SANDBOX_MANAGER_CONTENT_BYTES
-            if route in _CONTENT_ROUTES
-            else MAX_SANDBOX_MANAGER_CONTROL_BYTES
+    async def send[Request: BaseModel, Answer: BaseModel](
+        self,
+        call: Call[Request, Answer],
+        request: Request,
+        *,
+        in_query: BaseModel | None = None,
+        profiling: Mapping[str, Any] | None = None,
+        **path_values: str,
+    ) -> Answer:
+        """Send ``request`` as ``call`` says and read the answer as its type.
+
+        ``profiling`` is the measurement that the request belongs to.
+
+        Raises:
+            SandboxManagerError: A failure in words that the chat's owner may read.
+        """
+        path = call.url_path(**path_values)
+        words = _CHAT_SANDBOX if path.startswith("/shared-sandboxes/") else _WORKSPACE
+        body = await self._answer(
+            call.method,
+            path,
+            words=words,
+            params=call.query(request, in_query),
+            json=call.body(request),
+            timeout=call.timeout_s,
+            limit=call.largest_answer,
+            headers=self._profiling_headers(profiling),
+            places=call.places and call.places.format(**path_values),
+            may_start=call.may_start,
         )
         try:
-            status_code, body = await self._exchange(method, path, limit=limit, **request)
-        except httpx.HTTPError as exc:
-            raise self._unanswered(words.unavailable, exc) from exc
-        if status_code >= 400:
-            raise self._response_error(status_code, body)
-        if body is None:
-            raise SandboxManagerError(502, words.oversized)
-        decoded = _json_object(body)
+            return call.answer.model_validate_json(body)
+        except ValidationError as exc:
+            self._log_invalid_answer(call, exc)
+            # Its text quotes the answer, which can hold a credential or a file of the owner's.
+            raise SandboxManagerError(502, words.invalid) from None
+
+    def _log_invalid_answer(self, call: Call[Any, Any], exc: ValidationError) -> None:
+        """Say which fields of an answer broke its type, and never what they held."""
+        wrong = exc.errors(include_input=False, include_url=False, include_context=False)
+        logger.error(
+            "agent_sandbox_manager_answer_invalid",
+            extra={
+                "event": "agent_sandbox_manager_answer_invalid",
+                "call": f"{call.method} {call.path}",
+                "address": self._address,
+                "wrong": [f"{'.'.join(map(str, e['loc']))}:{e['type']}" for e in wrong[:5]],
+            },
+        )
+
+    async def open_stream[Request: BaseModel](
+        self, call: Call[Request, Bytes], request: Request, **path_values: str
+    ) -> SandboxManagerStream:
+        """Send ``request`` as ``call`` says. The caller passes the answer on and closes it.
+
+        A refusal is raised here, before anything of the answer is passed on.
+        """
+        headers = self._headers
+        if call.may_start:
+            await self._take_start_fence()
+            headers = {**headers, **self._fence}
+        client, response = await self._open_stream(
+            call.url_path(**path_values), headers=headers, params=call.query(request)
+        )
+        stated = response.headers.get("content-length", "")
+        return SandboxManagerStream(
+            client, response, content_length=int(stated) if stated.isdigit() else None
+        )
+
+    async def _call(
+        self, method: str, path: str, *, words: _Words, **request: Any
+    ) -> dict[str, Any]:
+        """Exchange one request for its JSON object, or raise an owner-safe failure."""
+        decoded = _json_object(await self._answer(method, path, words=words, **request))
         if decoded is None:
             raise SandboxManagerError(502, words.invalid)
         return decoded
+
+    async def _answer(self, method: str, path: str, *, words: _Words, **request: Any) -> bytes:
+        """Exchange one request for its whole answer, or raise an owner-safe failure."""
+        try:
+            reply = await self._exchange(method, path, **request)
+        except httpx.HTTPError as exc:
+            raise self._unanswered(words.unavailable, exc) from exc
+        if reply.status_code >= 400:
+            raise self._response_error(*reply)
+        if reply.body is None:
+            raise SandboxManagerError(502, words.oversized)
+        return reply.body
 
     async def _request(
         self,
@@ -410,7 +509,6 @@ class SandboxManagerClient:
         return await self._call(
             method,
             f"/workspaces/{workspace_id}/{suffix}",
-            route=suffix,
             words=_WORKSPACE,
             params=params,
             json=json,
@@ -436,7 +534,6 @@ class SandboxManagerClient:
         return await self._call(
             method,
             f"{path}/{suffix}" if suffix else path,
-            route=suffix,
             words=_CHAT_SANDBOX,
             params=params,
             json=json,
@@ -450,7 +547,7 @@ class SandboxManagerClient:
         So a step that would hand it Secrets or wait far longer fails fast.
         """
         try:
-            status_code, body = await self._exchange("GET", "/health", timeout=5)
+            status_code, body, _ = await self._exchange("GET", "/health", timeout=5)
         except httpx.HTTPError as exc:
             raise self._unanswered("Sandbox manager is unavailable", exc) from exc
         if body is None or status_code >= 400 or _json_object(body) is None:
@@ -506,13 +603,11 @@ class SandboxManagerClient:
         Deliberately short: a hanging sandbox manager must not hold up a heartbeat.
         """
         try:
-            status_code, body = await self._exchange(
-                "GET", "/health", timeout=3, read_success=False
-            )
+            reply = await self._exchange("GET", "/health", timeout=3, read_success=False)
         except httpx.HTTPError as exc:
             raise self._unanswered(f"unreachable: {exc}", exc) from exc
-        if status_code >= 400:
-            raise self._response_error(status_code, body)
+        if reply.status_code >= 400:
+            raise self._response_error(*reply)
 
     async def list_sandboxes(
         self, *, timeout: float = 10, thread_id: str | None = None
@@ -525,7 +620,7 @@ class SandboxManagerClient:
         deletes those files.
         """
         try:
-            status_code, raw = await self._exchange(
+            status_code, raw, _ = await self._exchange(
                 "GET",
                 "/sandboxes",
                 timeout=timeout,
@@ -567,117 +662,6 @@ class SandboxManagerClient:
         if len(encoded) > MAX_CONTEXT_CHARS:
             return self._headers
         return {**self._headers, PROFILING_CONTEXT_HEADER: encoded}
-
-    async def files(
-        self,
-        workspace_id: str,
-        path: str,
-        *,
-        editing: bool = False,
-        profiling: Mapping[str, Any] | None = None,
-        closed: Sequence[str] = (),
-    ) -> dict[str, Any]:
-        """Read one file or directory from a live workspace.
-
-        ``editing`` reads any file that a save would accept. ``closed`` here and below names the
-        folders of repositories closed to the owner now. The host refuses a path that leads into
-        one.
-        """
-        return await self._request(
-            "GET",
-            workspace_id,
-            "files",
-            params={
-                "path": path,
-                **({"editing": "true"} if editing else {}),
-                **_closed_folders(closed),
-            },
-            headers=self._profiling_headers(profiling),
-            places=workspace_id,
-            may_start=True,
-        )
-
-    async def file_image(
-        self, workspace_id: str, path: str, *, closed: Sequence[str] = ()
-    ) -> dict[str, Any]:
-        """Read one image file from a live workspace, under the image bound."""
-        return await self._request(
-            "GET",
-            workspace_id,
-            "files/image",
-            params={"path": path, **_closed_folders(closed)},
-            places=workspace_id,
-            may_start=True,
-        )
-
-    async def file_bytes(
-        self, workspace_id: str, path: str, *, closed: Sequence[str] = ()
-    ) -> dict[str, Any]:
-        """Read one file of any kind from a live workspace, under the image bound."""
-        return await self._request(
-            "GET",
-            workspace_id,
-            "files/bytes",
-            params={"path": path, **_closed_folders(closed)},
-            places=workspace_id,
-            may_start=True,
-        )
-
-    async def artifact_images(
-        self, workspace_id: str, since: float, *, closed: Sequence[str] = ()
-    ) -> dict[str, Any]:
-        """List the images saved under the workspace's artifacts directory since ``since``."""
-        return await self._request(
-            "GET",
-            workspace_id,
-            "artifacts/images",
-            params={"since": repr(float(since)), **_closed_folders(closed)},
-            places=workspace_id,
-            may_start=True,
-        )
-
-    async def write_file(
-        self, workspace_id: str, path: str, content: str, *, closed: Sequence[str] = ()
-    ) -> dict[str, Any]:
-        """Replace one UTF-8 file in a live workspace."""
-        return await self._request(
-            "PUT",
-            workspace_id,
-            "files",
-            params={"path": path, **_closed_folders(closed)},
-            json={"content": content},
-            places=workspace_id,
-            may_start=True,
-        )
-
-    async def compare_files(self, workspace_id: str, point: str) -> dict[str, Any]:
-        """What a restore of one saved state would change, or the ``error`` that prevents it."""
-        return await self._request(
-            "GET",
-            workspace_id,
-            f"history/{point}",
-            timeout=COMPARE_FILES_TIMEOUT_S,
-            places=workspace_id,
-            may_start=True,
-        )
-
-    async def restore_files(
-        self, workspace_id: str, point: str, *, request_id: str, asked_at: int
-    ) -> dict[str, Any]:
-        """Put a workspace's files back to one saved state; ``before`` names the reversing one.
-
-        ``asked_at`` is when the request was first recorded, in microseconds: the host refuses it
-        once a later run or restore came first.
-        """
-        return await self._request(
-            "POST",
-            workspace_id,
-            f"history/{point}/restore",
-            json={"request_id": request_id, "asked_at": asked_at},
-            timeout=RESTORE_FILES_TIMEOUT_S,
-            places=workspace_id,
-            may_start=True,
-        )
 
     async def create_terminal(
         self,
@@ -815,7 +799,6 @@ class SandboxManagerClient:
         return await self._call(
             "POST",
             "/subscription-sign-ins",
-            route="ephemeral_sign_in_create",
             words=_WORKSPACE,
             json={
                 "runtime_id": runtime_id,
@@ -844,7 +827,6 @@ class SandboxManagerClient:
         return await self._call(
             "POST",
             f"/subscription-sign-ins/{quote(session_id, safe='')}/input",
-            route="ephemeral_sign_in_input",
             words=_WORKSPACE,
             json={"data": data_b64},
             timeout=15,
@@ -855,7 +837,6 @@ class SandboxManagerClient:
         return await self._call(
             "POST",
             f"/subscription-sign-ins/{quote(session_id, safe='')}/harvest",
-            route="ephemeral_sign_in_harvest",
             words=_WORKSPACE,
             timeout=60,
         )
@@ -865,13 +846,12 @@ class SandboxManagerClient:
         return await self._call(
             "DELETE",
             f"/subscription-sign-ins/{quote(session_id, safe='')}",
-            route="ephemeral_sign_in_delete",
             words=_WORKSPACE,
             timeout=60,
         )
 
     async def _open_stream(
-        self, path: str, *, headers: dict[str, str], params: dict[str, str] | None = None
+        self, path: str, *, headers: dict[str, str], params: dict[str, Any] | None = None
     ) -> tuple[httpx.AsyncClient, httpx.Response]:
         client = _stream_client()
         response: httpx.Response | None = None
@@ -888,6 +868,7 @@ class SandboxManagerClient:
                 raise self._response_error(
                     response.status_code,
                     await _read_capped(response, MAX_SANDBOX_MANAGER_CONTROL_BYTES),
+                    response.headers.get(REFUSAL_HEADER),
                 )
             opened = True
             return client, response
@@ -902,20 +883,6 @@ class SandboxManagerClient:
                         await response.aclose()
                 finally:
                     await client.aclose()
-
-    async def workspace_archive(self, workspace_id: str) -> SandboxManagerStream:
-        """Open the whole workspace as a gzipped tar, validated before headers are sent.
-
-        The manager answers only once the archive is complete, under its own deadline.
-        """
-        await self._take_start_fence()
-        client, response = await self._open_stream(
-            f"/workspaces/{workspace_id}/archive", headers={**self._headers, **self._fence}
-        )
-        stated = response.headers.get("content-length", "")
-        return SandboxManagerStream(
-            client, response, content_length=int(stated) if stated.isdigit() else None
-        )
 
     async def terminal_input(
         self, workspace_id: str, terminal_id: str, *, data: str
@@ -965,94 +932,6 @@ class SandboxManagerClient:
         # Places of its own, as on the Sandbox Manager: a terminal closes while other requests wait.
         return await self._request(
             "DELETE", workspace_id, suffix, places=f"close {workspace_id}", may_start=False
-        )
-
-    @staticmethod
-    def _encode_mounts(mounts: Sequence[Mapping[str, Any]] | None) -> str | None:
-        if not mounts:
-            return None
-        return json.dumps(
-            [
-                {
-                    "repo": m["repo"],
-                    "mount_path": m["mount_path"],
-                    "base_sha": m.get("base_sha"),
-                    **({"closed": m["closed"]} if m.get("closed") else {}),
-                }
-                for m in mounts
-            ],
-            separators=(",", ":"),
-        )
-
-    async def git_metadata(
-        self,
-        workspace_id: str,
-        base_sha: str | None = None,
-        changes_limit: int | None = None,
-        *,
-        mounts: Sequence[Mapping[str, Any]] | None = None,
-    ) -> dict[str, Any]:
-        """Read a cheap revision and changed-path summary for the live workspace.
-
-        More than ``changes_limit`` changes are counted instead of listed.
-        """
-        encoded_mounts = self._encode_mounts(mounts)
-        params = {
-            "metadata": "true",
-            **({"base_sha": base_sha} if base_sha else {}),
-            **({"mounts": encoded_mounts} if encoded_mounts else {}),
-        }
-        if changes_limit is not None:
-            params["changes_limit"] = str(changes_limit)
-        return await self._request(
-            "GET", workspace_id, "git", params=params, timeout=GIT_READ_TIMEOUT_S, may_start=True
-        )
-
-    async def git(
-        self,
-        workspace_id: str,
-        base_sha: str | None = None,
-        *,
-        mounts: Sequence[Mapping[str, Any]] | None = None,
-    ) -> dict[str, Any]:
-        """Read live status, base-relative diff, and recent commits."""
-        encoded_mounts = self._encode_mounts(mounts)
-        params: dict[str, str] = {}
-        if base_sha:
-            params["base_sha"] = base_sha
-        if encoded_mounts:
-            params["mounts"] = encoded_mounts
-        return await self._request(
-            "GET",
-            workspace_id,
-            "git",
-            params=params or None,
-            timeout=GIT_READ_TIMEOUT_S,
-            may_start=True,
-        )
-
-    async def git_file(
-        self,
-        workspace_id: str,
-        path: str,
-        base_sha: str | None = None,
-        *,
-        mounts: Sequence[Mapping[str, Any]] | None = None,
-    ) -> dict[str, Any]:
-        """Read one file as the base commit has it, under the image bound."""
-        encoded_mounts = self._encode_mounts(mounts)
-        params = {
-            "path": path,
-            **({"base_sha": base_sha} if base_sha else {}),
-            **({"mounts": encoded_mounts} if encoded_mounts else {}),
-        }
-        return await self._request(
-            "GET",
-            workspace_id,
-            "git/file",
-            params=params,
-            timeout=GIT_READ_TIMEOUT_S,
-            may_start=True,
         )
 
     async def shared_chat_sandbox_status(

@@ -24,7 +24,7 @@ const RULES = {
     own: [] as string[],
   },
   Callout: {
-    copy: /\bborder-(?:amber-\d+|status-warning\/\d+)(?=.*\bbg-(?:amber-\d+|status-warning\/\d+))|\bborder-l-2 border-status-/,
+    copy: /\bborder-(?:amber-\d+|status-warning\/\d+)(?=.*\bbg-(?:amber-\d+|status-warning(?:-tint|\/\d+)))|\bborder-l-2 border-status-/,
     own: [
       'components/ui/Callout.tsx',
       // Admin's notices of a finished action, in three tones, over the page.

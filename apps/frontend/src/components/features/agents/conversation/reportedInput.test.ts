@@ -11,7 +11,7 @@ describe('reportedInput', () => {
         runtimeUsage({
           input_tokens: 36_100,
           cache_read_tokens: 332_800,
-          normalized_input_tokens: 368_900,
+          prompt_tokens: 368_900,
         }),
       ),
     ).toEqual({ tokens: 368_900, withCache: true });
@@ -22,9 +22,7 @@ describe('reportedInput', () => {
       tokens: 1000,
       withCache: false,
     });
-    expect(
-      reportedInput(runtimeUsage({ input_tokens: 1000, normalized_input_tokens: null })),
-    ).toEqual({
+    expect(reportedInput(runtimeUsage({ input_tokens: 1000, prompt_tokens: null }))).toEqual({
       tokens: 1000,
       withCache: false,
     });
