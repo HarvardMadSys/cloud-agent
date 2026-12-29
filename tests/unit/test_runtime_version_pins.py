@@ -32,6 +32,8 @@ from pathlib import Path
 
 import pytest
 
+from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
+
 REPO = Path(__file__).resolve().parents[2]
 DOCKERFILE = REPO / "deploy/sandbox/Dockerfile.agent-sandbox"
 SANDBOX_HOST = REPO / "deploy/host/sandbox_host.sh"
@@ -61,6 +63,23 @@ def test_every_pin_is_verified_against_the_installed_binary() -> None:
         f"the image build verifies {sorted(verified)} but pins {sorted(_pins())}; "
         "an unverified pin can be a range or a dist-tag, and its label would "
         "then describe a binary the image does not contain"
+    )
+
+
+def test_the_host_refuses_an_override_of_every_pin() -> None:
+    """The script holds the names itself: a release's recipe has no Dockerfile and no catalog."""
+    listed = re.search(r"for default_pin in ([A-Z0-9_ ]+); do", SANDBOX_HOST.read_text())
+    assert listed is not None
+    names = listed[1].split()
+    assert len(names) == len(set(names))
+    catalog = {
+        f"{entry.name.upper().replace('-', '_')}_VERSION": entry.image_version
+        for entry in RUNTIME_CATALOG
+        if entry.image_version
+    }
+    assert catalog == _pins()
+    assert set(names) == set(catalog), (
+        "sandbox_host.sh must refuse a host's override of each version the image pins"
     )
 
 

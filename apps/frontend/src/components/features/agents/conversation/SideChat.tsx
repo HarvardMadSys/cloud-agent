@@ -11,7 +11,7 @@ import { useAttachments } from '../attachments/useAttachments';
 import { sideChatDrafts } from './sideChatDraft';
 import { useComposerDraftStore, useComposerDraftValue } from '../composer/useComposerDraft';
 import { describeConversationTurns } from './conversationTurnNavigation';
-import { useOfferedEffort } from '../composer/effort';
+import { useOfferedEffort } from '@/components/features/agents/models/effort';
 import { isModelUnavailable, turnChoice, turnModelPicker } from '../composer/modelSource';
 import { NativeQuestionPrompt } from './NativeQuestionPrompt';
 import { PendingMessageQueue } from '../composer/PendingMessageQueue';

@@ -13,8 +13,8 @@ import {
 import { useMountedRef } from '@/lib/useMountedRef';
 import { departure } from '@/lib/utils/tripReturn';
 import { useLoadWhen } from '@/lib/onDemand';
-import { leaveFor } from '../agents/githubAccess';
-import { rememberReturn } from '../agents/githubReturn';
+import { leaveFor } from '@/components/features/agents/githubAccess';
+import { rememberReturn } from '@/components/features/agents/githubReturn';
 import { DeferredModelSetupProgress } from './DeferredModelSetupProgress';
 import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRows';
 import { setModelSetup, useModelSetup } from './modelSetup';

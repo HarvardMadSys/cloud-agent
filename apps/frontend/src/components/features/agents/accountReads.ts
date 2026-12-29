@@ -1,6 +1,6 @@
-// What the settings pages read. A page shows the last answer the account got at once and reads
-// again behind it, so moving between the pages waits for the server at most once. Opening Settings
-// reads the pages' first answers ahead (`features/settings/settingsPreload.ts`).
+// What an account has, as its settings pages read it. A page shows the last answer the account got
+// at once and reads again behind it, so moving between the pages waits for the server at most once.
+// Opening Settings reads the pages' first answers ahead (`features/settings/settingsPreload.ts`).
 
 import { getAgentIntegrations } from '@/lib/api/agents';
 import { getMemories, getMemoryProjects } from '@/lib/api/agentMemory';
