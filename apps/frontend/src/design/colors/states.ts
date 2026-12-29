@@ -1,11 +1,12 @@
 /** The colour of a state in a pill: its dot, and the ground under it. */
 export type StateTone = 'live' | 'success' | 'warning' | 'error' | 'quiet';
 
+/** `live` is the ink, which still shows at the faintest of its pulse. */
 export const TONE_FILL: Record<StateTone, string> = {
   live: 'bg-status-info',
-  success: 'bg-status-success',
-  warning: 'bg-status-warning',
-  error: 'bg-status-error',
+  success: 'bg-status-success-mark',
+  warning: 'bg-status-warning-line',
+  error: 'bg-status-error-mark',
   quiet: 'bg-muted',
 };
 

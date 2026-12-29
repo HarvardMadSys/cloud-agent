@@ -1024,7 +1024,7 @@
   width: 9px;
   height: 9px;
   border: 1.5px solid rgb(var(--ui-border-strong) / 0.6);
-  border-top-color: rgb(var(--ui-status-warning));
+  border-top-color: rgb(var(--ui-status-info-mark));
   border-radius: 999px;
   animation: spin 0.8s linear infinite;
 }
@@ -1260,8 +1260,8 @@
 }
 
 .run[data-ready='true'] {
-  background: rgb(var(--ui-accent));
-  color: rgb(var(--ui-accent-foreground));
+  background: rgb(var(--ui-accent-fill));
+  color: rgb(var(--ui-accent-fill-foreground));
 }
 
 .run[data-pressed='true'] {
@@ -1293,8 +1293,8 @@
 }
 
 .send[data-ready='true'] {
-  background: rgb(var(--ui-accent));
-  color: rgb(var(--ui-accent-foreground));
+  background: rgb(var(--ui-accent-fill));
+  color: rgb(var(--ui-accent-fill-foreground));
   box-shadow: none;
 }
 

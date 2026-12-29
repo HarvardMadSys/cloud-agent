@@ -17,7 +17,7 @@ export const RUN_STATE_TONES: Record<RunState, StateTone> = {
   finishing: 'live',
   stopping: 'quiet',
   done: 'success',
-  stopped: 'warning',
+  stopped: 'quiet',
   signIn: 'warning',
   failed: 'error',
 };

@@ -100,7 +100,7 @@ describe('inks on a tint', () => {
 const STATUS_INK = /^text-((?:(?:amber|yellow|orange|rose)-\d+|status-[a-z]+)(?:\/.+)?)$/;
 const CONTEXT = 'components/features/agents/context/';
 /** A maximum: lower it when a change fixes some, never raise it. */
-const STATUS_ELSEWHERE = 27;
+const STATUS_ELSEWHERE = 1;
 
 describe('status words', () => {
   it('reads every status ink in the Context view at AA on the grounds it is set on, in both themes', () => {

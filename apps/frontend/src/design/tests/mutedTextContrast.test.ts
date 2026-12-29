@@ -490,8 +490,14 @@ describe('secondary text size', () => {
 
 /** At its faintest a live state's pulse still reads as a graphic on every ground it sits on. */
 describe('a live state’s pulse', () => {
-  /** The sidebar, a hovered row, the open row and the page. */
-  const GROUNDS = ['surface-muted', 'surface-hover', 'surface-raised', 'surface'];
+  /** The sidebar, a hovered row, the open row, the page and the header's pill. */
+  const GROUNDS = [
+    'surface-muted',
+    'surface-hover',
+    'surface-raised',
+    'surface',
+    'status-info-tint',
+  ];
 
   function pulseDim(): number {
     const values: string[] = [];
