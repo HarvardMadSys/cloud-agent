@@ -99,7 +99,6 @@ PORTS_TO_FOLD = {
     "subscription_logins",
     "subscription_models",
     "team_admin",
-    "user_profile",
     "web_search",
 }
 

@@ -128,7 +128,6 @@ if TYPE_CHECKING:
         SubscriptionLoginRepository,
         SubscriptionModelRepository,
         TeamAdminQueries,
-        UserProfileRepository,
         WebSearchRepository,
     )
     from cloud_agent.ports.admin_queries import (
@@ -204,7 +203,7 @@ class Storage:
         self.operator_models: OperatorModelRepository = PostgresOperatorModelRepository(pool)
         self.work_insights = PostgresWorkInsightsRepository(pool)
         self.agent_memory: AgentMemoryRepository = PostgresAgentMemoryRepository(pool)
-        self.user_profile: UserProfileRepository = PostgresUserProfileRepository(pool)
+        self.user_profile = PostgresUserProfileRepository(pool)
         self.teams = PostgresTeamRepository(pool)
         self.team_admin: TeamAdminQueries = PostgresTeamAdminQueries(pool)
         self.web_search: WebSearchRepository = PostgresWebSearchRepository(pool)
