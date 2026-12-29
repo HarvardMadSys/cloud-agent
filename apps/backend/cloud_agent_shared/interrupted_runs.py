@@ -18,6 +18,17 @@ RUN_INTERRUPTED_GUIDANCE = (
     "memory. Check the files, then send a message to go on."
 )
 
+#: The same of a run that was admitted, but whose runner never sent the prompt.
+MESSAGE_NOT_SENT_GUIDANCE = (
+    f"{RUN_INTERRUPTED} Your message did not reach the agent. Send it again to go on."
+)
+
+
+def message_not_sent_detail(reason: str | None = None) -> str:
+    """The detail of a run whose prompt was never sent, with why when its owner may read that."""
+    return f"{MESSAGE_NOT_SENT_GUIDANCE} ({reason})" if reason else MESSAGE_NOT_SENT_GUIDANCE
+
+
 #: After so many interrupted runs with no settled one between them, the next gives the chat up.
 MAX_INTERRUPTED_IN_A_ROW = 3
 
