@@ -1,0 +1,55 @@
+The owner stops a queued turn whose sandbox is lost, with two turns queued behind it.
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+  - agent_goal_wakeups #1: no key update
+  - agent_notification_changes turn-2 job: no key update
+  - agent_jobs turn-3: no key update
+    agent_jobs turn-4: no key update
+    agent_notification_changes turn-3 job: no key update
+    agent_notification_changes turn-4 job: no key update
+  - agent_environment_bindings #1: key share
+
+rows
+agent_goal_wakeups #1: updated
+  state: "pending" -> "processed"
+  detail: null -> "the owner stopped the turn"
+  renewed updated_at
+agent_goal_wakeups new: inserted
+  thread_id: "chat-1"
+  goal_id: "goal-1"
+  revision: 1
+  trigger: "finish"
+  trigger_ref: "job:turn-2"
+  state: "pending"
+  attempts: 0
+  now: not_before, created_at, updated_at
+agent_jobs turn-2: updated
+  state: "queued" -> "cancelled"
+  cancel_requested: false -> true
+  terminal_resume_pending: false -> true
+  renewed updated_at, revision
+agent_jobs turn-3: updated
+  state: "queued" -> "failed"
+  detail: null -> "not run because the chat's sandbox was lost"
+  renewed updated_at, revision
+agent_jobs turn-4: updated
+  state: "queued" -> "failed"
+  detail: null -> "not run because the chat's sandbox was lost"
+  renewed updated_at, revision
+agent_notification_changes turn-2 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_notification_changes turn-3 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_notification_changes turn-4 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_threads chat-1: updated
+  goal_state: "active" -> "paused"
+  goal_pause_reason: null -> "context_lost"
+  goal_revision: 1 -> 2
+  goal_pause_detail: null -> "the conversation's session is gone; it cannot be resumed from a transcript"
+  renewed updated_at, goal_updated_at, revision, last_activity_at

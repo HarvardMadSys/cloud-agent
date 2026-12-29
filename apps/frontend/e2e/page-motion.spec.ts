@@ -115,6 +115,32 @@ test('toasts stand under the header, slide as others come, and wait under the po
   await expect(toasts(page)).toHaveCount(0);
 });
 
+test('a toast knows its height at once, also after the others have gone', async ({ page }) => {
+  await clipboard(page, false);
+  const copy = await openMessage(page);
+  for (let round = 0; round < 2; round += 1) {
+    const heights = await copy.evaluate((button) => {
+      const heights: number[] = [];
+      const measure = Element.prototype.getBoundingClientRect;
+      Element.prototype.getBoundingClientRect = function (this: Element) {
+        const box = measure.call(this);
+        if (this.matches('.ui-toast-place')) heights.push(box.height);
+        return box;
+      };
+      (button as HTMLElement).click();
+      return new Promise<number[]>((resolve) =>
+        setTimeout(() => {
+          Element.prototype.getBoundingClientRect = measure;
+          resolve(heights);
+        }, 300),
+      );
+    });
+    expect(heights.length).toBeGreaterThan(0);
+    expect(Math.min(...heights)).toBeGreaterThan(0);
+    await expect(toasts(page)).toHaveCount(0);
+  }
+});
+
 test('on a phone a toast stays under the app’s bar when the task list opens', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await clipboard(page, false);
