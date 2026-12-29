@@ -902,9 +902,22 @@ describe('application settings', () => {
     expect(toggle).toBeChecked();
     fireEvent.click(toggle);
     expect(editField('Product name').tagName).toBe('INPUT');
+    fireEvent.click(toggle);
+    fireEvent.change(editField('Product name'), { target: { value: 'One\nTwo' } });
+    // One line would drop the break.
+    expect(toggle).toBeDisabled();
+    expect(toggle).toBeChecked();
     selectCategory('Connections');
     editField('Service token');
     expect(editField('Service token').tagName).toBe('INPUT');
+  });
+
+  it.each([4096, undefined])('starts a text on one line with a limit of %s', async (limit) => {
+    const saved = snapshot();
+    const definitions = saved.definitions.map((field) => ({ ...field, maximum_length: limit }));
+    read.mockResolvedValue({ ...saved, definitions });
+    render(<ApplicationSettings />);
+    expect((await loadedField('Product name')).tagName).toBe('INPUT');
   });
 
   it('writes multiline secrets once and clears their draft after saving', async () => {

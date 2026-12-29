@@ -183,11 +183,17 @@ function offersMultiline(field: AdminSettingDefinition, showInput: boolean): boo
   );
 }
 
-/** The usual limit of a text setting; one that may be longer holds paragraphs. */
+/** The usual limit of a text (`Setting.length_limit` on the server); a longer one holds paragraphs. */
 const USUAL_LENGTH = 4096;
 
-function startsMultiline(field: AdminSettingDefinition, value: string): boolean {
-  return value.includes('\n') || (!field.secret && (field.maximum_length ?? 0) > USUAL_LENGTH);
+/** `chosen` is the owner's own choice. A field of one line would drop the breaks of a value. */
+function hasSeveralLines(
+  field: AdminSettingDefinition,
+  value: string,
+  chosen: boolean | undefined,
+): boolean {
+  if (value.includes('\n')) return true;
+  return chosen ?? (!field.secret && (field.maximum_length ?? 0) > USUAL_LENGTH);
 }
 
 function savedIfChanged(
@@ -375,7 +381,7 @@ export function ApplicationSettingGroup({
           const showInput = editable && (!field.secret || replacing[key]);
           const value = drafts[key] ?? incoming(field);
           const options = selectOptions(field, value, incoming(field));
-          const severalLines = multiline[key] ?? startsMultiline(field, value);
+          const severalLines = hasSeveralLines(field, value, multiline[key]);
           const error = fieldErrors[key];
           const about = `${field.description}${keySourceNote(key, configured)}`.trim();
           const warning = fieldWarning(key, value);
@@ -523,7 +529,7 @@ export function ApplicationSettingGroup({
                     <input
                       type="checkbox"
                       checked={severalLines}
-                      disabled={busy}
+                      disabled={busy || value.includes('\n')}
                       onChange={(event) =>
                         setMultiline((previous) => ({ ...previous, [key]: event.target.checked }))
                       }
