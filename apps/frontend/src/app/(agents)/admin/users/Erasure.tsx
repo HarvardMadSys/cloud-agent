@@ -12,8 +12,9 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
 import { Notice } from '../console';
 import { ActionComparison } from './ActionComparison';
+import { accountNow, answered, AnswerLost } from './answer';
 import { ImpactList, leftOnRemovedHosts, stillStopping, useAccountImpact } from './AccountImpact';
-import { Whom } from './DecisionDialog';
+import { useLostAnswer, Whom } from './DecisionDialog';
 
 /** A count of things an erasure left, in the right number, or nothing for none. */
 function counted(
@@ -100,14 +101,17 @@ export function EraseDialog({
   const [refusals, setRefusals] = useState(0);
   const impact = useAccountImpact(account.id, true, refusals, stillStopping);
   const matches = typed.trim() === account.id;
+  const lost = useLostAnswer();
 
   async function erase() {
     let erased: ErasureResult;
     try {
-      erased = await eraseAccount(account.id, typed.trim());
+      erased = await answered((signal) => eraseAccount(account.id, typed.trim(), signal));
     } catch (cause) {
+      if (cause instanceof AnswerLost) lost.setNow(await accountNow(account.id));
       setRefusals((value) => value + 1);
       onRefused();
+      if (cause instanceof AnswerLost) return;
       throw cause;
     }
     onErased(erased);
@@ -132,7 +136,12 @@ export function EraseDialog({
           <Button data-cancel="" held={busy !== false} onClick={onClose}>
             {t('adminAccounts.many.cancel')}
           </Button>
-          <Button look="danger" type="submit" busy={busy !== false} disabled={!matches}>
+          <Button
+            look="danger"
+            type="submit"
+            busy={busy !== false}
+            disabled={!matches || Boolean(lost.now?.erased_at)}
+          >
             {t('adminAccounts.erase.button')}
           </Button>
         </>
@@ -169,7 +178,7 @@ export function EraseDialog({
             </>
           )}
         </FormField>
-        {error && <Notice error>{error}</Notice>}
+        {(error ?? lost.text) && <Notice error>{error ?? lost.text}</Notice>}
       </div>
     </DialogFrame>
   );

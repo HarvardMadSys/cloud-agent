@@ -475,7 +475,7 @@ describe('the notes on an account', () => {
   it('saves the private note and the suspension message', async () => {
     vi.mocked(admin.saveAccountNotes).mockResolvedValue(base);
     const saved = vi.fn();
-    render(<AccountNotes account={base} onSaved={saved} />);
+    render(<AccountNotes tellUnsaved={vi.fn()} account={base} onSaved={saved} />);
     fireEvent.change(screen.getByLabelText(/Administrator note/), { target: { value: 'VIP' } });
     fireEvent.change(screen.getByLabelText(/suspended account signs in/), {
       target: { value: 'Contact the lab' },
@@ -500,9 +500,11 @@ describe('the notes on an account', () => {
 
   it('takes in notes written elsewhere while none is being edited', async () => {
     vi.mocked(admin.saveAccountNotes).mockResolvedValue(base);
-    const { rerender } = render(<AccountNotes account={base} onSaved={vi.fn()} />);
+    const { rerender } = render(
+      <AccountNotes tellUnsaved={vi.fn()} account={base} onSaved={vi.fn()} />,
+    );
     const newer = at(8, { admin_note: 'From a colleague' });
-    rerender(<AccountNotes account={newer} onSaved={vi.fn()} />);
+    rerender(<AccountNotes tellUnsaved={vi.fn()} account={newer} onSaved={vi.fn()} />);
     expect(note()).toHaveValue('From a colleague');
     save();
     await waitFor(() =>
@@ -515,12 +517,20 @@ describe('the notes on an account', () => {
 
   it('keeps an edit, and saves it against the notes it was made from', async () => {
     vi.mocked(admin.saveAccountNotes).mockResolvedValue(base);
-    const { rerender } = render(<AccountNotes account={base} onSaved={vi.fn()} />);
+    const { rerender } = render(
+      <AccountNotes tellUnsaved={vi.fn()} account={base} onSaved={vi.fn()} />,
+    );
     fireEvent.change(note(), { target: { value: 'Mine' } });
     // Another change of the account leaves the notes as they were edited from.
     const approved = at(8);
-    rerender(<AccountNotes account={approved} onSaved={vi.fn()} />);
-    rerender(<AccountNotes account={at(9, { admin_note: 'Theirs' })} onSaved={vi.fn()} />);
+    rerender(<AccountNotes tellUnsaved={vi.fn()} account={approved} onSaved={vi.fn()} />);
+    rerender(
+      <AccountNotes
+        tellUnsaved={vi.fn()}
+        account={at(9, { admin_note: 'Theirs' })}
+        onSaved={vi.fn()}
+      />,
+    );
     expect(note()).toHaveValue('Mine');
     save();
     // The server refuses it: the account is at version 9.
@@ -536,7 +546,7 @@ describe('the notes on an account', () => {
     const first = at(8, { admin_note: 'One' });
     vi.mocked(admin.saveAccountNotes).mockResolvedValue(first);
     const saved = vi.fn();
-    render(<AccountNotes account={base} onSaved={saved} />);
+    render(<AccountNotes tellUnsaved={vi.fn()} account={base} onSaved={saved} />);
     fireEvent.change(note(), { target: { value: 'One' } });
     save();
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));

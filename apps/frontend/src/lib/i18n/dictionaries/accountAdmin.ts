@@ -134,6 +134,7 @@ export const accountAdminEn = english({
   'adminAccounts.moreActions': 'More actions for {label}',
   'adminAccounts.waiting.label': 'People waiting',
   'adminAccounts.waiting.place': '{at} of {total} waiting',
+  'adminAccounts.waiting.more': '{count} more waiting',
   'adminAccounts.waiting.previous': 'Previous person waiting',
   'adminAccounts.waiting.next': 'Next person waiting',
   'adminAccounts.done.approve': 'Approved {label}',
@@ -169,6 +170,13 @@ export const accountAdminEn = english({
   'adminAccounts.close': 'Close',
   'adminAccounts.stale':
     'Somebody changed this account meanwhile, so nothing was done. Close this and look at it again.',
+  'adminAccounts.lost.now': 'The answer was lost. {label} is now: {state}.',
+  'adminAccounts.lost.unread':
+    'The answer was lost, and the account cannot be read. It may have been done.',
+  'adminAccounts.leave.title': 'Leave without saving?',
+  'adminAccounts.leave.unsaved': 'Not saved: {parts}.',
+  'adminAccounts.leave.stay': 'Stay',
+  'adminAccounts.leave.leave': 'Leave',
 
   'adminAccounts.erase.title': 'Erase permanently',
   'adminAccounts.erase.explain':
@@ -217,6 +225,7 @@ export const accountAdminEn = english({
   'adminAccounts.credentials.noRun': 'No run yet',
   'adminAccounts.credentials.notRecorded': 'Not recorded',
   'adminAccounts.credentials.off': 'Off',
+  'adminAccounts.credentials.someOff': '{count}, {off} off',
   'adminAccounts.credentials.offHint':
     'Not used while off: the account turned it off, or this deployment no longer keeps sign-ins for this agent.',
 
@@ -236,6 +245,7 @@ export const accountAdminEn = english({
   'adminAccounts.history.show': 'Show sign-in history',
   'adminAccounts.history.audit': 'Audit log',
   'adminAccounts.history.by': 'by',
+  'adminAccounts.history.before': 'Decided before',
   'adminAccounts.history.signIns': 'Sign-in history',
   'adminAccounts.history.purge': 'Purge this account’s history',
   'adminAccounts.history.none': 'No sign-in attempts recorded.',

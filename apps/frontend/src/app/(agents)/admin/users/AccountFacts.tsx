@@ -24,6 +24,7 @@ import {
   teamRole,
   timeWaited,
 } from './accountStates';
+import { decidedBefore, EarlierDecision } from './AccountHistory';
 import { ListedDay, ListedTime } from './ListedTime';
 import { signInLabel } from './naming';
 import { SameNameNotice } from './SameNameNotice';
@@ -124,6 +125,11 @@ export function Application({
         {domain && (
           <Fact label={t('adminAccounts.application.domain')}>
             <Domain domain={domain} onDenied={onDenied} />
+          </Fact>
+        )}
+        {decidedBefore(account) && (
+          <Fact label={t('adminAccounts.history.before')}>
+            <EarlierDecision account={account} />
           </Fact>
         )}
       </Facts>

@@ -1,7 +1,7 @@
 'use client';
 // The actions on one account, at the head of its page. For an application that waits, Decline and
 // Approve access; for any other account one menu. Each asks once more before it applies.
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import { Button } from '@/components/ui/Button';
 import { MenuButton } from '@/components/ui/MenuButton';
@@ -19,20 +19,31 @@ export function AccessActions({
   onDone,
   onChanged,
   onErased,
+  onClosed,
 }: {
   account: AccountEntry;
-  /** Before the buttons for an application that waits: the way to the others. */
+  /** Before the buttons: the way to the others who wait for a decision. */
   steps?: ReactNode;
   onDone: (action: AccountAction) => void;
   /** The account, or what erasing it waits for, is not as it was: it is to be read again. */
   onChanged: () => void;
   onErased: (result: ErasureResult) => void;
+  /** The question is closed, and has given the focus back to its button if that is still there. */
+  onClosed: () => void;
 }) {
   const t = useT();
   // The account as it was when the question was asked, whatever is read while it is open.
   const [asked, setAsked] = useState<{ account: AccountEntry; action: AccountAction | 'erase' }>();
   const ask = (action: AccountAction | 'erase') => setAsked({ account, action });
   const close = () => setAsked(undefined);
+  const closed = useRef(onClosed);
+  useEffect(() => {
+    closed.current = onClosed;
+  });
+  useEffect(() => {
+    if (!asked) return undefined;
+    return () => closed.current();
+  }, [asked]);
   const actions = actionsFor(account);
   const deciding = toDecide(account);
   const items: RowMenuItem[] = actions
@@ -52,9 +63,9 @@ export function AccessActions({
     });
   return (
     <>
+      {steps}
       {deciding && (
         <>
-          {steps}
           <Button className="max-[480px]:flex-1" onClick={() => ask('reject')}>
             {t('adminAccounts.many.reject')}
           </Button>

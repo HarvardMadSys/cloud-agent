@@ -109,6 +109,10 @@ function Kind({ label, items }: { label: string; items: ConnectedCredential[] })
       </li>
     );
   const [only] = items;
+  const off = items.filter((item) => !item.enabled).length;
+  const several = off
+    ? t('adminAccounts.credentials.someOff', { count: items.length, off })
+    : items.length;
   return (
     <li className="border-b border-border/60">
       <Disclosure
@@ -116,7 +120,7 @@ function Kind({ label, items }: { label: string; items: ConnectedCredential[] })
         summaryClassName="min-w-full py-2.5"
         summary={
           <Line label={label}>
-            {items.length === 1 ? only.name : items.length}
+            {items.length === 1 ? only.name : several}
             {items.length === 1 && !only.enabled && <Off />}
           </Line>
         }

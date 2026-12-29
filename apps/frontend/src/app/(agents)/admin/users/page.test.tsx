@@ -11,7 +11,7 @@ import { accountAdminEn } from '@/lib/i18n/dictionaries/accountAdmin';
 import toast from 'react-hot-toast';
 import { deferred } from '@/test/deferred';
 import { openAbout } from '../aboutTestFixtures';
-import { ANSWER_MS } from './decideEach';
+import { ANSWER_MS } from './answer';
 import { COUNT_VIEWS, FILTERS, STATES } from './options';
 import PeoplePage from './page';
 import { defaultRunningTurns } from '@/test/accounts';

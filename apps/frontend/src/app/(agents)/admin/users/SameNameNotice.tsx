@@ -36,7 +36,7 @@ export function SameNameNotice({
             {linked ? (
               <Link
                 href={accountPage({ id: other.id })}
-                className="ui-focus-ring truncate rounded text-accent hover:underline"
+                className="ui-focus-ring truncate rounded text-accent hover:underline [@media(pointer:coarse)]:py-3"
               >
                 {other.label}
               </Link>
@@ -54,7 +54,7 @@ export function SameNameNotice({
       {linked && same.total > same.accounts.length && (
         <Link
           href={`/admin/users?${new URLSearchParams({ q: name }).toString()}`}
-          className="ui-focus-ring inline-block rounded font-medium text-accent hover:underline"
+          className="ui-focus-ring inline-block rounded font-medium text-accent hover:underline [@media(pointer:coarse)]:py-3"
         >
           {t('adminAccounts.sameNameSearch', { name })}
         </Link>

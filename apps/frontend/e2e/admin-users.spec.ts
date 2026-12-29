@@ -379,9 +379,8 @@ test('Back after a decision is at the same place, with the next person there', a
   const question = page.getByRole('dialog', { name: 'Approve access' });
   await question.getByRole('button', { name: 'Approve access' }).click();
   const title = (name: string) => page.getByRole('heading', { level: 1, name });
-  await expect(title('Person u121')).toBeFocused();
-  await page.goBack();
-  await expect(title('Person u120')).toBeVisible();
+  await expect(page.getByText('Approved Person u120')).toBeVisible();
+  await expect(title('Person u120')).toBeFocused();
 
   await page.goBack();
   const next = page.getByRole('link', { name: 'Person u121', exact: true });

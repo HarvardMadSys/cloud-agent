@@ -7,7 +7,7 @@ import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
 import { compactCount } from '@/lib/metricFormat';
 import { useAdminView } from '../adminKept';
-import { DETAIL_LINK } from '../console';
+import { SECTION_LINK } from '../console';
 import { ReadNotice } from '../ReadNotice';
 import { usage as usageRead } from '../reads/usage';
 import { number } from '../shared';
@@ -36,7 +36,7 @@ export function AccountUsage({ accountId, onDenied }: { accountId: string; onDen
       actions={
         <Link
           href={`/admin/activity?${new URLSearchParams({ user_id: accountId })}`}
-          className={`text-sm ${DETAIL_LINK}`}
+          className={SECTION_LINK}
         >
           {t('adminAccounts.usage.activity')}
         </Link>

@@ -130,6 +130,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.moreActions': '{label} 的更多操作',
   'adminAccounts.waiting.label': '等待批准的用户',
   'adminAccounts.waiting.place': '第 {at} 个，共 {total} 个等待',
+  'adminAccounts.waiting.more': '还有 {count} 个等待',
   'adminAccounts.waiting.previous': '上一个等待的用户',
   'adminAccounts.waiting.next': '下一个等待的用户',
   'adminAccounts.done.approve': '已批准 {label}',
@@ -164,6 +165,12 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.reasonLabel': '向申请人显示的理由（可选）',
   'adminAccounts.close': '关闭',
   'adminAccounts.stale': '其间有人修改了该账号，因此未做任何更改。请关闭后重新查看。',
+  'adminAccounts.lost.now': '没有收到答复。{label} 现在的状态：{state}。',
+  'adminAccounts.lost.unread': '没有收到答复，也无法重新读取该账号。操作可能已经完成。',
+  'adminAccounts.leave.title': '不保存就离开？',
+  'adminAccounts.leave.unsaved': '尚未保存：{parts}。',
+  'adminAccounts.leave.stay': '留下',
+  'adminAccounts.leave.leave': '离开',
 
   'adminAccounts.erase.title': '彻底擦除',
   'adminAccounts.erase.explain':
@@ -209,6 +216,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.credentials.noRun': '尚无运行',
   'adminAccounts.credentials.notRecorded': '未记录',
   'adminAccounts.credentials.off': '已关闭',
+  'adminAccounts.credentials.someOff': '{count} 个，{off} 个已关闭',
   'adminAccounts.credentials.offHint':
     '关闭期间不会使用：账号本人关闭了它，或者本部署已不再为该 agent 保存登录。',
 
@@ -228,6 +236,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.history.show': '显示登录记录',
   'adminAccounts.history.audit': '审计日志',
   'adminAccounts.history.by': '操作者',
+  'adminAccounts.history.before': '此前的审批',
   'adminAccounts.history.signIns': '登录记录',
   'adminAccounts.history.purge': '清除该账号的登录记录',
   'adminAccounts.history.none': '没有登录记录。',

@@ -77,7 +77,7 @@ export function CopyId({
           said={t('adminAccounts.identity.copiedId')}
           onCopy={(copied) => setFailed(!copied)}
           aria-label={t('adminAccounts.identity.copyId')}
-          className={`ui-focus-ring inline-flex min-h-6 shrink-0 items-center rounded px-1 font-medium text-accent hover:underline [@media(pointer:coarse)]:min-h-11 ${
+          className={`ui-focus-ring inline-flex min-h-6 shrink-0 items-center rounded px-1 font-medium text-accent hover:underline [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:justify-center ${
             // On a line of text it takes no more height than the line.
             beside ? '-my-1 [@media(pointer:coarse)]:-my-3' : '-my-0.5'
           }`}

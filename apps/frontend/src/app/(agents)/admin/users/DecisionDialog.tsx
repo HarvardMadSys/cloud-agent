@@ -4,15 +4,18 @@
 // page when the question opened, so the server refuses the action if somebody changed it since.
 import { useState } from 'react';
 import toast from 'react-hot-toast';
-import { useAdminDictionary, useT } from '@/components/providers/LocaleProvider';
+import { useAdminDictionary, useLocale, useT } from '@/components/providers/LocaleProvider';
 import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { FormField } from '@/components/ui/FormField';
 import { updateAccount, type AccountAction, type AccountEntry } from '@/lib/api/accounts';
 import { useAction } from '@/lib/useAction';
-import { APIError, worded } from '@/lib/utils/errors';
+import { useMountedRef } from '@/lib/useMountedRef';
+import { APIError, getErrorMessage, worded } from '@/lib/utils/errors';
 import { Notice } from '../console';
 import { ActionComparison } from './ActionComparison';
+import { accountNow, answered, AnswerLost } from './answer';
+import { standing } from './accountStates';
 import { ENDS_ACCESS, ImpactList, useAccountImpact } from './AccountImpact';
 import { DONE, explanation, GIVES_REASON, LABELS, TAKES_AWAY } from './decisions';
 import { accountLabel, accountName, signInLabel } from './naming';
@@ -32,6 +35,23 @@ export function Whom({ account }: { account: AccountEntry }) {
   );
 }
 
+/** What is known of the account once an answer was lost. Null where it could not be read again. */
+export function useLostAnswer() {
+  const { locale, t } = useLocale();
+  const [now, setNow] = useState<AccountEntry | null>();
+  const words = (account: AccountEntry | null) =>
+    account
+      ? t('adminAccounts.lost.now', {
+          label: accountName(account) ?? accountLabel(account, t),
+          state: standing(account, t, locale),
+        })
+      : t('adminAccounts.lost.unread');
+  return { now, setNow, words, text: now === undefined ? null : words(now) };
+}
+
+const isConflict = (cause: unknown) =>
+  cause instanceof APIError && cause.code === 'version_conflict';
+
 export function DecisionDialog({
   account,
   action,
@@ -49,21 +69,35 @@ export function DecisionDialog({
 }) {
   const t = useT();
   useAdminDictionary();
+  const mounted = useMountedRef();
   const [reason, setReason] = useState('');
   const { busy, error, cause, run } = useAction();
+  const lost = useLostAnswer();
   const ends = ENDS_ACCESS.has(action);
   const counted = useAccountImpact(account.id, ends);
-  const stale = cause instanceof APIError && cause.code === 'version_conflict';
+  // The service would refuse it at the version asked about.
+  const changed = lost.now != null && lost.now.waitlist.version !== account.waitlist.version;
+  const stale = isConflict(cause) || changed;
+  const label = accountName(account) ?? accountLabel(account, t);
 
   async function apply() {
-    await updateAccount(account, action, reason.trim())
-      .catch((failure: unknown) => {
-        if (failure instanceof APIError && failure.code === 'version_conflict') onChanged();
-        throw failure;
-      })
-      .catch(worded({ version_conflict: 'adminAccounts.stale' }));
-    toast.success(t(DONE[action], { label: accountName(account) ?? accountLabel(account, t) }));
-    onDone(action);
+    try {
+      await answered((signal) => updateAccount(account, action, reason.trim(), signal));
+    } catch (failure) {
+      // One refused after a lost one may have been refused because that one was done.
+      if (failure instanceof AnswerLost || (isConflict(failure) && lost.now !== undefined)) {
+        const now = await accountNow(account.id);
+        if (!mounted.current) return void toast.error(lost.words(now));
+        lost.setNow(now);
+        return onChanged();
+      }
+      if (!mounted.current) return void toast.error(`${label}: ${getErrorMessage(failure)}`);
+      if (isConflict(failure)) onChanged();
+      return worded({ version_conflict: 'adminAccounts.stale' })(failure);
+    }
+    toast.success(t(DONE[action], { label }));
+    // Its page has been left, and nothing it would do next is wanted any more.
+    if (mounted.current) onDone(action);
   }
 
   return (
@@ -98,7 +132,7 @@ export function DecisionDialog({
           <Whom account={account} />
           <p>{explanation(action, t)}</p>
         </div>
-        {action === 'approve' && <SameNameNotice account={account} />}
+        {action === 'approve' && <SameNameNotice account={account} linked={busy === false} />}
         {GIVES_REASON.has(action) && (
           <FormField label={t('adminAccounts.reasonLabel')}>
             <textarea
@@ -117,7 +151,7 @@ export function DecisionDialog({
             <ActionComparison />
           </>
         )}
-        {error && <Notice error>{error}</Notice>}
+        {(error ?? lost.text) && <Notice error>{error ?? lost.text}</Notice>}
       </div>
     </DialogFrame>
   );

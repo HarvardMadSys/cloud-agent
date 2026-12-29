@@ -60,8 +60,11 @@ export const getProviderLinks = (issuer: string, signal?: AbortSignal) =>
 
 export type ErasureResult = ApiSchemas['EraseAccountResponse'];
 
-export const eraseAccount = (accountId: string, confirm: string) =>
-  requestJson<ErasureResult>(accountPath(accountId, '/erase'), jsonRequest('POST', { confirm }));
+export const eraseAccount = (accountId: string, confirm: string, signal?: AbortSignal) =>
+  requestJson<ErasureResult>(
+    accountPath(accountId, '/erase'),
+    jsonRequest('POST', { confirm }, signal),
+  );
 
 export type OwnedTeam = ApiSchemas['OwnedTeamEntry'];
 

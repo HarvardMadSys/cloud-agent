@@ -23,4 +23,9 @@ export function ask(action: string): HTMLElement {
 }
 
 /** For tests: what the head of an account calls. */
-export const heard = () => ({ onDone: vi.fn(), onChanged: vi.fn(), onErased: vi.fn() });
+export const heard = () => ({
+  onDone: vi.fn(),
+  onChanged: vi.fn(),
+  onErased: vi.fn(),
+  onClosed: vi.fn(),
+});

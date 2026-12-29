@@ -35,6 +35,7 @@ import { filtersFromQuery, peopleHref } from '../filters';
 import { accountName } from '../naming';
 import { OwnedTeams } from '../OwnedTeams';
 import { RunningTurnsCap } from '../RunningTurnsCap';
+import { LeaveQuestion, useUnsaved, type TellUnsaved } from '../unsaved';
 import { useFocusedTitle, useWaiting, WaitingSteps } from '../waiting';
 
 function Sections({
@@ -42,12 +43,14 @@ function Sections({
   reload,
   onSaved,
   onDenied,
+  tellUnsaved,
 }: {
   account: AccountEntry;
   /** Differs once the account may have changed. */
   reload: number;
   onSaved: () => void;
   onDenied: () => void;
+  tellUnsaved: TellUnsaved;
 }) {
   return (
     <div className={DETAIL_COLUMN}>
@@ -56,8 +59,8 @@ function Sections({
       <div className="grid gap-x-12 gap-y-9 lg:grid-cols-2">
         <AccountFacts account={account} />
         <div className={DETAIL_COLUMN}>
-          <RunningTurnsCap account={account} onSaved={onSaved} />
-          <AccountNotes account={account} onSaved={onSaved} />
+          <RunningTurnsCap account={account} onSaved={onSaved} tellUnsaved={tellUnsaved} />
+          <AccountNotes account={account} onSaved={onSaved} tellUnsaved={tellUnsaved} />
         </div>
         <AccountUsage accountId={account.id} onDenied={onDenied} />
         <ConnectedCredentials accountId={account.id} onDenied={onDenied} />
@@ -88,16 +91,19 @@ function UserHead({
   user: { account, missing, waiting, refresh },
   from,
   accountId,
+  unsaved,
   onErased,
 }: {
   user: User;
   from: string;
   accountId: string;
+  /** Something on the page is not saved, so a decision does not leave it. */
+  unsaved: boolean;
   onErased: (result: ErasureResult) => void;
 }) {
   const t = useT();
   const { state, refreshUser } = useAuth();
-  const { title, acted } = useFocusedTitle(accountId, account);
+  const { title, acted, keepFocus } = useFocusedTitle(accountId, account);
   const back = <BackLink href={peopleHref(from)}>{t('adminAccounts.section')}</BackLink>;
   if (!account)
     return (
@@ -116,7 +122,7 @@ function UserHead({
       title={accountName(account) ?? t('adminAccounts.unnamed')}
       titleRef={title}
       mark={account.is_admin && <Badge>{t('adminAccounts.adminBadge')}</Badge>}
-      beside={!deciding}
+      beside={!deciding && !waiting.place}
       actions={
         <AccessActions
           account={account}
@@ -124,11 +130,15 @@ function UserHead({
           onDone={() => {
             if (accountId === state.user?.id) void refreshUser();
             // Suspended or closed, it does not wait for a decision any more either.
-            if (deciding && waiting.decided()) return;
+            if (deciding && waiting.decided(unsaved)) return;
             acted();
             refresh();
           }}
-          onChanged={refresh}
+          onChanged={() => {
+            acted();
+            refresh();
+          }}
+          onClosed={keepFocus}
           onErased={(result) => {
             onErased(result);
             acted();
@@ -149,11 +159,19 @@ function UserView() {
   const user = useUser(accountId, from);
   // Kept here: the account is read again after an erasure, and its result is still needed.
   const [erasure, setErasure] = useState<ErasureResult | null>(null);
+  const unsaved = useUnsaved();
   const { account, missing, read } = user;
   if (user.denied) return <AdminRequired />;
   return (
     <AdminPage section="users" translated>
-      <UserHead user={user} from={from} accountId={accountId} onErased={setErasure} />
+      <UserHead
+        user={user}
+        from={from}
+        accountId={accountId}
+        unsaved={unsaved.parts.length > 0}
+        onErased={setErasure}
+      />
+      <LeaveQuestion parts={unsaved.parts} />
       {erasure && (
         <div role="status" className={RESULT_NOTE}>
           <ErasureSummary result={erasure} />
@@ -177,6 +195,7 @@ function UserView() {
             reload={user.reload}
             onSaved={user.refresh}
             onDenied={user.onDenied}
+            tellUnsaved={unsaved.tell}
           />
         )}
       </Outlined>

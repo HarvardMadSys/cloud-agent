@@ -22,6 +22,7 @@ import { Time } from '../shared';
 import { TypedConfirmation } from '../TypedConfirmation';
 import { FLAT_CONFIRMATION, HISTORY_ROW } from './detail';
 import { accountLabel, signInLabel } from './naming';
+import { useTellUnsaved, type TellUnsaved } from './unsaved';
 
 // What the control plane records of a sign-in attempt, as codes.
 const SIGN_IN_METHODS: Record<string, TranslationKey> = {
@@ -66,7 +67,15 @@ const notesOf = (account: AccountEntry) => ({
   message: account.suspension_message ?? '',
 });
 
-export function AccountNotes({ account, onSaved }: { account: AccountEntry; onSaved: () => void }) {
+export function AccountNotes({
+  account,
+  onSaved,
+  tellUnsaved,
+}: {
+  account: AccountEntry;
+  onSaved: () => void;
+  tellUnsaved: TellUnsaved;
+}) {
   const t = useT();
   /**
    * The account that the notes were edited from. Save names its version, so the server refuses one
@@ -74,9 +83,11 @@ export function AccountNotes({ account, onSaved }: { account: AccountEntry; onSa
    */
   const [from, setFrom] = useState(account);
   const [{ note, message }, setNotes] = useState(() => notesOf(account));
+  const before = notesOf(from);
+  const edited = note !== before.note || message !== before.message;
+  useTellUnsaved(tellUnsaved, 'adminAccounts.heading.notes', edited);
   if (account.waitlist.version > from.waitlist.version) {
-    const [before, now] = [notesOf(from), notesOf(account)];
-    const edited = note !== before.note || message !== before.message;
+    const now = notesOf(account);
     if (!edited) setNotes(now);
     if (!edited || (before.note === now.note && before.message === now.message)) setFrom(account);
   }
