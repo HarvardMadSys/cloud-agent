@@ -129,7 +129,6 @@ async def test_the_route_answers_as_the_reads_it_replaced_through_a_turn(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     settled = await _answers_as_the_reads_it_replaced(job_store, job)

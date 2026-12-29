@@ -119,7 +119,7 @@ export function Fact({
       ? ['w-32', 'basis-40 [overflow-wrap:anywhere]']
       : ['w-40', 'basis-48 break-words'];
   return (
-    <div className={figure ? `${ROW} justify-between` : `${ROW} flex-wrap gap-y-0.5`}>
+    <div className={figure ? `${ROW} justify-between` : `${ROW} flex-wrap content-start gap-y-0.5`}>
       <dt title={tip} className={`text-secondary ${figure ? 'min-w-0' : `${names} shrink-0`}`}>
         {label}
       </dt>

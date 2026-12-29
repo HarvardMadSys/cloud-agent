@@ -15,10 +15,9 @@ import { serverName } from '../serverName';
 /**
  * A host's status as an operator reads it.
  *
- * `draining` is never something an operator chooses on this page: it is the
- * step a Remove or a deployment takes while running turns finish. So it is
- * named by what it is on the way to — a removal, an update — and only a drain
- * started outside the page, through the API, reads as plainly paused.
+ * `draining` is also the step a removal or a deployment takes while running
+ * turns finish. Those are named by what they are on the way to, and only a
+ * drain that is neither reads as paused.
  */
 export function hostStatusLabel(host: {
   status: string;
@@ -30,6 +29,10 @@ export function hostStatusLabel(host: {
   if (host.drain_fence_active) return 'updating';
   return 'paused';
 }
+
+/** Whether an administrator holds the host from new turns, and nothing else does. */
+export const isPaused = (host: Parameters<typeof hostStatusLabel>[0]) =>
+  hostStatusLabel(host) === 'paused';
 
 /** A repeating interval in the largest whole unit: "every 2 minutes", "every hour". */
 export function everyInterval(seconds: number): string {
@@ -83,10 +86,12 @@ export function serverInventory(hosts: AgentRunnerHost[], profile: string) {
       (host) => profile === 'trusted-v1' || host.sandbox_runtime === 'io.containerd.kata.v2',
     );
     // Stable across heartbeat ordering. Preserve a current selection on this
-    // server, otherwise use an online executor before an unavailable one.
+    // server, otherwise use an online executor before an unavailable one, and of these one that
+    // an administrator can put back to work.
     const ranked = [...compatible].sort(
       (a, b) =>
         Number(b.status === 'online') - Number(a.status === 'online') ||
+        Number(isPaused(b)) - Number(isPaused(a)) ||
         Number(b.active) - Number(a.active) ||
         a.host.localeCompare(b.host),
     );
@@ -94,6 +99,8 @@ export function serverInventory(hosts: AgentRunnerHost[], profile: string) {
     return {
       name,
       host,
+      /** The enrollments that can take this deployment's sandboxes, `host` first. */
+      compatible: ranked,
       // Every enrollment behind this physical name, for the capacity columns:
       // one member's CPU is the machine's, but retained sandboxes are counted
       // across all of them, and a previous enrollment's containers are real.
@@ -162,6 +169,22 @@ export function curveSource(
     offered.find((member) => member.host === representativeHost) ??
     offered[0] ??
     null
+  );
+}
+
+/** The hosts new sandboxes can be sent to. */
+export function placementHosts(
+  hosts: AgentRunnerHost[],
+  inventory: ComputeServerSnapshot | null,
+  profile: string,
+): AgentRunnerHost[] {
+  return hosts.filter(
+    (host) =>
+      inventory?.hosts.find((resource) => resource.host === host.host)?.allows_new_groups !==
+        false &&
+      host.enrolled &&
+      host.status === 'online' &&
+      (profile === 'trusted-v1' || host.sandbox_runtime === 'io.containerd.kata.v2'),
   );
 }
 

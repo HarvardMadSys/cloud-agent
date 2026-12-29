@@ -1,6 +1,27 @@
 import Link from 'next/link';
 
-export const SERVERS_HREF = '/admin/hosts';
+export const SERVERS_HREF = '/admin/servers';
+
+/** The tabs of a server's page, by the last part of its address; the first has none. */
+export type ServerTab = 'overview' | 'settings' | 'lease' | 'history';
+
+/**
+ * One server's page. `id` is what the control plane knows the server by, or any of its hosts, which
+ * the page finds the server from.
+ */
+export function serverHref(id: string, tab: ServerTab = 'overview'): string {
+  const page = `${SERVERS_HREF}/${encodeURIComponent(id)}`;
+  return tab === 'overview' ? page : `${page}/${tab}`;
+}
+
+/** The `id` of a page's address; one that is typed wrong names no server. */
+export function serverId(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
 
 /** The physical server name the host reported, else its host ID. */
 export function serverName(host: string, reported?: unknown): string {
@@ -37,7 +58,7 @@ export function ServerName({
     );
   }
   return (
-    <Link href={SERVERS_HREF} className={`hover:underline ${className}`} title={title}>
+    <Link href={serverHref(host)} className={`hover:underline ${className}`} title={title}>
       {name}
     </Link>
   );

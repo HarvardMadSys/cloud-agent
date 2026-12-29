@@ -322,7 +322,7 @@ async def test_a_committed_release_is_not_said_to_be_cancellable(monkeypatch, al
 
     assert alerts == [_WAITS]
     assert "cancel" not in message
-    assert "remove the server by force" in message
+    assert "choose Remove server and tick that it is" in message
     assert public_operation(h.operation, release_committed=True)["allowed_actions"] == []
 
 

@@ -60,6 +60,7 @@ API_ONLY_METRICS = {
     "cloud_agent_turns_finished",
     "cloud_agent_host_slots_total",
     "cloud_agent_host_slots_used",
+    "cloud_agent_host_loop_last_success_timestamp_seconds",
     "cloud_agent_background_loop_up",
     "cloud_agent_background_loop_restarts",
     "cloud_agent_background_loop_last_success_timestamp_seconds",

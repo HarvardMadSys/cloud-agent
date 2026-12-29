@@ -43,7 +43,7 @@ describe('admin runner host API client', () => {
     await setAgentHostSettings({ idle_timeout_seconds: 600, terminal_limit: null });
     await setAgentRunnerHostSettings('host/a', { idle_timeout_seconds: null });
     await removeAgentRunnerHost('host/a');
-    await removeAgentRunnerHost('host/a', true, true);
+    await removeAgentRunnerHost('host/a', 'gone', true);
     await listAdminAuditLog();
     await listAdminAuditLog({ category: 'servers', before: 120 });
     await listAdminAuditLog({
@@ -85,8 +85,8 @@ describe('admin runner host API client', () => {
     expect(lastCall().path).toBe('/admin/agent/runner-hosts/host-a/remove');
     await removeAgentRunnerHost('host-a', false, true);
     expect(lastCall().path).toBe('/admin/agent/runner-hosts/host-a/remove?allow_unmoved=true');
-    await removeAgentRunnerHost('host-a', true);
-    expect(lastCall().path).toBe('/admin/agent/runner-hosts/host-a/remove?force=true');
+    await removeAgentRunnerHost('host-a', 'gone');
+    expect(lastCall().path).toBe('/admin/agent/runner-hosts/host-a/remove?force=true&reason=gone');
   });
 
   it('sends null to return a setting to the default rather than leaving it out', async () => {
