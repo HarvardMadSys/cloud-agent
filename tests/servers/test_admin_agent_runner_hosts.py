@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 from tests.support.storage import AllCapabilities
 
 from cloud_agent.api import admin_hosts as admin_router
@@ -214,7 +215,7 @@ def _changed(stored: dict[str, Any], changes: dict[str, int | None]) -> dict[str
 def _admin_app(store: FakeHostStore | None) -> FastAPI:
     """Mount the admin router over one store."""
     app = FastAPI()
-    app.state.storage = store
+    use_services(app, storage=store)
     app.include_router(admin_router.router)
     install_domain_errors(app)
     app.dependency_overrides[get_storage] = lambda: store

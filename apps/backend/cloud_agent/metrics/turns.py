@@ -4,6 +4,10 @@ Turns are counted by comparing reads: each reports what is unfinished, what was 
 read before, and what was created in between, so a turn is counted once whichever path
 ended it. The counts restart from zero with the process, which ``rate`` allows for, and
 miss a turn that ended while no control plane was reading.
+
+``increase`` does not count the value that a series first appears with. A Host's counts are
+therefore 0 in the first scrape that has them, and a turn that ended there before is counted
+at the next read.
 """
 
 from __future__ import annotations
@@ -41,6 +45,8 @@ READ_TIMEOUT_S = 5.0
 #: A row carries the time its transaction began: each read looks this much further back than the
 #: last, to find late commits.
 COMMIT_DELAY = timedelta(seconds=60)
+#: The ``host`` of a turn that ended without an attempt.
+NO_HOST = ""
 
 
 class DeploymentMetrics:
@@ -60,12 +66,14 @@ class DeploymentMetrics:
         self._started: set[str] = set()
         self._finished = Counter(
             "cloud_agent_turns_finished_total",
-            "Turns that ended, by result, since this process began to be scraped.",
-            ("result",),
+            "Turns that ended, by result and the Host of their last attempt, since this process "
+            "began to be scraped.",
+            ("result", "host"),
             registry=registry,
         )
-        for state in TERMINAL_STATES:
-            self._finished.labels(state)
+        #: The Hosts whose counts the endpoint has.
+        self._counted_hosts: set[str] = set()
+        self._start_at_zero({NO_HOST})
         self._start_wait = Histogram(
             "cloud_agent_turn_start_wait_seconds",
             "Time from when a turn could start to when a Host first took it.",
@@ -126,6 +134,15 @@ class DeploymentMetrics:
             return None
         return max(self._baseline, self._reading.read_at - COMMIT_DELAY)
 
+    def _start_at_zero(self, hosts: set[str]) -> set[str]:
+        """Give each of ``hosts`` that has no counts yet a 0 for every result; return those."""
+        new = hosts - self._counted_hosts
+        for host in new:
+            for state in TERMINAL_STATES:
+                self._finished.labels(state, host)
+        self._counted_hosts |= new
+        return new
+
     def _count(self, reading: DeploymentReading) -> None:
         """Count what changed since the last read, and follow what is unfinished.
 
@@ -133,18 +150,22 @@ class DeploymentMetrics:
         """
         if self._baseline is None:
             self._baseline = reading.read_at
+        new_hosts = self._start_at_zero(
+            {slots.host for slots in reading.hosts}
+            | {turn.host for turn in reading.turns if turn.host is not None}
+        )
         unfinished, ended, started = set(), set(), set()
         for turn in reading.turns:
             if turn.start_wait_s is not None or turn.turn_id in self._started:
                 started.add(turn.turn_id)
                 if turn.turn_id not in self._started and turn.start_wait_s is not None:
                     self._start_wait.observe(turn.start_wait_s)
-            if turn.state not in TERMINAL_STATES:
+            if turn.state not in TERMINAL_STATES or turn.host in new_hosts:
                 unfinished.add(turn.turn_id)
                 continue
             ended.add(turn.turn_id)
             if turn.turn_id not in self._ended:
-                self._finished.labels(turn.state).inc()
+                self._finished.labels(turn.state, turn.host or NO_HOST).inc()
         self._unfinished, self._ended, self._started = unfinished, ended, started
 
     def describe(self) -> list[Metric]:

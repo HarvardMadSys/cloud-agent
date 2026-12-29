@@ -52,6 +52,10 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
     ),
     ConflictCode.RECORD_NOT_FOUND: "The resource no longer exists.",
     ConflictCode.ALLOCATION_NOT_FOUND: "The allocation does not exist.",
+    ConflictCode.ALLOCATION_WITHOUT_ITS_HOST: (
+        "This node belongs to a server that is on its other node. Change the lease there: it goes "
+        "along when the server moves."
+    ),
     ConflictCode.OPERATION_NOT_FOUND: "The operation does not exist.",
     ConflictCode.REVISION_CONFLICT: "The resource changed; review its current configuration.",
     ConflictCode.IDEMPOTENCY_CONFLICT: "This request ID belongs to different parameters.",
