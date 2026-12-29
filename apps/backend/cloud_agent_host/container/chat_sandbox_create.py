@@ -23,6 +23,7 @@ from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.network.chat_sandbox_network import CHAT_BOOTSTRAP_NETWORK, CHAT_OFFLINE_DNS
 from cloud_agent_host.observe import guest_observer
 from cloud_agent_shared.environment_snapshots import snapshot_image_reference
+from cloud_agent_shared.sandbox_restore import pullable_image
 
 if TYPE_CHECKING:
     import builtins
@@ -180,10 +181,14 @@ class ContainerCreationMixin:
             ]
         if self.backend.runtime:
             argv += ["--runtime", self.backend.runtime]
+        pinned = spec.sandbox_image_digest
+        if image is None and pinned and not pullable_image(pinned):
+            # Built on this host. Docker would ask Docker Hub for it by name once it is gone.
+            argv += ["--pull", "never"]
         argv += [
             "--entrypoint",
             "/bin/sh",
-            image or spec.sandbox_image_digest or self.backend.image,
+            image or pinned or self.backend.image,
             "-c",
             _INIT_COMMAND,
         ]

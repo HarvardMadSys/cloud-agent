@@ -23,6 +23,8 @@ from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.network.chat_sandbox_network import ChatSandboxNetwork
 
 _LOCAL = "sha256:" + "8" * 64
+#: How Docker's containerd image store names a locally built image.
+_LOCAL_NAMED = "cloud-agent-job@" + _LOCAL
 _PULLABLE = "registry.example.com/agent/sandbox@sha256:" + "8" * 64
 
 
@@ -61,19 +63,41 @@ def _create_fails(monkeypatch, stderr: str) -> list[list[str]]:
     return calls
 
 
+def _missing(image: str, *, pull: bool) -> str:
+    """What Docker 29 prints when ``docker create`` does not find ``image``."""
+    if not pull:
+        return f"Error response from daemon: No such image: {image}"
+    return (
+        f"Unable to find image '{image}' locally\n"
+        f"Error response from daemon: pull access denied for {image.partition('@')[0]}, "
+        "repository does not exist or may require 'docker login'"
+    )
+
+
+@pytest.mark.parametrize("image", [_LOCAL, _LOCAL_NAMED], ids=["id", "name"])
 def test_a_create_from_a_replaced_local_image_is_refused_in_words_the_owner_can_act_on(
-    monkeypatch,
+    monkeypatch, image
 ):
-    _create_fails(monkeypatch, f"Error response from daemon: No such image: {_LOCAL}")
     manager = ChatSandboxManager(ContainerBackend(image="img"))
+    command = manager.build_create_command(_spec(image))
+    pull = command[command.index("--pull") + 1] != "never" if "--pull" in command else True
+    # Docker never looks elsewhere for a bare id.
+    _create_fails(monkeypatch, _missing(image, pull=pull and image != _LOCAL))
 
     with pytest.raises(SandboxImageReplaced) as refused:
-        manager.create(_spec(_LOCAL))
+        manager.create(_spec(image))
 
     assert str(refused.value) == IMAGE_REPLACED_BEFORE_CREATE
     assert "No such image" not in str(refused.value)
     # Still a SandboxError, so every caller that handles a failed creation does.
     assert isinstance(refused.value, SandboxError)
+
+
+def test_docker_may_fetch_only_a_pullable_image():
+    manager = ChatSandboxManager(ContainerBackend(image="img"))
+
+    assert "--pull" in manager.build_create_command(_spec(_LOCAL_NAMED))
+    assert "--pull" not in manager.build_create_command(_spec(_PULLABLE))
 
 
 @pytest.mark.parametrize(

@@ -89,6 +89,14 @@ running sandbox. If `prepare` cannot keep an image, it stops before it builds. I
 Docker has already lost the image, it warns and goes on, because replacing the
 containers repairs that.
 
+A source deployment that builds the sandbox image holds the image it replaces in
+the same way, as `<sandbox repository>:<project>-serving-<short image id>`. Until
+`activate`, the host starts each new chat from the image it read when it started.
+An update that fails before `activate` leaves the images held, and the next update
+that passes its readiness check releases them. Docker refuses to remove an image
+that a container uses, so the image of an existing chat stays until an update after
+its container is gone.
+
 The stop signal drains the host service: it stops claiming and waits for each
 turn child to finish its turn, without forwarding the signal to the children. A
 turn that only [waits for its owner to sign
