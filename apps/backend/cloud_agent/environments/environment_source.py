@@ -10,6 +10,7 @@ from urllib.parse import quote
 import httpx
 
 from cloud_agent.domain.errors import Refused, Unavailable
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
 from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.source_control.github_app import (
     AppNotInstalled,
@@ -66,7 +67,9 @@ async def _read(repo: str, suffix: str, credentials: Any, *, accept: str) -> byt
         headers["Authorization"] = f"Bearer {token}"
     try:
         async with (
-            httpx.AsyncClient(timeout=15, verify=shared_tls_context()) as client,
+            outbound_client(
+                AddressPolicy.CODE_NAMED, timeout=15, verify=shared_tls_context()
+            ) as client,
             client.stream("GET", f"{api_base}/repos/{repo}{suffix}", headers=headers) as response,
         ):
             if not response.is_success:

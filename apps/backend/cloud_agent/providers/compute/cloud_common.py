@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import Field, ValidationError
 
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
 from cloud_agent.outbound.http_body import iter_response_bytes
 from cloud_agent.ports.external.compute_provider import (
     ComputeValue,
@@ -155,7 +156,7 @@ async def exchange(
 ) -> Answer:
     """Send one request, following no redirect: it would carry the credential on."""
     if client is None:
-        async with httpx.AsyncClient() as fresh:
+        async with outbound_client(AddressPolicy.CODE_NAMED) as fresh:
             return await exchange(fresh, method, url, headers, payload)
     async with (
         asyncio.timeout(REQUEST_DEADLINE_S),

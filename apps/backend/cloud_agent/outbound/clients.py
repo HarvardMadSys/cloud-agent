@@ -38,26 +38,20 @@ class ClientOptions(TypedDict, total=False):
     headers: Mapping[str, str]
     limits: httpx.Limits
     timeout: httpx.Timeout | float
+    #: Replaces the network in a test.
+    transport: httpx.AsyncBaseTransport | None
     trust_env: bool
     #: The process's shared context (``outbound.tls``). Without it the client builds its own.
     verify: ssl.SSLContext
 
 
-def outbound_client(
-    policy: AddressPolicy,
-    *,
-    transport: httpx.AsyncBaseTransport | None = None,
-    **options: Unpack[ClientOptions],
-) -> httpx.AsyncClient:
-    """A client for addresses named as ``policy`` says. It follows no redirect.
-
-    ``transport`` replaces the network in a test.
-    """
+def outbound_client(policy: AddressPolicy, **options: Unpack[ClientOptions]) -> httpx.AsyncClient:
+    """A client for addresses named as ``policy`` says. It follows no redirect."""
     if policy is AddressPolicy.USER_NAMED:
         # httpx ignores a client's TLS context and limits when it is given a transport.
         dial = {name: options.pop(name) for name in ("verify", "limits") if name in options}
-        transport = transport or pinned_transport(**dial)
-    return httpx.AsyncClient(transport=transport, follow_redirects=False, **options)
+        options["transport"] = options.get("transport") or pinned_transport(**dial)
+    return httpx.AsyncClient(follow_redirects=False, **options)
 
 
 def outbound_sync_client(
