@@ -6,7 +6,7 @@ export const landingEn = english({
   'landing.signUp': 'Sign up',
   'landing.signupHint': 'An admin reviews access after sign-up.',
   // Carries the space between the halves, since Chinese puts none there.
-  'landing.titleLead': 'Coding agents, ',
+  'landing.titleLead': 'Free coding agents, ',
   'landing.titleTail': 'a click away.',
   'landing.lede':
     'No setup, and no machine to keep running. Give an agent a task from any browser, and it works in its own cloud sandbox.',
