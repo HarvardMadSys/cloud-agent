@@ -15,6 +15,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.services import use_services
 
 from cloud_agent.api import admin_settings
+from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.app import install_admin_no_store
 from cloud_agent.settings import SettingsEncryptionError
 
@@ -320,6 +321,25 @@ async def test_secret_encryption_failure_is_safe_and_does_not_write(
     assert response.headers["cache-control"] == "no-store"
     assert SECRET not in response.text
     assert repository.updates == audit.calls == applied == []
+
+
+async def test_a_save_that_cannot_be_loaded_says_that_it_is_saved(
+    settings_api, monkeypatch
+) -> None:
+    client, repository, _, app, _ = settings_api
+    install_domain_errors(app)
+
+    def unreadable(revision, encoded):
+        raise SettingsEncryptionError(SECRET)
+
+    monkeypatch.setattr(admin_settings.settings, "apply_settings", unreadable)
+    response = await client.put(
+        "/admin/agent/settings", headers=ADMIN, json={"settings": {"limit": 7}}
+    )
+    assert (response.status_code, response.headers["cache-control"]) == (503, "no-store")
+    assert response.json()["detail"]["error"]["type"] == "settings_saved_not_loaded"
+    assert SECRET not in response.text
+    assert len(repository.updates) == 1
 
 
 async def test_settings_require_database(settings_api) -> None:

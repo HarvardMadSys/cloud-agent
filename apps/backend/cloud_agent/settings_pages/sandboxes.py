@@ -20,6 +20,16 @@ PAGE = SettingsPage(
             "New sandboxes",
             (
                 Setting(
+                    "active_host",
+                    "Start on",
+                    document="servers",
+                    default="",
+                    refers_to="server",
+                    description=(
+                        "Every new sandbox goes there. Existing sandboxes stay on their server."
+                    ),
+                ),
+                Setting(
                     "default_execution_profile",
                     "Isolation",
                     former_label="New session isolation policy",

@@ -1180,7 +1180,7 @@ msgstr "attempt 记录的内容"
 msgid ""
 "Rows that belong to one attempt record what it measured, what its agent "
 "was told and what it was admitted to do, and go with the attempt. The "
-"context profile and the thread stats are caches: a reader rebuilds a row "
+"context profile is a cache: a reader rebuilds a row "
 "that is missing or older than the attempt's events. A sandbox incident is"
 " an `incident.*` row of `agent_sandbox_events` that a host reported, and "
 "the prompt of a conversation's next turn tells its agent of those it has "
@@ -1189,7 +1189,7 @@ msgid ""
 " agent of the group is told the same way."
 msgstr ""
 "属于某个 attempt 的行记录了它测到了什么、它的 agent 被告知了什么、它获准做什么，并随 attempt "
-"一起删除。上下文概况和对话统计是缓存：行缺失或落后于 attempt "
+"一起删除。上下文概况是缓存：行缺失或落后于 attempt "
 "的事件时，读取方会重建它。沙箱事件是主机上报的、`agent_sandbox_events` 中的一行 "
 "`incident.*`；对话下一轮的提示词会把 agent 还不知道的沙箱事件告诉它。`incident.files_restored` "
 "行不是事件：所有者恢复文件时由控制平面写入，这样组里的每个 agent 都以同样的方式得到告知。"
@@ -1294,7 +1294,7 @@ msgid "What the spans of an attempt that is over add up to: its tool calls, time
 msgstr "一次已经结束的 attempt 的各个 span 的合计：工具调用、时间和报告的 token。没有对应行的 attempt 在读取时求和，结果相同。"
 
 #: ../developer/database-schema.md
-msgid "`0201_attempt_totals.py`"
+msgid "`0202_attempt_totals.py`"
 msgstr ""
 
 #: ../developer/database-schema.md
