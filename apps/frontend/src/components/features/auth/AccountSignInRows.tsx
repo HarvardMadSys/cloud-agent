@@ -3,14 +3,14 @@
 // sign-in provider. The server refuses to remove the last way in.
 import { useEffect, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
+import { useRead } from '@/components/providers/useRead';
+import { providerModels } from '@/components/features/settings/settingsReads';
 import {
   bindPhone,
-  getProviderModels,
   openProviderAccount,
   removePhone,
   startProviderLink,
   unlinkProvider,
-  type ProviderModels,
 } from '@/lib/api/accountSelf';
 import { leaving } from '@/lib/useAction';
 import { departure } from '@/lib/utils/tripReturn';
@@ -227,14 +227,9 @@ function ProviderLinkRow({ account, options, name, onChanged }: RowProps & { nam
  */
 function ProviderModelsRow({ account, options, name, onChanged }: RowProps & { name: string }) {
   const t = useT();
-  const [models, setModels] = useState<ProviderModels>('off');
-  useEffect(() => {
-    const read = new AbortController();
-    // Unread, the row stays away: the link above it works without it.
-    getProviderModels(read.signal).then(setModels, () => undefined);
-    return () => read.abort();
-  }, []);
-  if (models === 'off') return null;
+  // Unread, the row stays away: the link above it works without it.
+  const { data: models } = useRead(providerModels, []);
+  if (!models || models === 'off') return null;
   const given = models === 'given';
   return (
     <AccountRow

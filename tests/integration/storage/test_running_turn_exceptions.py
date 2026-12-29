@@ -450,7 +450,12 @@ async def test_the_migration_starts_without_exceptions_and_its_downgrade_drops_t
     owner = await _owner(upgrade_store)
     downgrade_to(config, "0164_running_turns_index")
     apply_migrations(config, "0165_account_running_turns")
-    assert (await upgrade_store.local_accounts.get_account(owner)).max_running_turns is None
+    # Read at that revision: the repository reads columns that later ones add.
+    async with upgrade_store._pool.acquire() as conn:
+        [cap] = await conn.fetchrow(
+            "SELECT max_running_turns FROM agent_local_accounts WHERE id = $1", owner
+        )
+    assert cap is None
     await _set_cap(upgrade_store, owner, 7)
     downgrade_to(config, "0164_running_turns_index")
     apply_migrations(config, "head")
