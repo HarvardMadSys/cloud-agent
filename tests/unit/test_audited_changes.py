@@ -7,7 +7,12 @@ import json
 import pytest
 
 from cloud_agent import settings
-from cloud_agent.domain.audited_changes import audited_changes, recorded_changes
+from cloud_agent.domain.audited_changes import (
+    audited_changes,
+    is_cut,
+    recorded_changes,
+    recorded_value,
+)
 from cloud_agent.domain.configuration import Edit
 from cloud_agent.storage._sql.documents import ApplicationDocument
 
@@ -170,10 +175,24 @@ def test_old_and_new_of_one_name_as_a_value_or_as_a_form() -> None:
     }
     assert _read(details) == [
         ("version", "0.40.0", None),
-        ("revision", 2, 3),
         ("enabled", False, True),
         ("kms_key_arn", None, "arn"),
     ]
+
+
+def test_a_field_that_is_named_twice_is_told_by_the_last() -> None:
+    details = {
+        "changes": {"slots": {"previous": 2, "value": 3}},
+        "old_slots": 2,
+        "new_slots": 4,
+    }
+    assert _read(details) == [("slots", 2, 4)]
+
+
+def test_a_text_is_cut_once_and_one_recorded_whole_is_not_cut() -> None:
+    text = "a" * 5000
+    cut = recorded_value(text)
+    assert (is_cut(text), is_cut(cut), recorded_value(cut)) == (False, True, cut)
 
 
 @pytest.mark.parametrize(

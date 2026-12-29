@@ -18,7 +18,6 @@ from cloud_agent.domain.audit import (
     actions_in,
     audit_action,
 )
-from cloud_agent.domain.audited_changes import recorded_changes
 from cloud_agent.schemas._datetimes import (
     UtcDatetime,  # noqa: TC001 — FastAPI resolves this at runtime.
 )
@@ -56,8 +55,6 @@ def _actions(category: AuditCategory | None, kind: AuditKind | None) -> tuple[st
 
 
 def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
-    details = row.get("details")
-    details = details if isinstance(details, dict) else None
     declared = audit_action(row["action"])
     return AdminAuditLogEntry(
         id=row["id"],
@@ -73,8 +70,8 @@ def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
         target_type=row["target_type"],
         target_id=row["target_id"],
         target_label=row.get("target_label"),
-        details=details,
-        changes=[AuditedChange(**asdict(change)) for change in recorded_changes(details or {})],
+        details=row["details"],
+        changes=[AuditedChange(**asdict(change)) for change in row["changes"]],
         success=row["success"],
         outcome=row["outcome"],
         result=row.get("result"),

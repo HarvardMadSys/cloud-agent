@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from cloud_agent.storage._sql.admin_audit import AUDIT_ROW_SQL
+from cloud_agent.storage._sql.configuration_history import changes_of
 from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
@@ -37,6 +38,13 @@ def _contains(text: str) -> str:
     """Match ``text`` anywhere, with LIKE's own wildcards taken literally."""
     escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
+
+
+def _with_details(row: Any) -> dict[str, Any]:
+    """A row with its details read, and in ``changes`` what they say was changed."""
+    details = load_json(row["details"])
+    details = details if isinstance(details, dict) else None
+    return {**row, "details": details, "changes": changes_of(row["action"], details or {})}
 
 
 class PostgresAuditLogRepository:
@@ -137,7 +145,7 @@ class PostgresAuditLogRepository:
             rows = await conn.fetch(
                 f"{AUDIT_ROW_SQL} {where} ORDER BY l.id DESC LIMIT {bind(limit)}", *args
             )
-        return [{**dict(row), "details": load_json(row["details"])} for row in rows]
+        return [_with_details(row) for row in rows]
 
     async def first_actions(
         self, *, action: str, target_type: str, target_ids: Sequence[str]
@@ -170,7 +178,7 @@ class PostgresAuditLogRepository:
             )
         first: dict[str, dict[str, Any]] = {}
         for row in rows:
-            first.setdefault(row["target_id"], {**dict(row), "details": load_json(row["details"])})
+            first.setdefault(row["target_id"], _with_details(row))
         return first
 
     async def write_failures_since(self, since: datetime) -> tuple[int, datetime | None]:

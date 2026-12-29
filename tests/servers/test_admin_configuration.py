@@ -17,6 +17,7 @@ from cloud_agent import settings
 from cloud_agent.api import admin_configuration
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.deployment import site_content
+from cloud_agent.domain.audit import PEOPLE
 from cloud_agent.domain.audited_changes import RecordedChange
 from cloud_agent.domain.configuration import (
     ConfigurationChanged,
@@ -461,6 +462,7 @@ def test_the_history_says_what_cannot_be_undone(client, repository) -> None:
     assert repository.asked == {
         "place": ("application", None),
         "key": None,
+        "actor_types": PEOPLE,
         "before_id": None,
         "limit": 2,
     }

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import Depends, HTTPException, Query, Request
 
@@ -17,6 +17,7 @@ from cloud_agent.application.configuration_view import (
     setting_history,
     value_now,
 )
+from cloud_agent.domain.audit import PEOPLE
 from cloud_agent.domain.configuration import DocumentName, SettingRefusal
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.schemas.configuration import (
@@ -77,6 +78,11 @@ async def read_history(
         pattern=NO_NUL_PATTERN,
         description="One setting of the document.",
     ),
+    actors: Literal["people", "all"] = Query(
+        "people",
+        description="Whose changes, as in the audit log: people leaves out what the control plane "
+        "did by itself, such as auto-scaling. The history of one setting always has all.",
+    ),
     before: DbBigint | None = Query(None, ge=1, description="The next_before of an answer."),
     limit: int = Query(
         50, ge=1, le=100, description="Of saves. Each has every setting that it changed."
@@ -96,7 +102,11 @@ async def read_history(
     if place is not None and key is not None and not is_setting(place[0], key):
         raise Refused("not_found", "setting_not_found", f"There is no setting {key}.")
     current, found = await store.configuration.history(
-        place=place, key=key, before_id=before, limit=limit + 1
+        place=place,
+        key=key,
+        actor_types=PEOPLE if actors == "people" and key is None else (),
+        before_id=before,
+        limit=limit + 1,
     )
     if place is not None and current is None:
         raise Refused("not_found", "server_not_found", f"There is no server {host}.")

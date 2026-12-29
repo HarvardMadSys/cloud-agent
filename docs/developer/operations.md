@@ -239,11 +239,13 @@ values of one server are in `GET /admin/agent/runner-hosts`.
 
 `GET /admin/agent/configuration/history` lists the changes with who made them,
 when and why, newest first, from the audit log: of all documents, of one
-(`document`, and `host` for a server), or of one setting (`key`). `limit` counts
-saves, 50 by default, and `next_before` leads to older ones. To undo a change,
-save its `previous` value; to use an earlier value again, save its `value`.
-`final` and `value_final` say where that is not possible: a secret is not
-recorded, and of a text over 4,096 characters only the start is.
+(`document`, and `host` for a server), or of one setting (`key`). Without `key`
+it leaves out what the control plane did by itself, such as auto-scaling;
+`actors=all` adds it. `limit` counts saves, 50 by default, and `next_before`
+leads to older ones. To undo a change, save its `previous` value; to use an
+earlier value again, save its `value`. `final` and `value_final` say where that
+is not possible: a secret is not recorded, and of a text over 4,096 characters
+only the start is.
 
 In the history of one setting, `in_use` marks the present value. A value without
 a record has no `by` and no `at`: `origin` is `earlier` for one from before the

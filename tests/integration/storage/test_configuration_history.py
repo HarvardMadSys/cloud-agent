@@ -133,14 +133,23 @@ async def test_a_value_without_a_record_is_not_given_to_who_saved_the_last_one(t
 
 
 async def test_a_secret_says_that_it_was_set_replaced_or_removed_and_no_more(trail):
+    answers = []
     for value in ("first-value", "second-value", None):
         await trail.save("application", {"serper_api_key": value})
+        # Also while a secret is set, whose stored form is read for the value in use.
+        answers.append(
+            await trail.client.get(
+                _URL, params={"document": "application", "key": "serper_api_key"}
+            )
+        )
 
-    answer = await trail.client.get(
-        _URL, params={"document": "application", "key": "serper_api_key"}
-    )
-
-    changes = answer.json()["changes"]
+    in_use = [answer.json()["changes"][0] for answer in answers]
+    assert [(one["value"], one["origin"], one["in_use"]) for one in in_use] == [
+        (True, "save", True),
+        (True, "save", True),
+        (False, "save", True),
+    ]
+    changes = answers[-1].json()["changes"]
     assert [(one["previous"], one["value"], one["in_use"]) for one in changes] == [
         (True, False, True),
         (True, True, False),
@@ -149,8 +158,42 @@ async def test_a_secret_says_that_it_was_set_replaced_or_removed_and_no_more(tra
     assert {(one["secret"], one["final"], one["value_final"]) for one in changes} == {
         (True, _SECRET_GONE, _SECRET_GONE)
     }
-    for hidden in ("first-value", "second-value", "ciphertext"):
-        assert hidden not in answer.text
+    for answer in answers:
+        for hidden in ("first-value", "second-value", "ciphertext"):
+            assert hidden not in answer.text
+
+
+async def test_a_secret_without_a_record_says_only_that_it_is_set(trail):
+    await trail.save("application", {"serper_api_key": "first-value"})
+    await trail.db.execute("DELETE FROM agent_admin_audit_log")
+    answer = await trail.client.get(
+        _URL, params={"document": "application", "key": "serper_api_key"}
+    )
+    [change] = answer.json()["changes"]
+    assert (change["value"], change["secret"], change["origin"]) == (True, True, "earlier")
+    assert "ciphertext" not in answer.text
+
+
+async def test_a_plain_record_of_what_is_a_secret_now_says_only_that_it_was_set(trail):
+    """An earlier release may have had the setting before it was declared secret."""
+    values = [(None, "first-value"), ("first-value", "second-value"), ("second-value", None)]
+    for old, new in values:
+        await _live_record(
+            trail,
+            "agent.settings.update",
+            {"changes": {"serper_api_key": {"previous": old, "value": new}}},
+            ("setting", "application"),
+        )
+    answer = await trail.client.get(_URL, params={"document": "application"})
+    assert [
+        (one["previous"], one["value"], one["secret"], one["value_final"])
+        for one in answer.json()["changes"]
+    ] == [
+        (True, False, True, _SECRET_GONE),
+        (True, True, True, _SECRET_GONE),
+        (False, True, True, _SECRET_GONE),
+    ]
+    assert "-value" not in answer.text
 
 
 async def test_a_text_that_was_cut_says_so_and_is_still_known_as_the_one_in_use(trail):
@@ -162,6 +205,40 @@ async def test_a_text_that_was_cut_says_so_and_is_still_known_as_the_one_in_use(
     assert (newer["in_use"], newer["value_final"], newer["final"]) == (True, cut, cut)
     assert (older["in_use"], older["value_final"], older["final"]) == (False, cut, None)
     assert newer["value"].startswith("a" * 4096 + "… (5,000 characters")
+
+
+async def test_a_long_text_that_was_recorded_whole_is_the_one_in_use(trail):
+    whole = "a" * 5000
+    await trail.save("application", {"accounts.terms_text": whole})
+    await trail.db.execute("DELETE FROM agent_admin_audit_log")
+    await _live_record(
+        trail,
+        "agent.settings.update",
+        {"changes": {"accounts.terms_text": {"previous": "Before", "value": whole}}},
+        ("setting", "application"),
+    )
+    changes = (await trail.ask(document="application", key="accounts.terms_text"))["changes"]
+    assert [(one["value"], one["origin"], one["in_use"]) for one in changes] == [
+        (whole, "save", True),
+        ("Before", "earlier", False),
+    ]
+    # Nothing of it is missing, so it can be saved again.
+    assert changes[0]["value_final"] is None
+
+
+async def test_a_record_that_names_a_setting_twice_counts_once(trail):
+    policy = {"s3_uri": "s3://first-archives/cloud-agent/sandbox", "bucket": "first-archives"}
+    moved = {"s3_uri": "s3://second-archives/cloud-agent/sandbox", "bucket": "second-archives"}
+    await _live_record(
+        trail,
+        "agent.sandbox_archive_settings.set",
+        {"old_settings": policy, "new_settings": moved},
+        ("setting", "sandbox_archive"),
+    )
+    changes = (await trail.ask(document="sandbox-archive", key="bucket"))["changes"]
+    assert [(one["previous"], one["value"]) for one in changes if one["origin"] == "save"] == [
+        ("first-archives", "second-archives")
+    ]
 
 
 async def test_the_terms_of_the_site_files_are_in_use_and_not_the_saved_ones(trail, monkeypatch):
@@ -181,11 +258,11 @@ async def test_a_long_history_comes_in_pages(trail):
         await trail.save("application", {organization: f"Name {number}"})
         await trail.save("application", {_LIMIT: 20 + number})
 
-    pages, before = [], {}
-    while not pages or pages[-1]["next_before"]:
-        pages.append(await trail.ask(document="application", key=organization, limit=2, **before))
-        before = {"before": pages[-1]["next_before"]}
+    asked = {"document": "application", "key": organization, "limit": 2}
+    pages = [await trail.ask(**asked)]
+    pages.append(await trail.ask(**asked, before=pages[0]["next_before"]))
 
+    assert pages[1]["next_before"] is None
     assert [[(one["value"], one["in_use"]) for one in page["changes"]] for page in pages] == [
         [("Name 3", True), ("Name 2", False)],
         [("Name 1", False), ("Name 0", False), ("Example University", False)],
@@ -292,6 +369,23 @@ async def test_the_latest_changes_of_every_document_in_one_list(trail):
     assert [one["key"] for one in (await trail.ask(document="servers"))["changes"]] == [
         "sandbox_memory_mib"
     ]
+
+
+async def test_what_the_control_plane_did_by_itself_is_among_the_latest_changes_when_asked(trail):
+    await trail.save("server", {"slots": 8}, "cedar")
+    await trail.db.execute("UPDATE agent_admin_audit_log SET actor_id = 'service:autoscaling'")
+    await trail.save("server", {"slots": 6}, "cedar")
+
+    async def slots(**asked) -> list[tuple[Any, ...]]:
+        changes = (await trail.ask(**asked))["changes"]
+        return [(one["value"], one["by"]["actor_type"]) for one in changes]
+
+    everyone = [(6, "admin"), (8, "service")]
+    assert await slots() == [(6, "admin")]
+    assert await slots(document="server", host="cedar") == [(6, "admin")]
+    assert await slots(actors="all") == everyone
+    # The history of one setting has no value that comes from nowhere.
+    assert await slots(document="server", host="cedar", key="slots") == everyone
 
 
 async def _live_record(trail, action: str, details: dict, target=("setting", "x")) -> None:

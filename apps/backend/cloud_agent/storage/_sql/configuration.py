@@ -196,16 +196,17 @@ class Document:
 
     @classmethod
     def recorded(cls, action: str, details: Mapping[str, Any]) -> list[RecordedChange]:
-        """The settings a record of ``action`` says were changed, by the keys of this release."""
-        changes = []
+        """The settings a record of ``action`` says were changed, by the keys of this release.
+
+        Each once, also when the record has it under its former name as well.
+        """
+        changes = {}
         for one in recorded_changes(details):
             key = cls.former_names.get((action, one.key), one.key)
-            if key == "revision":
-                continue
             if key in cls.secrets:
                 one = replace(one, previous=bool(one.previous), value=bool(one.value), secret=True)
-            changes.append(replace(one, key=key))
-        return changes
+            changes[key] = replace(one, key=key)
+        return list(changes.values())
 
     @classmethod
     def recorded_host(cls, target_id: str, details: Mapping[str, Any]) -> str | None:

@@ -13,6 +13,7 @@ from tests.support.services import use_services
 
 from cloud_agent.api import admin_audit
 from cloud_agent.domain.audit import ACTIONS, PEOPLE, actions_in
+from cloud_agent.domain.audited_changes import RecordedChange
 
 ADMIN = {"Authorization": "Bearer test-audit-admin"}
 
@@ -35,6 +36,7 @@ def _row(row_id: int, action: str = "agent.runner_host.drain", **over: Any) -> d
         "target_id": "rtx6000b",
         "target_label": None,
         "details": {"host": "rtx6000b"},
+        "changes": [],
         "success": True,
         "outcome": "applied",
         "reason": None,
@@ -256,23 +258,14 @@ async def test_an_entry_says_whether_an_account_was_since_closed_or_erased(audit
 
 
 @pytest.mark.asyncio
-async def test_an_entry_says_what_changed_whichever_release_recorded_it(audit_api) -> None:
+async def test_an_entry_says_what_changed(audit_api) -> None:
     client, trail, _ = audit_api
-    set_settings = "agent.runner_host.set_settings"
-    trail.rows = [
-        _row(3, set_settings, details={"changes": {"slots": {"previous": None, "value": 8}}}),
-        _row(2, set_settings, details={"changes": {"slots": 8}, "old_values": {"slots": 4}}),
-        _row(1),
-    ]
+    trail.rows = [_row(2, changes=[RecordedChange("slots", True, 4, 8, secret=False)]), _row(1)]
 
     entries = (await client.get("/admin/agent/audit-log", headers=ADMIN)).json()["entries"]
 
-    change = {"key": "slots", "has_previous": True, "secret": False, "value": 8}
-    assert [entry["changes"] for entry in entries] == [
-        [{**change, "previous": None}],
-        [{**change, "previous": 4}],
-        [],
-    ]
+    slots = {"key": "slots", "has_previous": True, "previous": 4, "value": 8, "secret": False}
+    assert [entry["changes"] for entry in entries] == [[slots], []]
 
 
 @pytest.mark.asyncio

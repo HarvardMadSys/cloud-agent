@@ -43700,6 +43700,22 @@
             }
           },
           {
+            "description": "Whose changes, as in the audit log: people leaves out what the control plane did by itself, such as auto-scaling. The history of one setting always has all.",
+            "in": "query",
+            "name": "actors",
+            "required": false,
+            "schema": {
+              "default": "people",
+              "description": "Whose changes, as in the audit log: people leaves out what the control plane did by itself, such as auto-scaling. The history of one setting always has all.",
+              "enum": [
+                "people",
+                "all"
+              ],
+              "title": "Actors",
+              "type": "string"
+            }
+          },
+          {
             "description": "The next_before of an answer.",
             "in": "query",
             "name": "before",

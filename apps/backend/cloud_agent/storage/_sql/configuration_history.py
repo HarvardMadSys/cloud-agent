@@ -10,33 +10,49 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.audit import ACTIONS
+from cloud_agent.domain.audited_changes import recorded_changes
 from cloud_agent.domain.configuration import RecordedSave
 from cloud_agent.storage._sql.admin_audit import AUDIT_ROW_SQL
 from cloud_agent.storage._sql.documents import DOCUMENTS
 from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping, Sequence
 
+    from cloud_agent.domain.audited_changes import RecordedChange
     from cloud_agent.domain.configuration import DocumentName
 
-#: The document each action saves.
-_DOCUMENT_OF: dict[str, DocumentName] = {
+#: The document each action saves. ``idx_agent_admin_audit_configuration`` holds the records of
+#: these; its migration has to name a new one.
+DOCUMENT_OF: dict[str, DocumentName] = {
     action: name for name, document in DOCUMENTS.items() for action in document.actions
 }
+
+
+def _is(*actions: str) -> str:
+    """The records of ``actions``. As a parameter they would keep a plan off the partial index."""
+    return f"l.action IN ({', '.join(f"'{action}'" for action in actions)})"
+
+
+def changes_of(action: str, details: Mapping[str, Any]) -> list[RecordedChange]:
+    """What a record says was changed: of the configuration, by the keys of this release."""
+    document = DOCUMENT_OF.get(action)
+    if document is None:
+        return recorded_changes(details)
+    return DOCUMENTS[document].recorded(action, details)
 
 
 def _filed(
     document: DocumentName, host: str | None, key: str | None, bind: Callable[[Any], str]
 ) -> str:
-    """Where the records of a document or a setting are, as the index on the target finds them."""
+    """Where the records of a document or a setting are, as the indexes find them."""
     stored, places = DOCUMENTS[document], []
     of_host = "" if host is None else f" AND {stored.of_host_sql.format(host=bind(host))}"
     for action in stored.actions:
         if key is not None and stored.alone.get(action, key) != key:
             continue
         declared = ACTIONS[action]
-        place = f"l.target_type = {bind(declared.target_type)} AND l.action = {bind(action)}"
+        place = f"l.target_type = {bind(declared.target_type)} AND {_is(action)}"
         # The choice of a server for new sandboxes is filed under the chosen one.
         if host is None and not declared.target_key:
             place += f" AND l.target_id = {bind(declared.fixed_target)}"
@@ -52,20 +68,17 @@ def _names(document: DocumentName, key: str, bind: Callable[[Any], str]) -> str:
 
 
 def _saved(row: Any, key: str | None) -> RecordedSave:
-    document, details = _DOCUMENT_OF[row["action"]], load_json(row["details"]) or {}
-    stored = DOCUMENTS[document]
+    document, details = DOCUMENT_OF[row["action"]], load_json(row["details"]) or {}
     return RecordedSave(
         id=row["id"],
         document=document,
-        host=stored.recorded_host(row["target_id"], details),
+        host=DOCUMENTS[document].recorded_host(row["target_id"], details),
         revision=details.get("revision", details.get("new_revision")),
         actor=row,
         at=row["created_at"],
         note=row["reason"],
         changes=[
-            change
-            for change in stored.recorded(row["action"], details)
-            if key in (None, change.key)
+            change for change in changes_of(row["action"], details) if key in (None, change.key)
         ],
     )
 
@@ -75,12 +88,14 @@ async def read_history(
     *,
     place: tuple[DocumentName, str | None] | None,
     key: str | None,
+    actor_types: Sequence[str] = (),
     before_id: int | None,
     limit: int,
 ) -> list[RecordedSave]:
     """The records that changed a setting of a document, the setting ``key`` of it, or any.
 
-    Newest first. A record of an earlier release may tell of no change.
+    Newest first, of ``actor_types`` or of everyone. A record of an earlier release may tell of no
+    change.
     """
     args: list[Any] = []
 
@@ -90,12 +105,14 @@ async def read_history(
 
     conditions = ["l.success"]
     if place is None:
-        conditions.append(f"l.action = ANY({bind(list(_DOCUMENT_OF))}::text[])")
+        conditions.append(_is(*DOCUMENT_OF))
     else:
         document, host = place
         conditions.append(_filed(document, host, key, bind))
         if key is not None:
             conditions.append(_names(document, key, bind))
+    if actor_types:
+        conditions.append(f"l.actor_type = ANY({bind(list(actor_types))}::text[])")
     statement = f"{AUDIT_ROW_SQL} WHERE {' AND '.join(conditions)}"
     count = bind(limit)
     found: list[RecordedSave] = []

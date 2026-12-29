@@ -119,7 +119,7 @@ def setting_history(
         return default if recorded is None else recorded
 
     def without_record(value: Any, origin: Literal["earlier", "unrecorded"]) -> SettingChange:
-        change = RecordedChange(key, False, None, recorded_value(value), secret=secret)
+        change = RecordedChange(key, False, None, value, secret=secret)
         return SettingChange(
             document=place[0], host=place[1], origin=origin, in_use=False, **_told(place[0], change)
         )
@@ -135,7 +135,7 @@ def setting_history(
         used = recorded_value(told(now))
         if not changes and used != default:
             changes = [without_record(used, "earlier")]
-        elif changes and told(changes[0].value) != used:
+        elif changes and recorded_value(told(saves[0].changes[0].value)) != used:
             changes.insert(0, without_record(used, "unrecorded"))
         if changes:
             changes[0].in_use = True

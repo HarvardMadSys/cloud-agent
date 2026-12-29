@@ -75,14 +75,15 @@ class PostgresConfigurationRepository:
         *,
         place: tuple[DocumentName, str | None] | None = None,
         key: str | None = None,
+        actor_types: Sequence[str] = (),
         before_id: int | None = None,
         limit: int,
     ) -> tuple[CurrentDocument | None, list[RecordedSave]]:
         """The records of saves, newest first, before the record ``before_id``.
 
         Of one document, or of one setting of it, with the document as it is now; ``None`` for a
-        server that is not there. Without ``place`` of every document. A server that was added again
-        starts anew.
+        server that is not there. Without ``place`` of every document. ``actor_types`` are the kinds
+        of actor whose saves are read; empty reads all. A server that was added again starts anew.
         """
         # One snapshot, or a save in between would look like a value without a record.
         async with (
@@ -95,7 +96,12 @@ class PostgresConfigurationRepository:
                 await read.load(conn)
                 current = None if read.missing else _current(read)
             return current, await read_history(
-                conn, place=place, key=key, before_id=before_id, limit=limit
+                conn,
+                place=place,
+                key=key,
+                actor_types=actor_types,
+                before_id=before_id,
+                limit=limit,
             )
 
     async def save(
