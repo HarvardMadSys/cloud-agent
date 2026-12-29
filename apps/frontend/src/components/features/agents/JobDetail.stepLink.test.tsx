@@ -139,9 +139,7 @@ describe('a step’s address', () => {
 
     fireEvent.click(await within(inspector()).findByRole('button', { name: 'Copy link to step' }));
     await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith(
-        `${window.location.origin}/job-a?ref=mail${CALL}`,
-      ),
+      expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/job-a?ref=mail${CALL}`),
     );
   });
 });

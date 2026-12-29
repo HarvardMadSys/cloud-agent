@@ -14,6 +14,7 @@ from cloud_agent.domain.trajectory import (
     HistoryPage,
     HistoryPlace,
     LogPlace,
+    OwnTurn,
     StoredRecord,
     ToldSpan,
     TurnNews,
