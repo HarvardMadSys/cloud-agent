@@ -222,7 +222,8 @@ async def test_the_fork_sends_the_group_generation_and_container_it_recorded(for
 
 
 async def test_the_fork_sends_how_the_interrupted_runs_lie_around_its_message(fork_bodies):
-    await _materialize({**_FORK_OPERATION, "interrupted_to": 1, "interrupted_after": 2})
+    interrupted = {"interrupted_run": True, "interrupted_to": 1, "interrupted_after": 2}
+    await _materialize({**_FORK_OPERATION, **interrupted})
 
     request = SharedForkRequest.model_validate(fork_bodies[0])
     assert request.latest_native_turn_no == 1
