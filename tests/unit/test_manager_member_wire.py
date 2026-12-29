@@ -19,7 +19,11 @@ from cloud_agent_host.container.chat_sandbox import RetainedChatLost
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.session_lifecycle import ActivationUnknown, SessionBusy
-from cloud_agent_shared.contract.manager_members import SETTLE, SharedSettleRequest
+from cloud_agent_shared.contract.manager_members import (
+    SANDBOX_MADE,
+    SETTLE,
+    SharedSettleRequest,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -321,13 +325,6 @@ def test_a_login_that_did_not_change(supervisor):
 def test_a_step_that_is_refused(supervisor, step, failure, status, headers):
     supervisor.failure = failure
     wire = ManagerWire(manager_app(supervisor))
-    code: str | None = headers["x-refusal"]
-    if step.route == "unused":
-        # It is no shared Call yet, and only a conflict has a code.
-        headers = {name: value for name, value in headers.items() if name != "x-refusal"}
-        if status == 409:
-            headers["x-sandbox-conflict"] = code
-        code = None
 
     refusal = _refused(lambda: step.send(wire.client))
 
@@ -335,7 +332,8 @@ def test_a_step_that_is_refused(supervisor, step, failure, status, headers):
     assert refusal.owner_readable is ("x-sandbox-owner-readable" in headers)
     assert refusal.activation_unknown is isinstance(failure, ActivationUnknown)
     assert not refusal.not_served
-    assert (refusal.refusal and refusal.refusal.code) == code
+    assert refusal.refusal is not None
+    assert refusal.refusal.code == headers["x-refusal"]
     assert wire.last().status == status
     assert (
         wire.last().answer == json.dumps({"detail": str(failure)}, separators=(",", ":")).encode()
@@ -425,9 +423,12 @@ def test_a_sandbox_that_was_made_or_still_may_be(supervisor):
         409,
         "the sandbox was made, or still may be",
     )
-    assert (refusal.refusal, refusal.conflict) == (None, None)
+    assert (refusal.refusal, refusal.conflict) == (SANDBOX_MADE, None)
     assert not refusal.owner_readable
-    assert wire.last().answered_as == {"content-type": "application/json"}
+    assert wire.last().answered_as == {
+        "content-type": "application/json",
+        "x-refusal": "sandbox_made",
+    }
 
 
 def test_a_manager_that_cannot_say_if_a_sandbox_was_made(supervisor):

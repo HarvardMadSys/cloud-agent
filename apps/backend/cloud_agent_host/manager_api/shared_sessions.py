@@ -30,9 +30,9 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
     SharedNewSignInRequest,
     SharedQuestionAnswerRequest,
     SharedStopTurnRequest,
-    SharedUnusedRequest,
 )
 from cloud_agent_host.manager_api.routing import route, serves
+from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.resident_launch_config import resident_launch
 from cloud_agent_host.session_lifecycle import (
     CONFLICT_WAIT_S,
@@ -58,7 +58,9 @@ from cloud_agent_shared.contract.manager_members import (
     KEPT_LOGIN,
     NATIVE_MEMORIES,
     POINT_BEFORE_RUN,
+    REQUIRE_UNMADE,
     RESIDENCY_LOST,
+    SANDBOX_MADE,
     SETTLE,
     SIGN_IN_WAIT,
     STOP_IDLE,
@@ -75,6 +77,7 @@ from cloud_agent_shared.contract.manager_members import (
     SharedResidencyLostRequest,
     SharedRestorePointRequest,
     SharedSettleRequest,
+    SharedUnusedRequest,
     SignInWait,
 )
 from cloud_agent_shared.contract.manager_start import (
@@ -495,10 +498,8 @@ class SharedSessionRoutes:
         )
         return MemberState.model_construct(**asdict(descriptor))
 
-    @route("POST", "/shared-sandboxes/{thread_id}/unused")
-    async def require_unmade_sandbox(
-        self, thread_id: str, body: SharedUnusedRequest
-    ) -> dict[str, Any]:
+    @serves(REQUIRE_UNMADE)
+    async def require_unmade_sandbox(self, thread_id: str, body: SharedUnusedRequest) -> Done:
         """Say that this host has no container of a sandbox and makes none; busy otherwise."""
         # A request whose caller gave up may still wait for its thread here.
         if thread_id in self._acquiring or not await self._context.supervisor_call(
@@ -508,8 +509,8 @@ class SharedSessionRoutes:
             SandboxError,
             executor=self._context.container_pool,
         ):
-            raise HTTPException(status_code=409, detail="the sandbox was made, or still may be")
-        return {"ok": True}
+            raise Refused(SANDBOX_MADE, "the sandbox was made, or still may be")
+        return Done.model_construct(ok=True)
 
     @route("POST", "/shared-sandboxes/{thread_id}/fork")
     async def fork_shared_chat_session(

@@ -48,6 +48,8 @@ DISK_FULL: Final = Refusal("disk_full", 409, ContainerChange)
 CONFLICTS: Final = (TRANSITION, BUSY, CHANGED, LEASE_LOST, ACTIVATION_UNKNOWN, DISK_FULL)
 #: The chat's sandbox or its agent's session does not exist any more.
 GONE: Final = Refusal("gone", 410)
+#: The host has a container of the sandbox, or may still make one.
+SANDBOX_MADE: Final = Refusal("sandbox_made", 409)
 
 _STEP_REFUSALS: Final = (*CONFLICTS, GONE, UNAVAILABLE)
 
@@ -124,6 +126,12 @@ class SharedSettleRequest(SharedLeaseRequest):
 
     job_id: str = Field(..., min_length=1, max_length=256)
     context_status: Literal["new", "live", "restored"]
+
+
+class SharedUnusedRequest(BaseModel):
+    """The sandbox that a new chat's turn could not get."""
+
+    sandbox_id: str = Field(..., min_length=1, max_length=256)
 
 
 class MemberState(BaseModel):
@@ -306,5 +314,16 @@ STOP_IDLE: Final = Call(
     # A stop that finds an archive still owed uploads it before it answers.
     timeout_s=1800,
     # The generations are its fence, and each beat's answer names the stop until it is seen.
+    repeatable=True,
+)
+#: Succeeds only if the host has no container of the sandbox and makes none.
+REQUIRE_UNMADE: Final = Call(
+    "POST",
+    "/shared-sandboxes/{thread_id}/unused",
+    request=SharedUnusedRequest,
+    answer=Done,
+    refusals=(*_STEP_REFUSALS, SANDBOX_MADE),
+    timeout_s=60,
+    # It changes nothing, and the chat's next turn asks again if it gets no sandbox either.
     repeatable=True,
 )

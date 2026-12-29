@@ -172,12 +172,12 @@ A call does not say the largest answer to read or whether it may start the conta
 - The receiver validates and the sender does not.
 - Between the control plane and hosts, a change is additive for one release in both directions, because hosts finish their turns and roll forward after the control plane. A receiver ignores unknown fields, and an unknown code is read as `unknown`. The runner and the Sandbox Manager are replaced together and need no such care.
 
-Of the runner's 27 requests to the Sandbox Manager, 21 are declared, in `cloud_agent_shared/contract/`:
+Of the runner's 28 requests to the Sandbox Manager, 22 are declared, in `cloud_agent_shared/contract/`:
 
 | Declared | Module |
 |---|---|
 | The turn, the acquire of a member, the start of its agent's CLI | `manager_start` |
-| A member's ten other steps: settle, abandon, interrupt, wait for a sign-in, kept login, native memories, point before the run, forgotten installation, lost residency, idle stop | `manager_members` |
+| A member's eleven other steps: settle, abandon, interrupt, wait for a sign-in, kept login, native memories, point before the run, forgotten installation, lost residency, idle stop, whether its sandbox was made | `manager_members` |
 | The host's settings, archive policy and profiling policy, stored incidents, inventory | `manager_host` |
 | Installation snapshots: capture, list, delete | `manager_snapshots` |
 

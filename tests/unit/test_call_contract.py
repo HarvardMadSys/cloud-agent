@@ -82,6 +82,7 @@ from cloud_agent_shared.contract.manager_members import (
     KEPT_LOGIN,
     NATIVE_MEMORIES,
     POINT_BEFORE_RUN,
+    REQUIRE_UNMADE,
     RESIDENCY_LOST,
     SETTLE,
     SIGN_IN_WAIT,
@@ -171,6 +172,9 @@ SENT: dict[Call[Any, Any], Callable[[SandboxManagerClient], Any]] = {
         reason="idle",
         member_activation_generations=None,
     ),
+    REQUIRE_UNMADE: lambda client: client.require_unmade_sandbox(
+        "athr_source", sandbox_id="asbx_new"
+    ),
     APPLY_PROFILING_POLICY: lambda client: client.apply_profiling_policy(PROFILING_POLICY),
     APPLY_HOST_SETTINGS: lambda client: client.apply_host_settings({"terminal_max_sessions": 9}),
     APPLY_ARCHIVE_SETTINGS: lambda client: client.apply_sandbox_archive_settings(ARCHIVE_POLICY),
@@ -202,6 +206,7 @@ REPEATED = {
     SIGN_IN_WAIT,
     RESIDENCY_LOST,
     STOP_IDLE,
+    REQUIRE_UNMADE,
     APPLY_PROFILING_POLICY,
     APPLY_HOST_SETTINGS,
     APPLY_ARCHIVE_SETTINGS,

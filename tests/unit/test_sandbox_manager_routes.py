@@ -257,7 +257,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/unused",
         "require_unmade_sandbox",
-        _ANY,
+        _answer("call.Done"),
         "SharedUnusedRequest",
         (),
     ),

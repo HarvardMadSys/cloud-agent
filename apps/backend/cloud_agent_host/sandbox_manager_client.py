@@ -15,7 +15,6 @@ from pydantic import ValidationError
 
 from cloud_agent_host.bounded_output import MAX_PROTOCOL_LINE_BYTES, protocol_lines
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.manager_api.models import SharedUnusedRequest
 from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,
     CONFLICTS,
@@ -49,6 +48,7 @@ from cloud_agent_shared.contract.manager_members import (
     KEPT_LOGIN,
     NATIVE_MEMORIES,
     POINT_BEFORE_RUN,
+    REQUIRE_UNMADE,
     RESIDENCY_LOST,
     SIGN_IN_WAIT,
     STOP_IDLE,
@@ -59,6 +59,7 @@ from cloud_agent_shared.contract.manager_members import (
     SharedNativeMemoriesRequest,
     SharedResidencyLostRequest,
     SharedRestorePointRequest,
+    SharedUnusedRequest,
 )
 from cloud_agent_shared.contract.manager_snapshots import (
     CAPTURE_SNAPSHOT,
@@ -247,15 +248,6 @@ def _error_of(
         facts=None if told is None else told.read(response.headers),
         call_facts=None if always is None else always.read(response.headers),
     )
-
-
-def _body(model: BaseModel) -> dict[str, Any]:
-    """The JSON body ``model``, built with ``model_construct``, describes.
-
-    The sandbox manager validates it against this same model. A warning about a field of another
-    type would quote its value.
-    """
-    return model.model_dump(mode="json", warnings=False)
 
 
 def _usable_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -973,8 +965,9 @@ class SandboxManagerClient:
 
     def require_unmade_sandbox(self, thread_id: str, *, sandbox_id: str) -> None:
         """Raise unless this host has no container of a chat's sandbox and makes none."""
-        body = SharedUnusedRequest.model_construct(sandbox_id=sandbox_id)
-        self._shared_request(thread_id, "unused", _body(body), timeout=60.0)
+        self.send_step(
+            REQUIRE_UNMADE, thread_id, SharedUnusedRequest.model_construct(sandbox_id=sandbox_id)
+        )
 
 
 def sandbox_manager_from_env(*, timeout: float = 180) -> SandboxManagerClient:
