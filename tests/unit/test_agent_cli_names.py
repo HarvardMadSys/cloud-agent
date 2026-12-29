@@ -100,8 +100,6 @@ TO_MOVE: dict[str, dict[str, set[str]]] = {
         "cloud_agent_shared/subscriptions.py": {ANTIGRAVITY, CLAUDE, CODEX, GROK, MUSE},
     },
     "the CLI's package": {
-        "cloud_agent_host/container/chat_sandbox.py": {KILO},
-        "cloud_agent_host/container/chat_sandbox_members.py": {CODEX},
         "cloud_agent_host/container/chat_sandbox_models.py": {ANTIGRAVITY, CLAUDE, GROK, MUSE},
         "cloud_agent_host/container/chat_sandbox_observation.py": {CLAUDE},
         "cloud_agent_host/container/chat_sandbox_workspace.py": {CLAUDE, CODEX, KILO, OPENCODE},
