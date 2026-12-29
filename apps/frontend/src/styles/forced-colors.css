@@ -1,0 +1,29 @@
+/*
+ * Forced colours drop fills, shadows and rings and draw a transparent border in the text's colour.
+ * Current tabs are marked in the system's highlight colour instead: the view and workspace tabs by
+ * their rule, the tabs drawn with a fill by an outline, except while the focus ring marks them.
+ */
+@media (forced-colors: active) {
+  .agent-view-tabs > [aria-current='page']::after {
+    forced-color-adjust: none;
+    background-color: Highlight;
+  }
+
+  .ui-tab,
+  .ui-tab:hover {
+    border-bottom-color: Canvas;
+  }
+
+  .ui-tab[aria-selected='true'],
+  .ui-tab[aria-pressed='true'],
+  .ui-tab[aria-current='page'] {
+    border-bottom-color: Highlight;
+  }
+
+  .ui-segment:is([aria-selected='true'], [aria-pressed='true']):not(:focus-visible),
+  :checked:not(:focus-visible) + .ui-segment,
+  #job-workspace-pane [role='tab'][aria-selected='true']:not(.ui-tab):not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
