@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -13,10 +15,12 @@ import pytest
 from cloud_agent.mcp import host as host_module, transports
 from cloud_agent.mcp.host import HostError, McpHost, Session, SessionKey
 from cloud_agent.mcp.models import (
+    AuthKind,
     AuthProfile,
     ConnectionConfig,
     ExecutionLocation,
     McpConnection,
+    OAuthProfile,
     Transport,
 )
 from cloud_agent.mcp.net_policy import EgressPolicy
@@ -104,14 +108,19 @@ class SessionServer:
         return _reply(body, headers=echoed, result={"content": [{"type": "text", "text": "ok"}]})
 
 
-async def _open(monkeypatch: pytest.MonkeyPatch, server: Any) -> tuple[McpHost, Session]:
+async def _open(
+    monkeypatch: pytest.MonkeyPatch,
+    server: Any,
+    connection: McpConnection = _CONNECTION,
+    secret: str | None = None,
+) -> tuple[McpHost, Session]:
     async def connect(config: Any) -> Any:
         client = httpx.AsyncClient(transport=httpx.MockTransport(server))
         return await connect_streamable(config, client=client)
 
     monkeypatch.setattr(host_module, "connect_streamable", connect)
     built = McpHost(policy=EgressPolicy(allow_private=True))
-    return built, await built.open(_CONNECTION, secret=None, key=_KEY)
+    return built, await built.open(connection, secret=secret, key=_KEY)
 
 
 async def test_a_call_in_a_session_the_server_ended_runs_in_a_new_one(monkeypatch):
@@ -390,8 +399,14 @@ async def test_closing_while_a_new_session_is_agreed_ends_that_session(monkeypat
     await built.aclose()
 
 
-async def test_a_refused_call_finishes_after_a_token_refresh_and_leaves_no_session(monkeypatch):
-    """A refreshed token drains the calls in flight; it takes no permission away from them."""
+@pytest.mark.parametrize("signed_in_again", [False, True])
+async def test_a_refused_call_finishes_after_a_token_refresh_and_leaves_no_session(
+    monkeypatch, signed_in_again
+):
+    """Neither a refreshed token nor another sign-in takes permission away from the calls in flight.
+
+    The first keeps the session, and the second drains it.
+    """
     upstream = SessionServer()
     started, release = asyncio.Event(), asyncio.Event()
 
@@ -405,11 +420,12 @@ async def test_a_refused_call_finishes_after_a_token_refresh_and_leaves_no_sessi
     call = asyncio.create_task(built.call_tool(session, name="t"))
     await started.wait()
     upstream.live.clear()
-    await built.open(_CONNECTION, secret="refreshed", key=_KEY)
+    now = replace(_CONNECTION, oauth_generation=int(signed_in_again), credential_version=2)
+    await built.open(now, secret="refreshed", key=_KEY)
     release.set()
 
     assert (await call).content
-    assert (upstream.ran, upstream.live) == (["s3"], {"s2"})
+    assert (upstream.ran, upstream.live) == (["s3" if signed_in_again else "s2"], {"s2"})
     await built.aclose()
     assert upstream.live == set()
 
@@ -566,4 +582,152 @@ async def test_any_name_can_be_used_on_a_server_that_compares_it_with_the_header
     else:
         await built.get_prompt(session, name=name)
     assert headers == [sent]
+    await built.aclose()
+
+
+_WITH_TOKEN = replace(_CONNECTION, auth=AuthProfile(kind=AuthKind.OAUTH, oauth=OAuthProfile()))
+
+
+class TokenServer(SessionServer):
+    """It takes the tokens in ``valid``, and may tie a session to the one that opened it."""
+
+    def __init__(self, tied: int | None = None) -> None:
+        super().__init__()
+        self.valid = {"first"}
+        #: The status that refuses another token in a session, or None for a server that takes it.
+        self.tied = tied
+        self.opened_by: dict[str, str] = {}
+        #: The token of each request, with the method.
+        self.seen: list[tuple[str, str]] = []
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        token = request.headers["authorization"].removeprefix("Bearer ")
+        sent = json.loads(request.content)["method"] if request.content else request.method
+        self.seen.append((sent, token))
+        session = request.headers.get("mcp-session-id", "")
+        if token not in self.valid:
+            return httpx.Response(401)
+        if self.tied and session and self.opened_by.get(session) not in (None, token):
+            return httpx.Response(self.tied)
+        reply = await super().__call__(request)
+        if sent == "initialize" and reply.is_success:
+            self.opened_by[reply.headers["mcp-session-id"]] = token
+        return reply
+
+
+async def _open_with_token(monkeypatch: pytest.MonkeyPatch, server: Any) -> tuple[McpHost, Session]:
+    return await _open(monkeypatch, server, _WITH_TOKEN, secret="first")
+
+
+async def test_a_renewed_token_keeps_the_servers_session(monkeypatch):
+    """A browser's page or a login may be kept in it, and tokens often live for an hour."""
+    server = TokenServer()
+    built, session = await _open_with_token(monkeypatch, server)
+    await built.call_tool(session, name="t")
+    for version, token in enumerate(("second", "third"), start=2):
+        server.valid = {token}
+        now = replace(_WITH_TOKEN, credential_version=version)
+        assert await built.open(now, secret=token, key=_KEY) is session
+        await built.call_tool(session, name="t")
+    assert server.ran == ["s1"] * 3
+    assert [token for sent, token in server.seen if sent == "tools/call"] == [
+        "first",
+        "second",
+        "third",
+    ]
+    # A caller that read the connection before the renewal does not put the old token back.
+    with pytest.raises(HostError, match="was changed"):
+        await built.open(_WITH_TOKEN, secret="first", key=_KEY)
+    await built.aclose()
+    assert server.live == set()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"oauth_generation": 1}, {"authorization_epoch": 2}, {"config_revision": 2}],
+    ids=lambda change: next(iter(change)),
+)
+async def test_another_sign_in_or_address_has_a_session_of_its_own(monkeypatch, change):
+    server = TokenServer()
+    server.valid.add("another")
+    built, session = await _open_with_token(monkeypatch, server)
+    now = replace(_WITH_TOKEN, credential_version=2, **change)
+    second = await built.open(now, secret="another", key=_KEY)
+    assert second is not session and session.ended
+    assert server.live == {"s2"}
+    assert [token for sent, token in server.seen if sent == "initialize"] == ["first", "another"]
+    await built.aclose()
+
+
+async def test_a_sign_in_that_was_only_begun_keeps_the_session(monkeypatch):
+    built, session = await _open_with_token(monkeypatch, TokenServer())
+    begun = replace(_WITH_TOKEN, oauth_generation=1)
+    assert await built.open(begun, secret="first", key=_KEY) is session
+    await built.aclose()
+
+
+async def test_the_right_is_asked_for_before_a_session_gets_a_renewed_token(monkeypatch):
+    server = TokenServer()
+    built, session = await _open_with_token(monkeypatch, server)
+    withdrawn = AsyncMock(side_effect=HostError("the right ended"))
+    with pytest.raises(HostError, match="the right ended"):
+        await built.open(
+            replace(_WITH_TOKEN, credential_version=2),
+            secret="second",
+            key=_KEY,
+            still_in_force=withdrawn,
+        )
+    await built.call_tool(session, name="t")
+    assert server.seen[-1] == ("tools/call", "first")
+    await built.aclose()
+
+
+@pytest.mark.parametrize("status", [401, 403, 404])
+async def test_a_session_tied_to_its_first_token_is_replaced(monkeypatch, status):
+    """Its owner must not be told to sign in again for a token that is good."""
+    server = TokenServer(tied=status)
+    server.valid.add("second")
+    built, session = await _open_with_token(monkeypatch, server)
+    await built.call_tool(session, name="t")
+    await built.open(replace(_WITH_TOKEN, credential_version=2), secret="second", key=_KEY)
+    for _ in range(2):
+        assert (await built.call_tool(session, name="t")).content
+    assert server.ran == ["s1", "s2", "s2"]
+    await built.aclose()
+
+
+async def test_a_renewed_token_that_is_refused_everywhere_is_reported(monkeypatch):
+    server = TokenServer()
+    built, session = await _open_with_token(monkeypatch, server)
+    await built.open(replace(_WITH_TOKEN, credential_version=2), secret="bad", key=_KEY)
+    for _ in range(2):
+        with pytest.raises(HostError, match="rejected this connection's credential") as caught:
+            await built.call_tool(session, name="t")
+        assert caught.value.kind == "needs_authorization"
+    server.valid = {"third"}
+    await built.open(replace(_WITH_TOKEN, credential_version=3), secret="third", key=_KEY)
+    assert (await built.call_tool(session, name="t")).content
+    assert server.ran == ["s1"]
+    await built.aclose()
+
+
+async def test_a_token_renewed_while_a_session_is_agreed_is_the_one_used(monkeypatch):
+    server = TokenServer()
+    server.valid.add("second")
+    agreeing, release = asyncio.Event(), asyncio.Event()
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        if server.issued == 1 and b'"initialize"' in request.content:
+            agreeing.set()
+            await release.wait()
+        return await server(request)
+
+    built, session = await _open_with_token(monkeypatch, slow)
+    server.live.clear()
+    call = asyncio.create_task(built.call_tool(session, name="t"))
+    await agreeing.wait()
+    await built.open(replace(_WITH_TOKEN, credential_version=2), secret="second", key=_KEY)
+    release.set()
+    assert (await call).content
+    assert server.seen[-1] == ("tools/call", "second")
     await built.aclose()

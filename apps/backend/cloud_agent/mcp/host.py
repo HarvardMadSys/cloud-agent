@@ -329,6 +329,7 @@ class SessionFingerprint:
     credential_version: int
     config_revision: int
     authorization_epoch: int
+    oauth_generation: int
 
     @classmethod
     def of(cls, connection: McpConnection, *, secret: str | None) -> SessionFingerprint:
@@ -338,7 +339,13 @@ class SessionFingerprint:
             credential_version=connection.credential_version,
             config_revision=connection.config_revision,
             authorization_epoch=connection.authorization_epoch,
+            oauth_generation=connection.oauth_generation,
         )
+
+    def describes(self, connection: McpConnection, *, secret: str | None) -> bool:
+        """Whether nothing has changed; a sign-in that was only begun has changed nothing yet."""
+        now = SessionFingerprint.of(connection, secret=secret)
+        return self == replace(now, oauth_generation=self.oauth_generation)
 
     def newer_than(self, connection: McpConnection) -> bool:
         """Whether ``connection`` was read before what this session was opened with."""
@@ -354,6 +361,10 @@ class SessionFingerprint:
             self.config_revision == connection.config_revision
             and self.authorization_epoch == connection.authorization_epoch
         )
+
+    def same_grant(self, connection: McpConnection) -> bool:
+        """Whether a new token was issued for the same sign-in, and so for the same account."""
+        return self.same_right(connection) and self.oauth_generation == connection.oauth_generation
 
 
 class McpHost:
@@ -421,6 +432,8 @@ class McpHost:
     ) -> Session:
         """Return the key's session while it still fits what the caller passed, or replace it.
 
+        A refreshed token is given to the session that is open.
+
         A caller that read the connection before it changed never replaces a session opened after.
         """
         if self._closed:
@@ -435,9 +448,19 @@ class McpHost:
             raise ConnectionChanged("this MCP connection was changed; try the call again")
         if still_in_force is not None:
             await still_in_force()
+        if (
+            existing is not None
+            and existing.reusable
+            and opened_with is not None
+            and opened_with.same_grant(connection)
+        ):
+            # The token goes with each request, and the server may keep a page or a login in the
+            # session.
+            existing.transport.renew_secret(secret)
+            self._opened_with[key.handle()] = SessionFingerprint.of(connection, secret=secret)
+            return existing
         if existing is not None:
-            # A refreshed token, a changed timeout and a repointed connection all arrive under the
-            # same key.
+            # Another sign-in and a repointed connection arrive under the same key.
             del self._sessions[key.handle()]
             self._draining[existing] = self._opened_with.pop(key.handle(), None)
             await existing.retire()
@@ -455,9 +478,12 @@ class McpHost:
     def _still_describes(
         self, session: Session, connection: McpConnection, secret: str | None
     ) -> bool:
-        return session.reusable and self._opened_with.get(
-            session.key.handle()
-        ) == SessionFingerprint.of(connection, secret=secret)
+        opened_with = self._opened_with.get(session.key.handle())
+        return (
+            session.reusable
+            and opened_with is not None
+            and opened_with.describes(connection, secret=secret)
+        )
 
     async def _reap_superseded(self, key: SessionKey) -> None:
         """Close what this member's older attempts and leases held."""

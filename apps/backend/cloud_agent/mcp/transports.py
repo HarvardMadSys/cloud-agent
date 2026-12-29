@@ -290,8 +290,9 @@ class _Call:
         self.method = method
         self.allowance = allowance or Allowance()
         self.request_id = ""
-        #: The session the request was sent in.
+        #: The session the request was sent in, and with what secret.
         self.session_id: str | None = None
+        self.secret: str | None = None
         #: Whether the server may still be at work on it: it was sent, and not answered or refused.
         self.running = False
         #: Where the answer's stream can be taken up again: the last event the server numbered.
@@ -400,6 +401,8 @@ class StreamableHttpTransport:
         self._closed = False
         #: Held while a new session replaces one the server ended.
         self._replacing = asyncio.Lock()
+        #: A renewed secret that the server has not yet taken in the session it did not open.
+        self._untried: str | None = None
         #: Whether each request carries its version and capabilities (the
         #: 2026-07-28 shape), rather than an ``initialize`` handshake.
         self.stateless = True
@@ -422,6 +425,11 @@ class StreamableHttpTransport:
     def set_protocol_version(self, version: str) -> None:
         """Record the revision the handshake or discovery agreed to."""
         self._config = replace(self._config, protocol_version=version)
+
+    def renew_secret(self, secret: str | None) -> None:
+        """Send the next requests with ``secret``, in the same session."""
+        self._config = replace(self._config, secret=secret)
+        self._untried = secret if self.session_id else None
 
     def _capture(self, response: httpx.Response) -> None:
         """Take the session and revision a reply names, unless a newer session is in force."""
@@ -567,7 +575,9 @@ class StreamableHttpTransport:
                     f"the server ended this session and refused a new one: {exc}",
                     kind="protocol_incompatible",
                 ) from exc
-            self._config = fresh._config
+            # The secret may have been renewed meanwhile.
+            self._config = replace(fresh._config, secret=self._config.secret)
+            self._untried = None
 
     async def _exchange(
         self,
@@ -596,6 +606,7 @@ class StreamableHttpTransport:
         response = await post(body, call)
         try:
             call.running = response.status_code < 400 or response.status_code in _GATEWAY_GAVE_UP
+            await self._check_session_takes(call, response)
             await self._raise_for_status(response, method, request_id=request_id)
             self._capture(response)
             call.session_id = response.headers.get(SESSION_ID_HEADER) or call.session_id
@@ -737,6 +748,7 @@ class StreamableHttpTransport:
         )
         if call is not None:
             call.running, call.session_id = True, config.session_id
+            call.secret = config.secret
         try:
             # Streamed: read_bounded bounds the body, and a server may hold it open for an answer to
             # its own request.
@@ -747,6 +759,20 @@ class StreamableHttpTransport:
             raise TransportError(
                 f"the server could not be reached: {network_failure(exc)}"
             ) from exc
+
+    async def _check_session_takes(self, call: _Call, response: httpx.Response) -> None:
+        """Have a new session agreed when this one refuses the first use of a renewed secret.
+
+        A server may tie a session to the token that opened it. One that says so with a 400 or a 404
+        is dealt with as one that has ended the session.
+        """
+        if self._untried is None or call.secret != self._untried:
+            return
+        if response.status_code < 400:
+            self._untried = None
+        elif call.session_id and response.status_code in (401, 403):
+            self._untried = None
+            raise SessionEnded(call.session_id, call.method)
 
     async def _raise_for_status(
         self, response: httpx.Response, method: str, *, request_id: str = ""
