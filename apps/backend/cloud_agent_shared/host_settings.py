@@ -46,10 +46,11 @@ class Consequence:
     text: str = ""
     #: The new value it follows from.
     to: str | int | float | bool | None = None
-    #: ``changed`` is a value that was set becoming another one.
-    when: Literal["lowered", "changed"] | None = None
-    #: What the admin pages count to write the text themselves.
-    count: Literal["provider_links"] | None = None
+    #: ``changed`` is a value that was set becoming another one, ``set`` any new value but empty.
+    when: Literal["lowered", "changed", "set"] | None = None
+    #: What the admin pages count to write the text themselves. The last two are the saved
+    #: credentials that go to the new address without being entered again.
+    count: Literal["provider_links", "cloudlab_accounts", "github_tokens"] | None = None
 
 
 @dataclass(frozen=True)

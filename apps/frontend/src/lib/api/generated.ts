@@ -5923,14 +5923,14 @@ export interface ApiSchemas {
   };
   /** What follows from a change, said before it is saved. It has one trigger: to or when. */
   SettingConsequence: {
-    /** What the page counts to say how much a change affects. */
-    count?: 'provider_links' | null;
+    /** What the page counts to say how much a change affects: the accounts it unlinks, or the saved credentials that go to the new address. */
+    count?: 'provider_links' | 'cloudlab_accounts' | 'github_tokens' | null;
     /** Absent where the page writes it from count. */
     text?: string | null;
     /** The new value it follows from. */
     to?: string | number | boolean | null;
-    /** changed is a value that was set becoming another one. */
-    when?: 'lowered' | 'changed' | null;
+    /** changed is a value that was set becoming another one, set any new value but empty. */
+    when?: 'lowered' | 'changed' | 'set' | null;
   };
   /** One setting: its rules, and the words the admin pages show for it. Never a saved value. */
   SettingDefinition: {
@@ -5961,6 +5961,8 @@ export interface ApiSchemas {
     minimum_bytes?: number | null;
     /** A text of several lines. */
     multiline?: boolean;
+    /** Of such a text: the first entry is tried first. */
+    ordered?: boolean;
     /** What a text names; empty is any of them. */
     refers_to?: 'server' | 'ssh-key' | null;
     /** Its environment variable and more words that a search finds it by. */

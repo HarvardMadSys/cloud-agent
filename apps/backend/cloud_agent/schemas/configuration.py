@@ -28,11 +28,15 @@ class SettingConsequence(BaseModel):
 
     text: str | None = Field(None, description="Absent where the page writes it from count.")
     to: SettingValue | None = Field(None, description="The new value it follows from.")
-    when: Literal["lowered", "changed"] | None = Field(
-        None, description="changed is a value that was set becoming another one."
+    when: Literal["lowered", "changed", "set"] | None = Field(
+        None,
+        description="changed is a value that was set becoming another one, set any new value but "
+        "empty.",
     )
-    count: Literal["provider_links"] | None = Field(
-        None, description="What the page counts to say how much a change affects."
+    count: Literal["provider_links", "cloudlab_accounts", "github_tokens"] | None = Field(
+        None,
+        description="What the page counts to say how much a change affects: the accounts it "
+        "unlinks, or the saved credentials that go to the new address.",
     )
 
 
@@ -71,6 +75,7 @@ class SettingDefinition(BaseModel):
         None, description="What a text names; empty is any of them."
     )
     comma_separated: bool = Field(False, description="A text of entries separated by commas.")
+    ordered: bool = Field(False, description="Of such a text: the first entry is tried first.")
     multiline: bool = Field(False, description="A text of several lines.")
     secret: bool = Field(False, description="Write-only: its value is never read back.")
     sent_to: list[str] | None = Field(
@@ -450,6 +455,7 @@ def _application_rules(setting: Setting) -> dict[str, Any]:
         "choices": choices or None,
         "refers_to": setting.refers_to,
         "comma_separated": setting.comma_separated,
+        "ordered": setting.ordered,
         "multiline": setting.multiline,
         "secret": setting.secret,
         "sent_to": list(setting.sent_to) or None,

@@ -6,6 +6,7 @@ import ipaddress
 
 from cloud_agent.domain.compute_forms import CHAMELEON, CLOUDLAB, SERVER_SETUP, SSH_KEY
 from cloud_agent.setting_definition import Setting, SettingGroup, SettingsPage, web_url
+from cloud_agent_shared.host_settings import Consequence
 
 
 def _package_registry_url(value: str) -> bool:
@@ -81,7 +82,10 @@ PAGE = SettingsPage(
             "Control plane server",
             (
                 SERVER_SETUP.setting(
-                    "control.username", "SSH user", hint="Use an account name without spaces."
+                    "control.username",
+                    "SSH user",
+                    description="Needs sudo without a password.",
+                    hint="Use an account name without spaces.",
                 ),
                 SERVER_SETUP.setting(
                     "control.address", "SSH address", hint="Use a host name or an IP address."
@@ -105,13 +109,17 @@ PAGE = SettingsPage(
                         "web address. Empty turns CloudLab off."
                     ),
                     guide="operations-compute.md#the-cloudlab-api-endpoint",
+                    consequence=Consequence(count="cloudlab_accounts", when="set"),
                 ),
                 CLOUDLAB.setting("project", "Project"),
                 CLOUDLAB.setting("duration", "Lease length", unit="hours"),
                 CLOUDLAB.setting(
                     "node_types",
                     "Node types, in order",
-                    description="A new server takes the first type with a free node.",
+                    description=(
+                        "A new server takes the first type with a free node. Empty leaves the "
+                        "type to the template."
+                    ),
                     hint=_NODE_TYPES,
                 ),
                 CLOUDLAB.setting("profile_project", "Template project"),
@@ -129,12 +137,18 @@ PAGE = SettingsPage(
         SettingGroup(
             "Chameleon",
             (
-                CHAMELEON.setting("duration", "Lease length", unit="hours"),
+                CHAMELEON.setting(
+                    "duration",
+                    "Lease length",
+                    unit="hours",
+                    description="Chameleon extends a lease only within 48 hours of its end.",
+                ),
                 CHAMELEON.setting(
                     "node_types",
                     "Node types, in order",
                     description=(
-                        "A lease takes the first type with a node free for its whole length."
+                        "A lease takes the first type with a node free for its whole length. "
+                        "Empty takes any type."
                     ),
                     hint=_NODE_TYPES,
                 ),

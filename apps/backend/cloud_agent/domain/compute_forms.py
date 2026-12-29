@@ -70,6 +70,8 @@ class SettingsForm:
     model: type[BaseModel]
     #: Fields of the model that are no settings.
     left_out: frozenset[str] = frozenset()
+    #: Lists whose first entry is tried first.
+    ordered: frozenset[str] = frozenset()
 
     @property
     def fields(self) -> dict[str, FieldInfo]:
@@ -95,6 +97,7 @@ class SettingsForm:
             maximum=None if highest is None else highest.le,
             maximum_length=None if longest is None else longest.max_length,
             comma_separated=listed,
+            ordered=path in self.ordered,
             applies_to="New servers",
             **words,
         )
@@ -141,8 +144,8 @@ class SettingsForm:
         return refused
 
 
-CLOUDLAB = SettingsForm("cloudlab", CloudLabDefaults)
-CHAMELEON = SettingsForm("chameleon", ChameleonDefaults)
+CLOUDLAB = SettingsForm("cloudlab", CloudLabDefaults, ordered=frozenset({"node_types"}))
+CHAMELEON = SettingsForm("chameleon", ChameleonDefaults, ordered=frozenset({"node_types"}))
 #: The values the next run of Server setup starts from. Saving them starts nothing.
 SERVER_SETUP = SettingsForm(
     "server_setup",

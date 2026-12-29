@@ -33624,14 +33624,18 @@
           "count": {
             "anyOf": [
               {
-                "const": "provider_links",
+                "enum": [
+                  "provider_links",
+                  "cloudlab_accounts",
+                  "github_tokens"
+                ],
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "What the page counts to say how much a change affects.",
+            "description": "What the page counts to say how much a change affects: the accounts it unlinks, or the saved credentials that go to the new address.",
             "title": "Count"
           },
           "text": {
@@ -33672,7 +33676,8 @@
               {
                 "enum": [
                   "lowered",
-                  "changed"
+                  "changed",
+                  "set"
                 ],
                 "type": "string"
               },
@@ -33680,7 +33685,7 @@
                 "type": "null"
               }
             ],
-            "description": "changed is a value that was set becoming another one.",
+            "description": "changed is a value that was set becoming another one, set any new value but empty.",
             "title": "When"
           }
         },
@@ -33881,6 +33886,12 @@
             "default": false,
             "description": "A text of several lines.",
             "title": "Multiline",
+            "type": "boolean"
+          },
+          "ordered": {
+            "default": false,
+            "description": "Of such a text: the first entry is tried first.",
+            "title": "Ordered",
             "type": "boolean"
           },
           "refers_to": {

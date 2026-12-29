@@ -101,6 +101,8 @@ class Setting:
     refers_to: Literal["server", "ssh-key"] | None = None
     #: A text of entries separated by commas.
     comma_separated: bool = False
+    #: Of such a text: the first entry is tried first.
+    ordered: bool = False
     #: A text of several lines.
     multiline: bool = False
     secret: bool = False

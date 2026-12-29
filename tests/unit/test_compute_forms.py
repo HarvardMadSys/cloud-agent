@@ -34,6 +34,10 @@ def test_a_setting_has_the_limits_of_its_field() -> None:
     assert declared["cloudlab.project"].maximum_length == 128
     types = declared["cloudlab.node_types"]
     assert types.comma_separated and types.default.startswith("r6615, c6620")
+    assert {key for key, setting in declared.items() if setting.ordered} == {
+        "cloudlab.node_types",
+        "chameleon.node_types",
+    }
 
 
 def test_a_list_is_entered_as_a_text() -> None:
