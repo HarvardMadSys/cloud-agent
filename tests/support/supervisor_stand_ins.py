@@ -62,11 +62,11 @@ class StandInManager:
         self.process_baseline: tuple[tuple[int, int], ...] = ((41, 400),)
         #: The CLI's own processes, as each reap that leaves no command was told of them.
         self.reaped_beside: list[tuple[tuple[int, int], ...] | None] = []
+        #: What ran in a member slot before a CLI had it: the reap, and each command with its UID.
+        self.member_steps: list[tuple[Any, ...]] = []
         self.initial_archive_marker: bytes | None = None
         self.exact = self  # The stand-in is its own identity gate.
-
-    def ensure_fork_helper(self, spec: ChatSandboxSpec) -> None:
-        """The stand-in's container already holds it."""
+        self.commands = self  # And runs its own commands.
 
     @staticmethod
     def _inspection(spec: ChatSandboxSpec, *, running: bool = True) -> ChatSandboxInspection:
@@ -111,9 +111,6 @@ class StandInManager:
     def run(self, *_args, **_kwargs):
         running = "\n".join(f"{x.name}\t" for x in self.items.values() if x.running)
         return SimpleNamespace(returncode=0, stdout=running)
-
-    def ensure_downloaded_runtime(self, _spec: ChatSandboxSpec, runtime: str, version: str) -> None:
-        """The image already holds every version these tests launch."""
 
     @property
     def network(self) -> StandInManager:
@@ -270,6 +267,15 @@ class StandInManager:
         self.events.append(("census", kwargs["slot_id"]))
         return self.process_baseline
 
+    def exec_capture(
+        self, spec: ChatSandboxSpec, argv: list[str], *, user_uid: int | None = None, **_kwargs
+    ) -> subprocess.CompletedProcess[bytes]:
+        self.member_steps.append((user_uid, *argv))
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+    def reap_member_processes(self, spec: ChatSandboxSpec, *, slot_id: int, **_kwargs) -> None:
+        self.member_steps.append(("reap", slot_id))
+
     def reap_member_processes_except(self, spec: ChatSandboxSpec, **kwargs) -> None:
         self.reaped_beside.append(kwargs["resident"])
         self.events.append(("reap-except", kwargs["slot_id"], kwargs["baseline"]))
@@ -351,6 +357,13 @@ class StandInManager:
 
     def standing_proof(self, spec: ChatSandboxSpec) -> None:
         """No network proof to stand on."""
+
+    def get(self, spec: ChatSandboxSpec) -> None:
+        """No container is proven."""
+
+    def holds_helper(self, proven: None, key: str) -> bool:
+        """The stand-in's container already holds every helper a launch installs."""
+        return True
 
     def tool_mark_reader(self, spec: ChatSandboxSpec) -> None:
         """The stand-in's members leave no hook marks to read."""

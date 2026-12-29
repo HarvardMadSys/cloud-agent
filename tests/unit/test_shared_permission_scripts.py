@@ -68,7 +68,7 @@ def _member_pass(
         commands.append(argv)
         return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
 
-    monkeypatch.setattr(manager, "exec_capture", capture)
+    monkeypatch.setattr(manager.commands, "exec_capture", capture)
     manager.normalize_member_files(
         spec, slot_id=0, user_uid=MEMBER_UID_BASE, user_gid=manager.backend.gid
     )
