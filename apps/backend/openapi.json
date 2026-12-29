@@ -22334,6 +22334,20 @@
         "title": "GitHubConnectionResponse",
         "type": "object"
       },
+      "GitHubTokensResponse": {
+        "description": "The users whose saved GitHub token goes to the GitHub API address of the settings.",
+        "properties": {
+          "users": {
+            "title": "Users",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "users"
+        ],
+        "title": "GitHubTokensResponse",
+        "type": "object"
+      },
       "GlobalEnvironmentView": {
         "additionalProperties": false,
         "description": "The owner's global variables; ``id`` is null and the saved fields absent until saved.",
@@ -50681,6 +50695,56 @@
           }
         },
         "summary": "List Accounts",
+        "tags": [
+          "admin-accounts"
+        ]
+      }
+    },
+    "/v1/admin/accounts/github-tokens": {
+      "get": {
+        "description": "How many users have a GitHub token saved, which follows a new API address. Read-only.",
+        "operationId": "github_tokens_v1_admin_accounts_github_tokens_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubTokensResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Github Tokens",
         "tags": [
           "admin-accounts"
         ]

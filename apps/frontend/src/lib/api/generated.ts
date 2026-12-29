@@ -3821,6 +3821,10 @@ export interface ApiSchemas {
     install_url?: string | null;
     repos?: string[];
   };
+  /** The users whose saved GitHub token goes to the GitHub API address of the settings. */
+  GitHubTokensResponse: {
+    users: number;
+  };
   /** The owner's global variables; ``id`` is null and the saved fields absent until saved. */
   GlobalEnvironmentView: {
     actions: ApiSchemas['EnvironmentAction'][];
