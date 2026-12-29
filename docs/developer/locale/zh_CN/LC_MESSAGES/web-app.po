@@ -5784,6 +5784,17 @@ msgstr ""
 "`PART_PAGE`）。它从右侧以整个宽度滑入，对话同时向左移动一小段，关闭时沿原路返回；从一个部分打开另一个部分时，新的部分在它上面淡入（`PaneMotion.tsx`）。对话仍然排布在下面，因此保留阅读位置和草稿，但无法操作。顶栏在任务标题上方显示这一部分的名称和它的运行标记，任务列表按钮的位置变成返回箭头。打开这一部分时焦点移到它的名称上，返回时移到"
 " **...** 上。"
 
+#: ../developer/web-app.md:2747
+msgid ""
+"The to-dos, the subagents and a step's details are glances at what the "
+"page is about, so they are sheets that rise from the foot of the screen "
+"over it (`FOOT_SHEET` in `narrowSheet.tsx`) and leave its bar to be seen."
+" The two lists are as tall as what they hold, and a step's details as "
+"tall as a sheet can be, so that nothing jumps from one step to the next."
+msgstr ""
+"待办事项、子智能体和步骤详情只供读者看一眼页面所讲的内容，因此它们是从屏幕底部升起、覆盖在页面上的面板（`narrowSheet.tsx` 中的 "
+"`FOOT_SHEET`），并让页面顶部的栏保持可见。两个列表的高度随内容而定；步骤详情则始终与面板所能达到的高度相同，这样从一个步骤切换到下一个步骤时，页面不会跳动。"
+
 #: ../developer/web-app.md:2738
 msgid ""
 "A task's message box is one row there: the **+** button, the text, and "

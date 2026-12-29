@@ -21,6 +21,8 @@ import { changedFileCount } from '../workspace/workspaceGitMetadata';
 import { workspaceMayHaveChanged } from '../workspace/workspaceGitNews';
 import { WorkspaceTabBar } from '../workspace/WorkspaceTabBar';
 import {
+  FOOT_SHEET,
+  FOOT_SHEET_ROOM,
   OTHER_DIALOG,
   PART_PAGE,
   SheetScrim,
@@ -319,7 +321,7 @@ const WorkspacePanels = memo(WorkspacePanelsView);
 // is sized against the conversation.
 const FULL_SCREEN =
   'fixed inset-x-0 bottom-view-b top-view-t z-40 pb-safe-b pl-safe-l pr-safe-r pt-safe-t';
-const COLUMN_OR_SHEET =
+const WORKSPACE_PLACE =
   'h-full lg:w-[var(--job-workspace-width)] lg:shrink-0 max-lg:fixed max-lg:bottom-view-b max-lg:right-0 max-lg:top-view-t max-lg:h-auto max-lg:pb-safe-b max-lg:pr-safe-r max-lg:pt-safe-t max-lg:z-40 max-lg:w-[min(35rem,calc(100vw-3rem))] max-lg:border-l max-lg:border-border max-lg:shadow-2xl max-sm:w-full';
 
 /**
@@ -380,7 +382,7 @@ function WorkspacePane({
         style={{ '--job-workspace-width': `${width}px` } as CSSProperties}
         // `PaneMotion` draws it opening and closing.
         className={`${open ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-col overflow-hidden bg-surface outline-none ${
-          page ? `${PART_PAGE} pb-safe-b` : fullScreen ? FULL_SCREEN : COLUMN_OR_SHEET
+          page ? `${PART_PAGE} pb-safe-b` : fullScreen ? FULL_SCREEN : WORKSPACE_PLACE
         }`}
       >
         {children}
@@ -389,9 +391,13 @@ function WorkspacePane({
   );
 }
 
+const INSPECTOR_PLACE =
+  'h-full border-l border-border bg-surface lg:w-[var(--job-inspector-width)] lg:shrink-0 max-lg:fixed max-lg:bottom-view-b max-lg:right-0 max-lg:top-view-t max-lg:h-auto max-lg:pb-safe-b max-lg:pr-safe-r max-lg:pt-safe-t max-lg:z-40 max-lg:w-[min(25rem,calc(100vw-3rem))] max-lg:shadow-2xl';
+
 function InspectorPane({
   open,
   narrow,
+  phone,
   label,
   width,
   onClose,
@@ -399,6 +405,7 @@ function InspectorPane({
 }: {
   open: boolean;
   narrow: boolean;
+  phone: boolean;
   label: string;
   width: number;
   onClose: () => void;
@@ -419,10 +426,14 @@ function InspectorPane({
         aria-label={label}
         hidden={!open}
         tabIndex={sheet ? -1 : undefined}
-        style={{ '--job-inspector-width': `${width}px` } as CSSProperties}
-        className={`${
-          open ? 'flex' : 'hidden'
-        } h-full min-h-0 min-w-0 flex-col overflow-hidden border-l border-gray-200 bg-surface outline-none dark:border-white/10 lg:w-[var(--job-inspector-width)] lg:shrink-0 max-lg:fixed max-lg:bottom-view-b max-lg:right-0 max-lg:top-view-t max-lg:h-auto max-lg:pb-safe-b max-lg:pr-safe-r max-lg:pt-safe-t max-lg:z-40 max-lg:w-[min(25rem,calc(100vw-3rem))] max-lg:shadow-2xl max-sm:w-full`}
+        data-foot={phone ? '' : undefined}
+        style={
+          // One height for all steps: the reader goes from one to the next.
+          (phone
+            ? { height: FOOT_SHEET_ROOM }
+            : { '--job-inspector-width': `${width}px` }) as CSSProperties
+        }
+        className={`${open ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-col overflow-hidden outline-none ${phone ? FOOT_SHEET : INSPECTOR_PLACE}`}
       >
         {children}
       </aside>
@@ -585,6 +596,7 @@ export function JobDetailSidePanels({
       <InspectorPane
         open={inspector !== null}
         narrow={narrow}
+        phone={phone}
         label={t(inspector?.kind === 'run' ? 'stepDetails.runDetails' : 'stepDetails.title')}
         width={inspectorPane.width}
         onClose={closeInspector}

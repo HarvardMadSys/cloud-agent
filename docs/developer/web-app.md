@@ -2742,6 +2742,12 @@ bar has the part's name over the task's title and the mark of its run, with an
 arrow back in place of the task list's button. The name takes the focus as the
 part opens, and **...** as the reader comes back.
 
+The to-dos, the subagents and a step's details are glances at what the page is
+about, so they are sheets that rise from the foot of the screen over it
+(`FOOT_SHEET` in `narrowSheet.tsx`) and leave its bar to be seen. The two lists
+are as tall as what they hold, and a step's details as tall as a sheet can be,
+so that nothing jumps from one step to the next.
+
 A task's message box is one row there: the **+** button, the text, and one round
 button at its end (`PhoneMessageActions.tsx`). That button is **Stop** while the
 agent runs, **Send** once there is text, and both when a draft waits for the run
