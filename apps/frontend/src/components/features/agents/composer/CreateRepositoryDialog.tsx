@@ -6,6 +6,7 @@ import { FormField } from '@/components/ui/FormField';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useT } from '@/components/providers';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { failure, say } from '@/lib/i18n/translate';
 import {
   createGitHubRepository,
@@ -18,9 +19,6 @@ import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { ErrorText } from '@/components/ui/ErrorText';
 import '@/lib/i18n/dictionaries/repositoryCreate';
-
-const BUTTON = 'ui-button ui-button-secondary';
-const PRIMARY = 'ui-button ui-button-primary';
 
 /** Creation and App access are separate steps; an access retry never creates again. */
 export function CreateRepositoryDialog({
@@ -106,34 +104,22 @@ export function CreateRepositoryDialog({
         href="/settings/integrations"
         target="_blank"
         rel="noopener noreferrer"
-        className={BUTTON}
+        className={buttonClass('secondary')}
       >
         {t('composer.repositoryConfigure')}
       </Link>
-      <button
-        type="button"
-        onClick={() => void run(() => refresh(created))}
-        aria-disabled={busy}
-        aria-busy={busy}
-        className={`${PRIMARY} ui-button-held`}
-      >
+      <Button look="primary" onClick={() => void run(() => refresh(created))} busy={busy}>
         {t(busy ? 'composer.repositoryRefreshing' : 'repositoryCreate.refresh')}
-      </button>
+      </Button>
     </>
   ) : (
     <>
-      <button type="button" onClick={onClose} disabled={busy} className={BUTTON}>
+      <Button onClick={onClose} disabled={busy}>
         {t('repositoryCreate.cancel')}
-      </button>
-      <button
-        type="submit"
-        disabled={!name.trim()}
-        aria-disabled={busy}
-        aria-busy={busy}
-        className={`${PRIMARY} ui-button-held`}
-      >
+      </Button>
+      <Button type="submit" look="primary" disabled={!name.trim()} busy={busy}>
         {t(busy ? 'repositoryCreate.creating' : 'repositoryCreate.title')}
-      </button>
+      </Button>
     </>
   );
   return (

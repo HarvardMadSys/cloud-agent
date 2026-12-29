@@ -290,7 +290,12 @@ describe('admin usage page', () => {
 
   describe('of days chosen here', () => {
     const typeDay = (label: string, value: string) =>
-      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      fireEvent.input(screen.getByLabelText(label), { target: { value } });
+    /** As a click on a day of the calendar: the day, then the calendar closes over it. */
+    const pickDay = (label: string, value: string) => {
+      typeDay(label, value);
+      fireEvent.change(screen.getByLabelText(label));
+    };
 
     async function open() {
       vi.useFakeTimers({ toFake: ['Date'] });
@@ -308,7 +313,7 @@ describe('admin usage page', () => {
       expect(screen.getByText('09:30 to 09:30 UTC')).toBeInTheDocument();
       expect(getAdminUsage).toHaveBeenCalledTimes(2);
 
-      typeDay('To', '2026-09-24');
+      pickDay('To', '2026-09-24');
       await waitFor(() => expect(reads()).toHaveLength(2));
       expect(reads()[1]).toEqual({
         since: '2026-09-21T00:00:00.000Z',
@@ -328,15 +333,15 @@ describe('admin usage page', () => {
       ['To', '', 'Type both days in full.'],
     ])('keeps the window while %s is %s, and says why', async (field, value, reason) => {
       await open();
-      typeDay(field, value);
+      pickDay(field, value);
       expect(screen.getByText(`${reason} Showing Sep 21 – Sep 28.`)).toBeInTheDocument();
       expect(screen.getByLabelText(field)).toHaveValue(value);
       expect(screen.getByLabelText(field)).toHaveAttribute('aria-invalid', 'true');
       expect(getAdminUsage).toHaveBeenCalledTimes(2);
       expect(headline('Input tokens')).toHaveTextContent('40.1K');
 
-      typeDay('From', '2026-09-22');
-      typeDay('To', '2026-09-24');
+      pickDay('From', '2026-09-22');
+      pickDay('To', '2026-09-24');
       expect(screen.queryByText(/Showing/)).toBeNull();
       expect(screen.getByLabelText(field)).not.toHaveAttribute('aria-invalid');
       await waitFor(() =>
@@ -376,9 +381,43 @@ describe('admin usage page', () => {
       expect(screen.queryByText(/Showing/)).toBeNull();
     });
 
+    it('waits for the next day too while the calendar is open', async () => {
+      await open();
+      vi.useFakeTimers({ now: Date.now() });
+      for (const day of ['25', '24', '23']) {
+        typeDay('To', `2026-09-${day}`);
+        act(() => vi.advanceTimersByTime(300));
+      }
+      expect(getAdminUsage).toHaveBeenCalledTimes(2);
+      act(() => vi.advanceTimersByTime(300));
+      expect(reads()).toHaveLength(2);
+      expect(reads()[1].until).toBe('2026-09-24T00:00:00.000Z');
+    });
+
+    it.each([
+      ['other days', 'since=2026-08-01T00:00:00.000Z&until=2026-08-08T00:00:00.000Z', '2026-08-07'],
+      [
+        'a part of the same days',
+        'since=2026-08-10T09:00:00.000Z&until=2026-08-12T14:00:00.000Z',
+        '2026-08-12',
+      ],
+    ])('lets go of what was typed when Back leads to %s', async (_what, before, last) => {
+      search.value = 'since=2026-08-10T00:00:00.000Z&until=2026-08-13T00:00:00.000Z';
+      render(<AdminUsagePageComponent />);
+      await loaded();
+      vi.useFakeTimers({ now: Date.now() });
+      typeDay('To', '2026-08-11');
+      act(() => search.set(before));
+      expect(screen.getByLabelText('To')).toHaveValue(last);
+      act(() => vi.advanceTimersByTime(1000));
+      expect(screen.getByLabelText('To')).toHaveValue(last);
+      const params = new URLSearchParams(before);
+      expect(reads().at(-1)).toEqual(Object.fromEntries(params));
+    });
+
     it('ends today’s part now, and keeps its numbers when a later read fails', async () => {
       await open();
-      typeDay('From', '2026-09-26');
+      pickDay('From', '2026-09-26');
       await waitFor(() => expect(reads()).toHaveLength(2));
       expect(reads()[1]).toEqual({
         since: '2026-09-26T00:00:00.000Z',
@@ -417,7 +456,7 @@ describe('admin usage page', () => {
 
     it('shows no change from a shorter window before than its own', async () => {
       await open();
-      typeDay('From', '2026-09-26');
+      pickDay('From', '2026-09-26');
       await waitFor(() => expect(getAdminUsage).toHaveBeenCalledTimes(4));
       const reading = () => headline('Input tokens').nextElementSibling?.textContent;
       await waitFor(() => expect(reading()).toContain('0% from the previous window'));

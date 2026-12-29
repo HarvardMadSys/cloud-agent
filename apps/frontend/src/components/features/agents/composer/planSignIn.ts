@@ -3,7 +3,10 @@ import type { AgentConfigApi } from '@/lib/api/agents/config';
 import type { SubscriptionSnapshot } from '@/lib/api/subscriptionLogins';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import type { formatComposerQuotaNotice } from '@/lib/subscriptionQuotaFormat';
-import { keepsSignIn, subscriptionSources } from '@/components/features/agents/models/providedModels';
+import {
+  keepsSignIn,
+  subscriptionSources,
+} from '@/components/features/agents/models/providedModels';
 import { subscribeKeptSignInsChanged } from '@/lib/api/subscriptionSignInEvents';
 import { subscriptionState } from '../subscriptionState';
 

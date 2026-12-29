@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.member_setup.history_program import run_history
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition

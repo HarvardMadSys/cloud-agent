@@ -1017,12 +1017,13 @@ msgstr ""
 msgid ""
 "One event an attempt reported (thinking, a message, a tool call or its "
 "result, a diff, usage, an error), a request to its model provider "
-"(`model_request`), or a control event the store added, numbered per "
-"attempt. `occurred_at` is when it happened, by the clock of whoever "
-"recorded it, and `created_at` when its row was stored. Append-only."
+"(`model_request`), a stage of its startup (`stage`), or a control event "
+"the store added, numbered per attempt. `occurred_at` is when it happened,"
+" by the clock of whoever recorded it, and `created_at` when its row was "
+"stored. Append-only."
 msgstr ""
 "attempt "
-"上报的一个事件（思考、消息、工具调用或其结果、diff、用量、错误）、发往模型提供商的一个请求（`model_request`），或存储层添加的控制事件，按"
+"上报的一个事件（思考、消息、工具调用或其结果、diff、用量、错误）、发往模型提供商的一个请求（`model_request`）、其启动的一个阶段（`stage`），或存储层添加的控制事件，按"
 " attempt 编号。`occurred_at` 是事件发生的时间，以记录者的时钟为准；`created_at` 是该行写入的时间。只允许追加。"
 
 #: ../developer/database-schema.md
@@ -1127,17 +1128,6 @@ msgstr ""
 #: ../developer/database-schema.md
 msgid "`baseline/sandboxes.py`"
 msgstr ""
-
-#: ../developer/database-schema.md
-msgid "`agent_native_session_edges`"
-msgstr ""
-
-#: ../developer/database-schema.md
-msgid ""
-"No longer used: `agent_session_forks` records from which native session a"
-" Fork came. It keeps the rows of earlier Forks until a later revision "
-"drops it."
-msgstr "已不再使用：`agent_session_forks` 记录了 Fork 来自哪个原生会话。该表保留早期 Fork 的行，直到以后的某个修订删除它。"
 
 #: ../developer/database-schema.md
 msgid "`agent_recent_requests`"
@@ -2080,16 +2070,6 @@ msgid ""
 "The owner connection, and its `credential_revision`, that one "
 "conversation's agent process started with."
 msgstr "某个对话的 agent 进程启动时所用的所有者连接及其 `credential_revision`。"
-
-#: ../developer/database-schema.md
-msgid "`agent_model_connection_scan_keys`"
-msgstr ""
-
-#: ../developer/database-schema.md
-msgid ""
-"No longer used, and empty: earlier releases kept an encrypted copy of "
-"each key handed to a sandbox group in it. A later revision drops it."
-msgstr "已不再使用，并且是空表：早期版本会在其中保存交给沙箱组的每个密钥的加密副本。以后的某个修订会删除它。"
 
 #: ../developer/database-schema.md
 msgid "`agent_model_account_handles`"

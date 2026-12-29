@@ -1221,6 +1221,30 @@ can override who controls it. The page uses
   unavailable** means profiling is disabled on the control plane
   (`AGENT_OPERATION_PROFILING_MODE=disabled`, or an invalid value).
 
+### The stages of every startup
+
+Every turn records the stages of its startup, whether or not measurement is on.
+The page above does not read them. A runner reports them as events of the type
+`stage`, if the claim says that the control plane reads them:
+
+| Field | Meaning |
+|---|---|
+| `ended`, `began` | The stage that ended and the one that began, at the event's `occurred_at` |
+| `state` | `failed` or `stopped` for a stage that did not end well |
+| `facts` | On the end of `startup`: the path of the start (`startup_path`), and what it did to the container, the agent's process and the workspace (`container_action`, `resident_action`, `workspace_action`) |
+| `within`, `stages` | The stages that ran inside the one named, each with its `name`, `started_at` and `duration_ms`. Its own `within` is the place in the list of the one it ran inside |
+
+`startup` lasts from the claim until the prompt has reached the agent. The
+runner's stages follow one another inside it, and a new chat's `clone` runs
+beside them. The stages inside `supervisor_acquire` and `resident_start` are the
+sandbox manager's, also those of a call that failed. A stage holds no output, no
+error text and no container id. One that began and never ended is where the
+turn's process died.
+
+These events bring no upload before the prompt, and nothing waits for them: they
+go with the turn's next event, or by themselves after five seconds. The names
+are in `cloud_agent_shared/trajectory/stages.py`.
+
 ## Reading a task's recorded events
 
 The admin console shows tool-call measurements and reported token usage, but has
@@ -3244,7 +3268,12 @@ lost needs no record. For a chat whose last run was cut short, a checkpoint that
 the turn before that run is enough: the start fence shows that it was taken after the
 run, and the new host goes on from the session the control plane recorded. Other groups stay bound to the removed host and
 continue only if it is enrolled again; the admin sandbox page shows which is
-which. A provider confirming that a node terminated, or a host
+which. **Remove server** asks first when no other host can restore the covered groups now,
+and when groups that left another host would lose the last host that can.
+Add another host before you remove the last one, also when that one is dead: its
+chats then go on from their checkpoints. A host never takes back a group it left,
+so chats that wait after the only host was removed and enrolled again go on by
+themselves once another host is there. A provider confirming that a node terminated, or a host
 [moving out before its lease ends](operations-compute.md#moving-sandboxes-out-before-a-lease-ends),
 also turns covered groups `cold`.
 

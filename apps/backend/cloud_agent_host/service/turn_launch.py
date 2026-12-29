@@ -45,9 +45,12 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+#: When the claim of the turn began, and how long it took: the first stage of its startup.
+CLAIM_KEY = "_claim"
+
 #: The parent's additions a turn's child reads; every other underscore key of a
 #: claim is stripped, so a claim can supply none.
-CHILD_HANDOFF_KEYS = frozenset({"_profiling", "_host_settings"})
+CHILD_HANDOFF_KEYS = frozenset({"_profiling", "_host_settings", CLAIM_KEY})
 
 #: The lease owner name the turn runs under, added after the strip.
 WORKER_ID_KEY = "_worker_id"
@@ -57,7 +60,7 @@ SPARE_RETIRE_WAIT_S = 5.0
 
 
 def child_turn_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
-    """The claim without its underscore keys but the profiling and settings handoff."""
+    """The claim without its underscore keys but those the host itself added."""
     return {
         key: value
         for key, value in payload.items()

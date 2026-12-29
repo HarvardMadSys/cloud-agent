@@ -80,6 +80,8 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     allowed: {
       'app/(agents)/admin/AccountAnchor.tsx': 'an account’s initial',
       'components/features/agents/attachments/AttachmentStrip.tsx': 'laid on a picture',
+      'components/features/agents/composer/PhoneMessageActions.tsx':
+        'the filled Send and Stop of a phone’s message box',
       'components/features/agents/job-detail/HeaderControls.tsx':
         'a 36px toggle of the task header',
       'components/features/agents/sidebar/ForkChevron.tsx': 'laid over the end of a row',
@@ -183,7 +185,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     pattern:
       /["'`](?=[^"'`]*\bui-(?:button|icon-button|tab|input)\b)(?=[^"'`]*pointer:coarse\)\]:min-h-11)(?![^"'`]*\smin-h-\d)[^"'`]*["'`]/,
     allowed: {
-      'components/features/settings/OfferedModels.tsx': 'one of its two sizes is smaller',
+      'components/features/agents/models/OfferedModels.tsx': 'one of its two sizes is smaller',
     },
   },
   {

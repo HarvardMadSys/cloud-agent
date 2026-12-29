@@ -10,6 +10,7 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'composer.options': '提示词选项',
   'composer.followUp': '添加后续消息',
   'composer.followUpPlaceholder': '给 Agent 添加消息；/ 输入命令',
+  'composer.phonePlaceholder': '输入消息',
   'composer.sandboxAsleep': '发送后会重启沙箱，文件都还在。',
   'composer.continueRepository':
     '此任务无法再接收消息。新任务会沿用它的仓库、Agent 和模型，但不包括这段对话和尚未推送的更改。',
@@ -62,15 +63,6 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'jobPage.closeWorkspace': '关闭工作区',
   'jobPage.waitingToStart': '等待开始',
   'jobPage.waitingForOwnTasks': '正在等待你的某个其他任务结束',
-  'jobPage.queueStall.title': '暂未开始。',
-  'jobPage.queueStall.executionUnconfigured': '管理员在「管理 › 设置」中完成配置后即开始。',
-  'jobPage.queueStall.noHost': '目前没有能运行此任务的服务器在线，服务器恢复后即开始。',
-  'jobPage.queueStall.serverUpdate': '所在服务器正在更新，更新完成后即开始。',
-  'jobPage.queueStall.notStarting': '本服务目前没有任何任务在运行，恢复后即开始。',
-  'jobPage.queueStall.diskFull': '服务器有空间保存此对话上次运行后的文件后即开始。',
-  'jobPage.queueStall.storageLow':
-    '服务器的存储空间或内存不足，无法创建新沙箱。有服务器腾出空间后即开始。',
-  'jobPage.queueStall.restoreFailed': '有服务器未能从保存的副本恢复此对话的沙箱。系统会再次尝试。',
   'jobPage.terminal': '终端',
   'jobPage.files': '文件',
   'jobPage.loading': '正在加载任务…',

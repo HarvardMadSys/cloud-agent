@@ -178,38 +178,46 @@ for (const { width, touch } of [
   test.describe(`at ${width}px${touch ? ' with touch' : ''}`, () => {
     test.use({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch });
 
-    test('nothing moves as the figures arrive', async ({ page }) => {
-      let release!: () => void;
-      const released = new Promise<void>((resolve) => {
-        release = resolve;
+    for (const figures of ['the figures', 'very large figures'])
+      test(`nothing moves as ${figures} arrive`, async ({ page }) => {
+        if (figures !== 'the figures')
+          await routeAdminUsage(page, ({ summary, provided_cost }, previous) => {
+            summary.run_count = previous ? 87_654_321 : 98_765_432;
+            summary.totals!.tokens_in = 9_876_543_210_000;
+            provided_cost.cost_microusd = 98_765_432_120_000;
+            provided_cost.previous.cost_microusd = 87_654_321_120_000;
+          });
+        let release!: () => void;
+        const released = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await page.route('**/api/admin/agent/usage?*', async (route) => {
+          await released;
+          return route.fallback();
+        });
+        const words = ['Turns', 'Input tokens', 'Output tokens', 'Per day', 'Users'];
+        // Where the rankings are stacked, only the answer says how many users are over the models.
+        if (width === 1440) words.push('Models');
+        const places = (within: string) =>
+          page.evaluate(
+            ([parts, named]) =>
+              (named as string[]).map((text) => {
+                const found = [...document.querySelectorAll(`${parts} dt, ${parts} h2`)];
+                const { x, y } = found
+                  .find((element) => element.textContent === text)!
+                  .getBoundingClientRect();
+                return [text, x, y];
+              }),
+            [within, words],
+          );
+        await page.goto('/admin/usage');
+        await expect(page.locator('[data-outline]')).toBeVisible();
+        const before = await places('[data-outline]');
+        release();
+        await expect(users(page)).toBeVisible();
+        await expect(page.locator('[data-outline]')).toHaveCount(0);
+        expect(await places('.admin-canvas')).toEqual(before);
       });
-      await page.route('**/api/admin/agent/usage?*', async (route) => {
-        await released;
-        return route.fallback();
-      });
-      const words = ['Turns', 'Input tokens', 'Output tokens', 'Per day', 'Users'];
-      // Where the rankings are stacked, only the answer says how many users stand over the models.
-      if (width === 1440) words.push('Models');
-      const places = (within: string) =>
-        page.evaluate(
-          ([parts, named]) =>
-            (named as string[]).map((text) => {
-              const found = [...document.querySelectorAll(`${parts} dt, ${parts} h2`)];
-              const { x, y } = found
-                .find((element) => element.textContent === text)!
-                .getBoundingClientRect();
-              return [text, x, y];
-            }),
-          [within, words],
-        );
-      await page.goto('/admin/usage');
-      await expect(page.locator('[data-outline]')).toBeVisible();
-      const before = await places('[data-outline]');
-      release();
-      await expect(users(page)).toBeVisible();
-      await expect(page.locator('[data-outline]')).toHaveCount(0);
-      expect(await places('.admin-canvas')).toEqual(before);
-    });
   });
 }
 
@@ -303,6 +311,30 @@ test.describe('days typed into the fields', () => {
     });
   }
 
+  test('a day passed over in the calendar is not read, and the one chosen is at once', async ({
+    page,
+  }) => {
+    const asked = await open(page);
+    const to = field(page, 'To');
+    // Chromium's calendar opens from the button at the end of the field.
+    const { width, height } = (await to.boundingBox())!;
+    const openCalendar = () => to.click({ position: { x: width - 16, y: height / 2 } });
+    await openCalendar();
+    for (const day of ['19', '20', '21']) {
+      await page.keyboard.press('ArrowRight');
+      await expect(to).toHaveValue(`2026-02-${day}`);
+      await page.waitForTimeout(100);
+    }
+    expect(asked).toEqual([]);
+    await expect(page).toHaveURL(/until=2026-02-22/);
+    expect(new Set(asked)).toEqual(new Set(['2026-02-10 2026-02-22']));
+
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/until=2026-02-23/, { timeout: 400 });
+    expect(new Set(asked)).toEqual(new Set(['2026-02-10 2026-02-22', '2026-02-10 2026-02-23']));
+  });
+
   test('days that make no window stay in the fields, and the figures say which they are of', async ({
     page,
   }) => {
@@ -390,6 +422,27 @@ test.describe('on a phone', () => {
     const [left, right] = [(await first.boundingBox())!, (await second.boundingBox())!];
     expect(left.x + left.width).toBeLessThanOrEqual(right.x);
     await expect(days.getByText(/ · \$1,234\.57 estimated · /)).toBeVisible();
+    await expectNoSpill(page);
+  });
+
+  test('the days under the bars never run into each other on the narrowest phone', async ({
+    page,
+  }) => {
+    await routeAdminUsage(page);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/admin/usage');
+    const days = page.getByRole('region', { name: 'Turns per day' });
+    const labels = days.locator('span').filter({ hasText: /^[A-Z][a-z]{2} \d+$/, visible: true });
+    await expect(labels.first()).toBeVisible();
+    const boxes = await labels.evaluateAll((all) =>
+      all.map((label) => {
+        const { left, right } = label.getBoundingClientRect();
+        return { left, right };
+      }),
+    );
+    expect(boxes.length).toBeGreaterThan(2);
+    for (const [index, { left }] of boxes.slice(1).entries())
+      expect(left).toBeGreaterThan(boxes[index].right);
     await expectNoSpill(page);
   });
 

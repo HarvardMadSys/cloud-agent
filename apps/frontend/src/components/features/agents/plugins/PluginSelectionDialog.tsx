@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { FormField } from '@/components/ui/FormField';
 import type { AgentPluginInputApi } from '@/lib/api/agents';
@@ -101,9 +102,9 @@ export function PluginSelectionDialog({
       onClose={onClose}
       initialFocus="input"
       footer={
-        <button type="button" onClick={onClose} className="ui-button ui-button-primary">
+        <Button look="primary" onClick={onClose}>
           {t('plugins.done')}
-        </button>
+        </Button>
       }
     >
       {blockedReason ? (
@@ -124,9 +125,8 @@ export function PluginSelectionDialog({
                   <p className="mt-1 break-all text-xs text-secondary">{item.marketplace}</p>
                 ) : null}
               </div>
-              <button
-                type="button"
-                className="ui-button ui-button-secondary shrink-0"
+              <Button
+                className="shrink-0"
                 aria-label={t('plugins.removeNamed', { name: item.plugin })}
                 onClick={() => {
                   onChange(selected.filter((existing) => existing.plugin !== item.plugin));
@@ -134,7 +134,7 @@ export function PluginSelectionDialog({
                 }}
               >
                 {t('plugins.remove')}
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
@@ -190,13 +190,9 @@ export function PluginSelectionDialog({
           </ErrorText>
         ) : null}
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="submit"
-            disabled={!!blockedReason || selected.length >= MAX_PLUGINS}
-            className="ui-button ui-button-secondary"
-          >
+          <Button type="submit" disabled={!!blockedReason || selected.length >= MAX_PLUGINS}>
             {t('plugins.add')}
-          </button>
+          </Button>
           <p className="text-xs text-secondary">{t('plugins.limit', { limit: MAX_PLUGINS })}</p>
         </div>
       </form>
