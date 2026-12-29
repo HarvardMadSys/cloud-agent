@@ -324,7 +324,9 @@ class SharedSupervisor:
         self.threads.update(member.thread_id for member in members)
         return []
 
-    def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
+    def ensure_resident(
+        self, thread_id, token, launch, profiling=None, *, borrow_only=False, stages=None
+    ):
         self.calls.append(("resident", thread_id, profiling))
         return session_descriptor(thread_id)
 
@@ -346,6 +348,7 @@ class SharedSupervisor:
         restore=None,
         environment_snapshot=None,
         wait_until=None,
+        stages=None,
     ):
         self.calls.append(("acquire", thread_id, profiling))
         self.start_seqs.append(start_seq)

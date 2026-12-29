@@ -71,12 +71,15 @@ from cloud_agent_host.supervisor.turn_leftovers import (
 from cloud_agent_host.supervisor.unresumed_writers import finish_thaw
 from cloud_agent_shared.environment_snapshots import SNAPSHOT_LABEL, EnvironmentSnapshotRef
 from cloud_agent_shared.operation_profiling import (
+    StageObserver,
     StageRecorder,
     context_call_id,
     start_stage_recording,
     substage,
+    timed_by,
 )
 from cloud_agent_shared.shared_protocol import INPUT_TURN_ENDED
+from cloud_agent_shared.trajectory.stages import StageLog
 
 if TYPE_CHECKING:
     import builtins
@@ -160,13 +163,14 @@ class MemberSessions:
         restore: CheckpointRestore | None = None,
         environment_snapshot: EnvironmentSnapshotRef | None = None,
         wait_until: float | None = None,
+        stages: StageLog | None = None,
     ) -> SharedSessionLease:
         """Start one group if needed and lease only the addressed member.
 
         ``wait_until`` is when every conflict wait gives up, on the monotonic clock; without
         it, each waits :data:`CONFLICT_WAIT_S`. A refused conflict says what this request had
         done to the container by then: a repeat would report only ``reuse``. It also says when
-        the group waits for the disk to have room.
+        the group waits for the disk to have room. ``stages`` times what it does.
         """
         facts = SandboxActionFacts()
         try:
@@ -185,6 +189,7 @@ class MemberSessions:
                     restore=restore,
                     environment_snapshot=environment_snapshot,
                     wait_until=wait_until,
+                    stages=stages or StageLog(),
                 )
         except (SessionBusy, SessionLeaseLost) as exc:
             exc.container_action = (
@@ -218,8 +223,10 @@ class MemberSessions:
         restore: CheckpointRestore | None,
         environment_snapshot: EnvironmentSnapshotRef | None,
         wait_until: float | None,
+        stages: StageLog,
     ) -> SharedSessionLease:
         recorder = start_stage_recording(profiling)
+        observer = timed_by(stages, recorder)
         call_id = context_call_id(profiling)
         # Before the manifest, which brings only an unleased member up to date.
         self._end_superseded_lease(spec, thread_id, owner, activation_generation)
@@ -228,7 +235,7 @@ class MemberSessions:
             manifest,
             expected_container_id=expected_container_id,
             facts=facts,
-            observer=recorder,
+            observer=observer,
             restore=restore,
             environment_snapshot=environment_snapshot,
             wait_until=wait_until,
@@ -273,7 +280,7 @@ class MemberSessions:
             group,
             start_seq=start_seq,
             facts=facts,
-            observer=recorder,
+            observer=observer,
             wait_until=wait_until,
         )
         if facts.container_action in ("create", "start"):
@@ -508,10 +515,11 @@ class MemberSessions:
         profiling: dict[str, Any] | None = None,
         *,
         borrow_only: bool = False,
+        stages: StageLog | None = None,
     ) -> SharedSessionDescriptor:
         """Open, or with ``borrow_only`` only reuse, the member's transport.
 
-        Given up before the runner stops waiting: neither a turn lock another call holds nor
+        ``stages`` times what it does. Given up before the runner stops waiting: neither a turn lock another call holds nor
         a CLI that never answers may keep this thread.
         """
         deadline = resident_start_deadline(plugins=bool(launch.plugins))
@@ -532,7 +540,7 @@ class MemberSessions:
                     group,
                     member,
                     launch,
-                    observer=recorder,
+                    observer=timed_by(stages or StageLog(), recorder),
                     lease_token=token,
                     borrow_only=borrow_only,
                     deadline=deadline,
@@ -1296,7 +1304,7 @@ class MemberSessions:
         member: _Member,
         launch: ResidentLaunch,
         *,
-        observer: StageRecorder | None = None,
+        observer: StageObserver | None = None,
         lease_token: str | None = None,
         borrow_only: bool = False,
         deadline: float | None = None,

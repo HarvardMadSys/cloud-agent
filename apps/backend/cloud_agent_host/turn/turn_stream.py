@@ -23,6 +23,7 @@ from cloud_agent_host.sandbox_manager_client import (
 from cloud_agent_host.turn.run_failure import SANDBOX_FAILED, log_hidden_text
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
+from cloud_agent_shared.trajectory.stages import STAGE
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -326,6 +327,9 @@ class _TurnRelay:
         if self._on_saved_session is not None and frame.get("saved_session_id"):
             self._on_saved_session(str(frame["saved_session_id"]))
         event_type = str(frame.get("event_type") or "")
+        if event_type == STAGE:
+            # Only the runner itself tells of the turn's startup.
+            event_type = "raw"
         # Before the cut, which could take the page's title.
         reported = without_page_in(event_type, frame.get("payload"))
         payload = _relayed_payload(self._control, reported)
