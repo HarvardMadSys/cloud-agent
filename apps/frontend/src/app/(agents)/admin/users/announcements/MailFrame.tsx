@@ -4,12 +4,15 @@ import type { ReactNode } from 'react';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { useT } from '@/components/providers/LocaleProvider';
 
-/** A mail as it arrives: its subject over its text, which runs no script on this page. */
+/** A mail as it arrives: sender and subject over its text, which runs no script on this page. */
 export function MailFrame({
+  sender,
   subject,
   html,
   children,
 }: {
+  /** Left out where it is not known. */
+  sender?: string | null;
   subject: string | null;
   html: string | null;
   /** What stands in the text's place while there is none. */
@@ -22,6 +25,11 @@ export function MailFrame({
         look="plain"
         className="border-b border-border bg-surface-muted px-[18px] py-3.5 !grid-cols-[4rem_minmax(0,1fr)]"
       >
+        {sender && (
+          <Fact label={t('adminAccounts.mail.from')}>
+            <span className="block [overflow-wrap:anywhere]">{sender}</span>
+          </Fact>
+        )}
         <Fact label={t('adminAccounts.mail.subject')}>
           <span className="block min-h-5 font-medium">{subject}</span>
         </Fact>
