@@ -15,21 +15,6 @@
     animation-name: ui-fade-in;
   }
 
-  @keyframes ui-fade-in {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
-  }
-
-  @keyframes ui-fade-out {
-    to {
-      opacity: 0;
-    }
-  }
-
   /*
    * A part of the bar that says how far a setup is (`ModelSetupProgress`): it fills from the left
    * once over, and a light passes along it meanwhile. Only transforms and opacity move.
