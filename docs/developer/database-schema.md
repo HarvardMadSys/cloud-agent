@@ -294,8 +294,10 @@ An attempt's trajectory is a log of records and the spans they add up to. The lo
 is the source: a span is written in the transaction that stores its records, by
 the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from
 them. Both are written in the transaction that stores the attempt's events in
-`agent_job_events`. An attempt whose log would lack one of its events has no log.
-No page reads these two tables yet.
+`agent_job_events`, or its resource report in the three tables below. An attempt
+whose log would lack something has none while it runs. Once it is over, a worker
+makes the log that it lacks from those tables. No page reads the trajectory's two
+tables yet.
 
 | Table | What a row is | Created in |
 |---|---|---|

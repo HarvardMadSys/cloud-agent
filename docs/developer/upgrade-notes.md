@@ -1068,10 +1068,13 @@ affected.
 waits at most five seconds for the lock of `agent_attempts`, and the control plane
 being replaced serves on it. The downgrade drops both tables.
 
-The control plane fills them for turns that start after the update, beside the
-events it stores as before. They take about as much space as the events of the same
-turns. A turn that ran during the update has no rows in them. No page reads them
-yet.
+The control plane fills them as turns run, beside the events and the resource
+reports it stores as before. A worker fills them for the turns that have ended,
+those from before the update included, newest first: up to about 10,000 events every
+15 seconds, and one attempt per transaction. They take about as much space as the
+events of the same turns, so have that much free before the update. A turn that
+cannot be read is logged as `agent_trajectory_conversion_failed` and left without
+rows until the control plane starts again. No page reads the tables yet.
 
 ### Records stored by earlier builds
 
