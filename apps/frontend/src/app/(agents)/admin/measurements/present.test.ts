@@ -151,7 +151,7 @@ describe('names', () => {
       runLabel({ created_at: '2026-09-22T08:00:35Z', target: { host: 'rtx6000b-kata' } }),
     ).toBe('Sep 22, 4:00 AM EDT · rtx6000b-kata');
     expect(runLabel({ created_at: '2026-09-22T08:00:35Z', target: {} })).toBe(
-      'Sep 22, 4:00 AM EDT · all hosts',
+      'Sep 22, 4:00 AM EDT · all servers',
     );
   });
 });
@@ -221,7 +221,7 @@ describe('coverage', () => {
   it('states what each known scope covers and what it leaves out', () => {
     expect(coverageScope('server_request').label).toBe('Server request');
     expect(coverageScope('host_startup').basis).toMatch(/Runner-rooted/);
-    expect(coverageLine('server_request')).toMatch(/^Server request — /);
+    expect(coverageLine('server_request')).toMatch(/^Server request\. /);
   });
 
   it('keeps an unknown or absent scope visibly unknown', () => {
@@ -487,6 +487,29 @@ describe('timings', () => {
       'Terminal opening · create terminal',
       'File listing',
     ]);
+  });
+
+  it('says which samples a row is of, as far as they can be asked for', () => {
+    const narrows = (dims: Record<string, string | null>) =>
+      timingRows({
+        run_id: 'run-1',
+        groups: [group({ ...dims, group: { ...group().group, ...dims } })],
+      })[0].narrows;
+    expect(
+      narrows({ operation: 'files.list', request_kind: 'files.list', coverage_scope: null }),
+    ).toEqual({ operation: ['files.list'], request_kind: [], coverage_scope: [] });
+    expect(
+      narrows({
+        operation: 'terminal.open',
+        request_kind: 'terminal.create',
+        coverage_scope: 'browser_wait',
+      }),
+    ).toEqual({
+      operation: ['terminal.open'],
+      request_kind: ['terminal.create'],
+      coverage_scope: ['browser_wait'],
+    });
+    expect(narrows({ operation: null })).toBeNull();
   });
 
   it('adds only the dimensions that actually tell an operation’s rows apart', () => {

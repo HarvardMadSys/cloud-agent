@@ -37,5 +37,21 @@ export async function startProviderLink(proof: OwnerProof): Promise<string> {
   return started.authorization_url;
 }
 
+/** Whether the linked provider account serves this account's models. */
+export type ProviderModels = ApiSchemas['ProviderAccountResponse']['models'];
+
+export const getProviderModels = async (signal?: AbortSignal): Promise<ProviderModels> =>
+  (await getJson<ApiSchemas['ProviderAccountResponse']>('/v1/auth/provider/account', signal))
+    .models;
+
+/** Where the owner opens the account at the provider that their models use. */
+export async function openProviderAccount(proof: OwnerProof): Promise<string> {
+  const opened = await requestJson<ApiSchemas['ProviderRedirectResponse']>(
+    '/v1/auth/provider/open',
+    jsonRequest('POST', { password: proof.password, phone_code: proof.phone_code }),
+  );
+  return opened.authorization_url;
+}
+
 export const unlinkProvider = (proof: OwnerProof) =>
   send<AccountIdentity>('DELETE', '/provider', proof);

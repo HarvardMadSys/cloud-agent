@@ -1264,25 +1264,25 @@ can override who controls it. The page uses
 **Turn on** and **Turn off** under `measurements`.
 
 - **Turn on** asks what to measure (**Sandbox startup**, **Terminal opening**,
-  **File access**) and where (one online or draining host, or **All hosts**),
-  then collects until **Turn off**, whether or not the page stays open.
+  **File access**) and where (one online or draining server, or **All
+  servers**), then collects until **Turn off**, whether or not the page stays
+  open.
 - **Samples come only from real use.** Sandbox startup times each claimed turn
   from its claim to the prompt reaching the agent; the other two time opening a
   terminal and listing or opening files in a workspace. The switch starts no
   work of its own. One terminal interaction can store several samples.
 - **Turn off** stops selecting new operations. Measurements already under way
   finish, and stored samples stay.
-- **The status line is the stored configuration,** not what every process has
+- **On and Off are the stored configuration,** not what every process has
   applied. The control plane applies a change at once; each runner picks it up
-  at its next sync and passes it to its sandbox manager, so a host can take
+  at its next sync and passes it to its sandbox manager, so a server can take
   about 30 seconds to start collecting and about 5 seconds to stop. A runner
   that cannot reach the control plane keeps its last configuration until it
   can.
-- **No switch.** **Measurement set by deployment configuration** means the
-  control plane is in environment mode
-  (`AGENT_OPERATION_PROFILING_MODE=environment`): a static run descriptor
-  decides, and the deployment may still be collecting. **Measurement
-  unavailable** means profiling is disabled on the control plane
+- **No switch.** **Set by deployment configuration** means the control plane is
+  in environment mode (`AGENT_OPERATION_PROFILING_MODE=environment`): a static
+  run descriptor decides, and the deployment may still be collecting.
+  **Unavailable** means profiling is disabled on the control plane
   (`AGENT_OPERATION_PROFILING_MODE=disabled`, or an invalid value).
 
 ### The stages of every startup
@@ -5104,6 +5104,19 @@ saves is named after the provider, as a sign-in's is.
    whole setup ends within seven minutes, inside its claim. The claim is given back
    however the setup ends, only by the setup that holds it, and lapses after
    ten minutes if the control plane stopped in the middle.
+
+Where the [sign-in provider](local-accounts.md#signing-in-with-another-service)
+is the same service, its token address on the Base URL's origin, the owner's account
+there is also their linked one
+([design](../agents/specs/2026-12-29-separate-linked-accounts.md)). The
+provider's answer then names the account in an `identity_token`, and the setup
+links it. An owner who linked an account of their own is set up on that one. If
+they have not allowed it a key, the setup answers 409
+`model_account_permission_needed`, and they allow it in **Account settings**.
+Two more requests go to the provider, under the account creation address: `/link`
+binds the owner's handle to the account they just signed in to, and `/open`
+answers where they open an account a setup made. Usage before a link stays on
+the account it was made on.
 
 To turn it on, set **Account creation address** in the same section, and the
 **Application secret**. The URL must be on the inference Base URL's origin,

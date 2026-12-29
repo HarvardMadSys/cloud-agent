@@ -596,7 +596,9 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """
         ...
 
-    async def link_provider(self, *, account_id: str, subject: str, identity_key: str) -> bool:
+    async def link_provider(
+        self, *, account_id: str, subject: str, identity_key: str, proven: bool = True
+    ) -> bool:
         """Link an identity provider account its token proved to an active account without one.
 
         As a phone binding, linking never replaces or merges: an account linked

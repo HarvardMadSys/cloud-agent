@@ -169,7 +169,7 @@ test.describe('on a phone', () => {
     await expect(sidebar).not.toBeInViewport();
 
     await openWorkspace(page, 'Files');
-    const workspace = page.getByRole('dialog', { name: 'Task workspace' });
+    const workspace = page.getByRole('region', { name: 'Task workspace' });
     await workspace.getByRole('button', { name: 'src', exact: true }).click();
     const folder = workspace.getByRole('button', { name: 'Retry loading folder src' });
     await expect(folder).toBeVisible();
