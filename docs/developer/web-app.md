@@ -597,6 +597,17 @@ left to its page. Nothing is read ahead while the tab is hidden or the list is
 collapsed, or for a reader whose browser asks for little data
 (`tasksAhead.ts`, `useTasksAhead.ts`).
 
+A proxy in front of the service may limit the requests of a browser, and reading
+ahead must leave the page's own room. So it reads the next task only while there
+is room for it among 100 requests in 10 seconds, those of the page and of the
+browser's other tabs included. That is enough for one page, all its tasks and
+some clicks, so a click soon after a page has loaded finds its task read;
+several reloads or tabs in a row wait. After an answer with the status 429 it
+reads nothing ahead for a minute, and for a day it keeps to 24 requests in 10
+seconds. A row that the pointer rests on or presses is read at once in any case.
+The browser's own record of requests is what is counted, and the tabs share the
+count in its storage (`readsPace.ts`).
+
 A reader who clicks quickly through the list passes most tasks. On a task
 opened within 700 ms of the one before, the page shows its copy at once and
 waits 300 ms before it reads the task again, or reads what stands beside the
