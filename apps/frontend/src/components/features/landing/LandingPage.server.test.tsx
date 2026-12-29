@@ -138,16 +138,15 @@ describe('the server-rendered home page in the browser', () => {
     const labels = (cell: Element) =>
       [...cell.querySelectorAll('button')].map((button) => button.textContent);
 
-    // The steps and features as they first show, laid out but not drawn, and
+    // The steps as they first show, laid out but not drawn, and
     // out of reach of a pointer, the keyboard and a screen reader.
     const placeholder = html.querySelector('[data-demo="controls-placeholder"]');
     expect(placeholder).not.toBeNull();
     expect(placeholder).toHaveAttribute('aria-hidden', 'true');
     expect(placeholder).toHaveClass('invisible');
     const held = labels(placeholder!);
-    expect(held).toHaveLength(5);
+    expect(held).toHaveLength(3);
     expect(held[0]).toContain('Give it a task');
-    expect(held[3]).toContain('Auto-memory');
 
     await act(async () => {
       root = hydrateRoot(html, page(request));
@@ -155,7 +154,6 @@ describe('the server-rendered home page in the browser', () => {
     expect(html.querySelector('[data-demo="controls-placeholder"]')).toBeNull();
     const controls = html.querySelector('[data-demo="controls"]');
     expect(controls).not.toBeNull();
-    expect(controls!.querySelector('[role="group"][aria-label="Watch a feature"]')).not.toBeNull();
     expect(labels(controls!)).toEqual(held);
   });
 
