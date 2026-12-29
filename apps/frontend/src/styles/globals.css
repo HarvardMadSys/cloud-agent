@@ -581,6 +581,11 @@
     border-color: rgb(var(--ui-border-strong) / 0.75);
   }
 
+  /* A field that holds a command, a path or a script. */
+  .ui-input-code {
+    @apply font-mono text-xs;
+  }
+
   textarea.ui-input {
     @apply block resize-y py-1.5;
   }
@@ -2113,9 +2118,16 @@
   }
 
   /* Keeps mobile Safari from zooming when a field is focused. */
+  /* 16px text keeps mobile Safari from zooming when a field is focused. A size set by a utility
+     beats this one, so a field smaller for a mouse says so in a class above. */
   @media (pointer: coarse) and (max-width: 767px) {
-    .ui-input {
+    .ui-input,
+    .account-form .ui-input {
       font-size: 16px;
+    }
+
+    .ui-input-code {
+      line-height: 1.25rem;
     }
   }
 }
