@@ -377,10 +377,10 @@ class McpHost:
     def __init__(
         self,
         *,
-        policy: EgressPolicy | None = None,
+        policy: Callable[[], EgressPolicy] | None = None,
         limits: HostLimits | None = None,
     ) -> None:
-        self._policy = policy or protected_policy()
+        self._policy = policy or protected_policy
         self._limits = limits or HostLimits()
         self._pictures = picture_lane()
         #: Held while a picture from a chat's sandbox is made smaller, so that no chat has two turns.
@@ -501,12 +501,18 @@ class McpHost:
             await self._close(key)
 
     async def reap_inactive(self, is_live: Callable[[SessionKey], Awaitable[bool]]) -> int:
-        """Release ended members without closing a concurrently replaced session."""
+        """Release ended members, and sessions with a server the policy has come to refuse.
+
+        Either ends the calls that still run in the session. One replaced meanwhile is left alone.
+        """
 
         async def reap(session: Session) -> int:
             try:
                 async with asyncio.timeout(SESSION_CHECK_TIMEOUT_S):
-                    live = await is_live(session.key)
+                    live = (
+                        await is_live(session.key)
+                        and not await session.transport.refused_by_policy()
+                    )
                 if live and (session.reusable or session.busy):
                     return 0
                 async with asyncio.timeout(SESSION_CHECK_TIMEOUT_S):
@@ -521,7 +527,8 @@ class McpHost:
                         await session.aclose()
                 return 1
             except Exception:
-                # A failed authority lookup is not evidence of revocation.
+                # A failed authority lookup is not evidence of revocation, nor is a slow name lookup
+                # evidence of a refusal.
                 logger.warning("agent_mcp_session_reap_failed", exc_info=True)
                 return 0
 

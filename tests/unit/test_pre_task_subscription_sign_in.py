@@ -12,6 +12,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from tests.support.process_backend import ProcessBackend
 
 from cloud_agent import settings
 from cloud_agent.api import kept_logins as kept_logins_api
@@ -21,7 +22,7 @@ from cloud_agent.api.deps import get_storage
 from cloud_agent.application.kept_logins import sign_in_host_candidates
 from cloud_agent.domain.subscriptions import enabled_key
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.container.sandbox import ProcessBackend, TerminalProcess
+from cloud_agent_host.container.sandbox import TerminalProcess
 from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
 from cloud_agent_host.kept_logins import KeptLoginCopy
 from cloud_agent_host.sandbox_manager import create_app as create_sandbox_manager_app

@@ -1,13 +1,13 @@
 import { listTime } from '@/components/features/admin/list/listTime';
-import { useLocale } from '@/components/providers/LocaleProvider';
-import { dateTime, Time } from '../shared';
+import { Time } from '../shared';
+import { useListTimeWords } from './listWords';
 
 /** A time in a list, short; its zone and UTC are on hover. */
 export function ListedTime({ value }: { value: string | null | undefined }) {
-  const { locale } = useLocale();
+  const words = useListTimeWords();
   return (
-    <Time value={value} locale={locale}>
-      {locale === 'en' ? listTime(value) : dateTime(value, { locale, form: 'minute' })}
+    <Time value={value} locale={words.locale}>
+      {listTime(value, undefined, words)}
     </Time>
   );
 }

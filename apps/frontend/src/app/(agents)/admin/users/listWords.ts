@@ -1,10 +1,18 @@
 import { useMemo } from 'react';
+import type { ListTimeWords } from '@/components/features/admin/list/listTime';
 import type { ListWords } from '@/components/features/admin/list/listWords';
-import { useT } from '@/components/providers/LocaleProvider';
+import { useLocale, useT } from '@/components/providers/LocaleProvider';
+
+/** How Users says a short time, in a list or outside one. */
+export function useListTimeWords(): ListTimeWords {
+  const { locale, t } = useLocale();
+  return useMemo(() => ({ locale, unavailable: t('adminAccounts.list.unavailable') }), [locale, t]);
+}
 
 /** What the lists of Users say by themselves, in the administrator's language. */
 export function useUsersListWords(): ListWords {
   const t = useT();
+  const time = useListTimeWords();
   return useMemo(
     () => ({
       filter: t('adminAccounts.list.filter'),
@@ -21,9 +29,10 @@ export function useUsersListWords(): ListWords {
       loading: (what) => t('adminAccounts.list.loading', { what }),
       failed: (what) => t('adminAccounts.list.failed', { what }),
       noMatch: (what) => t('adminAccounts.list.noMatch', { what }),
-      stale: (time) => t('adminAccounts.list.stale', { time }),
+      stale: (at) => t('adminAccounts.list.stale', { time: at }),
+      time,
     }),
-    [t],
+    [t, time],
   );
 }
 

@@ -11,11 +11,11 @@ from types import SimpleNamespace
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.owners import connection_access
+from tests.support.process_backend import ProcessBackend
 from tests.unit.test_runner_host_service import FakeHeartbeat, service as service
 
 from cloud_agent_host import storage_admission
 from cloud_agent_host.claimed_job import ClaimedJob
-from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.host_capacity import StorageMissing, StorageSample
 from cloud_agent_host.service import host_service, local_settings, runner_stop
 from cloud_agent_host.service.host_runtime import HANDOVER_DECLINED, encode_turn

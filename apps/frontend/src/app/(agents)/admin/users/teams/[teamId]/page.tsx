@@ -4,7 +4,7 @@
 // use Agent shows why in place of the plain membership, and an owner who cannot is said first.
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { ListArea } from '@/components/features/admin/list/ListHead';
 import { ListTable, RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
@@ -126,6 +126,7 @@ function memberColumns(t: Translator): ListColumn<AdminTeamMember>[] {
 function Members({ detail }: { detail: AdminTeamDetail }) {
   const t = useT();
   const { team, members, departed_member_count: gone } = detail;
+  const columns = useMemo(() => memberColumns(t), [t]);
   const active = members.filter((member) => member.state === 'active');
   const departed = members.filter((member) => member.state !== 'active');
   return (
@@ -149,7 +150,7 @@ function Members({ detail }: { detail: AdminTeamDetail }) {
           name="admin:team-members"
           label={t('adminTeams.members')}
           what={t('adminTeams.what.members')}
-          columns={memberColumns(t)}
+          columns={columns}
           rowKey={memberKey}
           rows={[...active, ...departed]}
           loading={false}
@@ -239,6 +240,7 @@ function eventColumns(t: Translator): ListColumn<AdminTeamAuditEvent>[] {
 function History({ page, list }: { page: TeamRead; list: CursorPages<TeamRead> }) {
   const t = useT();
   const words = useMoreWords(t('adminTeams.what.events'));
+  const columns = useMemo(() => eventColumns(t), [t]);
   return (
     <Section id="team-history" title={t('adminTeams.history')}>
       <ListArea>
@@ -246,7 +248,7 @@ function History({ page, list }: { page: TeamRead; list: CursorPages<TeamRead> }
           name="admin:team-history"
           label={t('adminTeams.history')}
           what={t('adminTeams.what.events')}
-          columns={eventColumns(t)}
+          columns={columns}
           rowKey={eventKey}
           rows={page.events}
           loading={false}

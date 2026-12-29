@@ -8,9 +8,10 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import error_detail
 from cloud_agent.domain.cursors import decode_cursor
@@ -56,15 +57,10 @@ class _UsageRangeStorage(Protocol):
     owner_usage: OwnerUsageQueries
 
 
-def _no_store(response: Response) -> None:
-    """Current use and an owner's history must not outlive the read."""
-    response.headers["Cache-Control"] = "no-store"
-
-
 router = APIRouter(
     prefix="/v1/agent/usage",
     tags=["usage"],
-    dependencies=[Depends(_no_store)],
+    dependencies=[Depends(never_cached)],
 )
 
 RANGE_QUERY = Query(

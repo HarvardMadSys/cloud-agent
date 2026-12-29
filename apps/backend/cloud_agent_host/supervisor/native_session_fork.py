@@ -37,6 +37,7 @@ from cloud_agent_host.supervisor.shared_session_state import (
     _Group,
     _Member,
 )
+from cloud_agent_shared.fork_prompt import ForkPrompt
 from cloud_agent_shared.interrupted_runs import NumberedTurns
 
 if TYPE_CHECKING:
@@ -98,6 +99,7 @@ NativeForker = Callable[
         ResidentLaunch,
         int,
         NumberedTurns | None,
+        ForkPrompt | None,
     ],
     str,
 ]
@@ -138,12 +140,14 @@ class ForkService:
         target_launch: ResidentLaunch,
         start_seq: int | None = None,
         numbered: NumberedTurns | None = None,
+        prompt: ForkPrompt | None = None,
         copy: CopyRequest | None = None,
     ) -> NativeSessionForkResult:
         """Fork immediately, then prove the child live before returning.
 
         ``start_seq`` is the fence the control plane took for the Fork, and
-        ``numbered`` the numbers of the source's turns, if it sent them. With ``copy`` the
+        ``numbered`` the numbers of the source's turns, if it sent them, and
+        ``prompt`` the turn's own. With ``copy`` the
         child gets a sandbox of its own.
         """
         with self._state.lock:
@@ -173,6 +177,7 @@ class ForkService:
                         source_native_session_id=source_native_session_id,
                         source_native_turn_no=source_native_turn_no,
                         numbered=numbered,
+                        prompt=prompt,
                         target_thread_id=target_thread_id,
                         target_slot_id=target_slot_id,
                         source_launch=source_launch,
@@ -327,6 +332,7 @@ class ForkService:
         source_native_session_id: str,
         source_native_turn_no: int,
         numbered: NumberedTurns | None,
+        prompt: ForkPrompt | None,
         target_thread_id: str,
         target_slot_id: int,
         source_launch: ResidentLaunch,
@@ -413,6 +419,7 @@ class ForkService:
             replace(target_launch, native_session_id=None),
             source_native_turn_no,
             numbered,
+            prompt,
         )
         # Some HTTP-backed CLIs persist the child, then close the server that
         # handled the fork request; the source must stay resident too.

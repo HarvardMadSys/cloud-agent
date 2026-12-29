@@ -143,6 +143,24 @@ describe('the list of announcements', () => {
     expect(cell(first, 2)).toHaveTextContent('已安排');
   });
 
+  it('names the day of kept rows in Chinese too', async () => {
+    answer([entry()]);
+    render(
+      <LocaleProvider>
+        <LanguageMenu />
+        <AnnouncementsPage />
+      </LocaleProvider>,
+    );
+    await rowOf('Upgrade');
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 86_400_000);
+    vi.mocked(admin.listMail).mockRejectedValueOnce(new Error('The list failed.'));
+    fireEvent.click(await screen.findByRole('button', { name: '刷新' }));
+    expect(
+      await screen.findByText(/^无法刷新。当前显示 昨天 \d\d:\d\d 的内容。$/),
+    ).toBeInTheDocument();
+  });
+
   it('keeps the page of the list in the address', async () => {
     answer([entry()], 60);
     render(<AnnouncementsPage />);

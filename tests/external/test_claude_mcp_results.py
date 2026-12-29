@@ -84,7 +84,7 @@ async def test_claude_receives_github_results_through_the_relay(
     monkeypatch.setenv("AGENT_MCP_ALLOW_PRIVATE_TARGETS", "1")
     monkeypatch.setenv("AGENT_MCP_ALLOW_PLAIN_HTTP", "1")
     monkeypatch.setattr(mcp_relay.web_search, "configured", lambda: False)
-    actual_host = McpHost(policy=policy_from_environment())
+    actual_host = McpHost(policy=policy_from_environment)
     monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", actual_host)
     result = {"structuredContent": value}
     if with_text:

@@ -2,7 +2,7 @@
 // Admin → Users → Announcements → one message: when it went or goes, to whom, and what became of it
 // at each address. One that has not gone yet can be cancelled, which is asked once.
 import { useParams } from 'next/navigation';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { ListArea } from '@/components/features/admin/list/ListHead';
 import { ListTable, RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
@@ -21,6 +21,7 @@ import {
   type MailEntry,
   type MailRecipient,
 } from '@/lib/api/accountAdmin';
+import type { Translator } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
 import { AccountName, useShownNames } from '../../../accountNames';
 import { AdminPage } from '../../../AdminPage';
@@ -88,28 +89,12 @@ function MessageFacts({ entry }: { entry: MailEntry }) {
 
 const keyOf = (row: MailRecipient) => row.account_id;
 
-function People({
-  rows,
-  cancelled,
-  total,
-  offset,
-  onMove,
-  loading,
-  error,
-  onRetry,
-}: {
-  rows: MailRecipient[] | null;
-  cancelled: boolean;
-  total: number;
-  offset: number;
-  onMove: (offset: number) => void;
-  loading: boolean;
-  error: string | null;
-  onRetry: () => void;
-}) {
-  const { t } = useLocale();
-  const shownAs = useShownNames((rows ?? []).map(keyOf));
-  const columns: ListColumn<MailRecipient>[] = [
+function columnsOf(
+  t: Translator,
+  shownAs: ReturnType<typeof useShownNames>,
+  cancelled: boolean,
+): ListColumn<MailRecipient>[] {
+  return [
     {
       key: 'person',
       label: t('adminAccounts.mail.person'),
@@ -138,6 +123,30 @@ function People({
       ),
     },
   ];
+}
+
+function People({
+  rows,
+  cancelled,
+  total,
+  offset,
+  onMove,
+  loading,
+  error,
+  onRetry,
+}: {
+  rows: MailRecipient[] | null;
+  cancelled: boolean;
+  total: number;
+  offset: number;
+  onMove: (offset: number) => void;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}) {
+  const { t } = useLocale();
+  const shownAs = useShownNames((rows ?? []).map(keyOf));
+  const columns = useMemo(() => columnsOf(t, shownAs, cancelled), [t, shownAs, cancelled]);
   return (
     <Section id="mail-people" title={t('adminAccounts.mail.people')}>
       <ListArea>

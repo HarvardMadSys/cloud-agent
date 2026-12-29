@@ -113,9 +113,12 @@ export function FilterButton({ filters }: { filters: ListFilter[] }) {
 /** What the list is held to, each with the button that ends it. */
 export function AppliedFilters({
   filters,
+  searching = false,
   onClear,
 }: {
   filters: ListFilter[];
+  /** The list is held to a search too, which `onClear` ends with the filters. */
+  searching?: boolean;
   onClear?: () => void;
 }) {
   const words = useListWords();
@@ -134,7 +137,7 @@ export function AppliedFilters({
           {filter.applied}
         </AppliedFilter>
       ))}
-      {onClear && applied.length > 1 ? (
+      {onClear && applied.length + Number(searching) > 1 ? (
         <Button look="ghost" size="sm" onClick={onClear} className="!px-2">
           {words.clearFilters}
         </Button>
