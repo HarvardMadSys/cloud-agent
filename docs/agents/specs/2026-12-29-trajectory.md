@@ -155,6 +155,8 @@ An earlier draft updated the spans in place and kept no log. It was simpler by o
 
 The log and the spans are written in one transaction, so they cannot disagree. One function, `apply(span, record)`, says what a record does to a span. The control plane uses it to write, the conversion of old turns uses it, and shared examples hold the browser's copy to it.
 
+**One writer sends a host's records, in order.** A record of a span comes before its opening only if the opening was lost.
+
 **A record that does not fit never fails anything.** An `end` for a span that was never opened makes a span that says so. A second `end` stays in the log, and the first one counts.
 
 ## Storage
