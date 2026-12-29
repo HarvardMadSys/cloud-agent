@@ -128,7 +128,7 @@ export const landingZhCN: Record<keyof typeof landingEn, string> = {
   'landing.demo.agentability.prompt':
     '目标：把重复的重试逻辑抽成一个公共辅助函数。\n要求：每个调用处的行为保持不变。\n成功标准：测试证明它何时能恢复、何时会放弃。',
   'landing.demo.agentability.answer':
-    '三个调用处现在共用 `withRetry`，行为与之前一致。测试证明它在 3 次尝试后会放弃；按你的记忆，`make check` 也已通过。',
+    '三个调用处现在共用 `withRetry`，行为与之前一致。测试证明它能在两次失败后恢复，并在 3 次尝试后放弃；按你的记忆，`make check` 也已通过。',
   'landing.demo.agentability.caption1': '先写个粗略的草稿，「改进提示词」把它变成清楚的请求。',
   'landing.demo.agentability.caption2': '这次换成 OpenCode，它已经知道你告诉 Claude Code 的规则。',
   'landing.demo.agentability.caption3': '对照你的要求，检查结果。',

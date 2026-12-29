@@ -16,7 +16,7 @@ import {
   type DemoFrame,
   type DemoStage,
 } from './demoScript';
-import { HOLD_MS } from './useDemoPlayer';
+import { FIRST_PLAY_MS, HOLD_MS, SETTLE_MS } from './useDemoPlayer';
 import { held } from '@/test/heldRequest';
 import { authOptions } from '@/test/accounts';
 
@@ -52,7 +52,8 @@ const thinking = () => [
 const CHOSEN_STARTS = 700;
 /** When the first example has played to its end and been held, and the second is next. */
 const SECOND_CHOSEN =
-  1060 +
+  SETTLE_MS +
+  FIRST_PLAY_MS +
   STAGES.reduce<number>((sum, stage) => sum + stageDuration(EXAMPLES[0], stage), 0) +
   HOLD_MS;
 
@@ -573,6 +574,17 @@ describe('the signed-out home page', () => {
       await advance(100);
       expect(playing()).toBe(0);
       const see = screen.getByRole('button', { name: 'See it work' });
+      // Out of view, the first task is brought into view, not passed over.
+      const scroll = vi.fn();
+      demo().scrollIntoView = scroll;
+      const place = vi
+        .spyOn(demo(), 'getBoundingClientRect')
+        .mockReturnValue({ top: window.innerHeight, bottom: window.innerHeight + 400 } as DOMRect);
+      fireEvent.click(see);
+      await advance(100);
+      expect(scroll).toHaveBeenCalledOnce();
+      expect(playing()).toBe(0);
+      place.mockRestore();
       for (const next of [1, 0]) {
         fireEvent.click(see);
         await advance(100);

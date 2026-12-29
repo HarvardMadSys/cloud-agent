@@ -136,7 +136,7 @@ export const landingEn = english({
   'landing.demo.agentability.prompt':
     'Objective: pull the duplicated retry logic into one shared helper.\nRequirements: every caller keeps its current behavior.\nSuccess criteria: tests show when it recovers and when it gives up.',
   'landing.demo.agentability.answer':
-    'Three callers now share `withRetry` and behave as before. Tests show it gives up after 3 attempts, and as your memory asks, `make check` passes.',
+    'Three callers now share `withRetry` and behave as before. Tests show it recovers from two failures and gives up after 3 attempts. As your memory asks, `make check` passes.',
   'landing.demo.agentability.caption1':
     'Start with a rough draft. Improve prompt turns it into a clear request.',
   'landing.demo.agentability.caption2':

@@ -211,7 +211,7 @@ export const EXAMPLES: DemoExample[] = [
       },
     ],
     answer:
-      'Three callers now share `withRetry` and behave as before. Tests show it gives up after 3 attempts, and as your memory asks, `make check` passes.',
+      'Three callers now share `withRetry` and behave as before. Tests show it recovers from two failures and gives up after 3 attempts. As your memory asks, `make check` passes.',
     tree: [
       { name: 'src/client/', depth: 0, folder: true },
       { name: 'request.ts', depth: 1 },
