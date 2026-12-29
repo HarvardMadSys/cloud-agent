@@ -321,6 +321,7 @@ def _run_shared_boundary_case(
     thread_sandbox=None,
     heart=None,
     job_changes=None,
+    startup=None,
 ):
     backend = ContainerBackend(image="img")
     monkeypatch.setattr(backend, "version_stamp", _stamp)
@@ -405,6 +406,7 @@ def _run_shared_boundary_case(
         host="host-a",
         finish_attempt=finish,
         measurement=measurement,
+        startup=startup,
     )
 
     return result, control, supervisor, finish

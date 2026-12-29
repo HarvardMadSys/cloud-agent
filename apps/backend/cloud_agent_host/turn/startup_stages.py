@@ -47,6 +47,28 @@ def startup_path(container_action: str, resident_action: str) -> str:
     return "unknown"
 
 
+def startup_facts(
+    container_action: str,
+    resident_action: str,
+    *,
+    kept_prepared: bool,
+    has_context: bool,
+    imported_base: bool,
+) -> dict[str, str]:
+    """What a startup did to the container, the agent's process and the workspace, and its path."""
+    workspace_action = "base_import" if imported_base else "reuse"
+    if not has_context:
+        workspace_action = "prepare"
+    if kept_prepared:
+        workspace_action = "keep_prepared"
+    return {
+        "container_action": container_action,
+        "resident_action": resident_action,
+        "startup_path": startup_path(container_action, resident_action),
+        "workspace_action": workspace_action,
+    }
+
+
 class StartupStages:
     """The startup of one turn: from its claim until the prompt has reached the agent.
 
@@ -72,10 +94,10 @@ class StartupStages:
         self._over = False
         # The clone tells of itself from its own thread.
         self._telling = threading.Lock()
-        claim = claimed if isinstance(claimed, dict) else {}
-        self._tell({"began": STARTUP}, at=_moment(claim.get("started_at")))
-        if claim:
-            self._tell({"within": STARTUP, "stages": [claim]})
+        began = _moment(claimed.get("started_at")) if isinstance(claimed, dict) else None
+        self._tell({"began": STARTUP}, at=began)
+        if began is not None:
+            self._tell({"within": STARTUP, "stages": [claimed]})
 
     def send_with(self, control: ControlPlane, job: ClaimedJob) -> None:
         """Tell of the startup through ``control``, if the control plane reads its stages."""
@@ -144,6 +166,11 @@ class StartupStages:
         how = {"state": state} if state != "done" else {}
         facts = {"facts": self._facts} if self._facts else {}
         self._tell({"ended": STARTUP, **how, **facts}, last=True)
+
+    def leave(self) -> None:
+        """Tell no more. The lease is lost, and the control plane reads an open stage as lost."""
+        with self._telling:
+            self._over = True
 
     def _tell_steps(self) -> None:
         self.tell(self._log.take())

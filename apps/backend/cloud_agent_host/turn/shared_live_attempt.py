@@ -111,7 +111,7 @@ from cloud_agent_host.turn.startup_requests import (
     unanswered_goes_back,
     unserved,
 )
-from cloud_agent_host.turn.startup_stages import StartupStages, startup_path
+from cloud_agent_host.turn.startup_stages import StartupStages, startup_facts
 from cloud_agent_host.turn.subscription_models import report_refused_start_models
 from cloud_agent_host.turn.turn_stream import (
     _reportable_turn_resources,
@@ -432,7 +432,7 @@ class _SharedLiveAttempt:
                 gid=self.manager.backend.gid,
                 max_bytes=source_import_max_bytes(self.settings),
                 # A temporary workspace has nothing to clone.
-                **({"timed": self.startup.clone()} if job.repo or job.repositories else {}),
+                timed=self.startup.clone() if job.repo or job.repositories else None,
             )
         self.snapshot, self.snapshot_outcome = _choose_environment_snapshot(
             job,
@@ -1051,18 +1051,13 @@ class _SharedLiveAttempt:
             stage="resident_start",
             response=resident_descriptor,
         )
-        facts = {
-            "container_action": self.startup_container_action,
-            "resident_action": resident_action,
-            "startup_path": startup_path(self.startup_container_action, resident_action),
-            "workspace_action": (
-                "keep_prepared"
-                if self.kept_prepared
-                else "prepare"
-                if not self.has_context
-                else ("base_import" if self.imported_base else "reuse")
-            ),
-        }
+        facts = startup_facts(
+            self.startup_container_action,
+            resident_action,
+            kept_prepared=self.kept_prepared,
+            has_context=self.has_context,
+            imported_base=bool(self.imported_base),
+        )
         self.startup.learn(**facts)
         if self.measurement is not None:
             operation_profiling.set_attributes(
@@ -1347,6 +1342,7 @@ class _SharedLiveAttempt:
 
     def _end_without_lease(self) -> int:
         self.workspace_prepared = False  # no marker without the lease
+        self.startup.leave()
         self.failure_detail = "attempt lease lost during shared live execution"
         operation_profiling.finish(self.measurement, outcome="lease_lost", failure_stage=self.stage)
         return 3
