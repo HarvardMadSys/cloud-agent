@@ -80,7 +80,6 @@ async def _end_turn(store: Storage, claim: dict) -> None:
         job_id=claim["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="failed",
         detail="ended so the removal can finish",
     )

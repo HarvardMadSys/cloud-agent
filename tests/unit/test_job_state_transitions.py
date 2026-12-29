@@ -39,8 +39,8 @@ SITES = (
     (CLAIMS, "_start_attempt", {QUEUED}, {RUNNING}),
     # ``WHERE ... state = 'running'``: back to the queue, or cancelled.
     (LEDGER, "_hand_back", {RUNNING}, {QUEUED, CANCELLED}),
-    # Every caller of ``transition`` passes ``from_states=(RUNNING,)``, and it
-    # refuses a state that is not terminal.
+    # ``WHERE ... state = 'running'``: the rule refuses a state that is not
+    # terminal.
     (LEDGER, "_write_finished_turn", {RUNNING}, TERMINAL),
     # The reaper: one statement for every end -- an indeterminate or
     # settled-but-unfinished turn, a restore out of attempts, a cancel, a

@@ -72,7 +72,6 @@ def _finish(scene: _Scene, state: str, **other: Any) -> Callable[[Any], Awaitabl
         "job_id": scene.turn["id"],
         "attempt_id": scene.claim["attempt_id"],
         "lease_generation": scene.claim["lease_generation"],
-        "from_states": ("running",),
         "state": state,
     }
 

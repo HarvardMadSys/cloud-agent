@@ -110,7 +110,6 @@ class Finished:
     attempt_id: int
     #: The lease, asked again by the statement that ends the turn.
     lease_generation: int
-    from_states: tuple[str, ...]
     #: One of ``TERMINAL_STATES``.
     state: str
     detail: str | None = None
@@ -378,24 +377,23 @@ async def _write_finished_turn(conn: Any, cause: Finished, ending: Ending) -> An
         f"""
         UPDATE agent_jobs j
         SET state = $4, detail = $5,
-            base_sha = COALESCE(j.base_sha, $7),
+            base_sha = COALESCE(j.base_sha, $6),
             updated_at = NOW()
         WHERE j.id = $1
-          AND j.state = ANY($3::text[])
+          AND j.state = 'running'
           AND j.current_attempt_id = $2
           AND EXISTS (
                 SELECT 1 FROM agent_attempts a
-                WHERE {leased_attempt_sql("$2", "$6")}
+                WHERE {leased_attempt_sql("$2", "$3")}
           )
         RETURNING j.id, j.thread_id, j.goal_id, j.goal_revision,
                   j.turn_source, j.parent_job_id
         """,
         cause.job_id,
         cause.attempt_id,
-        list(cause.from_states),
+        cause.lease_generation,
         ending.state,
         ending.detail,
-        cause.lease_generation,
         cause.base_sha,
     )
 

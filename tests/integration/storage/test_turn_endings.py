@@ -280,7 +280,6 @@ class _Scene:
             job_id=self.turn["id"],
             attempt_id=self.claim["attempt_id"],
             lease_generation=self.claim["lease_generation"],
-            from_states=("running",),
             to_state=state,
             detail=detail,
             **said,

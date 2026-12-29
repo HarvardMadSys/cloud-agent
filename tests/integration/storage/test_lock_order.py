@@ -764,7 +764,7 @@ async def test_a_turns_end_gives_its_slot_back_after_writing_the_group(
         if ended_by == "release_claim":
             return commands.release_claim(**fence, reason="sandbox_restore_failed")
         if ended_by == "transition":
-            return commands.transition(**fence, from_states=("running",), to_state="failed")
+            return commands.transition(**fence, to_state="failed")
         return commands.reap_expired()
 
     ending = None

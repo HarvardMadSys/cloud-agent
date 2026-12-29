@@ -47,7 +47,7 @@ from cloud_agent.application.ssh_servers import push_ssh_access
 from cloud_agent.application.turn_claim import ClaimStorage, hand_over_claim
 from cloud_agent.attachments.models import AttachmentView
 from cloud_agent.domain.errors import Refused, Unavailable
-from cloud_agent.domain.execution import FAILED, QUEUED, RUNNING, TERMINAL_STATES, LeaseLost
+from cloud_agent.domain.execution import FAILED, QUEUED, TERMINAL_STATES, LeaseLost
 from cloud_agent.domain.goals import GoalReportEnvelope
 from cloud_agent.domain.reservation_refusals import ReservationDeferred
 from cloud_agent.goals.controller import continue_after_finish
@@ -1280,7 +1280,6 @@ async def worker_finish(
         ok = await job_store.attempt_commands.transition(
             job_id=job_id,
             **claims,
-            from_states=(RUNNING,),
             to_state=body.state,
             detail=body.detail,
             base_sha=body.base_sha,
