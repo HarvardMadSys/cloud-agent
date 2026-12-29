@@ -86,7 +86,6 @@ if TYPE_CHECKING:
     import asyncpg
 
     from cloud_agent.ports import (
-        AgentMemoryRepository,
         AttachmentRepository,
         AttemptCommands,
         AttemptSummaries,
@@ -185,7 +184,7 @@ class Storage:
         self._subscriptions(pool)
         self.operator_models: OperatorModelRepository = PostgresOperatorModelRepository(pool)
         self.work_insights = PostgresWorkInsightsRepository(pool)
-        self.agent_memory: AgentMemoryRepository = PostgresAgentMemoryRepository(pool)
+        self.agent_memory = PostgresAgentMemoryRepository(pool)
         self.user_profile = PostgresUserProfileRepository(pool)
         self.teams = PostgresTeamRepository(pool)
         self.team_admin = PostgresTeamAdminQueries(pool)

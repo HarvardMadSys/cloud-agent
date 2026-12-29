@@ -231,7 +231,7 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
     ),
     Loop(
         name="agent_memory_task",
-        run=lambda needs: agent_memory.maintain_agent_memories(needs.storage.agent_memory),
+        run=lambda needs: agent_memory.maintain_agent_memories(needs.storage),
         interval=agent_memory.PURGE_INTERVAL_S,
         stop_place=16,
         shares=None,

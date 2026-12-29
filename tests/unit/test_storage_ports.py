@@ -48,7 +48,6 @@ PORTS_DIR = PRODUCTION / "ports"
 PORTS_TO_FOLD = {
     "admin_runs",
     "admin_usage",
-    "agent_memory",
     "attachments",
     "attempt_commands",
     "attempt_summaries",
