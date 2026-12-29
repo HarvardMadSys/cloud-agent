@@ -21,14 +21,20 @@ KEPT = f"test-retained-running:{OLD}"
 
 
 def _image_store(
-    tmp_path: Path, *, lost: bool = False, tag_fails: bool = False, build_fails: bool = False
+    tmp_path: Path,
+    *,
+    lost: bool = False,
+    lookup_fails: bool = False,
+    tag_fails: bool = False,
+    build_fails: bool = False,
+    turn_starts: bool = True,
 ) -> dict[str, str]:
     """A host whose Docker keeps an image only while a tag names it.
 
     ``tags`` holds one ``<tag> <id>`` line per tag. Every command the image store does
     not answer goes to the ordinary fake.
     """
-    env = _host(tmp_path, sandbox_manager_running=True)
+    env = _host(tmp_path, turn_starts=turn_starts)
     _add_required_host_paths(env, tmp_path)
     env["AGENT_DEPLOYMENT_SHA"] = "target-sha"
     env["COMPOSE_PROJECT"] = "test-retained"
@@ -47,7 +53,11 @@ case "$*" in
     sed -i '/^test-retained-runner:latest /d' "$tags"
     echo 'test-retained-runner:latest {NEW}' >> "$tags" ;;
   'container inspect --format {{{{.Image}}}} '*) echo 'sha256:{OLD}' ;;
-  'image inspect '*) grep -q " ${{3#sha256:}}$" "$tags" ;;
+  'image inspect '*)
+    {"echo 'Cannot connect to the Docker daemon' >&2; exit 1" if lookup_fails else ":"}
+    grep -q " ${{3#sha256:}}$" "$tags" && exit 0
+    echo "Error response from daemon: No such image: $3" >&2
+    exit 1 ;;
   'image tag '*)
     {"exit 1" if tag_fails else ":"}
     grep -q " ${{3#sha256:}}$" "$tags" || exit 1
@@ -116,6 +126,25 @@ def test_a_serving_image_that_cannot_be_kept_stops_the_rollout_before_the_build(
     assert result.returncode != 0
     assert "could not keep the image" in result.stderr
     assert not _built(tmp_path)
+
+
+def test_a_failed_image_lookup_is_not_read_as_an_image_already_gone(tmp_path: Path) -> None:
+    result = _run(_image_store(tmp_path, lookup_fails=True), "prepare")
+
+    assert result.returncode != 0
+    assert "Cannot connect to the Docker daemon" in result.stderr
+    assert not _built(tmp_path)
+
+
+def test_an_activation_that_fails_its_checks_keeps_the_image(tmp_path: Path) -> None:
+    env = _image_store(tmp_path, turn_starts=False)
+    env["SHARED_READY_TIMEOUT"] = "1"
+
+    result = _run(env, "up")
+
+    assert result.returncode != 0
+    assert "deployment readiness check failed" in result.stderr
+    assert _tags(tmp_path)[KEPT] == OLD
 
 
 def test_a_serving_image_already_gone_does_not_block_the_repairing_rollout(tmp_path: Path) -> None:

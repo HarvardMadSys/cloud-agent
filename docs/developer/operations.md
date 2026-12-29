@@ -3486,7 +3486,8 @@ On a host, activation:
    manager run from keep a tag of their own, `<COMPOSE_PROJECT>-running:<id>`,
    until step 3 has replaced them: the network guard starts helpers from them,
    and stops every running sandbox when it cannot. Do not remove these tags
-   during an update;
+   during an update. An update that fails can leave them; the next one that
+   succeeds removes them;
 2. stops the old runner gracefully, with no time limit: it stops claiming and
    waits for every admitted turn to finish, while the sandbox manager and
    tunnels stay up. A turn that only [waits for its owner to sign

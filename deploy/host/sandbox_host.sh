@@ -650,7 +650,7 @@ pull_published_sandbox_image() {
 running_image_repository() { printf '%s' "${COMPOSE_PROJECT}-running"; }
 
 keep_running_images() {
-  local service ids container image
+  local service ids container image error
   for service in runner sandbox-manager; do
     ids="$(compose ps -q "$service")" \
       || die "could not resolve the running ${service} containers; refusing to replace the image they use"
@@ -658,7 +658,9 @@ keep_running_images() {
       [[ -n "$container" ]] || continue
       image="$(docker container inspect --format '{{.Image}}' "$container")" \
         || die "could not read the image of ${service} container ${container}; refusing to replace it"
-      if ! docker image inspect "$image" >/dev/null 2>&1; then
+      if ! error="$(docker image inspect "$image" 2>&1 >/dev/null)"; then
+        [[ "${error,,}" == *"no such image"* ]] \
+          || die "could not look up the image of ${service} container ${container}; refusing to replace it: ${error}"
         # Lost to an earlier rollout: refusing would block the one that repairs it.
         warn "the image of ${service} container ${container} is already gone (${image}); its network guard fails until 'activate' replaces it"
         continue
