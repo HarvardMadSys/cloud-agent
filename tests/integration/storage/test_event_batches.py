@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from datetime import UTC, datetime, timedelta
 
 import asyncpg
@@ -482,9 +483,9 @@ async def test_a_mixed_batch_is_stored_as_one_append_after_another_stored_it(job
 async def test_a_batch_stores_its_rows_in_one_statement(job_store, job_pool):
     """However many events a batch holds, its rows are one statement.
 
-    Counted with a query logger rather than timed: the fence, the insert, then
-    each event's own side effects in the batch's order, and nothing that
-    notifies. The one usage notice a batch sends, however many of its events
+    Counted with a query logger rather than timed: the fence, the insert, the read
+    of the open spans and the insert of the records in a savepoint, then each event's
+    own side effects in the batch's order, and nothing that notifies. The one usage notice a batch sends, however many of its events
     carry usage, goes once the transaction has committed
     (``test_job_event_notify.py``).
     One event takes the single insert. A connection reads the array types the
@@ -494,7 +495,9 @@ async def test_a_batch_stores_its_rows_in_one_statement(job_store, job_pool):
 
     def deltas(numbers: range) -> list:
         return [
-            ReportedEvent("raw", {"protocol": "reply-preview", "delta": f"piece {n}"}, n)
+            ReportedEvent(
+                "raw", {"protocol": "reply-preview", "preview_id": "p", "delta": f"piece {n}"}, n
+            )
             for n in numbers
         ]
 
@@ -508,7 +511,8 @@ async def test_a_batch_stores_its_rows_in_one_statement(job_store, job_pool):
                 stored = await event_batches.append_attempt_events(conn, **fence, events=events)
             await asyncio.sleep(0)  # The logger hears each statement just after it.
             assert stored is not None and len(stored) == len(events)
-            return [entry.query for entry in logged]
+            # asyncpg numbers its savepoints.
+            return [re.sub(r"(SAVEPOINT) .*", r"\1", entry.query) for entry in logged]
 
         await statements(deltas(range(1, 3)))
         one = await statements(deltas(range(3, 4)))
@@ -524,13 +528,16 @@ async def test_a_batch_stores_its_rows_in_one_statement(job_store, job_pool):
         )
         conn.remove_query_logger(logged.append)
 
-    assert len(two) == len(hundred) == 4, "a hundred events send what two do"
-    begin, fence_sql, insert, commit = hundred
+    assert len(two) == len(hundred) == 8, "a hundred events send what two do"
+    begin, fence_sql, insert, savepoint, known, records, release, commit = hundred
+    assert (savepoint, release) == ("SAVEPOINT", "RELEASE SAVEPOINT")
+    assert "FROM agent_spans" in known and "INSERT INTO agent_records" in records
     assert (begin, commit) == ("BEGIN;", "COMMIT;") and two == hundred
-    assert len(one) == 4 and one[:2] == [begin, fence_sql] and one[-1] == commit
+    assert len(one) == 8 and one[:2] == [begin, fence_sql] and one[3:] == hundred[3:]
     assert one[2] != insert, "one event takes the single insert"
-    assert mixed[:3] == [begin, fence_sql, insert] and mixed[-1] == commit
-    side_effects = mixed[3:-1]
+    assert mixed[:6] == hundred[:6] and mixed[7] == release and mixed[-1] == commit
+    assert "INSERT INTO agent_spans" in mixed[6], "its call and its message are spans"
+    side_effects = mixed[8:-1]
     assert len(side_effects) == 3
     assert "terminal_ready = TRUE" in side_effects[0]
     assert "UPDATE agent_threads" in side_effects[1]

@@ -56,7 +56,7 @@ class _Host:
             "read_running_final_archive_marker",
             "read_stopped_final_archive_marker_optional",
         ):
-            monkeypatch.setattr(self.manager, reader, lambda *_args, **_kwargs: None)
+            monkeypatch.setattr(self.manager.markers, reader, lambda *_args, **_kwargs: None)
         self.bridges = []
         for index, spec in enumerate(SPECS):
             self.docker.add_container(

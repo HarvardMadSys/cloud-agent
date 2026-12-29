@@ -27,6 +27,8 @@ def test_the_parts_of_a_sandbox_share_its_one_identity_gate():
 
     assert manager.commands.exact is manager.exact
     assert manager.commands.headroom._exact is manager.exact
+    assert manager.files.exact is manager.exact
+    assert manager.markers.exact is manager.exact
 
 
 @pytest.mark.parametrize(

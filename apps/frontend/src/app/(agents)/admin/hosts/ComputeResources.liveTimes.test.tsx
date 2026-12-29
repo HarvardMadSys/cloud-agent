@@ -47,6 +47,7 @@ async function showThenFail() {
     server('starting', { state: 'pending', created_at: fromNow(-6) }),
   ];
   vi.mocked(api.getComputeProviders).mockResolvedValueOnce({
+    revision: 0,
     ssh_connection_id: null,
     providers: [],
     deployment_profiles: [],

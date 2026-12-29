@@ -47,6 +47,7 @@ vi.mock('../hosts/ComputeResources', () => ({
 
 /** One pinned host, silent for ten minutes, whose capacity was sampled 12 seconds ago. */
 const POOL: AgentRunnerHostPool = {
+  host_settings_revision: 0,
   hosts: [
     host({
       host: 'runner-a',

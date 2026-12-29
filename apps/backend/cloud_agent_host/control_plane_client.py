@@ -693,6 +693,7 @@ class ControlPlane:
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
+        unused_start_seq: int | None = None,
         checkpoint_valid: bool | None = None,
         interrupted: bool = False,
         native_session_id: str | None = None,
@@ -714,6 +715,8 @@ class ControlPlane:
                 **({"interrupted": True} if interrupted else {}),
                 **({"native_session_id": native_session_id} if native_session_id else {}),
                 "checkpoint_valid": checkpoint_valid,
+                # The start fence under which the sandbox manager was never asked for anything.
+                **({"unused_start_seq": unused_start_seq} if unused_start_seq else {}),
                 "detail": (
                     None
                     if detail is None
@@ -722,6 +725,24 @@ class ControlPlane:
                 "idle_timeout_seconds": idle_timeout_seconds,
             },
         )
+
+    def forget_unused_sandbox(
+        self, *, sandbox_id: str, sandbox_generation: int, activation_generation: int
+    ) -> bool:
+        """Have the record of a new chat's released sandbox removed, which this server never made.
+
+        ``True``: there is none, so another server may take the chat. An older control plane does
+        not know the request.
+        """
+        answer = self._post(
+            "sandbox/forget",
+            {
+                "sandbox_id": sandbox_id,
+                "sandbox_generation": sandbox_generation,
+                "activation_generation": activation_generation,
+            },
+        )
+        return answer.get("forgotten") is True
 
     def release_turn(self, reason: str, *, retry_after_s: float | None = None) -> None:
         """Hand this never-admitted turn back to the queue without spending an attempt.

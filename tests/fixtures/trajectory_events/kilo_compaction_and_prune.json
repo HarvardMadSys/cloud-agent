@@ -1,0 +1,23 @@
+{
+  "why": "A compaction with its summary, then a pruned tool output, a text the server injected and the answer after them.",
+  "runtime": "kilo",
+  "events": [
+    {"event_type": "tool_use", "payload": {"name": "bash", "id": "call_1", "input": {"command": "cat log"}}, "at": "2026-01-01T12:00:00.100000Z"},
+    {"event_type": "tool_result", "payload": {"tool_use_id": "call_1", "is_error": false, "content": "line\nline\n"}, "at": "2026-01-01T12:00:00.200000Z"},
+    {"event_type": "lifecycle", "payload": {"phase": "compaction_start", "compaction": {"trigger": "overflow"}}, "at": "2026-01-01T12:00:00.300000Z"},
+    {"event_type": "lifecycle", "payload": {"phase": "compact_boundary", "compaction": {}, "completed": true, "summary_text": "The log was read.", "summary_chars": 17}, "at": "2026-01-01T12:00:02.300000Z"},
+    {"event_type": "lifecycle", "payload": {"phase": "context_prune", "source": "kilo_prune", "tool": "bash", "call_id": "call_1", "chars": 10}, "at": "2026-01-01T12:00:02.400000Z"},
+    {"event_type": "lifecycle", "payload": {"phase": "context_injection", "source": "server_synthetic_part", "label": "synthetic", "text": "Continue.", "chars": 9}, "at": "2026-01-01T12:00:02.600000Z"},
+    {"event_type": "raw", "payload": {"protocol": "reply-preview", "preview_id": "prt_2", "delta": "Done."}, "at": "2026-01-01T12:00:02.900000Z"},
+    {"event_type": "message", "payload": {"text": "Done.", "preview_id": "prt_2"}, "at": "2026-01-01T12:00:03Z"}
+  ],
+  "spans": [
+    {"no": 0, "kind": "attempt", "state": "open"},
+    {"no": 1, "kind": "answer", "state": "open", "started_at": "2026-01-01T12:00:00.100000+00:00"},
+    {"no": 2, "kind": "tool", "name": "bash", "parent": 1, "state": "done", "started_at": "2026-01-01T12:00:00.100000+00:00", "duration_ms": 100, "facts": {"call_id": "call_1"}, "output": "line\nline\n"},
+    {"no": 3, "kind": "event", "name": "compaction_start", "state": "done", "started_at": "2026-01-01T12:00:00.300000+00:00", "duration_ms": 2000, "output": "The log was read."},
+    {"no": 4, "kind": "event", "name": "context_prune", "state": "done", "started_at": "2026-01-01T12:00:02.400000+00:00"},
+    {"no": 5, "kind": "event", "name": "context_injection", "state": "done", "started_at": "2026-01-01T12:00:02.600000+00:00", "output": "Continue."},
+    {"no": 6, "kind": "text", "parent": 1, "state": "done", "started_at": "2026-01-01T12:00:02.900000+00:00", "duration_ms": 100, "facts": {"block_id": "prt_2"}, "output": "Done."}
+  ]
+}

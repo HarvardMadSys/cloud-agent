@@ -11,6 +11,7 @@ from tests.servers.test_admin_compute import (
     compute_api as compute_api,
     connection,
 )
+from tests.support.audit import BY_ADMIN
 
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.providers.compute.setup_tunnels import tunnel_leftovers
@@ -201,7 +202,7 @@ async def test_setups_say_what_keeps_them_and_never_show_their_inputs(compute_ap
     _automatic(repo, "auto-preparing", ready=False, request="current")
     _automatic(repo, "auto-abandoned", ready=False, request="earlier")
     repo.autoscaling["policy"]["deployment_profiles"] = ["auto-autoscaled"]
-    await repo.save_setup_request({"request": {"request_id": "current"}})
+    await repo.save_setup_request({"request": {"request_id": "current"}}, **BY_ADMIN)
     await allocation(client)
 
     setups = await _setups(client)

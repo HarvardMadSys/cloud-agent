@@ -338,6 +338,8 @@ test('models that could not be downloaded can be asked for again from the panel'
   const parts = await holdParts(page, ['RunSettingsChoices']);
   parts.refuse(true);
   await page.goto('/');
+  // The page's own download: one that came later would bring the models with no Retry pressed.
+  await parts.refusal;
   await page.getByRole('button', { name: CHIP }).click();
   const panel = page.getByRole('dialog', { name: CHIP });
   await expect(panel.getByRole('alert')).toContainText('could not be loaded');

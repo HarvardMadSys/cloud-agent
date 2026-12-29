@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 import queue
 import threading
@@ -25,6 +26,7 @@ from cloud_agent_host.manager_api.models import (
 from cloud_agent_host.manager_api.routing import route
 from cloud_agent_host.observe.turn_recorder import TurnRecorder
 from cloud_agent_host.supervisor.member_sessions import SharedTurnBoundaryError
+from cloud_agent_shared.log_context import carry
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Generator, Iterator
@@ -128,7 +130,11 @@ class _TurnStream:
             for event in turn.lines():
                 yield event, recorder.observe(event)
 
-        events = OutputPump(observed_events(), name="shared-turn-events")
+        # The pump's thread starts without ids, so each event is read with this turn's.
+        events = OutputPump(
+            iter(carry(functools.partial(next, observed_events(), None)), None),
+            name="shared-turn-events",
+        )
         try:
             while True:
                 # Forwarded while the CLI is silent too, so a crash keeps the latest one.
@@ -224,7 +230,7 @@ class _TurnFeed:
             if self._ended.is_set():
                 return
             self._thread = threading.Thread(
-                target=self._feed, args=(loop, fed), name="shared-turn-frames", daemon=True
+                target=carry(self._feed), args=(loop, fed), name="shared-turn-frames", daemon=True
             )
             self._thread.start()
         try:

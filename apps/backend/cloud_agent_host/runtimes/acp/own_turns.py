@@ -19,6 +19,8 @@ from cloud_agent_host.bounded_output import OutputPump
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from cloud_agent_shared.log_context import LogIds
+
 #: How much is kept of the calls that an agent makes by itself between two turns.
 OWN_CALLS_CHARS = 1_000_000
 #: What an ended call's last update says beside its output.
@@ -41,14 +43,20 @@ _GROKS_OWN = (
 class SharedOutput:
     """The lines of a process: a turn's while one runs, else handed to ``between_turns``."""
 
-    def __init__(self, lines: Iterator[str], between_turns: Callable[[str], None]) -> None:
+    def __init__(
+        self,
+        lines: Iterator[str],
+        between_turns: Callable[[str], None],
+        *,
+        log_ids: LogIds | None = None,
+    ) -> None:
         self._between_turns = between_turns
         self._watching = False
         self._ended = False
         self._error: Exception | None = None
         # Held while a line is handled, so that a turn starts after the line before it.
         self._lock = threading.Lock()
-        self._pump = OutputPump(self._a_turns(lines), name="acp-output")
+        self._pump = OutputPump(self._a_turns(lines), name="acp-output", log_ids=log_ids)
 
     def _a_turns(self, lines: Iterator[str]) -> Iterator[str]:
         for line in lines:

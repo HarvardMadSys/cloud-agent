@@ -37,6 +37,14 @@ describe('AdminNavigation', () => {
     render(<AdminNavigation current="users" />);
     expect(queue).toHaveBeenCalledTimes(1);
   });
+
+  it('leaves both notices to the Overview, which has a line for each', () => {
+    queue.mockClear();
+    settings.mockClear();
+    render(<AdminNavigation current="overview" />);
+    expect(queue).not.toHaveBeenCalled();
+    expect(settings).not.toHaveBeenCalled();
+  });
 });
 
 describe('adminSectionAt', () => {

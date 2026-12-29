@@ -503,11 +503,15 @@ class AutomaticComputeSetup:
             status=409,
         )
 
-    async def _save_request(self, request: AutomaticDeploymentSetup, commit: str) -> None:
+    async def _save_request(
+        self, request: AutomaticDeploymentSetup, commit: str, *, actor_id: str, admin_ip: str
+    ) -> None:
         """Save the request as the next run's defaults, while its SSH key still exists."""
         try:
             await self.repository.save_setup_request(
-                {"request": request.model_dump(mode="json"), "source_commit": commit}
+                {"request": request.model_dump(mode="json"), "source_commit": commit},
+                actor_id=actor_id,
+                admin_ip=admin_ip,
             )
         except StorageConflict as exc:
             if exc.code is not ConflictCode.RECORD_NOT_FOUND:
@@ -530,7 +534,9 @@ class AutomaticComputeSetup:
             update={"control": request.control.model_copy(update={"connection_id": key})}
         )
 
-    async def create(self, request: AutomaticDeploymentSetup) -> dict[str, Any]:
+    async def create(
+        self, request: AutomaticDeploymentSetup, *, actor_id: str, admin_ip: str
+    ) -> dict[str, Any]:
         """Checkpoint exact inputs, provision scoped access, and activate all slots."""
         # Up to 64 MiB to hash and decompress: once, and not on the event loop.
         release = await asyncio.to_thread(self._release)
@@ -572,7 +578,7 @@ class AutomaticComputeSetup:
                 "The detected control-plane bridge address must be included in the sandbox manager host allowlist.",
                 status=422,
             )
-        await self._save_request(request, release.sha)
+        await self._save_request(request, release.sha, actor_id=actor_id, admin_ip=admin_ip)
         control_hosts = await self.resolver.resolve(control.known_hosts_ref or "")
         reserved = await self._reserved_ports(endpoint.gateway_ip)
         reserved.update({endpoint.main_port, endpoint.mcp_port, endpoint.model_port})

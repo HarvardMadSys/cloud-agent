@@ -37,6 +37,7 @@ _LOOPS = {
     "sandbox_move_out_task": 13,
     "capacity_task": 14,
     "attempt_summaries_task": 15,
+    "trajectory_conversion_task": 24,
     "agent_memory_task": 16,
     "account_access_task": 20,
     "account_broadcast_task": 21,

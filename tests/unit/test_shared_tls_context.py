@@ -26,12 +26,12 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
-from fastapi import HTTPException
 
 from cloud_agent.application import model_connection_check, model_sign_in
 from cloud_agent.application.model_sign_in import NoAnswer
 from cloud_agent.application.runtime_upgrades import RegistryClient
 from cloud_agent.deployment import operational_health
+from cloud_agent.domain.errors import Unavailable
 from cloud_agent.environments import environment_source
 from cloud_agent.mcp import transports
 from cloud_agent.mcp.net_policy import EgressPolicy
@@ -382,7 +382,7 @@ async def test_the_clients_built_per_request_share_it_and_a_pinned_one_stays_pin
     monkeypatch.setattr(httpx.AsyncClient, "send", unreachable)
     pools = _record_pools(monkeypatch)
 
-    with pytest.raises((httpx.ConnectError, NoAnswer, SourceControlError, HTTPException)):
+    with pytest.raises((httpx.ConnectError, NoAnswer, SourceControlError, Unavailable)):
         await call()
 
     assert pools

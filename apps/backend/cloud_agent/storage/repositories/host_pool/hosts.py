@@ -206,8 +206,13 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 return "unknown"
             if current["autoscaling_managed"]:
                 return "autoscaling_managed"
-            await conn.execute(
-                "UPDATE agent_runner_hosts SET slots_desired=$2 WHERE host=$1",
+            changes = audited_changes({"slots": current["slots_desired"]}, {"slots": slots})
+            if not changes:
+                return "ok"
+            revision = await conn.fetchval(
+                "UPDATE agent_runner_hosts "
+                "SET slots_desired=$2, settings_revision=settings_revision+1 "
+                "WHERE host=$1 RETURNING settings_revision",
                 host,
                 slots,
             )
@@ -218,8 +223,8 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 admin_ip=admin_ip,
                 details={
                     "host": host,
-                    "old_slots": current["slots_desired"],
-                    "new_slots": slots,
+                    "revision": revision,
+                    "changes": changes,
                     "reported": current["slots_total"],
                 },
             )
@@ -238,23 +243,26 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 return False
             previous = dict(load_json(current["settings_desired"]) or {})
             values = _changed_settings(previous, changes)
-            await conn.execute(
+            changed = audited_changes(previous, values)
+            if not changed:
+                return True
+            revision = await conn.fetchval(
                 "UPDATE agent_runner_hosts SET settings_desired = $2::jsonb, "
+                "settings_revision = settings_revision + 1, "
                 "settings_import_excluded = ARRAY(SELECT DISTINCT key FROM "
                 "unnest(settings_import_excluded || $3::text[]) AS touched(key)) "
-                "WHERE host = $1",
+                "WHERE host = $1 RETURNING settings_revision",
                 host,
                 json.dumps(values),
-                list(changes),
+                list(changed),
             )
-            if values != previous:
-                await insert_audit_row(
-                    conn,
-                    action="agent.runner_host.set_settings",
-                    actor_id=actor_id,
-                    admin_ip=admin_ip,
-                    details={"host": host, "changes": audited_changes(previous, values)},
-                )
+            await insert_audit_row(
+                conn,
+                action="agent.runner_host.set_settings",
+                actor_id=actor_id,
+                admin_ip=admin_ip,
+                details={"host": host, "revision": revision, "changes": changed},
+            )
         return True
 
     @staticmethod
@@ -511,12 +519,19 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 admitted, _ = await host_compute_admission(conn, host)
                 if not admitted:
                     return False
+            changes = audited_changes({"active_host": previous}, {"active_host": host})
+            if not changes:
+                return True
             # An upsert: with the policy row missing, an UPDATE would report success.
-            await conn.execute(
+            revision = await conn.fetchval(
                 """
-                INSERT INTO agent_runner_policy (id, active_host) VALUES (TRUE, $1)
+                INSERT INTO agent_runner_policy (id, active_host, host_settings_revision)
+                VALUES (TRUE, $1, 1)
                 ON CONFLICT (id) DO UPDATE
-                SET active_host = EXCLUDED.active_host, updated_at = NOW()
+                SET active_host = EXCLUDED.active_host,
+                    host_settings_revision = agent_runner_policy.host_settings_revision + 1,
+                    updated_at = NOW()
+                RETURNING host_settings_revision
                 """,
                 host,
             )
@@ -525,7 +540,7 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 action="agent.runner_host.set_active",
                 actor_id=actor_id,
                 admin_ip=admin_ip,
-                details={"old_host": previous, "new_host": host},
+                details={"new_host": host, "revision": revision, "changes": changes},
             )
             return True
 

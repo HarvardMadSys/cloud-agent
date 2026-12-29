@@ -67,6 +67,7 @@ from cloud_agent.storage.repositories.subscription_models import (
 )
 from cloud_agent.storage.repositories.team_admin import PostgresTeamAdminQueries
 from cloud_agent.storage.repositories.teams import PostgresTeamRepository
+from cloud_agent.storage.repositories.trajectory_conversion import PostgresTrajectoryConversion
 from cloud_agent.storage.repositories.user_profile import PostgresUserProfileRepository
 from cloud_agent.storage.repositories.web_search import PostgresWebSearchRepository
 from cloud_agent.storage.repositories.work_insights import PostgresWorkInsightsRepository
@@ -121,6 +122,7 @@ __all__ = [
     "PostgresSubscriptionModelRepository",
     "PostgresTeamAdminQueries",
     "PostgresTeamRepository",
+    "PostgresTrajectoryConversion",
     "PostgresUserProfileRepository",
     "PostgresWebSearchRepository",
     "PostgresWorkInsightsRepository",

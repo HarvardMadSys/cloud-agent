@@ -384,7 +384,7 @@ def _environment_worker(monkeypatch, tmp_path, prepare, status, *, environment=N
 
     class _RunManager:
         def __init__(self, backend):
-            self.backend = backend
+            self.backend, self.files = backend, self
 
         def create(self, spec):
             pass
@@ -405,7 +405,7 @@ def _environment_worker(monkeypatch, tmp_path, prepare, status, *, environment=N
         def __init__(self, request, **kwargs):
             pass
 
-        def import_into(self, manager, spec):
+        def import_into(self, files, spec):
             return "c" * 40
 
         def discard(self):
@@ -620,7 +620,9 @@ def _run_a_chatty_step(monkeypatch, tmp_path, phase, *, answer):
                 container_id="container-1", running=True, started_at="boot"
             ),
             exec_capture=lambda *_args, **_kwargs: SimpleNamespace(returncode=0),
-            read_environment_setup_marker=lambda *_args, **_kwargs: None,
+            markers=SimpleNamespace(
+                read_environment_setup_marker=lambda *_args, **_kwargs: None,
+            ),
             backend=SimpleNamespace(gid=10001),
         ),
         spawn_environment_script=lambda **_: script,
