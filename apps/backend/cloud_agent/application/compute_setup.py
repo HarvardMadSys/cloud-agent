@@ -69,7 +69,7 @@ class HostReleaseError(Exception):
 
 _RELEASE_UNAVAILABLE = (
     "automatic_release_unavailable",
-    "Automatic setup needs the Host bundle included in the control-plane release. Update the deployment or use advanced manual setup.",
+    "Preparing servers needs the Host bundle included in the control-plane release. Update the deployment, or use Add by hand under Server setup.",
 )
 _RELEASE_MISMATCH = (
     "automatic_release_mismatch",
