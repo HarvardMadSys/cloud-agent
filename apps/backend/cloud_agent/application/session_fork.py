@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import secrets
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, Protocol
 
 from cloud_agent.application.model_connections import (
@@ -12,7 +13,7 @@ from cloud_agent.application.model_connections import (
     connection_residency_credential,
     unusable_error,
 )
-from cloud_agent.application.residency import residency_ttl_s
+from cloud_agent.application.residency import free_deleted_places, residency_ttl_s
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import SUCCEEDED, TERMINAL_STATES
@@ -664,15 +665,24 @@ async def _prepared_operation(
     own_workspace: bool,
 ) -> dict[str, Any]:
     """The store's operation for this Fork, or its refusal in the owner's words."""
+    prepare = partial(
+        job_store.session_fork.prepare_session_fork,
+        source_job_id=job_id,
+        user_id=user_id,
+        idempotency_key=idempotency_key or f"generated:{secrets.token_urlsafe(24)}",
+        side_chat=side_chat,
+        rewind=rewind,
+        own_workspace=own_workspace,
+    )
     try:
-        operation = await job_store.session_fork.prepare_session_fork(
-            source_job_id=job_id,
-            user_id=user_id,
-            idempotency_key=idempotency_key or f"generated:{secrets.token_urlsafe(24)}",
-            side_chat=side_chat,
-            rewind=rewind,
-            own_workspace=own_workspace,
-        )
+        try:
+            operation = await prepare()
+        except ForkRefused as refused:
+            if refused.code != "resident_capacity_exhausted" or not await free_deleted_places(
+                job_store, job_id=job_id
+            ):
+                raise
+            operation = await prepare()
     except ForkRefused as refused:
         error_type, message = _PREPARE_REFUSALS[refused.code]
         raise Refused("conflict", error_type, message) from refused
