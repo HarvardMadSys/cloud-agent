@@ -458,6 +458,10 @@ class CodexWaits:
         #: Until when each request may be tried again, and the tries granted so far.
         self._requests: dict[bytes, tuple[float, int]] = {}
 
+    def __bool__(self) -> bool:
+        """Whether any request waits, so that an answer need not be looked up."""
+        return bool(self._requests)
+
     def wait(self, key: bytes, said: int | None) -> int | None:
         """The seconds until the next try, or ``None`` to have the turn fail now.
 

@@ -27,6 +27,7 @@ its declared length closes the CLI's connection at once, so the CLI retries.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import http.client
 import json
 import re
@@ -209,6 +210,14 @@ class _Refused(Exception):
 
 class _ClientGone(Exception):
     """The CLI closed its connection: a cancelled request."""
+
+
+def _codex_key(body: bytes) -> bytes:
+    """What tells a request of Codex apart from its others, the same for each try."""
+    try:
+        return request_key(json.loads(body))
+    except (ValueError, RecursionError, AttributeError, TypeError):
+        return hashlib.sha256(body).digest()
 
 
 def _connection_tokens(value: str | None) -> set[str]:
@@ -464,6 +473,8 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
         if protocol == RESPONSES and status == 429:
             start = self._start_of(response)
             self._told = (status, {"retry-after": self._wait_for_codex(body, response, start)})
+        elif protocol == RESPONSES and status < 300 and self.server.codex_waits:
+            self.server.codex_waits.answered(_codex_key(body))
         elif protocol == CHAT_COMPLETIONS and status >= 400:
             too_long = (seconds_to_wait(response) or 0) > MAX_PI_WAIT_S
             headers: dict[str, str | None] = {"x-should-retry": "false"} if too_long else {}
@@ -516,10 +527,7 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
         """
         if refusals.quota_used_up(start):
             return None
-        try:
-            key = request_key(json.loads(body))
-        except (ValueError, RecursionError, AttributeError, TypeError):
-            return response.getheader("retry-after")
+        key = _codex_key(body)
         said = seconds_to_wait(response)
         if said is None and self._encoding(response) not in {"", "identity"}:
             # What cannot be read may be about a quota.

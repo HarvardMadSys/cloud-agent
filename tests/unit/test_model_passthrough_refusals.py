@@ -66,6 +66,25 @@ def test_codex_is_told_to_wait_longer_from_try_to_try(meter, provider, headers):
     assert _ask(meter, _RESPONSES, "and now this")[1] == "1"
 
 
+def test_an_answered_request_starts_anew(meter, provider):
+    """Codex sends it again when the answer broke off, which may be after the waits are over."""
+    provider.respond = _refuse(429)
+    assert [_ask(meter, _RESPONSES)[1] for _ in range(2)] == ["1", "4"]
+    provider.respond = provider.stream
+    assert _ask(meter, _RESPONSES)[0] == 200
+    provider.respond = _refuse(429)
+    assert _ask(meter, _RESPONSES)[1] == "1"
+
+
+def test_a_request_that_cannot_be_read_gets_no_long_wait_either(meter, provider):
+    connection = http.client.HTTPConnection("127.0.0.1", meter, timeout=10)
+    for said, told in (("7200", None), ("1", "1"), ("1", "4")):
+        provider.respond = _refuse(429, headers={"retry-after": said})
+        response, _ = _post(connection, _RESPONSES, b"(\xb5/\xfd not JSON")
+        assert response.getheader("retry-after") == told
+    connection.close()
+
+
 def test_codex_is_told_of_no_wait_longer_than_a_minute(meter, provider):
     """It would wait hours without a word; the other CLIs decide by themselves."""
     for said, told in (("30", "30"), ("7200", None)):
