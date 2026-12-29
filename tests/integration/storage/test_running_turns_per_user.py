@@ -458,6 +458,7 @@ async def test_a_capped_turn_raises_no_queue_alarm(job_pool, job_store):
         "unavailable": 0,
         "storage_low": 0,
         "restore_failing": 0,
+        "host_removed": 0,
         "running": 1,
     }
     assert queue_alarm(health) == ""
