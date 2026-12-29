@@ -210,7 +210,7 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
     ),
     Loop(
         name="capacity_task",
-        run=lambda needs: capacity_history.prune_host_capacity_history(needs.storage.host_capacity),
+        run=lambda needs: capacity_history.prune_host_capacity_history(needs.storage),
         interval=capacity_history.PRUNE_INTERVAL_S,
         stop_place=14,
         shares=None,

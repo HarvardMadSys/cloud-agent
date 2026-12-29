@@ -4,6 +4,7 @@ import '@/test/jobDetailPage';
 import { laterTurn, navigation } from '@/test/jobDetailPage';
 
 import { TEST_CONNECTION, waitingBody } from '@/test/connectionConfig';
+import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 
 import {

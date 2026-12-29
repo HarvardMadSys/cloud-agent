@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Query
 
@@ -53,14 +53,7 @@ from cloud_agent_shared.runtime_catalog import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import (
-        ConversationCommands,
-        ConversationQueries,
-        ModelConnectionRepository,
-        OperatorModelRepository,
-        SourceControlRepository as SourceControlPort,
-        SubscriptionModelRepository,
-    )
+    from cloud_agent.storage.assembly import Storage
 
 
 router = APIRouter(prefix="/v1/agent", dependencies=[Depends(never_cached)])
@@ -70,26 +63,6 @@ logger = get_logger("cloud_agent.api.routes")
 #: How long the answer waits for GitHub to list the user's repositories: New task starts nothing
 #: while it reads this.
 _LISTING_WAIT_S = 5.0
-
-
-class ModelPreferenceReader(Protocol):
-    """Where an owner's newest turn ran, which a new task starts on."""
-
-    async def get_model_preference(self, user_id: str) -> ModelPreferenceView:
-        """The owner's newest turn's model and connection; empty when there is none."""
-        ...
-
-
-class _ConfigStorage(Protocol):
-    """The capabilities the config endpoint reaches for."""
-
-    conversation_commands: ConversationCommands
-    conversation_queries: ConversationQueries
-    model_connections: ModelConnectionRepository
-    model_preferences: ModelPreferenceReader
-    operator_models: OperatorModelRepository
-    source_control: SourceControlPort
-    subscription_models: SubscriptionModelRepository
 
 
 @router.get("/config", response_model=AgentConfigResponse)
@@ -110,7 +83,7 @@ async def get_agent_config(
         ),
     ),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ConfigStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     github: GitHubAppState = Depends(get_github_app_state),
 ) -> AgentConfigResponse:
     """What this deployment will actually accept."""
@@ -232,7 +205,7 @@ async def get_agent_config(
 
 
 async def _repositories_and_account(
-    store: _ConfigStorage | None, github: GitHubAppState, user_id: str
+    store: Storage | None, github: GitHubAppState, user_id: str
 ) -> tuple[ListedRepositories, dict[str, Any] | None]:
     """Read repository entitlement before the GitHub account it can invalidate."""
     repos = await list_repositories(
@@ -250,9 +223,7 @@ async def _repositories_and_account(
     return repos, account
 
 
-async def _model_preference_for_user(
-    store: _ConfigStorage | None, user_id: str
-) -> ModelPreferenceView:
+async def _model_preference_for_user(store: Storage | None, user_id: str) -> ModelPreferenceView:
     """Where the owner's newest turn ran; empty without a store."""
     if store is None:
         return ModelPreferenceView()
@@ -273,16 +244,14 @@ def _connection_option(row: dict[str, Any]) -> ModelConnectionOption:
     )
 
 
-async def _model_connections_for_user(
-    store: _ConfigStorage | None, user_id: str
-) -> list[dict[str, Any]]:
+async def _model_connections_for_user(store: Storage | None, user_id: str) -> list[dict[str, Any]]:
     """The owner's live connections; none without a store, like the other reads."""
     if store is None:
         return []
     return await store.model_connections.list_model_connections(user_id=user_id)
 
 
-async def _provided_sources(store: _ConfigStorage | None) -> list[dict[str, Any]]:
+async def _provided_sources(store: Storage | None) -> list[dict[str, Any]]:
     """What the deployment provides to every owner; none without a store."""
     if store is None:
         return []
@@ -290,7 +259,7 @@ async def _provided_sources(store: _ConfigStorage | None) -> list[dict[str, Any]
 
 
 async def _listed_subscription_models(
-    store: _ConfigStorage | None, user_id: str
+    store: Storage | None, user_id: str
 ) -> dict[str, tuple[str, ...]]:
     """The models this owner's own CLIs listed, by runtime; none without a store."""
     if store is None:
@@ -298,7 +267,7 @@ async def _listed_subscription_models(
     return await store.subscription_models.listed_models(user_id=user_id)
 
 
-async def _named_projects_for_user(store: _ConfigStorage | None, user_id: str) -> list[Any]:
+async def _named_projects_for_user(store: Storage | None, user_id: str) -> list[Any]:
     """The owner's active named projects; none when the store does not carry them."""
     projects = getattr(store, "projects", None)
     list_fn = getattr(projects, "list_named_projects", None)

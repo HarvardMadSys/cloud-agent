@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { settledTurn } from '@/test/jobDetailPage';
+import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';

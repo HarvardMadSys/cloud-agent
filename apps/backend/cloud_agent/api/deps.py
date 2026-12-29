@@ -463,3 +463,8 @@ def require_store(store: _StoreT | None) -> _StoreT:
     if store is None:
         raise typed_error(503, "unavailable", "Agent jobs require a configured database.")
     return store
+
+
+async def get_required_storage(store: Storage | None = Depends(get_storage)) -> Storage:
+    """The storage layer, or a 503 before the request's body is checked."""
+    return require_store(store)
