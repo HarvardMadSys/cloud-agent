@@ -114,13 +114,13 @@ class _MarkedManager(_Manager):
 
     def __init__(self) -> None:
         super().__init__()
-        self.markers: dict[str, bytes] = {}
+        self.final_markers: dict[str, bytes] = {}
 
     def read_running_final_archive_marker(self, spec, **_kwargs):
-        return self.markers.get(spec.container_name)
+        return self.final_markers.get(spec.container_name)
 
     def read_stopped_final_archive_marker_optional(self, spec, **_kwargs):
-        return self.markers.get(spec.container_name)
+        return self.final_markers.get(spec.container_name)
 
 
 class _Uploads:
@@ -343,7 +343,7 @@ def test_a_final_cut_off_by_a_restart_is_stored_once_by_the_next_sandbox_manager
 
     def prepare(prepared, inspection) -> None:
         assert inspection.running is True
-        manager.markers[prepared.container_name] = b"pending-final-upload"
+        manager.final_markers[prepared.container_name] = b"pending-final-upload"
 
     def cut_off(_spec, _inspection, _members) -> None:
         upload_entered.set()
@@ -352,12 +352,12 @@ def test_a_final_cut_off_by_a_restart_is_stored_once_by_the_next_sandbox_manager
 
     def upload(uploaded, inspection, _members) -> None:
         assert inspection.running is False
-        marker = manager.markers.get(uploaded.container_name)
+        marker = manager.final_markers.get(uploaded.container_name)
         if marker == b"uploaded-final-receipt":
             return
         assert marker == b"pending-final-upload"
         stored.append(uploaded.sandbox_id)
-        manager.markers[uploaded.container_name] = b"uploaded-final-receipt"
+        manager.final_markers[uploaded.container_name] = b"uploaded-final-receipt"
 
     now = [100.0]
     first = hooked_supervisor(

@@ -1,0 +1,21 @@
+{
+  "why": "A model request is retried after an earlier answer's text that is told whole only at the turn's end.",
+  "runtime": "opencode",
+  "events": [
+    {"event_type": "raw", "payload": {"protocol": "reply-preview", "preview_id": "prt_1", "delta": "First answer."}, "at": "2026-01-01T12:00:00.200000Z"},
+    {"event_type": "raw", "payload": {"text": "{\"bridge\": \"event\", \"turn_id\": \"turn-1\", \"event\": {\"type\": \"message.part.updated\", \"properties\": {\"part\": {\"id\": \"sf-msg_1\", \"messageID\": \"msg_1\", \"type\": \"step-finish\", \"sessionID\": \"SID\", \"reason\": \"tool-calls\", \"tokens\": {\"input\": 10, \"output\": 5, \"reasoning\": 0, \"cache\": {\"read\": 0, \"write\": 0}}}}}}"}, "at": "2026-01-01T12:00:00.400000Z"},
+    {"event_type": "lifecycle", "payload": {"phase": "api_retry", "attempt": 1, "message": "overloaded"}, "at": "2026-01-01T12:00:01Z"},
+    {"event_type": "raw", "payload": {"protocol": "reply-preview", "preview_id": "prt_2", "delta": "Second."}, "at": "2026-01-01T12:00:03.100000Z"},
+    {"event_type": "raw", "payload": {"text": "{\"bridge\": \"event\", \"turn_id\": \"turn-1\", \"event\": {\"type\": \"message.part.updated\", \"properties\": {\"part\": {\"id\": \"sf-msg_2\", \"messageID\": \"msg_2\", \"type\": \"step-finish\", \"sessionID\": \"SID\", \"reason\": \"stop\", \"tokens\": {\"input\": 10, \"output\": 5, \"reasoning\": 0, \"cache\": {\"read\": 0, \"write\": 0}}}}}}"}, "at": "2026-01-01T12:00:03.300000Z"},
+    {"event_type": "message", "payload": {"text": "First answer.", "preview_id": "prt_1"}, "at": "2026-01-01T12:00:03.500000Z"},
+    {"event_type": "message", "payload": {"text": "Second.", "preview_id": "prt_2"}, "at": "2026-01-01T12:00:03.500000Z"}
+  ],
+  "spans": [
+    {"no": 0, "kind": "attempt", "state": "open"},
+    {"no": 1, "kind": "answer", "state": "done", "started_at": "2026-01-01T12:00:00.200000+00:00", "duration_ms": 200, "facts": {"response_id": "step:sf-msg_1", "stop_reason": "tool-calls", "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "prompt_tokens": 10}},
+    {"no": 2, "kind": "text", "parent": 1, "state": "done", "started_at": "2026-01-01T12:00:00.200000+00:00", "duration_ms": 200, "facts": {"block_id": "prt_1"}, "output": "First answer."},
+    {"no": 3, "kind": "event", "name": "api_retry", "state": "done", "started_at": "2026-01-01T12:00:01+00:00", "output": "overloaded"},
+    {"no": 4, "kind": "answer", "state": "done", "started_at": "2026-01-01T12:00:03.100000+00:00", "duration_ms": 200, "facts": {"response_id": "step:sf-msg_2", "stop_reason": "stop", "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "prompt_tokens": 10}},
+    {"no": 5, "kind": "text", "parent": 4, "state": "done", "started_at": "2026-01-01T12:00:03.100000+00:00", "duration_ms": 200, "facts": {"block_id": "prt_2"}, "output": "Second."}
+  ]
+}

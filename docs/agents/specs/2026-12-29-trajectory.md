@@ -39,6 +39,8 @@ There are four, and every runtime's turn can be written with them.
 
 A thing without a length, such as a Stop, is one record: an `open` that carries its end. A process and a request found only afterwards are written the same way.
 
+All but `grow` can also have **`data`**: what the runtime said beside the text, as it said it. It stays in the log with the text. Facts are the few values that readers filter and add up, and no reader needs a key of `data`.
+
 Each record has `at`, when it happened, on the attempt's one clock. A record without a known time says so by leaving it empty.
 
 ## Spans
@@ -76,17 +78,17 @@ class Span:
 
 **Some relations are not a parent.** A process can have run during several calls: its facts list them. A request and its answer are joined by the provider's id, which is known only when the request ends. A join that cannot be made is left empty and never guessed from times.
 
-**The attempt is the root.** Span number 0 is the attempt itself: totals, resources and what was cut are notes on it. They are stored in one row beside the attempt.
+**The attempt is the root.** Span number 0 is the attempt itself: totals, resources and what was cut are notes on it. They are stored in one row beside the attempt. Tokens stand on answers. Where a runtime counts a whole turn, that count is on the attempt and says up to which span it covers the answers, so a sum never counts one twice.
 
 **Four states are stored.** A span still open in an attempt that is no longer running did not end: `left` if the attempt finished, such as a background command, and `lost` if it was cut off. Both follow from the attempt, so neither is stored, and nothing has to visit the open spans of a crashed turn.
 
-**Facts are a closed list, each with its type.** They are checked once, as a record is read, and what is not on the list is left out. Everything after that, the web app included, can rely on their types, though the values may come from the sandbox.
+**Facts are a closed list, each with its type.** They are checked once, as a record is read, and what is not on the list is left out. Everything after that, the web app included, can rely on their types, though the values may come from the sandbox. One fact is an object: what the sandbox measured of all the processes of the attempt together, which has a form of its own.
 
 **Which tool call a result belongs to is decided once,** by the recorder on the host, which sees the runtime's own messages in order. If two open calls have one id, neither gets the result.
 
 ### Time
 
-A record is an event, so it has `at`. A span has a length, so it has `started_at` and `duration_ms`. A note can replace the window of a span that ended with one measured in the sandbox. That sets `clock` to `exact` and keeps the first duration in the facts, since the web app shows both. Lengths are whole milliseconds, between the milliseconds the two times lie in, so that a browser and the server agree. Spans are in the order of `opened`, their place in the log. Times order nothing, because the clocks of two machines can disagree.
+A record is an event, so it has `at`. A span has a length, so it has `started_at` and `duration_ms`. A note can replace the window of a span that ended with one that is known better: one measured in the sandbox, or one that the host read where the times are only those of storing. That sets `clock`, and a measured one keeps the first duration in the facts, since the web app shows both. The window of a call that returned while its work went on is another matter. The sandbox measures it up to the return, so it is a fact beside the span's own times. Lengths are whole milliseconds, between the milliseconds the two times lie in, so that a browser and the server agree. Spans are in the order of `opened`, their place in the log. Times order nothing, because the clocks of two machines can disagree.
 
 `exact` is measured in the sandbox, `read` is when the host read it from the agent's output, and `stored` is when the database stored it, which is all that older turns have.
 
@@ -200,6 +202,27 @@ PostgreSQL 16 on a shared machine, with 5.8 million events against 2.6 million s
 - The stored size and the statistics of the last column are measured with the facts in the span rows, as designed here. Its other numbers are from a variant without them, which was also 5% smaller and faster from a cold disk (1.5 s). That variant is not used, because every note would have to repeat all earlier ones.
 - A cursor from one global sequence missed 19% of the changes when three attempts wrote at once. The counter on the attempt's row missed none.
 
+## From events to records
+
+`EventReader` (`cloud_agent/domain/trajectory_events.py`) makes the records that a host would have written, from the events it stored. It serves until hosts write records, and for the turns from before that.
+
+- **One reader serves every runtime.** Two short stages before it put the lines that hosts stored as they came, Codex's notifications and the bridge's lines of OpenCode and Kilo, into the words of the other events.
+- **It keeps no state of its own.** What is open, and which answer a block is part of, it reads from the spans. So a turn read upload by upload has the same log as one read whole, and a restart loses nothing.
+- **It runs in the transaction that stores the events, in a savepoint.** An event it cannot read is kept as it came, in a span named `unread`.
+- **Every event leaves a record, stored at the same time.** So the store sees when a log lacks an event, for example one that the control plane being replaced stored. A log with a hole looks whole, so the attempt then keeps none, and is read again once it is over. The same goes when the records cannot be written, and for a turn with more than a thousand spans open at once. The check goes by times, and two things escape it during the update that brings it: an event of the old control plane that waited for the new one to write to the same turn, and a report that the old one stored without a process observer. Step 6 finds both, because it compares every log with its events.
+- **A resource report adds to the log what the sandbox measured** (`trajectory_resources.py`): the exact window and the use of each call as notes, each process as a span, and the rest as a note on the attempt. A reported call that no event names is kept in that note. A host from before events had times sent only how long a call ran and how far into the turn a process started, so those are counted from the call's and the turn's stored times.
+- **A worker converts what has ended.** It looks through all attempts, newest first, for one that has events and no log, or a log older than its last event. It reads each in one transaction, by the same reader, so the log is the one that would have been written as the turn ran.
+
+What the events do not say, the records leave out:
+
+- An answer of Codex, OpenCode or Kilo counts its tokens only after its calls are over. Its end is taken as the start of its last call. Codex runs calls one after another, so there the time that the earlier ones ran is taken off too. The length of an answer thus leaves out the time its tools ran.
+- Grok Build, Muse Code and Antigravity do not say where one answer ends. Their texts and calls belong to the attempt.
+- OpenCode and Kilo tell a text whole only at the end of the turn. Its length is then up to the end of its answer.
+- After the owner's Stop, OpenCode and Kilo tell only the texts of the turn. The first of them ends what was being written.
+- A request to a provider is told as it ends, often amid an answer that is not its own. It has its answer's `response_id` where the runtime tells that id, as Claude Code does for turns that are not translated. Otherwise the two are not joined.
+- Two subagents that Codex starts at the same moment cannot be told apart until their calls return. What one says before that, and after it, belongs to an event named `agent` in place of its call.
+- A background command that an older host saw no end of stays open.
+
 ## Boundaries that stay
 
 - Records from the sandbox can be forged. Nothing is decided, billed or limited by them.
@@ -233,7 +256,7 @@ Each step is one or a few pull requests, and leaves the product working. Until s
 
 1. **The model**: records, spans, their rules and the shared examples.
 2. **The log and the spans as tables**, and the store that appends and reads. The totals come with the statistics that read them, and the number of an upload with the hosts that send it.
-3. **From events to records.** A converter makes records of the events each runtime has stored. The control plane runs it in the transaction that stores a batch, so new turns have both. A worker converts finished turns, one attempt at a time.
+3. **From events to records**, as described above. New turns have both. The resource reports become notes and spans of processes, and a worker converts finished turns, one attempt at a time.
 4. **Readers move**, one at a time: resources and the admin pages, statistics and usage, context, commands and files, then the page and the stream with the web app. Each pull request compares old and new answers over the recorded turns and lists every figure that changes, with the reason.
 5. **Hosts write records**, one runtime at a time. What the control plane acts on gets its own requests. Runners that still send events are drained first.
 6. **The old tables and the converter go.** Before that, every attempt is checked: the number of tool calls, the tokens, the texts' fingerprints, and no event left without a place in the log.

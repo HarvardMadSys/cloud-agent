@@ -12,7 +12,7 @@ import pytest
 from fastapi import HTTPException
 from tests.support.process_backend import ProcessBackend
 
-from cloud_agent_host.container import chat_sandbox_workspace
+from cloud_agent_host.container import sandbox_files
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.manager_api.workspace_commands import (
@@ -561,7 +561,7 @@ def manager_of(workspace: Path, tmp_path: Path, monkeypatch):
     """A sandbox manager whose container is ``workspace`` on this machine, and its spec."""
     tmpfs = tmp_path / "tmpfs"
     tmpfs.mkdir()
-    monkeypatch.setattr(chat_sandbox_workspace, "ACTIVATION_TMPFS", str(tmpfs))
+    monkeypatch.setattr(sandbox_files, "ACTIVATION_TMPFS", str(tmpfs))
     manager = ChatSandboxManager(ContainerBackend(image="img"))
 
     def exec_here(_spec, argv, *, env, workdir, timeout_s, input_bytes=None, stdin=None):
@@ -608,7 +608,7 @@ def test_base_bundle_import_never_lazily_fetches_a_missing_prerequisite(tmp_path
 
     # The prerequisite is missing, so the import fails, and fetches nothing.
     with pytest.raises(SandboxError), bundle.open("rb") as bundle_file:
-        manager.import_base_bundle(spec, bundle_file, commit=tip, env={})
+        manager.files.import_base_bundle(spec, bundle_file, commit=tip, env={})
 
     assert not upload_pack_ran.exists()
 

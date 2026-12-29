@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from cloud_agent.storage._sql.ledger import usage_summary_sql
 from cloud_agent.storage._sql.pending_messages import remove_pending_message
+from cloud_agent.storage._sql.trajectory_events import record_events
 from cloud_agent_shared.event_payloads import EncodedEventPayload, subagent_owned
 from cloud_agent_shared.shared_protocol import USER_MESSAGE_EVENT
 
@@ -81,6 +82,24 @@ def payload_json(payload: dict[str, Any] | None) -> str | None:
 
 
 async def insert_events(
+    conn: Any,
+    *,
+    job_id: str,
+    attempt_id: int,
+    events: Sequence[ReportedEvent],
+) -> list[tuple[int, bool]]:
+    """Insert events in order, and add what those that land say to the attempt's log.
+
+    Returns and expects what :func:`_insert_rows` does.
+    """
+    stored = await _insert_rows(conn, job_id=job_id, attempt_id=attempt_id, events=events)
+    landed = {event_id: event for event, (event_id, now) in zip(events, stored, strict=True) if now}
+    if landed:
+        await record_events(conn, attempt_id, list(landed.values()), first_id=min(landed))
+    return stored
+
+
+async def _insert_rows(
     conn: Any,
     *,
     job_id: str,

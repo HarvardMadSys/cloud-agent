@@ -20,11 +20,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, TypeGuard
 from urllib.parse import urlparse
 
 from cloud_agent_host.bounded_output import pump_process
-from cloud_agent_host.container.chat_sandbox import (
-    CHAT_WORKDIR,
-    ChatSandboxManager,
-    ChatSandboxSpec,
-)
+from cloud_agent_host.container.chat_sandbox_models import CHAT_WORKDIR
 from cloud_agent_host.container.sandbox import SandboxBackend, SandboxSpec
 from cloud_agent_host.project_repositories import (
     missing_commits_script,
@@ -62,7 +58,9 @@ if TYPE_CHECKING:
         ClaimedJob,
         ClaimedRepository,
     )
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
+    from cloud_agent_host.container.sandbox_files import SandboxFiles
 
 _GIT_TIMEOUT_S = 300.0
 #: How long to wait before each further try of a fetch that failed for no lasting reason. All
@@ -956,7 +954,7 @@ class GitSourcePrefetch(SourcePrefetch):
 def import_retained_base(
     *,
     request: SourceRequest,
-    manager: ChatSandboxManager,
+    files: SandboxFiles,
     spec: ChatSandboxSpec,
     backend: SandboxBackend,
     max_bytes: int | None = None,
@@ -989,7 +987,7 @@ def import_retained_base(
                 ):
                     sub_held = None
                 with build_base_bundle(source, commit=resolved, prerequisite=sub_held) as bundle:
-                    manager.import_base_bundle(
+                    files.import_base_bundle(
                         spec,
                         bundle,
                         commit=resolved,
@@ -1009,7 +1007,7 @@ def import_retained_base(
             if held and not _sandbox_has_commit(CHAT_WORKDIR, held, backend):
                 held = None
         with build_base_bundle(source, commit=resolved, prerequisite=held) as bundle:
-            manager.import_base_bundle(
+            files.import_base_bundle(
                 spec,
                 bundle,
                 commit=resolved,

@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 
 from cloud_agent_host.session_lifecycle import MANAGER_STOPPING, SessionLeaseLost
+from cloud_agent_shared.log_context import carry
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -51,7 +52,9 @@ class _EndpointLifecycleCalls:
         async with self._lock:
             if not self._accepting:
                 raise HTTPException(status_code=503, detail=MANAGER_STOPPING)
-            future = loop.run_in_executor(executor, functools.partial(function, *args, **kwargs))
+            future = loop.run_in_executor(
+                executor, carry(functools.partial(function, *args, **kwargs))
+            )
             self._calls.add(future)
             future.add_done_callback(self._call_finished)
         # A cancelled request must not detach a running call from shutdown's ownership.
