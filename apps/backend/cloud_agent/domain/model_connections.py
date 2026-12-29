@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
+from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.model_efforts import (
     EFFORT_SUPPORTED,
     EFFORT_UNKNOWN,
@@ -127,8 +128,15 @@ class ModelConnectionInvalid(ValueError):
     """What the owner typed is not a connection this platform can hold."""
 
 
-class ModelConnectionConflict(Exception):
+class ModelConnectionConflict(Refused):
     """The owner already has a live connection with that name."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(
+            "conflict",
+            "model_connection_name_taken",
+            f"You already have a connection named {name}.",
+        )
 
 
 class ModelConnectionModelTaken(Exception):
@@ -141,8 +149,15 @@ class ModelConnectionModelTaken(Exception):
         self.name = name
 
 
-class ModelConnectionAccessEnded(Exception):
+class ModelConnectionAccessEnded(Refused):
     """The local owner no longer has Agent access when a verified save commits."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "forbidden",
+            "model_connection_access_ended",
+            "Agent access ended while the connection was being saved. Nothing was saved.",
+        )
 
 
 class ModelConnectionUnusable(Exception):

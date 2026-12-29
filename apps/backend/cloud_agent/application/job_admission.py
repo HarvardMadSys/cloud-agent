@@ -28,7 +28,6 @@ from cloud_agent.settings import integer_setting
 from cloud_agent.skills.models import SkillError
 from cloud_agent.skills.selection import resolve_skills
 from cloud_agent.source_control.entitlement import (
-    RepoNotAllowed,
     require_entitled_repo,
     require_repositories,
 )
@@ -224,15 +223,12 @@ async def _admit_repository(
     """Check the owner may work on ``repo`` and return the commit the job starts from."""
     # The platform later mints a real installation token for this repository. Without this
     # check a requester could name any repository the App reaches and read it back.
-    try:
-        await require_entitled_repo(
-            repo,
-            user["user_id"],
-            store=source_control,
-            app_credentials=app_credentials,
-        )
-    except RepoNotAllowed as exc:
-        raise Refused("forbidden", "repo_not_allowed", str(exc)) from exc
+    await require_entitled_repo(
+        repo,
+        user["user_id"],
+        store=source_control,
+        app_credentials=app_credentials,
+    )
     # The job stores the sha, since the branch moves.
     base_sha = body.base_sha
     if base_sha is None and body.base_ref and app_credentials is not None:
@@ -261,23 +257,20 @@ async def _admit_project(
     """Verify the owner's named project and current access to every bound repository."""
     project = await projects.get_named_project(user_id=user["user_id"], project_id=project_id)
     if project is None:
-        raise Refused("not_found", "project_not_found", "Project not found.")
+        raise ProjectNotFound
     repos = list(project.get("repositories") or [])
     if not repos:
         raise _invalid("This project has no repositories configured.")
-    try:
-        await require_repositories(
-            [str(item["repo"]) for item in repos],
-            lambda repo: require_entitled_repo(
-                repo,
-                user["user_id"],
-                store=source_control,
-                app_credentials=app_credentials,
-            ),
-            project=str(project["name"]),
-        )
-    except RepoNotAllowed as exc:
-        raise Refused("forbidden", "repo_not_allowed", str(exc)) from exc
+    await require_repositories(
+        [str(item["repo"]) for item in repos],
+        lambda repo: require_entitled_repo(
+            repo,
+            user["user_id"],
+            store=source_control,
+            app_credentials=app_credentials,
+        ),
+        project=str(project["name"]),
+    )
     return repos
 
 
@@ -425,8 +418,6 @@ async def _admit_and_create_job(
             ssh_server_ids=body.ssh_server_ids,
             max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
         )
-    except ProjectNotFound as exc:
-        raise Refused("not_found", "project_not_found", str(exc)) from exc
     except SshServerUnavailable as exc:
         raise _invalid(
             "Only your SSH servers that passed their check can be selected: "

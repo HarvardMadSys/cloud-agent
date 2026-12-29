@@ -22,6 +22,7 @@ from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, Sandbo
 from cloud_agent_host.service import host_service
 from cloud_agent_host.session_lifecycle import (
     CONFLICT_ACTIVATION_UNKNOWN,
+    CONFLICT_TRANSITION,
     MANAGER_NOT_READY,
     MANAGER_STOPPING,
     ActivationUnknown,
@@ -108,6 +109,38 @@ def test_a_reason_written_for_the_owner_is_kept(monkeypatch):
     turn = _turn(monkeypatch, refused, ready=False)
 
     assert turn.finish.call_args.args[:2] == ("failed", "sign in to Claude first")
+
+
+@pytest.mark.parametrize(
+    ("answers", "unasked"),
+    [
+        pytest.param([_REFUSED], True, id="refused"),
+        pytest.param([_lost(httpx.ReadError("connection reset"))], False, id="broken"),
+        pytest.param([_SLOW], False, id="silent"),
+        pytest.param([SandboxManagerError(503, MANAGER_NOT_READY)], False, id="just-started"),
+        pytest.param(
+            [SandboxManagerError(409, "busy", conflict=CONFLICT_TRANSITION), _REFUSED],
+            False,
+            id="heard-once",
+        ),
+    ],
+)
+def test_only_a_refused_connection_leaves_the_start_unasked_for(monkeypatch, answers, unasked):
+    """The control plane then takes its count of the start back."""
+
+    def configure(control: Any, supervisor: Any, _finish: Any) -> None:
+        reserve = control.reserve_chat_sandbox.side_effect
+        control.reserve_chat_sandbox.side_effect = lambda seed: {**reserve(seed), "start_seq": 7}
+        supervisor.ready.return_value = False
+        supervisor.acquire_shared.side_effect = answers
+
+    _result, control, _supervisor, _finish = _run_shared_boundary_case(
+        monkeypatch, 0, None, "claude-code", configure=configure
+    )
+
+    said = control.abandon_chat_sandbox.call_args.kwargs
+    assert said["unused_start_seq"] == (7 if unasked else None)
+    assert said["lost"] is False
 
 
 @pytest.mark.parametrize(("error", "ready"), [(_REFUSED, False), (_FORGOTTEN, True)])

@@ -37,6 +37,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_
 from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.fork_prompt import ForkPrompt, fork_prompt
 from cloud_agent_shared.interrupted_runs import NumberedTurns
+from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.runtime_catalog import runtime_forks, runtimes_with
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.storable_text import storable_text
@@ -357,31 +358,32 @@ async def end_given_up_forks(job_store: _ForkMaterializationStorage) -> None:
 async def _end_given_up_fork(
     job_store: _ForkMaterializationStorage, operation: dict[str, Any]
 ) -> None:
-    operation_id = str(operation["id"])
-    try:
-        sandbox_manager = await sandbox_manager_for_job(
-            job_store.host_pool, str(operation["source_job_id"])
-        )
-        if sandbox_manager is None:
-            return
-        await _give_up(
-            job_store,
-            sandbox_manager,
-            operation,
-            secrets.token_urlsafe(32),
-            str(operation["last_error"]),
-        )
-    except Refused:
-        logger.info(
-            "agent_given_up_fork_asked",
-            extra={"event": "agent_given_up_fork_asked", "operation_id": operation_id},
-        )
-    except Exception:
-        logger.warning(
-            "agent_given_up_fork_failed",
-            extra={"event": "agent_given_up_fork_failed", "operation_id": operation_id},
-            exc_info=True,
-        )
+    with bind(job_id=operation.get("source_job_id"), thread_id=operation.get("source_thread_id")):
+        operation_id = str(operation["id"])
+        try:
+            sandbox_manager = await sandbox_manager_for_job(
+                job_store.host_pool, str(operation["source_job_id"])
+            )
+            if sandbox_manager is None:
+                return
+            await _give_up(
+                job_store,
+                sandbox_manager,
+                operation,
+                secrets.token_urlsafe(32),
+                str(operation["last_error"]),
+            )
+        except Refused:
+            logger.info(
+                "agent_given_up_fork_asked",
+                extra={"event": "agent_given_up_fork_asked", "operation_id": operation_id},
+            )
+        except Exception:
+            logger.warning(
+                "agent_given_up_fork_failed",
+                extra={"event": "agent_given_up_fork_failed", "operation_id": operation_id},
+                exc_info=True,
+            )
 
 
 #: The agents whose own histories the host always counts before it forks one.

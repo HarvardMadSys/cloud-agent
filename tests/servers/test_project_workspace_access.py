@@ -10,7 +10,6 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
 from tests.servers.test_file_restores_api import _DONE, _REQUEST, POINT, _Restores
 from tests.servers.test_renamed_repository import (  # noqa: F401 - shared pytest fixtures
@@ -31,7 +30,6 @@ from cloud_agent.api.deps import get_agent_app_credentials
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.source_control import github_app
-from cloud_agent.source_control.entitlement import RepoAccessUnavailable
 from cloud_agent_host.workspace_git import GitMount
 from cloud_agent_shared.shared_protocol import CLOSED_REPOSITORIES_CAPABILITY
 
@@ -139,9 +137,6 @@ async def chat(connect, monkeypatch) -> Any:  # noqa: F811
         repositories = {at: _Repository(f"owner/{name}") for at, name in enumerate(names, 1)}
         github = _GitHub(repositories, {})
         app = _build_app(store)
-        app.add_exception_handler(  # As cloud_agent.app answers it.
-            RepoAccessUnavailable, lambda _request, exc: JSONResponse({"detail": str(exc)}, 503)
-        )
         credentials = connect(github)
         app.dependency_overrides[get_agent_app_credentials] = lambda: credentials
         client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
