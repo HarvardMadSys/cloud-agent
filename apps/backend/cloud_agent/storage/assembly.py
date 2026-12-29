@@ -116,7 +116,6 @@ if TYPE_CHECKING:
         OwnerUsageQueries,
         OwnerWorkTermination,
         PendingMessageRepository,
-        ProfilingControl,
         ProjectRepository,
         ResidencyRepository,
         SandboxRepository,
@@ -185,7 +184,7 @@ class Storage:
         self.owner_usage: OwnerUsageQueries = PostgresOwnerUsageRepository(pool)
         self.context_queries: ContextQueries = PostgresContextQueries(pool)
         self.command_executions: CommandExecutionQueries = PostgresCommandExecutionQueries(pool)
-        self.profiling_control: ProfilingControl = PostgresProfilingControlRepository(pool)
+        self.profiling_control = PostgresProfilingControlRepository(pool)
         self.residency: ResidencyRepository = PostgresResidencyRepository(pool)
         self.sandbox: SandboxRepository = PostgresSandboxRepository(pool, wakes)
         self.sandbox_incidents: SandboxIncidentRepository = PostgresSandboxIncidentRepository(

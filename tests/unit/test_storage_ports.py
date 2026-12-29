@@ -86,7 +86,6 @@ PORTS_TO_FOLD = {
     "owner_usage",
     "owner_work",
     "pending_messages",
-    "profiling_control",
     "projects",
     "residency",
     "sandbox",
