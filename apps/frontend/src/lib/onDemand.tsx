@@ -5,6 +5,8 @@ import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 type OnDemand<P> = ComponentType<P> & {
   /** Download the code before the component is needed. After a failure it may be called again. */
   load: () => Promise<void>;
+  /** Take the component from a page that brings its code itself, which then never waits for it. */
+  provide: (component: ComponentType<P>) => void;
 };
 
 export interface Waiting {
@@ -30,6 +32,9 @@ export function onDemand<P extends object>(
   const load = async () => {
     Loaded ??= await importer();
   };
+  const provide = (component: ComponentType<P>) => {
+    Loaded = component;
+  };
   function OnDemandComponent(props: P) {
     const [ready, setReady] = useState(Loaded !== undefined);
     const [attempt, setAttempt] = useState(1);
@@ -49,7 +54,7 @@ export function onDemand<P extends object>(
     const retry = failures > 0 ? () => setAttempt(failures + 1) : undefined;
     return <>{waiting(props, { failed: failures === attempt, retry })}</>;
   }
-  return Object.assign(OnDemandComponent, { load });
+  return Object.assign(OnDemandComponent, { load, provide });
 }
 
 /** Download `component`'s code once the reader could ask for it. */
