@@ -34693,8 +34693,15 @@
         "description": "An organization that keeps its repositories from the user until something changes there.",
         "properties": {
           "organization": {
-            "title": "Organization",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization"
           },
           "reason": {
             "enum": [
@@ -34718,7 +34725,6 @@
           }
         },
         "required": [
-          "organization",
           "reason"
         ],
         "title": "WithheldRepositories",

@@ -21,6 +21,8 @@ export const integrationsZhCN: Record<keyof typeof integrationsEn, string> = {
     '{organization} 只允许其 IP 允许列表中的地址访问仓库。需要由其所有者在 GitHub 上添加本服务的地址。',
   'integrations.withheld.appSuspended':
     'GitHub App 在 {organization} 中已被暂停。{organization} 在 GitHub 上的管理者可以解除暂停。',
+  'integrations.withheld.unnamed':
+    '有组织要求单点登录，因此没有列出。如果需要它的仓库，请先在 GitHub 上登录该组织，再重新授权 GitHub。',
   'integrations.withheld.signIn': '登录 {organization}',
   'integrations.reading': '仍在读取你的仓库…',
   'integrations.accessEnded': '{name} 的授权已失效。',

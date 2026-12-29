@@ -59,7 +59,8 @@ class SourceControlRepository(BaseModel):
 class WithheldRepositories(BaseModel):
     """An organization that keeps its repositories from the user until something changes there."""
 
-    organization: str
+    #: ``None`` where GitHub does not name it.
+    organization: str | None = None
     #: ``single_sign_on``: the user signs in to it and connects again. ``ip_allow_list``: one of
     #: its owners allows this deployment's address. ``app_suspended``: it ends the suspension.
     reason: Literal["single_sign_on", "ip_allow_list", "app_suspended"]

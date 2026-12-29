@@ -30,6 +30,8 @@ class _GitHub:
         self.ended = 0
 
     async def respond(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/user/installations":
+            return httpx.Response(200, json={"installations": [{"id": 7, "account": {"id": 70}}]})
         self.asked += 1
         names = list(self.names)
         try:

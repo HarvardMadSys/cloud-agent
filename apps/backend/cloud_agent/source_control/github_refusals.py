@@ -61,10 +61,23 @@ def withheld_by(response: httpx.Response) -> Withheld | None:
     return None
 
 
-def leaves_some_out(response: httpx.Response) -> bool:
-    """Whether a list lacks what belongs to an organization that asks for its single sign-on."""
-    demand = response.headers.get("x-github-sso", "").partition(";")[0]
-    return demand.strip().lower() == "partial-results"
+def lacks_permission(response: httpx.Response) -> bool:
+    """Whether GitHub refuses the App for a permission that its installation has not approved."""
+    message = (said_by_github(response) or "").lower()
+    if response.status_code == 403:
+        return "resource not accessible by integration" in message
+    return response.status_code == 422 and "permissions requested are not granted" in message
+
+
+def organizations_left_out(response: httpx.Response) -> frozenset[int] | None:
+    """The ids of the organizations a list lacks until their single sign-on, ``None`` for a whole one.
+
+    Empty for a list that GitHub calls partial without saying whose.
+    """
+    demand, _, detail = response.headers.get("x-github-sso", "").partition(";")
+    if demand.strip().lower() != "partial-results":
+        return None
+    return frozenset(int(number) for number in re.findall(r"\b[0-9]{1,18}\b", detail))
 
 
 def sign_on_address(organization: str) -> str | None:

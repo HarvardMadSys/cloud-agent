@@ -414,13 +414,13 @@ def _withheld_repositories(
     """The organizations that keep repositories from the user, as the web page is told of them."""
     found = []
     for withheld in listed.withheld:
-        organization = withheld.organization or ""
+        organization = withheld.organization
         signs_on = withheld.reason == "single_sign_on" and app_credentials.serves_github_com
         found.append(
             WithheldRepositories(
                 organization=organization,
                 reason=withheld.reason,
-                sign_on_url=sign_on_address(organization) if signs_on else None,
+                sign_on_url=sign_on_address(organization) if signs_on and organization else None,
             )
         )
     return found

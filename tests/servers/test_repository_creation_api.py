@@ -15,6 +15,7 @@ from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
 from cloud_agent.source_control.github_app import (
     AppNotInstalled,
+    ReachedInstallations,
     RepositoryCreationError,
     UserAuthorizationRevoked,
 )
@@ -151,6 +152,9 @@ class _App:
     async def writable_repositories_for_user(self, token: str, installation_id: int) -> list[str]:
         self.listed.append((token, installation_id))
         return ["octocat/new-repo"] if self.accessible and installation_id == 11 else []
+
+    async def reached_installations(self, token: str) -> ReachedInstallations:
+        return ReachedInstallations({}, None)
 
     async def user_can_push_repository(self, token: str, repo: str) -> bool:
         return repo in await self.writable_repositories_for_user(

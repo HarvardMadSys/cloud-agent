@@ -12,10 +12,11 @@ export function selectableRepos(config: AgentConfigApi | null): string[] {
 
 /**
  * GitHub did not answer for all of the account's repositories: one that `/config` leaves out may
- * still be theirs, so no choice is made or taken away because of it.
+ * still be theirs, so no choice is made or taken away because of it. Not where GitHub withholds
+ * some: that is its answer, until something changes there.
  */
 export function reposIncomplete(config: AgentConfigApi | null): boolean {
-  return Boolean(config?.github_connected && config.repos_incomplete);
+  return Boolean(config?.github_connected && config.repos_incomplete && !config.repos_withheld);
 }
 
 /** What stands between the account and its repositories, which New task says over the task box. */
@@ -28,7 +29,7 @@ export type SourceControlNeed = 'service' | 'github' | 'withheld' | 'reading' | 
 export function sourceControlState(config: AgentConfigApi | null) {
   const incomplete = reposIncomplete(config);
   const reading = incomplete && Boolean(config!.repos_reading);
-  const withheld = incomplete && Boolean(config!.repos_withheld);
+  const withheld = Boolean(config?.github_connected && config.repos_withheld);
   let needs: SourceControlNeed | null = null;
   if (config?.github_load_status === 'unavailable') needs = 'service';
   else if (withheld) needs = config!.repos.length ? null : 'withheld';

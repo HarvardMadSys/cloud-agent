@@ -163,6 +163,11 @@ class _FakeGitHubApp:
     async def installations_for_user(self, user_token: str) -> list[dict[str, Any]]:
         return self.installations
 
+    async def reached_installations(self, user_token: str) -> Any:
+        from cloud_agent.source_control.github_app import ReachedInstallations
+
+        return ReachedInstallations({}, None)
+
     async def token_for(self, repo: str, **kwargs: Any) -> str:
         return "ghs_x"
 

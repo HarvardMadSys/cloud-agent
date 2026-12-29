@@ -857,6 +857,35 @@ describe('IntegrationsView', () => {
     expect(screen.queryByText(/cannot be reached/)).toBeNull();
   });
 
+  it('tells of an organization that GitHub does not name', async () => {
+    mockedGetIntegrations.mockResolvedValue({
+      providers: [
+        {
+          ...integrations.providers[0],
+          withheld: [{ organization: null, reason: 'single_sign_on', sign_on_url: null }],
+        },
+        integrations.providers[1],
+      ],
+    });
+    render(<IntegrationsView />);
+    expect(
+      await screen.findByText(/^An organization that requires its single sign-on is left out/),
+    ).toBeVisible();
+    expect(screen.queryByRole('link', { name: /^Sign in to/ })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Reauthorize GitHub' })).toBeVisible();
+  });
+
+  it('shows a provider that an older service describes without the field', async () => {
+    const { withheld: _withheld, ...older } = integrations.providers[0];
+    mockedGetIntegrations.mockResolvedValue({
+      providers: [older as AgentIntegrationProviderApi, integrations.providers[1]],
+    });
+    render(<IntegrationsView />);
+    expect(
+      await screen.findByText('Connected as HarvardMadSys · 2 repositories'),
+    ).toBeInTheDocument();
+  });
+
   it('says that the repositories are still being read, and looks again soon', async () => {
     vi.useFakeTimers();
     try {

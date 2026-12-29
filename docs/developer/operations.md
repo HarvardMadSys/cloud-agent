@@ -792,7 +792,9 @@ only the addresses on its IP allow list, or the App's installation is suspended.
 None of these is treated as an outage. A new message, a claim and a goal are
 refused with the reason, and **Settings → Integrations** names each such
 organization. After signing in to the organization, the user also has to
-reauthorize GitHub there. A claim ends its turn in the same way when GitHub
+reauthorize GitHub there. GitHub leaves an organization out of the user's
+installations when the user connected without its sign-on, and gives at most its
+number, so the page then says that one is missing without its name. A claim ends its turn in the same way when GitHub
 refuses the App itself the clone token for one of these reasons, or for a
 permission that the installation has not approved. While GitHub does not answer
 or limits the rate, the claim goes back to the queue. An organization with an IP

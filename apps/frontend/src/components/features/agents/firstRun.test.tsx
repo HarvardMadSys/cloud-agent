@@ -384,6 +384,9 @@ describe('firstRunSteps', () => {
   it('does not ask for repository access that GitHub could not be asked about', () => {
     const steps = firstRunSteps(config({ github_connected: true, repos_incomplete: true }));
     expect(steps.find((step) => step.id === 'repository')?.done).toBe(true);
+    const withheld = { github_connected: true, repos_incomplete: true, repos_withheld: true };
+    const settled = firstRunSteps(config(withheld));
+    expect(settled.find((step) => step.id === 'repository')?.done).toBe(false);
   });
 
   const ids = (overrides: Partial<AgentConfigApi>) =>

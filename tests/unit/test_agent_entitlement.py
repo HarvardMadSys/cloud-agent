@@ -15,6 +15,7 @@ from cloud_agent.source_control.entitlement import (
     repos_for_user,
     require_entitled_repo,
 )
+from cloud_agent.source_control.github_app import ReachedInstallations
 from cloud_agent.source_control.repository_listings import RepositoryListings
 
 
@@ -100,6 +101,7 @@ async def test_a_listed_name_with_a_trailing_newline_is_not_offered(monkeypatch)
         remember_user_installation_repositories=lambda *args: None,
         listings=RepositoryListings(),
         writable_repositories_for_user=writable_repositories_for_user,
+        reached_installations=AsyncMock(return_value=ReachedInstallations({}, None)),
     )
 
     repos = await repos_for_user("user_1", store=store, app_credentials=app, env={})

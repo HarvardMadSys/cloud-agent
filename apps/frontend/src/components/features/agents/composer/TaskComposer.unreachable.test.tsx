@@ -118,6 +118,31 @@ describe('New task while an organization withholds repositories', () => {
       '/settings/integrations',
     );
     expect(notice()).toBeNull();
+    // The user's own account may have repositories, or get its first one.
+    expect(screen.getByRole('button', { name: 'Configure repository access' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Create repository' })).toBeVisible();
+    // Settled, as for any user without a repository.
+    expect(project()).toHaveAccessibleName('Project: Scratch');
+  });
+
+  it('drops the repositories and the choice of before that the answer lacks', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValueOnce(config());
+    const first = render(<TaskComposer />);
+    await box();
+    fireEvent.click(project());
+    await screen.findByRole('dialog', { name: 'Project' });
+    fireEvent.click(screen.getByRole('button', { name: 'owner/b' }));
+    first.unmount();
+
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({ repos: ['owner/a'], repos_incomplete: true, repos_withheld: true }),
+    );
+    render(<TaskComposer />);
+    await waitFor(() => expect(project()).toHaveAccessibleName('Project: Select project'));
+    fireEvent.click(project());
+    const menu = await screen.findByRole('dialog', { name: 'Project' });
+    expect(menu).not.toHaveTextContent('owner/b');
+    expect(menu).toHaveTextContent('owner/a');
   });
 
   it('says it in the list of the repositories there are', async () => {

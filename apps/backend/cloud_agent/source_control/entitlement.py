@@ -26,6 +26,7 @@ from cloud_agent.settings import setting_env
 from cloud_agent.source_control.github_app import (
     AccessWithheld,
     AppNotInstalled,
+    ReachedInstallations,
     RepositoryMoved,
     UserAuthorizationRevoked,
 )
@@ -126,7 +127,6 @@ async def _connected_repos(
     grants = await store.list_repo_grants(user_id=user_id)
     if not grants:
         app_credentials.listings.forget(user_id)
-        return Listing(set(), reconnect=False, complete=True)
     installation_ids = tuple(sorted(int(grant["installation_id"]) for grant in grants))
     cached = app_credentials.cached_user_repositories(user_id, installation_ids)
     if cached is not None:
@@ -134,7 +134,7 @@ async def _connected_repos(
     token = await user_access_token(user_id, store=store, app_credentials=app_credentials)
     if token is None:
         app_credentials.listings.forget(user_id)
-        return Listing(set(), reconnect=True, complete=True)
+        return Listing(set(), reconnect=bool(grants), complete=True)
     semaphore = asyncio.Semaphore(_INSTALLATION_LOOKUP_CONCURRENCY)
 
     async def repositories(installation_id: int) -> list[str]:
@@ -148,23 +148,33 @@ async def _connected_repos(
         app_credentials.remember_user_installation_repositories(user_id, installation_id, names)
         return names
 
-    results = await asyncio.gather(
-        *(repositories(installation_id) for installation_id in installation_ids),
-        return_exceptions=True,
+    async def installations() -> ReachedInstallations | Exception:
+        # Asked each time too: the grants hold what GitHub listed when the user connected, and
+        # nothing of an organization it left out then.
+        try:
+            return await app_credentials.reached_installations(token.value)
+        except Exception as exc:
+            return exc
+
+    reached, results = await asyncio.gather(
+        installations(),
+        asyncio.gather(
+            *(repositories(installation_id) for installation_id in installation_ids),
+            return_exceptions=True,
+        ),
     )
-    if any(isinstance(result, UserAuthorizationRevoked) for result in results):
+    if any(isinstance(result, UserAuthorizationRevoked) for result in (reached, *results)):
         await forget_revoked_token(user_id, token, store=store)
         app_credentials.forget_user(user_id)
         return Listing(set(), reconnect=True, complete=True)
     logins = {int(grant["installation_id"]): grant.get("account_login") for grant in grants}
     repos: set[str] = set()
-    withheld: list[Withheld] = []
-    failed = False
+    refused: dict[int, AccessWithheld] = {}
+    failed = isinstance(reached, Exception)
     for installation_id, result in zip(installation_ids, results, strict=True):
         if isinstance(result, AccessWithheld):
             repos.update(name for name in result.repositories if _REPO_RE.fullmatch(name))
-            organization = logins[installation_id] or f"Installation {installation_id}"
-            withheld.append(Withheld(result.reason, organization))
+            refused[installation_id] = result
             continue
         if isinstance(result, BaseException):
             if isinstance(result, asyncio.CancelledError):
@@ -178,14 +188,42 @@ async def _connected_repos(
             )
             continue
         repos.update(name for name in result if _REPO_RE.fullmatch(name or ""))
+    withheld = () if isinstance(reached, Exception) else _withheld_from(refused, logins, reached)
     # A withheld answer is not kept either: the user can end that at any time.
     complete = not (failed or withheld)
     if complete:
         app_credentials.remember_user_repositories(user_id, installation_ids, sorted(repos))
         app_credentials.listings.remember(user_id, sorted(repos))
     # An outage is told first. It passes, and the next answer has the rest.
-    named = () if failed else tuple(withheld)
-    return Listing(repos, reconnect=False, complete=complete, withheld=named)
+    return Listing(repos, reconnect=False, complete=complete, withheld=() if failed else withheld)
+
+
+def _withheld_from(
+    refused: dict[int, AccessWithheld],
+    logins: dict[int, str | None],
+    reached: ReachedInstallations,
+) -> tuple[Withheld, ...]:
+    """What GitHub withholds, given its refusals by installation and the installations it lists.
+
+    GitHub may give a partial list of one installation the ids of other organizations. Those are
+    not that installation's to report. One that the list of installations left out as well is known
+    by no name.
+    """
+    withheld = []
+    unidentified = 0
+    unnamed = set(reached.left_out or ()) - set(reached.accounts.values())
+    for installation_id, refusal in refused.items():
+        account = reached.accounts.get(installation_id)
+        if refusal.organizations and account is not None and account not in refusal.organizations:
+            unnamed |= refusal.organizations - set(reached.accounts.values())
+            continue
+        unidentified += account is None
+        organization = logins[installation_id] or f"Installation {installation_id}"
+        withheld.append(Withheld(refusal.reason, organization))
+    # A grant of an installation that GitHub no longer lists may be one of these.
+    if len(unnamed) > unidentified or (reached.left_out is not None and not withheld):
+        withheld.append(Withheld("single_sign_on"))
+    return tuple(withheld)
 
 
 async def _connected_repo(

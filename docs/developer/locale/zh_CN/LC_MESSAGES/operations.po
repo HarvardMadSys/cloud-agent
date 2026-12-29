@@ -1838,16 +1838,20 @@ msgid ""
 "installation is suspended. None of these is treated as an outage. A new "
 "message, a claim and a goal are refused with the reason, and **Settings →"
 " Integrations** names each such organization. After signing in to the "
-"organization, the user also has to reauthorize GitHub there. A claim ends"
-" its turn in the same way when GitHub refuses the App itself the clone "
-"token for one of these reasons, or for a permission that the installation"
-" has not approved. While GitHub does not answer or limits the rate, the "
-"claim goes back to the queue. An organization with an IP allow list has "
-"to add the control plane's public address and those of its hosts."
+"organization, the user also has to reauthorize GitHub there. GitHub "
+"leaves an organization out of the user's installations when the user "
+"connected without its sign-on, and gives at most its number, so the page "
+"then says that one is missing without its name. A claim ends its turn in "
+"the same way when GitHub refuses the App itself the clone token for one "
+"of these reasons, or for a permission that the installation has not "
+"approved. While GitHub does not answer or limits the rate, the claim goes"
+" back to the queue. An organization with an IP allow list has to add the "
+"control plane's public address and those of its hosts."
 msgstr ""
 "**被限制的仓库**。有时用户有权限，GitHub 仍会拒绝，直到 GitHub 上的设置改变：组织要求先通过其单点登录，"
 "或只允许其 IP 允许列表中的地址，或者 App 的安装已被暂停。这些情况都不算服务中断。新消息、领取任务和目标会被拒绝，并给出原因；"
 "**Settings → Integrations** 会列出每个这样的组织。登录组织之后，用户还需要在那里重新授权 GitHub。"
+"如果用户连接时没有通过某个组织的单点登录，GitHub 不会把该组织列入用户的安装，最多只给出其编号，因此页面只说明缺少一个组织，不显示名称。"
 "如果 GitHub 出于这些原因，或因为安装尚未批准某项权限，而拒绝向 App 本身签发克隆令牌，领取任务时会以同样的方式结束这一轮。"
 "GitHub 没有响应或限制请求频率时，任务会回到队列。使用 IP 允许列表的组织需要加入控制平面和各主机的公网地址。"
 
@@ -2332,7 +2336,7 @@ msgstr ""
 "](#provided-models)），管理端用量页把它作为估算费用显示在报告的 token 数旁边（[管理端 Usage 页面](#the-"
 "admin-usage-page)）。"
 
-#: ../developer/operations.md:1030
+#: ../developer/operations.md:1044
 msgid ""
 "Each attempt's events are reduced into an `agent_attempt_thread_stats` "
 "rollup (reducer version 3), stored with the state of its reduction, so a "
@@ -2462,7 +2466,7 @@ msgstr "没有经过验证的计数器格式；它们发出的任何计数器都
 msgid "Unknown"
 msgstr "未知"
 
-#: ../developer/operations.md:1055
+#: ../developer/operations.md:1069
 msgid ""
 "Codex, Grok Build and Antigravity report reasoning tokens, which are part"
 " of the output and shown beside it. No agent reports a cost or a request "
@@ -3553,7 +3557,7 @@ msgstr ""
 "兼容的服务和已迁移的数据；如果降级会丢弃这些数据，就向前修复。MCP 凭据与源码管理共用 "
 "`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`，通过加密域相互隔离。"
 
-#: ../developer/operations.md:1581
+#: ../developer/operations.md:1595
 msgid ""
 "A retained chat keeps the agent CLI it started on after the image moves "
 "to a newer one, so a release's adapters also launch every earlier pinned "

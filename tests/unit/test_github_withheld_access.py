@@ -45,6 +45,7 @@ def connected(monkeypatch, keypair):
     answers: dict[str, httpx.Response] = {
         "/repos/acme/app/installation": httpx.Response(200, json={"id": 7}),
         "/user/installations/8/repositories": _listed("octo/tool"),
+        "/user/installations": _reached({7: 70, 8: 80}),
     }
     _, patched = _client_returning(lambda request: answers[request.url.path])
     monkeypatch.setattr(httpx, "AsyncClient", patched)
@@ -63,6 +64,14 @@ def _listed(*names: str, **headers: str) -> httpx.Response:
     entries = [{"full_name": name, "permissions": {"push": True}} for name in names]
     named = {name.replace("_", "-"): value for name, value in headers.items()}
     return httpx.Response(200, headers=named, json={"repositories": entries})
+
+
+def _reached(accounts: dict[int, int], *left_out: int) -> httpx.Response:
+    """The user's installations with their accounts' ids, less those of ``left_out``."""
+    entries = [{"id": one, "account": {"id": account}} for one, account in accounts.items()]
+    named = "partial-results; organizations=" + ",".join(map(str, left_out))
+    headers = {"x-github-sso": named} if left_out else {}
+    return httpx.Response(200, headers=headers, json={"installations": entries})
 
 
 async def _asked(connected, answer: httpx.Response) -> str:
@@ -157,7 +166,7 @@ async def _list(connected) -> entitlement.ListedRepositories:
     ("answer", "names", "reason"),
     [
         (
-            _listed("acme/open", x_github_sso="partial-results; organizations=21955855"),
+            _listed("acme/open", x_github_sso="partial-results; organizations=70"),
             ["acme/open", "octo/tool"],
             "single_sign_on",
         ),
@@ -183,6 +192,45 @@ async def test_a_list_that_an_organization_cuts_is_not_called_complete(
     connected.answers["/user/installations/7/repositories"] = _listed("acme/app")
     connected.credentials.listings.retry("u")
     assert await _list(connected) == entitlement.ListedRepositories(["acme/app", "octo/tool"])
+
+
+async def test_an_organization_left_out_of_the_connection_is_told_without_a_name(connected):
+    """A connection made without its sign-on has no installation of it to ask about."""
+    connected.answers["/user/installations/7/repositories"] = _listed("acme/app")
+    connected.answers["/user/installations"] = _reached({7: 70, 8: 80}, 90)
+    listed = await _list(connected)
+    assert listed.names == ["acme/app", "octo/tool"]
+    assert not listed.complete
+    assert listed.withheld == (Withheld("single_sign_on"),)
+    [told] = _withheld_repositories(listed, connected.credentials)
+    assert (told.organization, told.sign_on_url) == (None, None)
+
+
+async def test_it_is_told_to_a_user_with_no_installation_at_all(connected):
+    connected.store.list_repo_grants.return_value = []
+    connected.answers["/user/installations"] = _reached({}, 90)
+    assert (await _list(connected)).withheld == (Withheld("single_sign_on"),)
+
+    connected.answers["/user/installations"] = _reached({})
+    connected.credentials.listings.retry("u")
+    assert await _list(connected) == entitlement.ListedRepositories([])
+
+
+async def test_an_installation_is_not_marked_for_another_organization(connected):
+    """A list that lacks another organization's repositories has all of its own."""
+    cut = "partial-results; organizations=70"
+    connected.answers["/user/installations/7/repositories"] = _listed(x_github_sso=cut)
+    connected.answers["/user/installations/8/repositories"] = _listed("octo/a", x_github_sso=cut)
+    listed = await _list(connected)
+    assert listed.names == ["octo/a"]
+    assert listed.withheld == (Withheld("single_sign_on", "acme"),)
+
+
+async def test_a_saved_installation_that_github_leaves_out_is_told_once(connected):
+    cut = "partial-results; organizations=70"
+    connected.answers["/user/installations/7/repositories"] = _listed(x_github_sso=cut)
+    connected.answers["/user/installations"] = _reached({8: 80}, 70)
+    assert (await _list(connected)).withheld == (Withheld("single_sign_on", "acme"),)
 
 
 async def test_an_outage_elsewhere_is_told_before_what_is_withheld(connected):
@@ -216,8 +264,12 @@ def _minting(monkeypatch, config, answer: httpx.Response) -> GitHubAppCredential
             _refusal("The permissions requested are not granted to this installation.", status=422),
             "approve the permissions it asks for",
         ),
+        (
+            _refusal("Resource not accessible by integration"),
+            "approve the permissions it asks for",
+        ),
     ],
-    ids=["suspended", "allow-list", "permissions"],
+    ids=["suspended", "allow-list", "permissions", "integration"],
 )
 async def test_a_token_that_github_refuses_for_good_is_settled(monkeypatch, config, answer, said):
     credentials = _minting(monkeypatch, config, answer)
@@ -237,8 +289,21 @@ async def test_a_token_that_github_refuses_for_good_is_settled(monkeypatch, conf
         _refusal("Service Unavailable", status=503),
         httpx.Response(403, text="<html>blocked by a proxy</html>"),
         httpx.Response(403, json=["not", "GitHub"]),
+        _refusal("Forbidden"),
+        _refusal("You have triggered an abuse detection mechanism."),
+        _refusal("Validation Failed", status=422),
     ],
-    ids=["rate-limit", "secondary-limit", "signature", "outage", "proxy", "other-json"],
+    ids=[
+        "rate-limit",
+        "secondary-limit",
+        "signature",
+        "outage",
+        "proxy",
+        "other-json",
+        "forbidden",
+        "abuse",
+        "validation",
+    ],
 )
 async def test_a_token_that_a_later_try_may_get_is_not_settled(monkeypatch, config, answer):
     credentials = _minting(monkeypatch, config, answer)

@@ -22,6 +22,8 @@ export const integrationsEn = english({
     '{organization} opens its repositories only to addresses on its IP allow list. One of its owners has to add the address of this service on GitHub.',
   'integrations.withheld.appSuspended':
     'The GitHub App is suspended for {organization}. Whoever manages {organization} on GitHub can end the suspension.',
+  'integrations.withheld.unnamed':
+    'An organization that requires its single sign-on is left out. If you need its repositories, sign in to it on GitHub, then reauthorize GitHub.',
   'integrations.withheld.signIn': 'Sign in to {organization}',
   'integrations.reading': 'still reading your repositories…',
   'integrations.accessEnded': 'Access to {name} has ended.',

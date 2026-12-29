@@ -62,7 +62,7 @@ export function firstRunSteps(config: AgentConfigApi, started = false): FirstRun
   if (github) {
     steps.push({ id: 'connect', done: config.github_connected });
     // Unknown while GitHub does not answer, and nothing the owner can do about it.
-    const covered = config.repos.length > 0 || config.repos_incomplete;
+    const covered = config.repos.length > 0 || (config.repos_incomplete && !config.repos_withheld);
     steps.push({ id: 'repository', done: config.github_connected && covered });
   }
   if (steps.length === 0) return steps;

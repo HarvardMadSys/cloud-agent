@@ -6072,7 +6072,7 @@ export interface ApiSchemas {
   };
   /** An organization that keeps its repositories from the user until something changes there. */
   WithheldRepositories: {
-    organization: string;
+    organization?: string | null;
     reason: 'single_sign_on' | 'ip_allow_list' | 'app_suspended';
     sign_on_url?: string | null;
   };

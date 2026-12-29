@@ -149,16 +149,18 @@ function withheldDetails(
   t: Translator,
 ) {
   const { withheld } = integration;
-  if (!withheld.length) return undefined;
+  if (!withheld?.length) return undefined;
   const signsOn = withheld.some(({ reason }) => reason === 'single_sign_on');
   return (
     <div className="space-y-3 border-t border-border/60 pt-3 text-[13px] leading-5">
       {withheld.map(({ organization, reason, sign_on_url: signOnUrl }) => (
-        <div key={organization} className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div key={organization ?? ''} className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <p className="min-w-0 flex-1 basis-64 break-words text-secondary">
-            {t(WITHHELD[reason], { organization })}
+            {organization
+              ? t(WITHHELD[reason], { organization })
+              : t('integrations.withheld.unnamed')}
           </p>
-          {signOnUrl ? (
+          {organization && signOnUrl ? (
             <a href={signOnUrl} target="_blank" rel="noreferrer" className={ACTION}>
               {t('integrations.withheld.signIn', { organization })}
             </a>
