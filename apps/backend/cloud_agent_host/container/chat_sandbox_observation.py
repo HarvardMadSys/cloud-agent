@@ -9,6 +9,7 @@ import subprocess
 import time
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.container import member_preparation
 from cloud_agent_host.container.chat_sandbox_create import ContainerCreationMixin
 from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET, MemberExecMixin
 from cloud_agent_host.container.chat_sandbox_models import (
@@ -19,7 +20,6 @@ from cloud_agent_host.container.chat_sandbox_models import (
     claude_member_config_dir,
 )
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
-from cloud_agent_host.member_setup import member_preparation
 from cloud_agent_host.observe import guest_observer, tool_windows
 from cloud_agent_host.observe.guest_observer_scripts import WINDOW_DELTA_SCRIPT
 
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     import builtins
 
     from cloud_agent_host.container.census_channel import CensusChannels
-    from cloud_agent_host.member_setup.member_preparation import MemberPreparation
+    from cloud_agent_host.container.member_preparation import MemberPreparation
     from cloud_agent_host.observe.guest_observer_locks import (
         GuestObserverLocks,
         GuestObserverState,

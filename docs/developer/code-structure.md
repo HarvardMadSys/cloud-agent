@@ -86,8 +86,8 @@ HOST  cloud_agent_host/
                 service  terminal_session  turn
   supervisor    archive  supervisor
   sessions      cli_connection  drivers  environment_preparation  environment_process
-                github_relay_trust  kept_logins  launch  launch_record  member_setup
-                model_passthrough  model_request_log  native_memories  native_process_input
+                kept_logins  launch  launch_record  member_setup  model_passthrough
+                model_request_log  native_memories  native_process_input
                 platform_instructions  protocol_translator  resident_launch_config
                 resident_probe  resident_transport  retained_workspace  runtimes
                 sandbox_browser  sandbox_incidents  sandbox_mcp  setup  ssh_access
@@ -96,8 +96,10 @@ HOST  cloud_agent_host/
   sandbox       container.chat_sandbox  container.chat_sandbox_create
                 container.chat_sandbox_exec  container.chat_sandbox_listing
                 container.chat_sandbox_members  container.chat_sandbox_observation
-                container.chat_sandbox_writers  container.retained_backend
-                container.sandbox_commands  container.sandbox_files  container.sandbox_markers
+                container.chat_sandbox_writers  container.github_relay_trust
+                container.install_locks  container.member_preparation
+                container.retained_backend  container.sandbox_commands
+                container.sandbox_files  container.sandbox_markers
                 container.sandbox_terminals
   guard         network  observe
   engine        action_receipts  container  host_capacity  memory_room  runtime_images

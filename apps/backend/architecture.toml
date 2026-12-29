@@ -120,7 +120,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 54
+max_exceptions = 50
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -131,7 +131,7 @@ layers = [
     ] },
     { name = "supervisor", holds = "The life of a sandbox group, with its archives and checkpoints", modules = ["archive", "supervisor"] },
     { name = "sessions", holds = "Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI", modules = [
-        "cli_connection", "drivers", "environment_preparation", "environment_process", "github_relay_trust", "kept_logins",
+        "cli_connection", "drivers", "environment_preparation", "environment_process", "kept_logins",
         "launch", "launch_record", "member_setup", "model_passthrough", "model_request_log",
         "native_memories", "native_process_input", "platform_instructions", "protocol_translator",
         "resident_launch_config", "resident_probe", "resident_transport", "retained_workspace", "runtimes",
@@ -141,9 +141,10 @@ layers = [
     { name = "sandbox", holds = "The container of one group: its members, files, terminals and markers", modules = [
         "container.chat_sandbox", "container.chat_sandbox_create", "container.chat_sandbox_exec",
         "container.chat_sandbox_listing", "container.chat_sandbox_members",
-        "container.chat_sandbox_observation", "container.chat_sandbox_writers", "container.retained_backend",
-        "container.sandbox_commands", "container.sandbox_files", "container.sandbox_markers",
-        "container.sandbox_terminals",
+        "container.chat_sandbox_observation", "container.chat_sandbox_writers",
+        "container.github_relay_trust", "container.install_locks", "container.member_preparation",
+        "container.retained_backend", "container.sandbox_commands", "container.sandbox_files",
+        "container.sandbox_markers", "container.sandbox_terminals",
     ] },
     { name = "guard", holds = "The network guard, and the observers of a sandbox", modules = ["network", "observe"] },
     { name = "engine", holds = "Docker and Kata, and facts about the host", modules = [
@@ -206,10 +207,6 @@ sandbox = [
     "container.chat_sandbox -> archive.sandbox_checkpoints",
     "container.chat_sandbox_create -> archive.sandbox_checkpoints",
     "container.chat_sandbox_create -> environment_process",
-    "container.chat_sandbox_exec -> github_relay_trust",
-    "container.chat_sandbox_exec -> member_setup.install_locks",
-    "container.chat_sandbox_members -> member_setup.member_preparation",
-    "container.chat_sandbox_observation -> member_setup.member_preparation",
     "container.chat_sandbox_writers -> environment_process",
     "container.retained_backend -> environment_process",
 ]
