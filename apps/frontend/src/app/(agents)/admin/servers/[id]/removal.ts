@@ -53,38 +53,56 @@ function machineless(allocation: ComputeAllocation): boolean {
   );
 }
 
-/** What the administrator states of a machine that does not answer, and what that costs. */
-export function goneStatement(
-  allocation: ComputeAllocation | null,
-  source: string,
-): { label: string; cost: string } {
-  if (allocation === null)
-    return {
-      label: MACHINE_GONE,
-      cost: `${COVERED} While one of the others is on record, the server stays among the removed ones.`,
-    };
-  if (!machineless(allocation))
-    return {
-      label: MACHINE_GONE,
-      cost: `${COVERED} The others are lost, and their chats’ queued messages fail.${
-        allocation.provider_id === 'existing_ssh'
-          ? ''
-          : ` Nothing is released at ${source}: delete what is left there yourself.`
-      }`,
-    };
-  if (allocation.state === 'absent')
+/** What the administrator states of a machine that does not answer. */
+export interface Statement {
+  label: string;
+  /** What follows from it, or with `known` what holds whether it is made or not. */
+  follows: string;
+  known: boolean;
+}
+
+/** The same of one whose provider has no machine on record. */
+function unseenStatement({ state }: ComputeAllocation, source: string): Statement {
+  if (state === 'absent')
     return {
       label: `Stop freeing it. I will check ${source} for what is left.`,
-      cost: 'A public IP address or a lease may stay allocated there.',
+      follows: 'A public IP address or a lease may stay allocated there.',
+      known: true,
     };
   return {
     label: `I will look for its machine at ${source} and delete it there.`,
-    cost: `No machine is on record, but ${source} may have created one, which runs and is billed until it is deleted there, with its address and its lease.`,
+    follows: `No machine is on record, but ${source} may have created one, which runs and is billed until it is deleted there, with its address and its lease.`,
+    known: true,
   };
 }
 
-const MACHINE_GONE = 'The machine is gone. Lose what is only on it.';
-const COVERED = 'Sandboxes with a checkpoint continue on another server.';
+export function goneStatement(
+  allocation: ComputeAllocation | null,
+  source: string,
+  sandboxes: number | null,
+): Statement {
+  if (allocation && machineless(allocation)) return unseenStatement(allocation, source);
+  const follows = [];
+  if (sandboxes !== 0) {
+    follows.push(COVERED, 'The files of the others are lost.');
+    // Only the end of a managed server marks its sandboxes lost.
+    follows.push(
+      allocation
+        ? 'Their chats’ queued messages fail.'
+        : 'If there are any, its record stays among the removed servers until you delete those sandboxes.',
+    );
+  } else follows.push('It goes off the list with its settings and history.');
+  if (allocation && allocation.provider_id !== 'existing_ssh')
+    follows.push(`Nothing is released at ${source}: delete what is left there yourself.`);
+  return {
+    label: 'The machine is gone. Lose what is only on it.',
+    follows: follows.join(' '),
+    known: false,
+  };
+}
+
+/** A checkpoint of an earlier state does not count. */
+export const COVERED = 'Stopped sandboxes with a current checkpoint continue on another server.';
 
 export interface Refusal {
   words: string;

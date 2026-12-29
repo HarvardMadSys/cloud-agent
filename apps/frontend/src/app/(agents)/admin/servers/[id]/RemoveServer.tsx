@@ -6,7 +6,7 @@ import { Callout } from '@/components/ui/Callout';
 
 import { WARNING_TEXT } from '../../console';
 import { DialogChoice, NameDialog } from './NameDialog';
-import type { Refusal } from './removal';
+import { COVERED, goneStatement, type Refusal, type Statement } from './removal';
 import { onIt, ServerFacts } from './ServerFacts';
 import { useRemoval, type Removal } from './useRemoval';
 
@@ -35,18 +35,15 @@ export function RemoveServer({
   const steps = useRemoval(removal);
   const { busy, first, gone, refusal, agreed, setAgreed } = steps;
   const allocation = removal.records?.allocation ?? null;
-  const now = first.some((stop) => stop.now && !stop.silent);
-  const quiet = first.length > 0 && first.every((stop) => stop.silent);
+  const statement = gone && goneStatement(allocation, removal.source, sandboxes);
+  const now = cutsShort(first);
   const turns = removal.hosts.reduce((total, host) => total + host.slots_used, 0);
-  let confirm = 'Remove';
-  if (now) confirm = 'Remove now';
-  else if (quiet || refusal?.agree) confirm = 'Remove anyway';
 
   return (
     <NameDialog
       title={`Remove ${node ? 'node ' : ''}${name}${now ? ' now' : ''}?`}
       name={name}
-      confirm={confirm}
+      confirm={confirmation(steps)}
       busy={busy}
       blocked={steps.blocked}
       onConfirm={steps.remove}
@@ -73,23 +70,38 @@ export function RemoveServer({
         </>
       }
     >
-      <Says steps={steps} removal={removal} node={node} now={now} />
+      <Says
+        steps={steps}
+        removal={removal}
+        node={node}
+        now={now}
+        sandboxes={sandboxes}
+        statement={statement}
+      />
       <ServerFacts
         hosts={removal.hosts.map((host) => host.host)}
         sandboxes={onIt(sandboxes, first.some((stop) => !stop.now) ? 'moved first' : '')}
         turns={onIt(turns, turnsEnd(first))}
         expiresAt={node ? undefined : (allocation?.expires_at ?? null)}
       />
-      {gone && (
-        <div>
-          <DialogChoice checked={gone.agreed} busy={busy} onChange={gone.agree}>
-            {gone.label}
-          </DialogChoice>
-          <p className="mt-1">{gone.cost}</p>
-        </div>
+      {gone && statement && (
+        <DialogChoice checked={gone.agreed} busy={busy} onChange={gone.agree}>
+          {statement.label}
+        </DialogChoice>
       )}
     </NameDialog>
   );
+}
+
+/** Whether it ends work that is still going on. */
+function cutsShort(stops: Steps['first']): boolean {
+  return stops.some((stop) => stop.now && !stop.silent);
+}
+
+function confirmation({ first, refusal }: Steps): string {
+  if (cutsShort(first)) return 'Remove now';
+  const quiet = first.length > 0 && first.every((stop) => stop.silent);
+  return quiet || refusal?.agree ? 'Remove anyway' : 'Remove';
 }
 
 function turnsEnd(stops: Steps['first']): string {
@@ -98,33 +110,40 @@ function turnsEnd(stops: Steps['first']): string {
   return stops.some((stop) => stop.now) ? '' : 'waited for';
 }
 
-/** What follows from a yes, by what the server does now. */
+/** What follows from a yes, by what the server does now and what is stated of its machine. */
 function Says({
-  steps: { first },
+  steps: { first, gone },
   removal: { records, source },
   node,
   now,
+  sandboxes,
+  statement,
 }: {
   steps: Steps;
   removal: Removal;
   node: boolean;
   now: boolean;
+  sandboxes: number | null;
+  statement: Statement | null;
 }) {
-  const cloud = Boolean(records?.allocation && records.allocation.provider_id !== 'existing_ssh');
-  const quiet = first.filter((stop) => stop.silent);
-  const who =
-    quiet.length === first.length ? 'It does' : `${quiet.map((stop) => stop.host).join(', ')} does`;
+  const allocation = records?.allocation;
+  const ended = allocation?.state === 'terminated' || allocation?.state === 'absent';
   let stays = 'The machine and its files stay as they are.';
   if (node) stays = 'The server and its other nodes stay.';
-  else if (cloud)
+  else if (allocation && allocation.provider_id !== 'existing_ssh')
     stays = `The machine and its lease stay at ${source}. Release it to give them back.`;
-  if (first.length === 0) return <OffTheList ended={records?.allocation?.state} stays={stays} />;
+  const asItIs = (
+    <>
+      <Silent first={first} sandboxes={sandboxes} />
+      {!ended && !statement?.known && <p>{stays}</p>}
+    </>
+  );
   return (
     <>
-      {quiet.length > 0 && (
-        <p className={WARNING_TEXT}>
-          {who} not answer, so its sandboxes cannot be archived first. Those without a checkpoint
-          wait until it returns.
+      {first.length === 0 && (
+        <p>
+          No agent of it is at work. It goes off the list with its settings and history, and these
+          cannot be recovered. Conversations, run history and shared credentials stay.
         </p>
       )}
       {now && (
@@ -134,20 +153,39 @@ function Says({
           Environment tests and prebuilds fail. Sandboxes not yet moved stay on it.
         </p>
       )}
-      <p>{stays}</p>
+      {statement?.known && <p>{statement.follows}</p>}
+      {statement && gone && !statement.known ? (
+        // Both take the room of the longer one, so that ticking the box moves nothing.
+        <div className="grid" aria-live="polite">
+          <OneOfTwo shown={!gone.agreed}>{asItIs}</OneOfTwo>
+          <OneOfTwo shown={gone.agreed}>
+            <p className={WARNING_TEXT}>{statement.follows}</p>
+          </OneOfTwo>
+        </div>
+      ) : (
+        asItIs
+      )}
     </>
   );
 }
 
-function OffTheList({ ended, stays }: { ended?: string; stays: string }) {
+function Silent({ first, sandboxes }: { first: Steps['first']; sandboxes: number | null }) {
+  const quiet = first.filter((stop) => stop.silent);
+  if (quiet.length === 0) return null;
+  const who =
+    quiet.length === first.length ? 'It does' : `${quiet.map((stop) => stop.host).join(', ')} does`;
   return (
-    <>
-      <p>
-        No agent of it is at work. It goes off the list with its settings and history, and these
-        cannot be recovered. Conversations, run history and shared credentials stay.
-      </p>
-      {ended !== 'terminated' && ended !== 'absent' && <p>{stays}</p>}
-    </>
+    <p className={WARNING_TEXT}>
+      {who} not answer.{sandboxes !== 0 && ` ${COVERED} The others wait until it returns.`}
+    </p>
+  );
+}
+
+function OneOfTwo({ shown, children }: { shown: boolean; children: ReactNode }) {
+  return (
+    <div aria-hidden={!shown} className={`space-y-4 [grid-area:1/1] ${shown ? '' : 'invisible'}`}>
+      {children}
+    </div>
   );
 }
 

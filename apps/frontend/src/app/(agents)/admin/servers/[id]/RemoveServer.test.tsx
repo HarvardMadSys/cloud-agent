@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as api from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
-import { nodeAddress, typeServerName } from '@/test/compute';
+import { nodeAddress, serverHost, typeServerName } from '@/test/compute';
 
-import { answerPool, host, managed, mocked, pool, resetCalls } from '../poolTestFixtures';
+import { answerPool, host, managed, mocked, pool, resetCalls, snapshot } from '../poolTestFixtures';
 import { chooseAction, openServer, serverShown } from './serverPageTestFixtures';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -43,6 +43,10 @@ async function open(name: string, title = `Remove ${name}?`) {
   typeServerName(element, name);
   return within(element);
 }
+
+/** Whether the dialog says it now: what it says in the other case keeps its room, unseen. */
+const said = (words: RegExp) =>
+  screen.queryAllByText(words).some((item) => !item.closest('[aria-hidden="true"]'));
 
 const press = (dialog: ReturnType<typeof within>, name: string) =>
   fireEvent.click(dialog.getByRole('button', { name }));
@@ -217,12 +221,42 @@ describe('a server that does not answer', () => {
     removeServer.mockResolvedValue({ removed: true });
     openServer('resource-a');
     const dialog = await open(NAME);
-    expect(dialog.getByText(/Nothing is released at cloudlab/)).toBeInTheDocument();
+    expect(said(/Nothing is released at cloudlab/)).toBe(false);
+    expect(said(/lease stay at cloudlab/)).toBe(true);
     fireEvent.click(dialog.getByRole('checkbox', { name: GONE }));
+    expect(said(/Nothing is released at cloudlab/)).toBe(true);
+    expect(said(/lease stay at cloudlab/)).toBe(false);
     press(dialog, 'Remove anyway');
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/admin/servers'));
     expect(removeServer).toHaveBeenCalledExactlyOnceWith('resource-a', 2, { force: true });
     expect(mocked.remove).not.toHaveBeenCalled();
+  });
+
+  it('says what is lost, in the place of what waits, once its machine is said to be gone', async () => {
+    const offline = pool([host({ status: 'offline' })]);
+    answerPool(offline);
+    vi.mocked(api.getComputeServers).mockResolvedValue(
+      snapshot({ hosts: [serverHost('runner-a', 'offline', { retained_groups: 2 })] }),
+    );
+    openServer();
+    const dialog = await open('runner-a');
+    const [waits, stay] = [/The others wait until it returns/, /its files stay as they are/];
+    const lost = /The files of the others are lost.*until you delete those sandboxes/;
+    expect([waits, stay, lost].map(said)).toEqual([true, true, false]);
+    fireEvent.click(dialog.getByRole('checkbox', { name: GONE }));
+    expect([waits, stay, lost].map(said)).toEqual([false, false, true]);
+  });
+
+  it('speaks of no sandbox where there is none', async () => {
+    answerPool(pool([host({ status: 'offline' })]));
+    vi.mocked(api.getComputeServers).mockResolvedValue(
+      snapshot({ hosts: [serverHost('runner-a', 'offline', { retained_groups: 0 })] }),
+    );
+    openServer();
+    const dialog = await open('runner-a');
+    fireEvent.click(dialog.getByRole('checkbox', { name: GONE }));
+    expect(dialog.queryByText(/checkpoint|those sandboxes/)).not.toBeInTheDocument();
+    expect(said(/goes off the list/)).toBe(true);
   });
 
   it('forgets one added by hand whose machine is gone, or says what keeps its record', async () => {

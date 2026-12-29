@@ -13,7 +13,7 @@ import { APIError } from '@/lib/utils/errors';
 
 import type { RunnerPool } from '../../hosts/useRunnerPool';
 import { accessDenied, countOf } from '../../shared';
-import { goneStatement, mayBeGone, refusalOf, stopsOf, type Refusal } from './removal';
+import { mayBeGone, refusalOf, stopsOf, type Refusal } from './removal';
 
 /** What a removal is about: a whole server, or with `records` null one of its nodes. */
 export interface Removal {
@@ -140,7 +140,7 @@ export function useRemoval({
     /** The hosts it stops, or none when only the records go. */
     first,
     /** Asked where nothing of the server answers. */
-    gone: askGone ? { ...goneStatement(allocation, source), agreed: gone, agree: setGone } : null,
+    gone: askGone ? { agreed: gone, agree: setGone } : null,
     refusal: refusal && { ...refusal, words: before + refusal.words },
     agreed,
     setAgreed,
