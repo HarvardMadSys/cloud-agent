@@ -177,7 +177,7 @@ describe('admin usage page', () => {
     expect(Date.parse(comparison.until!) - Date.parse(comparison.since!)).toBe(7 * DAY_MS);
     expect(screen.getByLabelText('Turn created')).toHaveTextContent('Last 7 days');
 
-    const day = screen.getByRole('link', { name: 'Sep 3 · 40.1K · 4 turns' });
+    const day = screen.getByRole('link', { name: 'Sep 3 · 4 turns' });
     expect(params(day.getAttribute('href'))).toEqual({
       since: '2026-09-03T00:00:00Z',
       until: '2026-09-04T00:00:00Z',
@@ -249,7 +249,7 @@ describe('admin usage page', () => {
     await waitFor(() => expect(getAdminUsage).toHaveBeenCalledTimes(4));
     expect(vi.mocked(getAdminUsage).mock.calls[3][0].user_id).toBe('owner-one');
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove the user filter' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove the filter User' }));
     await waitFor(() => expect(reads()).toHaveLength(3));
     expect(reads()[2]).toEqual({ since: first.since, until: first.until });
   });
@@ -265,6 +265,241 @@ describe('admin usage page', () => {
     expect(Date.now() - Date.parse(second.until!)).toBeLessThan(60_000);
     expect(second.model).toBe('model-a');
     expect(screen.getByLabelText('Turn created')).toHaveTextContent('Last 30 days');
+  });
+
+  it('has one heading of its name, and one for each part of the page', async () => {
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const headings = screen.getAllByRole('heading').map((heading) => heading.textContent);
+    expect(headings).toEqual(['Usage', 'Per day', 'Users', 'Models']);
+  });
+
+  it('reads the last 24 hours, against the 24 before', async () => {
+    answer(usage(), usage({ summary: aggregate({ run_count: 2 }) }));
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    chooseOption(screen.getByLabelText('Turn created'), 'Last 24 hours');
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    const { since, until } = reads()[1];
+    expect(Date.parse(until!) - Date.parse(since!)).toBe(DAY_MS);
+    expect(screen.getByLabelText('Turn created')).toHaveTextContent('Last 24 hours');
+    await waitFor(() =>
+      expect(headline('Turns').nextElementSibling).toHaveTextContent('+100% from the previous day'),
+    );
+  });
+
+  describe('of days chosen here', () => {
+    const typeDay = (label: string, value: string) =>
+      fireEvent.input(screen.getByLabelText(label), { target: { value } });
+    /** As a click on a day of the calendar: the day, then the calendar closes over it. */
+    const pickDay = (label: string, value: string) => {
+      typeDay(label, value);
+      fireEvent.change(screen.getByLabelText(label));
+    };
+
+    async function open() {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-09-28T09:30:00.000Z'));
+      render(<AdminUsagePageComponent />);
+      await loaded();
+      await waitFor(() => expect(getAdminUsage).toHaveBeenCalledTimes(2));
+      chooseOption(screen.getByLabelText('Turn created'), 'Dates…');
+    }
+
+    it('starts from the days on screen, and reads whole UTC days once one is changed', async () => {
+      await open();
+      expect(screen.getByLabelText('From')).toHaveValue('2026-09-21');
+      expect(screen.getByLabelText('To')).toHaveValue('2026-09-28');
+      expect(screen.getByText('09:30 to 09:30 UTC')).toBeInTheDocument();
+      expect(getAdminUsage).toHaveBeenCalledTimes(2);
+
+      pickDay('To', '2026-09-24');
+      await waitFor(() => expect(reads()).toHaveLength(2));
+      expect(reads()[1]).toEqual({
+        since: '2026-09-21T00:00:00.000Z',
+        until: '2026-09-25T00:00:00.000Z',
+      });
+      expect(screen.queryByText(/UTC$/)).toBeNull();
+      chooseOption(screen.getByLabelText('Turn created'), 'Last 7 days');
+      expect(screen.queryByLabelText('From')).toBeNull();
+    });
+
+    it.each([
+      ['From', '2026-09-29', 'From is after To.'],
+      ['To', '2026-09-20', 'From is after To.'],
+      ['To', '2026-09-29', 'To is after today, Sep 28 UTC.'],
+      ['From', '2026-06-30', 'Choose at most 90 days.'],
+      ['From', '0202-09-21', 'Type both days in full.'],
+      ['To', '', 'Type both days in full.'],
+    ])('keeps the window while %s is %s, and says why', async (field, value, reason) => {
+      await open();
+      pickDay(field, value);
+      expect(screen.getByText(`${reason} Showing Sep 21 – Sep 28.`)).toBeInTheDocument();
+      expect(screen.getByLabelText(field)).toHaveValue(value);
+      expect(screen.getByLabelText(field)).toHaveAttribute('aria-invalid', 'true');
+      expect(getAdminUsage).toHaveBeenCalledTimes(2);
+      expect(headline('Input tokens')).toHaveTextContent('40.1K');
+
+      pickDay('From', '2026-09-22');
+      pickDay('To', '2026-09-24');
+      expect(screen.queryByText(/Showing/)).toBeNull();
+      expect(screen.getByLabelText(field)).not.toHaveAttribute('aria-invalid');
+      await waitFor(() =>
+        expect(reads().at(-1)).toEqual({
+          since: '2026-09-22T00:00:00.000Z',
+          until: '2026-09-25T00:00:00.000Z',
+        }),
+      );
+    });
+
+    it('waits for the next key, and not once the field is left', async () => {
+      await open();
+      const to = screen.getByLabelText('To');
+      vi.useFakeTimers({ now: Date.now() });
+      const type = (value: string) => {
+        fireEvent.keyDown(to, { key: value.at(-1) });
+        typeDay('To', value);
+      };
+      // 27 is typed as 02 first, which is before From.
+      type('2026-09-02');
+      act(() => vi.advanceTimersByTime(300));
+      type('2026-09-27');
+      act(() => vi.advanceTimersByTime(300));
+      expect(screen.queryByText(/Showing/)).toBeNull();
+      expect(getAdminUsage).toHaveBeenCalledTimes(2);
+      act(() => vi.advanceTimersByTime(300));
+      expect(reads()[1].until).toBe('2026-09-28T00:00:00.000Z');
+
+      type('2026-09-02');
+      act(() => vi.advanceTimersByTime(600));
+      expect(screen.getByText('From is after To. Showing Sep 21 – Sep 27.')).toBeInTheDocument();
+      expect(to).toHaveValue('2026-09-02');
+
+      type('2026-09-26');
+      fireEvent.blur(to);
+      expect(reads()[2].until).toBe('2026-09-27T00:00:00.000Z');
+      expect(screen.queryByText(/Showing/)).toBeNull();
+    });
+
+    it('waits for the next day too while the calendar is open', async () => {
+      await open();
+      vi.useFakeTimers({ now: Date.now() });
+      for (const day of ['25', '24', '23']) {
+        typeDay('To', `2026-09-${day}`);
+        act(() => vi.advanceTimersByTime(300));
+      }
+      expect(getAdminUsage).toHaveBeenCalledTimes(2);
+      act(() => vi.advanceTimersByTime(300));
+      expect(reads()).toHaveLength(2);
+      expect(reads()[1].until).toBe('2026-09-24T00:00:00.000Z');
+    });
+
+    it.each([
+      ['other days', 'since=2026-08-01T00:00:00.000Z&until=2026-08-08T00:00:00.000Z', '2026-08-07'],
+      [
+        'a part of the same days',
+        'since=2026-08-10T09:00:00.000Z&until=2026-08-12T14:00:00.000Z',
+        '2026-08-12',
+      ],
+    ])('lets go of what was typed when Back leads to %s', async (_what, before, last) => {
+      search.value = 'since=2026-08-10T00:00:00.000Z&until=2026-08-13T00:00:00.000Z';
+      render(<AdminUsagePageComponent />);
+      await loaded();
+      vi.useFakeTimers({ now: Date.now() });
+      typeDay('To', '2026-08-11');
+      act(() => search.set(before));
+      expect(screen.getByLabelText('To')).toHaveValue(last);
+      act(() => vi.advanceTimersByTime(1000));
+      expect(screen.getByLabelText('To')).toHaveValue(last);
+      const params = new URLSearchParams(before);
+      expect(reads().at(-1)).toEqual(Object.fromEntries(params));
+    });
+
+    it('ends today’s part now, and keeps its numbers when a later read fails', async () => {
+      await open();
+      pickDay('From', '2026-09-26');
+      await waitFor(() => expect(reads()).toHaveLength(2));
+      expect(reads()[1]).toEqual({
+        since: '2026-09-26T00:00:00.000Z',
+        until: '2026-09-28T09:30:00.000Z',
+      });
+      expect(screen.getByText('00:00 to 09:30 UTC')).toBeInTheDocument();
+      await loaded();
+      await waitFor(() => expect(getAdminUsage).toHaveBeenCalledTimes(4));
+
+      vi.setSystemTime(new Date('2026-09-28T10:00:00.000Z'));
+      vi.mocked(getAdminUsage).mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(reads()).toHaveLength(3));
+      expect(reads()[2]).toEqual({
+        since: '2026-09-26T00:00:00.000Z',
+        until: '2026-09-28T10:00:00.000Z',
+      });
+      const at = new Date('2026-09-28T09:30:00.000Z');
+      const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+      const failed = `Could not refresh. Showing ${time}.`;
+      expect(await screen.findByText(failed)).toBeInTheDocument();
+      expect(headline('Input tokens')).toHaveTextContent('40.1K');
+
+      // The notice stays in its place while it is tried again.
+      const again = deferred<AdminUsage>();
+      vi.mocked(getAdminUsage).mockReturnValue(again.promise);
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(screen.getByText(failed)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Try again' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+      await act(async () => again.resolve(usage()));
+      expect(screen.queryByText(failed)).toBeNull();
+    });
+
+    it('shows no change from a shorter window before than its own', async () => {
+      await open();
+      pickDay('From', '2026-09-26');
+      await waitFor(() => expect(getAdminUsage).toHaveBeenCalledTimes(4));
+      const reading = () => headline('Input tokens').nextElementSibling?.textContent;
+      await waitFor(() => expect(reading()).toContain('0% from the previous window'));
+
+      // Half an hour more to today, and nothing new about the window before.
+      vi.setSystemTime(new Date('2026-09-28T10:00:00.000Z'));
+      vi.mocked(getAdminUsage).mockImplementation(async ({ until }) => {
+        if (until!.startsWith('2026-09-26')) throw new APIError('SERVER_ERROR', 'boom', 500);
+        return usage({ summary: reporting(80_000) });
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(headline('Input tokens')).toHaveTextContent('80K'));
+      expect(reading()).toBe('25% cached');
+    });
+  });
+
+  it('says that nothing matches what it is held to, and lets go of it', async () => {
+    search.value =
+      'since=2026-08-01T00:00:00.000Z&until=2026-08-08T00:00:00.000Z&model=model-a&repo=a/b';
+    vi.mocked(getAdminUsage).mockResolvedValue(
+      usage({ summary: aggregate({ run_count: 0, totals: null, unknown_rows: null }) }),
+    );
+    render(<AdminUsagePageComponent />);
+    expect(await screen.findByText('No turns match')).toBeInTheDocument();
+    expect(screen.getByTitle('a/b')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[1]);
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    expect(reads()[1]).toEqual({
+      since: '2026-08-01T00:00:00.000Z',
+      until: '2026-08-08T00:00:00.000Z',
+    });
+    expect(await screen.findByText('No turns were created in this window.')).toBeInTheDocument();
+  });
+
+  it('says why nothing could be read, and reads again', async () => {
+    vi.mocked(getAdminUsage).mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
+    render(<AdminUsagePageComponent />);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load usage.');
+    vi.mocked(getAdminUsage).mockResolvedValue(usage());
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await loaded();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('re-anchors a window chosen here on Refresh', async () => {
@@ -311,6 +546,20 @@ describe('admin usage page', () => {
     expect(shown()).toBe('80K 25% cached');
   });
 
+  it('says what of the figures is not final, and nothing once all of them are', async () => {
+    const { status_counts: counts } = aggregate();
+    const open = { run_count: 9, active_runs: 3, status_counts: { ...counts, partial: 2 } };
+    answer(usage({ summary: aggregate(open) }), usage());
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const note = screen.getByText(/^Not final: 3 turns queued or running/);
+    expect(note).toHaveAttribute('title', expect.stringMatching(/\w/));
+    vi.mocked(getAdminUsage).mockResolvedValue(usage());
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.queryByText(/^Not final/)).toBeNull());
+    expect(headline('Turns')).toHaveTextContent('4');
+  });
+
   it('keeps a linked window exactly on Refresh, and its numbers when that read fails', async () => {
     // A linked window is re-read exactly; one chosen here moves to now, which is another selection.
     search.value = 'since=2026-08-01T00:00:00.000Z&until=2026-08-08T00:00:00.000Z';
@@ -321,8 +570,7 @@ describe('admin usage page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(reads()).toHaveLength(2));
     expect(reads()[1]).toEqual(reads()[0]);
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('The numbers below are from the previous read.');
+    expect(await screen.findByText(/^Could not refresh\. Showing \d\d:\d\d\.$/)).toBeVisible();
     expect(headline('Input tokens')).toHaveTextContent('40.1K');
   });
 
@@ -395,8 +643,10 @@ describe('admin usage page', () => {
       user_id: 'owner-two',
     });
     expect(await screen.findByTitle('owner-two')).toBeInTheDocument();
-    expect(screen.getByLabelText('Turn created')).toHaveTextContent('Custom');
-    expect(screen.getByText('Aug 1 – Aug 8')).toBeInTheDocument();
+    expect(screen.getByLabelText('Turn created')).toHaveTextContent('Dates…');
+    // The window ends as Aug 8 starts.
+    expect(screen.getByLabelText('From')).toHaveValue('2026-08-01');
+    expect(screen.getByLabelText('To')).toHaveValue('2026-08-07');
   });
 
   it('reports a link this page cannot serve instead of widening it', async () => {
@@ -528,8 +778,12 @@ describe('admin usage page', () => {
     until: new Date(Date.parse(`${date}T00:00:00Z`) + hours * 3_600_000).toISOString(),
     usage: reporting(input, { run_count: 1 }),
   });
+  async function inputTokens() {
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Input tokens' }));
+  }
   const bar = (name: RegExp) =>
-    within(screen.getByRole('region', { name: 'Input tokens by day' })).getByRole('link', { name })
+    within(screen.getByRole('region', { name: 'Input tokens per day' })).getByRole('link', { name })
       .firstElementChild as HTMLElement;
 
   it('draws each day in a legible ink, and the day read out above the chart in its own', async () => {
@@ -538,8 +792,8 @@ describe('admin usage page', () => {
       usage(),
     );
     render(<AdminUsagePageComponent />);
-    await loaded();
-    const chart = screen.getByRole('region', { name: 'Input tokens by day' });
+    await inputTokens();
+    const chart = screen.getByRole('region', { name: 'Input tokens per day' });
     const shown = () =>
       within(chart)
         .getAllByRole('link')
@@ -568,7 +822,7 @@ describe('admin usage page', () => {
       usage(),
     );
     render(<AdminUsagePageComponent />);
-    await loaded();
+    await inputTokens();
     const empty = bar(/^Sep 4 \(part of the day\)/);
     expect(empty.style.height).toBe('0%');
     expect(empty.className).not.toMatch(/(?:^|\s)(?:bg|outline|border)-(?:muted|foreground)/);
@@ -577,6 +831,29 @@ describe('admin usage page', () => {
     expect(few.style.height).toBe('2%');
     expect(few).toHaveClass('outline-2', '-outline-offset-2', 'outline-muted');
     expect(few.className).not.toMatch(/(?:^|\s)border/);
+  });
+
+  it('says the value of each of a few days over its bar, and the highest of many', async () => {
+    const days = Array.from({ length: 9 }, (_, day) =>
+      chartDay(`2026-09-0${day + 1}`, (day + 1) * 10_000),
+    );
+    days[1].usage = aggregate({ run_count: 1, totals: null });
+    days[2].usage = aggregate({ run_count: 0, totals: null });
+    answer(usage({ days: days.slice(0, 8) }), usage());
+    render(<AdminUsagePageComponent />);
+    await inputTokens();
+    const chart = () => screen.getByRole('region', { name: 'Input tokens per day' });
+    const values = () =>
+      within(chart())
+        .getAllByRole('link')
+        .map((day) => day.textContent);
+    expect(values()).toEqual(['10K', '—', '0', '40K', '50K', '60K', '70K', '80K']);
+    expect(within(chart()).getAllByText('80K')).toHaveLength(1);
+
+    answer(usage({ days }), usage());
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(values()).toEqual(Array(9).fill('')));
+    expect(within(chart()).getByText('90K')).toBeInTheDocument();
   });
 
   it('estimates what provided models cost, and says it is an estimate of those alone', async () => {

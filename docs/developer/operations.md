@@ -1154,6 +1154,8 @@ conversation starts. Requests of a subagent's own subagents are not counted.
 **Admin → Usage** reads `GET /admin/agent/usage`. Beside the reported tokens it
 shows:
 
+- **Window.** The last 24 hours, or the last 7, 30 or 90 days, up to now. **Dates…**
+  takes whole UTC days instead, 90 at most; today's part ends now.
 - **Account status.** A ranked user whose account can no longer run agents
   carries the status People shows for it: Suspended, Closed, Access withdrawn,
   Waiting for review or Declined (the response's `accounts`). A user is named
@@ -1184,8 +1186,8 @@ shows:
   shows, unshortened. The cost column's header names the whole UTC days it
   covers, since the other columns count the window. The response ranks the 20
   largest users and models and adds up the rest as Other; when it did, the
-  button says it downloads the shown rows (**Download shown users as CSV**),
-  and the file has those rows and Other.
+  tooltip of the ranking's **CSV** button says so, and the file has the rows
+  shown and Other.
 
 ## Operation measurements
 
