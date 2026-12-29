@@ -6,7 +6,8 @@ reads those names only, and an unrecognized event yields nothing.
 
 Recorded text moves only up to ``$3`` characters, and the reducer treats a
 structure it cannot see whole as unknown. The line counts are computed here, on
-the whole text, so a clipped preview never produces a wrong number.
+the whole text, so a clipped preview never produces a wrong number. The lines an
+edit keeps are found by the reducer, from both of its texts.
 
 A call's result is the oldest ``tool_result`` of its own attempt that names the
 call's id, so a duplicated result row never makes two operations.
@@ -146,6 +147,12 @@ def _recorded_lines(text_sql: str) -> str:
         FROM (SELECT {text_sql} AS body OFFSET 0) recorded)"""
 
 
+def _whole_text(text_sql: str) -> str:
+    """One argument, NULL when it is longer than a read keeps; ``text_sql`` is read once."""
+    return f"""(SELECT CASE WHEN length(recorded.body) <= $3::integer THEN recorded.body END
+        FROM (SELECT {text_sql} AS body OFFSET 0) recorded)"""
+
+
 #: The bounded arguments object the reducer reads: whitelisted keys, strings clipped.
 _INPUT_JSON = f"""CASE WHEN {_INPUT} IS NOT NULL THEN (
         SELECT COALESCE(jsonb_object_agg(entry.name, CASE
@@ -215,7 +222,9 @@ jsonb_strip_nulls(jsonb_build_object(
     'patch_source_chars', length({_PATCH}),
     'content_lines', {_recorded_lines(_CONTENT)},
     'edit_added_lines', {_recorded_lines(_NEW)},
-    'edit_removed_lines', {_recorded_lines(_OLD)}
+    'edit_removed_lines', {_recorded_lines(_OLD)},
+    'edit_old', {_whole_text(_OLD)},
+    'edit_new', {_whole_text(_NEW)}
 ))
 """
 

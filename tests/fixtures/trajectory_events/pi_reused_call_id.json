@@ -17,9 +17,9 @@
   "spans": [
     {"no": 0, "kind": "attempt", "state": "open"},
     {"no": 1, "kind": "event", "name": "init", "state": "done", "started_at": "2026-01-01T12:00:00+00:00"},
-    {"no": 2, "kind": "answer", "state": "done", "started_at": "2026-01-01T12:00:00.300000+00:00", "duration_ms": 0, "facts": {"response_id": "r1", "model": "m", "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0, "cache_write_tokens": 0}},
+    {"no": 2, "kind": "answer", "state": "done", "started_at": "2026-01-01T12:00:00.300000+00:00", "duration_ms": 0, "facts": {"response_id": "r1", "model": "m", "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0, "cache_write_tokens": 0, "prompt_tokens": 10}},
     {"no": 3, "kind": "tool", "name": "bash", "parent": 2, "state": "done", "started_at": "2026-01-01T12:00:00.300000+00:00", "duration_ms": 200, "facts": {"call_id": "call_1"}, "output": "[{\"type\": \"text\", \"text\": \"A\"}]"},
-    {"no": 4, "kind": "answer", "state": "done", "started_at": "2026-01-01T12:00:00.700000+00:00", "duration_ms": 200, "facts": {"response_id": "r2", "model": "m", "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0, "cache_write_tokens": 0}},
+    {"no": 4, "kind": "answer", "state": "done", "started_at": "2026-01-01T12:00:00.700000+00:00", "duration_ms": 200, "facts": {"response_id": "r2", "model": "m", "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0, "cache_write_tokens": 0, "prompt_tokens": 10}},
     {"no": 5, "kind": "tool", "name": "bash", "parent": 4, "state": "failed", "started_at": "2026-01-01T12:00:00.700000+00:00", "duration_ms": 400, "facts": {"call_id": "call_1"}, "output": "[{\"type\": \"text\", \"text\": \"B\"}]"},
     {"no": 6, "kind": "tool", "name": "bash", "parent": 4, "state": "open", "started_at": "2026-01-01T12:00:00.800000+00:00", "facts": {"call_id": "call_2"}},
     {"no": 7, "kind": "tool", "name": "bash", "parent": 4, "state": "open", "started_at": "2026-01-01T12:00:00.900000+00:00", "facts": {"call_id": "call_2"}},

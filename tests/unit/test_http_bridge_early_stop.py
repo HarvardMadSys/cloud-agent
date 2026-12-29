@@ -6,6 +6,8 @@ does not answer such an abort, and drops the run. OpenCode stores the prompt as 
 it, and Kilo as the run starts.
 """
 
+import copy
+import itertools
 import json
 import runpy
 import threading
@@ -39,10 +41,15 @@ class _Process:
         return 0
 
 
-def _message(role, age_ms=0):
+_IDS = itertools.count(1)
+
+
+def _message(role, age_ms=0, **info):
     created = time.time() * 1000 + age_ms
-    info = {"role": role, "time": {"created": created}}
-    return {"info": info, "parts": [{"type": "text", "text": "go"}]}
+    message_id = f"msg_{next(_IDS):05}"
+    info = {"id": message_id, "role": role, "time": {"created": created}, **info}
+    part = {"id": f"prt_{next(_IDS):05}", "messageID": message_id, "type": "text", "text": "go"}
+    return {"info": info, "parts": [part]}
 
 
 class Server:
@@ -59,7 +66,7 @@ class Server:
         monkeypatch.setitem(code, "ABORT_GRACE_S", 0.1)
         self.runtime, self.start_s, self.answer_s = runtime, start_s, answer_s
         self.lock, self.run, self.aborts = threading.Lock(), None, 0
-        self.history = [_message("user", -60_000), _message("assistant", -50_000)]
+        self.history = [_message("user", -60_000), _message("assistant", -50_000, finish="stop")]
         self.emitted = []
         bridge = self.bridge = namespace["Bridge"](runtime)
         bridge.session_id = "chat"
@@ -93,7 +100,18 @@ class Server:
                 raise self.error("POST /session/chat/abort failed: timed out")
             if busy:
                 self.event("session.idle")
+        elif method == "GET" and path.split("?")[0].endswith("/message"):
+            return copy.deepcopy(self.history)
+        elif method == "PATCH":
+            self.store(*path.split("/")[4::2], payload)
         return [] if method == "GET" else {}
+
+    def store(self, message_id, part_id, part):
+        """Write a part, new or not. The servers list the parts in the order of their ids."""
+        assert (message_id, part_id) == (part["messageID"], part["id"])
+        [message] = [m for m in self.history if m["info"]["id"] == message_id]
+        parts = {**{p["id"]: p for p in message["parts"]}, part_id: part}
+        message["parts"] = [parts[key] for key in sorted(parts)]
 
     def read(self, path):
         assert path == "/session/chat/message?limit=10"
@@ -238,12 +256,11 @@ def test_the_limit_holds_whatever_the_requests_of_a_stop_do(failure, monkeypatch
         if path.endswith("/abort"):
             return True
         if path.endswith("/message"):
-            release.wait(5)
+            release.wait(min(timeout, 5))
             raise failure or server.error("timed out")
         return answered(method, path, payload, timeout=timeout)
 
     server.bridge.request = request
-    server.bridge._compaction_open = True  # Then a Stop looks for the prompt it leaves.
     stop = threading.Thread(target=server.stop)
     stop.start()
     if failure is not None:

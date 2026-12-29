@@ -469,9 +469,10 @@ describe('account security', () => {
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.queryByText('Accounts on this browser')).toBeNull();
   });
-  it('confirms a phone-only account with a code to its own number', async () => {
+  it('confirms an account without a password with a code to its own number', async () => {
     vi.mocked(self.getOwnAccount).mockResolvedValue({
       ...IDENTITY,
+      login_name: 'me',
       email: null,
       email_verified: false,
       has_password: false,

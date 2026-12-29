@@ -12,7 +12,7 @@
     {"event_type": "error", "payload": {"text": "Antigravity could not run the turn: overloaded (502 Bad Gateway)"}, "at": "2026-12-29T12:00:06Z"}
   ],
   "spans": [
-    {"no": 0, "kind": "attempt", "state": "open", "facts": {"input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 60, "cache_write_tokens": 1, "reasoning_tokens": 5, "counted_through": 4}},
+    {"no": 0, "kind": "attempt", "state": "open", "facts": {"input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 60, "cache_write_tokens": 1, "reasoning_tokens": 5, "prompt_tokens": 161, "counted_through": 4}},
     {"no": 1, "kind": "event", "name": "turn_started", "state": "done", "started_at": "2026-12-29T12:00:00+00:00"},
     {"no": 2, "kind": "thinking", "state": "done", "started_at": "2026-12-29T12:00:01+00:00", "output": "hm"},
     {"no": 3, "kind": "tool", "name": "ls", "state": "done", "started_at": "2026-12-29T12:00:02+00:00", "duration_ms": 2000, "facts": {"call_id": "t1"}, "output": "a.txt"},

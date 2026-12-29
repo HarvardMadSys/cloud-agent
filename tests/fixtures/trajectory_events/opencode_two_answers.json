@@ -15,10 +15,10 @@
   ],
   "spans": [
     {"no": 0, "kind": "attempt", "state": "open"},
-    {"no": 1, "kind": "answer", "state": "done", "started_at": "2026-01-01T12:00:00.200000+00:00", "duration_ms": 100, "facts": {"response_id": "step:sf-msg_1", "stop_reason": "tool-calls", "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0}},
+    {"no": 1, "kind": "answer", "state": "done", "started_at": "2026-01-01T12:00:00.200000+00:00", "duration_ms": 100, "facts": {"response_id": "step:sf-msg_1", "stop_reason": "tool-calls", "input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "prompt_tokens": 10}},
     {"no": 2, "kind": "text", "parent": 1, "state": "done", "started_at": "2026-01-01T12:00:00.200000+00:00", "duration_ms": 100, "facts": {"block_id": "prt_1"}, "output": "I look."},
     {"no": 3, "kind": "tool", "name": "bash", "parent": 1, "state": "done", "started_at": "2026-01-01T12:00:00.300000+00:00", "duration_ms": 400, "facts": {"call_id": "call_1", "exit_code": 0}, "output": "one\n"},
-    {"no": 4, "kind": "answer", "state": "done", "started_at": "2026-01-01T12:00:01.200000+00:00", "duration_ms": 100, "facts": {"response_id": "step:sf-msg_2", "stop_reason": "stop", "input_tokens": 20, "output_tokens": 7, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0}},
+    {"no": 4, "kind": "answer", "state": "done", "started_at": "2026-01-01T12:00:01.200000+00:00", "duration_ms": 100, "facts": {"response_id": "step:sf-msg_2", "stop_reason": "stop", "input_tokens": 20, "output_tokens": 7, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "prompt_tokens": 20}},
     {"no": 5, "kind": "text", "parent": 4, "state": "done", "started_at": "2026-01-01T12:00:01.200000+00:00", "duration_ms": 100, "facts": {"block_id": "prt_3"}, "output": "Once more."},
     {"no": 6, "kind": "tool", "name": "bash", "parent": 4, "state": "failed", "started_at": "2026-01-01T12:00:01.300000+00:00", "duration_ms": 200, "facts": {"call_id": "prt_4", "exit_code": 1}}
   ]

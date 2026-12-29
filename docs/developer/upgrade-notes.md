@@ -1062,6 +1062,23 @@ resource report of an updated host, so the turns that end in between keep no
 tool calls' times or resources and no processes. The turns themselves are not
 affected.
 
+### Servers keep 5 GiB free for new sandboxes
+
+The default of **Storage reserve for new sandboxes** rises from 1024 to 5120 MiB.
+Once a server runs this release, it takes no new chats while its sandbox storage
+has less than that free, unless a value was saved for it or for all servers.
+Chats whose sandbox it already holds go on. The Servers page gives the reason on
+its row, and it logs `agent_host_storage_low`.
+
+Before upgrading, look at the **Storage** column of the Servers page. On a server
+with less free space, delete the images of earlier releases, or save a lower
+reserve in the
+[sandbox settings](configuration.md#sandbox-settings-from-the-admin-pages), for
+that server or for all. Host Compose now also passes
+`AGENT_STORAGE_MIN_AVAILABLE_MIB` to the runner, which it did not before. Like the
+other values there, it counts until the server's first report. A first report of
+1024 is taken for the old default and not saved.
+
 ### Tables for the trajectories of turns
 
 `0193_trajectory` adds `agent_records` and `agent_spans`, both empty. The revision
@@ -1074,7 +1091,12 @@ those from before the update included, newest first: up to about 10,000 events e
 15 seconds, and one attempt per transaction. They take about as much space as the
 events of the same turns, so have that much free before the update. A turn that
 cannot be read is logged as `agent_trajectory_conversion_failed` and left without
-rows until the control plane starts again. No page reads the tables yet.
+rows until the control plane starts again.
+
+The measurements in a run's details, the time its tools took, and the resources of a
+run in Admin read the new tables. For a turn from before the update they stay empty
+until the worker has come to it, and so they do for one that runs during the update
+until it has ended.
 
 ### Records stored by earlier builds
 

@@ -16,7 +16,16 @@ if TYPE_CHECKING:
 
 #: What a span is one of.
 type Kind = Literal[
-    "attempt", "answer", "thinking", "text", "tool", "message", "request", "process", "event"
+    "attempt",
+    "stage",
+    "answer",
+    "thinking",
+    "text",
+    "tool",
+    "message",
+    "request",
+    "process",
+    "event",
 ]
 
 #: The largest whole number every reader of JSON keeps exact.
@@ -63,8 +72,10 @@ READ_MS: Final = "read_ms"
 #: Every fact by name, and what counts as one. A name means the same on every kind of span.
 FACTS: Final[Mapping[str, Check]] = {
     # Tokens as the runtime reported them, on an answer, or on the attempt for a runtime that
-    # reports a total. ``input_tokens`` is what the runtime calls input, which includes the cached
-    # part for Codex and leaves it out for Claude Code and pi.
+    # reports a total. ``prompt_tokens`` is all the input, cached or not, and is there only if the
+    # runtime's counts say it. ``input_tokens`` is what the runtime calls input, which leaves out
+    # the cached part for Claude Code and has it for Codex.
+    "prompt_tokens": is_count,
     "input_tokens": is_count,
     "output_tokens": is_count,
     "cache_read_tokens": is_count,

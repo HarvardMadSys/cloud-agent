@@ -33,7 +33,8 @@ export const teamsZhCN: Record<keyof typeof teamsEn, string> = {
   'teams.members.confirmTransferHelp':
     '你会以成员身份留在团队里。未使用的邀请链接和待处理的申请会被关闭，由新 Owner 重新发起。',
   'teams.members.confirmRemove': '把 {name} 移出团队？',
-  'teams.members.confirmRemoveHelp': '对方会立即失去访问权。之后要回来，需要新的邀请并经你批准。',
+  'teams.members.confirmRemoveHelp':
+    '对方会立即失去访问权，其使用团队环境的对话也会永久停止。之后要回来，需要新的邀请并经你批准。',
   'teams.requests.title': '加入申请',
   'teams.requests.empty': '目前没有人申请加入。',
   'teams.requests.approve': '批准',
@@ -64,12 +65,14 @@ export const teamsZhCN: Record<keyof typeof teamsEn, string> = {
   'teams.leave.action': '退出团队',
   'teams.leave.short': '退出',
   'teams.leave.confirm': '退出 {team}？',
-  'teams.leave.help': '你会立即失去访问权。之后要回来，需要新的邀请。',
+  'teams.leave.help':
+    '你会立即失去访问权，使用其环境的对话也会永久停止。之后要回来，需要新的邀请。',
   'teams.leave.ownerHelp': '要退出自己是 Owner 的团队，请先把另一名成员设为 Owner。',
   'teams.delete.action': '删除团队',
   'teams.delete.short': '删除',
   'teams.delete.confirm': '删除 {team}？',
-  'teams.delete.help': '所有成员都会失去访问权，未使用的邀请链接也会失效。此操作无法撤销。',
+  'teams.delete.help':
+    '所有成员都会失去访问权，使用其环境的对话会永久停止，未使用的邀请链接也会失效。此操作无法撤销。',
   'teams.error.alreadyMember': '你已经是这个团队的成员了。',
   'teams.error.alreadyOwner': '你已经是这个团队的 Owner。',
   'teams.error.applicantNotAdmitted': '这个账号目前无法使用 Agent，因此不能加入。',
@@ -104,6 +107,8 @@ export const teamsZhCN: Record<keyof typeof teamsEn, string> = {
   'teams.join.expires': '有效期至 {expires}',
   'teams.join.checking': '正在检查…',
   'teams.join.explain': 'Owner 或管理员批准后，你就会成为团队成员。',
+  'teams.join.yourName': '你的姓名',
+  'teams.join.nameNotSaved': '未能保存你的姓名，请重试。',
   'teams.join.request': '申请加入',
   'teams.join.requesting': '正在发送…',
   'teams.join.signInFirst': '请先登录，登录后会回到这里继续。',

@@ -1008,13 +1008,14 @@ msgstr ""
 #: ../developer/database-schema.md
 msgid ""
 "One event an attempt reported (thinking, a message, a tool call or its "
-"result, a diff, usage, an error) or a control event the store added, "
-"numbered per attempt. `occurred_at` is when it happened, by the clock of "
-"whoever recorded it, and `created_at` when its row was stored. Append-"
-"only."
+"result, a diff, usage, an error), a request to its model provider "
+"(`model_request`), or a control event the store added, numbered per "
+"attempt. `occurred_at` is when it happened, by the clock of whoever "
+"recorded it, and `created_at` when its row was stored. Append-only."
 msgstr ""
-"attempt 上报的一个事件（思考、消息、工具调用或其结果、diff、用量、错误），或存储层添加的控制事件，按 attempt "
-"编号。`occurred_at` 是事件发生的时间，以记录者的时钟为准；`created_at` 是该行写入的时间。只允许追加。"
+"attempt "
+"上报的一个事件（思考、消息、工具调用或其结果、diff、用量、错误）、发往模型提供商的一个请求（`model_request`），或存储层添加的控制事件，按"
+" attempt 编号。`occurred_at` 是事件发生的时间，以记录者的时钟为准；`created_at` 是该行写入的时间。只允许追加。"
 
 #: ../developer/database-schema.md
 msgid "`agent_thread_messages`"
@@ -1228,7 +1229,7 @@ msgstr ""
 
 #: ../developer/database-schema.md
 msgid "What the records of one span add up to: one answer, text, tool call, request or process of an attempt, with its kind, name, times, state and facts. `opened` and `ended` name its records in the log, which has its text."
-msgstr "一个 span 的各条记录合成的结果：attempt 中的一次回答、一段文本、一次工具调用、一次请求或一个进程，包括它的类型、名称、时间、状态和各项数值。`opened` 和 `ended` 指出它在日志中的记录，其文本保存在日志中。"
+msgstr "一个 span 的各条记录合成的结果：attempt 中的一次回答、一段文本、一次工具调用、一次请求或一个进程，包括它的类型、名称、时间、状态和各项事实（fact）。`opened` 和 `ended` 指出它在日志中的记录，其文本保存在日志中。"
 
 #: ../developer/database-schema.md
 msgid "`agent_attempt_resources`"

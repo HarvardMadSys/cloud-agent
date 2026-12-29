@@ -425,11 +425,13 @@ describe('readRecord', () => {
       runtimeNotification: true,
       notification: null,
     });
-    const usage = stored(3, 'usage', { output_tokens: 3 });
-    expect(readRecord(usage, usage.payload!)).toMatchObject({
-      runtimeNotification: false,
-      diagnostic: true,
-    });
+    for (const kind of ['usage', 'model_request']) {
+      const record = stored(3, kind, { output_tokens: 3 });
+      expect(readRecord(record, record.payload!)).toMatchObject({
+        runtimeNotification: false,
+        diagnostic: true,
+      });
+    }
   });
 
   it('keeps a protocol error, an unknown notification and a plain raw line visible', () => {

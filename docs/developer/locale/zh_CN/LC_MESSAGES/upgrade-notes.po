@@ -2044,6 +2044,40 @@ msgid ""
 "turns themselves are not affected."
 msgstr "先更新控制平面，再更新各主机。旧版控制平面会拒绝已更新主机的资源报告，因此在这期间结束的轮次不会留下工具调用的时间和资源，也不会留下进程记录。轮次本身不受影响。"
 
+#: ../developer/upgrade-notes.md:1060
+msgid "Servers keep 5 GiB free for new sandboxes"
+msgstr "服务器为新沙箱保留 5 GiB 空闲空间"
+
+#: ../developer/upgrade-notes.md:1060
+msgid ""
+"The default of **Storage reserve for new sandboxes** rises from 1024 to "
+"5120 MiB. Once a server runs this release, it takes no new chats while "
+"its sandbox storage has less than that free, unless a value was saved for"
+" it or for all servers. Chats whose sandbox it already holds go on. The "
+"Servers page gives the reason on its row, and it logs "
+"`agent_host_storage_low`."
+msgstr ""
+"**Storage reserve for new sandboxes** 的默认值从 1024 MiB 提高到 5120 "
+"MiB。服务器运行这个版本后，只要沙箱存储的空闲空间低于该值，就不再接受新会话，除非已为该服务器或所有服务器保存过数值。沙箱已在该服务器上的会话继续运行。Servers"
+" 页面在该服务器的行中给出原因，服务器会记录 `agent_host_storage_low`。"
+
+#: ../developer/upgrade-notes.md:1060
+msgid ""
+"Before upgrading, look at the **Storage** column of the Servers page. On "
+"a server with less free space, delete the images of earlier releases, or "
+"save a lower reserve in the [sandbox settings](configuration.md#sandbox-"
+"settings-from-the-admin-pages), for that server or for all. Host Compose "
+"now also passes `AGENT_STORAGE_MIN_AVAILABLE_MIB` to the runner, which it"
+" did not before. Like the other values there, it counts until the "
+"server's first report. A first report of 1024 is taken for the old "
+"default and not saved."
+msgstr ""
+"升级前，请查看 Servers 页面的 **Storage** "
+"列。如果某台服务器的空闲空间更少，请删除早期版本的镜像，或在[沙箱设置](configuration.md#sandbox-settings-"
+"from-the-admin-pages)中为该服务器或所有服务器保存较低的保留值。主机 Compose 现在也会把 "
+"`AGENT_STORAGE_MIN_AVAILABLE_MIB` 传给 "
+"runner，此前没有传递。与那里的其他值一样，它只在服务器首次上报之前有效。首次上报的 1024 会被视为旧的默认值，不会保存。"
+
 #: ../developer/upgrade-notes.md
 msgid "Tables for the trajectories of turns"
 msgstr "用于保存轮次轨迹的表"
@@ -2053,8 +2087,12 @@ msgid "`0193_trajectory` adds `agent_records` and `agent_spans`, both empty. The
 msgstr "`0193_trajectory` 新增 `agent_records` 和 `agent_spans` 两张空表。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这两张表。"
 
 #: ../developer/upgrade-notes.md
-msgid "The control plane fills them as turns run, beside the events and the resource reports it stores as before. A worker fills them for the turns that have ended, those from before the update included, newest first: up to about 10,000 events every 15 seconds, and one attempt per transaction. They take about as much space as the events of the same turns, so have that much free before the update. A turn that cannot be read is logged as `agent_trajectory_conversion_failed` and left without rows until the control plane starts again. No page reads the tables yet."
-msgstr "控制平面会在轮次运行时写入这两张表，同时照常存储事件和资源报告。对于已经结束的轮次（包括更新之前的轮次），由一个后台任务从最新的开始写入：每 15 秒最多约 10,000 个事件，每个 attempt 一个事务。它们占用的空间与同一批轮次的事件大致相同，因此更新前请预留这么多空间。无法读取的轮次会以 `agent_trajectory_conversion_failed` 记入日志，在控制平面重新启动之前没有数据。目前还没有页面读取这两张表。"
+msgid "The control plane fills them as turns run, beside the events and the resource reports it stores as before. A worker fills them for the turns that have ended, those from before the update included, newest first: up to about 10,000 events every 15 seconds, and one attempt per transaction. They take about as much space as the events of the same turns, so have that much free before the update. A turn that cannot be read is logged as `agent_trajectory_conversion_failed` and left without rows until the control plane starts again."
+msgstr "控制平面会在轮次运行时写入这两张表，同时照常存储事件和资源报告。对于已经结束的轮次（包括更新之前的轮次），由一个后台任务从最新的开始写入：每 15 秒最多约 10,000 个事件，每个 attempt 一个事务。它们占用的空间与同一批轮次的事件大致相同，因此更新前请预留这么多空间。无法读取的轮次会以 `agent_trajectory_conversion_failed` 记入日志，在控制平面重新启动之前没有数据。"
+
+#: ../developer/upgrade-notes.md
+msgid "The measurements in a run's details, the time its tools took, and the resources of a run in Admin read the new tables. For a turn from before the update they stay empty until the worker has come to it, and so they do for one that runs during the update until it has ended."
+msgstr "运行详情中的测量数据、工具用时以及 Admin 中一次运行的资源都读取新表。对于更新之前的轮次，在后台任务处理到它之前这些数据是空的；更新期间正在运行的轮次，则要等它结束之后才有。"
 
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"

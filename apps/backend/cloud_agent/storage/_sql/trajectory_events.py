@@ -25,8 +25,9 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: Whether the log of attempt ``$1`` has all its events, or those that are ``older``. Each leaves a
-#: record, stored at the same time, but not if a control plane of an earlier release stored it.
+#: Whether the log of attempt ``$1`` has all its events, or those that are ``older``. An event
+#: leaves a record in its own transaction, which is later than the event's time. One that a control
+#: plane of an earlier release stored leaves none.
 _WHOLE_SQL = """
     COALESCE((SELECT created_at FROM agent_job_events
               WHERE attempt_id = $1 AND {older} ORDER BY seq DESC LIMIT 1), '-infinity')

@@ -30,10 +30,30 @@ if TYPE_CHECKING:
 #: Events read at once.
 _PAGE = 1_000
 
-#: The window's ended attempts that have events, and no log or one older than the newest of them or
-#: than the resource report: whatever is stored of an attempt leaves a record at the same time.
+#: What tells whether the ended attempt ``a`` lacks its log, if it has events at all.
+_STORED_SQL = """
+    CROSS JOIN LATERAL (
+        SELECT seq, created_at FROM agent_job_events
+        WHERE attempt_id = a.id ORDER BY seq DESC LIMIT 1
+    ) event
+    LEFT JOIN LATERAL (
+        SELECT stored_at FROM agent_records WHERE attempt_id = a.id ORDER BY seq DESC LIMIT 1
+    ) record ON TRUE
+    LEFT JOIN agent_attempt_resources report ON report.attempt_id = a.id
+    LEFT JOIN agent_spans own ON own.attempt_id = a.id AND own.no = 0
+"""
+#: It has none, or one older than the newest of its events or of its windows, each of which leaves
+#: a record in its own transaction. Nothing dates a report, but it leaves facts of the attempt.
+_LACKS_SQL = """
+    a.status <> 'running'
+    AND (record.stored_at IS NULL
+         OR record.stored_at < GREATEST(event.created_at, report.turn_summary_received_at)
+         OR report.process_observer IS NOT NULL
+            AND (own.facts ? 'process_observation_complete') IS NOT TRUE)
+"""
+
 #: Bounded by ids, so a pass costs the same on any history.
-_UNCONVERTED_SQL = """
+_UNCONVERTED_SQL = f"""
     /* trajectory_conversion_unsettled */
     WITH recent AS (
         SELECT a.id, a.status
@@ -45,30 +65,18 @@ _UNCONVERTED_SQL = """
     SELECT bounds.oldest, bounds.attempts, lacking.*
     FROM (SELECT MIN(id) AS oldest, COUNT(*) AS attempts FROM recent) bounds
     LEFT JOIN LATERAL (
-        SELECT r.id AS attempt_id, event.seq AS event_seq
-        FROM recent r
-        CROSS JOIN LATERAL (
-            SELECT seq, created_at FROM agent_job_events
-            WHERE attempt_id = r.id ORDER BY seq DESC LIMIT 1
-        ) event
-        LEFT JOIN LATERAL (
-            SELECT stored_at FROM agent_records
-            WHERE attempt_id = r.id ORDER BY seq DESC LIMIT 1
-        ) record ON TRUE
-        LEFT JOIN agent_attempt_resources report ON report.attempt_id = r.id
-        WHERE r.status <> 'running'
-          AND (record.stored_at IS NULL
-               OR record.stored_at < GREATEST(event.created_at, report.created_at,
-                                              report.turn_summary_received_at))
+        SELECT a.id AS attempt_id, event.seq AS event_seq
+        FROM recent a {_STORED_SQL}
+        WHERE {_LACKS_SQL}
     ) lacking ON TRUE
     ORDER BY lacking.attempt_id DESC
 """
 
-#: The attempt, if it is still over and nobody else holds it: another process may convert it.
-_LOCK_SQL = """
+#: The attempt, unless another process converts it or has done so since the window was read.
+_LOCK_SQL = f"""
     SELECT j.runtime
-    FROM agent_attempts a JOIN agent_jobs j ON j.id = a.job_id
-    WHERE a.id = $1 AND a.status <> 'running'
+    FROM agent_attempts a JOIN agent_jobs j ON j.id = a.job_id {_STORED_SQL}
+    WHERE a.id = $1 AND {_LACKS_SQL}
     FOR UPDATE OF a SKIP LOCKED
 """
 

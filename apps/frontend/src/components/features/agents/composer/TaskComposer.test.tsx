@@ -91,6 +91,7 @@ import { githubAccessUrl, leaveFor } from '../githubAccess';
 import { chosen } from '@/test/runSettings';
 
 import { environmentList, globalEnvironment, savedEnvironment } from '@/test/environments';
+import '@/test/composerParts';
 vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() }));
 
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
