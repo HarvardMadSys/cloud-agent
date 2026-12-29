@@ -51,7 +51,7 @@ from cloud_agent.mcp.resources import (
 from cloud_agent.mcp.runtime import get_host as _host
 from cloud_agent.memory import memory_tool
 from cloud_agent.providers import web_search
-from cloud_agent.relays.bodies import BODY_DEADLINE_S
+from cloud_agent.relays.bodies import BODY_DEADLINE_S, BodyLate, BodyTooLarge, whole_body
 from cloud_agent.relays.limits import RETRY_AFTER_S, RelayBusy, RelayLimits
 from cloud_agent.relays.mcp.callers import (
     authorize_fence,
@@ -153,34 +153,20 @@ def _busy(busy: RelayBusy) -> _BodyRefused:
     return _BodyRefused(429, f"{busy.message} Try again shortly.", retry_after=RETRY_AFTER_S)
 
 
-def _require_body_size(size: int) -> None:
-    """Refuse a body whose declared or received size is over :data:`MAX_RELAY_BODY_BYTES`."""
-    if size > MAX_RELAY_BODY_BYTES:
-        raise _BodyRefused(413, f"An MCP request body is limited to {MAX_RELAY_BODY_BYTES} bytes.")
-
-
 async def _read_body(request: Request, slot: RelaySlot) -> bytes:
-    """Read a POST body under :data:`MAX_RELAY_BODY_BYTES`, counted in ``slot``, or refuse it.
-
-    Bounded again as the bytes stream in, because ``Content-Length`` is only the sender's claim.
-    """
-    declared = request.headers.get("content-length", "")
-    if declared.isdigit():
-        _require_body_size(int(declared))
-    chunks: list[bytes] = []
-    size = 0
+    """A POST body under :data:`MAX_RELAY_BODY_BYTES`, counted in ``slot``, or a refusal."""
     try:
-        async with asyncio.timeout(BODY_DEADLINE_S):
-            async for chunk in request.stream():
-                size += len(chunk)
-                _require_body_size(size)
-                slot.hold(size)
-                chunks.append(chunk)
+        return await whole_body(
+            request, slot, max_bytes=MAX_RELAY_BODY_BYTES, deadline_s=BODY_DEADLINE_S
+        )
+    except BodyTooLarge:
+        raise _BodyRefused(
+            413, f"An MCP request body is limited to {MAX_RELAY_BODY_BYTES} bytes."
+        ) from None
     except RelayBusy as busy:
         raise _busy(busy) from None
-    except TimeoutError:
+    except BodyLate:
         raise _BodyRefused(408, "The MCP request body did not arrive in time.") from None
-    return b"".join(chunks)
 
 
 def _decoded(body: bytes, slot: RelaySlot) -> Any:

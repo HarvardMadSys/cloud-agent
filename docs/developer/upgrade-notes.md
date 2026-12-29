@@ -1234,6 +1234,24 @@ one, so with either of them such a turn fails as it did. The revision changes on
 the catalog and waits at most five seconds for the table's lock. The control plane
 being replaced serves on it. The downgrade drops the column.
 
+### Token counts and times come from the trajectories
+
+`0202_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most
+five seconds for the lock of `agent_attempts`, and the control plane being replaced
+serves on it. The downgrade drops the table.
+
+The token counts on the Usage pages, in Context and in Admin, and a run's times in
+Admin are now read from the tables of the entry above. The counts of a turn from
+before the update are missing until the worker has come to it, so the Usage pages
+show less at first. Some figures of earlier turns change a little: times are those
+the host read, not those at which the control plane stored an event, and an output
+of 0 tokens beside a text shows as unknown everywhere.
+
+`GET /v1/agent/jobs/{id}/usage` and the usage in a run's admin detail name the whole
+input `prompt_tokens`, which was `normalized_input_tokens`. `GET
+/v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the
+cache hit ratio and the output rate.
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older

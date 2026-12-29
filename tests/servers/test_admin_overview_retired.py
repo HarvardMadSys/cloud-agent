@@ -12,9 +12,8 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.support.run_sums import aggregate_prepared, run_parts
 from tests.support.services import use_services
-from tests.support.usage import attempt_row
+from tests.support.usage import FakeUsageSums, reported_run
 
 from cloud_agent.api import admin_overview
 from cloud_agent.domain.admin_overview import (
@@ -24,14 +23,8 @@ from cloud_agent.domain.admin_overview import (
     UnfinishedTurns,
 )
 from cloud_agent.domain.audit import ACTIONS, PEOPLE, SENSITIVE_ACTIONS, actions_in
-from cloud_agent.domain.execution import TERMINAL_STATES
-from cloud_agent.ports.admin_queries import UsageQueryTooLarge, UsageQueryUnavailable
-from cloud_agent.usage.admin_usage import (
-    MAX_USAGE_RUNS,
-    grouped_aggregates,
-    prepare_jobs,
-    ranked_breakdown,
-)
+from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
+from cloud_agent.usage.admin_usage import ranked_breakdown
 
 ADMIN = {"Authorization": "Bearer test-overview-admin"}
 
@@ -91,47 +84,6 @@ class FakeTrail:
         return self.rows[: kwargs["limit"]]
 
 
-class FakeUsage:
-    """Every owner's runs: ``summed`` as sums, ``jobs`` in batches of ``max_runs``."""
-
-    def __init__(self) -> None:
-        self.summed: list[dict[str, Any]] = []
-        self.jobs: list[dict[str, Any]] = []
-        self.calls: list[dict[str, Any]] = []
-        self.batches = 0
-        self.error: Exception | None = None
-
-    async def run_sums(self, *, max_runs: int, **kwargs: Any):
-        self.calls.append({"max_runs": max_runs, **kwargs})
-        if self.error is not None:
-            raise self.error
-        for part in run_parts(self.summed, self.jobs, max_runs=max_runs):
-            self.batches += bool(part[1])
-            yield part
-
-
-def _turn(index: int, user_id: str, tokens: int) -> dict[str, Any]:
-    """One finished Claude Code turn whose agent reported ``tokens`` input and 1 output."""
-    job_id = f"ajob_{index:06d}"
-    counts = {
-        "input_tokens": tokens,
-        "output_tokens": 1,
-        "cache_read_tokens": 0,
-        "cache_write_tokens": 0,
-    }
-    return {
-        "id": job_id,
-        "user_id": user_id,
-        "thread_id": f"athr_{index % 3}",
-        "model": "claude",
-        "runtime": "claude-code",
-        "repo": None,
-        "state": "succeeded",
-        "created_at": datetime(2026, 12, 20, tzinfo=UTC) + timedelta(seconds=index),
-        "usage": [attempt_row(job_id, index, counts)],
-    }
-
-
 @pytest.fixture
 async def overview_api(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "test-overview-admin")
@@ -140,7 +92,9 @@ async def overview_api(monkeypatch):
     app = FastAPI()
     use_services(
         app,
-        storage=SimpleNamespace(admin_overview=overview, audit_log=trail, admin_usage=FakeUsage()),
+        storage=SimpleNamespace(
+            admin_overview=overview, audit_log=trail, admin_usage=FakeUsageSums()
+        ),
     )
     app.include_router(admin_overview.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -209,39 +163,22 @@ async def test_only_an_admin_reads_the_top_users(overview_api) -> None:
     client, _, _, app = overview_api
     response = await client.get("/admin/agent/overview/top-users")
     assert response.status_code in {401, 403}
-    assert app.state.services.storage.admin_usage.calls == []
+    assert app.state.services.storage.admin_usage.asked == []
 
 
 @pytest.mark.asyncio
-async def test_top_users_sum_a_week_too_large_for_one_batch(overview_api) -> None:
-    """More turns than ``MAX_USAGE_RUNS`` are summed.
-
-    Those the database could not sum are read in batches and added to its sums.
-    """
+async def test_the_top_users_are_the_first_five_and_the_rest_are_one_row(overview_api) -> None:
     client, _, _, app = overview_api
     usage = app.state.services.storage.admin_usage
-    # Seven accounts, so five are ranked and two go to the remainder.
-    usage.jobs = [
-        _turn(index, f"acct-{index % 7}", 10 + index % 7) for index in range(MAX_USAGE_RUNS + 1)
-    ]
-    usage.summed = [
-        _turn(index, f"acct-{index % 7}", 10 + index % 7)
-        for index in range(MAX_USAGE_RUNS + 1, MAX_USAGE_RUNS + 50)
-    ]
+    runs = {f"acct-{index}": reported_run(tokens_in=10 + index, tokens_out=1) for index in range(7)}
+    usage.groups = {"user_id": runs}
 
     response = await client.get("/admin/agent/overview/top-users", headers=ADMIN)
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
-    assert usage.batches == 2
     body = response.json()
-    prepared = prepare_jobs([*usage.jobs, *usage.summed], terminal_states=TERMINAL_STATES)
-    assert body["summary"] == aggregate_prepared(prepared).model_dump(mode="json")
-    # The first five of the Usage page's ``by_user`` breakdown, and the rest as one row.
-    expected = ranked_breakdown(
-        grouped_aggregates(prepared, lambda row: row["user_id"]), top=admin_overview.TOP_USERS
-    )
-    assert body["by_user"] == expected.model_dump(mode="json")
+    assert body["by_user"] == ranked_breakdown(runs, top=5).model_dump(mode="json")
     assert [group["key"] for group in body["by_user"]["groups"]] == [
         "acct-6",
         "acct-5",
@@ -250,7 +187,8 @@ async def test_top_users_sum_a_week_too_large_for_one_batch(overview_api) -> Non
         "acct-2",
     ]
     assert body["by_user"]["group_count"] == 7
-    assert body["summary"]["run_count"] == MAX_USAGE_RUNS + 50
+    assert body["by_user"]["other"]["usage"]["run_count"] == 2
+    assert body["summary"]["run_count"] == 7
 
 
 @pytest.mark.asyncio
@@ -262,33 +200,25 @@ async def test_top_users_count_the_last_seven_days_up_to_each_read(overview_api)
     first = (await client.get("/admin/agent/overview/top-users", headers=ADMIN)).json()
     second = (await client.get("/admin/agent/overview/top-users", headers=ADMIN)).json()
 
-    for call, body in zip(usage.calls, (first, second), strict=True):
-        assert call["until"] - call["since"] == timedelta(days=7)
-        assert body["since"] == call["since"].isoformat().replace("+00:00", "Z")
-        assert body["until"] == call["until"].isoformat().replace("+00:00", "Z")
+    selections = [selection for selection, _, _ in usage.asked]
+    for selection, body in zip(selections, (first, second), strict=True):
+        until = datetime.fromisoformat(body["until"])
+        assert selection == UsageSelection(since=until - timedelta(days=7), until=until)
+        assert datetime.fromisoformat(body["since"]) == selection.since
         assert body["until"] == body["generated_at"]
     # A second read, Retry included, counts up to its own moment.
-    assert usage.calls[1]["until"] > usage.calls[0]["until"]
+    assert selections[1].until > selections[0].until
     assert first["summary"]["run_count"] == 0
     assert first["by_user"] == {"group_count": 0, "groups": [], "other": None}
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("error", "status", "error_type"),
-    [
-        (UsageQueryUnavailable(), 503, "usage_temporarily_unavailable"),
-        (UsageQueryTooLarge(), 422, "usage_query_too_large"),
-    ],
-)
-async def test_top_users_that_cannot_be_summed_return_no_partial_sum(
-    overview_api, error: Exception, status: int, error_type: str
-) -> None:
+async def test_top_users_that_cannot_be_summed_return_no_partial_sum(overview_api) -> None:
     client, _, _, app = overview_api
-    app.state.services.storage.admin_usage.error = error
+    app.state.services.storage.admin_usage.error = UsageQueryUnavailable()
 
     response = await client.get("/admin/agent/overview/top-users", headers=ADMIN)
 
-    assert response.status_code == status
-    assert response.json()["detail"]["error"]["type"] == error_type
+    assert response.status_code == 503
+    assert response.json()["detail"]["error"]["type"] == "usage_temporarily_unavailable"
     assert "summary" not in response.json()

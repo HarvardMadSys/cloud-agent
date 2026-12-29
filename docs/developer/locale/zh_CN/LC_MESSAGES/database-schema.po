@@ -1184,7 +1184,7 @@ msgstr "attempt 记录的内容"
 msgid ""
 "Rows that belong to one attempt record what it measured, what its agent "
 "was told and what it was admitted to do, and go with the attempt. The "
-"context profile and the thread stats are caches: a reader rebuilds a row "
+"context profile is a cache: a reader rebuilds a row "
 "that is missing or older than the attempt's events. A sandbox incident is"
 " an `incident.*` row of `agent_sandbox_events` that a host reported, and "
 "the prompt of a conversation's next turn tells its agent of those it has "
@@ -1193,7 +1193,7 @@ msgid ""
 " agent of the group is told the same way."
 msgstr ""
 "属于某个 attempt 的行记录了它测到了什么、它的 agent 被告知了什么、它获准做什么，并随 attempt "
-"一起删除。上下文概况和对话统计是缓存：行缺失或落后于 attempt "
+"一起删除。上下文概况是缓存：行缺失或落后于 attempt "
 "的事件时，读取方会重建它。沙箱事件是主机上报的、`agent_sandbox_events` 中的一行 "
 "`incident.*`；对话下一轮的提示词会把 agent 还不知道的沙箱事件告诉它。`incident.files_restored` "
 "行不是事件：所有者恢复文件时由控制平面写入，这样组里的每个 agent 都以同样的方式得到告知。"
@@ -1286,10 +1286,20 @@ msgid "`agent_attempt_thread_stats`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid ""
-"An attempt's usage rollup behind the conversation's stats, with the "
-"reduction state it reached, so a later read reduces only newer events."
-msgstr "对话统计背后的 attempt 用量汇总，连同它已归约到的状态，之后的读取只需归约更新的事件。"
+msgid "An attempt's token counts and times as earlier releases added them up. No longer read or written."
+msgstr "较早版本对一次 attempt 的 token 计数和时间所做的汇总。不再读取，也不再写入。"
+
+#: ../developer/database-schema.md
+msgid "`agent_attempt_totals`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid "What the spans of an attempt that is over add up to: its tool calls, times and reported tokens. An attempt without a row is added up as it is read, with the same result."
+msgstr "一次已经结束的 attempt 的各个 span 的合计：工具调用、时间和报告的 token。没有对应行的 attempt 在读取时求和，结果相同。"
+
+#: ../developer/database-schema.md
+msgid "`0202_attempt_totals.py`"
+msgstr ""
 
 #: ../developer/database-schema.md
 msgid "`agent_attempt_incident_marks`"

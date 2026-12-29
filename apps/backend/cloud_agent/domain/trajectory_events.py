@@ -25,7 +25,7 @@ from cloud_agent.domain.codex_notifications import (
     notification_of,
     words_of,
 )
-from cloud_agent.domain.thread_stats import DISJOINT_INPUT_RUNTIMES, INCLUSIVE_INPUT_RUNTIMES
+from cloud_agent_shared.runtime_catalog import runtime_definition
 from cloud_agent_shared.storable_text import storable_text
 from cloud_agent_shared.subscriptions import SIGN_IN_WAITING, SIGNED_IN
 from cloud_agent_shared.trajectory.facts import is_count, is_integer, is_name
@@ -65,14 +65,13 @@ _TOKENS: Final = {
     "cache_write_tokens": ("cache_creation_input_tokens", "cache_write_tokens"),
     "reasoning_tokens": ("reasoning_output_tokens",),
 }
-#: The counts that add up to all the input of a model call, cached or not, by runtime. A provider
-#: without a cache leaves its counts out. Of a runtime that is not here, nobody has checked what it
-#: counts.
-_PROMPT: Final[Mapping[str, tuple[str, ...]]] = {
-    **dict.fromkeys(INCLUSIVE_INPUT_RUNTIMES, ("input_tokens",)),
-    **dict.fromkeys(
-        DISJOINT_INPUT_RUNTIMES, ("input_tokens", "cache_read_tokens", "cache_write_tokens")
-    ),
+#: The counts that add up to all the input of a model call, cached or not, by what its runtime
+#: counts as input (``RuntimeDefinition.input_counts``). A provider without a cache leaves its
+#: counts out.
+_PROMPT: Final[Mapping[str | None, tuple[str, ...]]] = {
+    None: (),
+    "inclusive": ("input_tokens",),
+    "disjoint": ("input_tokens", "cache_read_tokens", "cache_write_tokens"),
 }
 #: The payload keys that name another record's span. A reader needs the spans they name.
 _NAMING: Final = (
@@ -151,7 +150,8 @@ class EventReader:
         self._queues_calls = runtime == _QUEUES_CALLS
         self._names_blocks = runtime == _NAMES_BLOCKS
         self._runtime = runtime
-        self._prompt = _PROMPT.get(runtime)
+        definition = runtime_definition(runtime)
+        self._prompt = _PROMPT[definition.input_counts if definition else None]
         self._last_no = last_no
         self._at: datetime | None = None
         self._clock: Clock = "read"
@@ -332,7 +332,7 @@ class EventReader:
         }
         counts = {fact: count for fact, count in found.items() if count is not None}
         # No call has an empty input: 0 is a size that the provider did not tell.
-        prompt = sum(counts.get(part, 0) for part in self._prompt or ())
+        prompt = sum(counts.get(part, 0) for part in self._prompt)
         if prompt and "input_tokens" in counts:
             counts["prompt_tokens"] = prompt
         return counts

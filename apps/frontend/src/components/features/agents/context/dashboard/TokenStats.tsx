@@ -58,20 +58,19 @@ interface ShareView {
 export function reportedValues(
   stats: AgentThreadStatsApi,
 ): { parts: readonly Part[]; values: Record<string, number | null> } | null {
-  if (stats.tokens_source !== 'runtime') return null;
-  const uncached = stats.uncached_input_tokens;
-  const read = stats.cache_read_tokens;
+  const { uncached_input_tokens: uncached, cache_read_tokens: read, output_tokens: output } = stats;
   if (uncached !== null && read !== null) {
     // A cache write nobody reported counts as none, as in the server's split.
     const values = {
       uncached,
       cache_read: read,
       cache_write: stats.cache_write_tokens ?? 0,
-      output: stats.output_tokens,
+      output,
     };
     return { parts: SPLIT_PARTS, values };
   }
-  return { parts: RAW_PARTS, values: { input: stats.input_tokens, output: stats.output_tokens } };
+  const input = stats.input_tokens;
+  return input === null && output === null ? null : { parts: RAW_PARTS, values: { input, output } };
 }
 
 function reportedView(stats: AgentThreadStatsApi | null, t: Translator): ShareView {

@@ -20,6 +20,7 @@ from tests.servers.test_mcp_relay_host import (
     host,  # noqa: F401
     store,  # noqa: F401
 )
+from tests.servers.test_relay_requests import _Mcp
 from tests.support.services import use_services
 
 from cloud_agent.api.deps import get_storage
@@ -35,6 +36,8 @@ pytestmark = pytest.mark.asyncio
 
 _CALL = _rpc("tools/call", name="docs__search", arguments={"q": "nsi"})
 _SSE = {"accept": "application/json, text/event-stream"}
+#: What the fake host's tool answers.
+_ANSWER = b"upstream says hi"
 
 
 def _limits(monkeypatch: pytest.MonkeyPatch, **bounds: int) -> RelayLimits:
@@ -290,6 +293,35 @@ async def test_a_web_search_whose_answer_does_not_fit_is_told_to_have_run(
     assert len(searched) == 1 and (limits.in_flight, limits.held) == (0, 0)
 
 
+@pytest.mark.parametrize("bound", ["residency_body_bytes", "body_bytes"])
+async def test_a_body_counts_while_the_rest_of_it_arrives(
+    client: AsyncClient,  # noqa: F811
+    host: StubHost,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    bound: str,
+) -> None:
+    body = json.dumps(_CALL).encode()
+    limits = _limits(monkeypatch, **{bound: len(body) + 8 * 200})
+    begun, go_on = asyncio.Event(), asyncio.Event()
+
+    async def slowly() -> AsyncIterator[bytes]:
+        yield body[:-1]
+        begun.set()
+        await go_on.wait()
+        yield body[-1:]
+
+    async with asyncio.timeout(10):
+        first = asyncio.ensure_future(client.post(_HOST_URL, content=slowly(), headers=_auth()))
+        await begun.wait()
+        assert limits.held == len(body) - 1
+        refused = await client.post(_HOST_URL, content=b" " * 2_000, headers=_auth())
+        assert refused.status_code == 429 and refused.headers["retry-after"] == "5"
+        assert host.called == []
+        go_on.set()
+        assert (await first).status_code == 200
+    assert (limits.in_flight, limits.held) == (0, 0)
+
+
 async def test_a_body_that_does_not_arrive_in_time_is_answered_408(
     client: AsyncClient,  # noqa: F811
     host: StubHost,  # noqa: F811
@@ -333,6 +365,51 @@ async def test_a_caller_that_leaves_gives_its_place_back(
         call.cancel()
         await asyncio.wait({call})
     assert (limits.in_flight, limits.held) == (0, 0)
+
+
+@pytest.mark.parametrize("bound", ["per_residency", "per_person", "total"])
+@pytest.mark.parametrize(
+    ("accept", "answering"),
+    [(_SSE, False), (_SSE, True), ({}, True)],
+    ids=["event-stream-before-the-answer", "event-stream-during-it", "json-during-it"],
+)
+async def test_a_place_is_free_for_the_chat_the_person_and_all_once_its_caller_leaves(
+    monkeypatch: pytest.MonkeyPatch, accept: dict[str, str], answering: bool, bound: str
+) -> None:
+    limits, relay = _limits(monkeypatch, **{bound: 1}), _Mcp(monkeypatch)
+    relay.upstream.may_answer.clear()
+    async with asyncio.timeout(10), relay.started():
+        call = relay.call(headers=accept, stops_at=_ANSWER)
+        await relay.upstream.asked.acquire()
+        if answering:
+            relay.upstream.may_answer.set()
+            await call.stopped.wait()
+        assert (await relay.call().answer()).status == 429
+        call.leave()
+        assert await call.ended() is None
+        assert (limits.in_flight, limits.held) == (0, 0)
+        relay.upstream.may_answer.set()
+        assert (await relay.call().answer()).status == 200
+
+
+@pytest.mark.parametrize("bound", ["per_residency", "per_person", "total"])
+async def test_a_call_answered_in_json_keeps_its_place_until_its_tool_ends(
+    monkeypatch: pytest.MonkeyPatch, bound: str
+) -> None:
+    """Its caller has left before the answer, which the relay learns when it sends one."""
+    limits, relay = _limits(monkeypatch, **{bound: 1}), _Mcp(monkeypatch)
+    relay.upstream.may_answer.clear()
+    async with asyncio.timeout(10), relay.started():
+        call = relay.call()
+        await relay.upstream.asked.acquire()
+        call.leave()
+        for _ in range(100):
+            await asyncio.sleep(0)
+        assert (await relay.call().answer()).status == 429
+        relay.upstream.may_answer.set()
+        assert await call.ended() is None
+        assert (limits.in_flight, limits.held) == (0, 0)
+        assert (await relay.call().answer()).status == 200
 
 
 def test_one_person_cannot_take_every_place() -> None:

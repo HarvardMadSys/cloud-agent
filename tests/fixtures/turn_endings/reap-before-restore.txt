@@ -11,6 +11,14 @@ locks, in order
 
 rows
 agent_admin_sandbox_changes asbx_restore sandbox: renewed change_xid, changed_at
+agent_attempt_totals turn-2-attempt-1: inserted
+  attempt_id: turn-2-attempt-1
+  tool_calls: 0
+  failed_tool_calls: 0
+  untimed_tool_calls: 0
+  tools_ms: 0
+  tools_exact: false
+  recorded_ms: 0
 agent_attempts turn-2-attempt-1: updated
   status: "running" -> "superseded"
   finished_at: null -> now
@@ -20,7 +28,6 @@ agent_job_events new: inserted
   seq: 1
   event_type: "attempt_superseded"
   payload: {"reason": "lease_expired", "attempt_no": 1}
-  usage_summary: {"has_text": false, "_usage_projection": "random-1"}
   now: created_at, occurred_at
 agent_jobs turn-2: updated
   state: "running" -> "queued"

@@ -13,8 +13,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.servers.test_owner_revalidation import _Directory
 from tests.support.owners import SESSIONS, use_session_secret
 from tests.support.services import use_services
-from tests.support.storage import OneFake
-from tests.support.trajectories import attempt
+from tests.support.trajectories import NOON, attempt, totals, trajectory_of
 from tests.support.usage import END, START
 
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
@@ -72,26 +71,6 @@ def setup(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "admin-observations-test")
     use_session_secret(monkeypatch)
     run = _admin_run_row()
-    events = [
-        {
-            "job_id": run["id"],
-            "attempt_id": attempt,
-            "event_type": kind,
-            "seq": seq,
-            "created_at": END,
-            "payload": {
-                "usage_id": "same-response",
-                "usage": {
-                    "input_tokens": 100,
-                    "output_tokens": 10,
-                    "cache_read_input_tokens": 80,
-                    "cache_creation_input_tokens": 20,
-                },
-            },
-        }
-        for attempt in (10, 11)
-        for seq, kind in enumerate(("thinking", "tool_use", "message"), start=1)
-    ]
     queries = SimpleNamespace(
         list_runs=AsyncMock(return_value=AdminRunList(runs=[], since=START, until=END)),
         count_runs=AsyncMock(
@@ -99,35 +78,31 @@ def setup(monkeypatch):
         ),
         get_run=AsyncMock(return_value=run),
         attempts=AsyncMock(return_value=[]),
-        usage_inputs=AsyncMock(
-            return_value={"job_ids": [run["id"]], "attempts": [], "events": events}
-        ),
+    )
+    reported = totals(
+        prompt_tokens=200,
+        input_tokens=100,
+        output_tokens=10,
+        cache_read_tokens=80,
+        cache_write_tokens=20,
     )
     call = Span(
         no=1, kind="tool", name="Bash", state="done", duration_ms=25, facts={"call_id": "t1"}
     )
 
-    async def job_usage_reads(*, job_id: str, user_id: str) -> dict | None:
-        # The one-snapshot owner read, scoped the way the real one is: None
-        # for a job that is not this caller's. The fixture's run belongs to
-        # another owner, so an owner-route read by the admin's own identity
-        # is refused here — the admin surface never comes through this read
-        # at all, it supplies its own projected inputs.
-        if job_id != run["id"] or user_id != run["user_id"]:
-            return None
-        return {
-            "job": run,
-            "rollups": [],
-            "version": "00000000000000000001.000000",
-        }
-
-    store = OneFake(
-        SimpleNamespace(
-            get_job=AsyncMock(return_value=run),
-            record_admin_action=AsyncMock(return_value=1),
-            job_usage_reads=AsyncMock(side_effect=job_usage_reads),
-            trajectories=SimpleNamespace(attempt=AsyncMock(return_value=attempt(call, id=10))),
-        )
+    trajectories = SimpleNamespace(
+        turn=AsyncMock(
+            return_value=[attempt(id=10, totals=reported), attempt(id=11, totals=reported)]
+        ),
+        # The run is another owner's than the one who asks on the owner's route.
+        own_turn=AsyncMock(return_value=None),
+        attempt=AsyncMock(return_value=trajectory_of(call, id=10)),
+    )
+    store = SimpleNamespace(
+        admin_runs=queries,
+        jobs=SimpleNamespace(get_job=AsyncMock(return_value=run)),
+        audit_log=SimpleNamespace(record_admin_action=AsyncMock(return_value=1)),
+        trajectories=trajectories,
     )
     store.local_accounts = SESSIONS
     owners = _Directory(["agent.use", "agent.admin"])
@@ -135,7 +110,6 @@ def setup(monkeypatch):
     use_services(app)
     app.include_router(admin_runs.router)
     app.include_router(usage.router)
-    app.dependency_overrides[admin_runs.get_admin_run_queries] = lambda: queries
     app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[get_owner_directory] = lambda: owners
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "admin-person"}
@@ -163,9 +137,9 @@ async def test_every_read_requires_current_admin_permission(setup, method, path,
             )
         response = await client.request(method, path, headers=headers)
     assert response.status_code == (403 if auth == "revoked" else 401)
-    for function in (*vars(queries).values(), store.trajectories.attempt):
+    for function in (*vars(queries).values(), *vars(store.trajectories).values()):
         function.assert_not_awaited()
-    store.record_admin_action.assert_not_awaited()
+    store.audit_log.record_admin_action.assert_not_awaited()
 
 
 async def test_admin_reads_another_owner_but_owner_routes_are_unchanged(setup):
@@ -178,23 +152,23 @@ async def test_admin_reads_another_owner_but_owner_routes_are_unchanged(setup):
     assert owner.status_code == 404
     body = admin.json()
     assert body["run"]["user_id"] == "other-owner"
-    assert body["usage"]["runtime"]["input_tokens"] == 200  # two attempts, not six blocks
-    assert body["usage"]["runtime"]["normalized_input_tokens"] == 400
+    # Both attempts are counted.
+    assert body["usage"]["runtime"]["input_tokens"] == 200
+    assert body["usage"]["runtime"]["prompt_tokens"] == 400
     # The agent's report alone: no Gateway ledger, conversation total or cost.
     assert set(body["usage"]) == {"runtime", "source", "version"}
     assert "capabilities" not in body
     assert "private" not in admin.text
     assert "grant_id" not in admin.text
     assert "binding_id" not in admin.text
-    # The owner route reached the snapshot read and was refused in it; the
-    # admin read above it must never come through this owner-scoped path.
-    store.job_usage_reads.assert_awaited_once_with(job_id="ajob_other", user_id="admin-person")
-    store.record_admin_action.assert_not_awaited()
+    # The owner route was refused in its owner-scoped read, which the admin route does not use.
+    store.trajectories.own_turn.assert_awaited_once_with("ajob_other", user_id="admin-person")
+    store.audit_log.record_admin_action.assert_not_awaited()
 
 
 async def test_empty_terminal_turn_has_no_promised_future_usage(setup):
-    app, queries, _store, _ = setup
-    queries.usage_inputs.return_value = {"job_ids": ["ajob_other"], "attempts": [], "events": []}
+    app, _, store, _ = setup
+    store.trajectories.turn.return_value = []
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(PREFIX + "/ajob_other", headers=ADMIN)
     assert response.json()["usage"]["runtime"]["input_tokens"] is None
@@ -206,31 +180,16 @@ async def test_empty_terminal_turn_has_no_promised_future_usage(setup):
     }
 
 
-async def test_session_statistics_reuses_safe_usage_inputs_without_additional_reads(setup):
-    app, queries, store, owners = setup
-    queries.usage_inputs.return_value = {
-        "job_ids": ["ajob_other"],
-        "attempts": [{"job_id": "ajob_other", "attempt_id": 10, "started_at": START}],
-        "events": [
-            {
-                "job_id": "ajob_other",
-                "attempt_id": 10,
-                "event_type": kind,
-                "seq": seq,
-                "created_at": START + timedelta(seconds=seconds),
-                "payload": payload,
-            }
-            for seq, (seconds, kind, payload) in enumerate(
-                [
-                    (0, "lifecycle", {}),
-                    (2, "tool_use", {"id": "hashed-identity"}),
-                    (8, "tool_result", {"tool_use_id": "hashed-identity"}),
-                    (10, "message", {"usage": {"output_tokens": 80}}),
-                ],
-                start=1,
-            )
-        ],
-    }
+async def test_session_statistics_come_from_the_read_that_gives_the_usage(setup):
+    app, _, store, owners = setup
+    ran = totals(
+        tool_calls=1,
+        tools_ms=6_000,
+        recorded_ms=10_000,
+        first_output_at=NOON + timedelta(seconds=2),
+        output_tokens=80,
+    )
+    store.trajectories.turn.return_value = [attempt(id=10, totals=ran)]
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(PREFIX + "/ajob_other", headers=ADMIN)
     assert response.status_code == 200
@@ -240,12 +199,11 @@ async def test_session_statistics_reuses_safe_usage_inputs_without_additional_re
         "first_output_seconds": 2,
         "output_tokens_per_second": 20,
     }
-    assert "hashed-identity" not in response.text
-    queries.usage_inputs.assert_awaited_once_with("ajob_other")
+    store.trajectories.turn.assert_awaited_once_with("ajob_other")
     store.trajectories.attempt.assert_not_awaited()
-    store.get_job.assert_not_awaited()
-    store.job_usage_reads.assert_not_awaited()
-    store.record_admin_action.assert_not_awaited()
+    store.trajectories.own_turn.assert_not_awaited()
+    store.jobs.get_job.assert_not_awaited()
+    store.audit_log.record_admin_action.assert_not_awaited()
     assert owners.asked == []
 
 
@@ -270,7 +228,7 @@ async def test_an_attempt_nothing_measured_has_no_figures(setup):
     store.trajectories.attempt.assert_awaited_once_with(
         job_id="ajob_other", attempt_id=10, kinds=("attempt", "tool", "process"), limit=5_000
     )
-    store.get_job.assert_not_awaited()
+    store.jobs.get_job.assert_not_awaited()
 
 
 def _member_window(*, state: str, observed_through_ms: int) -> dict[str, Any]:
@@ -314,8 +272,8 @@ def _member_window(*, state: str, observed_through_ms: int) -> dict[str, Any]:
     }
 
 
-def _measured(window: dict[str, Any], **time: Any) -> AttemptTrajectory:
-    return attempt(Span(no=ATTEMPT, kind="attempt", facts={"member_window": window}), **time)
+def _measured(window: dict[str, Any], **known: Any) -> AttemptTrajectory:
+    return trajectory_of(Span(no=ATTEMPT, kind="attempt", facts={"member_window": window}), **known)
 
 
 @pytest.mark.parametrize(
@@ -358,7 +316,7 @@ async def test_attempt_ids_are_scoped_to_the_requested_job(setup):
     store.trajectories.attempt.return_value = None
     response = await _read_attempt(app, 11)
     assert response.status_code == 404
-    store.record_admin_action.assert_not_awaited()
+    store.audit_log.record_admin_action.assert_not_awaited()
 
 
 async def test_list_default_window_and_exact_filters_are_forwarded(setup):

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.domain.trajectory_events import OWNER_STOPPED, EventReader, named_ids
 from cloud_agent.domain.trajectory_resources import REPORT, TURN_STARTED, resource_records
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.storage._sql.attempt_totals import keep_totals
 from cloud_agent.storage._sql.trajectory import append_records, span_of_row
 from cloud_agent_shared.trajectory.records import ATTEMPT, Note
 
@@ -29,17 +30,24 @@ logger = get_logger(__name__)
 #: that opens calls and never ends them would make each upload slower than the one before.
 _MOST_KNOWN = 1_000
 
-#: Whether the log of attempt ``$1`` has all its events, or those that are ``older``. An event
-#: leaves a record in its own transaction, which is later than the event's time. One that a control
-#: plane of an earlier release stored leaves none. That event has the time its transaction began, so
-#: it is missed if a newer control plane wrote to the same attempt while it waited for the lock.
-_WHOLE_SQL = """
-    COALESCE((SELECT created_at FROM agent_job_events
-              WHERE attempt_id = $1 AND {older} ORDER BY seq DESC LIMIT 1), '-infinity')
-    <= COALESCE((SELECT stored_at FROM agent_records
-                 WHERE attempt_id = $1 ORDER BY seq DESC LIMIT 1), '-infinity')
-"""
-_IS_WHOLE_SQL = f"SELECT {_WHOLE_SQL.format(older='TRUE')}"
+
+def whole_sql(attempt: str, *, older: str = "TRUE") -> str:
+    """Whether the log of ``attempt`` has all its events, or those that are ``older``.
+
+    An event leaves a record in its own transaction, which is later than the event's time. One that
+    a control plane of an earlier release stored leaves none. That event has the time its
+    transaction began, so it is missed if a newer control plane wrote to the same attempt while it
+    waited for the lock.
+    """
+    return f"""
+        COALESCE((SELECT created_at FROM agent_job_events
+                  WHERE attempt_id = {attempt} AND {older} ORDER BY seq DESC LIMIT 1), '-infinity')
+        <= COALESCE((SELECT stored_at FROM agent_records
+                     WHERE attempt_id = {attempt} ORDER BY seq DESC LIMIT 1), '-infinity')
+    """
+
+
+_IS_WHOLE_SQL = f"SELECT {whole_sql('$1')}"
 
 #: What a reader of the events ``$2`` and later needs to know: one row at least, without a span when
 #: there is none, and at most ``$5``. No row if the log is not whole.
@@ -59,12 +67,13 @@ _KNOWN_SQL = f"""
               OR s.facts->>'response_id' = ANY($3::text[])
               OR s.name = $4)
     WHERE a.id = $1
-      AND {_WHOLE_SQL.format(older="id < $2")}
+      AND {whole_sql("$1", older="id < $2")}
     LIMIT $5
 """
 
 _FORGET_SQL = """
-    WITH spans AS (DELETE FROM agent_spans WHERE attempt_id = $1)
+    WITH spans AS (DELETE FROM agent_spans WHERE attempt_id = $1),
+         totals AS (DELETE FROM agent_attempt_totals WHERE attempt_id = $1)
     DELETE FROM agent_records WHERE attempt_id = $1
 """
 
@@ -79,7 +88,7 @@ _CALLS_SQL = f"""
           FROM agent_spans WHERE attempt_id = $1) a
     LEFT JOIN agent_spans s ON s.attempt_id = $1
          AND (s.kind = 'tool' OR s.kind = 'event' AND s.name = $3)
-    WHERE {_WHOLE_SQL.format(older="TRUE")}
+    WHERE {whole_sql("$1")}
 """
 
 
@@ -126,6 +135,15 @@ async def record_member_window(conn: Any, attempt_id: int, summary: Mapping[str,
             await append_records(conn, attempt_id, [note])
         else:
             await forget_records(conn, attempt_id)
+
+
+async def record_end(conn: Any, attempt_id: int) -> None:
+    """Keep what the attempt adds up to, now that it is over."""
+    try:
+        async with conn.transaction():
+            await keep_totals(conn, attempt_id)
+    except Exception:
+        logger.exception("Attempt %s is added up whenever it is read", attempt_id)
 
 
 def read_stored(reader: EventReader, event: ReportedEvent, stored_at: datetime) -> None:

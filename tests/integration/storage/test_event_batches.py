@@ -296,35 +296,25 @@ async def test_a_batch_answers_whether_its_job_was_asked_to_stop(job_store, job_
     assert beat["cancel_requested"] is True, "the same flag the heartbeat answers"
 
 
-async def test_a_batch_refreshes_the_thread_stats_read_before_it(job_store, job_pool):
-    """An attempt's stored stats rollup is reduced again once a batch adds to it."""
+async def test_a_batch_adds_to_what_was_read_of_its_turn_before(job_store):
     job, fence = await _claimed(job_store)
-    looking = await job_store.attempt_commands.append_events(
-        **fence, events=[ReportedEvent("message", {"text": "Looking."}, 1)]
-    )
-    assert looking is not None and looking.event_ids
-    before = await job_store.execution_queries.thread_stats(
-        job_id=job["id"], user_id=job["user_id"]
-    )
-    assert before is not None and before["stats"].tool_calls == 0
 
-    calls = await job_store.attempt_commands.append_events(
+    async def calls() -> int:
+        [attempt] = await job_store.trajectories.turn(job["id"])
+        assert attempt.totals is not None
+        return attempt.totals.tool_calls
+
+    append = job_store.attempt_commands.append_events
+    await append(**fence, events=[ReportedEvent("message", {"text": "Looking."}, 1)])
+    assert await calls() == 0
+    await append(
         **fence,
         events=[
             ReportedEvent("tool_use", {"id": "call-1", "name": "ls"}, 2),
             ReportedEvent("tool_use", {"id": "call-2"}, 3),
         ],
     )
-    assert calls is not None and calls.event_ids
-    after = await job_store.execution_queries.thread_stats(job_id=job["id"], user_id=job["user_id"])
-
-    assert after is not None and after["stats"].tool_calls == 2
-    async with job_pool.acquire() as conn:
-        reduced_at = await conn.fetchval(
-            "SELECT event_seq FROM agent_attempt_thread_stats WHERE attempt_id = $1",
-            fence["attempt_id"],
-        )
-    assert reduced_at == 3
+    assert await calls() == 2
 
 
 _USAGE = {"input_tokens": 3, "output_tokens": 1}
@@ -454,11 +444,8 @@ async def test_a_mixed_batch_is_stored_as_one_append_after_another_stored_it(job
     assert await _transcript(job_pool, job["id"]) == transcript
     assert [hint["id"] for hint in hints if hint["kind"] == "usage"] == [job["id"]]
     async with job_pool.acquire() as conn:
-        row = await conn.fetchrow(
-            "SELECT payload, usage_summary FROM agent_job_events WHERE id = $1", ids[2]
-        )
-    assert json.loads(row["payload"]) == answer
-    assert json.loads(row["usage_summary"])["usage"] == _USAGE
+        payload = await conn.fetchval("SELECT payload FROM agent_job_events WHERE id = $1", ids[2])
+    assert json.loads(payload) == answer
 
     revision = await _thread_revision(job_pool, job["thread_id"])
     again = await job_store.attempt_commands.append_events(

@@ -48,6 +48,7 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'rewrite.revertHint': '换回你自己的草稿',
   'jobPage.views': '运行视图',
   'jobPage.view.chat': '聊天',
+  'jobPage.backToChat': '返回聊天',
   'jobPage.view.trajectory': '轨迹',
   'jobPage.view.context': '上下文',
   'jobPage.showActivity': '显示{name}',
