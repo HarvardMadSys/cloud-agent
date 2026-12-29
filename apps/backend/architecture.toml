@@ -176,7 +176,6 @@ sessions = [
     "subscription_sign_in -> manager_api.models (types)",
     # Step 4, the facts of a CLI in the catalog.
     "drivers -> runtimes",
-    # Helpers that two modules share move to one of their own.
 ]
 sandbox = [
     # Step 1, the splits of `ChatSandboxManager`.
@@ -184,13 +183,9 @@ sandbox = [
     "container.chat_sandbox_writers -> environment_process",
     "container.retained_backend -> environment_process",
 ]
-guard = [
-    # Step 1, as above: each names the small part of the manager it uses.
-]
 engine = [
     # Step 1, the splits on the host.
     "container.sandbox -> container.chat_sandbox",
-    # Data declared beside the code that uses it moves down.
 ]
 foundation = [
     # Data declared beside the code that uses it moves down.
