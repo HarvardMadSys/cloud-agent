@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from datetime import date, datetime
 
+    from cloud_agent.domain.usage_sums import AdminUsageAggregate, BucketSize
     from cloud_agent.schemas.admin_conversations import (
         AdminConversationDetail,
         AdminConversationList,
@@ -42,8 +43,6 @@ if TYPE_CHECKING:
         SandboxStateFilter,
         SandboxTrajectoryCursor,
     )
-    from cloud_agent.usage.admin_usage import AdminUsageAggregate
-    from cloud_agent.usage.usage_range import BucketSize
 
 
 class UsageQueryUnavailable(Exception):

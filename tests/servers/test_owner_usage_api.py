@@ -11,12 +11,13 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.usage import FakeUsageSums, reported_run
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import owner_usage
 from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.domain.cursors import encode_cursor
-from cloud_agent.ports.admin_queries import UsageQueryTooLarge, UsageQueryUnavailable
+from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
 from cloud_agent.usage.owner_usage import (
     CONTAINER_CURSOR_SCOPE,
     OwnerContainerCursor,
@@ -31,22 +32,6 @@ NOW = datetime(2026, 10, 15, 12, tzinfo=UTC)
 ZERO = OwnerResourceTotals(
     running_seconds=0, measured_seconds=0, cpu_core_seconds=0, memory_byte_seconds=0
 )
-
-
-class _FakeUsage:
-    """The batched selection, yielding prepared batches and recording each call."""
-
-    def __init__(self) -> None:
-        self.calls: list[dict] = []
-        self.batches: list[tuple[list, list]] = []
-        self.failure: Exception | None = None
-
-    async def batched_selection(self, **kwargs):
-        self.calls.append(kwargs)
-        if self.failure is not None:
-            raise self.failure
-        for batch in self.batches:
-            yield batch
 
 
 @pytest.fixture()
@@ -66,7 +51,7 @@ def app(monkeypatch):
         since=NOW, until=NOW, generated_at=NOW, totals=ZERO, days=[]
     )
     queries.first_record_at.return_value = None
-    usage = _FakeUsage()
+    usage = FakeUsageSums()
     gateway = AsyncMock()
     gateway.agent_access.side_effect = lambda owner: AgentAccess(
         allowed=True, permissions=["agent.use"]
@@ -130,10 +115,14 @@ async def test_a_bad_container_page_request_is_refused_before_any_read(app, para
 async def test_tokens_select_only_the_owners_runs(app):
     response = await _get(app, "/v1/agent/usage/tokens", range="7d")
     assert response.status_code == 200
-    [call] = app.state.usage.calls
-    assert call["user_id"] == "owner-1"
-    assert call["thread_ids"] is None
     body = response.json()
+    [(selection, keys, bucket)] = app.state.usage.asked
+    assert selection == UsageSelection(
+        user_id="owner-1",
+        since=datetime.fromisoformat(body["period"]["since"]),
+        until=datetime.fromisoformat(body["period"]["until"]),
+    )
+    assert (set(keys), bucket) == ({"bucket", "model"}, "day")
     assert body["summary"]["run_count"] == 0
     assert len(body["days"]) == 7
     assert body["by_model"]["groups"] == []
@@ -141,21 +130,36 @@ async def test_tokens_select_only_the_owners_runs(app):
     assert "by_user" not in body
 
 
-@pytest.mark.parametrize(
-    ("failure", "status", "error_type"),
-    [
-        (UsageQueryTooLarge(), 422, "usage_query_too_large"),
-        (UsageQueryUnavailable(), 503, "usage_temporarily_unavailable"),
-    ],
-)
-async def test_tokens_refuse_rather_than_return_a_partial_sum(app, failure, status, error_type):
-    app.state.usage.failure = failure
+async def test_tokens_are_shown_by_day_and_by_model(app):
+    run = reported_run(tokens_in=100, tokens_out=10)
+    today = datetime.now(UTC).date().isoformat()
+    app.state.usage.groups = {"bucket": {today: run}, "model": {"model-a": run}}
+    body = (await _get(app, "/v1/agent/usage/tokens")).json()
+    usage = run.model_dump(mode="json")
+    assert body["summary"] == usage
+    assert body["by_model"] == {
+        "group_count": 1,
+        "groups": [{"key": "model-a", "usage": usage}],
+        "other": None,
+    }
+    assert [day["usage"]["run_count"] for day in body["days"]] == [0] * 6 + [1]
+
+
+async def test_tokens_refuse_rather_than_return_a_partial_sum(app):
+    app.state.usage.error = UsageQueryUnavailable()
     response = await _get(app, "/v1/agent/usage/tokens")
-    assert response.status_code == status
+    assert response.status_code == 503
     assert "summary" not in response.text
     # A typed reason the page translates, not prose it shows as sent.
     error = response.json()["detail"]["error"]
-    assert (error["type"], error["code"]) == (error_type, status)
+    assert (error["type"], error["code"]) == ("usage_temporarily_unavailable", 503)
+
+
+async def test_tokens_too_many_to_send_are_refused_whole(app, monkeypatch):
+    monkeypatch.setattr(owner_usage, "MAX_USAGE_RESPONSE_BYTES", 32)
+    response = await _get(app, "/v1/agent/usage/tokens")
+    assert response.status_code == 422
+    assert "summary" not in response.text
 
 
 @pytest.mark.parametrize(("preset", "count"), [("today", 1), ("30d", 30)])
@@ -223,8 +227,8 @@ async def test_all_starts_at_the_first_record_and_is_not_capped(app):
     assert datetime.fromisoformat(days[0]["since"]) == datetime(2024, 3, 9, tzinfo=UTC)
     assert days[0]["date"] == "2024-03-04"  # that week's Monday
     assert len(days) > 100
-    [call] = app.state.usage.calls
-    assert call["since"] == datetime(2024, 3, 9, tzinfo=UTC)
+    [(selection, _, bucket)] = app.state.usage.asked
+    assert (selection.since, bucket) == (datetime(2024, 3, 9, tzinfo=UTC), "week")
     buckets = app.state.queries.resource_history.await_args.kwargs["buckets"]
     assert buckets[0][0] == datetime(2024, 3, 9, tzinfo=UTC)
     assert all(earlier[1] == later[0] for earlier, later in pairwise(buckets))

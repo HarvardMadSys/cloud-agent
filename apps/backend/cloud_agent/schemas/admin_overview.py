@@ -6,11 +6,9 @@ from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations a
 
 from pydantic import BaseModel, Field
 
+from cloud_agent.domain.usage_sums import AdminUsageAggregate  # noqa: TC001 — resolved at runtime.
 from cloud_agent.schemas.audit import AdminAuditLogEntry  # noqa: TC001 — resolved at runtime.
-from cloud_agent.usage.admin_usage import (  # noqa: TC001 — resolved at runtime.
-    AdminUsageAggregate,
-    AdminUsageBreakdown,
-)
+from cloud_agent.usage.admin_usage import AdminUsageBreakdown  # noqa: TC001 — resolved at runtime.
 
 
 class OverviewPendingApplications(BaseModel):

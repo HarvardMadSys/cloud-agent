@@ -86,7 +86,7 @@ def output_rate(attempts: Iterable[Attempt]) -> float | None:
     rated = [
         (totals.output_tokens, totals.model_ms)
         for totals in _totals(attempts)
-        if totals.output_tokens is not None and totals.model_ms
+        if totals.output_tokens is not None and totals.model_ms and not totals.untimed_tool_calls
     ]
     model_ms = sum(ms for _, ms in rated)
     return 1000 * sum(tokens for tokens, _ in rated) / model_ms if model_ms else None

@@ -8,9 +8,11 @@ from typing import Any
 
 import asyncpg
 import pytest
+from tests.support.attempt_ledger import read_events
 from tests.support.db import db_config
 
 from cloud_agent.schemas.admin_observability import RunFilters
+from cloud_agent.storage.assembly import Storage
 from cloud_agent.storage.repositories.admin.runs import PostgresAdminRunQueries
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -112,7 +114,6 @@ async def _write_what_the_schema_refuses(pool: asyncpg.Pool) -> None:
         raise _Undo
 
 
-_TOOL_USE = "idx_agent_job_events_tool_use"
 _TOOL_COUNTS_OWNER = "user-history"
 #: Enough history that reading all of it is the plan to avoid: one turn per
 #: conversation, one a minute, each with its events.
@@ -171,8 +172,11 @@ async def _seed(pool: asyncpg.Pool, *, threads: int, events: int) -> None:
             """,
             events,
         )
-        for table in ("agent_threads", "agent_jobs", "agent_job_events"):
-            await conn.execute(f"ANALYZE {table}")
+    await read_events(Storage(pool))
+    tables = ("threads", "jobs", "job_events", "attempts", "spans", "attempt_totals")
+    async with pool.acquire() as conn:
+        for table in tables:
+            await conn.execute(f"ANALYZE agent_{table}")
 
 
 def _plan_nodes(node: dict[str, Any]) -> list[dict[str, Any]]:
@@ -200,10 +204,6 @@ def _rows_read(nodes: list[dict[str, Any]], table: str) -> int:
     )
 
 
-def _index_names(nodes: list[dict[str, Any]]) -> set[str]:
-    return {node["Index Name"] for node in nodes if "Index Name" in node}
-
-
 async def _capturing_pool() -> tuple[asyncpg.Pool, list[Any]]:
     captured: list[Any] = []
 
@@ -215,8 +215,8 @@ async def _capturing_pool() -> tuple[asyncpg.Pool, list[Any]]:
 
 
 @pytest.mark.asyncio
-async def test_admin_runs_count_tool_calls_without_reading_other_events(job_pool):
-    """Each listed turn's tool calls are counted from the partial index alone."""
+async def test_admin_runs_say_how_many_tool_calls_without_reading_events_or_spans(job_pool):
+    """Of an attempt that is over they are in its totals. Its own span has what was measured."""
     await _seed(job_pool, threads=_THREADS, events=_EVENTS)
     reading, captured = await _capturing_pool()
     now = datetime.now(UTC)
@@ -231,8 +231,6 @@ async def test_admin_runs_count_tool_calls_without_reading_other_events(job_pool
 
     (runs,) = [item for item in captured if "ORDER BY j.created_at DESC, j.id DESC" in item.query]
     nodes = await _plan(job_pool, runs)
-    read = _rows_read(nodes, "agent_job_events")
+    assert _rows_read(nodes, "agent_job_events") == 0
     # The page reads one row more than it returns, to know there is another.
-    listed = len(page.runs) + 1
-    assert read <= listed * _TOOL_CALLS, f"read {read} events to count {listed} turns"
-    assert _TOOL_USE in _index_names(nodes), sorted(_index_names(nodes))
+    assert _rows_read(nodes, "agent_spans") <= len(page.runs) + 1

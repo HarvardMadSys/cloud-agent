@@ -12,13 +12,19 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from cloud_agent.usage.sums import USAGE_METRICS, UsageSums, UsageUnknownRows
+from cloud_agent.domain.usage_sums import (
+    USAGE_METRICS,
+    AdminUsageAggregate,
+    UsageSums,
+    UsageUnknownRows,
+)
 from cloud_agent.usage.usage_range import bucket_key
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from cloud_agent.usage.usage_range import Bucket, BucketSize
+    from cloud_agent.domain.usage_sums import BucketSize
+    from cloud_agent.usage.usage_range import Bucket
 
 #: Longest selectable window, in whole days.
 MAX_USAGE_WINDOW_DAYS = 90
@@ -29,31 +35,9 @@ DEFAULT_USAGE_WINDOW_DAYS = 7
 MAX_USAGE_RESPONSE_BYTES = 1024 * 1024
 #: Groups shown per breakdown before the remainder is combined.
 BREAKDOWN_TOP_GROUPS = 20
-UsageStatus = Literal["pending", "available", "partial", "unavailable"]
 #: An account's own state and its application's, as the People page names them.
 AccountStatus = Literal["active", "suspended", "deleted"]
 AccountAdmission = Literal["not_applied", "pending", "approved", "rejected", "revoked"]
-
-_STATUS_ORDER: tuple[UsageStatus, ...] = (
-    "available",
-    "partial",
-    "pending",
-    "unavailable",
-)
-
-
-class AdminUsageAggregate(BaseModel):
-    """Counts, sums and coverage for one cohort of runs and its executions."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    run_count: int = Field(ge=0)
-    totals: UsageSums | None = None
-    unknown_rows: UsageUnknownRows | None = None
-    status_counts: dict[UsageStatus, int] = Field(
-        default_factory=lambda: dict.fromkeys(_STATUS_ORDER, 0)
-    )
-    active_runs: int = Field(default=0, ge=0)
 
 
 class AdminUsageGroup(BaseModel):

@@ -13,8 +13,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from cloud_agent.domain.usage_sums import BucketSize  # noqa: TC001 — Pydantic resolves it.
+
 RangePreset = Literal["today", "7d", "30d", "all"]
-BucketSize = Literal["day", "week", "month"]
 
 _PRESET_DAYS: dict[str, int] = {"today": 1, "7d": 7, "30d": 30}
 #: The most bars drawn per day; then per ISO week, then per month.

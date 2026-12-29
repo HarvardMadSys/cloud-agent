@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from tests.support.model_urls import connection_url
+from tests.support.usage import reported_tokens
 from tests.unit.test_claude_turn_settlement import (
     _INIT,
     _INTERRUPTED,
@@ -23,7 +24,7 @@ from tests.unit.test_claude_turn_settlement import (
 )
 
 from cloud_agent.context.context_profile import ContextProfileAccumulator
-from cloud_agent.domain.thread_stats import reduce_attempts, rollup_token_totals
+from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent_host.drivers import LaunchContext
 from cloud_agent_host.runtimes import EMPTY_RUNTIME_MCP_CONFIG, ClaudeCodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
@@ -135,13 +136,21 @@ class _Chat:
         _Background(read).result()
         return self.counted(attempt)
 
-    def counted(self, *attempts: int) -> Counts:
-        totals = rollup_token_totals(
-            reduce_attempts([e for e in self.events if e["attempt_id"] in attempts])
+    def counted(self, attempt: int) -> Counts:
+        tokens = reported_tokens(
+            "claude-code",
+            [
+                ReportedEvent(event["event_type"], event["payload"])
+                for event in self.events
+                if event["attempt_id"] == attempt
+            ],
         )
-        names = ("input_tokens", "cache_read_tokens", "cache_write_tokens", "output_tokens")
-        a, b, c, d = (totals[name] or 0 for name in names)
-        return a, b, c, d
+        return (
+            tokens.input_tokens or 0,
+            tokens.cache_read_tokens or 0,
+            tokens.cache_write_tokens or 0,
+            tokens.output_tokens or 0,
+        )
 
 
 @pytest.fixture

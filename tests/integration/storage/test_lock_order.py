@@ -48,10 +48,6 @@ from tests.support.session_forks import (
 )
 
 from cloud_agent.accounts import config as account_config
-from cloud_agent.storage._sql.attempt_rollups import (
-    refresh_attempt_rollups,
-    store_attempt_rollups,
-)
 from cloud_agent.storage._sql.sandbox import fence_sandbox_start
 from cloud_agent.storage.repositories import session_fork as session_fork_module
 from cloud_agent.storage.repositories.attempt_commands import (
@@ -1454,7 +1450,7 @@ async def _stored_around(pool, held: str, attempt_id: int, *reads) -> None:
 
 
 async def _reported_turns(pool, store: Storage) -> tuple[list[str], list[int]]:
-    """Three turns of one chat that each reported usage no read has reduced yet."""
+    """Three turns of one chat, each with an event that no read has profiled yet."""
     jobs = await _thread(pool, store, "athr_lock_order", turns=3)
     for number, job in enumerate(jobs):
         await _events(pool, job, [_claude(f"m{number}", 1000)])
@@ -1487,27 +1483,4 @@ async def test_the_context_view_and_the_insights_store_profiles_in_one_order(
             refresh_events=10_000,
             pending_cap=100,
         ),
-    )
-
-
-async def test_two_usage_reads_store_rollups_in_one_order(job_pool, job_store: Storage):
-    """A chat's token stats go by turn and the Usage page by turn id, which is random."""
-    jobs, attempts = await _reported_turns(job_pool, job_store)
-    stale = [
-        {"attempt_id": attempt, "job_id": job, "event_seq": 1, "resume": None}
-        for job, attempt in zip(jobs, attempts, strict=True)
-    ]
-
-    async def read(targets: list[dict]) -> None:
-        async with job_pool.acquire() as conn:
-            rollups = await refresh_attempt_rollups(conn, targets)
-            await store_attempt_rollups(conn, targets, rollups)
-
-    await _stored_around(
-        job_pool,
-        "INSERT INTO agent_attempt_thread_stats (attempt_id, event_seq, reducer_version, rollup) "
-        "VALUES ($1, 1, 1, '{}'::jsonb)",
-        attempts[1],
-        read([dict(target) for target in stale]),
-        read([dict(target) for target in reversed(stale)]),
     )

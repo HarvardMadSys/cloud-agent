@@ -11,9 +11,11 @@ import json
 import pytest
 from tests.support.agent_jobs import claim_job as _claim, create_job as _create_job
 from tests.support.pg_listen import listen as _listen
-from tests.support.usage import job_usage_inputs, rollups_from_events
 
+from cloud_agent.domain.attempt_totals import sum_tokens
 from cloud_agent.ports.change_wakes import OWNER_CHANGES_CHANNEL as OWNER
+from cloud_agent.storage._sql.trajectory import append_records
+from cloud_agent_shared.trajectory.records import Open
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -63,57 +65,44 @@ async def test_a_model_calls_usage_is_pushed_to_its_owner_when_it_is_stored(job_
 
 
 async def test_an_owners_usage_is_read_from_one_snapshot_whose_version_orders_it(
-    job_store, job_pool, monkeypatch
+    job_store, job_pool
 ):
     """A tab keeps the newer of a usage it read and one it was pushed, by version.
 
-    The read is one ``REPEATABLE READ`` snapshot: a commit that lands while it
-    reads is not half in it. Its version is greater than an earlier read's once
-    anything was committed between them, and no read sees another owner's job.
+    A read's version is that of the statement's snapshot, so it is greater than an earlier
+    read's once anything was committed between them.
     """
-    from cloud_agent.storage.repositories import ledger as ledger_repository
-
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
-    first = await job_store.ledger.job_usage_reads(job_id=job["id"], user_id=job["user_id"])
-    assert first is not None
-    assert first["job"]["state"] == "running" and first["job"]["runtime"] == job["runtime"]
-    assert set(first) == {"job", "rollups", "version"}
-    inputs = await job_usage_inputs(job_pool, job_id=job["id"])
-    assert first["rollups"] == rollups_from_events(inputs["events"])
-    assert await job_store.ledger.job_usage_reads(job_id=job["id"], user_id="someone-else") is None
+    fence = {name: claim[name] for name in ("attempt_id", "lease_generation")}
 
-    # A usage event lands while the read is under way, after its first
-    # statement: it is not in it.
-    real_rollups = ledger_repository.read_job_rollups
+    async def read() -> tuple[int | None, str]:
+        turn = await job_store.trajectories.own_turn(job["id"], user_id=job["user_id"])
+        assert turn is not None
+        return sum_tokens(turn.attempts).input_tokens, turn.version
 
-    async def a_commit_lands_first(conn, job_id):
-        async with job_pool.acquire() as other:
-            await other.execute(
-                "INSERT INTO agent_job_events (job_id, attempt_id, seq, event_type, payload) "
-                "VALUES ($1, $2, 1, 'usage', '{\"input_tokens\": 9}'::jsonb)",
-                job["id"],
-                claim["attempt_id"],
-            )
-        return await real_rollups(conn, job_id)
+    first = await read()
+    assert first[0] is None
+    assert await job_store.trajectories.own_turn(job["id"], user_id="someone-else") is None
 
-    monkeypatch.setattr(ledger_repository, "read_job_rollups", a_commit_lands_first)
-    during = await job_store.ledger.job_usage_reads(job_id=job["id"], user_id=job["user_id"])
-    monkeypatch.setattr(ledger_repository, "read_job_rollups", real_rollups)
-    assert during is not None
-    assert during["rollups"] == [], "the event committed mid-read is not in it"
-    assert during["version"] >= first["version"]
+    async with job_pool.acquire() as other, other.transaction():
+        await append_records(
+            other, claim["attempt_id"], [Open(no=1, kind="answer", facts={"input_tokens": 9})]
+        )
+        during = await read()
+    assert during[0] is None, "what was not committed is not in it"
+    assert during[1] >= first[1]
 
-    after = await job_store.ledger.job_usage_reads(job_id=job["id"], user_id=job["user_id"])
-    assert after is not None
-    assert [(rollup.saw_usage, rollup.input_tokens) for rollup in after["rollups"]] == [(True, 9)]
-    assert after["rollups"] == rollups_from_events(
-        (await job_usage_inputs(job_pool, job_id=job["id"]))["events"]
+    after = await read()
+    assert after[0] == 9
+    assert after[1] > during[1], "it saw a commit the other did not"
+
+    await job_store.attempt_commands.append_event(
+        **fence, event_type="usage", payload={"input_tokens": 1, "usage_id": "codex:t:6"}
     )
-    assert after["version"] > during["version"], "it saw a commit the other did not"
-    again = await job_store.ledger.job_usage_reads(job_id=job["id"], user_id=job["user_id"])
-    assert again is not None and again["version"] >= after["version"]
+    again = await read()
+    assert again[1] > after[1]
 
 
 async def test_the_queue_tells_its_owner(job_store, job_pool):

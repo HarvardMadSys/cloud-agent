@@ -11,6 +11,7 @@ from functools import cache
 from typing import TYPE_CHECKING, Any, Final, override
 
 from cloud_agent.domain.execution import TERMINAL_STATES
+from cloud_agent.domain.usage_sums import AdminUsageAggregate
 from cloud_agent.ports.admin_queries import (
     AdminUsageQueries,
     SummedUsage,
@@ -21,7 +22,6 @@ from cloud_agent.ports.admin_queries import (
 from cloud_agent.storage._sql.admin_workplace import works_in_sql
 from cloud_agent.storage._sql.attempt_totals import JOIN_TOTALS_SQL
 from cloud_agent.storage.repositories.admin._common import read_view
-from cloud_agent.usage.admin_usage import AdminUsageAggregate
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
     import asyncpg
 
-    from cloud_agent.usage.usage_range import BucketSize
+    from cloud_agent.domain.usage_sums import BucketSize
 
 #: How long the sum over a range may take. One over 20,000 attempts takes 30 ms.
 _SUMS_TIMEOUT: Final = "30s"

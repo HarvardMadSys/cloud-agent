@@ -49,6 +49,7 @@ KNOWN_NUMBER_COLLISIONS: dict[str, tuple[str, ...]] = {}
 #: Tables the chain leaves standing that no Python code reads. Each needs a
 #: reason, because "nobody got to it" is how the next one gets added.
 KNOWN_ORPHANS: dict[str, str] = {
+    "agent_attempt_thread_stats": "read and written only by the release before 0194",
     "agent_model_connection_scan_keys": "no longer written; a later revision drops it",
     "agent_native_session_edges": "no longer written; a later revision drops it",
 }
