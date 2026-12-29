@@ -2013,6 +2013,30 @@
         "title": "AdminConversationTurn",
         "type": "object"
       },
+      "AdminEarlierTurn": {
+        "description": "The unfinished turn of the same task that runs first.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "turn_no": {
+            "title": "Turn No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "turn_no",
+          "state"
+        ],
+        "title": "AdminEarlierTurn",
+        "type": "object"
+      },
       "AdminOverview": {
         "description": "The admin Overview's counts.",
         "properties": {
@@ -2372,6 +2396,17 @@
           },
           "usage": {
             "$ref": "#/components/schemas/JobUsageResponse"
+          },
+          "wait": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminTurnWait"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the turn has not begun; null once its agent has the message, or it ended."
           }
         },
         "required": [
@@ -4611,6 +4646,173 @@
           "since"
         ],
         "title": "AdminTokenSecurityCheck",
+        "type": "object"
+      },
+      "AdminTurnWait": {
+        "description": "The one cause a turn that has not begun waits for, and what it is about.",
+        "properties": {
+          "cause": {
+            "description": "The first cause in the order that servers are handed turns. A `server_` cause is about `host`, or, without one, about every server that could run the turn. `unknown` when nothing that is known keeps it, or that could not be read.",
+            "enum": [
+              "not_set_up",
+              "account_out_of_use",
+              "handed_back",
+              "earlier_turn",
+              "account_limit",
+              "server_removed",
+              "server_offline",
+              "server_outdated",
+              "server_held",
+              "server_draining",
+              "server_not_ready",
+              "server_short_of_room",
+              "server_full",
+              "sandbox_busy",
+              "archives_off",
+              "restore_failed",
+              "sign_in",
+              "restoring",
+              "starting",
+              "unknown"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "earlier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminEarlierTurn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `earlier_turn`: that turn."
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server it waits for, that gave it back, or that starts it.",
+            "title": "Host"
+          },
+          "own_limit": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `account_limit`: whether the limit was set for this account alone.",
+            "title": "Own Limit"
+          },
+          "physical_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That server's physical server name, else its ID.",
+            "title": "Physical Host"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `handed_back`: the code of the reason that server gave.",
+            "title": "Reason"
+          },
+          "retry_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `handed_back`: when it is offered to a server again, if not yet.",
+            "title": "Retry At"
+          },
+          "running_turns": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `account_limit`: how many turns the account runs.",
+            "title": "Running Turns"
+          },
+          "slots": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `server_full`: how many slots there are.",
+            "title": "Slots"
+          },
+          "slots_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `server_full`: the slots in use on that server, or on all of them.",
+            "title": "Slots Used"
+          },
+          "turn_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `account_limit`: how many it may run at once.",
+            "title": "Turn Limit"
+          }
+        },
+        "required": [
+          "cause",
+          "host",
+          "physical_host",
+          "slots_used",
+          "slots",
+          "earlier",
+          "running_turns",
+          "turn_limit",
+          "own_limit",
+          "retry_at",
+          "reason"
+        ],
+        "title": "AdminTurnWait",
         "type": "object"
       },
       "AdminUsageAccount": {

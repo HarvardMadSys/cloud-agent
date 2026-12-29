@@ -26,6 +26,7 @@ import { TurnFacts } from '../TurnFacts';
 import { TurnFailure } from '../TurnFailure';
 import { TurnFigures } from '../TurnFigures';
 import { TurnSteps } from '../TurnSteps';
+import { TurnWaiting } from '../TurnWaiting';
 import { duration, sampleResult } from '../../measurements/present';
 import { EMPTY_SELECTION, MEASUREMENTS_PATH, selectionHref } from '../../measurements/selection';
 import { AdminRequired, dateTime } from '../../shared';
@@ -179,6 +180,7 @@ function RunDetails({ jobId }: { jobId: string }) {
           </BackLink>
         }
         run={detail?.run}
+        causeTold={detail?.wait !== undefined}
         actions={
           <>
             {threadId ? (
@@ -237,8 +239,9 @@ function TurnBody({
   const tokens = <UsageSnapshot usage={detail.usage} />;
   return (
     <div className={DETAIL_COLUMN}>
-      <div className="flex min-w-0 flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5 empty:hidden">
         {detail.failure && <TurnFailure failure={detail.failure} />}
+        {detail.wait && <TurnWaiting wait={detail.wait} detail={detail} />}
         {restarted && (
           <p className={WARNING_TEXT} title={RESTART_SCOPE}>
             {restarted}
@@ -280,10 +283,13 @@ function TurnBody({
 function TurnHead({
   back,
   run,
+  causeTold,
   actions,
 }: {
   back: ReactNode;
   run: AdminRunDetail['run'] | undefined;
+  /** Whether the page says why the turn waits, when that is known. */
+  causeTold: boolean;
   actions: ReactNode;
 }) {
   return (
@@ -299,7 +305,7 @@ function TurnHead({
           run && (
             <>
               <RunStatus state={run.state} />
-              {run.state === 'queued' && (
+              {run.state === 'queued' && !causeTold && (
                 <span className="text-xs text-muted">Waiting to start</span>
               )}
             </>

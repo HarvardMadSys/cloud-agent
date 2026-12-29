@@ -1,0 +1,276 @@
+"""Which cause a waiting turn is said to have when several apply, and what is asked beside the read."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import replace
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock
+
+import pytest
+
+from cloud_agent.accounts.agent_access import AgentAccess
+from cloud_agent.accounts.directory import OwnerDirectoryError
+from cloud_agent.application import turn_wait as answer
+from cloud_agent.domain.turn_wait import (
+    EarlierTurn,
+    TurnWait,
+    WaitingTurn,
+    WaitServer,
+    why_turn_waits,
+)
+from cloud_agent.tokens import ENV_SIGNING_SECRET
+
+if TYPE_CHECKING:
+    from cloud_agent.domain.turn_wait import TurnWaitCause
+
+LATER = datetime(2026, 12, 29, 12, tzinfo=UTC)
+
+#: A server that nothing keeps from a turn.
+FREE = WaitServer(
+    host="runner-a",
+    physical_host="oak",
+    sandbox_manager_url="https://runner-a.example",
+    removed=False,
+    heard_from=True,
+    draining=False,
+    current=True,
+    admits_turns=True,
+    admits_new_sandboxes=True,
+    ready=True,
+    has_room=True,
+    slots_used=1,
+    slots=4,
+)
+
+#: The first turn of a task, which any server may take.
+NEW = WaitingTurn(
+    state="queued",
+    user_id="ada",
+    retry_at=None,
+    backing_off=False,
+    hand_back_reason=None,
+    tried_host=None,
+    tried_physical_host=None,
+    earlier=None,
+    runnable=True,
+    running_turns=0,
+    turn_limit=None,
+    own_limit=False,
+    needs_new_sandbox=True,
+    cold=False,
+    archives_on=True,
+    restore_waits=False,
+    sandbox_busy=False,
+    only_host=None,
+    servers=[FREE],
+    waits_for_sign_in=False,
+    restoring=False,
+    begun=False,
+)
+
+#: A later turn, whose sandbox is on one server.
+LATER_TURN = replace(NEW, needs_new_sandbox=False, only_host="runner-a")
+
+
+def _cause(turn: WaitingTurn) -> TurnWaitCause | None:
+    wait = why_turn_waits(turn)
+    return None if wait is None else wait.cause
+
+
+def test_the_first_of_several_causes_is_said():
+    """Everything keeps the turn at once, and each thing put right uncovers the next."""
+    turn = replace(
+        LATER_TURN,
+        retry_at=LATER,
+        backing_off=True,
+        earlier=EarlierTurn("before", 1, "running"),
+        running_turns=3,
+        turn_limit=3,
+        sandbox_busy=True,
+        needs_new_sandbox=True,
+        cold=True,
+        archives_on=False,
+        restore_waits=True,
+        servers=[
+            replace(
+                FREE,
+                removed=True,
+                heard_from=False,
+                draining=True,
+                current=False,
+                admits_turns=False,
+                admits_new_sandboxes=False,
+                ready=False,
+                has_room=False,
+                slots_used=4,
+            )
+        ],
+    )
+    seen = [_cause(turn)]
+    for fixed in (
+        {"backing_off": False},
+        {"earlier": None},
+        {"turn_limit": 4},
+        {"archives_on": True},
+        {"restore_waits": False},
+    ):
+        turn = replace(turn, **fixed)
+        seen.append(_cause(turn))
+    for fixed in (
+        {"removed": False},
+        {"heard_from": True},
+        {"current": True},
+        {"admits_new_sandboxes": True},
+        {"draining": False},
+        {"ready": True},
+        {"has_room": True},
+        {"slots_used": 3},
+    ):
+        turn = replace(turn, servers=[replace(turn.servers[0], **fixed)])
+        seen.append(_cause(turn))
+    for fixed in ({"sandbox_busy": False}, {"retry_at": None}):
+        turn = replace(turn, **fixed)
+        seen.append(_cause(turn))
+
+    assert seen == [
+        "handed_back",
+        "earlier_turn",
+        "account_limit",
+        "archives_off",
+        "restore_failed",
+        "server_removed",
+        "server_offline",
+        "server_outdated",
+        "server_held",
+        "server_draining",
+        "server_not_ready",
+        "server_short_of_room",
+        "server_full",
+        "sandbox_busy",
+        "handed_back",
+        "unknown",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("keeps", "cause"),
+    [
+        ({"has_room": False}, "server_short_of_room"),
+        ({"admits_new_sandboxes": False}, "server_held"),
+    ],
+)
+def test_what_only_a_new_sandbox_needs_keeps_no_turn_from_its_own(keeps: dict[str, Any], cause):
+    server = replace(FREE, **keeps)
+    assert _cause(replace(NEW, servers=[server])) == cause
+    assert _cause(replace(LATER_TURN, servers=[server])) == "unknown"
+
+
+def test_one_free_server_is_enough():
+    full = replace(FREE, host="runner-b", slots_used=4)
+    assert why_turn_waits(replace(NEW, servers=[full])) == TurnWait(
+        "server_full", slots_used=4, slots=4
+    )
+    assert _cause(replace(NEW, servers=[full, FREE])) == "unknown"
+    unmetered = replace(full, slots=None, slots_used=900)
+    assert _cause(replace(NEW, servers=[unmetered])) == "unknown"
+
+
+def test_a_removed_server_is_not_said_of_a_turn_that_any_may_take():
+    assert why_turn_waits(replace(NEW, servers=[replace(FREE, removed=True)])) == TurnWait(
+        "server_offline"
+    )
+
+
+@pytest.mark.parametrize("state", ["succeeded", "failed", "cancelled"])
+def test_a_turn_that_ended_waits_for_nothing(state: str):
+    assert why_turn_waits(replace(NEW, state=state, earlier=EarlierTurn("b", 1, "queued"))) is None
+
+
+def test_a_returned_turn_says_when_it_is_offered_again_only_while_it_is_held_back():
+    back = replace(NEW, retry_at=LATER, backing_off=True, tried_host="runner-a")
+    assert why_turn_waits(back) == TurnWait("handed_back", host="runner-a", retry_at=LATER)
+    assert why_turn_waits(replace(back, backing_off=False)) == TurnWait(
+        "handed_back", host="runner-a"
+    )
+
+
+def test_a_turn_that_has_begun_waits_only_for_its_owner_to_sign_in():
+    begun = replace(NEW, state="running", begun=True)
+    assert why_turn_waits(begun) is None
+    assert _cause(replace(begun, waits_for_sign_in=True)) == "sign_in"
+
+
+# What is asked beside the read.
+
+
+class _Owners:
+    """The account directory, which lets the owner use agents or not, or does not answer."""
+
+    def __init__(self, *, allowed: bool = True, answers: bool = True) -> None:
+        self.allowed, self.answers = allowed, answers
+
+    async def agent_access(self, _user_id: str) -> AgentAccess:
+        if not self.answers:
+            raise OwnerDirectoryError("no answer")
+        return AgentAccess(allowed=self.allowed, permissions=["agent.use"] if self.allowed else [])
+
+
+@pytest.fixture(autouse=True)
+def _deployment(monkeypatch):
+    monkeypatch.setenv(ENV_SIGNING_SECRET, "a-signing-key-only-this-test-uses")
+    monkeypatch.setattr(answer, "integer_setting", {"turns.max_running_per_user": 2}.__getitem__)
+    monkeypatch.setattr(answer, "lately_refused_our_credential", lambda _host: False)
+
+
+async def _asked(
+    turn: WaitingTurn | None, owners: Any | None = None, *, state: str = "queued"
+) -> TurnWait | None:
+    pool: Any = SimpleNamespace(waiting_turn=AsyncMock(return_value=turn))
+    return await answer.turn_wait(pool, owners or _Owners(), job_id="job", state=state)
+
+
+async def test_an_empty_signing_key_comes_before_everything(monkeypatch):
+    monkeypatch.delenv(ENV_SIGNING_SECRET)
+    assert await _asked(LATER_TURN, _Owners(allowed=False)) == TurnWait("not_set_up")
+    running = replace(NEW, state="running", tried_host="runner-a")
+    assert await _asked(running) == TurnWait("starting", host="runner-a")
+
+
+async def test_an_account_out_of_use_comes_before_its_turns():
+    waits = replace(LATER_TURN, earlier=EarlierTurn("before", 1, "queued"))
+    assert await _asked(waits, _Owners(allowed=False)) == TurnWait("account_out_of_use")
+    # No answer is no verdict on the owner.
+    assert await _asked(waits, _Owners(answers=False)) == why_turn_waits(waits)
+
+
+async def test_a_server_that_refuses_the_control_plane_is_outdated(monkeypatch):
+    asked: list[dict[str, Any]] = []
+
+    def refuses(host: dict[str, Any]) -> bool:
+        asked.append(host)
+        return host["host"] == "runner-a"
+
+    monkeypatch.setattr(answer, "lately_refused_our_credential", refuses)
+    silent = replace(FREE, host="runner-b", heard_from=False)
+    assert await _asked(replace(NEW, servers=[FREE, silent])) == TurnWait("server_outdated")
+    assert asked == [{"host": "runner-a", "sandbox_manager_url": "https://runner-a.example"}]
+
+
+@pytest.mark.parametrize("fails", ["raises", "hangs"])
+async def test_a_read_that_fails_leaves_the_cause_unknown(monkeypatch, fails: str):
+    monkeypatch.setattr(answer, "READ_TIMEOUT_S", 0.01)
+
+    async def waiting_turn(**_kwargs: Any) -> WaitingTurn:
+        if fails == "raises":
+            raise RuntimeError("database down")
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    pool: Any = SimpleNamespace(waiting_turn=waiting_turn)
+    assert await answer.turn_wait(pool, _Owners(), job_id="job", state="queued") == TurnWait(
+        "unknown"
+    )
+    assert await answer.turn_wait(pool, _Owners(), job_id="job", state="running") is None

@@ -10,12 +10,15 @@ from pydantic import AwareDatetime, ValidationError
 from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api._trajectory_views import trajectory_fields
 from cloud_agent.api.deps import (
+    get_owner_directory,
     get_storage,
     require_store,
     verify_admin_access,
 )
+from cloud_agent.application.turn_wait import turn_wait
 from cloud_agent.domain.attempt_totals import session_statistics, sum_tokens
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
+from cloud_agent.domain.execution import QUEUED, RUNNING
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.admin_observability import (
     AdminAttempt,
@@ -24,6 +27,7 @@ from cloud_agent.schemas.admin_observability import (
     AdminRunDetail,
     AdminRunFailure,
     AdminRunList,
+    AdminTurnWait,
     RunCursor,
     RunFilters,
     check_run_steps,
@@ -124,12 +128,16 @@ async def get_admin_run(
     job_id: str = Path(max_length=256),
     _admin: str = Depends(verify_admin_access),
     storage: Storage | None = Depends(get_storage),
+    owners: Any = Depends(get_owner_directory),
 ) -> AdminRunDetail:
     """Read a turn's metadata and its agent's usage report; never its stored failure message."""
     store = require_store(storage)
     run = await _run(store.admin_runs, job_id)
     attempts = await store.trajectories.turn(job_id)
     reason = run.get("failure_reason")
+    wait = None
+    if run["state"] in (QUEUED, RUNNING):
+        wait = await turn_wait(store.host_pool, owners, job_id=job_id, state=run["state"])
     return AdminRunDetail(
         run=AdminRun.model_validate(run),
         attempts=[
@@ -147,6 +155,7 @@ async def get_admin_run(
             if reason is not None
             else None
         ),
+        wait=None if wait is None else AdminTurnWait.model_validate(wait),
     )
 
 

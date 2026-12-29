@@ -7818,6 +7818,65 @@ msgstr ""
 "容器：扩容会让同一台主机注册两次。队列是全局先进先出：主机能接的轮次里，最早排队的先开始，不管属于哪个用户。[每个用户同时运行的轮次数"
 "](#running-turns-per-user)可以限制一个用户同时运行多少个轮次。"
 
+#: ../developer/operations.md:3436
+msgid ""
+"The page of a turn that has not begun says why, and links to what causes "
+"it. The answer comes from what a claim reads, in the order a claim "
+"decides, and only the first cause that applies is shown:"
+msgstr "尚未开始的轮次，其页面会说明原因，并链接到造成等待的对象。答案来自认领时读取的内容，按认领判断的顺序排列，只显示第一个成立的原因："
+
+#: ../developer/operations.md:3440
+msgid "The host and worker signing key is empty, so no turn starts."
+msgstr "主机与 worker 签名密钥为空，因此没有轮次会开始。"
+
+#: ../developer/operations.md:3441
+msgid "The user may not use agents any more, and the turn will be cancelled."
+msgstr "用户已不能再使用智能体，该轮次将被取消。"
+
+#: ../developer/operations.md:3442
+msgid ""
+"A server gave the turn back before it began, for example because it had "
+"no disk space."
+msgstr "服务器在轮次开始前把它退回，例如因为磁盘空间不足。"
+
+#: ../developer/operations.md:3444
+msgid "An earlier turn of the same task has not ended."
+msgstr "同一任务中更早的轮次尚未结束。"
+
+#: ../developer/operations.md:3445
+msgid "The user is at their limit of running turns."
+msgstr "用户同时运行的轮次已达上限。"
+
+#: ../developer/operations.md:3446
+msgid ""
+"The turn's sandbox is only in its S3 checkpoint, and [archives](#sandbox-"
+"archives) are off or the last restore failed."
+msgstr "该轮次的沙箱只存在于 S3 检查点中，而[归档](#sandbox-archives)已关闭，或上一次恢复失败。"
+
+#: ../developer/operations.md:3448
+msgid ""
+"Its server was removed, is offline, has to be updated, is held by its "
+"lease or an operation, takes no new turns, is not ready, is short of "
+"storage or memory, or is full. A turn that any server may take shows what"
+" keeps the server nearest to taking it."
+msgstr "它的服务器已被移除、离线、需要更新、因租约或某项操作而暂不接新轮次、已停止接收新轮次、尚未就绪、存储或内存不足，或已满。任何服务器都可以接的轮次，显示的是最接近能接它的服务器受阻的原因。"
+
+#: ../developer/operations.md:3452
+msgid "Its sandbox is being stopped, deleted or copied."
+msgstr "它的沙箱正在停止、删除或复制。"
+
+#: ../developer/operations.md:3454
+msgid ""
+"A turn that a server has taken shows that it is starting, that its "
+"sandbox is being restored, or that its user has to sign in to the agent "
+"first. Two causes are not known to the page, which then shows only "
+"\"Waiting\": the limit on restores at once, and a server that ran short "
+"of storage after its last heartbeat. The answer is `wait` in `GET "
+"/v1/admin/agent/runs/<job>`."
+msgstr ""
+"已被服务器接走的轮次会显示正在启动、正在恢复沙箱，或用户需要先登录智能体。有两种原因页面无法得知，此时只显示“Waiting”：同时恢复的数量上限，以及服务器在上一次心跳之后才出现的存储不足。答案是"
+" `GET /v1/admin/agent/runs/<job>` 中的 `wait`。"
+
 #: ../developer/operations.md:3306
 msgid "Running turns per user"
 msgstr "每个用户同时运行的轮次数"

@@ -411,6 +411,42 @@ test.describe('beside the task list at 1,100px', () => {
   });
 });
 
+test('a turn that waits says why in one line, and leads to what it waits for', async ({ page }) => {
+  let wait: Record<string, unknown> | null = {
+    cause: 'server_full',
+    host: 'runner-host-a',
+    physical_host: 'atlas',
+    slots_used: 8,
+    slots: 8,
+  };
+  await page.route('**/api/admin/agent/runs/ajob_failed', (route) =>
+    route.fulfill({
+      json: {
+        ...failedTurn,
+        run: { ...run, state: wait ? 'queued' : 'running' },
+        attempts: [],
+        failure: null,
+        wait,
+      },
+    }),
+  );
+  await page.goto('/admin/runs/ajob_failed');
+  const line = page.getByRole('group', { name: 'Why it waits' });
+  await expect(line).toHaveText(
+    'Only atlas can run this turn, and it is full, with 8 of 8 places taken.',
+  );
+  await expect(line.getByRole('link')).toHaveAttribute('href', '/admin/servers/runner-host-a');
+
+  wait = { cause: 'earlier_turn', earlier: { id: 'ajob_2', turn_no: 2, state: 'running' } };
+  await page.getByRole('button', { name: 'Refresh turn' }).click();
+  await expect(line).toHaveText('Turn 2 of this task is still running.');
+  await expect(line.getByRole('link')).toHaveAttribute('href', '/admin/runs/ajob_2');
+
+  wait = null;
+  await page.getByRole('button', { name: 'Refresh turn' }).click();
+  await expect(line).toHaveCount(0);
+});
+
 /** The first task's turns, newest first; the oldest ran in the task it was forked from. */
 function taskOfTurns() {
   return {

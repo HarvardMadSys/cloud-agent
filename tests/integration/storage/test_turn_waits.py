@@ -1,0 +1,393 @@
+"""Why one turn waits, against real rows and the real claim.
+
+Every cause is checked beside the claim it speaks for: while a host keeps a turn waiting, that host's
+claim finds nothing, and once the cause is gone it takes the turn.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+from typing import TYPE_CHECKING
+
+import pytest
+from tests.support.agent_jobs import create_job
+from tests.support.follow_ups import append_follow_up
+from tests.support.local_accounts import LOCAL_SECRET, make_account
+from tests.support.sandbox_restores import (
+    RESTORE_HOST,
+    claim_on_host,
+    covered,
+    enable_archives,
+    enrol_host,
+    reserve,
+    sandbox_fence,
+    settled_stopped_group,
+)
+
+from cloud_agent.domain.turn_wait import why_turn_waits
+from cloud_agent_shared.shared_protocol import DISK_FULL_RELEASE_REASON
+
+if TYPE_CHECKING:
+    from typing import Any
+
+    from cloud_agent.storage.assembly import Storage
+
+pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
+
+LOW = "new sandbox allocation declined: 900 MiB available"
+
+
+async def _message(pool: Any, job: dict[str, Any]) -> dict[str, Any]:
+    message = await append_follow_up(
+        pool, parent_job_id=job["id"], user_id=job["user_id"], prompt="go on"
+    )
+    assert message is not None
+    return message
+
+
+async def _wait(
+    store: Storage, job: dict[str, Any], *, cap: int = 0, release: str = ""
+) -> dict[str, Any] | None:
+    """The turn's cause and what is said about it, without what is not."""
+    turn = await store.host_pool.waiting_turn(
+        job_id=job["id"], expected_deployment_sha=release, max_running_turns_per_user=cap
+    )
+    assert turn is not None
+    wait = why_turn_waits(turn)
+    if wait is None:
+        return None
+    return {name: value for name, value in asdict(wait).items() if value is not None}
+
+
+async def _sql(pool: Any, statement: str) -> None:
+    await pool.execute(statement)
+
+
+_ON_A = "WHERE host = 'runner-a'"
+
+#: What keeps the one host of a chat from its next turn, and how it is put right.
+_OF_ITS_SERVER = {
+    "server_offline": (
+        f"UPDATE agent_runner_hosts SET last_heartbeat_at = NOW() - INTERVAL '1 hour', "
+        f"status = 'offline' {_ON_A}",
+        f"UPDATE agent_runner_hosts SET last_heartbeat_at = NOW(), status = 'online' {_ON_A}",
+    ),
+    "server_draining": (
+        f"UPDATE agent_runner_hosts SET status = 'draining' {_ON_A}",
+        f"UPDATE agent_runner_hosts SET status = 'online' {_ON_A}",
+    ),
+    "server_held": (
+        "INSERT INTO agent_compute_allocations (id, name, provider_id, mode, management_mode, "
+        "configuration, deployment_profile, policy) "
+        "VALUES ('one', 'one', 'cloudlab', 'provision', 'manage', '{}', '{}', '{}'); "
+        "INSERT INTO agent_host_admission_holds (host, allocation_id, purpose, source_id, scope) "
+        "VALUES ('runner-a', 'one', 'retirement', 'one', 'all_claims')",
+        "DELETE FROM agent_host_admission_holds",
+    ),
+    "server_not_ready": (
+        f"UPDATE agent_runner_hosts SET sandbox_archive_settings_applied_revision = 0 {_ON_A}",
+        f"UPDATE agent_runner_hosts SET sandbox_archive_settings_applied_revision = 1 {_ON_A}",
+    ),
+    "server_full": (
+        f"UPDATE agent_runner_hosts SET slots_used = 8 {_ON_A}",
+        f"UPDATE agent_runner_hosts SET slots_used = 0 {_ON_A}",
+    ),
+    "sandbox_busy": (
+        "UPDATE agent_sandboxes SET stop_requested_at = NOW()",
+        "UPDATE agent_sandboxes SET stop_requested_at = NULL",
+    ),
+}
+
+
+@pytest.mark.parametrize("cause", list(_OF_ITS_SERVER))
+async def test_a_chat_waits_for_its_own_server(job_pool, job_store: Storage, cause: str):
+    """Another server with room is no help, and the claim agrees before and after."""
+    job, _ = await settled_stopped_group(job_pool, job_store)
+    await enrol_host(job_store, "runner-b", RESTORE_HOST)
+    message = await _message(job_pool, job)
+    happens, ends = _OF_ITS_SERVER[cause]
+
+    await _sql(job_pool, happens)
+    said = {"cause": cause}
+    if cause != "sandbox_busy":
+        said |= {"host": "runner-a", "physical_host": "runner-a"}
+    if cause == "server_full":
+        said |= {"slots_used": 8, "slots": 8}
+    assert await _wait(job_store, message) == said
+    for host in ("runner-a", "runner-b"):
+        assert await claim_on_host(job_store, host, RESTORE_HOST) is None
+
+    await _sql(job_pool, ends)
+    assert await _wait(job_store, message) == {"cause": "unknown"}
+    claim = await claim_on_host(job_store, "runner-a", RESTORE_HOST)
+    assert claim is not None and claim["id"] == message["id"]
+
+
+async def test_a_server_that_was_removed_or_forgotten_is_named(job_pool, job_store: Storage):
+    job, _ = await settled_stopped_group(job_pool, job_store)
+    message = await _message(job_pool, job)
+
+    async def told_to_its_owner() -> bool:
+        return await job_store.host_pool.waits_for_removed_host(
+            job_id=message["id"], user_id=message["user_id"]
+        )
+
+    assert not await told_to_its_owner()
+    await _sql(job_pool, f"UPDATE agent_runner_hosts SET status = 'disabled' {_ON_A}")
+    assert await told_to_its_owner()
+    assert await _wait(job_store, message) == {
+        "cause": "server_removed",
+        "host": "runner-a",
+        "physical_host": "runner-a",
+    }
+    await _sql(job_pool, "DELETE FROM agent_runner_hosts")
+    assert await _wait(job_store, message) == {"cause": "server_removed", "host": "runner-a"}
+    assert await told_to_its_owner()
+
+
+async def test_a_new_task_waits_for_the_server_nearest_to_taking_it(job_pool, job_store: Storage):
+    """Each step brings one of three servers nearer, and the cause follows it."""
+    await enable_archives(job_store)
+    task = await create_job(job_store)
+    assert await _wait(job_store, task) == {"cause": "server_offline"}, "there is none"
+    for host in ("runner-a", "runner-b", "runner-c"):
+        await enrol_host(job_store, host, RESTORE_HOST)
+    await _sql(
+        job_pool,
+        "UPDATE agent_runner_hosts SET status = 'offline', last_heartbeat_at = NULL",
+    )
+    assert await _wait(job_store, task) == {"cause": "server_offline"}
+
+    async def at_a(change: str) -> dict[str, Any] | None:
+        await _sql(job_pool, f"UPDATE agent_runner_hosts SET {change} {_ON_A}")
+        return await _wait(job_store, task)
+
+    assert await at_a("status = 'draining', last_heartbeat_at = NOW()") == {
+        "cause": "server_draining"
+    }
+    # The room decides before the slots do, as at a claim.
+    short = f"status = 'online', slots_used = 8, new_sandbox_error = '{LOW}'"
+    assert await at_a(short) == {"cause": "server_short_of_room"}
+    assert await claim_on_host(job_store, "runner-a", RESTORE_HOST, storage_low=True) is None
+    full = {"cause": "server_full", "slots_used": 8, "slots": 8}
+    assert await at_a("new_sandbox_error = NULL") == full
+    assert await claim_on_host(job_store, "runner-a", RESTORE_HOST) is None
+    # Of every server that is full, and only of those.
+    await _sql(
+        job_pool,
+        "UPDATE agent_runner_hosts SET status = 'online', last_heartbeat_at = NOW(), "
+        "slots_used = 3, slots_desired = 2 WHERE host = 'runner-b'",
+    )
+    assert await _wait(job_store, task) == {**full, "slots_used": 11, "slots": 10}
+
+    assert await at_a("slots_used = 7") == {"cause": "unknown"}
+    claim = await claim_on_host(job_store, "runner-a", RESTORE_HOST)
+    assert claim is not None and claim["id"] == task["id"]
+
+
+async def test_a_new_task_needs_a_server_of_this_release(job_pool, job_store: Storage):
+    job, _ = await settled_stopped_group(job_pool, job_store)
+    message = await _message(job_pool, job)
+    task = await create_job(job_store, task_prompt="another")
+
+    assert await _wait(job_store, task, release="newer") == {"cause": "server_outdated"}
+    assert await _wait(job_store, task, release="test-deployment") == {"cause": "unknown"}
+    assert await _wait(job_store, message, release="newer") == {"cause": "unknown"}, (
+        "a chat goes on where it is"
+    )
+
+
+async def test_a_new_task_waits_for_the_server_new_tasks_are_pinned_to(
+    job_pool, job_store: Storage
+):
+    await enable_archives(job_store)
+    for host in ("runner-a", "runner-b"):
+        await enrol_host(job_store, host, RESTORE_HOST)
+    task = await create_job(job_store)
+    await _sql(job_pool, "UPDATE agent_runner_policy SET active_host = 'runner-a' WHERE id")
+    await _sql(job_pool, f"UPDATE agent_runner_hosts SET new_sandbox_error = '{LOW}' {_ON_A}")
+
+    assert await _wait(job_store, task) == {
+        "cause": "server_short_of_room",
+        "host": "runner-a",
+        "physical_host": "runner-a",
+    }
+    assert await claim_on_host(job_store, "runner-b", RESTORE_HOST) is None
+
+
+async def test_a_task_that_no_server_may_isolate_waits_for_one(job_pool, job_store: Storage):
+    await enable_archives(job_store)
+    await enrol_host(job_store, "runner-a", RESTORE_HOST)
+    task = await create_job(job_store, execution_profile="untrusted-kata-v1")
+    assert await _wait(job_store, task) == {"cause": "server_offline"}
+    assert await claim_on_host(job_store, "runner-a", RESTORE_HOST) is None
+
+
+async def test_a_saved_sandbox_waits_for_its_next_restore(job_pool, job_store: Storage):
+    job, _ = await covered(job_pool, job_store)
+    message = await _message(job_pool, job)
+    await enrol_host(job_store, "runner-b", RESTORE_HOST)
+    await _sql(
+        job_pool,
+        "UPDATE agent_sandboxes SET state = 'cold', container_id = NULL, restore_attempts = 1, "
+        "last_activity_at = NOW()",
+    )
+    assert await _wait(job_store, message) == {"cause": "restore_failed"}
+    assert await claim_on_host(job_store, "runner-b", RESTORE_HOST) is None
+
+    await _sql(job_pool, "UPDATE agent_sandboxes SET last_activity_at = NOW() - INTERVAL '1 day'")
+    await _sql(job_pool, f"UPDATE agent_runner_hosts SET new_sandbox_error = '{LOW}'")
+    assert await _wait(job_store, message) == {"cause": "server_short_of_room"}
+    await _sql(
+        job_pool,
+        "UPDATE agent_runner_policy SET sandbox_archive_settings = "
+        "jsonb_set(sandbox_archive_settings, '{enabled}', 'false') WHERE id",
+    )
+    assert await _wait(job_store, message) == {"cause": "archives_off"}
+    assert await claim_on_host(job_store, "runner-b", RESTORE_HOST) is None
+
+
+async def test_the_earlier_turn_comes_before_the_account_and_the_server(
+    job_pool, job_store: Storage
+):
+    """Which of several causes is said: what holds on every server, then the server."""
+    job, _ = await settled_stopped_group(job_pool, job_store)
+    first = await _message(job_pool, job)
+    second = await _message(job_pool, first)
+    third = await _message(job_pool, second)
+    running = await create_job(job_store, task_prompt="another task")
+    await job_pool.execute("UPDATE agent_jobs SET state = 'running' WHERE id = $1", running["id"])
+    await _sql(job_pool, f"UPDATE agent_runner_hosts SET status = 'draining' {_ON_A}")
+
+    earlier = {"id": first["id"], "turn_no": first["turn_no"], "state": "queued"}
+    for later in (second, third):
+        assert await _wait(job_store, later, cap=1) == {
+            "cause": "earlier_turn",
+            "earlier": earlier,
+        }
+    limited = {"cause": "account_limit", "running_turns": 1, "turn_limit": 1, "own_limit": False}
+    assert await _wait(job_store, first, cap=1) == limited
+    assert (await _wait(job_store, first, cap=2) or {})["cause"] == "server_draining"
+    # Another account's turns are no part of it.
+    await job_pool.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", running["id"])
+    other = await create_job(job_store, user_id="user-2")
+    await job_pool.execute("UPDATE agent_jobs SET state = 'running' WHERE id = $1", other["id"])
+    assert (await _wait(job_store, first, cap=1) or {})["cause"] == "server_draining"
+
+
+async def test_an_accounts_own_limit_is_told_from_the_deployments(
+    job_pool, job_store: Storage, monkeypatch
+):
+    monkeypatch.setenv("AGENT_LOCAL_SESSION_SECRET", LOCAL_SECRET)
+    await enable_archives(job_store)
+    await enrol_host(job_store, "runner-a", RESTORE_HOST)
+    ada = await make_account(job_store, "ada@example.edu", admission="approved")
+    running, waiting = [await create_job(job_store, user_id=ada) for _ in range(2)]
+    await job_pool.execute("UPDATE agent_jobs SET state = 'running' WHERE id = $1", running["id"])
+    await _sql(job_pool, "UPDATE agent_local_accounts SET max_running_turns = 1")
+    assert await _wait(job_store, waiting, cap=5) == {
+        "cause": "account_limit",
+        "running_turns": 1,
+        "turn_limit": 1,
+        "own_limit": True,
+    }
+
+
+async def test_a_turn_that_was_given_back_says_by_whom_and_why(job_pool, job_store: Storage):
+    await enable_archives(job_store)
+    await enrol_host(job_store, "runner-a", RESTORE_HOST)
+    task = await create_job(job_store)
+    claim = await claim_on_host(job_store, "runner-a", RESTORE_HOST)
+    assert claim is not None
+    assert await job_store.attempt_commands.release_claim(
+        job_id=task["id"],
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        reason=DISK_FULL_RELEASE_REASON,
+        retry_after_seconds=30,
+    )
+    given_back = {
+        "cause": "handed_back",
+        "host": "runner-a",
+        "physical_host": "runner-a",
+        "reason": DISK_FULL_RELEASE_REASON,
+    }
+    waited = await _wait(job_store, task)
+    assert waited is not None and waited.pop("retry_at") is not None
+    assert waited == given_back
+    assert await claim_on_host(job_store, "runner-a", RESTORE_HOST) is None
+
+    # Offered again: no longer until when, and only while nothing else keeps it.
+    await _sql(job_pool, "UPDATE agent_jobs SET claim_retry_at = NOW() - INTERVAL '1 second'")
+    assert await _wait(job_store, task) == given_back
+    await _sql(job_pool, f"UPDATE agent_runner_hosts SET status = 'draining' {_ON_A}")
+    assert await _wait(job_store, task) == {"cause": "server_draining"}
+
+
+async def test_a_turn_waits_until_its_agent_has_the_message(job_pool, job_store: Storage):
+    await enable_archives(job_store)
+    await enrol_host(job_store, "runner-a", RESTORE_HOST)
+    task = await create_job(job_store)
+    claim = await claim_on_host(job_store, "runner-a", RESTORE_HOST)
+    assert claim is not None
+    on_a = {"host": "runner-a", "physical_host": "runner-a"}
+    assert await _wait(job_store, task) == {"cause": "starting", **on_a}
+
+    await _sql(job_pool, "UPDATE agent_attempts SET waiting_for_sign_in = TRUE")
+    assert await _wait(job_store, task) == {"cause": "sign_in"}
+    await _sql(job_pool, "UPDATE agent_attempts SET waiting_for_sign_in = FALSE")
+
+    sandbox = await reserve(job_store, task, claim, "runner-a")
+    assert await _wait(job_store, task) == {"cause": "starting", **on_a}
+    residency = await job_store.residency.establish_residency(
+        thread_id=task["thread_id"],
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        host="runner-a",
+        sandbox_id=sandbox["sandbox_id"],
+        ttl_seconds=1800,
+    )
+    assert residency is not None
+    fence = sandbox_fence(task, claim, sandbox)
+    assert await job_store.sandbox.mark_thread_sandbox_running(
+        **fence, container_id="container-aa", context_status="new"
+    )
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
+        **fence, residency_generation=residency["generation"], job_id=task["id"]
+    )
+    assert await _wait(job_store, task) is None
+
+
+async def test_a_restore_is_told_from_a_start(job_pool, job_store: Storage):
+    job, _ = await covered(job_pool, job_store)
+    message = await _message(job_pool, job)
+    await _sql(job_pool, "UPDATE agent_sandboxes SET state = 'cold', container_id = NULL")
+    claim = await claim_on_host(job_store, "runner-a", RESTORE_HOST)
+    assert claim is not None and claim["id"] == message["id"]
+    assert await _wait(job_store, message) == {
+        "cause": "restoring",
+        "host": "runner-a",
+        "physical_host": "runner-a",
+    }
+
+
+async def test_a_turn_that_no_server_will_be_handed_has_no_known_cause(
+    job_pool, job_store: Storage
+):
+    """A sweep ends it, so what keeps the servers is not why it waits."""
+    job, _ = await settled_stopped_group(job_pool, job_store)
+    message = await _message(job_pool, job)
+    await _sql(job_pool, f"UPDATE agent_runner_hosts SET slots_used = 8 {_ON_A}")
+    await _sql(job_pool, "UPDATE agent_thread_sandbox_memberships SET context_status = 'lost'")
+    assert await _wait(job_store, message) == {"cause": "unknown"}
+
+
+async def test_a_turn_that_ended_or_is_not_there_waits_for_nothing(job_pool, job_store: Storage):
+    job, _ = await settled_stopped_group(job_pool, job_store)
+    assert await _wait(job_store, job) is None
+    assert (
+        await job_store.host_pool.waiting_turn(
+            job_id="none", expected_deployment_sha="", max_running_turns_per_user=0
+        )
+        is None
+    )

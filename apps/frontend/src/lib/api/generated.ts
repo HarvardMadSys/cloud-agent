@@ -353,6 +353,12 @@ export interface ApiSchemas {
     updated_at: string;
     user_id: string;
   };
+  /** The unfinished turn of the same task that runs first. */
+  AdminEarlierTurn: {
+    id: string;
+    state: string;
+    turn_no: number;
+  };
   /** The admin Overview's counts. */
   AdminOverview: {
     failed_turns: ApiSchemas['OverviewFailedTurns'];
@@ -427,6 +433,8 @@ export interface ApiSchemas {
     sandbox_id?: string | null;
     session_statistics?: ApiSchemas['SessionStatistics'] | null;
     usage: ApiSchemas['JobUsageResponse'];
+    /** Why the turn has not begun; null once its agent has the message, or it ended. */
+    wait?: ApiSchemas['AdminTurnWait'] | null;
   };
   /** Why a failed turn ended, as a fixed reason, never the stored message, which can quote content. */
   AdminRunFailure: {
@@ -765,6 +773,31 @@ export interface ApiSchemas {
     status: 'passed' | 'warning' | 'failed';
     /** The deployment's environment sets ``ADMIN_TOKEN``. */
     token_set: boolean;
+  };
+  /** The one cause a turn that has not begun waits for, and what it is about. */
+  AdminTurnWait: {
+    /** The first cause in the order that servers are handed turns. A `server_` cause is about `host`, or, without one, about every server that could run the turn. `unknown` when nothing that is known keeps it, or that could not be read. */
+    cause: 'not_set_up' | 'account_out_of_use' | 'handed_back' | 'earlier_turn' | 'account_limit' | 'server_removed' | 'server_offline' | 'server_outdated' | 'server_held' | 'server_draining' | 'server_not_ready' | 'server_short_of_room' | 'server_full' | 'sandbox_busy' | 'archives_off' | 'restore_failed' | 'sign_in' | 'restoring' | 'starting' | 'unknown';
+    /** With `earlier_turn`: that turn. */
+    earlier: ApiSchemas['AdminEarlierTurn'] | null;
+    /** The server it waits for, that gave it back, or that starts it. */
+    host: string | null;
+    /** With `account_limit`: whether the limit was set for this account alone. */
+    own_limit: boolean | null;
+    /** That server's physical server name, else its ID. */
+    physical_host: string | null;
+    /** With `handed_back`: the code of the reason that server gave. */
+    reason: string | null;
+    /** With `handed_back`: when it is offered to a server again, if not yet. */
+    retry_at: string | null;
+    /** With `account_limit`: how many turns the account runs. */
+    running_turns: number | null;
+    /** With `server_full`: how many slots there are. */
+    slots: number | null;
+    /** With `server_full`: the slots in use on that server, or on all of them. */
+    slots_used: number | null;
+    /** With `account_limit`: how many it may run at once. */
+    turn_limit: number | null;
   };
   /** The two states of an account a user breakdown ranks, as People shows them. */
   AdminUsageAccount: {
