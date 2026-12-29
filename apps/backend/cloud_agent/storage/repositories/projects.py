@@ -15,7 +15,7 @@ from cloud_agent.domain.projects import (
     ResolvedProjectRepository,
     trimmed_project_name,
 )
-from cloud_agent.ports.residency import EndedResidencies
+from cloud_agent.domain.residency import EndedResidencies
 from cloud_agent.storage._sql.conversation_ends import (
     delete_conversations,
     lock_with_side_chats,

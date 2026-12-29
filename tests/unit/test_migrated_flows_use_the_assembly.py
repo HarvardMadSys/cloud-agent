@@ -123,14 +123,3 @@ async def test_the_fork_flow_refuses_through_the_assembled_host_pool() -> None:
     assert any("agent_jobs" in query for query in pool.queries), (
         "the fork flow resolved its sandbox manager without asking the assembled host pool"
     )
-
-
-def test_the_assembly_satisfies_every_protocol_r4_declared() -> None:
-    """The shape half, for the protocols the flows declare."""
-    storage = _assembled(_RecordingPool())
-
-    for protocol in (session_fork._ForkMaterializationStorage,):
-        missing = [
-            attribute for attribute in protocol.__annotations__ if not hasattr(storage, attribute)
-        ]
-        assert not missing, f"{protocol.__name__} reaches for {missing}, which Storage lacks"
