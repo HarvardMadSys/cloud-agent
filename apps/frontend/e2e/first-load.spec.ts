@@ -62,6 +62,8 @@ test.describe("the admin console's sidebar", () => {
     await menu.click();
     await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
     await expect(admin).toHaveCount(0);
+    // Nor later, once the page has fetched all it fetches ahead.
+    await page.waitForLoadState('networkidle');
     expect([...requested]).toEqual([]);
 
     await routeAdmin(page);

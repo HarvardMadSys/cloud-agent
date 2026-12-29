@@ -29,11 +29,14 @@ export function onDemand<P extends object>(
   waiting: (props: P, state: Waiting) => ReactNode,
 ): OnDemand<P> {
   let Loaded: ComponentType<P> | undefined;
+  /** What stands in for the component now, to be told when a page brings it. */
+  const waits = new Set<() => void>();
   const load = async () => {
     Loaded ??= await importer();
   };
   const provide = (component: ComponentType<P>) => {
     Loaded = component;
+    waits.forEach((show) => show());
   };
   function OnDemandComponent(props: P) {
     const [ready, setReady] = useState(Loaded !== undefined);
@@ -42,12 +45,15 @@ export function onDemand<P extends object>(
     useEffect(() => {
       if (ready) return undefined;
       let current = true;
+      const show = () => setReady(true);
+      waits.add(show);
       load().then(
-        () => current && setReady(true),
+        () => current && show(),
         () => current && setFailures(attempt),
       );
       return () => {
         current = false;
+        waits.delete(show);
       };
     }, [ready, attempt]);
     if (ready && Loaded) return <Loaded {...props} />;
