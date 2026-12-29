@@ -14,6 +14,7 @@ import httpx
 import pytest
 import yaml
 from tests.support.archive_policy import hooked_supervisor
+from tests.support.process_backend import ProcessBackend
 from tests.unit.test_compute_host_bootstrap import _host_archives, _run_inventory
 from tests.unit.test_sandbox_deletion_backup import _Manager, _upload
 from tests.unit.test_unreadable_container import SPECS, _Host
@@ -32,7 +33,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_SANDBOX_ID_LABEL,
     CHAT_THREAD_LABEL,
 )
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 

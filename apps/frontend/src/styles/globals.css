@@ -41,6 +41,23 @@
 }
 
 @layer base {
+  /* What `lib/topLayer.ts` raises looks as its own classes say, not as the browser would draw it. */
+  [popover] {
+    inset: auto;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    color: inherit;
+    background: none;
+  }
+
+  /* Out of the top layer for a moment, as when React moves its row, it keeps its box and focus. */
+  [popover]:where(:not([hidden])) {
+    display: block;
+  }
+
   :root {
     --ui-surface: 255 255 255;
     --ui-surface-raised: 255 255 255;
@@ -581,6 +598,11 @@
     border-color: rgb(var(--ui-border-strong) / 0.75);
   }
 
+  /* A field that holds a command, a path or a script. */
+  .ui-input-code {
+    @apply font-mono text-xs;
+  }
+
   textarea.ui-input {
     @apply block resize-y py-1.5;
   }
@@ -601,6 +623,44 @@
 
   /* After the focus rule, so the border stays in the error colour inside the focus ring. */
   .ui-input[aria-invalid='true'] {
+    border-color: rgb(var(--ui-status-error));
+  }
+
+  /* A field drawn around its input and what stands beside it, such as the entries of a list. */
+  .ui-input.ui-input-around:focus-within {
+    border-color: rgb(var(--ui-focus));
+    box-shadow:
+      0 0 0 1px rgb(var(--ui-focus)),
+      var(--ui-shadow-xs);
+  }
+
+  .ui-input.ui-input-around:has(input[aria-invalid='true']) {
+    border-color: rgb(var(--ui-status-error));
+  }
+
+  /* The fields of a page of settings, which all can be edited at any time: a quiet ground, and a
+     frame only under the pointer, with the focus and around an error. */
+  .ui-quiet-fields .ui-input {
+    @apply border-transparent bg-surface-muted shadow-none;
+  }
+
+  .dark .ui-quiet-fields .ui-input {
+    background-color: rgb(var(--ui-surface-hover) / 0.55);
+  }
+
+  .ui-quiet-fields .ui-input:hover:not(:disabled, :focus-visible, [aria-invalid='true']) {
+    border-color: rgb(var(--ui-border-control));
+  }
+
+  .ui-quiet-fields .ui-input:focus-visible,
+  .ui-quiet-fields .ui-input.ui-input-around:focus-within {
+    border-color: rgb(var(--ui-focus));
+    background-color: rgb(var(--ui-surface));
+    box-shadow: 0 0 0 1px rgb(var(--ui-focus));
+  }
+
+  .ui-quiet-fields .ui-input[aria-invalid='true'],
+  .ui-quiet-fields .ui-input.ui-input-around:has(input[aria-invalid='true']) {
     border-color: rgb(var(--ui-status-error));
   }
 
@@ -841,6 +901,13 @@
       ui-dialog-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
   }
 
+  /* A dialog at the window's right edge. */
+  .ui-dialog-panel.ui-drawer-panel {
+    animation:
+      ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
+      ui-drawer-end-in var(--ui-duration-enter) var(--ui-ease) backwards;
+  }
+
   .ui-drawer-enter {
     animation:
       ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
@@ -901,6 +968,12 @@
   @keyframes ui-drawer-in {
     from {
       transform: translateX(calc(-1 * var(--ui-shift-lg)));
+    }
+  }
+
+  @keyframes ui-drawer-end-in {
+    from {
+      transform: translateX(var(--ui-shift-lg));
     }
   }
 
@@ -2112,10 +2185,16 @@
     }
   }
 
-  /* Keeps mobile Safari from zooming when a field is focused. */
+  /* 16px text keeps mobile Safari from zooming when a field is focused. A size set by a utility
+     beats this one, so a field smaller for a mouse says so in a class above. */
   @media (pointer: coarse) and (max-width: 767px) {
-    .ui-input {
+    .ui-input,
+    .account-form .ui-input {
       font-size: 16px;
+    }
+
+    .ui-input-code {
+      line-height: 1.25rem;
     }
   }
 }

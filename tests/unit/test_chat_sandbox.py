@@ -2143,7 +2143,7 @@ def test_retained_terminal_signal_must_be_confirmed_while_client_is_live():
     terminal._close_input()
 
     script = calls[0][2]
-    assert "while [ ! -r" in script
+    assert 'while ! { read -r pid < "$1"; }' in script
     assert "sleep 0.05" in script
     assert "/bin/kill" not in script
     assert "|| true" not in script

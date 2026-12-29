@@ -9,13 +9,13 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from tests.support.process_backend import ProcessBackend
 
 from cloud_agent_host import runtime_images
 from cloud_agent_host.container import sandbox as sandbox_mod
 from cloud_agent_host.container.sandbox import (
     KATA_RUNTIME,
     ContainerBackend,
-    ProcessBackend,
     SandboxError,
     SandboxSpec,
     build_backend_from_env,
@@ -107,23 +107,18 @@ def test_kata_backend_selects_the_vm_runtime():
 
 
 def test_backend_selection_from_env():
-    """Only an explicit process value selects the non-claimable test seam."""
+    """Every backend it builds runs in containers."""
     with pytest.raises(ValueError, match="AGENT_SANDBOX_IMAGE"):
         build_backend_from_env({})
-    assert isinstance(
-        build_backend_from_env(
-            {"AGENT_SANDBOX_BACKEND": "process", "AGENT_SANDBOX_ALLOW_UNISOLATED": "1"}
-        ),
-        ProcessBackend,
-    )
     assert isinstance(
         build_backend_from_env(
             {"AGENT_SANDBOX_BACKEND": "container", "AGENT_SANDBOX_IMAGE": "img:1", **_NET_ENV}
         ),
         ContainerBackend,
     )
-    with pytest.raises(SandboxError):
-        build_backend_from_env({"AGENT_SANDBOX_BACKEND": "nonsense"})
+    for unknown in ("nonsense", "process"):
+        with pytest.raises(SandboxError, match="unknown AGENT_SANDBOX_BACKEND"):
+            build_backend_from_env({"AGENT_SANDBOX_BACKEND": unknown})
 
 
 def test_a_container_backend_without_an_image_refuses() -> None:

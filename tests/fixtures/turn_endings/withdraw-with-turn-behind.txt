@@ -1,0 +1,27 @@
+The owner clears the goal while its round is queued before another turn.
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+    agent_notification_changes turn-2 job: no key update
+  - agent_goal_wakeups #2: no key update
+
+rows
+agent_goal_wakeups #2: updated
+  state: "pending" -> "processed"
+  detail: null -> "goal cleared"
+  renewed updated_at
+agent_jobs turn-2: updated
+  state: "queued" -> "cancelled"
+  cancel_requested: false -> true
+  terminal_resume_pending: false -> true
+  renewed updated_at, revision
+agent_notification_changes turn-2 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_threads chat-1: updated
+  goal_objective: "ship it" -> null
+  goal_state: "active" -> null
+  goal_revision: 1 -> 2
+  goal_id: "goal-1" -> null
+  renewed updated_at, goal_updated_at, revision, last_activity_at

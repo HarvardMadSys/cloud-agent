@@ -470,10 +470,11 @@ class _RetainedTerminalProcess(TerminalProcess):
     def _signal_tree(self, signal_name: str, *, hung_up: bool = False) -> None:
         """Signal the shell's process group; one that is gone needs no signal that ends it."""
         script = (
-            'attempt=0; while [ ! -r "$1" ]; do '
+            # The shell creates the file before it writes the line, so an empty one is waited for.
+            'attempt=0; while ! { read -r pid < "$1"; } 2>/dev/null; do '
             f'attempt=$((attempt + 1)); test "$attempt" -lt "$2" || exit {_NO_PIDFILE}; '
             # Builtins only: in a sandbox at its limit of processes the shell can start none.
-            'sleep 0.05; done; read -r pid < "$1" || exit 4; '
+            "sleep 0.05; done; "
             'case "$pid" in ""|*[!0-9]*) exit 2;; esac; '
             # The sandbox image has no /bin/kill; the shell builtin takes a process group.
             f'kill -{signal_name} -"$pid" 2>/dev/null || exit {_NO_GROUP}'

@@ -22,7 +22,10 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import AgentVersions, { agentName } from './AgentVersions';
 import {
   ApplicationSettingsCategory,
+  ApplicationSettingsEditing,
   ApplicationSettingsFeedback,
+  ApplicationSettingsOutline,
+  countIn,
   RefreshSettingsButton,
   useApplicationSettings,
   type ApplicationSettingsState,
@@ -63,7 +66,7 @@ import { runnerPool } from '../reads/servers';
 import { archiveSettings as archiveSettingsRead } from '../reads/settings';
 import type { NamedHost } from '../hosts/HostSettings';
 import { runtimeMenu, serverInventory } from '../hosts/format';
-import { Below, GroupOutline, Outlined } from '../outlines';
+import { Below, Outlined } from '../outlines';
 import { accessDenied, AdminRequired } from '../shared';
 
 const OTHER_SETTINGS_TABS = [
@@ -139,6 +142,16 @@ function categoriesShown(
 ): readonly string[] {
   if (!snapshot && EXPECTED_TABS.has(queryTab)) return EXPECTED_CATEGORIES;
   return [...groups.keys()].filter((category) => !HOSTED_CATEGORIES.has(category));
+}
+
+/** How many application settings are not saved, by the tab that shows them. */
+function unsavedInTabs(settings: ApplicationSettingsState): ReadonlyMap<string, number> {
+  const tabs = new Map<string, number>();
+  for (const category of settings.groups.keys()) {
+    const tab = applicationCategoryTab(category);
+    tabs.set(tab, (tabs.get(tab) ?? 0) + countIn(settings, category).unsaved);
+  }
+  return tabs;
 }
 
 /** Another page may have read the settings already: a read that is under way then hides nothing. */
@@ -414,6 +427,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   const definitions = pool?.host_setting_definitions ?? [];
   const showHostStatus = selectedTab === 'versions' || selectedTab === 'sandbox';
   const versionMenu = runtimeMenu(servers.map(({ host }) => host));
+  const appliedSettings = new Set(applicationSettings.editor.fields.map(({ key }) => key));
   const searchItems = [
     ...buildSettingsSearchItems({
       snapshot: applicationSettings.snapshot,
@@ -425,7 +439,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
         ]),
       ],
       archiveAvailable: archiveSettings !== null,
-      isSettingVisible: applicationSettings.isSettingVisible,
+      isSettingVisible: (key) => appliedSettings.has(key),
     }),
     providedModelsSearchItem(t, modelsLang),
   ];
@@ -487,6 +501,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
         <div className="lg:sticky lg:top-5 lg:w-40 lg:shrink-0">
           <SettingsSectionNav
             tabs={settingsTabs}
+            unsaved={unsavedInTabs(applicationSettings)}
             selected={selectedTab}
             onSelect={selectTab}
             nav={sectionNav}
@@ -539,7 +554,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
               name="admin:settings"
               loading={isUnread(applicationSettings)}
               label="Loading application settings…"
-              outline={<GroupOutline rows={4} row="h-[53px]" />}
+              outline={<ApplicationSettingsOutline />}
               mounted
             >
               <ApplicationSettingsFeedback settings={applicationSettings} />
@@ -717,6 +732,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
               }
             />
           </div>
+          <ApplicationSettingsEditing settings={applicationSettings} />
         </div>
       </div>
     </AdminPage>
