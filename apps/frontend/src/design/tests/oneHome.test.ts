@@ -10,9 +10,14 @@ const HUES =
   'red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate';
 /** A Tailwind colour by its number, such as `bg-sky-400`, or `theme(colors.rose.500)`. */
 const PALETTE_CLASS = new RegExp(`-(?:${HUES})-\\d{2,3}\\b|\\bcolors\\.(?:${HUES})\\b`);
-/** A colour by its value. Black and white with an opacity are shades of what lies under them. */
+/** The brand by its name in Tailwind; a page takes `accent`. */
+const BRAND = /-crimson\b/;
+/**
+ * A colour by its value. Black and white with an opacity are shades of what lies under them. A
+ * named colour, such as the `black` of a mask, is not looked at.
+ */
 const VALUE =
-  /#[\da-f]{6}\b|#[\da-f]{3}\b(?=['";])|\b(?:rgba?|hsla?|oklch)\(\s*(?!0[ ,]+0[ ,]+0\b|255[ ,]+255[ ,]+255\b)\d/i;
+  /(?<![\w&/-])#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{3,4})(?![\w-])|(?<![a-z])(?:rgba?|hsla?|hwb|(?:ok)?lab|(?:ok)?lch)\(\s*(?!(?:0[ ,]+0[ ,]+0|255[ ,]+255[ ,]+255)\s*[,/])\d/i;
 
 /** Drawings, whose colours are the picture's own. */
 const PICTURES = [
@@ -45,9 +50,10 @@ const PENDING: string[] = [
   'components/features/landing/ProductDemo.module.css',
 ];
 
+const isColour = (code: string) => [PALETTE_CLASS, BRAND, VALUE].some((each) => each.test(code));
 const writesColour = (path: string) => {
   const code = withoutComments(read(path));
-  return PALETTE_CLASS.test(code) || VALUE.test(code);
+  return isColour(code);
 };
 
 describe('the one home of colours', () => {
@@ -73,17 +79,29 @@ describe('the one home of colours', () => {
   });
 
   it('knows a colour when it sees one', () => {
-    for (const line of ["'bg-sky-400'", 'theme(colors.rose.500)', '#d97706', 'rgb(147 51 234)']) {
-      expect(PALETTE_CLASS.test(line) || VALUE.test(line), line).toBe(true);
+    for (const line of [
+      "'bg-sky-400'",
+      'theme(colors.rose.500)',
+      '#d97706',
+      'rgb(147 51 234)',
+      '#fff}',
+      'shadow-[0_4px_20px_rgba(15,23,42,0.08)]',
+      'bg-crimson',
+      'oklab(0.5 0 0)',
+      'rgb(0 0 0)',
+    ]) {
+      expect(isColour(line), line).toBe(true);
     }
     for (const line of [
       "'bg-status-info'",
       "'text-gray-500'",
       'rgb(var(--ui-accent))',
       'rgb(0 0 0 / 0.1)',
-      '#808 fixed',
+      '&#160;',
+      'rgba(0,0,0,0.2)',
+      'linear-gradient(black, transparent)',
     ]) {
-      expect(PALETTE_CLASS.test(line) || VALUE.test(line), line).toBe(false);
+      expect(isColour(line), line).toBe(false);
     }
   });
 });

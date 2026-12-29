@@ -2758,9 +2758,9 @@ are the cards and rows of
 
 ## Colours and other shared values
 
-Every colour, shadow, duration and typeface is in
-[`src/design`](../../apps/frontend/src/design), and no page writes one of its
-own (`oneHome.test.ts`). Its
+Colours, shadows, durations and typefaces are in
+[`src/design`](../../apps/frontend/src/design), and `oneHome.test.ts` refuses a
+colour written elsewhere. Its
 [`README.md`](../../apps/frontend/src/design/README.md) says which file holds
 what, what each colour means and how to change one.
 

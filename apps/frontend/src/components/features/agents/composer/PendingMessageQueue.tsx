@@ -448,7 +448,7 @@ export function PendingMessageQueue({
     <section
       aria-label={t('queue.region')}
       data-testid="pending-message-queue"
-      className="mb-2 overflow-hidden [container-type:inline-size] rounded-xl border border-gray-200/80 bg-surface shadow-[0_8px_24px_-20px_rgba(17,24,39,0.35)] phone:rounded-2xl dark:border-white/10"
+      className="mb-2 overflow-hidden [container-type:inline-size] rounded-xl border border-gray-200/80 bg-surface shadow-queue phone:rounded-2xl dark:border-white/10"
     >
       {queue.refreshError && (
         <RetryNotice
