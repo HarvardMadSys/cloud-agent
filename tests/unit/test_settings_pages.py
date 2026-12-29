@@ -239,7 +239,7 @@ def test_the_web_app_names_no_setting_outside_the_list() -> None:
     naming = {
         path.relative_to(WEB).as_posix()
         for path in WEB.rglob("*.ts*")
-        if not re.search(r"\.test\.|TestFixtures\.|/generated\.ts$", path.as_posix())
+        if not re.search(r"/src/test/|\.test\.|TestFixtures\.|/generated\.ts$", path.as_posix())
         and keys & set(re.findall(r"""['"`]([a-z0-9_.]+)['"`]""", path.read_text("utf-8")))
     }
     assert sorted(naming - WEB_MODULES_NAMING_SETTINGS) == [], "declare it with the setting instead"
