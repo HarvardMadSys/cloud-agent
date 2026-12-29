@@ -45,10 +45,12 @@ export function JoinRequestForm({ busy, onRequest }: { busy: boolean; onRequest:
   const t = useT();
   const { loading, missing } = useMissingName();
   const [name, setName] = useState('');
-  const { busy: saving, error, run } = useAction(() => t('teams.join.nameNotSaved'));
+  const { busy: saving, error, run, clear } = useAction(() => t('teams.join.nameNotSaved'));
   // Another link opened while the name is saved mounts a new form: this one then asks nothing.
   const mounted = useMountedRef();
   const nameThenRequest = async () => {
+    if (!name.trim()) return;
+    // The name is worth keeping even if the link turns out to be dead.
     if ((await run(() => saveName(name))) && mounted.current) onRequest();
   };
 
@@ -75,7 +77,10 @@ export function JoinRequestForm({ busy, onRequest }: { busy: boolean; onRequest:
             pattern=".*\S.*"
             maxLength={PROFILE_NAME_MAX_LENGTH}
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => {
+              setName(event.target.value);
+              clear();
+            }}
           />
         </FormField>
       ) : null}

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { claimInvitation, listOwnJoinRequests, type OwnJoinRequest } from '@/lib/api/teams';
@@ -13,6 +13,7 @@ import { expectReady, held } from '@/test/heldRequest';
 
 const auth = vi.hoisted(() => ({
   signedIn: true,
+  id: 'bob',
   identity: undefined as Record<string, unknown> | undefined,
 }));
 vi.mock('@/components/providers/AuthProvider', () => ({
@@ -20,7 +21,7 @@ vi.mock('@/components/providers/AuthProvider', () => ({
     state: {
       loading: false,
       isAuthenticated: auth.signedIn,
-      user: auth.signedIn ? { id: 'bob', identity: auth.identity } : null,
+      user: auth.signedIn ? { id: auth.id, identity: auth.identity } : null,
     },
   }),
 }));
@@ -213,6 +214,7 @@ describe('an applicant the team would know only by an id', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     auth.signedIn = true;
+    auth.id = 'bob';
     auth.identity = { label: 'bob', provider_linked: true };
     cacheUserProfile('bob', PROFILE);
     vi.mocked(getUserProfile).mockResolvedValue(PROFILE);
@@ -249,6 +251,16 @@ describe('an applicant the team would know only by an id', () => {
     );
   });
 
+  it('sends nothing without a name even where the browser does not check the field', async () => {
+    view();
+    const name = await screen.findByLabelText('Your name');
+    fireEvent.change(name, { target: { value: '   ' } });
+    fireEvent.submit(name.closest('form')!);
+    await act(async () => {});
+    expect(saveUserProfile).not.toHaveBeenCalled();
+    expect(claimInvitation).not.toHaveBeenCalled();
+  });
+
   it('sends nothing when the name could not be saved, and keeps the link', async () => {
     vi.mocked(saveUserProfile).mockRejectedValue(new APIError('conflict', 'Changed.', 409));
     view();
@@ -258,6 +270,9 @@ describe('an applicant the team would know only by an id', () => {
     expect(claimInvitation).not.toHaveBeenCalled();
     expect(readInvitationToken()).toBe(TOKEN);
     expectReady(screen.getByRole('button', { name: 'Ask to join' }));
+
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Bobby' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('asks nothing with the old link when another is opened while the name is saved', async () => {
@@ -275,6 +290,8 @@ describe('an applicant the team would know only by an id', () => {
 
   it.each([
     ['an email', { label: 'bob@example.org', email: 'bob@example.org' }, PROFILE],
+    ['a sign-up name', { label: 'bob', user_name: 'Bob' }, PROFILE],
+    ['a login name', { label: 'bob', login_name: 'bob' }, PROFILE],
     ['a profile name', { label: 'bob' }, { ...PROFILE, first_name: 'Bob' }],
   ])('is not asked with %s', async (_what, identity, profile) => {
     auth.identity = identity;
@@ -288,8 +305,8 @@ describe('an applicant the team would know only by an id', () => {
   });
 
   it('may still ask to join when the profile cannot be read', async () => {
+    auth.id = 'eve';
     auth.identity = { label: 'eve' };
-    cacheUserProfile('bob', null as unknown as UserProfile);
     vi.mocked(getUserProfile).mockRejectedValue(new APIError('unavailable', 'Later.', 503));
     view();
     fireEvent.click(await screen.findByRole('button', { name: 'Ask to join' }));
