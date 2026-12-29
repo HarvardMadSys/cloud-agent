@@ -11,7 +11,12 @@ from typing import TYPE_CHECKING, Any, Literal, override
 
 import asyncpg
 
-from cloud_agent.domain.accounts import IdentifierTaken, keeps_a_way_in
+from cloud_agent.domain.accounts import (
+    AccountRecord,
+    IdentifierTaken,
+    gives_up_provider_link,
+    keeps_a_way_in,
+)
 from cloud_agent.ports.accounts import EmailBinding, LocalAccountRepository, PasswordReset
 from cloud_agent.storage._sql.local_accounts import (
     BUMP_VERSION_SQL,
@@ -97,6 +102,41 @@ async def _clear_claimants_details(conn: Any, account_id: str) -> None:
             "identities_removed": sorted(row["kind"] for row in removed),
             "kept_sign_ins_forgotten": forgotten,
         },
+    )
+
+
+_PROVIDER_HOLDER_SQL = """
+SELECT account_id FROM agent_local_login_identities
+WHERE kind = 'provider' AND value_normalized = $1
+"""
+
+
+async def _release_provider(
+    conn: Any, holder: AccountRecord, identity_key: str, *, to: str
+) -> None:
+    """Remove the link from ``holder``, whose row is locked, for the account ``to``.
+
+    Does nothing when the holder lost the link before its row was locked.
+    """
+    if holder.provider_key != identity_key:
+        return
+    self_closed = await conn.fetchval(
+        "SELECT self_closed FROM agent_local_accounts WHERE id = $1", holder.id
+    )
+    if not gives_up_provider_link(holder, self_closed=self_closed):
+        raise IdentifierTaken
+    await conn.execute(
+        "DELETE FROM agent_local_login_identities WHERE account_id = $1 AND kind = 'provider'",
+        holder.id,
+    )
+    await conn.execute(BUMP_VERSION_SQL, holder.id)
+    await write_audit(
+        conn,
+        action="agent.local_account.unlink_provider",
+        actor_id=f"self:{to}",
+        admin_ip="local",
+        account_id=holder.id,
+        details={"moved_to": to},
     )
 
 
@@ -384,15 +424,29 @@ class CredentialsMixin(LocalAccountRepository):
         *,
         verified_by: str,
     ) -> bool:
-        """Bind an identity the account lacks; whether it now holds exactly this one."""
+        """Bind an identity the account lacks; whether it now holds exactly this one.
+
+        A provider link comes over from an account its owner closed, where
+        :func:`gives_up_provider_link` allows it. The table's unique key decides between two
+        accounts binding the same identity at once.
+        """
         try:
             async with self._pool.acquire() as conn, conn.transaction():
-                current = await locked_account(conn, account_id)
+                holder_id = None
+                if kind == "provider":
+                    holder_id = await conn.fetchval(_PROVIDER_HOLDER_SQL, normalized)
+                locked = {
+                    locked_id: await locked_account(conn, locked_id)
+                    for locked_id in sorted({account_id, holder_id or account_id})
+                }
+                current = locked[account_id]
                 if current.status != "active":
                     return False
                 held = current.phone if kind == "phone" else current.provider_key
                 if held is not None:
                     return held == normalized
+                if holder_id is not None:
+                    await _release_provider(conn, locked[holder_id], normalized, to=account_id)
                 await conn.execute(
                     "INSERT INTO agent_local_login_identities "
                     "(account_id, kind, value, value_normalized, verified_at, verified_by) "

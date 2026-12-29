@@ -398,9 +398,14 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
 - **Unlinking** is allowed while the account keeps another way in: a phone, or
   a password with a login name or verified email. Its owner confirms it as for
   linking, with the password or, for an account without one, a code sent to
-  its phone. It ends the account's other sessions. A closed account keeps its link, as it keeps its other
-  identifiers, so Continue answers `account_deleted` until an administrator
-  erases the account; erasing frees the provider account to make a new one.
+  its phone. It ends the account's other sessions.
+- **A closed account** keeps its link, as it keeps its other identifiers, so
+  Continue answers `account_deleted` until an administrator erases the account;
+  erasing frees the provider account to make a new one. Someone who made a
+  second account by mistake can delete it and then link the provider from the
+  first: the link moves if the owner closed the account, it has no email, login
+  name or phone, and no administrator had rejected or revoked it. The account it
+  leaves can no longer be reopened, since nothing signs in to it.
 - **An account that signs in only with the provider** confirms its own changes
   (a first password, an email, a phone number, deletion) by having signed in
   within the last ten minutes. Otherwise its owner signs out, continues with the provider

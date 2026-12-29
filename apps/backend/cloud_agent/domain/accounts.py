@@ -205,6 +205,21 @@ def keeps_a_way_in(record: AccountRecord, *, without: Literal["phone", "provider
     return record.phone is not None
 
 
+def gives_up_provider_link(record: AccountRecord, *, self_closed: bool) -> bool:
+    """Whether a closed account's provider link may move to another account of the same person.
+
+    Only the link can have signed the owner in, and only the owner took the account out of use.
+    An account an administrator closed, or that was turned down or withdrawn at its last review,
+    keeps its link, so that its owner cannot start over with it.
+    """
+    if record.status != "deleted" or not self_closed:
+        return False
+    if record.email or record.login_name or record.phone:
+        return False
+    # A review outlasts applying again. Closing an approved account writes one in its owner's name.
+    return record.reviewed_by in (None, f"self:{record.id}")
+
+
 def _refuse(message: str, code: str = "invalid_transition") -> AccountTransitionRefused:
     return AccountTransitionRefused(message, code=code)
 
@@ -289,6 +304,11 @@ def _resume(record: AccountRecord, _reason: str | None) -> AdmissionEdit:
         raise _refuse("Only a closed account can be reopened.")
     if record.erased_at is not None:
         raise _refuse("An erased account cannot be reopened. Create a new account instead.")
+    if not (record.email or record.login_name or record.phone or record.provider_key):
+        raise _refuse(
+            "This account has no way to sign in any more: its owner linked its sign-in "
+            "provider to another account."
+        )
     return AdmissionEdit("active", False, record.admission_status, None, False, False)
 
 

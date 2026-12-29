@@ -544,3 +544,24 @@ async def test_a_provider_only_account_deletes_itself_by_its_id_and_stays_delete
         again = await _continue_with(http, provider, "gateway-user-10")
         assert again.json()["detail"]["error"]["type"] == "account_deleted"
     assert await _rows(pool, "SELECT count(*) AS n FROM agent_local_accounts") == [{"n": 1}]
+
+
+async def test_an_owner_who_continued_first_deletes_that_account_and_links_the_real_one(
+    env, provider
+):
+    account_id = await make_account(env.state.storage, "eve@example.org", admission="approved")
+    async with _browser(env) as http:
+        extra = (await _continue_with(http, provider, "gateway-eve")).json()["session"]["id"]
+        gone = await http.post("/v1/auth/account/delete", json={"confirm": extra})
+        assert gone.status_code == 200, gone.text
+        await http.post(
+            "/v1/auth/login", json={"identifier": "eve@example.org", "password": PASSWORD}
+        )
+        started = await http.post("/v1/auth/provider/link", json={"password": PASSWORD})
+        linked = await _finish(
+            http, *provider.authorize(started.json()["authorization_url"], "gateway-eve")
+        )
+        assert linked.status_code == 200, linked.text
+    async with _browser(env) as http:
+        returning = await _continue_with(http, provider, "gateway-eve")
+        assert returning.json()["session"]["id"] == account_id

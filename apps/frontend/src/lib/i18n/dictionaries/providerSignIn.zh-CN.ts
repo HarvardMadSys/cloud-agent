@@ -21,7 +21,7 @@ export const providerSignInZhCN: Record<keyof typeof providerSignInEn, string> =
   'providerSignIn.signupClosed':
     '这里没有与你所登录账号关联的账号，且目前无法创建新账号。请用其他方式登录，或联系管理员。',
   'providerSignIn.identityLinked':
-    '你登录所用的账号已关联到这里的另一个账号。如要使用那个账号，请退出后再次通过登录服务继续。',
+    '你登录所用的账号已关联到这里的另一个账号。如要使用那个账号，请退出后再次通过登录服务继续。如要改为关联到此账号，请先在那个账号中取消关联，或删除那个账号。',
   'providerSignIn.alreadyLinked': '此账号已关联登录服务的一个账号。请先在“账号”页面取消关联。',
   'providerSignIn.accountChanged': '进行期间你的账号发生了变化，请重新开始。',
   'providerSignIn.notOffered': '目前无法使用此登录服务。',

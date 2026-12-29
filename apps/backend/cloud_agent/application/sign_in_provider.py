@@ -557,7 +557,7 @@ async def link(
             "conflict",
             "provider_identity_linked",
             f"That {provider.name} account is already linked to another account here. "
-            "Sign in with it, or unlink it from that account first.",
+            "Sign in with it, or unlink it there or delete that account first.",
         ) from None
     if linked:
         return

@@ -12,6 +12,7 @@ from cloud_agent.domain.accounts import (
     AccountTransitionRefused,
     WaitlistNotResubmittable,
     account_standing,
+    gives_up_provider_link,
     keeps_a_way_in,
     may_sign_in,
     permissions_for,
@@ -218,3 +219,50 @@ _PROVIDER = "https://gateway.example gateway-a"
 )
 def test_a_way_in_goes_only_while_another_remains(changes, without, kept):
     assert keeps_a_way_in(_account(**changes), without=without) is kept
+
+
+_CLOSED_WITH_PROVIDER = {
+    "email": None,
+    "email_verified": False,
+    "identity_verified": True,
+    "status": "deleted",
+    "admission_status": "not_applied",
+    "provider_key": "https://idp.example person",
+}
+
+
+@pytest.mark.parametrize(
+    ("changes", "self_closed", "gives_up"),
+    [
+        ({}, True, True),
+        (
+            {"admission_status": "revoked", "reviewed_by": "self:01J0000000000000000000000A"},
+            True,
+            True,
+        ),
+        ({}, False, False),
+        ({"status": "active"}, True, False),
+        ({"status": "suspended"}, True, False),
+        ({"admission_status": "revoked", "reviewed_by": "admin:other"}, True, False),
+        ({"admission_status": "rejected", "reviewed_by": "admin:other"}, True, False),
+        # Applying again keeps who reviewed last.
+        ({"admission_status": "pending", "reviewed_by": "admin:other"}, True, False),
+        ({"email": "person@example.org"}, True, False),
+        ({"login_name": "person"}, True, False),
+        ({"phone": "+8613800138000"}, True, False),
+    ],
+)
+def test_only_an_account_its_owner_closed_gives_its_provider_link_up(
+    changes, self_closed, gives_up
+):
+    record = _account(**{**_CLOSED_WITH_PROVIDER, **changes})
+    assert gives_up_provider_link(record, self_closed=self_closed) is gives_up
+
+
+def test_a_closed_account_with_no_way_in_left_is_not_reopened():
+    closed = _account(**{**_CLOSED_WITH_PROVIDER, "provider_key": None})
+    with pytest.raises(AccountTransitionRefused, match="no way to sign in"):
+        _apply(closed, "resume")
+    assert _apply(replace(closed, provider_key="https://idp.example person"), "resume").status == (
+        "active"
+    )

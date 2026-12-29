@@ -1062,6 +1062,13 @@ resource report of an updated host, so the turns that end in between keep no
 tool calls' times or resources and no processes. The turns themselves are not
 affected.
 
+### An account records that its owner closed it
+
+`0193_self_closed` adds `agent_local_accounts.self_closed`, false for
+every account the database already holds. The revision changes only the catalog
+and waits at most five seconds for the table's lock. The control plane being
+replaced serves on it. The downgrade drops the column.
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older

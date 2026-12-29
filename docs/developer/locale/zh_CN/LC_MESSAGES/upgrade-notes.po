@@ -2044,6 +2044,19 @@ msgid ""
 "turns themselves are not affected."
 msgstr "先更新控制平面，再更新各主机。旧版控制平面会拒绝已更新主机的资源报告，因此在这期间结束的轮次不会留下工具调用的时间和资源，也不会留下进程记录。轮次本身不受影响。"
 
+#: ../developer/upgrade-notes.md:1065
+msgid "An account records that its owner closed it"
+msgstr "账号会记录自己是由所有者关闭的"
+
+#: ../developer/upgrade-notes.md:1067
+msgid ""
+"`0193_self_closed` adds `agent_local_accounts.self_closed`, false"
+" for every account the database already holds. The revision changes only "
+"the catalog and waits at most five seconds for the table's lock. The "
+"control plane being replaced serves on it. The downgrade drops the "
+"column."
+msgstr "`0193_self_closed` 新增 `agent_local_accounts.self_closed`，数据库中已有的账号在该列上都为 false。该修订只修改系统目录，等待该表的锁最多五秒。被替换的控制平面可以在该修订上继续提供服务。降级会删除该列。"
+
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"
