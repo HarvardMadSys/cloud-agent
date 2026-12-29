@@ -49,7 +49,7 @@ def fingerprint(text: str) -> tuple[int, str]:
 
 async def stored_inputs(app: FastAPI, profile_id: str) -> tuple[str, dict[str, str]]:
     """Read back through the resolver the Host deployment uses."""
-    commands = app.state.compute_commands
+    commands = app.state.services.compute_commands
     resolver = ComputeSecretResolver(commands.secrets)
     row = await commands.repository.get_deployment_profile(profile_id)
     environment = await resolver.resolve(f"stored-profile:{profile_id}:environment")

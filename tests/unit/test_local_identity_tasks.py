@@ -7,11 +7,12 @@ and every account notice use) never carried administrator mail.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from typing import Any
+
 import pytest
 
-from cloud_agent.accounts.delivery import DeliveryMailer
-from cloud_agent.bootstrap import identity
-from cloud_agent.workers import account_broadcasts
+from cloud_agent.bootstrap import loops
 
 pytestmark = pytest.mark.asyncio
 
@@ -22,11 +23,9 @@ async def test_the_broadcast_loop_uses_the_installed_mailer(monkeypatch):
     async def loop(storage, mailer, **_kwargs):
         seen.append(mailer)
 
-    monkeypatch.setattr(account_broadcasts, "run_account_broadcasts", loop)
+    monkeypatch.setattr(loops, "run_account_broadcasts", loop)
+    [broadcasts] = [loop for loop in loops.MAIN_LOOPS if loop.name == "account_broadcast_task"]
     installed = object()
-    tasks = dict(identity.account_tasks(object(), mailer=installed))
-    await tasks["account_broadcast_task"]()
-    fallback = dict(identity.account_tasks(object()))
-    await fallback["account_broadcast_task"]()
-    assert seen[0] is installed
-    assert isinstance(seen[1], DeliveryMailer)
+    needs: Any = SimpleNamespace(storage=object(), mailer=installed)
+    await broadcasts.run(needs)
+    assert seen == [installed]

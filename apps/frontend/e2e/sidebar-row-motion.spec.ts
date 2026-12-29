@@ -217,6 +217,7 @@ interface Seen {
   side: number;
   inFront: boolean;
   focused: boolean;
+  opacity: string;
 }
 
 test('a row’s menu stays open at its button while another task passes the row', async ({
@@ -264,6 +265,7 @@ test('a row’s menu stays open at its button while another task passes the row'
         side: to.left - from.left,
         inFront: panel.contains(document.elementFromPoint(...middle)),
         focused: panel.contains(document.activeElement),
+        opacity: getComputedStyle(panel).opacity,
       });
       requestAnimationFrame(look);
     };
@@ -283,8 +285,8 @@ test('a row’s menu stays open at its button while another task passes the row'
   expect(seen.length).toBeGreaterThan(20);
   const strayed = seen.filter(
     // It is placed on whole pixels, 4 px under the button.
-    ({ gap, side, inFront, focused }) =>
-      Math.abs(gap - 4) > 1 || Math.abs(side) > 1 || !inFront || !focused,
+    ({ gap, side, inFront, focused, opacity }) =>
+      Math.abs(gap - 4) > 1 || Math.abs(side) > 1 || !inFront || !focused || opacity !== '1',
   );
   expect(strayed).toEqual([]);
   await expect(item).toBeFocused();

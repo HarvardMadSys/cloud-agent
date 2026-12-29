@@ -515,6 +515,29 @@ export interface ApiSchemas {
     sandbox: ApiSchemas['AdminSandbox'];
     terminal_activity_error?: string | null;
   };
+  /** One content-free retained-sandbox lifecycle observation. */
+  AdminSandboxHistoryEvent: {
+    actor_id?: string | null;
+    created_at: string;
+    details?: Record<string, unknown>;
+    event_type: string;
+    from_state?: string | null;
+    generation: number;
+    id: number;
+    source: 'system' | 'admin' | 'host';
+    to_state?: string | null;
+  };
+  /** Current tombstone and bounded membership context beside a stable event page. */
+  AdminSandboxHistoryPage: {
+    events: ApiSchemas['AdminSandboxHistoryEvent'][];
+    latest_checkpoint?: ApiSchemas['AdminSandboxCheckpoint'] | null;
+    member_history_count: number;
+    member_history_truncated: boolean;
+    members: ApiSchemas['AdminSandboxMember'][];
+    next_cursor?: string | null;
+    observed_at: string;
+    sandbox: ApiSchemas['AdminSandbox'];
+  };
   /** One host heartbeat change, shared by all its sandbox rows. */
   AdminSandboxHostObservation: {
     host: string;
@@ -581,29 +604,6 @@ export interface ApiSchemas {
     container_id: string;
     generation: number;
     last_activity_at: string;
-  };
-  /** One content-free retained-sandbox lifecycle observation. */
-  AdminSandboxTrajectoryEvent: {
-    actor_id?: string | null;
-    created_at: string;
-    details?: Record<string, unknown>;
-    event_type: string;
-    from_state?: string | null;
-    generation: number;
-    id: number;
-    source: 'system' | 'admin' | 'host';
-    to_state?: string | null;
-  };
-  /** Current tombstone and bounded membership context beside a stable event page. */
-  AdminSandboxTrajectoryPage: {
-    events: ApiSchemas['AdminSandboxTrajectoryEvent'][];
-    latest_checkpoint?: ApiSchemas['AdminSandboxCheckpoint'] | null;
-    member_history_count: number;
-    member_history_truncated: boolean;
-    members: ApiSchemas['AdminSandboxMember'][];
-    next_cursor?: string | null;
-    observed_at: string;
-    sandbox: ApiSchemas['AdminSandbox'];
   };
   /** The checklist, in the order the Overview lists it. */
   AdminSecurityChecks: {

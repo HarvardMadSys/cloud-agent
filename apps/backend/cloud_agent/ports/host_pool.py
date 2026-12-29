@@ -371,8 +371,10 @@ class HostPoolRepository(Protocol):
         """
         ...
 
-    async def set_host_slots_desired(self, *, host: str, slots: int | None) -> str:
-        """Ask a host to run ``slots`` turns at once, or with ``None`` its default.
+    async def set_host_slots_desired(
+        self, *, host: str, slots: int | None, actor_id: str, admin_ip: str
+    ) -> str:
+        """Ask a host to run ``slots`` turns at once, or with ``None`` its default; record it.
 
         Returns ``"ok"``, ``"unknown"`` or ``"autoscaling_managed"``. Nothing
         here starts or stops anything: the host reads the value off its next heartbeat answer,
@@ -390,8 +392,8 @@ class HostPoolRepository(Protocol):
         ...
 
     async def set_runner_host_settings(
-        self, *, host: str, changes: Mapping[str, int | None]
-    ) -> dict[str, Any] | None:
+        self, *, host: str, changes: Mapping[str, int | None], actor_id: str, admin_ip: str
+    ) -> bool:
         """Set or clear runtime settings for one server, over the global values.
 
         ``changes`` names only the settings to change, and ``None`` clears one
@@ -403,10 +405,10 @@ class HostPoolRepository(Protocol):
         re-enrollment: they are a decision about the named machine. Validation
         is the caller's (``cloud_agent_shared.host_settings``). The row is
         locked for the read-modify-write, so two admins changing different
-        settings on the same server both land.
+        settings on the same server both land. A change is recorded in the
+        same transaction, with the values it replaced.
 
-        Returns the server's values before the change, or ``None`` for an
-        unknown host.
+        Returns ``False`` for an unknown host.
         """
         ...
 
@@ -588,8 +590,10 @@ class HostPoolRepository(Protocol):
         """Return every host in the pool, the one heard from most recently first."""
         ...
 
-    async def set_runtime_version(self, *, runtime: str, version: str | None) -> bool:
-        """Choose the CLI version this deployment runs for one runtime.
+    async def set_runtime_version(
+        self, *, runtime: str, version: str | None, actor_id: str, admin_ip: str
+    ) -> bool:
+        """Choose the CLI version this deployment runs for one runtime, and record it.
 
         ``version=None`` clears the choice, which returns that runtime to
         whatever its claiming host reports as the image default.
@@ -681,7 +685,9 @@ class HostPoolRepository(Protocol):
         """
         ...
 
-    async def set_host_settings(self, *, changes: Mapping[str, int | None]) -> dict[str, Any]:
+    async def set_host_settings(
+        self, *, changes: Mapping[str, int | None], actor_id: str, admin_ip: str
+    ) -> None:
         """Set or clear runtime settings for every server.
 
         ``changes`` names only the settings to change, and ``None`` clears one.
@@ -689,8 +695,8 @@ class HostPoolRepository(Protocol):
         where a value set for that server wins. The policy row is locked for
         the read-modify-write, the same first lock every other policy writer
         takes, so this serializes with them and with a concurrent change to
-        another setting. Returns the values before the change, for the audit
-        record.
+        another setting. A change is recorded in the same transaction, with the
+        values it replaced.
         """
         ...
 
@@ -712,8 +718,13 @@ class HostPoolRepository(Protocol):
         *,
         expected_revision: int,
         settings: Mapping[str, Any],
+        actor_id: str,
+        admin_ip: str,
     ) -> dict[str, Any] | None:
         """Atomically replace the archive policy, or return ``None`` on a stale revision.
+
+        A change is recorded in the same transaction, without the access key's
+        secret.
 
         The bucket is set once. A change raises ``Refused`` (``conflict``,
         ``archive_bucket_locked``) while the bucket holds a checkpoint of a
@@ -784,8 +795,10 @@ class HostPoolRepository(Protocol):
         """Whether the deletion of the environment snapshot at ``key`` is leased to ``host``."""
         ...
 
-    async def set_active_runner_host(self, *, host: str | None) -> bool:
-        """Pin new-chat placement to one host, or unpin with ``None``.
+    async def set_active_runner_host(
+        self, *, host: str | None, actor_id: str, admin_ip: str
+    ) -> bool:
+        """Pin new-chat placement to one host, or unpin with ``None``, and record it.
 
         Returns ``False`` when ``host`` names a machine the pool does not know,
         or one compute admission does not admit — pinning to one would park

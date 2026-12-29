@@ -320,7 +320,7 @@ def _manager(monkeypatch, capture: Callable[[list[str], float], Any]):
         execs.append((user_uid, argv))
         return capture(argv, timeout_s)
 
-    monkeypatch.setattr(manager, "exec_capture", exec_capture)
+    monkeypatch.setattr(manager.commands, "exec_capture", exec_capture)
     monkeypatch.setattr(manager, "ensure_member_process_reaper", lambda _spec: None)
     return manager, execs
 

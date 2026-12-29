@@ -1,0 +1,199 @@
+import { useState } from 'react';
+
+import {
+  choiceFilter,
+  linkFilter,
+  textFilter,
+  type ListFilter,
+} from '@/components/features/admin/list/listFilters';
+import { listDay } from '@/components/features/admin/list/listTime';
+import { FormField } from '@/components/ui/FormField';
+import type { AdminAuditLogEntry } from '@/lib/api/admin';
+import { shortId } from '@/lib/shortId';
+
+import { accountName, actionWords, since } from './describe';
+import {
+  actionInCategory,
+  actionOptions,
+  CATEGORY_FILTERS,
+  OTHER_KINDS,
+  TEXT_LIMIT,
+  type AuditFilters,
+} from './filters';
+
+type Change = (change: Partial<AuditFilters>) => void;
+
+const PERIODS = [
+  { value: '', label: 'Any time' },
+  { value: '24h', label: 'Last 24 hours' },
+  { value: '7d', label: 'Last 7 days' },
+  { value: 'dates', label: 'Dates…' },
+] as const;
+
+/** `1 Nov to 3 Nov`, `From 1 Nov` or `Until 3 Nov`. A range given backwards is read forwards. */
+function dates({ from, to }: AuditFilters): string {
+  const say = (value: string) => {
+    const [year, month, date] = value.split('-').map(Number);
+    return listDay(new Date(year, month - 1, date));
+  };
+  if (!from || !to) return from ? `From ${say(from)}` : `Until ${say(to)}`;
+  const [first, last] = from > to ? [to, from] : [from, to];
+  return first === last ? say(first) : `${say(first)} to ${say(last)}`;
+}
+
+/** A day before it is one whose year is still being typed. */
+const FIRST_DAY = '2000-01-01';
+
+function DayField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [typed, setTyped] = useState(value);
+  const [last, setLast] = useState(value);
+  if (last !== value) {
+    setLast(value);
+    setTyped(value);
+  }
+  return (
+    <FormField label={label} className="flex-1">
+      {/* No min or max: a range given backwards is read forwards. */}
+      <input
+        type="date"
+        title="A day in your time zone"
+        value={typed}
+        onChange={({ target }) => {
+          setTyped(target.value);
+          // While a year is typed the field holds 0002, 0020 and 0202, and no day at all while a
+          // part of it is empty.
+          if (target.value ? target.value >= FIRST_DAY : !target.validity.badInput)
+            onChange(target.value);
+        }}
+        onBlur={({ target }) => {
+          if (target.value < FIRST_DAY) setTyped(value);
+        }}
+        className="ui-input w-full"
+      />
+    </FormField>
+  );
+}
+
+function periodFilter(filters: AuditFilters, change: Change): ListFilter {
+  const { period, from, to } = filters;
+  const { field, ...filter } = choiceFilter({
+    key: 'period',
+    label: 'Period',
+    value: period,
+    initial: '',
+    options: PERIODS,
+    onChange: (value) =>
+      change({ period: value, ...(value === 'dates' ? {} : { from: '', to: '' }) }),
+  });
+  if (period !== 'dates') return { ...filter, field };
+  return {
+    ...filter,
+    applied: from || to ? dates(filters) : null,
+    field: (
+      <>
+        {field}
+        <div className="flex gap-2">
+          <DayField label="From" value={from} onChange={(value) => change({ from: value })} />
+          <DayField label="To" value={to} onChange={(value) => change({ to: value })} />
+        </div>
+      </>
+    ),
+  };
+}
+
+/** The one account or thing whose history a link opened. */
+function scopeFilter(
+  { user, object }: AuditFilters,
+  entries: AdminAuditLogEntry[] | null,
+  change: Change,
+): ListFilter[] {
+  const onRemove = () => change({ user: null, object: null });
+  if (user !== null) {
+    // The newest row about the account names it as the trail knows it.
+    const named = entries?.find((entry) => entry.target_user_id === user);
+    const applied = named
+      ? accountName(user, named.subject_label, since(named.subject_deleted, named.subject_erased))
+      : shortId(user);
+    return [linkFilter({ key: 'scope', label: 'Only about', applied, onRemove })];
+  }
+  if (object === null) return [];
+  const applied = `${object.type} ${object.id}`;
+  return [linkFilter({ key: 'scope', label: 'Only about', applied, onRemove })];
+}
+
+/** What the log can be held to besides its search and its views, in the order of the panel. */
+export function auditListFilters(
+  filters: AuditFilters,
+  entries: AdminAuditLogEntry[] | null,
+  change: Change,
+): ListFilter[] {
+  const { category, action } = filters;
+  const other = OTHER_KINDS.find((kind) => kind.key === category);
+  return [
+    ...scopeFilter(filters, entries, change),
+    choiceFilter({
+      key: 'kind',
+      label: 'Kind',
+      value: other?.key ?? '',
+      initial: '',
+      options: [
+        { value: '', label: 'Any kind' },
+        ...OTHER_KINDS.map(({ key, label }) => ({ value: key ?? '', label })),
+      ],
+      onChange: (value) => change(withCategory(filters, value || null)),
+    }),
+    choiceFilter({
+      key: 'action',
+      label: 'Action',
+      value: action,
+      initial: '',
+      options: [{ value: '', label: 'Any action' }, ...actionOptions(category)],
+      applied: actionWords(action),
+      searchable: true,
+      onChange: (value) => change({ action: value }),
+    }),
+    textFilter({
+      key: 'actor',
+      label: 'By',
+      value: filters.actor,
+      placeholder: 'Name or id',
+      maxLength: TEXT_LIMIT,
+      onChange: (actor) => change({ actor }),
+    }),
+    textFilter({
+      key: 'target',
+      label: 'On',
+      value: filters.target,
+      placeholder: 'Name or id',
+      maxLength: TEXT_LIMIT,
+      onChange: (target) => change({ target }),
+    }),
+    periodFilter(filters, change),
+    choiceFilter({
+      key: 'automation',
+      label: 'Automation',
+      about: 'What the service did by itself, and what people changed on their own accounts.',
+      value: filters.everyone ? 'shown' : 'hidden',
+      initial: 'hidden',
+      options: [
+        { value: 'hidden', label: 'Hidden' },
+        { value: 'shown', label: 'Shown' },
+      ],
+      onChange: (value) => change({ everyone: value === 'shown' }),
+    }),
+  ];
+}
+
+/** Another kind of change, by its key. An action of the kind before goes with it. */
+export function withCategory({ action }: AuditFilters, key: string | null): Partial<AuditFilters> {
+  const category = CATEGORY_FILTERS.find((item) => item.key === key)?.key ?? null;
+  return { category, action: actionInCategory(action, category) ? action : '' };
+}

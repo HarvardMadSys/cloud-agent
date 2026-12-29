@@ -24,25 +24,23 @@ import { DeleteSandboxSection } from './DeleteSandboxSection';
 import { deletionControls, deletionRequest } from './deletionRequest';
 import { MemberSessions } from './MemberSessions';
 import { SandboxFacts } from './SandboxFacts';
-import { orderedEvents } from './trajectoryEvents';
-import { TrajectorySection } from './TrajectorySection';
+import { orderedEvents } from './historyEvents';
+import { HistorySection } from './HistorySection';
 import { useDeletionPoll } from './useDeletionPoll';
-import { useSandboxTrajectory } from './useSandboxTrajectory';
+import { useSandboxHistory } from './useSandboxHistory';
 
-export default function AdminSandboxTrajectoryPage() {
+export default function AdminSandboxHistoryPage() {
   const { state } = useAuth();
   const params = useParams<{ sandboxId: string }>();
   const sandboxId = params?.sandboxId ?? '';
-  return (
-    <SandboxTrajectory key={`${state.user?.id ?? 'admin'}:${sandboxId}`} sandboxId={sandboxId} />
-  );
+  return <SandboxHistory key={`${state.user?.id ?? 'admin'}:${sandboxId}`} sandboxId={sandboxId} />;
 }
 
-function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
-  const page = useSandboxTrajectory(sandboxId);
+function SandboxHistory({ sandboxId }: { sandboxId: string }) {
+  const page = useSandboxHistory(sandboxId);
   const servers = useServerNames();
   const {
-    trajectory,
+    history,
     loading,
     deleting,
     loadError,
@@ -54,18 +52,18 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
     setRevision,
   } = page;
 
-  const deletionState = trajectory?.sandbox.deletion_state ?? 'none';
-  const deletionRetryExhausted = Boolean(trajectory?.sandbox.deletion_retry_exhausted_at);
-  const deletionPending = isDeletionPending(trajectory?.sandbox);
+  const deletionState = history?.sandbox.deletion_state ?? 'none';
+  const deletionRetryExhausted = Boolean(history?.sandbox.deletion_retry_exhausted_at);
+  const deletionPending = isDeletionPending(history?.sandbox);
   const deletionComplete = deletionState === 'deleted';
 
   useDeletionPoll(sandboxId, deletionPending, page);
 
-  const sandbox = trajectory?.sandbox;
-  const serverNow = observedAt(trajectory?.observed_at);
-  const checkpoint = trajectory?.latest_checkpoint ?? null;
+  const sandbox = history?.sandbox;
+  const serverNow = observedAt(history?.observed_at);
+  const checkpoint = history?.latest_checkpoint ?? null;
   const memberCount =
-    trajectory?.member_history_count ?? trajectory?.members.length ?? sandbox?.member_count ?? 0;
+    history?.member_history_count ?? history?.members.length ?? sandbox?.member_count ?? 0;
   const { forceDelete, deleteBlocked, discardBlocked } = deletionControls(
     sandbox,
     serverNow,
@@ -87,7 +85,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
     confirm,
   );
 
-  const events = useMemo(() => orderedEvents(trajectory?.events ?? []), [trajectory?.events]);
+  const events = useMemo(() => orderedEvents(history?.events ?? []), [history?.events]);
 
   if (denied) return <AdminRequired />;
 
@@ -106,7 +104,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
               Audit history
             </Link>
             <RefreshButton
-              label="Refresh trajectory"
+              label="Refresh history"
               busy={loading || deleting}
               onClick={() => {
                 setActionError(null);
@@ -136,11 +134,11 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
           onRetry={deletionPending ? undefined : retry}
         />
         {actionError && <Notice error>{actionError}</Notice>}
-        {loading && !trajectory && <LoadingLine>Loading sandbox trajectory…</LoadingLine>}
+        {loading && !history && <LoadingLine>Loading sandbox history…</LoadingLine>}
         {sandbox && <SandboxDeletionNotes sandbox={sandbox} deletionComplete={deletionComplete} />}
       </div>
 
-      {trajectory && sandbox && (
+      {history && sandbox && (
         <div className={DETAIL_COLUMN}>
           <SandboxFacts
             sandbox={sandbox}
@@ -149,11 +147,11 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
             servers={servers}
           />
           <MemberSessions
-            members={trajectory.members}
-            totalCount={trajectory.member_history_count}
-            truncated={trajectory.member_history_truncated}
+            members={history.members}
+            totalCount={history.member_history_count}
+            truncated={history.member_history_truncated}
           />
-          <TrajectorySection events={events} observedAt={trajectory.observed_at} list={page} />
+          <HistorySection events={events} observedAt={history.observed_at} list={page} />
           <DeleteSandboxSection
             sandbox={sandbox}
             deleting={deleting}

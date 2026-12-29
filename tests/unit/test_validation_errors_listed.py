@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fastapi.testclient import TestClient
 from tests.support.owners import use_session_secret
+from tests.support.services import use_services
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api._owner_auth import authenticate_agent_owner
@@ -79,6 +80,7 @@ def client() -> Iterator[TestClient]:
         use_session_secret(patch)
         patch.setenv("ADMIN_TOKEN", ADMIN_TOKEN)
         app = create_app()
+        use_services(app)
         app.dependency_overrides[get_owner_directory] = _Gateway
         app.dependency_overrides[authenticate_agent_owner] = lambda: {
             "user_id": "user-owner",

@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from typing import Any, override
 
+from cloud_agent.domain.audited_changes import audited_changes
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
+from cloud_agent.schemas.compute import PROVIDER_DEFAULTS
+from cloud_agent.storage._sql.admin_audit import insert_audit_row
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
@@ -258,7 +261,7 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
         return named or None
 
     @override
-    async def set_sign_in_key(self, connection_id: str) -> str:
+    async def set_sign_in_key(self, connection_id: str, *, actor_id: str, admin_ip: str) -> str:
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
             status = await conn.fetchval(
@@ -272,6 +275,12 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 "SELECT enabled FROM agent_cloudlab_autoscaling_policy WHERE id"
             ):
                 raise StorageConflict(ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED)
+            previous = await conn.fetchval(
+                """SELECT compute_defaults ->> 'ssh_connection_id'
+                   FROM agent_runner_policy WHERE id FOR UPDATE"""
+            )
+            if connection_id == previous:
+                return connection_id
             await conn.execute(
                 """UPDATE agent_runner_policy
                 SET compute_defaults=jsonb_set(
@@ -281,39 +290,75 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 WHERE id""",
                 connection_id,
             )
+            await insert_audit_row(
+                conn,
+                action="agent.compute.ssh_key.set",
+                actor_id=actor_id,
+                admin_ip=admin_ip,
+                details={
+                    "changes": {"ssh_connection_id": {"previous": previous, "value": connection_id}}
+                },
+            )
         return connection_id
 
     @override
     async def set_provider_defaults(
-        self, provider_id: str, defaults: dict[str, Any]
+        self, provider_id: str, defaults: dict[str, Any], *, actor_id: str, admin_ip: str
     ) -> dict[str, Any]:
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
-            named = _named_ssh_key(provider_id, defaults)
+            previous = await _replace_defaults(conn, provider_id, defaults)
+            form = PROVIDER_DEFAULTS.get(provider_id)
+            unset = form().model_dump(mode="json") if form else None
+            if changes := audited_changes(previous or {}, defaults, unset=unset):
+                await insert_audit_row(
+                    conn,
+                    action=f"agent.compute.{provider_id}_defaults.set",
+                    actor_id=actor_id,
+                    admin_ip=admin_ip,
+                    details={"changes": changes},
+                )
+        return dict(defaults)
+
+    @override
+    async def save_setup_request(self, saved: dict[str, Any]) -> None:
+        async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn, exclusive=True)
+            named = _named_ssh_key(saved)
             if named is not None and not await conn.fetchval(
                 """SELECT 1 FROM agent_compute_connections
                    WHERE id=$1 AND provider_id='existing_ssh'""",
                 named,
             ):
                 raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
-            stored = await conn.fetchval(
-                "SELECT compute_defaults FROM agent_runner_policy WHERE id FOR UPDATE"
-            )
-            current = load_json(stored) or {}
-            current[provider_id] = defaults
-            await conn.execute(
-                """UPDATE agent_runner_policy
-                SET compute_defaults=$1::jsonb,updated_at=NOW() WHERE id""",
-                _json(current),
-            )
-        return dict(defaults)
+            await _replace_defaults(conn, "automatic_setup", saved)
 
 
-def _named_ssh_key(provider_id: str, defaults: dict[str, Any]) -> str | None:
-    """The SSH key saved defaults name: Server setup's, at ``request.control.connection_id``."""
-    if provider_id != "automatic_setup":
-        return None
-    request = defaults.get("request")
+async def _replace_defaults(
+    conn: Any, name: str, defaults: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Save one entry of the compute defaults; return the one it replaced.
+
+    The caller holds the runner policy lock exclusively.
+    """
+    stored = await conn.fetchval(
+        "SELECT compute_defaults FROM agent_runner_policy WHERE id FOR UPDATE"
+    )
+    current = load_json(stored) or {}
+    previous = current.get(name)
+    if previous != defaults:
+        current[name] = defaults
+        await conn.execute(
+            """UPDATE agent_runner_policy
+            SET compute_defaults=$1::jsonb,updated_at=NOW() WHERE id""",
+            _json(current),
+        )
+    return previous
+
+
+def _named_ssh_key(saved: dict[str, Any]) -> str | None:
+    """The SSH key Server setup's saved request names, at ``request.control.connection_id``."""
+    request = saved.get("request")
     control = request.get("control") if isinstance(request, dict) else None
     named = control.get("connection_id") if isinstance(control, dict) else None
     return named if isinstance(named, str) else None

@@ -34,6 +34,7 @@ from cloud_agent.domain.command_executions import (  # noqa: TC001 — Pydantic 
     CommandSort,
 )
 from cloud_agent.domain.cursors import decode_cursor, encode_cursor
+from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
 
 #: "Slow" from this many milliseconds; published as ``slow_cutoff_ms``. Ten seconds is
 #: what bowenliang123/dsh-context (Apache-2.0) uses.
@@ -58,15 +59,11 @@ DurationBasis = Literal["recorded", "events"]
 CUMULATIVE_BASIS = Literal["recorded", "mixed", "events", "none"]
 
 #: Runtimes whose recorded command tool the platform recognizes.
-SUPPORTED_RUNTIMES = ("claude-code", "codex", "pi", "opencode", "kilo")
+SUPPORTED_RUNTIMES = tuple(entry.name for entry in RUNTIME_CATALOG if entry.command_tools)
 
 #: Recorded command tool names, per runtime, lower-cased; any other name is no command.
-_COMMAND_TOOLS: dict[str, frozenset[str]] = {
-    "claude-code": frozenset({"bash"}),
-    "codex": frozenset({"commandexecution", "exec_command", "shell", "local_shell"}),
-    "pi": frozenset({"bash"}),
-    "opencode": frozenset({"bash"}),
-    "kilo": frozenset({"bash"}),
+_COMMAND_TOOLS = {
+    entry.name: frozenset(entry.command_tools) for entry in RUNTIME_CATALOG if entry.command_tools
 }
 #: Tool names that continue or read a command session rather than start one.
 _POLL_TOOLS = frozenset(

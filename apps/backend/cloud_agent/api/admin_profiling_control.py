@@ -43,6 +43,7 @@ from cloud_agent.schemas.measurement_views import (
     ProfilingControlSnapshot,
     published,
 )
+from cloud_agent.workers.process_services import MainServices, services_of
 from cloud_agent_shared.operation_profiling import (
     ENV_PROFILING_MODE,
     MODE_ADMIN,
@@ -219,12 +220,9 @@ async def _settle(
 
 def _wake_policy_loop(request: Request) -> None:
     """Have this process read the control row now; others find it at their next pass."""
-    worker = getattr(request.app.state, "profiling_policy_worker", None)
-    if worker is not None:
-        worker.wake()
-    snapshots = getattr(request.app.state, "host_policy_snapshots", None)
-    if snapshots is not None:
-        snapshots.invalidate()
+    services = services_of(request.app, MainServices)
+    services.profiling_policy_worker.wake()
+    services.host_policy_snapshots.invalidate()
 
 
 async def _known_hosts(store: _ControlStorage) -> list[str] | None:

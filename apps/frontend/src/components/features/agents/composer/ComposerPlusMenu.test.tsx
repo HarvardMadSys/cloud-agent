@@ -2,9 +2,12 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { ComposerPlusMenu } from './ComposerPlusMenu';
+import { loadPopupParts } from '@/test/popupParts';
+
+beforeAll(loadPopupParts);
 
 afterEach(cleanup);
 

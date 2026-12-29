@@ -27,7 +27,7 @@ function fakeSignalTarget() {
 async function startWith(child, options = {}) {
   return startStandalone({
     spawnProcess: () => child,
-    reserveServerPort: async () => 4_321,
+    port: 4_321,
     signalTarget: fakeSignalTarget(),
     ...options,
   });

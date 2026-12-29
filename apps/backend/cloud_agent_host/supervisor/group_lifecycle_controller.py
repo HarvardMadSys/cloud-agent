@@ -110,6 +110,16 @@ class StoppedFinal:
     members: tuple[SharedMemberManifest, ...]
 
 
+@dataclass(frozen=True)
+class GuardPass:
+    """What one check of the host's rules found and did."""
+
+    #: The groups it stopped whose final archive is complete.
+    stopped: list[SharedSessionDescriptor]
+    #: What the host could not show: its rules, or with those in place, which sandboxes run.
+    unproven: Literal["host_rules", "running_sandboxes"] | None = None
+
+
 class GroupLifecycleController:
     """Own the start, stop and final archive of each group, one transition at a time."""
 
@@ -1310,7 +1320,7 @@ class GroupLifecycleController:
             for group in self._state.groups.values()
         ]
 
-    def guard_network(self) -> builtins.list[SharedSessionDescriptor]:
+    def guard_network(self) -> GuardPass:
         """Fail-stop every running workload when the host cannot prove its rules.
 
         Discovery is host-wide, including environment runs and groups not yet reconciled.
@@ -1319,11 +1329,10 @@ class GroupLifecycleController:
         with self._state.lock:
             workloads = workloads_with_known(inventory, self._known_groups_locked())
         if not workloads and inventory.complete and not inventory.unresolved_container_ids:
-            self._idle_host_rules.renew()
-            return []
+            return GuardPass([], None if self._idle_host_rules.renew() else "host_rules")
         failure = host_rule_failure(self._manager, workloads)
         if failure is None:
-            return []
+            return GuardPass([], None if inventory.complete else "running_sandboxes")
         inventory = merge_guarded_inventories(
             inventory,
             running_guarded_workloads(self._manager),
@@ -1408,7 +1417,7 @@ class GroupLifecycleController:
                         "detail": _archive_failure_diagnostic("fail_stop_final", exc).render(),
                     },
                 )
-        return stopped
+        return GuardPass(stopped, "host_rules")
 
 
 def _may_run_locked(group: _Group) -> bool:

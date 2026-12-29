@@ -1,7 +1,7 @@
 import { correctPlace } from '@/lib/exitGhost';
 import { playExit } from '@/lib/fade';
 import { translationOf } from '@/lib/geometry';
-import { motionAllowed } from '@/lib/motion';
+import { motionAllowed, stopEntrances } from '@/lib/motion';
 
 /**
  * An exit for something in the page that is too large or too alive to copy,
@@ -151,11 +151,4 @@ export function leaveItself(seen: Drawn, options: LeaveOptions): Leaving {
   };
   animation.finished.then(end, end);
   return { putBack: removed, end };
-}
-
-/** What is put back would otherwise play its entrance again as it leaves. */
-function stopEntrances(node: HTMLElement) {
-  for (const animation of node.getAnimations({ subtree: true })) {
-    if (animation.effect?.getComputedTiming().iterations !== Infinity) animation.finish();
-  }
 }

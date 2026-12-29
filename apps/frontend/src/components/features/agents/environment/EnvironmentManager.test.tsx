@@ -345,6 +345,7 @@ it('keeps focus on Delete snapshot and Copy while they are sent', async () => {
   vi.mocked(copyEnvironment).mockReturnValueOnce(copied.promise);
   press(copy);
   expectWaiting(copy);
+  expect(copy).toHaveAttribute('aria-busy', 'true');
   expect(copyEnvironment).toHaveBeenCalledOnce();
   await copied.answer(environment({ id: 'copy', name: 'Copied' }));
   expect(screen.getByRole('dialog', { name: 'editing Copied' })).toBeInTheDocument();

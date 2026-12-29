@@ -9,6 +9,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import use_session_secret
+from tests.support.services import use_services
 
 from cloud_agent.accounts import config
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
@@ -152,8 +153,8 @@ def served() -> Iterator[tuple[Any, list[str]]]:
 
         app = create_app()
         asked: list[str] = []
-        for name in ("storage", "owners", "account_mailer", "sms_sender"):
-            setattr(app.state, name, _Untouchable(name, asked))
+        names = ("storage", "owners", "account_mailer", "sms_sender")
+        use_services(app, **{name: _Untouchable(name, asked) for name in names})
         yield app, asked
 
 
