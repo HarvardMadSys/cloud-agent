@@ -13,7 +13,7 @@ from collections import defaultdict
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.chat_sandbox import CHAT_STATE_DIR, MEMBER_UID_BASE
-from cloud_agent_host.container.chat_sandbox_workspace import PRIVATE_MEMBER_HOME_COLLECTIONS
+from cloud_agent_host.container.sandbox_files import PRIVATE_MEMBER_HOME_COLLECTIONS
 from cloud_agent_host.driver_errors import DriverError
 from cloud_agent_host.member_setup.member_preparation import MemberStep, run_member_steps
 from cloud_agent_shared.errors import SandboxError
@@ -43,7 +43,7 @@ UNTRUSTED_COLLECTION_EXIT = 75
 # member, with that member's grant and MCP token. Mode 0700 keeps a sibling out; the sticky,
 # sandbox-owned (``$trusted``) collection and root keep a sibling from renaming the home away
 # and planting its own tree between this check and the CLI's start
-# (ChatSandboxManager.ensure_private_member_collections). A home that is a symlink or belongs
+# (SandboxFiles.ensure_private_member_collections). A home that is a symlink or belongs
 # to another UID is refused. A sibling can still squat on an unused name, which only refuses
 # that start. Shell prologue; expects ``$target`` and ``$trusted``.
 _PRIVATE_MEMBER_HOME_CHECK = (

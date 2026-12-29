@@ -7,7 +7,7 @@ import tempfile
 import threading
 from typing import TYPE_CHECKING, Any, BinaryIO
 
-from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
+from cloud_agent_host.container.chat_sandbox_models import CHAT_WORKDIR
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.git.source_cancellation import SourcePreparationCancelled, check_source_stop
@@ -15,7 +15,8 @@ from cloud_agent_shared.git.source_cancellation import SourcePreparationCancelle
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.sandbox_files import SandboxFiles
 
 SOURCE_PREFETCH_JOIN_TIMEOUT_S = 2.0
 #: How often a turn that waits for its source looks for a Stop.
@@ -114,7 +115,7 @@ class SourcePrefetch(abc.ABC):
 
     def import_into(
         self,
-        manager: ChatSandboxManager,
+        files: SandboxFiles,
         spec: ChatSandboxSpec,
         *,
         observer: operation_profiling.StageObserver | None = None,
@@ -134,7 +135,7 @@ class SourcePrefetch(abc.ABC):
             raise SandboxError("the prepared source was already discarded")
         try:
             with operation_profiling.substage(observer, "source_import"):
-                manager.import_archive(spec, CHAT_WORKDIR, archive)
+                files.import_archive(spec, CHAT_WORKDIR, archive)
         finally:
             archive.close()
         return self._base_sha

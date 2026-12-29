@@ -112,7 +112,7 @@ TO_MOVE: dict[str, dict[str, set[str]]] = {
     "the CLI's package": {
         "cloud_agent_host/container/chat_sandbox_models.py": {ANTIGRAVITY, CLAUDE, GROK, MUSE},
         "cloud_agent_host/container/chat_sandbox_observation.py": {CLAUDE},
-        "cloud_agent_host/container/chat_sandbox_workspace.py": {CLAUDE, CODEX, KILO, OPENCODE},
+        "cloud_agent_host/container/sandbox_files.py": {CLAUDE, CODEX, KILO, OPENCODE},
         "cloud_agent_host/driver_errors.py": {ANTIGRAVITY, GROK, KILO, MUSE, PI},
         "cloud_agent_host/drivers.py": {CLAUDE, CODEX},
         "cloud_agent_host/launch/inference.py": {KILO, OPENCODE, PI},

@@ -108,7 +108,7 @@ class _WorkspaceBackend(RetainedChatBackend):
         self.spec = SimpleNamespace(thread_id="athr_source")
         self.manager = SimpleNamespace(
             require_network=lambda _spec: None,
-            import_base_bundle=self._import_base_bundle,
+            files=SimpleNamespace(import_base_bundle=self._import_base_bundle),
         )
         self.processes: list[RecordingTerminalProcess] = []
         self.imports: list[tuple[bytes, str, dict[str, str]]] = []

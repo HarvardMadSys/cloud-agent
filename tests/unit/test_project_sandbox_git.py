@@ -51,7 +51,7 @@ def test_a_follow_up_imports_a_base_that_its_sandbox_lost(project):
     subprocess.run(["rm", "-rf", str(workspace / "web" / ".git")], check=True)
     assert not _resident_base_ready("/workspace", request, backend)
 
-    import_retained_base(request=request, manager=manager, spec=spec, backend=backend)
+    import_retained_base(request=request, files=manager.files, spec=spec, backend=backend)
 
     assert _resident_base_ready("/workspace", request, backend)
     assert git("status", "--short", cwd=workspace / "web") == ""

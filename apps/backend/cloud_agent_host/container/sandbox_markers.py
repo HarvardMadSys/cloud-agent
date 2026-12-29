@@ -16,7 +16,6 @@ import tempfile
 from typing import TYPE_CHECKING, NamedTuple
 
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
-from cloud_agent_host.container.chat_sandbox_workspace import WorkspaceFilesMixin
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_shared.environment_snapshots import SETUP_MARKER_NAME
 
@@ -27,6 +26,7 @@ if TYPE_CHECKING:
         ChatSandboxInspection,
         ChatSandboxSpec,
     )
+    from cloud_agent_host.container.sandbox_files import SandboxFiles
 
 #: The Sandbox Manager's private directory (0700) of markers (0600), outside every agent-writable
 #: or archived root. Retained containers, checkpoints and installation snapshots carry their markers
@@ -297,8 +297,14 @@ def _never_ran(result: subprocess.CompletedProcess[bytes]) -> bool:
     return result.returncode > 125
 
 
-class ArchiveMarkersMixin(WorkspaceFilesMixin):
-    """Read and write a chat container's private markers; part of ``ChatSandboxManager``."""
+class SandboxMarkers:
+    """Read and write a chat container's private markers."""
+
+    def __init__(self, files: SandboxFiles) -> None:
+        self.files = files
+        self.commands = files.commands
+        self.exact = self.commands.exact
+        self.backend = self.commands.backend
 
     def _require_marker_container(
         self, spec: ChatSandboxSpec, expected_container_id: str, *, running: bool
@@ -326,7 +332,7 @@ class ArchiveMarkersMixin(WorkspaceFilesMixin):
         headroom: bool = True,
     ) -> subprocess.CompletedProcess[bytes]:
         """Run one marker program as guest root in the exact container."""
-        return self.exec_capture(
+        return self.commands.exec_capture(
             spec,
             [
                 "python3",
@@ -527,7 +533,7 @@ class ArchiveMarkersMixin(WorkspaceFilesMixin):
     ) -> bytes:
         self._require_marker_container(spec, expected_container_id, running=running)
         with tempfile.TemporaryFile(prefix="cloud-agent-final-archive-marker-") as archive:
-            self.export_archive(
+            self.files.export_archive(
                 spec,
                 FINAL_ARCHIVE_MARKER_PATH,
                 archive,

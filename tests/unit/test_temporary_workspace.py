@@ -229,12 +229,10 @@ def test_the_runner_builds_a_temporary_workspace_instead_of_cloning(monkeypatch)
         max_bytes=1 << 30,
     )
     imported: list[bytes] = []
-    manager = Mock()
-    manager.import_archive.side_effect = lambda _spec, _path, archive: imported.append(
-        archive.read()
-    )
+    files = Mock()
+    files.import_archive.side_effect = lambda _spec, _path, archive: imported.append(archive.read())
 
-    assert prefetch.import_into(manager, Mock()) == TEMPORARY_WORKSPACE_BASE_SHA
+    assert prefetch.import_into(files, Mock()) == TEMPORARY_WORKSPACE_BASE_SHA
 
     with tarfile.open(fileobj=io.BytesIO(imported[0])) as archive:
         head = next(member for member in archive.getmembers() if member.name.endswith(".git/HEAD"))
@@ -252,17 +250,17 @@ def test_a_missing_temporary_base_is_rebuilt_not_cloned(monkeypatch) -> None:
     """A workspace that lost its base gets the same empty commit back, as a bundle."""
     monkeypatch.setattr(source_preparation, "prepare_worktree", _refuse_clone)
     bundles: list[dict[str, Any]] = []
-    manager = Mock()
+    files = Mock()
 
     def capture_bundle(_spec, bundle, **kwargs):
         bundles.append({"bytes": bundle.read(), **kwargs})
         bundle.seek(0)
 
-    manager.import_base_bundle.side_effect = capture_bundle
+    files.import_base_bundle.side_effect = capture_bundle
 
     imported = source_preparation.import_retained_base(
         request=source_preparation.SourceRequest.for_job(_TEMPORARY_JOB),
-        manager=manager,
+        files=files,
         spec=Mock(),
         backend=Mock(),
     )
