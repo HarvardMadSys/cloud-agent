@@ -368,9 +368,10 @@ async def remove_agent_runner_host(
     reason: ForceReason | None = Query(
         None,
         description=(
-            "Why `force` ends them: `gone` for a host that has not reported for 10 minutes, `now` "
-            "while its removal is under way, `deployment` while a deployment holds it. 409 "
-            "refuses it when that does not hold. Without a reason, one of the first two must."
+            "Why `force` ends them: `gone` for a host that has neither registered nor reported "
+            "for 10 minutes, `now` while its removal is under way, `deployment` while a "
+            "deployment holds it. 409 refuses it when that does not hold. Without a reason, one "
+            "of the first two must."
         ),
     ),
     allow_unmoved: bool = Query(

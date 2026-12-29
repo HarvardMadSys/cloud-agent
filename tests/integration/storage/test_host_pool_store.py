@@ -1634,10 +1634,7 @@ async def test_a_forced_removal_ends_the_work_the_host_was_holding(
     job, claim, _sandbox = await _resident_chat(host_pool_store, "runner-a", hosts=hosts)
     fence = {"attempt_id": claim["attempt_id"], "lease_generation": claim["lease_generation"]}
     residency = await host_pool_store.residency.establish_residency(
-        thread_id=job["thread_id"],
-        **fence,
-        host="runner-a",
-        ttl_seconds=600,
+        thread_id=job["thread_id"], **fence, host="runner-a", ttl_seconds=600
     )
     assert residency is not None
 

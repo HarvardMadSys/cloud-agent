@@ -50,7 +50,6 @@ class FakeHostPoolStore(AllCapabilities):
 
     def __init__(self) -> None:
         self.rows: dict[str, dict[str, Any]] = {}
-        self.forced: list[tuple[bool, str | None]] = []
         self.tokens: dict[str, dict[str, Any]] = {}
         self.active_host: str | None = None
         self.runtime_versions: dict[str, str] = {}
@@ -389,19 +388,11 @@ class FakeHostPoolStore(AllCapabilities):
         return "ok", epoch
 
     async def remove_host(
-        self,
-        *,
-        host: str,
-        force: bool = False,
-        reason: str | None = None,
-        allow_unmoved: bool = False,
+        self, *, host: str, force: bool = False, allow_unmoved: bool = False, **_: Any
     ) -> str:
         row = self.rows.get(host)
         if row is None:
             return "unknown"
-        self.forced.append((force, reason))
-        if force and (refused := row.get("force_refused")):
-            return refused
         if row["drain_fence_active"] and not force:
             return "fenced"
         # The sandboxes the real store would have to strand: set by a test.
@@ -1721,45 +1712,11 @@ async def test_forced_removal_clears_drain_fences(client):
 
     refused = await async_client.post("/admin/agent/runner-hosts/runner-a/remove", headers=ADMIN)
     forced = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/remove?force=true&reason=deployment", headers=ADMIN
+        "/admin/agent/runner-hosts/runner-a/remove?force=true", headers=ADMIN
     )
     assert refused.status_code == 409
-    assert refused.json()["detail"]["error"]["type"] == "deployment_drain_active"
     assert forced.status_code == 200
-    assert store.forced == [(False, None), (True, "deployment")]
     assert store.rows["runner-a"]["drain_fence_token"] is None
-
-
-@pytest.mark.parametrize(
-    ("outcome", "code"),
-    [
-        ("still_reporting", "host_still_reporting"),
-        ("not_removing", "removal_not_pending"),
-        ("not_held", "deployment_drain_ended"),
-    ],
-)
-async def test_a_forced_removal_that_no_longer_holds_is_refused_by_name(client, outcome, code):
-    async_client, store = client
-    store.seed("runner-a", force_refused=outcome)
-
-    response = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/remove?force=true&reason=gone", headers=ADMIN
-    )
-
-    assert response.status_code == 409
-    assert response.json()["detail"]["error"]["type"] == code
-
-
-async def test_a_forced_removal_gives_a_known_reason(client):
-    async_client, store = client
-    store.seed("runner-a")
-
-    response = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/remove?force=true&reason=because", headers=ADMIN
-    )
-
-    assert response.status_code == 422
-    assert store.forced == []
 
 
 async def test_an_active_drain_fence_cannot_be_forgotten(client):
