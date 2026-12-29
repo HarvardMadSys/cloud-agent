@@ -294,7 +294,7 @@ export function WorkspaceFiles({
           maxLength={4096}
           spellCheck={false}
           autoComplete="off"
-          className="ui-input min-w-0 flex-1 font-mono text-xs"
+          className="ui-input ui-input-code min-w-0 flex-1"
         />
         <button
           type="submit"
