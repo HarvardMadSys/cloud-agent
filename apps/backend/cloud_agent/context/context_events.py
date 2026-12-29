@@ -8,7 +8,8 @@ its own is never an event.
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 - Pydantic resolves the model fields.
-from typing import TYPE_CHECKING, Any, Literal
+from operator import itemgetter
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -18,8 +19,11 @@ from cloud_agent_shared.trajectory.facts import is_count, is_name
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-    from cloud_agent.context.context_points import RequestPoints
-    from cloud_agent.context.conversation import ContextMark, ContextRequest, ContextTurnRow
+    from cloud_agent.domain.conversation_context import (
+        ContextMark,
+        ConversationTurn,
+        Requests,
+    )
 
 EventKind = Literal["injection", "compaction", "prune", "model_switch", "mode"]
 EVENT_KINDS: tuple[EventKind, ...] = ("injection", "compaction", "prune", "model_switch", "mode")
@@ -142,7 +146,7 @@ def _count(value: Any) -> int | None:
     return value if is_count(value) else None
 
 
-def _told(mark: ContextMark, runtime: str | None) -> dict[str, Any] | None:
+def _read(mark: ContextMark, runtime: str | None) -> dict[str, Any] | None:
     """The kind of event that ``mark`` tells of and what it says, or None if it tells of none."""
     data = mark.data
     if mark.name in _PLAN_TOOLS:
@@ -187,108 +191,107 @@ def _told(mark: ContextMark, runtime: str | None) -> dict[str, Any] | None:
     return None
 
 
-class _Events:
-    """The events of a conversation, gathered in order."""
+class _Told(NamedTuple):
+    """Something that an attempt told, at its place in the log."""
 
-    def __init__(self, points: RequestPoints) -> None:
-        self.points = points
-        self.found: list[ContextEvent] = []
-        self._mode: str | None = None
-
-    def add(
-        self, turn: ContextTurnRow, place: tuple[int, int], *, superseded: bool = False, **told: Any
-    ) -> None:
-        """An event of ``turn`` at ``place``: the attempt's among all, and that in its log."""
-        if told["source"] == "claude_init" and not self._is_change(told, superseded=superseded):
-            return
-        following = self.points.before(*place)
-        listed = following < self.points.first + len(self.points.requests)
-        if told["kind"] == "compaction":
-            told["observed_before"] = self.points.prompt(following - 1)
-            told["observed_after"] = self.points.prompt(following)
-        self.found.append(
-            ContextEvent(
-                job_id=turn.job_id,
-                turn_no=turn.turn_no,
-                superseded=superseded,
-                copied=turn.copied,
-                next_request=following if listed else None,
-                **told,
-            )
-        )
-
-    def _is_change(self, told: dict[str, Any], *, superseded: bool) -> bool:
-        """Whether the mode a CLI started in is another than before."""
-        before, now = self._mode, told["to_value"]
-        if superseded:
-            return False
-        self._mode = now
-        told["from_value"] = before
-        return before is not None and before != now
+    place: int
+    span_id: str
+    at: datetime | None
+    #: The rest of the event.
+    said: dict[str, Any]
 
 
 def assemble_context_events(
-    points: RequestPoints, marks: Iterable[ContextMark]
+    requests: Requests, marks: Iterable[ContextMark]
 ) -> tuple[list[ContextEvent], dict[str, int], int]:
     """The events in order (bounded), every kind's count, and how many were left out."""
-    conversation = points.conversation
-    told: dict[int, list[tuple[int, str, Any, dict[str, Any]]]] = {}
-    for mark in marks:
-        turn, _ = conversation.attempts[conversation.places[mark.attempt_id]]
-        if said := _told(mark, turn.runtime):
-            told.setdefault(mark.attempt_id, []).append((mark.place, mark.span_id, mark.at, said))
-    for request, model, before in _model_switches(points.requests):
-        said = {
-            "kind": "model_switch",
-            "source": "request_usage",
-            "from_value": before,
-            "to_value": model,
-        }
-        told.setdefault(request.attempt_id, []).append(
-            (request.place, request.span_id, request.at, said)
-        )
-    events = _Events(points)
-    place, previous = 0, None
+    conversation = requests.conversation
+    found: list[ContextEvent] = []
+    told = _told_by_attempt(requests, marks)
+    model: str | None = None
+    mode: str | None = None
     for turn in conversation.turns:
-        if turn.model and previous and turn.model != previous:
-            events.add(
-                turn,
-                (place, -1),
-                kind="model_switch",
-                source="turn_settings",
-                from_value=previous,
-                to_value=turn.model,
-                at=turn.created_at,
-            )
-        previous = turn.model or previous
-        for attempt in turn.attempts:
-            superseded = conversation.is_superseded(place)
-            for where, span_id, at, said in sorted(
-                told.get(attempt.id, ()), key=lambda item: item[0]
-            ):
-                events.add(
-                    turn, (place, where), superseded=superseded, span_id=span_id, at=at, **said
+        if turn.model and model and turn.model != model:
+            found.append(
+                ContextEvent(
+                    kind="model_switch",
+                    source="turn_settings",
+                    from_value=model,
+                    to_value=turn.model,
+                    at=turn.created_at,
+                    **_where(turn, requests, _first_index(turn, requests)),
                 )
-            place += 1
-    found = events.found
+            )
+        model = turn.model or model
+        for attempt in turn.attempts:
+            superseded = conversation.is_superseded(attempt.id)
+            for place, span_id, at, said in sorted(told.get(attempt.id, ()), key=itemgetter(0)):
+                if said["source"] == "claude_init":
+                    if superseded or said["to_value"] == mode:
+                        continue
+                    before, mode = mode, said["to_value"]
+                    if before is None:
+                        continue
+                    said["from_value"] = before
+                index = requests.next_after(attempt.id, place)
+                if said["kind"] == "compaction":
+                    said["observed_before"] = _size(requests, index - 1)
+                    said["observed_after"] = _size(requests, index)
+                where = _where(turn, requests, index)
+                found.append(
+                    ContextEvent(span_id=span_id, at=at, superseded=superseded, **where, **said)
+                )
     counts: dict[str, int] = dict.fromkeys(EVENT_KINDS, 0)
     for event in found:
-        if not event.superseded:
-            counts[event.kind] += 1
+        counts[event.kind] += not event.superseded
     early = max(0, len(found) - MAX_VIEW_EVENTS)
     listed = [event for event in found[:early] if event.kind == "compaction"] + found[early:]
     return listed, counts, len(found) - len(listed)
 
 
-def _model_switches(
-    requests: Sequence[ContextRequest],
-) -> Iterable[tuple[ContextRequest, str, str]]:
-    """The requests that name another model than the one before in their attempt, and both names."""
-    attempt_id, previous = None, None
-    for request in requests:
+def _told_by_attempt(requests: Requests, marks: Iterable[ContextMark]) -> dict[int, list[_Told]]:
+    """What the marks tell of, and the requests that ran on another model than the one before."""
+    conversation = requests.conversation
+    told: dict[int, list[_Told]] = {}
+    for mark in marks:
+        turn, _ = conversation.attempts[conversation.places[mark.attempt_id]]
+        said = _read(mark, turn.runtime)
+        if said is not None:
+            told.setdefault(mark.attempt_id, []).append(
+                _Told(mark.place, mark.span_id, mark.at, said)
+            )
+    attempt_id = previous = None
+    for request in map(requests.__getitem__, requests.indices):
         if request.attempt_id != attempt_id:
             attempt_id, previous = request.attempt_id, None
         model = request.facts.get("model")
         if model and previous and model != previous:
-            yield request, model, previous
+            said = {"kind": "model_switch", "source": "request_usage"}
+            said |= {"from_value": previous, "to_value": model}
+            told.setdefault(attempt_id, []).append(
+                _Told(request.place, request.span_id, request.at, said)
+            )
         previous = model or previous
+    return told
+
+
+def _first_index(turn: ConversationTurn, requests: Requests) -> int:
+    """The index of the first request that is not of an earlier turn, or one past the last."""
+    if not turn.attempts:
+        return requests.indices.stop
+    return max(requests.conversation.first_request(turn.attempts[0].id), requests.indices.start)
+
+
+def _size(requests: Requests, index: int) -> int | None:
+    request = requests.get(index)
+    return None if request is None else request.facts.get("prompt_tokens")
+
+
+def _where(turn: ConversationTurn, requests: Requests, index: int) -> dict[str, Any]:
+    """What every event says of its turn, and the request after it if that is listed."""
+    return {
+        "job_id": turn.job_id,
+        "turn_no": turn.turn_no,
+        "copied": turn.copied,
+        "next_request": index if index in requests.indices else None,
+    }

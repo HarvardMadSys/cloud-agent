@@ -9,23 +9,27 @@ from __future__ import annotations
 from asyncio import to_thread
 from typing import TYPE_CHECKING, Any, override
 
+import asyncpg
+
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.trajectory_events import EventReader
 from cloud_agent.domain.trajectory_resources import resource_records
-from cloud_agent.ports.trajectory_conversion import TrajectoryConversion
+from cloud_agent.logging_utils import get_logger
+from cloud_agent.ports.trajectory_conversion import ConversionPass, TrajectoryConversion
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.trajectory import append_records, read_spans
 from cloud_agent.storage._sql.trajectory_events import forget_records, read_stored
-from cloud_agent.storage.settling import AttemptSettler
 from cloud_agent_shared.trajectory.records import ATTEMPT, Note
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    import asyncpg
-
-    from cloud_agent.ports.attempt_summaries import SummaryPass
     from cloud_agent_shared.trajectory.records import Record
+
+logger = get_logger(__name__)
+
+#: A database that does not answer, which says nothing about the attempt being converted.
+_NO_DATABASE = (asyncpg.PostgresConnectionError, asyncpg.InterfaceError, OSError)
 
 #: Events read at once.
 _PAGE = 1_000
@@ -102,24 +106,55 @@ class PostgresTrajectoryConversion(TrajectoryConversion):
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Share the existing pool."""
-        self._settler = AttemptSettler(
-            pool,
-            lacking=_unconverted,
-            build=_convert,
-            failure="agent_trajectory_conversion_failed",
-        )
+        self._pool = pool
+        #: Attempts that failed or were cut short, and their newest event then: left alone until
+        #: they have another, or one would hold up those behind it on every pass.
+        self._given_up: dict[int, int] = {}
 
     @override
-    async def convert(self, *, before: int | None, window: int, max_events: int) -> SummaryPass:
-        return await self._settler.settle(before=before, window=window, max_events=max_events)
+    async def convert(self, *, before: int | None, window: int, max_events: int) -> ConversionPass:
+        # The rows are the window's attempts that lack something, each with the window's bounds. One
+        # row has the bounds alone when none does.
+        rows = await self._pool.fetch(_UNCONVERTED_SQL, before, window)
+        lacking = [
+            row
+            for row in rows
+            if row["attempt_id"] is not None
+            and self._given_up.get(row["attempt_id"]) != row["event_seq"]
+        ]
+        events = done = 0
+        for row in lacking:
+            if events >= max_events:
+                break
+            attempt_id = row["attempt_id"]
+            # Before it starts, so that one the pass's deadline cancels is given up too.
+            self._given_up[attempt_id] = row["event_seq"]
+            try:
+                # A connection for each attempt: a backlog must not keep one from the requests.
+                async with self._pool.acquire() as conn:
+                    await _convert(conn, attempt_id)
+            except _NO_DATABASE:
+                del self._given_up[attempt_id]
+                raise
+            except Exception:
+                logger.warning(
+                    "agent_trajectory_conversion_failed",
+                    exc_info=True,
+                    extra={"attempt_id": attempt_id},
+                )
+            else:
+                del self._given_up[attempt_id]
+            events += row["event_seq"]
+            done += 1
+        return ConversionPass(
+            events=events,
+            attempts=done,
+            settled=done == len(lacking),
+            oldest=rows[0]["oldest"] if rows[0]["attempts"] == window else None,
+        )
 
 
-async def _unconverted(conn: Any, before: int | None, window: int) -> list[Any]:
-    return list(await conn.fetch(_UNCONVERTED_SQL, before, window))
-
-
-async def _convert(conn: Any, row: Any) -> None:
-    attempt_id = int(row["attempt_id"])
+async def _convert(conn: Any, attempt_id: int) -> None:
     async with conn.transaction():
         runtime = await conn.fetchval(_LOCK_SQL, attempt_id)
         if runtime is None:

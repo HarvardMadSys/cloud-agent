@@ -7,7 +7,6 @@ compaction. Layout and charts adapt bowenliang123/dsh-context (Apache-2.0, commi
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import datetime  # noqa: TC003 — Pydantic resolves the model annotations.
 from typing import TYPE_CHECKING
 
@@ -19,15 +18,19 @@ from cloud_agent.context.context_events import (  # Pydantic resolves the models
     assemble_context_events,
     event_capabilities,
 )
-from cloud_agent.context.context_points import ContextPoint  # noqa: TC001 — as above.
+from cloud_agent.context.context_points import ContextPoint, context_point
+from cloud_agent.context.context_prefix import main_prefix, read_prefixes
 from cloud_agent.domain.carried_context import CATEGORIES, PLATFORM, Category
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from cloud_agent.context.context_points import RequestPoints
     from cloud_agent.context.context_prefix import RequestPrefix
-    from cloud_agent.context.conversation import ContextMark, ContextTurnRow, Conversation
+    from cloud_agent.domain.conversation_context import (
+        ContextOverview,
+        ConversationTurn,
+        Requests,
+    )
 
 #: Request points one view returns, the latest; peak, totals and turns still cover every request.
 MAX_VIEW_POINTS = 5_000
@@ -107,37 +110,26 @@ class ThreadContextView(BaseModel):
     event_capabilities: list[EventCapability]
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ThreadContext:
-    """What the view of one conversation is made from, read at one moment."""
-
-    conversation: Conversation
-    #: The requests that the view lists, and those of the attempt that has the largest.
-    points: RequestPoints
-    peak: RequestPoints | None
-    marks: Sequence[ContextMark]
-    #: What the latest measured turn's agent sent ahead of the conversation.
-    prefix: RequestPrefix | None
-
-
-def assemble_thread_context(read: ThreadContext, *, generated_at: datetime) -> ThreadContextView:
+def assemble_thread_context(read: ContextOverview, *, generated_at: datetime) -> ThreadContextView:
     """Build the Context view. It is CPU work that grows with the conversation."""
-    conversation, points = read.conversation, read.points
-    total = conversation.requests
-    listed = points.points(max(0, total - MAX_VIEW_POINTS), total - 1)
-    events, event_counts, events_omitted = assemble_context_events(points, read.marks)
-    turns = conversation.turns
+    conversation, requests, turns = read.conversation, read.requests, read.conversation.turns
+    listed = [
+        context_point(requests, index)
+        for index in range(max(0, conversation.requests - MAX_VIEW_POINTS), conversation.requests)
+    ]
+    events, event_counts, events_omitted = assemble_context_events(requests, read.marks)
     return ThreadContextView(
         thread_id=conversation.thread_id,
         generated_at=generated_at,
         latest=LatestContext(
             point=listed[-1],
-            compacted_after=_compacted_since(points),
+            compacted_after=conversation.compactions
+            > conversation.compactions_until(requests[listed[-1].index]),
             turn_active=turns[-1].state in _ACTIVE_JOB_STATES,
         )
         if listed
         else None,
-        peak=_largest(read.peak),
+        peak=_largest(read.largest),
         turns=[
             ContextTurn(
                 job_id=turn.job_id,
@@ -148,11 +140,11 @@ def assemble_thread_context(read: ThreadContext, *, generated_at: datetime) -> T
             for turn in turns
         ],
         requests=listed,
-        main_requests=total,
+        main_requests=conversation.requests,
         subagent_requests=sum(
             attempt.totals.subagent_requests for _, attempt in conversation.attempts
         ),
-        recorded=recorded_content(turns, read.prefix),
+        recorded=recorded_content(turns, main_prefix(read_prefixes(read.prefixes))),
         events=events,
         event_counts=event_counts,
         events_omitted=events_omitted,
@@ -162,31 +154,24 @@ def assemble_thread_context(read: ThreadContext, *, generated_at: datetime) -> T
     )
 
 
-def _largest(points: RequestPoints | None) -> ContextPoint | None:
+def _largest(requests: Requests | None) -> ContextPoint | None:
     """The first request of the largest reported size."""
-    if points is None:
+    if requests is None:
         return None
-    indices = range(points.first, points.first + len(points.requests))
-    largest = max(indices, key=lambda index: points.prompt(index) or 0)
-    [point] = points.points(largest, largest)
-    return point
-
-
-def _compacted_since(points: RequestPoints) -> bool:
-    """Whether there was a compaction after the last request."""
-    latest = points.requests[-1]
-    attempts = points.conversation.attempts[points.conversation.places[latest.attempt_id] :]
-    return sum(attempt.totals.compactions for _, attempt in attempts) > latest.compactions
+    sizes = (
+        (requests[index].facts.get("prompt_tokens") or 0, -index) for index in requests.indices
+    )
+    return context_point(requests, -max(sizes)[1])
 
 
 def recorded_content(
-    turns: Sequence[ContextTurnRow], prefix: RequestPrefix | None
+    turns: Sequence[ConversationTurn], prefix: RequestPrefix | None
 ) -> RecordedContent:
     """What the last attempts of the turns recorded. A fork's copied turns belong to its source."""
     turns = [turn for turn in turns if not turn.copied]
     kept = [turn.attempts[-1].totals for turn in turns if turn.attempts]
     prompts = [turn.prompt_tokens for turn in turns if turn.prompt_tokens]
-    sums = {category: [0, 0] for category in CATEGORIES}
+    sums: dict[str, list[int]] = {category: [0, 0] for category in CATEGORIES}
     sums["user"] = [sum(prompts), len(prompts)]
     for totals in kept:
         for key, share in totals.recorded.items():

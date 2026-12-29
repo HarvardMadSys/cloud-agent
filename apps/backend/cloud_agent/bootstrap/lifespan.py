@@ -15,7 +15,6 @@ from cloud_agent.bootstrap.background_loops import BackgroundLoops
 from cloud_agent.bootstrap.readiness import Readiness, ask_database
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.workers.agent_memory import maintain_agent_memories
-from cloud_agent.workers.attempt_summaries import convert_trajectories, keep_attempt_summaries
 from cloud_agent.workers.attempts import reap_expired_attempts
 from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
 from cloud_agent.workers.environment_maintenance import run_environment_maintenance
@@ -33,6 +32,7 @@ from cloud_agent.workers.residency_ends import run_residency_ends
 from cloud_agent.workers.sandbox_deletion import coordinate_sandbox_deletions
 from cloud_agent.workers.sandbox_move_out import coordinate_move_out
 from cloud_agent.workers.stop_notice import STOP_NOTICE
+from cloud_agent.workers.trajectory_conversion import convert_trajectories
 from cloud_agent.workers.work_signal import WorkSignal
 from cloud_agent_shared.egress import protected_cidrs
 
@@ -133,7 +133,6 @@ _SHUTDOWN_TASK_ATTRS: tuple[str, ...] = (
     "sandbox_deletion_task",
     "sandbox_move_out_task",
     "capacity_task",
-    "attempt_summaries_task",
     "trajectory_conversion_task",
     "agent_memory_task",
     "queue_monitor_task",
@@ -485,11 +484,6 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
             _spawn(app, "sandbox_move_out_task", partial(coordinate_move_out, storage))
             _spawn(
                 app, "capacity_task", partial(prune_host_capacity_history, storage.host_capacity)
-            )
-            _spawn(
-                app,
-                "attempt_summaries_task",
-                partial(keep_attempt_summaries, storage.attempt_summaries),
             )
             _spawn(
                 app,

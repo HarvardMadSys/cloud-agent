@@ -7,7 +7,6 @@ from cloud_agent.storage.repositories.admin_tokens import PostgresAdminTokenRepo
 from cloud_agent.storage.repositories.agent_memory import PostgresAgentMemoryRepository
 from cloud_agent.storage.repositories.attachments import PostgresAttachmentRepository
 from cloud_agent.storage.repositories.attempt_commands import PostgresAttemptCommands
-from cloud_agent.storage.repositories.attempt_summaries import PostgresAttemptSummaryRepository
 from cloud_agent.storage.repositories.audit import PostgresAuditRepository
 from cloud_agent.storage.repositories.audit_log import PostgresAuditLogRepository
 from cloud_agent.storage.repositories.change_wakes import PostgresChangeWakes
@@ -15,8 +14,9 @@ from cloud_agent.storage.repositories.command_execution_queries import (
     PostgresCommandExecutionQueries,
 )
 from cloud_agent.storage.repositories.compute import PostgresComputeResourceRepository
-from cloud_agent.storage.repositories.context_queries import PostgresContextQueries
+from cloud_agent.storage.repositories.context_insights import PostgresContextInsights
 from cloud_agent.storage.repositories.conversation_commands import PostgresConversationCommands
+from cloud_agent.storage.repositories.conversation_contexts import PostgresConversationContexts
 from cloud_agent.storage.repositories.conversation_queries import PostgresConversationQueries
 from cloud_agent.storage.repositories.credential_queries import PostgresCredentialQueries
 from cloud_agent.storage.repositories.execution_queries import PostgresExecutionQueries
@@ -77,14 +77,14 @@ __all__ = [
     "PostgresAgentMemoryRepository",
     "PostgresAttachmentRepository",
     "PostgresAttemptCommands",
-    "PostgresAttemptSummaryRepository",
     "PostgresAuditLogRepository",
     "PostgresAuditRepository",
     "PostgresChangeWakes",
     "PostgresCommandExecutionQueries",
     "PostgresComputeResourceRepository",
-    "PostgresContextQueries",
+    "PostgresContextInsights",
     "PostgresConversationCommands",
+    "PostgresConversationContexts",
     "PostgresConversationQueries",
     "PostgresCredentialQueries",
     "PostgresExecutionQueries",

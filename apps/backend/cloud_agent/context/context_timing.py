@@ -9,19 +9,19 @@ written divides that. Overlaps count once.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from cloud_agent.domain.attempt_timing import WRITTEN_KINDS, WrittenKind
+
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Sequence
+
+    from cloud_agent.domain.attempt_timing import AttemptTiming
 
 TimingKind = Literal["reasoning", "text", "toolarg", "tools", "unsplit"]
 TIMING_KINDS: tuple[TimingKind, ...] = ("reasoning", "text", "toolarg", "tools", "unsplit")
-#: What the model writes, whose durations are carved out of the unsplit time.
-WrittenKind = Literal["reasoning", "text", "toolarg"]
-WRITTEN_KINDS: tuple[WrittenKind, ...] = ("reasoning", "text", "toolarg")
 MAX_STRIP_SEGMENTS = 1_200
 
 
@@ -50,20 +50,6 @@ class ThreadTiming(BaseModel):
     blocks: dict[WrittenKind, int]
     segments: list[TimingSegment]
     segments_merged: bool = False
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class AttemptTiming:
-    """When an attempt ran, in milliseconds since 1970, and what it did then."""
-
-    started: int
-    ended: int
-    #: When at least one tool ran: apart from each other, and in order.
-    tools: Sequence[tuple[int, int]]
-    tool_calls: int
-    untimed_tool_calls: int
-    #: The milliseconds and the number of what the main agent wrote.
-    written: Mapping[WrittenKind, tuple[int, int]]
 
 
 def _label(

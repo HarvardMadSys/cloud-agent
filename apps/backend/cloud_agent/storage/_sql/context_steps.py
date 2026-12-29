@@ -1,4 +1,4 @@
-"""What the requests of an attempt's agent carried, read from its spans.
+"""What the requests of an attempt's agent carried, read from its spans and its log.
 
 A request carries what was said, done and told before it in its attempt, since the last compaction
 if there was one, and what the attempts of earlier turns left. This module alone knows the first
@@ -12,14 +12,36 @@ from typing import Final
 from cloud_agent.domain.attempt_totals import TOKEN_COUNTS
 from cloud_agent.domain.carried_context import CATEGORIES, CONTEXT_TOTALS, PLATFORM
 
-_COMPACTIONS: Final = "('compaction_start', 'compact_boundary')"
+#: The events of a compaction. One that is over and did not fail happened.
+COMPACTIONS_SQL: Final = "('compaction_start', 'compact_boundary')"
 #: Whether the answer ``s`` came from a request that is counted: its size is known, or will not be.
 _COUNTED: Final = f"""s.kind = 'answer'
     AND s.facts ?| ARRAY[{", ".join(f"'{name}'" for name in TOKEN_COUNTS)}]
     AND (s.facts ? 'prompt_tokens' OR s.state <> 'open')"""
 
+#: The texts of a span, once the records that opened and ended it are joined with
+#: :data:`JOIN_LOG_SQL`. The output of one whose end has none is the text it grew since the last
+#: reset.
+INPUT_SQL: Final = "opening.value->>'input'"
+OUTPUT_SQL: Final = """COALESCE(ending.value->>'output', (
+    SELECT STRING_AGG(piece.text, '' ORDER BY piece.seq) FILTER (WHERE piece.resets = 0)
+    FROM (
+        SELECT r.seq, r.value->>'text' AS text,
+               COUNT(*) FILTER (WHERE r.value ? 'reset') OVER (
+                   ORDER BY r.seq ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING
+               ) AS resets
+        FROM agent_records r
+        WHERE r.attempt_id = s.attempt_id AND r.no = s.no AND r.record = 'grow'
+              AND r.seq > s.opened AND (s.ended IS NULL OR r.seq < s.ended)
+    ) AS piece
+))"""
+JOIN_LOG_SQL: Final = """
+    LEFT JOIN agent_records opening ON opening.attempt_id = s.attempt_id AND opening.seq = s.opened
+    LEFT JOIN agent_records ending ON ending.attempt_id = s.attempt_id AND ending.seq = s.ended
+"""
+
 _TEXT: Final = """
-    s.attempt_id, s.no, '{side}' AS side, {place} AS place, {category} AS category,
+    s.attempt_id, s.no, s.name, '{side}' AS side, {place} AS place, {category} AS category,
     s.{side}_estimate::bigint AS tokens, s.{side}_chars AS chars,
     (s.facts->'{side}_truncated') IS NOT DISTINCT FROM 'true' AS cut,
     {platform} AS platform, {compacts} AS compacts
@@ -45,8 +67,8 @@ _STEPS: Final = f"""
     _TEXT.format(
         side="output",
         place="CASE WHEN s.facts ? 'returned_ms' THEN s.opened ELSE s.ended END",
-        category="""CASE s.kind WHEN 'tool' THEN 'tool_results' WHEN 'text' THEN 'assistant'
-                                ELSE 'reasoning' END""",
+        category='''CASE s.kind WHEN 'tool' THEN 'tool_results' WHEN 'text' THEN 'assistant'
+                                ELSE 'reasoning' END''',
         platform="FALSE",
         compacts="FALSE",
     )
@@ -60,23 +82,23 @@ _STEPS: Final = f"""
         side="output",
         place="s.ended",
         category=f"""CASE
-        WHEN s.name IN {_COMPACTIONS} OR s.name = 'compaction_summary' THEN 'summary'
+        WHEN s.name IN {COMPACTIONS_SQL} OR s.name = 'compaction_summary' THEN 'summary'
         WHEN s.name = '{PLATFORM}skills' OR 'Skill' = (
             SELECT cause.name FROM agent_spans cause
             WHERE cause.attempt_id = s.attempt_id AND cause.no = s.parent AND cause.kind = 'tool'
         ) THEN 'skill'
         ELSE 'inject' END""",
         platform=f"STARTS_WITH(s.name, '{PLATFORM}')",
-        compacts=f"s.name IN {_COMPACTIONS}",
+        compacts=f"s.name IN {COMPACTIONS_SQL}",
     )
 }
     FROM agent_spans s
     WHERE {{spans}} AND s.agent IS NULL AND s.kind = 'event' AND s.state = 'done'
-          AND (s.name IN {_COMPACTIONS}
+          AND (s.name IN {COMPACTIONS_SQL}
                OR s.output_chars > 0 AND (s.name IN ('compaction_summary', 'context_injection')
                                           OR STARTS_WITH(s.name, '{PLATFORM}')))
     UNION ALL
-    SELECT s.attempt_id, s.no, 'request', s.opened, NULL, (s.facts->'prompt_tokens')::bigint, 0,
+    SELECT s.attempt_id, s.no, NULL, 'request', s.opened, NULL, (s.facts->'prompt_tokens')::bigint, 0,
            FALSE, FALSE, FALSE
     FROM agent_spans s
     WHERE {{spans}} AND s.agent IS NULL AND {_COUNTED}
@@ -113,7 +135,9 @@ CARRIED_SQL: Final = f"""
     WHERE sums.side = 'request'
 """
 
-_LAST: Final = "(ARRAY_AGG({what} ORDER BY place DESC) FILTER (WHERE side = 'request'))[1]"
+_LAST: Final = """
+    (ARRAY_AGG(steps.{what} ORDER BY steps.place DESC) FILTER (WHERE steps.side = 'request'))[1]
+"""
 _TOTALS: Final = {
     "requests": "COUNT(*) FILTER (WHERE side = 'request')::integer",
     "subagent_requests": f"""(

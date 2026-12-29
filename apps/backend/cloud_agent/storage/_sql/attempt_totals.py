@@ -10,6 +10,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Final
 
 from cloud_agent.domain.attempt_totals import TOKEN_COUNTS, TOTALS, AttemptTotals
+from cloud_agent.domain.carried_context import CONTEXT_TOTALS, AttemptContext, Share
+from cloud_agent.storage._sql.context_steps import CONTEXT_TOTALS_SQL
+from cloud_agent.storage._sql.rows import load_json
 from cloud_agent_shared.trajectory.facts import MAX_COUNT
 
 if TYPE_CHECKING:
@@ -52,19 +55,22 @@ _SUMS["output_tokens"] = f"""CASE
     WHEN {_SUMS["output_tokens"]} > 0 OR NOT BOOL_OR(s.kind = 'text')
         THEN {_SUMS["output_tokens"]} END"""
 
+#: When a span started, in milliseconds since 1970. A length that a sandbox claims is added to it,
+#: which can take a timestamp out of range.
+STARTED_SQL: Final = "FLOOR(EXTRACT(EPOCH FROM started_at) * 1000)::bigint"
+
 #: The spans that ``{{spans}}`` selects with their times in milliseconds, as :data:`_SUMS` reads them:
 #: ``started``, and for a tool call the range in which it ``ran``.
-_TIMED_SPANS_SQL: Final = """
+_TIMED_SPANS_SQL: Final = f"""
     SELECT span.*, span.kind = 'tool' AS is_tool,
            CASE WHEN span.started + span.returned_ms IS NOT NULL
                 THEN INT8RANGE(span.started, span.started + span.returned_ms) END AS ran
     FROM (
         SELECT attempt_id, no, kind, agent, state, clock, facts, started_at, duration_ms, opened,
                ended, COALESCE((facts->'returned_ms')::bigint, duration_ms) AS returned_ms,
-               CASE WHEN kind NOT IN ('process', 'stage')
-                    THEN FLOOR(EXTRACT(EPOCH FROM started_at) * 1000)::bigint END AS started,
+               CASE WHEN kind NOT IN ('process', 'stage') THEN {STARTED_SQL} END AS started,
                MAX((facts->'counted_through')::bigint) FILTER (WHERE no = 0) OVER () AS covered
-        FROM agent_spans WHERE {spans}
+        FROM agent_spans WHERE {{spans}}
     ) AS span
 """
 
@@ -83,8 +89,6 @@ _SUMS_SQL: Final = f"""
     HAVING COUNT(*) > 0
 """
 
-_COLUMNS: Final = ", ".join(TOTALS)
-
 #: Whose thinking, texts and calls the model took a known time to write, as rows of :data:`_WRITTEN`.
 _WRITTEN: Final = {
     "reasoning": ("kind = 'thinking'", "s.duration_ms"),
@@ -102,9 +106,9 @@ ATTEMPT_TIMES_SQL: Final = f"""
            {_SUMS["untimed_tool_calls"]} AS untimed_tool_calls,
            {
     ", ".join(
-        f"""COALESCE(SUM({length}) FILTER (WHERE s.{which} AND s.agent IS NULL), 0)::bigint
+        f'''COALESCE(SUM({length}) FILTER (WHERE s.{which} AND s.agent IS NULL), 0)::bigint
                 AS {name}_ms,
-            COUNT({length}) FILTER (WHERE s.{which} AND s.agent IS NULL) AS {name}"""
+            COUNT({length}) FILTER (WHERE s.{which} AND s.agent IS NULL) AS {name}'''
         for name, (which, length) in _WRITTEN.items()
     )
 }
@@ -127,11 +131,27 @@ JOIN_TOTALS_SQL: Final = f"""
 """
 TOTALS_COLUMNS_SQL: Final = ", ".join(f"totals.{name}" for name in TOTALS)
 
+#: Joins the attempt ``a`` with what its requests carried, as ``context``. Each has a row.
+JOIN_CONTEXT_SQL: Final = f"""
+    LEFT JOIN agent_attempt_totals AS kept ON kept.attempt_id = a.id
+    LEFT JOIN LATERAL (
+        SELECT {", ".join(f"kept.{name}" for name in CONTEXT_TOTALS)}
+        WHERE kept.requests IS NOT NULL
+        UNION ALL
+        SELECT * FROM ({CONTEXT_TOTALS_SQL.format(spans="s.attempt_id = a.id")}) AS summed
+        WHERE kept.requests IS NULL
+    ) AS context ON TRUE
+"""
+CONTEXT_COLUMNS_SQL: Final = ", ".join(f"context.{name}" for name in CONTEXT_TOTALS)
+
+_KEPT: Final = (*TOTALS, *CONTEXT_TOTALS)
 _KEEP_SQL: Final = f"""
-    INSERT INTO agent_attempt_totals (attempt_id, {_COLUMNS})
-    SELECT $1, summed.* FROM ({_SUMS_SQL.format(spans="attempt_id = $1")}) AS summed
+    INSERT INTO agent_attempt_totals (attempt_id, {", ".join(_KEPT)})
+    SELECT $1, summed.*, context.*
+    FROM ({_SUMS_SQL.format(spans="attempt_id = $1")}) AS summed,
+         ({CONTEXT_TOTALS_SQL.format(spans="s.attempt_id = $1")}) AS context
     ON CONFLICT (attempt_id) DO UPDATE
-    SET {", ".join(f"{name} = EXCLUDED.{name}" for name in TOTALS)}
+    SET {", ".join(f"{name} = EXCLUDED.{name}" for name in _KEPT)}
 """
 
 
@@ -145,3 +165,11 @@ def totals_of_row(row: Any) -> AttemptTotals | None:
     if row["tool_calls"] is None:
         return None
     return AttemptTotals(**{name: row[name] for name in TOTALS})
+
+
+def context_of_row(row: Any) -> AttemptContext:
+    """What an attempt's requests carried, from a row with :data:`CONTEXT_COLUMNS_SQL`."""
+    told = {name: row[name] for name in CONTEXT_TOTALS}
+    recorded, carried = load_json(told["recorded"]), load_json(told["carried"])
+    told["recorded"] = {category: Share(*share) for category, share in recorded.items()}
+    return AttemptContext(**told | {"carried": carried})

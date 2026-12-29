@@ -14,14 +14,14 @@ from cloud_agent.storage.repositories import (
     PostgresAgentMemoryRepository,
     PostgresAttachmentRepository,
     PostgresAttemptCommands,
-    PostgresAttemptSummaryRepository,
     PostgresAuditLogRepository,
     PostgresAuditRepository,
     PostgresChangeWakes,
     PostgresCommandExecutionQueries,
     PostgresComputeResourceRepository,
-    PostgresContextQueries,
+    PostgresContextInsights,
     PostgresConversationCommands,
+    PostgresConversationContexts,
     PostgresConversationQueries,
     PostgresCredentialQueries,
     PostgresExecutionQueries,
@@ -89,13 +89,13 @@ if TYPE_CHECKING:
         AgentMemoryRepository,
         AttachmentRepository,
         AttemptCommands,
-        AttemptSummaries,
         AuditLogQueries,
         AuditRepository,
         CommandExecutionQueries,
         ComputeResourceRepository,
-        ContextQueries,
+        ContextInsights,
         ConversationCommands,
+        ConversationContexts,
         ConversationQueries,
         CredentialQueries,
         ExecutionQueries,
@@ -186,7 +186,8 @@ class Storage:
         self.model_preferences = PostgresModelPreferenceRepository(pool)
         self.notification_maintenance = PostgresNotificationMaintenanceRepository(pool)
         self.owner_usage: OwnerUsageQueries = PostgresOwnerUsageRepository(pool)
-        self.context_queries: ContextQueries = PostgresContextQueries(pool)
+        self.conversation_contexts: ConversationContexts = PostgresConversationContexts(pool)
+        self.context_insights: ContextInsights = PostgresContextInsights(pool)
         self.command_executions: CommandExecutionQueries = PostgresCommandExecutionQueries(pool)
         self.profiling_control: ProfilingControl = PostgresProfilingControlRepository(pool)
         self.residency: ResidencyRepository = PostgresResidencyRepository(pool)
@@ -218,7 +219,6 @@ class Storage:
         self.execution_queries: ExecutionQueries = PostgresExecutionQueries(pool)
         self.trajectories: Trajectories = PostgresTrajectoryRepository(pool)
         self.trajectory_conversion: TrajectoryConversion = PostgresTrajectoryConversion(pool)
-        self.attempt_summaries: AttemptSummaries = PostgresAttemptSummaryRepository(pool)
 
     def _conversations(self, pool: asyncpg.Pool) -> None:
         """Conversations, their waiting messages, and the named projects that group them."""

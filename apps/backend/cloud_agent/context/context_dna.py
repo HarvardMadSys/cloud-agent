@@ -14,19 +14,19 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from cloud_agent.domain.carried_context import Category  # noqa: TC001 — Pydantic resolves it.
+from cloud_agent.domain.carried_context import Category
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from cloud_agent.context.context_points import RequestPoints
-    from cloud_agent.context.conversation import CarriedText, Sources
+    from cloud_agent.domain.conversation_context import CarriedText, CarriedTexts, Sources
 
 MAX_DNA_REQUESTS = 60
 #: Texts one request's bands list; past it, the earliest are folded into one.
 MAX_DNA_ITEMS = 200
 
-#: A text's key, category and tokens.
+#: A text's category and tokens after its key: ``<span id>:input`` or ``<span id>:output``, or the
+#: id of the turn whose prompt it is.
 Item = tuple[str, Category, int]
 
 
@@ -67,26 +67,20 @@ class _Part:
         return bisect_left(self.texts, before, key=attrgetter("place"))
 
 
-def window_bands(
-    points: RequestPoints,
-    sources: Mapping[int, Sources],
-    texts: Mapping[tuple[int, int], Sequence[CarriedText]],
-    *,
-    capped: bool,
-) -> DnaBands:
-    """The bands of the requests whose ``sources`` were found, by their index.
-
-    ``texts`` are those of each attempt and count of compactions that the sources name.
-    """
-    parts = {key: _Part(found) for key, found in texts.items()}
+def window_bands(read: CarriedTexts) -> DnaBands:
+    """The bands of the requests whose texts were read."""
+    parts = {key: _Part(texts) for key, texts in read.texts.items()}
     return DnaBands(
-        requests=[_bands(points, index, found, parts) for index, found in sources.items()],
-        texts_capped=capped,
+        requests=[
+            _bands(index, read.requests[index].span_id, sources, parts)
+            for index, sources in read.sources.items()
+        ],
+        texts_capped=read.capped,
     )
 
 
 def _bands(
-    points: RequestPoints, index: int, sources: Sources, parts: Mapping[tuple[int, int], _Part]
+    index: int, answer: str, sources: Sources, parts: Mapping[tuple[int, int], _Part]
 ) -> DnaRequest:
     """The last ``MAX_DNA_ITEMS`` of a request's texts, and what the earlier ones add up to."""
     prompts = {turn.job_id: turn for turn in sources.prompts}
@@ -104,10 +98,10 @@ def _bands(
         if turn.job_id in prompts:
             total += turn.prompt_tokens
             if len(kept) < MAX_DNA_ITEMS:
-                kept.insert(0, (f"p{turn.job_id}", "user", turn.prompt_tokens))
+                kept.insert(0, (turn.job_id, "user", turn.prompt_tokens))
     return DnaRequest(
         index=index,
-        span_id=points.requests[index - points.first].span_id,
+        span_id=answer,
         items=kept,
         folded_tokens=total - sum(tokens for _, _, tokens in kept),
     )

@@ -13,13 +13,13 @@ from cloud_agent.ports.admin_tokens import AdminTokenRepository
 from cloud_agent.ports.agent_memory import AgentMemoryRepository
 from cloud_agent.ports.attachments import AttachmentRepository
 from cloud_agent.ports.attempt_commands import AttemptCommands
-from cloud_agent.ports.attempt_summaries import AttemptSummaries
 from cloud_agent.ports.audit import AuditRepository
 from cloud_agent.ports.audit_log import AuditLogQueries
 from cloud_agent.ports.command_executions import CommandExecutionQueries
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
-from cloud_agent.ports.context_queries import ContextQueries
+from cloud_agent.ports.context_insights import ContextInsights
 from cloud_agent.ports.conversation_commands import ConversationCommands
+from cloud_agent.ports.conversation_contexts import ConversationContexts
 from cloud_agent.ports.conversation_queries import ConversationQueries
 from cloud_agent.ports.credential_queries import CredentialQueries
 from cloud_agent.ports.environments import (
@@ -71,13 +71,13 @@ __all__ = [
     "AgentMemoryRepository",
     "AttachmentRepository",
     "AttemptCommands",
-    "AttemptSummaries",
     "AuditLogQueries",
     "AuditRepository",
     "CommandExecutionQueries",
     "ComputeResourceRepository",
-    "ContextQueries",
+    "ContextInsights",
     "ConversationCommands",
+    "ConversationContexts",
     "ConversationQueries",
     "CredentialQueries",
     "EnvironmentBindingRepository",

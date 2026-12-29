@@ -12,7 +12,7 @@ from cloud_agent_shared.text_tokens import estimate_from_counts
 from cloud_agent_shared.trajectory.facts import is_count, is_name
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, Sequence
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -29,18 +29,25 @@ class RequestPrefix:
     tools: tuple[tuple[str, int, int], ...] = ()
 
 
-def main_prefix(prefixes: Iterable[RequestPrefix]) -> RequestPrefix | None:
+def read_prefixes(told: Iterable[Any]) -> list[RequestPrefix]:
+    """The different prefixes that ``request_prefix`` events tell of, in order."""
+    found: dict[str, RequestPrefix] = {}
+    for prefix in filter(None, map(_read_prefix, told)):
+        found.setdefault(prefix.fingerprint, prefix)
+    return list(found.values())
+
+
+def main_prefix(prefixes: Sequence[RequestPrefix]) -> RequestPrefix | None:
     """The prefix of the conversation's own agent among those of an attempt, in order.
 
     It is the first that offers tools, else the first. Titles and summaries offer no tools, and a
     delegated agent's prefix comes later.
     """
-    listed = list(prefixes)
-    return next((prefix for prefix in listed if prefix.tool_count), listed[0] if listed else None)
+    offering = (prefix for prefix in prefixes if prefix.tool_count)
+    return next(offering, prefixes[0] if prefixes else None)
 
 
-def read_prefix(told: Any) -> RequestPrefix | None:
-    """The prefix that a ``request_prefix`` event tells of, or None if it is no such report."""
+def _read_prefix(told: Any) -> RequestPrefix | None:
     if not isinstance(told, dict) or not is_name(told.get("fp")):
         return None
     system, tools = (_part(told.get(name)) for name in ("system", "tools"))
