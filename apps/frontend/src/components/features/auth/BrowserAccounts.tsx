@@ -4,7 +4,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
-import { Button } from '@/components/ui/Button';
+import { Button, buttonClass } from '@/components/ui/Button';
 import {
   listBrowserAccounts,
   removeBrowserAccount,
@@ -91,13 +91,12 @@ export function BrowserAccounts() {
                   </Button>
                 )}
                 {!account.signed_in && (
-                  <Link className="ui-button ui-button-secondary" href="/login?add=1">
+                  <Link className={buttonClass('secondary')} href="/login?add=1">
                     {t('account.login')}
                   </Link>
                 )}
-                <button
-                  className="ui-button ui-button-secondary ui-button-held"
-                  aria-disabled={busy !== false}
+                <Button
+                  held={busy !== false}
                   onClick={() =>
                     void run(async () => {
                       await removeBrowserAccount(account.id);
@@ -108,7 +107,7 @@ export function BrowserAccounts() {
                   }
                 >
                   {t('accounts.remove')}
-                </button>
+                </Button>
               </div>
             </li>
           ))}
@@ -120,14 +119,13 @@ export function BrowserAccounts() {
             {t('accounts.full', { count: accounts?.max_accounts ?? 5 })}
           </p>
         ) : (
-          <Link className="ui-button ui-button-secondary" href="/login?add=1">
+          <Link className={buttonClass('secondary')} href="/login?add=1">
             {t('accounts.add')}
           </Link>
         )}
         {accounts && accounts.accounts.length > 0 && (
-          <button
-            className="ui-button ui-button-secondary ui-button-held"
-            aria-disabled={busy !== false}
+          <Button
+            held={busy !== false}
             onClick={() =>
               void run(async () => {
                 await signOutEverywhereHere();
@@ -139,7 +137,7 @@ export function BrowserAccounts() {
             }
           >
             {t('accounts.signOutAll')}
-          </button>
+          </Button>
         )}
       </div>
     </AccountFrame>

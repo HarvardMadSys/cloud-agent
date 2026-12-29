@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/Badge';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useState } from 'react';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import {
   CHECK_LIMIT,
   CONNECTION_CHANGED,
@@ -66,17 +67,16 @@ function OfferedRow({ model, isNew, adding, disabled, focus, compact, onAdd }: R
   const t = useT();
   const busy = adding === model;
   const button = (
-    <button
-      type="button"
+    <Button
       data-focus={focus}
       aria-label={t(busy ? 'connections.kept.adding' : 'connections.kept.add', { model })}
-      className={`ui-button ui-button-secondary shrink-0 ui-button-held [@media(pointer:coarse)]:min-h-11 ${compact ? 'ml-auto min-h-6 py-0' : 'min-h-8'}`}
+      className={`shrink-0 [@media(pointer:coarse)]:min-h-11 ${compact ? 'ml-auto min-h-6 py-0' : 'min-h-8'}`}
       disabled={disabled}
-      aria-disabled={adding !== false}
+      held={adding !== false}
       onClick={onAdd}
     >
       {t(busy ? 'connections.kept.addingShort' : 'connections.kept.addShort')}
-    </button>
+    </Button>
   );
   if (!compact) {
     return (
