@@ -396,6 +396,14 @@ def build_headers(config: RemoteTransportConfig, *, body: bool) -> dict[str, str
     return merge_headers(headers, _auth_headers(config))
 
 
+@dataclass
+class _Dialled:
+    """Where the connections of one HTTP client may lead, and the policy that last allowed it."""
+
+    allowed_by: EgressPolicy | None = None
+    addresses: set[str] = field(default_factory=set)
+
+
 class StreamableHttpTransport:
     """One MCP connection over Streamable HTTP; :func:`connect_streamable` opens its session."""
 
@@ -413,9 +421,10 @@ class StreamableHttpTransport:
         self._next_id = 0
         #: Set once :meth:`terminate` starts: no request leaves after that.
         self._closed = False
-        #: The policy that last allowed the server's address, and each address it was dialled at.
-        self._allowed_by: EgressPolicy | None = None
-        self._addresses: set[str] = set()
+        #: Shared, as the client is, with the transport that agrees a new session.
+        self._dialled = _Dialled()
+        #: Set once the policy has come to refuse the server, which ends the calls that still run.
+        self._refused = False
         #: Held while a new session replaces one the server ended.
         self._replacing = asyncio.Lock()
         #: A renewed secret that the server has not yet taken in the session it did not open.
@@ -461,29 +470,33 @@ class StreamableHttpTransport:
 
     async def _guard(self) -> None:
         """Check the endpoint and the addresses it resolves to before dialling it."""
-        endpoint, policy = self._config.endpoint, self._config.policy()
-        if self._addresses and policy != self._allowed_by:
+        endpoint, policy, dialled = self._config.endpoint, self._config.policy(), self._dialled
+        if dialled.addresses and policy != dialled.allowed_by:
             # A connection the client keeps open stays at its address when the name moves to another.
             try:
-                check_addresses(endpoint.host, self._addresses, policy)
+                check_addresses(endpoint.host, dialled.addresses, policy)
             except EndpointRejected as exc:
                 raise TransportError(str(exc), kind=exc.kind) from exc
         await guard_target(endpoint.url, policy, origin=endpoint.origin)
-        self._allowed_by = policy
-        self._addresses.update(pinned_addresses(endpoint.host))
+        if policy != self._config.policy():
+            # It changed during the lookup.
+            return await self._guard()
+        dialled.allowed_by = policy
+        dialled.addresses.update(pinned_addresses(endpoint.host))
 
     async def refused_by_policy(self) -> bool:
         """Whether the policy has changed since it allowed the server's address, and refuses it now.
 
         A failed lookup says nothing about the policy.
         """
-        if self._allowed_by in (None, self._config.policy()):
+        self._refused = False
+        if self._dialled.allowed_by in (None, self._config.policy()):
             return False
         try:
             await self._guard()
         except TransportError as exc:
-            return exc.kind == "blocked_target"
-        return False
+            self._refused = exc.kind == "blocked_target"
+        return self._refused
 
     async def _drain_sse(
         self,
@@ -557,6 +570,13 @@ class StreamableHttpTransport:
                     return await self._exchange(call, params, input_schema)
             except TimeoutError as exc:
                 raise TransportError(call.overdue()) from exc
+            except TransportError as exc:
+                if not (self._refused and self._closed):
+                    raise
+                raise TransportError(
+                    "an administrator no longer allows connections to this server's address",
+                    kind="blocked_target",
+                ) from exc
         except BaseException as exc:
             if not call.running:
                 raise
@@ -623,6 +643,7 @@ class StreamableHttpTransport:
                 replace(self._config, session_id=None, protocol_version=""), self._client
             )
             fresh.stateless = False
+            fresh._dialled = self._dialled
             try:
                 await _handshake(fresh)
             except JsonRpcError as exc:
