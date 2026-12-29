@@ -300,14 +300,15 @@ def test_a_ticket_does_not_need_the_last_ones_record(host: Host) -> None:
 
 def test_a_slot_that_cannot_start_does_not_use_up_githubs_patience(host: Host) -> None:
     host.record("1", 400, age=0)
-    started = time.monotonic()
+    stamped = json.loads((host.tickets / "1/runner.json").read_text())["created"]
     assert host.run("ticket", "1", CI_VM_RETRY_SECONDS="1").returncode == 0
-    assert time.monotonic() - started > 1.5
+    # Twice the retry after the last one, however long ago that was when the script started.
+    assert time.time() - stamped > 1.9
     # One whose last VM did some work gets the next at once.
-    host.record("2", 401, age=3)
+    host.record("2", 401, age=41)
     started = time.monotonic()
-    assert host.run("ticket", "2", CI_VM_RETRY_SECONDS="1").returncode == 0
-    assert time.monotonic() - started < 1.5
+    assert host.run("ticket", "2", CI_VM_RETRY_SECONDS="20").returncode == 0
+    assert time.monotonic() - started < 20
 
 
 # ── Replacing VMs that outlive their job ─────────────────────────────────

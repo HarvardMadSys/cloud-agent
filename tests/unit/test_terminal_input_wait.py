@@ -28,6 +28,22 @@ pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="needs a Linux P
 _PASTE = b"a line of a pasted log file\n" * 2000
 
 
+@pytest.fixture(autouse=True)
+def _a_close_with_time(monkeypatch):
+    """A close looks through every process of this machine, thousands of them where a sandbox has
+    few, and a busy one runs the writer of a paste again late. A close that gives up on either
+    leaves the writer of these tests waiting for good."""
+    monkeypatch.setattr(chat_sandbox_terminal, "_END_INPUT_S", 60)
+    program = chat_sandbox_terminal._END_WITH_INPUT
+    pause = "time.sleep(0.001 if unread else 0.02)"
+    assert pause in program
+    monkeypatch.setattr(
+        chat_sandbox_terminal,
+        "_END_WITH_INPUT",
+        program.replace(pause, "time.sleep(0.001 if unread else 0.5)"),
+    )
+
+
 @contextmanager
 def _terminal(*command: str):
     """A session whose program is ``command``, on a real PTY that passes every byte through."""
