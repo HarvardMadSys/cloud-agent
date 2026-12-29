@@ -381,6 +381,24 @@ Feature areas such as `context/`, `environment/`, `fork/`, `goal/`, `mcp/` and
 `types.ts`, the job and conversation records, the read and push providers, and
 the job page. Tests sit next to the module they test.
 
+An import goes down this order, or to a folder of the same layer from which no
+import leads back:
+
+```text
+app        routes and the admin console
+screens    task page, sidebar, settings, usage, teams, sign-in, landing
+parts      composer, conversation, trajectory, workspace and the like
+task       task records and reads that several parts share
+ui         controls, without feature code
+platform   API client, session, text, theme, browser storage
+```
+
+`src/config/layers.json` in the web app lists the folders of each layer and the
+imports that were against the order when it was introduced. The test beside it
+fails on a new one and on a line that is no longer needed. Do not add to the
+list: move what both sides need to a lower layer, or pass it in. A feature has
+no index file, so that a page loads only the modules it names.
+
 `components/features/agents/JobDetail.tsx` composes the job page from the
 modules under `job-detail/`:
 

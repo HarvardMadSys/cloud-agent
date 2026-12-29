@@ -221,7 +221,7 @@ export function McpImportStep({
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"
-          className="block w-full resize-y bg-transparent p-4 font-mono text-xs leading-6 text-gray-900 outline-none focus:ring-2 focus:ring-inset focus:ring-focus dark:text-gray-100"
+          className="block w-full resize-y bg-transparent p-4 font-mono text-xs leading-6 text-gray-900 max-md:[@media(pointer:coarse)]:text-base outline-none focus:ring-2 focus:ring-inset focus:ring-focus dark:text-gray-100"
         />
       </div>
       <p className="mt-2 text-xs text-secondary">{t('mcpAdd.json.formats')}</p>

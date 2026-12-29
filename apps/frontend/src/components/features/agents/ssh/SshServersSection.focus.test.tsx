@@ -103,6 +103,17 @@ it('gives focus back to Manage when a delete is refused and its question closes'
   expect(screen.getByRole('button', { name: 'Manage gpu' })).toHaveFocus();
 });
 
+it('takes a refused delete away once Retry has read the servers again', async () => {
+  await show(server('gpu'));
+  vi.mocked(deleteSshServer).mockRejectedValueOnce(new Error('The server could not be deleted.'));
+  press(within(askToDelete('gpu')).getByRole('button', { name: 'Delete' }));
+  press(await screen.findByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(listSshServers).toHaveBeenCalledTimes(2);
+  expect(deleteSshServer).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: 'Manage gpu' })).toBeInTheDocument();
+});
+
 it('keeps Check connection in reach while the server’s key is changed, and a press then opens nothing', async () => {
   await show(server('gpu'));
   const rotating = held<SshServerApi>();
