@@ -203,6 +203,8 @@ test.describe('on a phone', () => {
       expect(box.width).toBeGreaterThanOrEqual(44);
       expect(box.x + box.width).toBeLessThanOrEqual(390);
     }
+    // The search has a line of its own, wide enough to read an email in.
+    expect((await page.locator('[data-search-field]').boundingBox())!.width).toBeGreaterThan(300);
   });
 });
 
@@ -243,6 +245,49 @@ test('the Overview’s addresses show exactly the turns it counted', async ({ pa
   expect(state).toBe('running');
   expect(Date.parse(window.until) - Date.parse(window.since)).toBe(365 * 86_400_000);
   await expect(page.getByLabel('Period')).toHaveText('Last year');
+});
+
+test('Back from a turn is at its row again, in a list of several pages', async ({ page }) => {
+  // The row opened is on the fourth page.
+  const all = Array.from({ length: 200 }, (_, at) => ({
+    ...run,
+    id: at === 170 ? run.id : `ajob_${at}`,
+    title: `Turn of task ${at}`,
+  }));
+  await page.route('**/api/admin/agent/runs?*', (route) => {
+    const from = Number(new URL(route.request().url()).searchParams.get('cursor') ?? 0);
+    return route.fulfill({
+      json: {
+        runs: all.slice(from, from + 50),
+        next_cursor: from + 50 < all.length ? String(from + 50) : null,
+        since: iso(now - 7 * 86_400_000),
+        until: iso(now),
+      },
+    });
+  });
+  const turns = page.getByRole('table', { name: 'Turns' }).getByRole('rowheader');
+  await page.goto('/admin/activity?level=turns&days=7&state=failed');
+  for (const count of [100, 150, 200]) {
+    await page.getByRole('button', { name: 'Show more turns' }).click();
+    await expect(turns).toHaveCount(count);
+  }
+  const opened = page.getByRole('link', { name: 'Turn of task 170' });
+  await opened.scrollIntoViewIfNeeded();
+  const before = (await opened.boundingBox())!.y;
+  await opened.click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Turn 1' })).toBeVisible();
+
+  const again = page.waitForResponse((answer) => answer.url().includes('cursor=150'));
+  await page.goBack();
+  await expect(opened).toBeFocused();
+  expect(Math.abs((await opened.boundingBox())!.y - before)).toBeLessThan(2);
+  await again;
+  await expect(turns).toHaveCount(200);
+  await expect(opened).toBeFocused();
+  expect(Math.abs((await opened.boundingBox())!.y - before)).toBeLessThan(2);
+  // `j` goes on from there.
+  await page.keyboard.press('j');
+  await expect(page.getByRole('link', { name: 'Turn of task 171' })).toBeFocused();
 });
 
 test.describe('beside the task list at 1,100px', () => {

@@ -335,6 +335,23 @@ describe('what the tasks are held to', () => {
     ).toBeInTheDocument();
   });
 
+  it('names the turn that a filter found, where the task has another result by now', async () => {
+    context.query = 'days=7&state=failed';
+    vi.mocked(getAdminConversations).mockResolvedValue(
+      page([
+        conversation({ last_matching_turn_at: new Date(Date.now() - 3 * 3_600_000).toISOString() }),
+        conversation({ thread_id: 'thread-2', title: 'Fails now', latest_turn_state: 'failed' }),
+      ]),
+    );
+    render(<ActivityPage />);
+    const result = async (name: string) => {
+      const row = (await screen.findByRole('link', { name })).closest('tr')!;
+      return within(row).getAllByRole('cell')[1];
+    };
+    expect(await result('Fix login')).toHaveTextContent(/^DoneFailed turn 3h ago$/i);
+    expect(await result('Fails now')).toHaveTextContent(/^Failed$/i);
+  });
+
   it('goes along to the turns and back', async () => {
     render(<ActivityPage />);
     await screen.findByRole('link', { name: 'Fix login' });

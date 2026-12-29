@@ -14,10 +14,10 @@ const NEXT_ROWS = 10;
  * already in the table, with `RowRoom` in place of its cells, so the table has its full height and
  * number of rows from the start. The caller memoizes its row, so that a step draws only the rows it
  * adds, and keeps the `<tr>` itself: a `<tr>` put in or taken out restyles the whole table. Another
- * `set` starts again with a screenful.
+ * `set` starts again with a screenful. The first rows drawn go past `to`, the row to return to.
  */
-export function useRowSteps(total: number, set = 0): number {
-  const [drawn, setDrawn] = useState(FIRST_ROWS);
+export function useRowSteps(total: number, set = 0, to = -1): number {
+  const [drawn, setDrawn] = useState(Math.max(FIRST_ROWS, to + NEXT_ROWS));
   const [started, setStarted] = useState(set);
   if (started !== set) {
     setStarted(set);
