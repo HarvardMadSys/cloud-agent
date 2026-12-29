@@ -18,16 +18,12 @@ from tests.support.owners import launch_connection
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient as ControlPlaneClient,
 )
-from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_TMPFS_ROOT,
-    MEMBER_UID_BASE,
-    ChatSandboxManager,
-    ChatSandboxSpec,
-)
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_members import (
     MEMBER_REAPER_TARGET,
     member_inference_env_path,
 )
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_TMPFS_ROOT, MEMBER_UID_BASE
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
 from cloud_agent_host.sandbox_browser import LAUNCHER
 from cloud_agent_host.sandbox_manager_client import (
