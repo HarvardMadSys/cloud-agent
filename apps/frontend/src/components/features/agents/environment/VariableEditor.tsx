@@ -4,6 +4,7 @@ import { Disclosure } from '@/components/ui/Disclosure';
 import { useState } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { Disclosing } from '@/components/ui/Disclosing';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Select } from '@/components/ui/Select';
@@ -206,9 +207,9 @@ export function VariableEditor({
                 {v.secret ? '••••••' : v.value}
               </span>
               <span className="text-xs text-secondary">{t('environment.fromGlobal')}</span>
-              <button
-                type="button"
-                className="ui-button ui-button-ghost text-xs"
+              <Button
+                look="ghost"
+                className="text-xs"
                 onClick={() =>
                   onChange([
                     ...values,
@@ -223,15 +224,13 @@ export function VariableEditor({
                 }
               >
                 {t('environment.overrideHere')}
-              </button>
+              </Button>
             </div>
           ))}
         </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          className="ui-button ui-button-secondary"
+        <Button
           onClick={() =>
             onChange([
               ...values,
@@ -241,7 +240,7 @@ export function VariableEditor({
         >
           <span aria-hidden="true">+</span>
           {t('environment.addVariable')}
-        </button>
+        </Button>
         <Disclosure className="text-xs text-secondary" summary={t('environment.rules')}>
           <ul className="mt-2 max-w-md list-disc space-y-1 pl-4">
             <li>{t('environment.variablesHint')}</li>

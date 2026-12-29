@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import {
   createSshServer,
   updateSshServer,
@@ -11,7 +12,6 @@ import {
 import { useAction } from '@/lib/useAction';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { FormField } from '@/components/ui/FormField';
-import { BUTTON, PRIMARY } from './sshStyles';
 import { ErrorText } from '@/components/ui/ErrorText';
 
 /** Changing how to reach a server sends it back to checking. */
@@ -63,17 +63,12 @@ export function SshServerDialog({
       }}
       footer={
         <>
-          <button type="button" onClick={onClose} disabled={busy} className={BUTTON}>
+          <Button onClick={onClose} disabled={busy}>
             {t('ssh.cancel')}
-          </button>
-          <button
-            type="submit"
-            aria-disabled={busy}
-            aria-busy={busy}
-            className={`${PRIMARY} ui-button-held`}
-          >
+          </Button>
+          <Button type="submit" look="primary" busy={busy}>
             {t('ssh.save')}
-          </button>
+          </Button>
         </>
       }
     >
