@@ -42745,6 +42745,29 @@
             }
           },
           {
+            "description": "Why `force` ends them: `gone` for a host that has neither registered nor reported for 10 minutes, `now` while its removal is under way, `deployment` while a deployment holds it. 409 refuses it when that does not hold. Without a reason, one of the first two must.",
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "gone",
+                    "now",
+                    "deployment"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Why `force` ends them: `gone` for a host that has neither registered nor reported for 10 minutes, `now` while its removal is under way, `deployment` while a deployment holds it. 409 refuses it when that does not hold. Without a reason, one of the first two must.",
+              "title": "Reason"
+            }
+          },
+          {
             "description": "Leave sandboxes that cannot move on the host; otherwise 409 refuses it.",
             "in": "query",
             "name": "allow_unmoved",

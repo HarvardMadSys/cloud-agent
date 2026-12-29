@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from datetime import datetime
     from uuid import UUID
 
+    from cloud_agent.domain.host_pool import ForceReason
     from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 
@@ -419,12 +420,18 @@ class HostPoolRepository(Protocol):
         ...
 
     async def remove_host(
-        self, *, host: str, force: bool = False, allow_unmoved: bool = False
+        self,
+        *,
+        host: str,
+        force: bool = False,
+        reason: ForceReason | None = None,
+        allow_unmoved: bool = False,
     ) -> str:
         """Take a host out of the pool, moving its groups out first when they can.
 
         Returns ``"ok"``, ``"unknown"``, ``"fenced"``, ``"moving_out"``,
-        ``"draining"``, ``"no_move_target"``, ``"cannot_move"`` or ``"busy"``.
+        ``"draining"``, ``"no_move_target"``, ``"cannot_move"``, ``"busy"``, or for a refused
+        ``force`` ``"still_reporting"``, ``"not_removing"`` or ``"not_held"``.
 
         A stopped group its checkpoint covers moves on revocation. When other
         groups can move -- checkpoints work, another host would restore them,
@@ -459,6 +466,11 @@ class HostPoolRepository(Protocol):
         already-queued descendants instead. An environment run fails once its
         lease lapses, which only its host's credential renews. Covered stopped
         groups still move.
+
+        ``reason`` says why, and is checked under the host's lock, since the host may
+        have changed after the administrator looked: ``"gone"`` needs a host that has
+        not reported for ``RECLAIMED_QUIET_SECONDS``, ``"now"`` a removal under way and
+        ``"deployment"`` an active drain fence. Without one, either of the first two.
 
         A removal deletes the enrollment tokens issued for the host's name
         (``cancel_enroll_tokens``), when it is requested and again when the
