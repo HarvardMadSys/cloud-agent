@@ -14,14 +14,14 @@ import { ERROR_MESSAGES, getErrorMessage } from '@/lib/utils/errors';
 import { SshCheckDialog } from './SshCheckDialog';
 import { WAITING } from './sshStyles';
 import { SshServerDialog } from './SshServerDialog';
-import { SettingsPage } from '@/components/features/settings/SettingsPage';
-import { sshServers } from '@/components/features/settings/settingsReads';
+import { SettingsPage } from '@/components/ui/SettingsPage';
+import { sshServers } from '@/components/features/agents/accountReads';
 import {
   SettingsGroup,
   SettingsLoading,
   SettingsRow,
   SettingsSection,
-} from '@/components/features/settings/layout';
+} from '@/components/ui/SettingsRows';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import '@/lib/i18n/dictionaries/sshServers';

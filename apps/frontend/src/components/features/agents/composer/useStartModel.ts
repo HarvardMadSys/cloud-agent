@@ -7,7 +7,7 @@ import {
   sameChoice,
   type ModelChoice,
 } from './modelSource';
-import { modeRuntimes, sourceMode } from './providedModels';
+import { modeRuntimes, sourceMode } from '@/components/features/agents/models/providedModels';
 
 /** What New task starts on until the owner picks. */
 export interface StartModel {

@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
-import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { announce } from '@/lib/announce';

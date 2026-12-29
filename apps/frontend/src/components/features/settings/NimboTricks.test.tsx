@@ -9,7 +9,7 @@ import {
 } from '@/components/features/agents/composer/nimbo/found';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import '@/lib/i18n/dictionaries/nimbo';
-import { SettingsGroup } from './layout';
+import { SettingsGroup } from '@/components/ui/SettingsRows';
 import { NimboTricks } from './NimboTricks';
 
 /** Every trick but the weather, which is one only for an account that can meet it. */

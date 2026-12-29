@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { ModelEffortOfferApi } from '@/lib/api/agents';
-import { AUTO_EFFORT, effortLabel } from './effort';
+import { AUTO_EFFORT, effortLabel } from '@/components/features/agents/models/effort';
 import { autoOnlyNote } from './EffortPicker';
 import { NewModelsSection } from './NewModelsSection';
 import { PickerList } from './PickerList';

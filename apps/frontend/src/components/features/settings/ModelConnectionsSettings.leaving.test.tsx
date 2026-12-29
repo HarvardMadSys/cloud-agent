@@ -11,7 +11,7 @@ import { createModelAccount } from '@/lib/api/modelSetup';
 import { APIError } from '@/lib/utils/errors';
 import { held } from '@/test/heldRequest';
 import { connectionList, modelConnection } from '@/test/modelConnections';
-import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
+import { announceModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
 import { leaveFor } from '../agents/githubAccess';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 

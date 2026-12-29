@@ -10,7 +10,7 @@ import type { useAttachments } from '../attachments/useAttachments';
 import { useFileDrop } from '../attachments/useFileDrop';
 import { ComposerSendButton, ComposerTextarea } from '../composer/ConversationComposer';
 import { useDraftTextBox, type ComposerDraftStore } from '../composer/useComposerDraft';
-import type { useOfferedEffort } from '../composer/effort';
+import type { useOfferedEffort } from '@/components/features/agents/models/effort';
 import { EffortPicker } from '../composer/EffortPicker';
 import { choiceLabel, type ModelChoice, type turnModelPicker } from '../composer/modelSource';
 import { Picker } from '../composer/Picker';
