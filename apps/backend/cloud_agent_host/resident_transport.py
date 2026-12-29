@@ -87,6 +87,7 @@ from cloud_agent_host.runtimes.codex.fork_state import CODEX_REBASE_ROLLOUT_PATH
 from cloud_agent_host.runtimes.live import get_driver, member_launch
 from cloud_agent_host.session_lifecycle import resident_start_deadline
 from cloud_agent_host.subscription_sign_in import member_login_dir, require_signed_in
+from cloud_agent_shared.log_context import LogIds
 from cloud_agent_shared.model_connections import is_operator_connection_id
 from cloud_agent_shared.plugins import validate_sandbox_plugins
 from cloud_agent_shared.runtime_catalog import runtime_forks
@@ -882,6 +883,7 @@ class ResidentTransportFactory:
             ),
             runtime_version=launch.runtime_version,
             secrets=launch_secrets(launch),
+            log_ids=LogIds(thread_id=launch.thread_id, sandbox_id=spec.sandbox_id),
         )
 
     def fork_native(

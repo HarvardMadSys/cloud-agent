@@ -31,6 +31,7 @@ from cloud_agent_host.session_lifecycle import (
     resident_start_timeout_s,
 )
 from cloud_agent_host.shared_client import SharedClient
+from cloud_agent_shared import log_context
 from cloud_agent_shared.contract.call import REFUSAL_HEADER, NoFields
 from cloud_agent_shared.contract.manager_host import (
     APPLY_ARCHIVE_SETTINGS,
@@ -300,6 +301,11 @@ _SANDBOX_MANAGER_LIMITS = httpx.Limits(
 _SUPERVISOR = "shared Session Supervisor"
 
 
+def _name_its_work(request: httpx.Request) -> None:
+    """Give the sandbox manager the ids of the work this request belongs to, for its log."""
+    request.headers.update(log_context.request_headers())
+
+
 class SandboxManagerClient:
     """Use the sandbox manager credential without ever exposing it to a chat container."""
 
@@ -309,6 +315,7 @@ class SandboxManagerClient:
             timeout=timeout,
             headers={"X-Agent-Workspace-Token": token},
             limits=_SANDBOX_MANAGER_LIMITS,
+            event_hooks={"request": [_name_its_work]},
         )
 
     def ready(self) -> bool:
