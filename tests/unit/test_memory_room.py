@@ -33,8 +33,15 @@ class Host:
     def __init__(self, root: Path, monkeypatch: pytest.MonkeyPatch, *, total: int) -> None:
         self.root, self.total = root, total
         self.shm: tuple[int, int] | None = (total // 2, total // 2)
+        #: Who made the directory the host's ``/dev/shm`` is read through.
+        self.shm_owner = 0
         self.available(total)
-        real = os.statvfs
+        real, real_stat = os.statvfs, os.stat
+
+        def stat(path: Any, **options: Any) -> Any:
+            if path != root / memory_room.SHM_DIR:
+                return real_stat(path, **options)
+            return SimpleNamespace(st_uid=self.shm_owner)
 
         def statvfs(path: Any) -> Any:
             if Path(path) != root / memory_room.SHM_DIR:
@@ -45,6 +52,7 @@ class Host:
             # Root keeps no blocks for itself on a tmpfs, and the page is the block.
             return SimpleNamespace(f_frsize=4096, f_blocks=size // 4096, f_bavail=free // 4096)
 
+        monkeypatch.setattr(memory_room.os, "stat", stat)
         monkeypatch.setattr(memory_room.os, "statvfs", statvfs)
         monkeypatch.setattr(host_capacity, "DEFAULT_PROC_ROOT", str(root))
 
@@ -67,6 +75,11 @@ def test_kata_guests_run_out_of_dev_shm_while_the_server_has_memory_left(host: H
     assert short is not None and "/dev/shm" in short.name and short.available_mib == 1024
     # A container of the shared kernel takes nothing from there.
     assert MemoryProbe(kata=False).short(NEW_SANDBOX_BYTES) is None
+
+
+def test_dev_shm_is_not_read_through_what_another_user_put_there(host: Host) -> None:
+    host.shm, host.shm_owner = (GIB, 8 * GIB), 1000
+    assert MemoryProbe(kata=True).short(NEW_SANDBOX_BYTES) is None
 
 
 def test_a_server_can_run_out_of_memory_before_dev_shm(host: Host) -> None:

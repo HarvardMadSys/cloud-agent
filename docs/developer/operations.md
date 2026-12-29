@@ -3853,9 +3853,11 @@ last two minutes is stopped only for a start that finds no older one, and one wi
 services from its environment's start script only after all others. The sandbox
 manager logs each stop as `shared_chat_stopped_for_memory`.
 
-A stop that returns no memory is logged as `shared_chat_memory_not_returned`:
-something else on the server holds it. No idle sandbox is then stopped early for
-ten minutes, or for one minute if a start needs the room.
+A stop that returns no memory is logged as `shared_chat_memory_not_returned`.
+After two in a row something else on the server holds the memory, and early stops
+pause: for 30 seconds, then twice as long after each further one, up to ten
+minutes, or one minute if a start needs the room. A pause ends early when the
+free memory falls further.
 
 If less than 2 GiB is left all the same, the runner takes no new sandbox until
 3 GiB is free, as it does below the storage reserve. The Servers page gives the

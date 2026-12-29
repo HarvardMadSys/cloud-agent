@@ -355,24 +355,56 @@ def test_a_sweep_leaves_a_sandbox_alone_that_was_just_used(server: Server) -> No
 class Leak(Probe):
     """Something else takes whatever a stopped sandbox gives back."""
 
+    left = GIB
+
     def rooms(self) -> list[MemoryRoom]:
-        return [MemoryRoom("memory", GIB, self.host.size)]
+        return [
+            MemoryRoom("memory", self.left, self.host.size),
+            MemoryRoom("another", 8 * GIB, 8 * GIB),
+        ]
 
 
-def test_idle_sandboxes_are_kept_when_stopping_one_returns_no_memory(
-    short: Server, monkeypatch: pytest.MonkeyPatch
+def test_fewer_and_fewer_sandboxes_are_stopped_when_that_returns_no_memory(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(short.supervisor._memory, "_probe", Leak(short.host))
+    server = Server(64 * GIB)
+    leak = Leak(server.host)
+    monkeypatch.setattr(server.supervisor._memory, "_probe", leak)
     monkeypatch.setattr(memory_relief, "MEMORY_RETURN_S", 0.0)
-    for _ in range(20):
+    monkeypatch.setattr(server.supervisor._lifecycle, "make_room", lambda _wait_until: None)
+    for index in range(20):
+        server.chat(f"athr_{index}")
+    server.now += memory_relief.RECENT_S
+    began, stopped_at = server.now, []
+    while server.now < began + 500:
+        stopped_at += [server.now - began] * len(server.supervisor.sweep())
+        server.now += 5
+    assert stopped_at == [0, 5, 35, 95, 215, 455]
+    # What else holds the memory took more, so it is worth another try.
+    assert server.supervisor.sweep() == []
+    leak.left -= GIB // 2
+    assert len(server.supervisor.sweep()) == 1
+    assert server.supervisor.sweep() == []
+    # A start waits less long.
+    server.now += memory_relief.MAX_START_PAUSE_S
+    server.supervisor._memory.before_start(None)
+    assert len(server.host.stopped) == len(stopped_at) + 2
+    server.supervisor.close()
+
+
+def test_memory_that_another_program_takes_after_a_stop_does_not_end_the_stops(
+    short: Server,
+) -> None:
+    """A sandbox that starts between two sweeps takes what the first one's stop returned."""
+    short.host.size -= GIB // 2
+    assert [stopped.thread_id for stopped in short.supervisor.sweep()] == ["athr_a"]
+    short.host.size -= GIB
+    for _ in range(4):
         short.now += 5
         short.supervisor.sweep()
-        short.supervisor._memory.before_start(None)
-    # One by the first sweep, and one by a start a minute later.
-    assert short.host.stopped == ["athr_a", "athr_b"]
-    short.now += memory_relief.FRUITLESS_SWEEP_S
-    short.supervisor.sweep()
     assert short.host.stopped == ["athr_a", "athr_b", "athr_c"]
+    short.chat("athr_new")
+    assert "athr_new" in short.running()
 
 
 def test_what_a_start_script_runs_ends_last_and_a_capture_is_waited_for(short: Server) -> None:
@@ -386,9 +418,9 @@ def test_what_a_start_script_runs_ends_last_and_a_capture_is_waited_for(short: S
     assert short.host.stopped == ["athr_c", "athr_d", "athr_e", "athr_f", "athr_a"]
 
 
-@pytest.mark.parametrize(("left_s", "stops"), [(memory_relief.STOP_S - 1, 0), (15.0, 1)])
-def test_no_stop_begins_that_could_outlast_the_starts_own_deadline(
-    short: Server, monkeypatch: pytest.MonkeyPatch, left_s: float, stops: int
+@pytest.mark.parametrize(("left_s", "stops"), [(0.0, 1), (15.0, 1), (None, 3)])
+def test_a_start_stops_one_sandbox_however_near_its_deadline_and_then_only_in_time(
+    short: Server, monkeypatch: pytest.MonkeyPatch, left_s: float | None, stops: int
 ) -> None:
     now = [100.0]
     clock = SimpleNamespace(
@@ -398,10 +430,10 @@ def test_no_stop_begins_that_could_outlast_the_starts_own_deadline(
     stop = short.host.stop
 
     def slow_stop(spec: Any, **options: Any) -> Any:
-        now[0] += 6
+        now[0] += 6 if spec.thread_id != "athr_a" or left_s is not None else 1
         return stop(spec, **options)
 
     monkeypatch.setattr(short.host, "stop", slow_stop)
     short.host.size -= 2 * GIB
-    short.supervisor._memory.before_start(100.0 + left_s)
+    short.supervisor._memory.before_start(None if left_s is None else 100.0 + left_s)
     assert len(short.host.stopped) == stops

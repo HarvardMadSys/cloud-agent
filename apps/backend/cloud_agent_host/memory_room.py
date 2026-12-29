@@ -96,6 +96,10 @@ class MemoryProbe:
     @staticmethod
     def _shm(path: Path) -> MemoryRoom | None:
         try:
+            # Any user of the server may write to its /dev/shm, and so may have made this name
+            # before Docker did. What is there then says nothing about the pool.
+            if os.stat(path).st_uid != 0:
+                return None
             read = os.statvfs(path)
         except OSError:
             return None
