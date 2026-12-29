@@ -14,8 +14,8 @@ interface RequestSetters {
   setRuntime: (runtime: string) => void;
   setRepo: (repo: string) => void;
   setUnavailableRepo: (repo: string | null) => void;
-  setRepoPickerFromTask: (fromTask: boolean) => void;
-  setRepoPickerOpen: (open: boolean) => void;
+  /** Asks for a repository where the drafted task has none. */
+  askForRepository: () => void;
 }
 
 /**
@@ -42,8 +42,7 @@ export function useRepositoryRequest({
   setRuntime,
   setRepo,
   setUnavailableRepo,
-  setRepoPickerFromTask,
-  setRepoPickerOpen,
+  askForRepository,
 }: {
   initialRepo: string | undefined;
   config: AgentConfigApi | null;
@@ -66,8 +65,7 @@ export function useRepositoryRequest({
       setRuntime,
       setRepo,
       setUnavailableRepo,
-      setRepoPickerFromTask,
-      setRepoPickerOpen,
+      askForRepository,
     };
     if (provisional) drawnEarly.current = true;
     const before = applied.current;
@@ -98,8 +96,7 @@ export function useRepositoryRequest({
     setRuntime,
     setRepo,
     setUnavailableRepo,
-    setRepoPickerFromTask,
-    setRepoPickerOpen,
+    askForRepository,
   ]);
 }
 
@@ -176,7 +173,7 @@ function applyRequest(
   initialRepo: string | undefined,
   none: string,
   ask: boolean,
-  { setRepo, setUnavailableRepo, setRepoPickerFromTask, setRepoPickerOpen }: RequestSetters,
+  { setRepo, setUnavailableRepo, askForRepository }: RequestSetters,
 ) {
   const incomplete = reposIncomplete(config);
   const available = Boolean(initialRepo && (incomplete || onOffer(config, initialRepo)));
@@ -184,7 +181,6 @@ function applyRequest(
   setUnavailableRepo(initialRepo && !available ? initialRepo : null);
   // Back with a task written and nowhere to run it yet: ask where, as Enter would have.
   if (ask && draft?.task.trim() && !available && config.repos.length > 0) {
-    setRepoPickerFromTask(true);
-    setRepoPickerOpen(true);
+    askForRepository();
   }
 }

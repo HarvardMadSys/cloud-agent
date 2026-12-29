@@ -1,96 +1,95 @@
 'use client';
 
-// Each area reads on its own, so one that fails says so and offers Retry while the rest still show.
+// Each part reads on its own, so one that is slow or fails holds up none of the others.
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { useDrawn } from '@/components/ui/BelowRead';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { RefreshButton } from '@/components/ui/RefreshButton';
+import { RetryNotice } from '@/components/ui/RetryNotice';
+import { useNow } from '@/lib/useNow';
 
-import { useAdminView, useBothViews } from './adminKept';
 import { AdminPage } from './AdminPage';
-import { ReadNotice } from './ReadNotice';
-import { overviewSummary, overviewTopUsers, securityChecks } from './reads/overview';
-import { computeServers, runnerPool } from './reads/servers';
-import { DETAIL_COLUMN } from './console';
-import { serverInventory } from './hosts/format';
-import { currentServers } from './hosts/serverStatus';
+import { DETAIL_COLUMN, FINE_PRINT } from './console';
+import { Outlined } from './outlines';
 import { Attention } from './overview/Attention';
+import { attentionItems } from './overview/attention';
 import { Figures } from './overview/Figures';
+import { LowerParts } from './overview/LowerParts';
 import { OverviewOutline } from './overview/OverviewOutline';
-import { settled } from './overview/OverviewSection';
-import {
-  FailedTurnsSection,
-  PendingApplicationsSection,
-  SensitiveActionsSection,
-  ServersSection,
-  TopUsersSection,
-} from './overview/sections';
 import { SecurityChecklist } from './overview/SecurityChecklist';
-import { Below, Outlined } from './outlines';
-import { AdminRequired } from './shared';
-import { useAdminRead } from './useAdminRead';
+import { useOverview, type OverviewReads } from './overview/useOverview';
+import { ago, AdminRequired, Time } from './shared';
+
+/** The lines of what is known, or null while nothing is and something is still coming. */
+function knownItems(reads: OverviewReads, known: boolean) {
+  const { queue, overview, servers, operations, security, settings, audit } = reads;
+  const items = attentionItems({
+    queue: queue.data,
+    overview: overview.data,
+    servers: servers.data,
+    operations: operations.data,
+    security: security.data,
+    settings: settings.data,
+    audit: audit.data,
+  });
+  return items.length === 0 && !known ? null : items;
+}
 
 export default function AdminOverviewPage() {
   const userId = useAuth().state.user?.id ?? null;
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
-  const overview = useAdminRead(useAdminView(overviewSummary), 0, onDenied);
-  const servers = useAdminRead(
-    useBothViews(useAdminView(computeServers), useAdminView(runnerPool)),
-    0,
-    onDenied,
-  );
-  const topUsers = useAdminRead(useAdminView(overviewTopUsers), 0, onDenied);
-  const security = useAdminRead(useAdminView(securityChecks), 0, onDenied);
-  // The first block sums up these three, so the page is drawn once it has all its lines.
-  const drawn = useDrawn(settled(overview) && settled(servers) && settled(security));
-
-  const listed = useMemo(() => {
-    if (!servers.data) return null;
-    const [inventory, { pool }] = servers.data;
-    return currentServers(inventory, serverInventory(pool.hosts, pool.execution_profile));
-  }, [servers.data]);
+  const { reads, known, sure, problem, refreshing, refresh, hostSettings } = useOverview(onDenied);
+  // The first part has a line for each of these reads, so the page is drawn once it has them all.
+  const drawn = useDrawn(known);
 
   if (denied) return <AdminRequired message="The overview is visible to admins only." />;
-  const serverList = { ...servers, data: listed };
 
   return (
     <AdminPage section="overview">
-      <PageHeader title="Overview" />
+      <PageHeader
+        title="Overview"
+        beside
+        actions={
+          <>
+            <Updated at={reads.overview.data?.generated_at} />
+            <RefreshButton busy={refreshing} onClick={refresh} />
+          </>
+        }
+      />
       <Outlined
         name="admin:overview"
         loading={!drawn}
         label="Loading…"
         outline={<OverviewOutline />}
-        mounted
         className={DETAIL_COLUMN}
       >
-        <Attention overview={overview} servers={serverList} security={security} />
-        <Figures overview={overview} servers={serverList} topUsers={topUsers} security={security} />
-        <ReadNotice
-          error={overview.error}
-          stale={overview.stale}
-          what="applications, failed turns and sensitive actions"
-          onRetry={overview.retry}
-        />
-        {/* Two abreast where each is at least 18rem wide, one under another otherwise. */}
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(18rem,calc((100%_-_3rem)/2))),1fr))] gap-x-12 gap-y-9">
-          <PendingApplicationsSection read={overview} />
-          <FailedTurnsSection read={overview} />
-          <ServersSection read={serverList} />
-          <TopUsersSection read={topUsers} />
-        </div>
-        <Below ready={settled(topUsers)} className={DETAIL_COLUMN}>
-          <SecurityChecklist read={security} />
-          <SensitiveActionsSection
-            read={overview}
-            userId={userId}
-            definitions={servers.data?.[1].pool.host_setting_definitions ?? []}
+        {problem && (
+          <RetryNotice
+            className="text-sm"
+            message={problem.message}
+            label="Try again"
+            onRetry={problem.retry}
           />
-        </Below>
+        )}
+        <Attention items={knownItems(reads, known)} unsure={!sure} />
+        <Figures label="Headline figures" reads={reads} />
+        <LowerParts reads={reads} hostSettings={hostSettings} userId={userId} />
+        <SecurityChecklist read={reads.security} />
       </Outlined>
     </AdminPage>
+  );
+}
+
+function Updated({ at }: { at: string | undefined }) {
+  const now = useNow(at !== undefined);
+  if (at === undefined) return null;
+  return (
+    <span className={FINE_PRINT}>
+      Updated <Time value={at}>{ago(at, now)}</Time>
+    </span>
   );
 }

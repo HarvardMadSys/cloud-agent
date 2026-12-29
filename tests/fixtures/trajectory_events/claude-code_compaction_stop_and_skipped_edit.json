@@ -1,0 +1,27 @@
+{
+  "why": "A compaction with its summary, an edit with nothing to change, and a command that the owner stopped after 5 s.",
+  "runtime": "claude-code",
+  "events": [
+    {"event_type": "lifecycle", "payload": {"phase": "init", "session_id": "s"}, "at": "2026-12-29T12:00:00Z"},
+    {"event_type": "lifecycle", "payload": {"phase": "compact_boundary", "compaction": {"trigger": "auto", "pre_tokens": 1000, "post_tokens": 100}}, "at": "2026-12-29T12:00:02Z"},
+    {"event_type": "lifecycle", "payload": {"phase": "compaction_summary", "text": "Summary: fixed things.", "chars": 22}, "at": "2026-12-29T12:00:02Z"},
+    {"event_type": "tool_use", "payload": {"name": "Edit", "id": "e1", "input": {"file_path": "x"}, "usage": {"input_tokens": 10, "output_tokens": 1}, "usage_id": "m1"}, "at": "2026-12-29T12:00:03Z"},
+    {"event_type": "tool_result", "payload": {"tool_use_id": "e1", "is_error": true, "content": "<tool_use_error>No changes to make: old_string and new_string are exactly the same.</tool_use_error>", "native_tool_status": "skipped"}, "at": "2026-12-29T12:00:04Z"},
+    {"event_type": "tool_use", "payload": {"name": "Bash", "id": "t1", "input": {"command": "sleep 60"}, "usage": {"input_tokens": 10, "output_tokens": 1}, "usage_id": "m2"}, "at": "2026-12-29T12:00:05Z"},
+    {"event_type": "lifecycle", "payload": {"phase": "cancelled_by_owner"}, "at": "2026-12-29T12:00:09Z"},
+    {"event_type": "tool_result", "payload": {"tool_use_id": "t1", "is_error": true, "content": "[Request interrupted by user for tool use]", "native_tool_status": "cancelled"}, "at": "2026-12-29T12:00:10Z"},
+    {"event_type": "error", "payload": {"subtype": "error_during_execution", "text": "", "usage": {"input_tokens": 20, "output_tokens": 2}, "usage_scope": "attempt"}, "at": "2026-12-29T12:00:11Z"}
+  ],
+  "spans": [
+    {"no": 0, "kind": "attempt", "state": "open", "facts": {"input_tokens": 20, "output_tokens": 2, "prompt_tokens": 20, "counted_through": 8}},
+    {"no": 1, "kind": "event", "name": "init", "state": "done", "started_at": "2026-12-29T12:00:00+00:00"},
+    {"no": 2, "kind": "event", "name": "compact_boundary", "state": "done", "started_at": "2026-12-29T12:00:02+00:00"},
+    {"no": 3, "kind": "event", "name": "compaction_summary", "state": "done", "started_at": "2026-12-29T12:00:02+00:00", "output": "Summary: fixed things."},
+    {"no": 4, "kind": "answer", "state": "done", "started_at": "2026-12-29T12:00:03+00:00", "facts": {"response_id": "m1", "input_tokens": 10, "output_tokens": 1, "prompt_tokens": 10}},
+    {"no": 5, "kind": "tool", "name": "Edit", "parent": 4, "state": "done", "started_at": "2026-12-29T12:00:03+00:00", "duration_ms": 1000, "facts": {"call_id": "e1", "status": "skipped"}, "output": "<tool_use_error>No changes to make: old_string and new_string are exactly the same.</tool_use_error>"},
+    {"no": 6, "kind": "answer", "state": "done", "started_at": "2026-12-29T12:00:05+00:00", "duration_ms": 0, "facts": {"response_id": "m2", "input_tokens": 10, "output_tokens": 1, "prompt_tokens": 10}},
+    {"no": 7, "kind": "tool", "name": "Bash", "parent": 6, "state": "stopped", "started_at": "2026-12-29T12:00:05+00:00", "duration_ms": 5000, "facts": {"call_id": "t1", "status": "cancelled"}, "output": "[Request interrupted by user for tool use]"},
+    {"no": 8, "kind": "event", "name": "cancelled_by_owner", "state": "done", "started_at": "2026-12-29T12:00:09+00:00"},
+    {"no": 9, "kind": "event", "name": "error", "state": "stopped", "started_at": "2026-12-29T12:00:11+00:00"}
+  ]
+}

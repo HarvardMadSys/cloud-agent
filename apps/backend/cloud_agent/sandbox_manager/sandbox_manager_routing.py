@@ -309,6 +309,11 @@ async def sandbox_manager_for_job(
     return None
 
 
+def container_not_made(sandbox: Mapping[str, Any]) -> bool:
+    """Whether no host has said yet that it made the group's container."""
+    return sandbox.get("state") in {"provisioning", "starting"} and not sandbox.get("container_id")
+
+
 async def hydrate_shared_sandbox_manager(
     job: Mapping[str, Any],
     sandbox_manager: SandboxManagerClient | None,
@@ -324,6 +329,9 @@ async def hydrate_shared_sandbox_manager(
     if sandbox.get("state") in {"cold", "restoring"}:
         # No container to alias yet: a manager may only recreate it from the restoring turn's
         # checkpoint.
+        return sandbox_manager
+    if container_not_made(sandbox):
+        # The registration would make the container, and only a turn's own request may.
         return sandbox_manager
     if sandbox_manager is not None:
         await sandbox_manager.register_shared_sandbox(sandbox)

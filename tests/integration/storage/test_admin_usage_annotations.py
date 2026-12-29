@@ -70,6 +70,7 @@ async def _cost(storage, **changes):
         "model": None,
         "user_ids": [],
         "models": [],
+        "by_day": False,
         **changes,
     }
     rows = await storage.admin_usage.provided_cost(**arguments)
@@ -113,3 +114,31 @@ async def test_provided_cost_with_nothing_recorded_is_one_zero_total(storage) ->
     assert list(rows) == [("total", None, None)]
     total = rows[("total", None, None)]
     assert (total["cost_microusd"], total["requests"], total["estimated_requests"]) == (0, 0, 0)
+
+
+async def test_provided_cost_by_day_adds_up_to_the_total(storage) -> None:
+    await _record(storage, _A, "u1", "m1", date(2026, 9, 7), 7_000)
+    await _record(storage, _A, "u1", "m1", date(2026, 9, 8), 1_000)
+    await _record(storage, _B, "u2", "m2", date(2026, 9, 8), 500)
+    # A model without a price: its requests are recorded and cost nothing.
+    await _record(storage, _A, "u2", "m3", date(2026, 9, 10), 0)
+    await _record(storage, _A, "u2", "m3", date(2026, 9, 10), 0)
+    window = {"first_day": date(2026, 9, 8), "last_day": date(2026, 9, 10)}
+
+    async def days(**changes) -> list[tuple]:
+        rows = await storage.admin_usage.provided_cost(
+            **window,
+            **{"user_id": None, "model": None, "by_day": True, **changes},
+            user_ids=["u1"],
+            models=["m2"],
+        )
+        total = next(row for row in rows if row["level"] == "total")
+        found = [row for row in rows if row["level"] == "day"]
+        assert sum(row["cost_microusd"] for row in found) == total["cost_microusd"]
+        assert sum(row["requests"] for row in found) == total["requests"]
+        return sorted((row["day"], row["cost_microusd"], row["requests"]) for row in found)
+
+    # The day without a request has no row, and the one before the window is not in it.
+    assert await days() == [(date(2026, 9, 8), 1_500, 2), (date(2026, 9, 10), 0, 2)]
+    assert await days(user_id="u2") == [(date(2026, 9, 8), 500, 1), (date(2026, 9, 10), 0, 2)]
+    assert await days(model="m1") == [(date(2026, 9, 8), 1_000, 1)]

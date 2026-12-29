@@ -434,14 +434,16 @@ class AdminUsageQueries(Protocol):
         model: str | None,
         user_ids: list[str],
         models: list[str],
+        by_day: bool,
     ) -> list[dict[str, Any]]:
         """What the model relay recorded for provided models over ``[first_day, last_day]``.
 
         One row adds up every request the relay recorded on those UTC days
         that matches ``user_id`` and ``model`` (``level`` ``"total"``). Then
         one row per account of ``user_ids`` (``"user"``) and one per model of
-        ``models`` (``"model"``) among them. Each row has ``level``,
-        ``user_id``, ``model``, ``cost_microusd``, ``requests`` and
+        ``models`` (``"model"``) among them, and with ``by_day`` one per day
+        that has a request (``"day"``). Each row has ``level``, ``user_id``,
+        ``model``, ``day``, ``cost_microusd``, ``requests`` and
         ``estimated_requests``.
 
         Raises:

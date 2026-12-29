@@ -14,6 +14,7 @@ import {
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import type { ShownTask } from '@/lib/api/shownTasks';
+import { APIError } from '@/lib/utils/errors';
 import { isActiveJobState } from '@/components/features/agents/conversationJob';
 import { mergeEventRows } from '@/components/features/agents/conversation/eventLog';
 import {
@@ -21,6 +22,7 @@ import {
   resumeAfter,
 } from '@/components/features/agents/conversation/threadHistory';
 import { isForbidden, isMissing } from '@/components/features/agents/readFailures';
+import { createReadsPace, READS_PER_TASK } from './readsPace';
 import type { SidebarConversation } from './useConversationList';
 
 /** How many of the conversations with the newest activity are read ahead. */
@@ -34,15 +36,20 @@ export const AHEAD_PAUSE_MS = 100;
 /** How long one whose read failed is passed over, so that it does not hold up the others. */
 export const AHEAD_RETRY_MS = 30_000;
 
-/** The events after `after`, or null when there are more than are read ahead. */
+/**
+ * The events after `after`, or null when there are more than are read ahead. `room` holds back
+ * each page after the first, which `READS_PER_TASK` has no room for.
+ */
 async function eventsAfter(
   jobId: string,
   after: number,
+  room: () => Promise<void>,
   signal: AbortSignal,
 ): Promise<AgentThreadEventApi[] | null> {
   const events: AgentThreadEventApi[] = [];
   let cursor = after;
   for (let page = 0; page < EVENT_PAGES_MAX; page += 1) {
+    if (page) await room();
     const read = await listAgentThreadEvents(jobId, cursor, signal);
     signal.throwIfAborted();
     events.push(...read.events);
@@ -65,6 +72,7 @@ function newestRow(job: AgentJobApi, thread: AgentThreadApi): AgentJobApi {
 async function readTask(
   jobId: string,
   kept: ShownTask | undefined,
+  room: () => Promise<void>,
   signal: AbortSignal,
 ): Promise<ShownTask | null> {
   const row = getAgentJob(jobId);
@@ -80,7 +88,7 @@ async function readTask(
   if (!thread) return null;
   const job = newestRow(asked, thread);
   const held = kept?.thread.thread_id === thread.thread_id ? kept : undefined;
-  const added = await eventsAfter(job.id, held?.after ?? 0, signal);
+  const added = await eventsAfter(job.id, held?.after ?? 0, room, signal);
   if (!added) return null;
   const events = mergeEventRows(held?.events ?? [], added);
   const same = held?.job.id === job.id && held.job.state === job.state;
@@ -133,6 +141,7 @@ export function createTasksAhead(reads: AgentReadScope): TasksAhead {
   const { shownTasks } = reads;
   const controller = new AbortController();
   const { signal } = controller;
+  const pace = createReadsPace();
   let waiting: SidebarConversation[] = [];
   let working = 0;
   /** What each row showed when it was last read, so that one that cannot be kept is read once. */
@@ -157,12 +166,17 @@ export function createTasksAhead(reads: AgentReadScope): TasksAhead {
     return { kept, behind };
   }
 
+  async function roomForOne(): Promise<void> {
+    for (let rest = pace.rest(1); rest; rest = pace.rest(1)) await pause(rest);
+  }
+
   async function readOne(row: SidebarConversation, kept: ShownTask | undefined): Promise<void> {
     const { key: threadId, job } = row;
     readAt.set(threadId, shownOf(row));
     unchanged.add(threadId);
-    const task = await readTask(job.id, kept, signal).catch((cause: unknown) => {
+    const task = await readTask(job.id, kept, roomForOne, signal).catch((cause: unknown) => {
       signal.throwIfAborted();
+      if (cause instanceof APIError && cause.statusCode === 429) pace.refused();
       if (!isMissing(cause) && !isForbidden(cause)) {
         readAt.delete(threadId);
         failedUntil.set(threadId, Date.now() + AHEAD_RETRY_MS);
@@ -181,16 +195,33 @@ export function createTasksAhead(reads: AgentReadScope): TasksAhead {
     waiting.push(row);
   }
 
+  async function pause(ms: number): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    signal.throwIfAborted();
+  }
+
   async function work(): Promise<void> {
     working += 1;
     try {
-      for (let row = waiting.shift(); row; row = waiting.shift()) {
+      while (waiting.length) {
         if (document.visibilityState === 'hidden') return;
+        const [row] = waiting;
         const { kept, behind } = look(row);
+        const rest = behind ? pace.rest(READS_PER_TASK) : 0;
+        if (rest) {
+          await pause(rest);
+          // The list may have changed meanwhile, or the reader opened the task.
+          continue;
+        }
+        waiting.shift();
         if (!behind) continue;
-        await readOne(row, kept);
-        await new Promise((resolve) => setTimeout(resolve, AHEAD_PAUSE_MS));
-        signal.throwIfAborted();
+        const done = pace.begin();
+        try {
+          await readOne(row, kept);
+          await pause(AHEAD_PAUSE_MS);
+        } finally {
+          done();
+        }
       }
     } catch {
       // Stopped, or the server is out of reach or busy. The list asks again when it changes next.
@@ -209,6 +240,7 @@ export function createTasksAhead(reads: AgentReadScope): TasksAhead {
     stop: () => {
       waiting = [];
       unsubscribe();
+      pace.stop();
       controller.abort();
     },
   };

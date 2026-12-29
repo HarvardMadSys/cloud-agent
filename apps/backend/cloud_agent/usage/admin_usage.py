@@ -106,6 +106,17 @@ class AdminUsageAccount(BaseModel):
     admission: AccountAdmission
 
 
+class AdminUsageDayCost(BaseModel):
+    """The provided models' cost of one whole UTC day, up to now for today."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    date: str
+    cost_microusd: int = Field(ge=0)
+    #: Tells a day without a request from one whose models have no price: both cost nothing.
+    requests: int = Field(ge=0)
+
+
 class AdminUsagePreviousCost(BaseModel):
     """The provided models' cost over as many whole UTC days, ending the day before."""
 
@@ -139,6 +150,8 @@ class AdminUsageProvidedCost(BaseModel):
     by_user: dict[str, int] = Field(default_factory=dict)
     #: Micro-dollars for each model the model breakdown ranks that the relay recorded.
     by_model: dict[str, int] = Field(default_factory=dict)
+    #: Each day from ``first_day`` to ``last_day``; together they are ``cost_microusd``.
+    by_day: list[AdminUsageDayCost] = Field(default_factory=list)
     #: The same filters over the UTC days just before, for the change beside the cost.
     previous: AdminUsagePreviousCost
 

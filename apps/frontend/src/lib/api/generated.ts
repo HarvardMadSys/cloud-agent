@@ -763,6 +763,12 @@ export interface ApiSchemas {
     until: string;
     usage: ApiSchemas['AdminUsageAggregate'];
   };
+  /** The provided models' cost of one whole UTC day, up to now for today. */
+  AdminUsageDayCost: {
+    cost_microusd: number;
+    date: string;
+    requests: number;
+  };
   /** One breakdown row; its key is the complete stored identity. */
   AdminUsageGroup: {
     key?: string | null;
@@ -785,6 +791,7 @@ export interface ApiSchemas {
    * connection is billed by that owner's provider and is not in it.
    */
   AdminUsageProvidedCost: {
+    by_day?: ApiSchemas['AdminUsageDayCost'][];
     by_model?: Record<string, number>;
     by_user?: Record<string, number>;
     cost_microusd: number;
@@ -1541,6 +1548,8 @@ export interface ApiSchemas {
     settings_desired?: Record<string, number>;
     /** The host's bootstrap environment values, for diagnostics. */
     settings_local?: Record<string, number> | null;
+    /** Raised by one with each change of `settings_desired` or of the turns at once. */
+    settings_revision?: number;
     /** Turns at once an operator asked this host to run; null is its own default. */
     slots_desired?: number | null;
     /** The concurrency limit this host says it is serving. Null means unmetered. */
@@ -1590,6 +1599,20 @@ export interface ApiSchemas {
   /** An explicit bounded snapshot of conversations selected by their owner. */
   AgentSessionSelection: {
     thread_ids: string[];
+  };
+  /** One side chat of a conversation. No task list has it. */
+  AgentSideChat: {
+    first_message: string | null;
+    fork_anchor_job_id: string | null;
+    job_id: string;
+    last_activity_at: string;
+    sandbox_id: string | null;
+    state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+    thread_id: string;
+  };
+  /** A conversation's side chats, the one last active first. */
+  AgentSideChatsResponse: {
+    side_chats: ApiSchemas['AgentSideChat'][];
   };
   /** Open one interactive PTY after an agent run has settled. */
   AgentTerminalSessionCreateRequest: {
@@ -2125,6 +2148,8 @@ export interface ApiSchemas {
   /** Every saved Chameleon default. */
   ChameleonDefaultsResponse: {
     defaults: ApiSchemas['ChameleonDefaults'];
+    /** Raised by one with each change of a provider's defaults, the SSH key or the Server setup values. */
+    revision: number;
   };
   /** Change the password (``old_password``), or set a first one (``phone_code``). */
   ChangePasswordRequest: {
@@ -2181,6 +2206,8 @@ export interface ApiSchemas {
   /** Every saved CloudLab default. */
   CloudLabDefaultsResponse: {
     defaults: ApiSchemas['CloudLabDefaults'];
+    /** Raised by one with each change of a provider's defaults, the SSH key or the Server setup values. */
+    revision: number;
   };
   /** A CloudLab node type worth asking for, and how many are free now. */
   CloudLabPreferredNode: {
@@ -2252,7 +2279,7 @@ export interface ApiSchemas {
     program: string;
     result_event_id?: number | null;
     runtime: string;
-    status: 'running' | 'completed' | 'failed' | 'unknown';
+    status: 'running' | 'completed' | 'failed' | 'stopped' | 'unknown';
     superseded?: boolean;
     tool: string;
     tool_error?: boolean;
@@ -2379,6 +2406,8 @@ export interface ApiSchemas {
     deployment_sha: string | null;
     machine_defaults?: ApiSchemas['ComputeAutomaticSetupMachineDefaults'];
     pending_request_id?: string | null;
+    /** Raised by one with each change of a provider's defaults, the SSH key or the Server setup values. */
+    revision: number;
   };
   /** Why an action is unavailable, in words an administrator can act on. */
   ComputeBlockedReason: {
@@ -2389,6 +2418,8 @@ export interface ApiSchemas {
   ComputeCatalog: {
     deployment_profiles: ApiSchemas['ComputeProfileName'][];
     providers: ApiSchemas['ComputeProvider'][];
+    /** Raised by one with each change of a provider's defaults, the SSH key or the Server setup values. */
+    revision: number;
     secret_store_configured: boolean;
     ssh_connection_id: string | null;
   };
@@ -2598,6 +2629,8 @@ export interface ApiSchemas {
   };
   /** The SSH key every server and Server setup's machine sign in with. */
   ComputeSignInKey: {
+    /** Raised by one with each change of a provider's defaults, the SSH key or the Server setup values. */
+    revision: number;
     ssh_connection_id: string;
   };
   /** The state of an authorization whose connect answer did not arrive. */
@@ -3901,6 +3934,8 @@ export interface ApiSchemas {
     host_setting_definitions?: ApiSchemas['HostSettingDefinition'][];
     /** Runtime settings set for every server. */
     host_settings?: Record<string, number>;
+    /** Raised by one with each change of `host_settings` or `active_host`. */
+    host_settings_revision?: number;
     hosts: ApiSchemas['AgentRunnerHost'][];
     /** When the database answered this read, by its own clock. */
     observed_at?: string | null;
@@ -6375,6 +6410,16 @@ export interface ApiSchemas {
     files_restores_heard?: ApiSchemas['HeardFileRestores'] | null;
     residency_generation: number;
     sandbox_generation: number;
+  };
+  /** The sandbox of a new chat for which its host never made a container. */
+  WorkerSandboxForgetRequest: {
+    activation_generation: number;
+    sandbox_generation: number;
+    sandbox_id: string;
+  };
+  /** Whether the sandbox is off the record, so that any host may take the chat. */
+  WorkerSandboxForgetResponse: {
+    forgotten: boolean;
   };
   /** One native chat session inside a shared retained sandbox group. */
   WorkerSandboxMember: {

@@ -211,7 +211,8 @@ describe('the rows', () => {
     press('j', screen.getByRole('menu'));
     expect(onWalk).toHaveBeenCalledTimes(2);
     expect(rowOpener('elm').current).toBe(screen.getByRole('button', { name: 'elm' }));
-    expect(rowOpener('oak').current).toBeNull();
+    // A row that is not here gives it to the first.
+    expect(rowOpener('oak').current).toBe(screen.getByRole('button', { name: 'birch' }));
   });
 
   it('are sorted by a heading that says which way', () => {
