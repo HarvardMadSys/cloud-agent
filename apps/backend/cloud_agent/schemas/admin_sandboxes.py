@@ -32,7 +32,7 @@ def sandbox_cursor_scope(state: SandboxStateFilter, include_archived: bool = Fal
 
 def sandbox_history_cursor_scope(sandbox_id: str) -> str:
     """Bind continuation tokens to one immutable sandbox identity."""
-    # The history's former name stays here, because the cursors that open pages hold have it.
+    # COMPAT(remove-after=2027-01-31): no open page holds a cursor with the history's former name.
     return cursor_scope(["sandbox-trajectory", sandbox_id])
 
 
