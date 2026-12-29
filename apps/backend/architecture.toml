@@ -81,7 +81,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 17
+max_exceptions = 14
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -118,9 +118,9 @@ layers = [
     { name = "foundation", holds = "Helpers that need nothing else of the host", modules = [
         "__init__", "atomic_file", "bounded_output", "driver_errors", "error_pages", "github_relay_env",
         "guest_json", "harness_event", "host_credential", "line_guard", "logging_utils", "loops",
-        "measurement_delivery", "operation_call", "project_repositories", "refused_call", "reply_preview",
-        "request_meter", "session_lifecycle", "shared_client", "shortened_record", "stream_deltas",
-        "stream_redaction", "unreadable_fields",
+        "measurement_delivery", "normalized_event", "operation_call", "project_repositories",
+        "refused_call", "reply_preview", "request_meter", "session_lifecycle", "shared_client",
+        "shortened_record", "stream_deltas", "stream_redaction", "unreadable_fields",
     ] },
 ]
 
@@ -145,7 +145,6 @@ sessions = [
     # Step 2, `Call`, as above.
     "subscription_sign_in -> manager_api.models (types)",
     # Step 4, the facts of a CLI in the catalog.
-    "drivers -> runtimes",
 ]
 sandbox = [
     # Step 1, the splits of `ChatSandboxManager`.
@@ -157,6 +156,4 @@ engine = [
 foundation = [
     # Data declared beside the code that uses it moves down.
     "bounded_output -> container.sandbox (types)",
-    "line_guard -> runtimes",
-    "stream_redaction -> runtimes (types)",
 ]

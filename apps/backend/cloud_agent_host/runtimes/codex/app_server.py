@@ -6,7 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.guest_json import load_guest_json
-from cloud_agent_host.runtimes.events import _payload_text
+from cloud_agent_host.normalized_event import _payload_text
 from cloud_agent_shared.event_payloads import codex_usage_is_estimate
 
 if TYPE_CHECKING:

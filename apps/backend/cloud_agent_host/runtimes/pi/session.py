@@ -18,7 +18,8 @@ from cloud_agent_host.drivers import (
 )
 from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.member_setup.other_plugins import PLUGIN_PATHS_ENV
-from cloud_agent_host.runtimes import ERROR, LIFECYCLE, PiRuntime, cut_by_runner, one_of
+from cloud_agent_host.normalized_event import ERROR, LIFECYCLE, cut_by_runner, one_of
+from cloud_agent_host.runtimes import PiRuntime
 from cloud_agent_host.runtimes.pi import adapter
 from cloud_agent_host.runtimes.pi.fork_point import (
     TURNS_COMMAND,

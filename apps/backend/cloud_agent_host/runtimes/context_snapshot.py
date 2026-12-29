@@ -11,9 +11,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from cloud_agent_host.normalized_event import _token_count
 from cloud_agent_shared.text_tokens import ESTIMATE_BASIS, estimate_from_counts
-
-from .events import _token_count
 
 SNAPSHOT_VERSION = 2
 #: Entries one snapshot keeps; the largest are kept and the rest counted.

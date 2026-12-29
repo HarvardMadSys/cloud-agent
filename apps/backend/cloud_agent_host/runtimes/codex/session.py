@@ -26,22 +26,21 @@ from cloud_agent_host.drivers import (
     user_message_event,
 )
 from cloud_agent_host.harness_event import LINE, STARTING_CALL, HarnessEvent
-from cloud_agent_host.runtimes import (
+from cloud_agent_host.normalized_event import (
     DIFF,
     ERROR,
     LIFECYCLE,
-    MERGED_MCP_SERVER_NAME,
     MESSAGE,
     RAW,
     THINKING,
     TOOL_RESULT,
     TOOL_USE,
     USAGE,
-    CodexRuntime,
     cut_by_runner,
     one_of,
     raw_payload,
 )
+from cloud_agent_host.runtimes import MERGED_MCP_SERVER_NAME, CodexRuntime
 from cloud_agent_host.runtimes.codex.app_server import (
     HISTORY_SCRIPT,
     NO_ROOM_TEXT,

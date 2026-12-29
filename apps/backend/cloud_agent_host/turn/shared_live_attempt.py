@@ -35,10 +35,10 @@ from cloud_agent_host.launch.facets import launch_secrets
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_HANDOFF_DRAIN_S
 from cloud_agent_host.native_memories import give_native_memories
+from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_host.observe.resources import shared_member_resource_rollup
 from cloud_agent_host.resident_probe import probe_live_resident
 from cloud_agent_host.resident_transport import ResidentLaunch
-from cloud_agent_host.runtimes import AgentRuntime, NormalizedEvent
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
@@ -138,6 +138,7 @@ from cloud_agent_shared.subscriptions import subscription_vendor
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from cloud_agent_host.runtimes import AgentRuntime
     from cloud_agent_shared.environment import BoundEnvironment
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
 
