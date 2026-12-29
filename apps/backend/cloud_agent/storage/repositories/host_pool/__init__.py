@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, override
 
+from cloud_agent.domain.audited_changes import audited_changes
 from cloud_agent.domain.host_pool import (
     HOST_ENROLLING,
     HOST_OFFLINE,
@@ -16,6 +17,7 @@ from cloud_agent.schemas.capacity_protocol import (
     CAPACITY_HISTORY_MAX_AGE_S,
     history_point_write_from_block,
 )
+from cloud_agent.storage._sql.admin_audit import insert_audit_row
 from cloud_agent.storage._sql.hosts import HOST_COLUMNS
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import (
@@ -23,7 +25,7 @@ from cloud_agent.storage._sql.runner_policy import (
     heartbeat_policy,
     lock_runner_policy,
 )
-from cloud_agent.storage.host_settings_import import plan_settings_import
+from cloud_agent.storage.host_settings_import import SETTINGS_IMPORT_ACTOR, plan_settings_import
 from cloud_agent.storage.repositories.host_capacity import insert_capacity_history_point
 from cloud_agent.storage.repositories.host_pool._common import logger
 from cloud_agent.storage.repositories.host_pool.archive_access import ArchiveAccessMixin
@@ -161,17 +163,32 @@ class PostgresHostPoolRepository(
             )
             if plan is not None:
                 desired, complete = plan
+                imported = audited_changes(load_json(row["settings_desired"]) or {}, desired)
                 row = await conn.fetchrow(
                     f"""
                     UPDATE agent_runner_hosts
-                    SET settings_desired = $2::jsonb, settings_imported = $3
+                    SET settings_desired = $2::jsonb, settings_imported = $3,
+                        settings_revision = settings_revision + $4
                     WHERE host = $1
                     RETURNING {HOST_COLUMNS}, settings_imported, settings_import_excluded
                     """,
                     host,
                     json.dumps(desired),
                     complete,
+                    int(bool(imported)),
                 )
+                if imported:
+                    await insert_audit_row(
+                        conn,
+                        action="agent.runner_host.set_settings",
+                        actor_id=SETTINGS_IMPORT_ACTOR,
+                        admin_ip="internal",
+                        details={
+                            "host": host,
+                            "revision": row["settings_revision"],
+                            "changes": imported,
+                        },
+                    )
             if (
                 capacity is not None
                 and capacity_sample_age_ms is not None

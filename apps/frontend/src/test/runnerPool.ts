@@ -6,6 +6,7 @@ export function runnerPool(overrides: Partial<AgentRunnerHostPool> = {}): AgentR
     hosts: [],
     active_host: null,
     runtime_versions: {},
+    host_settings_revision: 0,
     host_settings: {},
     host_setting_definitions: [],
     observed_at: null,

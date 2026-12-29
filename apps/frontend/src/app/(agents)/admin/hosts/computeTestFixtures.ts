@@ -5,6 +5,7 @@ import type { ComputeCatalog, ComputeConnection, ComputeOperation } from '@/lib/
 import { connectionFields, operationFields, providerFields } from '@/test/compute';
 
 export const catalog: ComputeCatalog = {
+  revision: 0,
   secret_store_configured: true,
   ssh_connection_id: 'ssh-account',
   deployment_profiles: [{ id: 'secure-kata', label: 'Kata isolation' }],

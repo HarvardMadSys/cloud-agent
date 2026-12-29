@@ -33,6 +33,7 @@ const provider: ComputeCatalog['providers'][number] = {
   secret_label: 'Portal API token',
 };
 const catalog: ComputeCatalog = {
+  revision: 0,
   ssh_connection_id: null,
   secret_store_configured: true,
   deployment_profiles: [],
