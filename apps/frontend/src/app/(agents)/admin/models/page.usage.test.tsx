@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccountEntry } from '@/lib/api/accounts';
@@ -9,17 +9,24 @@ import { lookupAccounts } from '@/lib/api/accountLookup';
 import * as api from '@/lib/api/adminOperatorModels';
 
 import { openAbout } from '../aboutTestFixtures';
-import ProvidedModelsSettings from './ProvidedModels';
-import { utcDay } from './providedModelsForm';
+import { utcDay } from './connectionForm';
 import {
   PRICED,
   PROVIDED_ID,
   providedConnection,
   providedList,
   refusal,
-} from './providedModelsTestFixtures';
+} from './modelsTestFixtures';
+import AdminModelsPage from './page';
 import { defaultRunningTurns } from '@/test/accounts';
 
+vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
+  useSignedInAccount: () => 'admin-1',
+}));
+vi.mock('@/lib/api/adminSettings', () => ({
+  getAgentAdminSettings: vi.fn(async () => ({ revision: 1, definitions: [], values: {} })),
+}));
 vi.mock('@/lib/api/adminOperatorModels', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminOperatorModels')>()),
   listOperatorModelConnections: vi.fn(),
@@ -47,10 +54,11 @@ function used(overrides: Partial<api.OperatorModelUsageRow> = {}): api.OperatorM
   };
 }
 
+const TABLE = 'Usage by day, account and model';
+
 async function openUsage() {
-  const house = await screen.findByRole('article', { name: 'House models' });
-  fireEvent.click(within(house).getByRole('button', { name: 'Show usage by day' }));
-  return within(house).findByRole('region', { name: 'Usage' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Usage by day of House models' }));
+  return screen.findByRole('dialog', { name: 'Usage by day of House models' });
 }
 
 function rowTexts(table: HTMLElement): string[][] {
@@ -70,8 +78,66 @@ beforeEach(() => {
   vi.mocked(api.listOperatorModelConnections).mockResolvedValue(
     providedList([providedConnection(PRICED)]),
   );
+  vi.mocked(api.getOperatorModelUsage).mockResolvedValue(NOTHING);
 });
 afterEach(cleanup);
+
+const NOTHING: api.OperatorModelUsage = { rows: [], truncated: false };
+/** What the page itself reads: the last seven days, for the line under the name. */
+const WEEK = { from: utcDay(6), to: utcDay() };
+
+describe('what a connection cost in the last seven days', () => {
+  const line = async (text: string) =>
+    expect(
+      await within(await screen.findByRole('region', { name: 'House models' })).findByText(text),
+    ).toBeInTheDocument();
+
+  it('is added up over days, accounts and models', async () => {
+    vi.mocked(api.getOperatorModelUsage).mockResolvedValue({
+      rows: [used(), used({ day: '2026-11-11', cost_microusd: 2_000_000 })],
+      truncated: false,
+    });
+    render(<AdminModelsPage />);
+    await line('$3.25 in the last 7 days');
+    expect(vi.mocked(api.getOperatorModelUsage).mock.calls[0].slice(0, 2)).toEqual([
+      PROVIDED_ID,
+      WEEK,
+    ]);
+  });
+
+  it('is only a lower bound when the server did not send every row', async () => {
+    vi.mocked(api.getOperatorModelUsage).mockResolvedValue({ rows: [used()], truncated: true });
+    render(<AdminModelsPage />);
+    await line('More than $1.25 in the last 7 days');
+  });
+
+  it('gives way to the number of requests where no price is listed', async () => {
+    vi.mocked(api.listOperatorModelConnections).mockResolvedValue(providedList());
+    vi.mocked(api.getOperatorModelUsage).mockResolvedValue({
+      rows: [used({ requests: 1_200, cost_microusd: 0 })],
+      truncated: false,
+    });
+    render(<AdminModelsPage />);
+    await line('Requests in the last 7 days: 1,200');
+
+    cleanup();
+    vi.mocked(api.getOperatorModelUsage).mockResolvedValue({
+      rows: [used({ requests: 1_300, cost_microusd: 0 })],
+      truncated: true,
+    });
+    render(<AdminModelsPage />);
+    await line('Requests in the last 7 days: more than 1,300');
+  });
+
+  it('says that it could not be read, and leaves the connection as it is', async () => {
+    vi.mocked(api.getOperatorModelUsage).mockRejectedValue(
+      refusal('SERVER_ERROR', 'HTTP 500', 500),
+    );
+    render(<AdminModelsPage />);
+    await line('Could not read the last 7 days');
+    expect(screen.getByRole('table', { name: 'Models of House models' })).toBeInTheDocument();
+  });
+});
 
 function account(id: string, email: string | null): AccountEntry {
   return {
@@ -115,7 +181,7 @@ describe('what was used of a connection', () => {
       ],
       truncated: false,
     });
-    render(<ProvidedModelsSettings />);
+    render(<AdminModelsPage />);
     const usage = await openUsage();
     expect(within(usage).getByLabelText('From (UTC day)')).toHaveValue(utcDay(6));
     expect(within(usage).getByLabelText('To (UTC day)')).toHaveValue(utcDay());
@@ -126,11 +192,13 @@ describe('what was used of a connection', () => {
       target: { value: '2026-11-12' },
     });
     fireEvent.click(within(usage).getByRole('button', { name: 'Show usage' }));
-    const table = await within(usage).findByRole('table', { name: 'Usage' });
-    expect(api.getOperatorModelUsage).toHaveBeenCalledExactlyOnceWith(PROVIDED_ID, {
-      from: '2026-11-01',
-      to: '2026-11-12',
-    });
+    await waitFor(() =>
+      expect(vi.mocked(api.getOperatorModelUsage).mock.lastCall?.slice(0, 2)).toEqual([
+        PROVIDED_ID,
+        { from: '2026-11-01', to: '2026-11-12' },
+      ]),
+    );
+    const table = await within(usage).findByRole('table', { name: TABLE });
     expect(
       within(table)
         .getAllByRole('columnheader')
@@ -164,7 +232,10 @@ describe('what was used of a connection', () => {
       ['2026-11-11', 'Unnamed user acct_bob', 'house-deep', '3', '1,500', '0', '20', '$0.0042'],
     ]);
     expect(within(usage).queryByText(/More rows matched/)).not.toBeInTheDocument();
-    expect(usage).not.toHaveTextContent(/estimated/i);
+    expect(table).not.toHaveTextContent(/estimated/i);
+    // The same rows, added up.
+    expect(within(usage).getByText('$1.25')).toBeInTheDocument();
+    expect(within(usage).getByText('45')).toBeInTheDocument();
   });
 
   it('says how many requests were recorded by estimate, and what that means', async () => {
@@ -172,12 +243,12 @@ describe('what was used of a connection', () => {
       rows: [used({ estimated_requests: 2 }), used({ day: '2026-11-11', requests: 1_200 })],
       truncated: false,
     });
-    render(<ProvidedModelsSettings />);
+    render(<AdminModelsPage />);
     const usage = await openUsage();
     fireEvent.click(within(usage).getByRole('button', { name: 'Show usage' }));
-    const table = await within(usage).findByRole('table', { name: 'Usage' });
+    const table = await within(usage).findByRole('table', { name: TABLE });
     expect(rowTexts(table).map((row) => row[3])).toEqual(['42 2 estimated', '1,200']);
-    expect(openAbout('Usage')).toHaveTextContent(
+    expect(openAbout('Usage by day')).toHaveTextContent(
       'A request marked as estimated had an answer that named no usage.',
     );
   });
@@ -187,10 +258,10 @@ describe('what was used of a connection', () => {
       rows: [used({ cache_write_tokens: 12_000 }), used({ day: '2026-11-11' })],
       truncated: false,
     });
-    render(<ProvidedModelsSettings />);
+    render(<AdminModelsPage />);
     const usage = await openUsage();
     fireEvent.click(within(usage).getByRole('button', { name: 'Show usage' }));
-    const table = await within(usage).findByRole('table', { name: 'Usage' });
+    const table = await within(usage).findByRole('table', { name: TABLE });
     expect(rowTexts(table).map((row) => row[5])).toEqual([
       '300,000 12,000 written to cache',
       '300,000',
@@ -201,9 +272,8 @@ describe('what was used of a connection', () => {
     vi.mocked(api.getOperatorModelUsage)
       .mockResolvedValueOnce({ rows: [used()], truncated: true })
       .mockResolvedValueOnce({ rows: [], truncated: false });
-    render(<ProvidedModelsSettings />);
+    render(<AdminModelsPage />);
     const usage = await openUsage();
-    fireEvent.click(within(usage).getByRole('button', { name: 'Show usage' }));
     expect(
       await within(usage).findByText(
         'More rows matched than are shown. Choose a shorter range to see the rest.',
@@ -216,10 +286,13 @@ describe('what was used of a connection', () => {
     expect(within(usage).queryByRole('table')).not.toBeInTheDocument();
   });
 
-  it('reads nothing until a range is asked for, and will not ask for one that ends before it starts', async () => {
-    render(<ProvidedModelsSettings />);
+  it('opens with the seven days the page has read, and will not ask for a range that ends before it starts', async () => {
+    render(<AdminModelsPage />);
     const usage = await openUsage();
-    expect(api.getOperatorModelUsage).not.toHaveBeenCalled();
+    expect(
+      await within(usage).findByText('No usage was recorded in these days.'),
+    ).toBeInTheDocument();
+    expect(api.getOperatorModelUsage).toHaveBeenCalledTimes(1);
     fireEvent.change(within(usage).getByLabelText('From (UTC day)'), {
       target: { value: '2026-11-12' },
     });
@@ -236,7 +309,7 @@ describe('what was used of a connection', () => {
     vi.mocked(api.getOperatorModelUsage).mockRejectedValue(
       refusal('invalid_usage_range', 'Choose a range of at most 92 days.', 422),
     );
-    render(<ProvidedModelsSettings />);
+    render(<AdminModelsPage />);
     const usage = await openUsage();
     fireEvent.click(within(usage).getByRole('button', { name: 'Show usage' }));
     expect(await within(usage).findByRole('alert')).toHaveTextContent(

@@ -5,7 +5,9 @@ import {
   type OperatorModelConnectionCreate,
   type OperatorModelConnectionUpdate,
   type OperatorModelPrices,
+  type OperatorModelUsage,
 } from '@/lib/api/adminOperatorModels';
+import type { ProvidedModelNoteApi } from '@/lib/api/agents/config';
 import { invalidFields, refusedModels, takenModel } from '@/lib/api/modelConnections';
 import { say, type Message, type Translator } from '@/lib/i18n/translate';
 import { formatUsd } from '@/lib/money';
@@ -68,10 +70,16 @@ export function providedChanges(
   return changes;
 }
 
+const usd = (amount: number) => formatUsd(amount, { precise: true });
+
+/** `$3.00 / $15.00`: dollars per million tokens, input then output. */
+export function inOutPrice(prices: OperatorModelPrices | undefined): string | null {
+  return prices ? `${usd(prices.input_price)} / ${usd(prices.output_price)}` : null;
+}
+
 /** Dollars per million tokens, input then output, with the cache prices the listing gives. */
 export function pricesText(prices: OperatorModelPrices | undefined, t: Translator): string | null {
   if (!prices) return null;
-  const usd = (amount: number) => formatUsd(amount, { precise: true });
   const parts = [
     t('adminModels.card.priceInOut', {
       input: usd(prices.input_price),
@@ -153,6 +161,59 @@ export function refusedFields(cause: unknown): Partial<Record<ProvidedField, tru
     if (PROVIDED_FIELDS.includes(name)) problems[name] = true;
   }
   return problems;
+}
+
+export type ModelNotes = Record<string, ProvidedModelNoteApi>;
+
+/** The notes as they are saved: a model that nothing is said about has none. */
+export function sentNotes(notes: ModelNotes): ModelNotes {
+  return Object.fromEntries(
+    Object.entries(notes)
+      .map(([model, note]): [string, ProvidedModelNoteApi] => [
+        model,
+        { description: note.description.trim(), recommended: note.recommended },
+      ])
+      .filter(([, note]) => note.description || note.recommended),
+  );
+}
+
+/** The saved notes with some models recommended, or no longer. */
+export function withRecommended(
+  notes: ModelNotes | undefined,
+  recommended: Record<string, boolean>,
+): ModelNotes {
+  const next = { ...notes };
+  for (const [model, wanted] of Object.entries(recommended)) {
+    next[model] = { description: next[model]?.description ?? '', recommended: wanted };
+  }
+  return sentNotes(next);
+}
+
+/** What the rows of a usage answer add up to. Input tokens include the cached ones. */
+export function usageTotals({ rows }: OperatorModelUsage) {
+  const total = { requests: 0, tokens: 0, cost: 0 };
+  for (const row of rows) {
+    total.requests += row.requests;
+    total.tokens += row.input_tokens + row.output_tokens;
+    total.cost += row.cost_microusd;
+  }
+  return total;
+}
+
+/** What each day of the range cost, days without a request included. */
+export function costByDay(
+  { rows }: OperatorModelUsage,
+  from: string,
+  to: string,
+): { day: string; cost: number }[] {
+  const costs = new Map<string, number>();
+  for (const row of rows) costs.set(row.day, (costs.get(row.day) ?? 0) + row.cost_microusd);
+  const days: { day: string; cost: number }[] = [];
+  for (let at = Date.parse(from); at <= Date.parse(to); at += 86_400_000) {
+    const day = utcDay(0, at);
+    days.push({ day, cost: costs.get(day) ?? 0 });
+  }
+  return days;
 }
 
 /** A UTC day as `YYYY-MM-DD`. */
