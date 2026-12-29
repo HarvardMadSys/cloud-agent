@@ -292,6 +292,37 @@ async def test_what_an_earlier_release_stored_is_not_missing_in_the_end(
     assert spans == fold(log)
 
 
+@pytest.mark.parametrize("begun", [False, True], ids=["alone", "after a window"])
+async def test_a_report_that_only_an_earlier_release_saw_is_found_after_later_events(
+    job_store, job_pool, monkeypatch, begun
+) -> None:
+    """No time says so: the later event's record is newer, and a window's row keeps its date."""
+    fence = await _fence(job_store)
+    commands = job_store.attempt_commands
+    if begun:
+        summary = {"measurement_id": "measured-1", "state": "final"}
+        await commands.record_attempt_turn_summary(
+            **fence, measurement_id="measured-1", report_seq=1, state="final", summary=summary
+        )
+
+    async def none(*_: object, **__: object) -> None:
+        return None
+
+    with monkeypatch.context() as earlier:
+        earlier.setattr(reports, "record_resources", none)
+        report = _report([], [_process(1, [])])
+        assert await commands.record_attempt_resources(**fence, rollup=report)
+    text = ReportedEvent("message", {"text": "Hi."}, 1, NOON)
+    await commands.append_events(**fence, events=[text])
+    await _end(job_pool)
+
+    assert (await _settle(job_store)).attempts == 1
+
+    _, spans = await _log(job_pool, fence["attempt_id"])
+    assert "process" in [span.kind for span in spans.values()]
+    assert (await _settle(job_store)).attempts == 0
+
+
 async def test_a_report_before_any_event_begins_the_log(job_store, job_pool) -> None:
     fence = await _fence(job_store)
     commands = job_store.attempt_commands
@@ -395,3 +426,22 @@ async def test_a_turn_that_another_process_converts_is_left_to_it(job_store, job
 
     await _settle(job_store)
     assert await job_pool.fetchval("SELECT COUNT(*) FROM agent_records") > 0
+
+
+async def test_a_turn_converted_since_it_was_found_is_not_converted_again(
+    job_store, job_pool
+) -> None:
+    fence = await _fence(job_store)
+    await job_store.attempt_commands.append_events(
+        **fence, events=[ReportedEvent("message", {"text": "Hi."}, 1, NOON)]
+    )
+    await _end(job_pool)
+    await _forget(job_pool)
+    async with job_pool.acquire() as conn:
+        [found] = await trajectory_conversion._unconverted(conn, None, 10)
+        await _settle(job_store)
+        made = await conn.fetch("SELECT * FROM agent_records ORDER BY seq")
+
+        await trajectory_conversion._convert(conn, found)
+
+        assert await conn.fetch("SELECT * FROM agent_records ORDER BY seq") == made

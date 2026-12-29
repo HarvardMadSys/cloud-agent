@@ -28,6 +28,7 @@ class SpanFacts(TypedDict, total=False):
     it, in a form of its own.
     """
 
+    prompt_tokens: int
     input_tokens: int
     output_tokens: int
     cache_read_tokens: int

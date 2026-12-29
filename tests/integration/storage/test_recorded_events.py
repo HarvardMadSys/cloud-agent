@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,6 +16,7 @@ from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.trajectory_events import EventReader
 from cloud_agent.storage._sql import events as events_sql, trajectory_events as stored_events
 from cloud_agent.storage._sql.trajectory import read_records, read_spans
+from cloud_agent_shared.trajectory.records import ATTEMPT, Open
 from cloud_agent_shared.trajectory.spans import fold
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -70,6 +72,42 @@ async def test_uploads_of_any_size_leave_the_log_of_the_whole_turn(
     log, spans = await _log(job_pool, fence["attempt_id"])
     assert [record for _, record in log] == reader.records
     assert spans == fold(log)
+
+
+async def test_uploads_at_the_same_time_leave_one_whole_log(job_store, job_pool) -> None:
+    """Each has the attempt's row to itself, so none misses what another wrote."""
+    fence = await _fence(job_store)
+    commands = job_store.attempt_commands
+    window = {"measurement_id": "measured-1", "state": "collecting"}
+
+    async def say(number: int) -> None:
+        call = ReportedEvent("tool_use", {"name": "Bash", "id": str(number)}, 2 * number, NOON)
+        text = ReportedEvent("message", {"text": f"{number}"}, 2 * number + 1, NOON)
+        assert await commands.append_events(**fence, events=[call, text])
+
+    async def measure(number: int) -> None:
+        await commands.record_attempt_turn_summary(
+            **fence,
+            measurement_id="measured-1",
+            report_seq=number,
+            state="collecting",
+            summary=window,
+        )
+
+    await asyncio.gather(*(write(no) for no in range(1, 13) for write in (say, measure)))
+
+    log, spans = await _log(job_pool, fence["attempt_id"])
+    assert [seq for seq, _ in log] == list(range(1, len(log) + 1))
+    assert spans == fold(log)
+    stored = await job_pool.fetch(
+        "SELECT payload->>'text' AS text FROM agent_job_events WHERE event_type = 'message' "
+        "ORDER BY seq"
+    )
+    texts = [span.no for span in spans.values() if span.kind == "text"]
+    opened = {record.no: record for _, record in log if isinstance(record, Open)}
+    assert [opened[no].output for no in texts] == [row["text"] for row in stored]
+    assert len(texts) == 12
+    assert spans[ATTEMPT].facts["member_window"] == window
 
 
 async def test_an_event_that_cannot_be_read_is_kept_as_it_came(

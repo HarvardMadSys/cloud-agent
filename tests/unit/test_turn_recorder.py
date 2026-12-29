@@ -18,8 +18,8 @@ def test_a_turns_report_adopts_late_announced_guest_marks_and_logs_them(caplog):
     the guest pair is adopted, its process is attributed on the guest clock,
     and the log carries the lag for a reviewer to check per call."""
     recorder = TurnRecorder("athr_late", clock=MIDNIGHT)
-    recorder.observe(HarnessEvent("tool_use", {"id": "toolu_late", "name": "Read"}), mono=100.050)
-    recorder.observe(HarnessEvent("tool_result", {"tool_use_id": "toolu_late"}), mono=100.120)
+    recorder.observe(HarnessEvent("tool_use", {"id": "toolu_late", "name": "Read"}, mono=100.050))
+    recorder.observe(HarnessEvent("tool_result", {"tool_use_id": "toolu_late"}, mono=100.120))
     process = GuestProcess(
         process_seq=1,
         uid=11001,

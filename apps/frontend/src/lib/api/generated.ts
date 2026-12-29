@@ -3825,7 +3825,7 @@ export interface ApiSchemas {
   KeptSignInList: {
     kept: ApiSchemas['KeptSignIn'][];
   };
-  Kind: 'attempt' | 'answer' | 'thinking' | 'text' | 'tool' | 'message' | 'request' | 'process' | 'event';
+  Kind: 'attempt' | 'stage' | 'answer' | 'thinking' | 'text' | 'tool' | 'message' | 'request' | 'process' | 'event';
   /** The latest observed request, and what is known about it. */
   LatestContext: {
     compacted_after: boolean;
@@ -5487,6 +5487,7 @@ export interface ApiSchemas {
     process_observer?: string;
     process_resources_partial?: boolean;
     processes_truncated?: boolean;
+    prompt_tokens?: number;
     protocol?: string;
     provider_request_id?: string;
     read_ms?: number;

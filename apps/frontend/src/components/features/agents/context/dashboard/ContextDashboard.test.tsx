@@ -218,7 +218,6 @@ const JOBS: AgentJobApi[] = [1, 2].map((turn) =>
         started_at: null,
       },
     ],
-    resources: { tool_time_ms: 2_000, tool_calls: [] } as unknown as AgentJobApi['resources'],
   }),
 );
 

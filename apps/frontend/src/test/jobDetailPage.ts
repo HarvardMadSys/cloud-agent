@@ -6,6 +6,7 @@ import { RUNNING_JOB } from './agentJobs';
 import { agentConfig, offering, TEST_CONNECTION } from './connectionConfig';
 import { soleTurnConversationState } from './conversationState';
 import { terminalListing } from './terminals';
+import { attemptTrajectory } from './trajectories';
 
 // The API around a task page, for tests that render `JobDetail`: a model to run on, an idle queue,
 // and nothing else recorded. Import this module before the page.
@@ -46,14 +47,9 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getAgentJobGit: vi.fn(offline),
   getAgentJobGitMetadata: vi.fn(offline),
   getAgentTrajectoryTimings: vi.fn(offline),
-  getAgentAttemptTelemetry: vi.fn(async (_jobId: string, attemptId: number) => ({
-    attempt_id: attemptId,
-    attempt_no: 1,
-    continuity_mode: null,
-    context_status: null,
-    duration_ms: null,
-    resources: null,
-  })),
+  getAgentAttemptTrajectory: vi.fn(async (_jobId: string, attemptId: number) =>
+    attemptTrajectory(attemptId),
+  ),
   getAgentJobUsage: vi.fn(nothing),
   refreshAgentJobUsage: vi.fn(nothing),
   getAgentThreadStats: vi.fn(nothing),

@@ -9,7 +9,6 @@ import {
   type AgentJobApi,
   type AgentTrajectoryAttemptTimingApi,
   type AgentTrajectoryJobTimingApi,
-  type AttemptResourcesApi,
 } from '@/lib/api/agents';
 import { finiteMetric, formatDuration } from '@/lib/metricFormat';
 import { onceRested } from '../taskOpening';
@@ -29,6 +28,9 @@ export interface AttemptTiming {
 }
 
 type TimingField = 'durationMs' | 'toolsMs' | 'otherMs';
+
+/** What is known of an attempt: all of it from the timing read, less from the turn's row. */
+type KnownTiming = Partial<AgentTrajectoryAttemptTimingApi> & { attempt_id: number };
 
 async function mapWithConcurrency<Item, Result>(
   items: Item[],
@@ -73,29 +75,10 @@ function validTimingBatch(
   );
 }
 
-function toolTiming(
-  compact: AgentTrajectoryAttemptTimingApi | undefined,
-  resources: AttemptResourcesApi | null | undefined,
-): Pick<AttemptTiming, 'toolsMs' | 'approximate'> {
-  if (compact) {
-    const toolsMs = compact.tool_calls_truncated ? null : finiteMetric(compact.tool_time_ms);
-    return {
-      toolsMs,
-      approximate: toolsMs !== null && toolsMs > 0 && !compact.tool_timing_exact,
-    };
-  }
-  const toolsMs = resources?.tool_calls_truncated ? null : finiteMetric(resources?.tool_time_ms);
-  const exact = Boolean(
-    resources?.tool_calls?.length &&
-    resources.tool_calls.every((call) => call.timing_source === 'exact'),
-  );
-  return { toolsMs, approximate: toolsMs !== null && toolsMs > 0 && !exact };
-}
-
 /**
- * Resource totals belong only to the attempt explicitly named by the job. `trajectory` is null
- * until the read for these jobs has ended, and leaves out the turns it failed for. Until then, a
- * turn whose row names no attempt, as an earlier turn's does, keeps the attempts last `shown`.
+ * `trajectory` is null until the read for these jobs has ended, and leaves out the turns it failed
+ * for. Until then, a turn whose row names no attempt, as an earlier turn's does, keeps the attempts
+ * last `shown`.
  */
 function attemptTimings(
   jobs: AgentJobApi[],
@@ -103,48 +86,32 @@ function attemptTimings(
   shown: AttemptTiming[],
 ): AttemptTiming[] {
   return jobs.flatMap((job) => {
-    if (!trajectory && job.telemetry_attempt_id == null) {
+    const selected = job.telemetry_attempt_id;
+    if (!trajectory && selected == null) {
       const kept = shown.filter((attempt) => attempt.key.startsWith(`${job.id}:`));
       if (kept.length > 0) return kept;
     }
-    const compact = trajectory?.get(job.id);
-    const attempts: Array<{
-      attempt_id: number;
-      attempt_no: number | null;
-      started_at?: string | null;
-      duration_ms: number | null;
-    }> = [...(compact?.attempts ?? job.attempt_telemetry ?? [])];
-    const selected = job.telemetry_attempt_id;
-    if (
-      compact === undefined &&
-      selected != null &&
-      !attempts.some((attempt) => attempt.attempt_id === selected)
-    ) {
-      attempts.push({
-        attempt_id: selected,
-        attempt_no: null,
-        duration_ms: job.duration_ms ?? null,
-      });
+    const read = trajectory?.get(job.id)?.attempts;
+    const attempts: KnownTiming[] = [...(read ?? job.attempt_telemetry ?? [])];
+    if (!read && selected != null && !attempts.some(({ attempt_id }) => attempt_id === selected)) {
+      attempts.push({ attempt_id: selected, duration_ms: job.duration_ms });
     }
     if (attempts.length === 0 && job.state !== 'queued') {
       // A turn whose timing read failed must not disappear from coverage.
-      attempts.push({ attempt_id: 0, attempt_no: null, duration_ms: null });
+      attempts.push({ attempt_id: 0 });
     }
     return attempts.map((attempt) => {
-      const compactAttempt = compact?.attempts.find(
-        (candidate) => candidate.attempt_id === attempt.attempt_id,
-      );
-      const resources = attempt.attempt_id === selected ? job.resources : null;
       const durationMs = finiteMetric(attempt.duration_ms);
-      const { toolsMs, approximate } = toolTiming(compactAttempt, resources);
+      // What a running attempt has so far is soon out of date, so it has none until it ends.
+      const toolsMs = durationMs === null ? null : finiteMetric(attempt.tool_time_ms);
       return {
         key: `${job.id}:${attempt.attempt_id}`,
         turnNo: job.turn_no,
-        attemptNo: attempt.attempt_no,
+        attemptNo: attempt.attempt_no ?? null,
         startedAt: attempt.started_at ?? (trajectory ? null : undefined),
         durationMs,
         toolsMs,
-        approximate,
+        approximate: Boolean(toolsMs) && !attempt.tool_timing_exact,
         // Conflicting measurements cannot prove a remainder.
         otherMs:
           durationMs !== null && toolsMs !== null && toolsMs <= durationMs

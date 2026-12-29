@@ -64,6 +64,7 @@ class Span:
 
 | Kind | One of these is | Text |
 |---|---|---|
+| `stage` | One step of the attempt's start, such as making the container | |
 | `answer` | One response of the model, with its usage and the provider's id of it | |
 | `thinking` | One block of reasoning | Output |
 | `text` | One block of the agent's reply | Output |
@@ -71,7 +72,7 @@ class Span:
 | `message` | A message the owner sent into the running turn | Input |
 | `request` | One request to a model provider | |
 | `process` | One process in the sandbox | |
-| `event` | Anything else: setup, a sign-in, a compaction, a retry, a Stop | Output |
+| `event` | Anything else: a sign-in, a compaction, a retry, a Stop | Output |
 
 **`parent` means cause, not containment.** A tool starts while its answer is still being written, and a subagent works on after the call that started it has returned. Times say what overlapped. The parent is known when the span opens and never changes. It is an older span with a lower number, so a cycle is impossible. The control plane's own spans have no cause in the turn.
 
@@ -169,13 +170,13 @@ Three tables take the place of six.
 |---|---|---|
 | `agent_records` | One record: `(attempt_id, seq)`, the span's number, which record it is, `at`, when it was stored, and the rest of it as one JSON value | Once, never changed |
 | `agent_spans` | One span: `(attempt_id, no)`, the fields of `Span`, no text | When it opens, when it ends, when it is noted on |
-| `agent_attempt_totals` | What one attempt adds up to: tokens, tools, times, resources, context, what was cut | Once, in the transaction that ends the attempt |
+| `agent_attempt_totals` | What one attempt adds up to: tokens, tool calls and times | In the transaction that ends the attempt, and in any that adds records later |
 
 - **`seq` counts the records of one attempt**, without gaps, under the lock of the attempt's row, which every writer takes first. Only one attempt of a turn can write at a time, so `(attempt, seq)` is a complete cursor.
 - **An upload has a number, and the attempt's row holds the last one stored.** A repeated upload is one comparison. A repeated upload is sent unchanged.
 - **An upload that only grows texts touches no span**, and it is most of them. The statement that adds the records of any other upload also reads the spans they name. The records are applied in Python, and a second statement writes the spans that changed. The rules therefore exist once on the server, and not a second time in SQL.
 - **The control plane numbers its own spans downwards from -1**, so it never waits for the host's numbers. A number below 0 from a host is refused. Spans are shown in the order of `opened`, which both share.
-- **The totals are final when written**, because a closed attempt refuses every upload. They need no version, no saved state and no worker. A running turn is summed as it is read.
+- **The totals only save time.** The same SQL adds up an attempt that has no row, such as one that runs, so a missing row never changes a figure. They need no version, no saved state and no worker of their own.
 - **Both tables refer to the attempt and not to the turn.** A reference to the turn would lock it before its conversation, against the order every writer keeps.
 - **The pieces stay in the log after the span ends.** They say when each word was written. If their size matters later, those of a span whose `end` has the whole text can go, which is 22% of a large turn. For some of Codex's commands only the pieces have the whole output.
 

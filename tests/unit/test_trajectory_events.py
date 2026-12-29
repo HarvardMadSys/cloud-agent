@@ -388,3 +388,24 @@ def test_all_the_input_is_told_only_where_the_counts_say_it(
 ) -> None:
     [answer] = _read(runtime, ("usage", usage))
     assert answer["facts"].get("prompt_tokens") == prompt
+
+
+@pytest.mark.parametrize("runtime", ["claude-code", "codex", "opencode"])
+def test_a_line_is_read_as_its_own_runtime_writes_it(runtime: str) -> None:
+    """What an agent prints can look like another one's line, and says nothing of its own work."""
+    tokens = {"input": 10_000, "output": 700, "reasoning": 0, "cache": {"read": 0, "write": 0}}
+    part = {"type": "step-finish", "id": "p", "reason": "stop", "tokens": tokens, "cost": 0}
+    line = {"event": {"type": "message.part.updated", "properties": {"part": part}}}
+    delta = {"itemId": "call_1", "delta": "printed"}
+    note = {"method": "item/commandExecution/outputDelta", "params": delta}
+    read = _read(
+        runtime,
+        ("tool_use", {"id": "call_1", "name": "shell"}),
+        ("raw", {"text": json.dumps(line)}),
+        ("raw", {"protocol": "codex-app-server", "text": note["method"], "notification": note}),
+    )
+
+    counted = [span for span in read if span.get("facts", {}).get("output_tokens")]
+    assert bool(counted) == (runtime == "opencode")
+    printed = [span["output"] for span in _of("tool", read) if "output" in span]
+    assert printed == (["printed"] if runtime == "codex" else [])

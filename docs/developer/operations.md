@@ -81,12 +81,9 @@ card links to the page where an administrator acts on it:
 `GET /admin/agent/overview` returns the waiting count, the oldest submission,
 the failed-turn count and the sensitive actions in one read. The servers come
 from the Servers routes. `GET /admin/agent/overview/top-users` returns the top
-token users with the week it counted, which ends when it is read. It gives the
-Usage page's numbers for that week, but the database sums them. Only turns whose
-stored token counts are missing or out of date are read themselves, in bounded
-batches, so a week with more turns than one Usage read takes is counted rather
-than refused. Each card loads on its own, so a card whose read fails shows the
-error and **Retry** while the others still show their numbers.
+token users with the week it counted, which ends when it is read. Its numbers are
+the Usage page's for that week. Each card loads on its own, so a card whose read
+fails shows the error and **Retry** while the others still show their numbers.
 
 ### The security checklist
 
@@ -1027,20 +1024,20 @@ account's allowance. The model relay keeps its own record of provided-model use
 the reported tokens as an estimated cost
 ([The admin Usage page](#the-admin-usage-page)).
 
-Each attempt's events are reduced into an `agent_attempt_thread_stats` rollup
-(reducer version 4), stored with the state of its reduction, so a later read
-reduces only the events after it: the usage a run's usage line is pushed after
-each model call does not read the turn again. A repeated report counts once, a
-retry's attempt counts as its own report, and a Fork's copied history is not
-counted again. A turn that reported nothing shows as pending, then unavailable,
-never as zero.
+Each count stands on the answer that it was reported for, or on the whole attempt
+where the agent counts only that, among the attempt's
+[spans](database-schema.md). What the spans of an attempt add up to is stored in
+`agent_attempt_totals` in the transaction that ends the attempt. An attempt that
+runs, or whose row is missing, is added up as it is read. A repeated report counts
+once, a retry's attempt counts as its own report, and a Fork's copied history is
+not counted again. A turn that reported nothing shows as pending, then
+unavailable, never as zero.
 
-The control plane builds this rollup and the context profile behind Context
-insights within about 15 seconds of an attempt's end, so that opening the Usage
-page does not wait for them. After a release that changes how either is reduced,
-it builds them again, the newest attempts first and up to 10,000 events in 15
-seconds. A page opened before that is done builds what it needs itself: the token
-history waits for all of it, and Context insights fills in as it asks again.
+The control plane builds the context profile behind Context insights within about
+15 seconds of an attempt's end, so that opening the page does not wait for it.
+After a release that changes how it is made, it builds the profiles again, the
+newest attempts first and up to 10,000 events in 15 seconds. Context insights
+opened before that is done fills in as it asks again.
 
 | Agent | What it reports | Input total |
 |---|---|---|
@@ -4695,10 +4692,11 @@ conversation. No CLI reports their size and the platform stores neither, so the
 member's loopback service measures each request as it passes and writes the
 sizes, never the text, on the CLI's stderr. The conversation's **Context** tab
 shows them as estimates in Token stats, the window card and the Context browser,
-and as not recorded until one of the conversation's turns is measured. A CLI or a sibling
-member can forge a record, so records are only shown to the owner and nothing
-acts on them; the request meter entry in [AGENTS.md](../../AGENTS.md) §7
-describes the boundary.
+and as not recorded until one of the conversation's turns is measured. As each
+request ends, the service also writes how it went. That is stored with the turn, is
+in its downloaded log and is not shown in the web app. A CLI or a sibling member can
+forge a record, so nothing acts on them; the request meter entry in
+[AGENTS.md](../../AGENTS.md) §7 describes the boundary.
 
 - **Where it runs.** On a translated turn, the translator measures. Every other
   turn, on an owner's connection or a provided one, starts its CLI behind the
@@ -4728,6 +4726,26 @@ describes the boundary.
   in an attempt (a title or summary request offers none, and a subagent's comes
   later): Token stats shows the latest measured turn's, and the Context browser
   shows each request's attempt's, with its tools by size.
+- **How each request went.** A second record, starting with
+  `\x1emodel-request-end`, becomes an event of the type `model_request`. Its
+  `occurred_at` is when the request ended, so it began `duration_ms` earlier. Every
+  request sent is one event, each try of a repeated one included. Sending again at
+  once because a kept connection had closed is the same try:
+
+  | Field | Meaning |
+  |---|---|
+  | `seq` | The request's number, in the order they ended, from 1 for each CLI process. A gap is a record that was lost. A request that was still running when the CLI process ended leaves neither a record nor a gap |
+  | `outcome` | `completed` (the whole answer arrived), `failed` (no answer, an error status, an error in the answer, or one that broke off) or `cancelled` (the CLI hung up) |
+  | `status_code` | The provider's HTTP status |
+  | `duration_ms`, `first_byte_ms` | From the send to the end, and to the first byte of the answer's body |
+  | `mode`, `protocol`, `model` | `passthrough` or `translated`, the API spoken with the provider, and the model named |
+  | `request_bytes`, `response_bytes` | The sizes of the two bodies, as sent |
+  | `response_id`, `provider_request_id` | The provider's id of its answer, and of the request (from its response header) |
+
+  An empty field is not known. A turn keeps 2,000 of them, and then one `lifecycle`
+  event with `phase: "model_requests_cut"`. Requests that are not metered have none:
+  those of Claude Code on `api.anthropic.com`, and any over a WebSocket. Tokens and
+  cost stay with the `usage` events.
 
 ### Signing in at a provider for a key
 

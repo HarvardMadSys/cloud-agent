@@ -142,6 +142,7 @@ class EventReader:
         self._tells_texts_late = runtime in _TEXTS_AT_THE_END
         self._queues_calls = runtime == _QUEUES_CALLS
         self._names_blocks = runtime == _NAMES_BLOCKS
+        self._runtime = runtime
         self._prompt = _PROMPT.get(runtime)
         self._last_no = last_no
         self._at: datetime | None = None
@@ -604,7 +605,7 @@ class EventReader:
         self._open("message", state="done", input=payload.get("text"), data=said.else_)
 
     def _raw(self, event_type: str, payload: Mapping[str, Any]) -> None:
-        found = _stored_as_told(event_type, payload)
+        found = _stored_as_told(event_type, payload, self._runtime)
         if found is None:
             return self._other(event_type, payload)
         name, read = found
@@ -800,9 +801,12 @@ class _Said:
 
 
 def _stored_as_told(
-    event_type: str, payload: Mapping[str, Any]
+    event_type: str, payload: Mapping[str, Any], runtime: str | None = None
 ) -> tuple[str, dict[str, Any]] | None:
-    """What a line of the runtime that was stored as it came says in the words of other events."""
+    """What a line of the runtime that was stored as it came says in the words of other events.
+
+    A line of another runtime than ``runtime`` says nothing. None: whichever this is of.
+    """
     if event_type != "raw":
         return None
     preview_id = payload.get("preview_id")
@@ -810,7 +814,9 @@ def _stored_as_told(
         answer = {"usage_id": preview_id.rpartition(":")[0] or None}
         said = {"native_item_id": preview_id, "delta": payload.get("delta")}
         return "message", {**payload, **answer, **said}
-    return codex_event(payload) or bridge_event(payload)
+    if runtime in (None, _QUEUES_CALLS) and (found := codex_event(payload)):
+        return found
+    return bridge_event(payload) if runtime is None or runtime in _TEXTS_AT_THE_END else None
 
 
 def _held(facts: Mapping[str, Any]) -> dict[str, Any]:

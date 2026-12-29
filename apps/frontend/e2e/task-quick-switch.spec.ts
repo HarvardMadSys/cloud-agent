@@ -157,7 +157,7 @@ test('reading ahead asks for conversations alone, and a running one goes on from
   });
   const { asked } = await openFirst(page);
   const ofTasks = asked.filter((line) => NAMES.some((task) => line.includes(`/jobs/${task}`)));
-  const reads = /^GET \/api\/v1\/agent\/jobs\/\w+(\/thread|\/thread\/events)?\?/;
+  const reads = /^GET \/api\/v1\/agent\/jobs\/\w+($|\/thread\?|\/thread\/events\?)/;
   expect(ofTasks.filter((line) => !reads.test(line))).toEqual([]);
   expect(asked.filter((line) => line.includes('/threads/thread-alpha/messages'))).toEqual([]);
   expect(tasksOf(receipts, (task) => task)).toEqual([]);

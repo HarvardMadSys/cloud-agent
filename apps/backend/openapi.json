@@ -22452,6 +22452,7 @@
       "Kind": {
         "enum": [
           "attempt",
+          "stage",
           "answer",
           "thinking",
           "text",
@@ -31333,6 +31334,10 @@
           "processes_truncated": {
             "title": "Processes Truncated",
             "type": "boolean"
+          },
+          "prompt_tokens": {
+            "title": "Prompt Tokens",
+            "type": "integer"
           },
           "protocol": {
             "title": "Protocol",

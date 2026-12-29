@@ -459,9 +459,12 @@ and the plan
 **Request meter.** A direct plan's CLI starts behind the same launcher, its
 loopback service in passthrough: bound to the connection's one upstream origin,
 it forwards the CLI's own requests and credentials unchanged, holds no key and
-issues no token. It only adds a size record per model request on the CLI's
-stderr (the character counts of the system prompt and tool schemas, never
-their text), which the host reports as a `request_prefix` event. It is not a
+issues no token. It only adds two records per model request on the CLI's
+stderr: the character counts of the system prompt and tool schemas, which the host
+reports as a `request_prefix` event, and at its end its times, sizes, status, model
+and the provider's ids, reported as a `model_request` event. Neither holds any text
+of the request or the answer. The sandbox can forge both, so the platform never acts
+on them. It is not a
 network proxy: the member's egress and the network rules stay the same, and a
 sibling that reaches its port can do nothing through it that the public egress
 does not already allow. A CLI pointed at its vendor's own host (Claude Code on

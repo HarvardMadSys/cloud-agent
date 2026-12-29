@@ -1091,7 +1091,30 @@ those from before the update included, newest first: up to about 10,000 events e
 15 seconds, and one attempt per transaction. They take about as much space as the
 events of the same turns, so have that much free before the update. A turn that
 cannot be read is logged as `agent_trajectory_conversion_failed` and left without
-rows until the control plane starts again. No page reads the tables yet.
+rows until the control plane starts again.
+
+The measurements in a run's details, the time its tools took, and the resources of a
+run in Admin read the new tables. For a turn from before the update they stay empty
+until the worker has come to it, and so they do for one that runs during the update
+until it has ended.
+
+### Token counts and times come from the trajectories
+
+`0194_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most
+five seconds for the lock of `agent_attempts`, and the control plane being replaced
+serves on it. The downgrade drops the table.
+
+The token counts on the Usage pages, in Context and in Admin, and a run's times in
+Admin are now read from the tables of the entry above. The counts of a turn from
+before the update are missing until the worker has come to it, so the Usage pages
+show less at first. Some figures of earlier turns change a little: times are those
+the host read, not those at which the control plane stored an event, and an output
+of 0 tokens beside a text shows as unknown everywhere.
+
+`GET /v1/agent/jobs/{id}/usage` and the usage in a run's admin detail name the whole
+input `prompt_tokens`, which was `normalized_input_tokens`. `GET
+/v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the
+cache hit ratio and the output rate.
 
 ### Records stored by earlier builds
 

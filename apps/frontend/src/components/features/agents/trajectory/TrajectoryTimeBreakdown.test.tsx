@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getAgentTrajectoryTimings, type AgentJobApi } from '@/lib/api/agents';
+import {
+  getAgentTrajectoryTimings,
+  type AgentJobApi,
+  type AgentTrajectoryAttemptTimingApi,
+} from '@/lib/api/agents';
 import { APIError } from '@/lib/utils/errors';
+import { attemptSummary } from '@/test/agentJobs';
 import { TrajectoryTimeBreakdown } from './TrajectoryTimeBreakdown';
 
 afterEach(() => {
@@ -28,24 +33,32 @@ function job(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
     turn_no: 1,
     telemetry_attempt_id: 2,
     duration_ms: 60_000,
-    attempt_telemetry: [
-      {
-        attempt_id: 2,
-        attempt_no: 1,
-        duration_ms: 60_000,
-        continuity_mode: null,
-        context_status: null,
-      },
-    ],
-    resources: {
-      tool_time_ms: 15_000,
-      tool_calls: [
-        { tool_use_id: 'a', timing_source: 'exact', duration_ms: 10_000 },
-        { tool_use_id: 'b', timing_source: 'exact', duration_ms: 10_000 },
-      ],
-    },
+    attempt_telemetry: [attemptSummary(2, { duration_ms: 60_000 })],
     ...overrides,
   } as AgentJobApi;
+}
+
+/** An attempt of a minute, of which the sandbox measured 15s of tools. */
+const timed = (
+  attemptId = 2,
+  fields: Partial<AgentTrajectoryAttemptTimingApi> = {},
+): AgentTrajectoryAttemptTimingApi => ({
+  ...attemptSummary(attemptId, { duration_ms: 60_000 }),
+  tool_time_ms: 15_000,
+  tool_timing_exact: true,
+  ...fields,
+});
+
+/** Draws `jobs` with the timings read of each: `attempts`, or the attempt its row names. */
+async function show(
+  jobs: AgentJobApi[],
+  attempts: Record<string, AgentTrajectoryAttemptTimingApi[]> = {},
+) {
+  vi.mocked(getAgentTrajectoryTimings).mockImplementation(async (ids) => ({
+    jobs: ids.map((job_id) => ({ job_id, attempts: attempts[job_id] ?? [timed()] })),
+  }));
+  render(<TrajectoryTimeBreakdown jobs={jobs} />);
+  await act(async () => {});
 }
 
 function term(label: string): HTMLElement {
@@ -68,29 +81,15 @@ describe('TrajectoryTimeBreakdown', () => {
         telemetry_attempt_id: null,
         duration_ms: null,
         attempt_telemetry: [],
-        resources: null,
       }),
     );
-    vi.mocked(getAgentTrajectoryTimings).mockResolvedValue({
-      jobs: jobs.map((item, jobIndex) => ({
-        job_id: item.id,
-        attempts: Array.from({ length: 3 }, (_, attemptIndex) => ({
-          attempt_id: jobIndex * 3 + attemptIndex + 1,
-          attempt_no: attemptIndex + 1,
-          continuity_mode: null,
-          context_status: null,
-          started_at: null,
-          duration_ms: 1_000,
-          tool_time_ms: 100,
-          tool_calls_truncated: false,
-          tool_timing_exact: true,
-        })),
-      })),
-    });
+    const attempts = (index: number) =>
+      [1, 2, 3].map((attempt_no) =>
+        timed(index * 3 + attempt_no, { attempt_no, duration_ms: 1_000, tool_time_ms: 100 }),
+      );
+    await show(jobs, Object.fromEntries(jobs.map(({ id }, index) => [id, attempts(index)])));
 
-    render(<TrajectoryTimeBreakdown jobs={jobs} />);
-
-    await waitFor(() => expect(value('Elapsed')).toBe('5m'));
+    expect(value('Elapsed')).toBe('5m');
     expect(value('Using tools')).toBe('30s');
     expect(value('Other work')).toBe('4m 30s');
     expect(getAgentTrajectoryTimings).toHaveBeenCalledOnce();
@@ -100,45 +99,8 @@ describe('TrajectoryTimeBreakdown', () => {
     );
   });
 
-  it('preserves compact message-timing and truncation semantics', async () => {
-    const first = job({ resources: null });
-    const second = job({ id: 'job-2', turn_no: 2, resources: null });
-    vi.mocked(getAgentTrajectoryTimings).mockResolvedValue({
-      jobs: [
-        {
-          job_id: first.id,
-          attempts: [
-            {
-              ...first.attempt_telemetry[0],
-              tool_time_ms: 15_000,
-              tool_calls_truncated: false,
-              tool_timing_exact: false,
-            },
-          ],
-        },
-        {
-          job_id: second.id,
-          attempts: [
-            {
-              ...second.attempt_telemetry[0],
-              tool_time_ms: 15_000,
-              tool_calls_truncated: true,
-              tool_timing_exact: true,
-            },
-          ],
-        },
-      ],
-    });
-
-    render(<TrajectoryTimeBreakdown jobs={[first, second]} />);
-
-    await waitFor(() => expect(value('Using tools')).toBe('15s'));
-    expect(value('Elapsed')).toBe('2m');
-    expect(value('Other work')).toBe('—');
-  });
-
-  it('uses the recorded union of overlapping calls and excludes gaps between turns', () => {
-    render(<TrajectoryTimeBreakdown jobs={[job(), job({ id: 'job-2', turn_no: 2 })]} />);
+  it('uses the recorded union of overlapping calls and excludes gaps between turns', async () => {
+    await show([job(), job({ id: 'job-2', turn_no: 2 })]);
     expect(value('Elapsed')).toBe('2m');
     expect(value('Using tools')).toBe('30s');
     expect(value('Other work')).toBe('1m 30s');
@@ -146,17 +108,9 @@ describe('TrajectoryTimeBreakdown', () => {
     expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(3);
   });
 
-  it('includes retry execution without assigning selected resources to the earlier attempt', () => {
-    const retry = job();
-    retry.attempt_telemetry.unshift({
-      attempt_id: 1,
-      attempt_no: 0,
-      duration_ms: 30_000,
-      continuity_mode: null,
-      context_status: null,
-      started_at: null,
-    });
-    render(<TrajectoryTimeBreakdown jobs={[retry]} />);
+  it('includes a retried attempt whose tool time is not known', async () => {
+    const first = timed(1, { attempt_no: 0, duration_ms: 30_000, tool_time_ms: null });
+    await show([job()], { 'job-1': [first, timed()] });
     expect(value('Elapsed')).toBe('1m 30s');
     expect(value('Using tools')).toBe('15s');
     expect(value('Other work')).toBe('—');
@@ -164,8 +118,8 @@ describe('TrajectoryTimeBreakdown', () => {
     expect(within(row).getAllByText('—')).toHaveLength(2);
   });
 
-  it('says on hover what each number counts, and that Context shows the same Elapsed', () => {
-    render(<TrajectoryTimeBreakdown jobs={[job()]} />);
+  it('says on hover what each number counts, and that Context shows the same Elapsed', async () => {
+    await show([job()]);
     const tip = (label: string) => term(label).parentElement!.getAttribute('title');
     expect(tip('Elapsed')).toMatch(/^From each run’s start to its end/);
     expect(tip('Elapsed')).toMatch(/The Trajectory, Context and the status line on the composer/);
@@ -174,8 +128,8 @@ describe('TrajectoryTimeBreakdown', () => {
     expect(screen.queryByText(/overlapping calls once/)).not.toBeInTheDocument();
   });
 
-  it('draws the two parts as shares of one bar under Elapsed', () => {
-    render(<TrajectoryTimeBreakdown jobs={[job()]} />);
+  it('draws the two parts as shares of one bar under Elapsed', async () => {
+    await show([job()]);
     const bar = document.querySelector<HTMLElement>('[data-time-bar]')!;
     const [tools, other] = [...bar.children] as HTMLElement[];
     // 15s of tools and 45s of other work in a minute.
@@ -185,36 +139,30 @@ describe('TrajectoryTimeBreakdown', () => {
   });
 
   it('draws no bar while a part is unknown', () => {
-    render(<TrajectoryTimeBreakdown jobs={[job({ resources: null })]} />);
+    render(<TrajectoryTimeBreakdown jobs={[job()]} />);
     expect(value('Other work')).toBe('—');
     expect(document.querySelector('[data-time-bar]')).toBeNull();
   });
 
-  it('says on hover that timing was derived from messages', () => {
-    const approximate = job();
-    approximate.resources!.tool_calls![0].timing_source = 'message';
-    render(<TrajectoryTimeBreakdown jobs={[approximate]} />);
+  it('says on hover that timing was derived from messages', async () => {
+    await show([job()], { 'job-1': [timed(2, { tool_timing_exact: false })] });
     expect(value('Using tools')).toBe('15s');
     expect(value('Other work')).toBe('45s');
     expect(term('Using tools').parentElement!.getAttribute('title')).toMatch(/timed from messages/);
   });
 
-  it('does not treat absent or truncated tool measurements as zero', () => {
-    const truncated = job();
-    truncated.resources!.tool_calls_truncated = true;
-    render(<TrajectoryTimeBreakdown jobs={[truncated, job({ resources: null })]} />);
+  it('does not treat absent tool measurements as zero', async () => {
+    await show([job()], { 'job-1': [timed(2, { tool_time_ms: null })] });
     expect(value('Using tools')).toBe('—');
     expect(value('Other work')).toBe('—');
   });
 
-  it('preserves measured zero and rejects an impossible remainder', () => {
-    const zero = job();
-    zero.resources!.tool_time_ms = 0;
-    const { rerender } = render(<TrajectoryTimeBreakdown jobs={[zero]} />);
+  it('preserves measured zero and rejects an impossible remainder', async () => {
+    await show([job()], { 'job-1': [timed(2, { tool_time_ms: 0 })] });
     expect(value('Using tools')).toBe('0ms');
     expect(value('Other work')).toBe('1m');
-    zero.resources!.tool_time_ms = 70_000;
-    rerender(<TrajectoryTimeBreakdown jobs={[{ ...zero }]} />);
+    cleanup();
+    await show([job()], { 'job-1': [timed(2, { tool_time_ms: 70_000 })] });
     expect(value('Other work')).toBe('—');
   });
 
@@ -224,35 +172,27 @@ describe('TrajectoryTimeBreakdown', () => {
   });
 
   it('keeps a historical turn with missing timing in the coverage of the total', async () => {
-    render(
-      <TrajectoryTimeBreakdown
-        jobs={[
-          job(),
-          job({
-            id: 'missing',
-            state: 'succeeded',
-            attempt_telemetry: [],
-            telemetry_attempt_id: null,
-            resources: null,
-          }),
-        ]}
-      />,
-    );
-    await waitFor(() =>
-      expect(getAgentTrajectoryTimings).toHaveBeenCalledWith(
-        ['job-1', 'missing'],
-        expect.any(AbortSignal),
-      ),
+    const missing = job({
+      id: 'missing',
+      state: 'succeeded',
+      attempt_telemetry: [],
+      telemetry_attempt_id: null,
+    });
+    await show([job(), missing], { missing: [] });
+    expect(getAgentTrajectoryTimings).toHaveBeenCalledWith(
+      ['job-1', 'missing'],
+      expect.any(AbortSignal),
     );
     expect(value('Elapsed')).toBe('1m');
     expect(value('Using tools')).toBe('15s');
     expect(value('Other work')).toBe('—');
   });
 
-  it('writes a lane tone as a swatch beside the label, never on the number', () => {
-    const zero = job();
-    zero.resources!.tool_time_ms = 0;
-    render(<TrajectoryTimeBreakdown jobs={[zero, job({ id: 'missing', resources: null })]} />);
+  it('writes a lane tone as a swatch beside the label, never on the number', async () => {
+    await show([job(), job({ id: 'missing' })], {
+      'job-1': [timed(2, { tool_time_ms: 0 })],
+      missing: [timed(2, { tool_time_ms: null })],
+    });
 
     const tools = term('Using tools').parentElement!;
     // A floor of no tool time is not a warning.
@@ -274,17 +214,7 @@ describe('TrajectoryTimeBreakdown', () => {
       started_at: '2026-08-19T10:00:00.000Z',
       finished_at: null,
       duration_ms: null,
-      attempt_telemetry: [
-        {
-          attempt_id: 7,
-          attempt_no: 1,
-          duration_ms: null,
-          continuity_mode: null,
-          context_status: null,
-          started_at: null,
-        },
-      ],
-      resources: null,
+      attempt_telemetry: [attemptSummary(7)],
     });
     render(<TrajectoryTimeBreakdown jobs={[finished, running]} />);
 
@@ -319,21 +249,20 @@ describe('TrajectoryTimeBreakdown', () => {
       started_at: '2026-08-19T10:04:50.000Z',
       finished_at: null,
       duration_ms: null,
-      attempt_telemetry: [
-        {
-          attempt_id: 7,
-          attempt_no: 1,
-          duration_ms: null,
-          continuity_mode: null,
-          context_status: null,
-          started_at: null,
-        },
-      ],
-      resources: null,
+      attempt_telemetry: [attemptSummary(7)],
     });
     rerender(<TrajectoryTimeBreakdown jobs={[finished, running]} />);
 
     expect(value('Elapsed')).toBe('1m 10s');
+  });
+
+  it('leaves the tool time of a running attempt out until it ends', async () => {
+    const running = job({ id: 'job-2', state: 'running', telemetry_attempt_id: 7 });
+    await show([job(), running], { 'job-2': [timed(7, { duration_ms: null })] });
+
+    expect(value('Using tools')).toBe('15s');
+    expect(value('Other work')).toBe('—');
+    expect(term('Using tools').parentElement!.getAttribute('title')).toMatch(/leaves out/);
   });
 
   it('leaves a running attempt out when its row does not say when it started', () => {
@@ -345,17 +274,7 @@ describe('TrajectoryTimeBreakdown', () => {
       telemetry_attempt_id: 7,
       started_at: null,
       duration_ms: null,
-      attempt_telemetry: [
-        {
-          attempt_id: 7,
-          attempt_no: 1,
-          duration_ms: null,
-          continuity_mode: null,
-          context_status: null,
-          started_at: null,
-        },
-      ],
-      resources: null,
+      attempt_telemetry: [attemptSummary(7)],
     });
     render(<TrajectoryTimeBreakdown jobs={[job(), running]} />);
 

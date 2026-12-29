@@ -21,7 +21,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import {
   cancelAgentJob,
-  getAgentAttemptTelemetry,
+  getAgentAttemptTrajectory,
   getAgentJobFiles,
   getAgentJobGit,
   listAgentTerminals,
@@ -33,7 +33,7 @@ import { useKeyboardShortcuts } from '@/components/features/settings/keyboardSho
 import { DEFAULT_KEYBOARD_SHORTCUTS } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 
-import { attemptTelemetry, jobRow } from '@/test/agentJobs';
+import { jobRow } from '@/test/agentJobs';
 import { expectReady } from '@/test/heldRequest';
 
 import { DeferredActivityList } from './conversation/DeferredActivityList';
@@ -47,6 +47,7 @@ import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 import { stubMedia } from '@/lib/mediaTestSupport';
 
+import { attemptTrajectory } from '@/test/trajectories';
 import { gitView, workspaceDirectory, workspaceEntry, workspaceFile } from '@/test/workspace';
 
 import {
@@ -74,7 +75,7 @@ describe('JobDetail panels and workspace', () => {
 
     function transcriptInspectorFixture() {
       showStandardActivity();
-      vi.mocked(getAgentAttemptTelemetry).mockResolvedValue(attemptTelemetry());
+      vi.mocked(getAgentAttemptTrajectory).mockResolvedValue(attemptTrajectory());
       return {
         job: makeJob({
           state: 'done',

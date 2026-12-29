@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.usage_sums import BucketSize
 
-#: How long the sum over a range may take. One over 20,000 attempts takes 30 ms.
+#: How long the sum over a range may take. One over 20,000 turns takes 100 ms.
 _SUMS_TIMEOUT: Final = "30s"
 
 #: Each metric, and the count of an attempt's totals that it sums.
