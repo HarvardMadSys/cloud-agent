@@ -43,7 +43,7 @@ _STORED_SQL = """
     LEFT JOIN agent_spans own ON own.attempt_id = a.id AND own.no = 0
 """
 #: It has none, or one older than the newest of its events or of its windows, each of which leaves
-#: a record stored at the same time. Nothing dates a report, but it leaves facts of the attempt.
+#: a record in its own transaction. Nothing dates a report, but it leaves facts of the attempt.
 _LACKS_SQL = """
     a.status <> 'running'
     AND (record.stored_at IS NULL
