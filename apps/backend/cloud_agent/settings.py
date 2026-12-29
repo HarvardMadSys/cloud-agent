@@ -924,6 +924,24 @@ def validate_settings_update(previous: Mapping[str, Any], encoded: Mapping[str, 
         _refuse_moving_secret(setting, before, after, changed)
 
 
+def with_stored_secrets(previous: Mapping[str, Any], encoded: Mapping[str, Any]) -> dict[str, Any]:
+    """``encoded``, with a secret that was entered again unchanged as it is stored already.
+
+    Two encryptions of one text differ. Call it after :func:`validate_settings_update`, which has
+    to see that the secret was entered.
+    """
+    before, after = _decode(previous, []), _decode(encoded, [])
+    kept = {
+        setting.key: previous[setting.key]
+        for setting in SETTINGS
+        if setting.secret
+        and previous.get(setting.key)
+        and encoded.get(setting.key)
+        and before[setting.key] == after[setting.key]
+    }
+    return {**encoded, **kept}
+
+
 def recorded_changes(
     previous: Mapping[str, Any], encoded: Mapping[str, Any]
 ) -> dict[str, dict[str, Any]]:

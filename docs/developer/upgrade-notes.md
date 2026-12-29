@@ -1072,6 +1072,15 @@ resource report of an updated host, so the turns that end in between keep no
 tool calls' times or resources and no processes. The turns themselves are not
 affected.
 
+### Server settings and compute defaults get a revision
+
+`0193_configuration_revisions` adds `host_settings_revision` and
+`compute_defaults_revision` on `agent_runner_policy` and `settings_revision` on
+`agent_runner_hosts`, 0 for every row. The revision changes only the catalog and
+waits at most five seconds for each table's lock. The control plane being replaced
+serves on it, and what it saves meanwhile raises none of the three. The downgrade
+drops the columns.
+
 ### Servers keep 5 GiB free for new sandboxes
 
 The default of **Storage reserve for new sandboxes** rises from 1024 to 5120 MiB.

@@ -49,6 +49,7 @@ HOST_COLUMN_NAMES = (
     "runtime_versions",
     "runtime_versions_available",
     "settings_desired",
+    "settings_revision",
     "settings_applied",
     "settings_local",
     "sandbox_archive_settings_applied_revision",

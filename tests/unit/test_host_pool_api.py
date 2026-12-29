@@ -123,6 +123,7 @@ class FakeHostPoolStore(AllCapabilities):
             "last_seen_at": now,
             "status": HOST_ONLINE,
             "labels": {},
+            "settings_revision": 0,
             "capabilities": [],
             "slots_total": None,
             "launch_error": None,
@@ -440,10 +441,10 @@ class FakeHostPoolStore(AllCapabilities):
         rows = [{**row, "is_active": row["host"] == self.active_host} for row in self.rows.values()]
         return rows, self.active_host, dict(self.runtime_versions), datetime.now(UTC)
 
-    async def host_settings(self) -> dict[str, Any]:
+    async def host_settings(self) -> tuple[int, dict[str, Any]]:
         if self.host_settings_undecodable:
             raise TypeError("host settings: dictionary update sequence element #0 has length 1")
-        return dict(self.global_settings)
+        return 0, dict(self.global_settings)
 
     async def runtime_download_targets(self) -> list[dict[str, str]]:
         if self.runtime_policy_undecodable:

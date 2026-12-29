@@ -105,6 +105,7 @@ beforeEach(() => {
   save.mockReset();
   list.mockReset().mockResolvedValue(page([]));
   pool.mockReset().mockResolvedValue({
+    host_settings_revision: 0,
     hosts: [],
     active_host: null,
     runtime_versions: {},

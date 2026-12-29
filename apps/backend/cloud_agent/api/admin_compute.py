@@ -236,7 +236,9 @@ async def create_automatic_setup(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Generate recoverable encrypted setups through explicitly selected SSH access."""
-    result = await commands.create_automatic_setup(payload)
+    result = await commands.create_automatic_setup(
+        payload, actor_id=actor, admin_ip=get_client_ip(request)
+    )
     await _audit(
         request,
         actor,
@@ -263,7 +265,7 @@ async def cloudlab_defaults(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Read non-secret defaults for new CloudLab servers."""
-    return {"defaults": await commands.provider_defaults("cloudlab")}
+    return await commands.saved_provider_defaults("cloudlab")
 
 
 @router.put("/compute-defaults/cloudlab", **_answers(CloudLabDefaultsResponse))
@@ -274,10 +276,9 @@ async def set_cloudlab_defaults(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Replace non-secret defaults for new CloudLab servers."""
-    defaults = await commands.set_provider_defaults(
+    return await commands.set_provider_defaults(
         "cloudlab", payload, actor_id=actor, admin_ip=get_client_ip(request)
     )
-    return {"defaults": defaults}
 
 
 @router.get("/compute-defaults/chameleon", **_answers(ChameleonDefaultsResponse))
@@ -286,7 +287,7 @@ async def chameleon_defaults(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Read non-secret defaults for new Chameleon servers and auto-scaling policies."""
-    return {"defaults": await commands.provider_defaults("chameleon")}
+    return await commands.saved_provider_defaults("chameleon")
 
 
 @router.put("/compute-defaults/chameleon", **_answers(ChameleonDefaultsResponse))
@@ -297,10 +298,9 @@ async def set_chameleon_defaults(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Replace non-secret defaults for new Chameleon servers and auto-scaling policies."""
-    defaults = await commands.set_provider_defaults(
+    return await commands.set_provider_defaults(
         "chameleon", payload, actor_id=actor, admin_ip=get_client_ip(request)
     )
-    return {"defaults": defaults}
 
 
 @router.get("/compute-autoscaling/cloudlab")
