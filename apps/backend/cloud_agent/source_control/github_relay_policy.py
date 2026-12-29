@@ -360,6 +360,60 @@ def _allowed_write(method: str, rest: str, query: str, *, repo: str) -> Decision
     return decision
 
 
+# -- pages of a list --------------------------------------------------------
+
+#: One target of a ``Link`` header that names a repository by its number, as GitHub writes them.
+_NUMBERED_TARGET = re.compile(
+    rf"<https://{re.escape(API_HOST)}/repositories/[0-9]+(?P<rest>/[^<>?#]*)(?P<query>\?[^<>#]*)?>"
+)
+_ESCAPE = re.compile(r"%[0-9a-fA-F]{2}")
+_COMMIT_LIST = re.compile(r"/commits/(?P<ref>.+)/(?P<list>check-runs|check-suites|status|statuses)")
+
+
+def _escapes_alike(path: str) -> str:
+    """``path`` with its escapes in one letter case. They stay escapes: ``a%2Fb`` is not ``a/b``."""
+    return _ESCAPE.sub(lambda escape: escape[0].upper(), path)
+
+
+def _pages_of(rest: str) -> re.Pattern[str]:
+    """The paths under which GitHub gives the other pages of the list at ``rest``.
+
+    That is ``rest`` itself for most. The checks of a branch go on under its commit, and the
+    statuses of a ref under ``/statuses/{ref}``.
+    """
+    paths = [re.escape(rest)]
+    if (asked := _COMMIT_LIST.fullmatch(rest)) is not None:
+        if asked["list"].startswith("check-"):
+            paths.append(f"/commits/[0-9a-f]{{40}}/{asked['list']}")
+        else:
+            paths.append(re.escape(f"/{asked['list']}/{asked['ref']}"))
+    return re.compile("|".join(paths))
+
+
+def links_by_name(link: str, path: str) -> str:
+    """A ``Link`` header of GitHub's answer to ``path``, naming its repository as ``path`` does.
+
+    GitHub names the repository of a list's other pages by number. The policy knows a repository
+    only by name, so a request for such a page would go out as nobody. ``path`` is the path as it
+    was sent, of a request about the conversation's repository. Only a target that is a page of
+    that same list is changed. Nothing is allowed by it: a request for the new address is decided
+    like any other.
+    """
+    asked = _API_REPO.match(path)
+    if asked is None:
+        return link
+    owner, repo = asked["owner"], asked["repo"]
+    pages = _pages_of(_escapes_alike(asked["rest"] or ""))
+
+    def named(target: re.Match[str]) -> str:
+        if pages.fullmatch(_escapes_alike(target["rest"])) is None:
+            return target[0]
+        query = target["query"] or ""
+        return f"<https://{API_HOST}/repos/{owner}/{repo}{target['rest']}{query}>"
+
+    return _NUMBERED_TARGET.sub(named, link)
+
+
 # -- git push ---------------------------------------------------------------
 
 _ZERO_OID = re.compile(r"^0+$")

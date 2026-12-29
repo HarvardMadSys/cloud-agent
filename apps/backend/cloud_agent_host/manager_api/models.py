@@ -388,6 +388,9 @@ class SharedForkRequest(SharedSandboxIdentityRequest):
     source_native_turn_no: int = Field(..., ge=1, le=100_000)
     #: The highest number of a turn of the source. Absent from an older control plane.
     latest_native_turn_no: int | None = Field(None, ge=1)
+    #: How many interrupted turns have a number up to the source turn's, and how many a higher one.
+    interrupted_to: int = Field(0, ge=0)
+    interrupted_after: int = Field(0, ge=0)
     target_thread_id: str = Field(..., min_length=1, max_length=256)
     target_slot_id: int = Field(..., ge=0, le=127)
     source_launch: SharedResidentLaunchConfig

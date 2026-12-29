@@ -71,6 +71,19 @@ RETURNING id
 #: What a goal says when it is paused by an edit that did not resume it.
 EDITED_WHILE_PAUSED_DETAIL = "the goal was edited while paused; resume it to continue working"
 
+#: Whether thread ``$1`` is active on objective ``$2`` and bound ``$3``, unless ``$4`` says that
+#: the request left the bound out, and the round this goal asked for is still queued.
+ROUND_AS_WRITTEN_SQL = """
+SELECT EXISTS (
+    SELECT 1 FROM agent_threads t
+    JOIN agent_jobs j ON j.thread_id = t.id AND j.goal_id = t.goal_id
+                     AND j.goal_revision = t.goal_revision
+    WHERE t.id = $1 AND t.goal_state = 'active' AND t.goal_objective = $2
+      AND (NOT $4 OR t.goal_max_rounds IS NOT DISTINCT FROM $3)
+      AND j.state = 'queued' AND j.turn_source = 'goal'
+)
+"""
+
 #: Cancel the queued automatic rounds of threads ``$1`` (a ``text[]``), whose
 #: goal just stopped, was replaced or was cleared.
 #:

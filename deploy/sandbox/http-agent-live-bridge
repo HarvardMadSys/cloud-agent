@@ -654,26 +654,49 @@ def _platform_users(messages: list[Any]) -> list[dict[str, Any]]:
     return users
 
 
+def fork_place(turn_no: int, held: int, latest: int, before: int, after: int) -> int | None:
+    """Where turn ``turn_no`` is in a history of ``held`` prompts, or None if that is not certain.
+
+    As ``place_in_history`` in the host's ``driver_errors.py``: a history that holds fewer prompts
+    than ``latest`` lacks some of its interrupted turns', of which ``before`` have a number up to
+    ``turn_no`` and ``after`` a higher one.
+    """
+    missing = latest - held
+    if missing == 0:
+        return turn_no
+    if turn_no == latest > held > 0:
+        return held
+    lost = min(missing, before)
+    if not 0 < missing <= before + after or lost > max(0, missing - after) or lost >= turn_no:
+        return None
+    return turn_no - lost
+
+
 def fork_payload(
-    messages: Any, source_native_turn_no: int, latest_native_turn_no: int | None = None
+    messages: Any,
+    source_native_turn_no: int,
+    latest_native_turn_no: int | None = None,
+    interrupted: tuple[int, int] = (0, 0),
 ) -> dict[str, str]:
     """Resolve one settled ordinal to the servers' exclusive fork boundary.
 
     ``latest_native_turn_no`` is the chat's highest number, or None from an older control
-    plane. A history with another count of prompts lacks one that has a number, or holds one
-    that has none. Nothing tells where, so only the turn that ends it can be found.
+    plane, and ``interrupted`` how many interrupted turns have a number up to this one's and
+    after it (:func:`fork_place`).
     """
     if source_native_turn_no < 1:
         raise BridgeError("fork source_native_turn_no must be positive")
     if not isinstance(messages, list):
         raise BridgeError("native message history has an invalid shape")
     user_messages = _platform_users(messages)
-    if latest_native_turn_no not in {None, len(user_messages)}:
-        if source_native_turn_no == latest_native_turn_no > len(user_messages) > 0:
-            return {}
-        raise ForkPointUnknown(
-            f"native history holds {len(user_messages)} prompts for {latest_native_turn_no} turns"
-        )
+    if latest_native_turn_no is not None:
+        held = len(user_messages)
+        place = fork_place(source_native_turn_no, held, latest_native_turn_no, *interrupted)
+        if place is None:
+            raise ForkPointUnknown(
+                f"native history holds {held} prompts for {latest_native_turn_no} turns"
+            )
+        source_native_turn_no = place
     if source_native_turn_no > len(user_messages):
         raise ForkPointUnknown(
             "native history does not contain the requested fork turn "
@@ -3045,7 +3068,10 @@ class Bridge:
                 f"/session/{urllib.parse.quote(str(self.session_id), safe='')}/message",
             )
             payload = fork_payload(
-                messages, source_native_turn_no, command.get("latest_native_turn_no")
+                messages,
+                source_native_turn_no,
+                command.get("latest_native_turn_no"),
+                (command.get("interrupted_to") or 0, command.get("interrupted_after") or 0),
             )
             child = self.request(
                 "POST",
