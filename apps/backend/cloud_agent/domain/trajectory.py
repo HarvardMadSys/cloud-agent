@@ -1,4 +1,4 @@
-"""An attempt's trajectory as it is read: when it ran, and its spans."""
+"""Attempts as they are read: when they ran, what they add up to, and their spans."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from cloud_agent_shared.trajectory.records import ATTEMPT
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from cloud_agent.domain.attempt_totals import AttemptTotals
     from cloud_agent_shared.trajectory.records import State
     from cloud_agent_shared.trajectory.spans import Span
 
@@ -19,8 +20,8 @@ type Standing = State | Literal["left", "lost"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class AttemptTime:
-    """One run of a turn, how long it took and how much of that its tools did."""
+class Attempt:
+    """One run of a turn: when it ran and what it adds up to."""
 
     id: int
     no: int
@@ -31,11 +32,8 @@ class AttemptTime:
     #: When a host claimed the turn, before its container was started.
     started_at: datetime
     finished_at: datetime | None
-    #: The time during which at least one tool call ran, so never more than the attempt took. None
-    #: if the attempt has no spans, or if a call has no length.
-    tools_ms: int | None
-    #: Whether the sandbox measured every one of the calls.
-    tools_exact: bool
+    #: None if it has no spans.
+    totals: AttemptTotals | None
 
     @property
     def duration_ms(self) -> int | None:
@@ -44,20 +42,32 @@ class AttemptTime:
             return None
         return max(0, int((self.finished_at - self.started_at).total_seconds() * 1000))
 
+    @property
+    def tools_ms(self) -> int | None:
+        """The time during which at least one tool call ran, unless one has no known length."""
+        if self.totals is None or self.totals.untimed_tool_calls:
+            return None
+        return self.totals.tools_ms
+
+    @property
+    def tools_exact(self) -> bool:
+        """Whether the sandbox measured every one of its tool calls."""
+        return self.totals is not None and self.totals.tools_exact
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AttemptTrajectory:
     """One run of a turn and what was read of its spans, in the order they were opened."""
 
-    time: AttemptTime
+    attempt: Attempt
     spans: tuple[Span, ...]
     #: Whether it has more spans of the kinds that were asked for.
     cut: bool
 
     def standing(self, span: Span) -> Standing:
         """How ``span`` stands, now that the attempt runs or has ended."""
-        if span.state != "open" or self.time.status == "running":
+        if span.state != "open" or self.attempt.status == "running":
             return span.state
-        if self.time.status != "finished":
+        if self.attempt.status != "finished":
             return "lost"
         return "done" if span.no == ATTEMPT else "left"

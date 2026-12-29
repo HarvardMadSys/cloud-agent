@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Final
 from pydantic import BaseModel, Field, NonNegativeInt
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable
+    from collections.abc import Collection, Iterable, Sequence
     from datetime import datetime
 
     from cloud_agent.domain.trajectory import Attempt
@@ -71,79 +71,82 @@ class AttemptTotals:
 TOTALS: Final = tuple(field.name for field in fields(AttemptTotals))
 
 
-def sum_tokens(attempts: Iterable[AttemptTotals]) -> TokenCounts:
+def sum_tokens(attempts: Iterable[Attempt]) -> TokenCounts:
     """The tokens of ``attempts`` together."""
-    counted = [totals for totals in attempts if totals.counted]
+    counted = [totals for totals in _totals(attempts) if totals.counted]
     sums = {name: _known_sum(getattr(totals, name) for totals in counted) for name in TOKEN_COUNTS}
     if any(totals.prompt_tokens is None for totals in counted):
         sums["prompt_tokens"] = None
     return TokenCounts(**sums)
 
 
-def output_rate(attempts: Collection[AttemptTotals]) -> float | None:
+def output_rate(attempts: Iterable[Attempt]) -> float | None:
     """Output tokens a second outside of tools, over the attempts of which both are known."""
     rated = [
         (totals.output_tokens, totals.model_ms)
-        for totals in attempts
+        for totals in _totals(attempts)
         if totals.output_tokens is not None and totals.model_ms
     ]
     model_ms = sum(ms for _, ms in rated)
     return 1000 * sum(tokens for tokens, _ in rated) / model_ms if model_ms else None
 
 
-class ConversationTokens(TokenCounts):
-    """A conversation's tokens, how much of its input was cached, and how fast it wrote."""
+class ThreadStats(TokenCounts):
+    """A conversation's tokens, how much of its input was cached, and how fast it was written."""
 
     turns: NonNegativeInt
-    #: None if a turn does not say what part of its input was cached.
+    #: None if a turn does not say how much of its input was cached.
     uncached_input_tokens: NonNegativeInt | None = None
     #: Cache reads over all input.
-    cache_hit_ratio: float | None = Field(None, ge=0, le=1)
-    output_tokens_per_second: float | None = Field(None, ge=0)
+    cache_hit_ratio: float | None = Field(default=None, ge=0, le=1)
+    output_tokens_per_second: float | None = Field(default=None, ge=0)
 
 
-class TurnTimes(BaseModel):
-    """Where a turn's time went, over all its attempts."""
+class SessionStatistics(BaseModel):
+    """Where the time of a turn's attempts went, as far as it was recorded."""
 
-    #: None if one of its tool calls has no known length, as for the next.
-    model_seconds: float | None = Field(None, ge=0)
-    tool_seconds: float | None = Field(None, ge=0)
-    #: From the start of its first attempt to its first complete output. It includes the start of
+    #: None if a tool call has no known length, as for the next.
+    model_seconds: float | None = Field(default=None, ge=0)
+    tool_seconds: float | None = Field(default=None, ge=0)
+    #: From the start of the first attempt to the first complete output. It includes the start of
     #: the sandbox and the agent, and is not the time to the first token.
-    first_output_seconds: float | None = Field(None, ge=0)
-    output_tokens_per_second: float | None = Field(None, ge=0)
+    first_output_seconds: float | None = Field(default=None, ge=0)
+    output_tokens_per_second: float | None = Field(default=None, ge=0)
 
 
-def conversation_tokens(turns: Collection[Collection[Attempt]]) -> ConversationTokens:
-    """The tokens of a conversation, given the attempts of each of its turns."""
-    totals = _totals(attempt for attempts in turns for attempt in attempts)
-    tokens = sum_tokens(totals)
+def thread_stats(turns: Collection[Iterable[Attempt]]) -> ThreadStats:
+    """The statistics of a conversation, given the attempts of each of its turns."""
+    attempts = [attempt for attempts in turns for attempt in attempts]
+    tokens = sum_tokens(attempts)
     prompt, read = tokens.prompt_tokens, tokens.cache_read_tokens
-    uncached = None
+    uncached = hit = None
     if prompt is not None and read is not None:
-        uncached = prompt - read - (tokens.cache_write_tokens or 0)
-    split = uncached is not None and uncached >= 0
-    return ConversationTokens(
+        rest = prompt - read - (tokens.cache_write_tokens or 0)
+        if rest >= 0:
+            uncached, hit = rest, read / prompt if prompt else None
+    return ThreadStats(
         **tokens.model_dump(),
         turns=len(turns),
-        uncached_input_tokens=uncached if split else None,
-        cache_hit_ratio=read / prompt if split and read is not None and prompt else None,
-        output_tokens_per_second=output_rate(totals),
+        uncached_input_tokens=uncached,
+        cache_hit_ratio=hit,
+        output_tokens_per_second=output_rate(attempts),
     )
 
 
-def turn_times(attempts: Collection[Attempt]) -> TurnTimes:
-    """Where the time of a turn went, given its attempts, oldest first."""
-    totals = _totals(attempts)
-    timed = bool(totals) and not any(each.untimed_tool_calls for each in totals)
-    first = next((each.first_output_at for each in totals if each.first_output_at), None)
-    waited = (first - next(iter(attempts)).started_at).total_seconds() if first else None
-    return TurnTimes(
-        model_seconds=sum(each.model_ms for each in totals) / 1000 if timed else None,
-        tool_seconds=sum(each.tools_ms for each in totals) / 1000 if timed else None,
+def session_statistics(attempts: Sequence[Attempt]) -> SessionStatistics:
+    """The statistics of a turn, given its attempts, oldest first."""
+    # An attempt that ended before the agent said anything took no time of the model.
+    spoke = [(each, each.first_output_at) for each in _totals(attempts) if each.first_output_at]
+    if not spoke:
+        return SessionStatistics()
+    timed = not any(each.untimed_tool_calls for each, _ in spoke)
+    waited = (spoke[0][1] - attempts[0].started_at).total_seconds()
+    return SessionStatistics(
+        model_seconds=sum(each.model_ms for each, _ in spoke) / 1000 if timed else None,
+        tool_seconds=sum(each.tools_ms for each, _ in spoke) / 1000 if timed else None,
         # The clocks of two machines can disagree.
-        first_output_seconds=waited if waited is not None and waited >= 0 else None,
-        output_tokens_per_second=output_rate(totals),
+        first_output_seconds=waited if waited >= 0 else None,
+        output_tokens_per_second=output_rate(attempts),
     )
 
 

@@ -9,12 +9,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.domain.cursors import cursor_scope, encode_cursor
-from cloud_agent.domain.thread_stats import TOKEN_KEY_GROUPS
 from cloud_agent.domain.turn_failures import EXIT_CODE_PATTERN, FAILURE_PATTERNS
 from cloud_agent.ports.admin_queries import AdminRunQueries
 from cloud_agent.schemas.admin_observability import AdminRun, AdminRunList, RunCursor, RunFilters
 from cloud_agent.storage._sql.admin_workplace import ADMIN_WORKPLACE_SQL, works_in_sql
-from cloud_agent.storage._sql.attempt_rollups import stored_step_sql, usage_event
+from cloud_agent.storage._sql.attempt_totals import JOIN_TOTALS_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.server_names import server_name_sql
 from cloud_agent.storage.repositories.admin._common import filter_values, read_view
@@ -43,8 +42,8 @@ _RUN_COLUMNS = f"""
           FROM agent_attempts a LEFT JOIN agent_runner_hosts h ON h.host = a.host_id
           WHERE a.job_id = j.id AND a.host_id IS NOT NULL
           ORDER BY 1) AS physical_hosts,
-    (SELECT COUNT(*) FROM agent_job_events e
-     WHERE e.job_id = j.id AND e.event_type = 'tool_use') AS tool_calls,
+    (SELECT COALESCE(SUM(totals.tool_calls), 0)::integer
+     FROM agent_attempts a {JOIN_TOTALS_SQL} WHERE a.job_id = j.id) AS tool_calls,
     (SELECT jsonb_agg(jsonb_build_object(
                 'window', s.facts->'member_window',
                 'ended', a.status <> 'running')
@@ -53,10 +52,6 @@ _RUN_COLUMNS = f"""
      LEFT JOIN agent_spans s ON s.attempt_id = a.id AND s.no = 0
      WHERE a.job_id = j.id) AS resource_summary_attempts
 """
-
-# Exactly the spellings the accounting understands, and numbers only, so an arbitrary object
-# under a familiar usage key cannot reach the application.
-_USAGE_KEYS_SQL = ", ".join(f"'{key}'" for group in TOKEN_KEY_GROUPS for key in group)
 
 
 def _fold_run_resource_summary(row: dict[str, Any]) -> dict[str, Any]:
@@ -177,57 +172,3 @@ class PostgresAdminRunQueries(AdminRunQueries):
                 job_id,
             )
         return [dict(row) for row in rows]
-
-    @override
-    async def usage_inputs(self, job_id: str) -> dict[str, Any]:
-        async with read_view(self._pool) as conn:
-            attempts = await conn.fetch(
-                "SELECT id AS attempt_id, job_id, started_at FROM agent_attempts WHERE job_id = $1",
-                job_id,
-            )
-            rows = await conn.fetch(
-                f"""
-                SELECT e.job_id, e.attempt_id, e.seq, e.event_type, e.created_at,
-                       jsonb_build_object(
-                           'usage', COALESCE((
-                               SELECT jsonb_object_agg(key, value)
-                               FROM jsonb_each(CASE
-                                   WHEN jsonb_typeof(e.payload->'usage') = 'object'
-                                       THEN e.payload->'usage'
-                                   WHEN e.event_type = 'usage'
-                                       AND jsonb_typeof(e.payload) = 'object' THEN e.payload
-                                   ELSE '{{}}'::jsonb END)
-                               WHERE key IN ({_USAGE_KEYS_SQL})
-                                 AND jsonb_typeof(value) = 'number'
-                                 AND LENGTH(value::text) <= 32
-                           ), '{{}}'::jsonb),
-                           'usage_id', CASE
-                               WHEN jsonb_typeof(e.payload->'usage_id') = 'string'
-                                 AND e.payload->>'usage_id' <> ''
-                               THEN encode(sha256(convert_to(e.payload->>'usage_id', 'UTF8')), 'hex')
-                           END,
-                           'usage_scope', CASE WHEN e.payload->>'usage_scope' = 'attempt'
-                               THEN 'attempt' END,
-                           'id', CASE WHEN e.event_type = 'tool_use'
-                               AND jsonb_typeof(e.payload->'id') = 'string'
-                               AND e.payload->>'id' <> ''
-                               THEN encode(sha256(convert_to(e.payload->>'id', 'UTF8')), 'hex')
-                           END,
-                           'tool_use_id', CASE WHEN e.event_type = 'tool_result'
-                               AND jsonb_typeof(e.payload->'tool_use_id') = 'string'
-                               AND e.payload->>'tool_use_id' <> ''
-                               THEN encode(sha256(convert_to(e.payload->>'tool_use_id', 'UTF8')), 'hex')
-                           END,
-                           'has_text', COALESCE(e.payload->>'text', '') ~ '[^[:space:]]'
-                       ) AS payload,
-                       {stored_step_sql("$1")} AS step_line
-                FROM agent_job_events e
-                WHERE e.job_id = $1 ORDER BY e.attempt_id, e.seq
-                """,
-                job_id,
-            )
-        return {
-            "job_ids": [job_id],
-            "attempts": [dict(row) for row in attempts],
-            "events": [usage_event(row) for row in rows],
-        }

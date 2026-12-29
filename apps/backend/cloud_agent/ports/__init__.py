@@ -38,7 +38,6 @@ from cloud_agent.ports.goal_wakeups import GoalWakeupRepository
 from cloud_agent.ports.goals import GoalRepository
 from cloud_agent.ports.host_capacity import HostCapacityRepository
 from cloud_agent.ports.host_pool import HostPoolRepository
-from cloud_agent.ports.ledger import LedgerRepository
 from cloud_agent.ports.mcp import McpConnectionRepository
 from cloud_agent.ports.mcp_catalog import McpCatalogRepository
 from cloud_agent.ports.model_connections import ModelConnectionRepository
@@ -95,7 +94,6 @@ __all__ = [
     "GoalWakeupRepository",
     "HostCapacityRepository",
     "HostPoolRepository",
-    "LedgerRepository",
     "LocalAccountRepository",
     "McpCatalogRepository",
     "McpConnectionRepository",

@@ -8,6 +8,7 @@ never merges or sums them.
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
+from itertools import pairwise
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -70,13 +71,12 @@ def _next_start(start: datetime, size: BucketSize) -> datetime:
 
 def buckets(since: datetime, until: datetime, size: BucketSize) -> list[Bucket]:
     """Every bucket intersecting ``[since, until)``, clipped to it."""
-    spans: list[Bucket] = []
-    start = bucket_start(since, size)
-    while start < until:
-        end = _next_start(start, size)
-        spans.append((max(start, since), min(end, until)))
-        start = end
-    return spans
+    last = bucket_start(until - timedelta(microseconds=1), size)
+    starts = [bucket_start(since, size)]
+    # Never past the last one: the calendar may have no day after it.
+    while starts[-1] < last:
+        starts.append(_next_start(starts[-1], size))
+    return list(pairwise([since, *starts[1:], until]))
 
 
 def bucket_key(value: datetime, size: BucketSize) -> str:

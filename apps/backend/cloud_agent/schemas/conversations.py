@@ -297,32 +297,3 @@ class AgentThreadResponse(BaseModel):
     archived_at: str | None = None
     #: The conversation this one was copied from, while its owner still has it.
     forked_from: AgentThreadForkSource | None = None
-
-
-class AgentThreadStatsResponse(BaseModel):
-    """Aggregate numbers for a thread, derived from its stored events.
-
-    Optional fields are ``null``, never ``0``, where the runtime reports no measure.
-    """
-
-    thread_id: str
-    turns: int
-    tool_calls: int
-    failed_tool_calls: int
-    wall_seconds: float
-    model_seconds: float
-    tool_seconds: float
-    #: Mean time from a turn's first attempt starting to its first completed output, not a token.
-    first_output_seconds: float | None = None
-    #: Raw: Codex's includes the cache; Claude Code's and pi's do not.
-    input_tokens: int | None = None
-    output_tokens: int | None = None
-    cache_read_tokens: int | None = None
-    #: Codex reports a missing count as ``0``.
-    cache_write_tokens: int | None = None
-    #: ``None`` when it cannot be split.
-    uncached_input_tokens: int | None = None
-    #: Cache reads over all input.
-    cache_hit_ratio: float | None = None
-    output_tokens_per_second: float | None = None
-    tokens_source: str

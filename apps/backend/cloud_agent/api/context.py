@@ -52,8 +52,7 @@ from cloud_agent.domain.command_executions import (  # noqa: TC001 — FastAPI r
 )
 from cloud_agent.domain.cursors import decode_cursor, encode_cursor
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.admin_queries import UsageQueryTooLarge, UsageQueryUnavailable
-from cloud_agent.usage.usage_batches import owner_usage
+from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
 from cloud_agent.usage.usage_range import RangePreset  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent_shared.storable_fields import DbBigint
 
@@ -367,19 +366,20 @@ async def read_context_insights(
     conversations = [_conversation(row) for row in rows]
     if conversations:
         try:
-            usage = await owner_usage(
-                context_store.admin_usage,
-                user_id=user["user_id"],
-                since=resolved.since,
-                until=resolved.until,
-                size=resolved.bucket,
-                thread_ids=[conversation.thread_id for conversation in conversations],
+            usage = await context_store.admin_usage.sums(
+                UsageSelection(
+                    user_id=user["user_id"],
+                    since=resolved.since,
+                    until=resolved.until,
+                    thread_ids=[conversation.thread_id for conversation in conversations],
+                ),
+                by=("thread_id",),
             )
-        except (UsageQueryTooLarge, UsageQueryUnavailable):
+        except UsageQueryUnavailable:
             logger.warning("agent_context_insights_usage_failed")
             raise usage_unavailable() from None
         for conversation in conversations:
-            conversation.usage = usage.by_thread.get(conversation.thread_id)
+            conversation.usage = usage.by["thread_id"].get(conversation.thread_id)
     composition = {row["thread_id"]: row for row in result.get("composition") or []}
     for conversation in conversations:
         found = composition.get(conversation.thread_id)
