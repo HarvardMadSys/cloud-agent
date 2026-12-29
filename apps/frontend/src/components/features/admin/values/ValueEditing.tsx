@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 
+import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { PartWaiting } from '@/components/ui/PartWaiting';
 import { hasPrimaryModifier } from '@/lib/keyboardShortcuts';
@@ -68,17 +69,10 @@ function LeaveQuestion({
       bodyDescribes
       footer={
         <>
-          <button type="button" onClick={onLeave} className="ui-button ui-button-secondary">
-            Leave
-          </button>
-          <button
-            type="button"
-            data-stay=""
-            onClick={onStay}
-            className="ui-button ui-button-primary"
-          >
+          <Button onClick={onLeave}>Leave</Button>
+          <Button look="primary" data-stay="" onClick={onStay}>
             Stay
-          </button>
+          </Button>
         </>
       }
     >

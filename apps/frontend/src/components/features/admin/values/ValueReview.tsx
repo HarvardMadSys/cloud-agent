@@ -10,6 +10,7 @@ import {
 } from 'react';
 
 import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { FormField } from '@/components/ui/FormField';
@@ -116,21 +117,12 @@ function ConflictQuestion({ unsaved, editor }: { unsaved: Unsaved; editor: Value
     >
       <span className="min-w-0 break-words">{said}</span>
       <span className="ml-auto flex gap-1.5">
-        <button
-          type="button"
-          data-answer=""
-          onClick={() => editor.keepMine(unsaved)}
-          className="ui-button ui-button-secondary"
-        >
+        <Button data-answer="" onClick={() => editor.keepMine(unsaved)}>
           Keep mine
-        </button>
-        <button
-          type="button"
-          onClick={() => editor.undo(field)}
-          className="ui-button ui-button-secondary"
-        >
+        </Button>
+        <Button onClick={() => editor.undo(field)}>
           {by ? `Keep ${firstName(by)}’s` : 'Keep theirs'}
-        </button>
+        </Button>
       </span>
     </div>
   );
@@ -223,20 +215,20 @@ function SaveButton({
   onSave: () => void;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      look="primary"
       data-save=""
-      aria-disabled={held || saving}
-      aria-busy={saving}
+      busy={saving}
+      held={held}
       onClick={onSave}
-      className="ui-button ui-button-primary ui-button-held max-[899px]:flex-1"
+      className="max-[899px]:flex-1"
     >
       {/* As wide as the longer word, so that nothing moves while it saves. */}
       <span className="grid justify-items-center [&>*]:col-start-1 [&>*]:row-start-1">
         <span aria-hidden="true" className="invisible h-0 before:content-['Saving']" />
         <span>{saving ? 'Saving' : 'Save'}</span>
       </span>
-    </button>
+    </Button>
   );
 }
 
@@ -307,16 +299,9 @@ export function ValueReview({
           <kbd className="mr-auto rounded border border-border bg-surface-raised px-1.5 py-0.5 font-sans text-xs text-secondary max-[899px]:hidden">
             {apple ? '⌘ Enter' : 'Ctrl Enter'}
           </kbd>
-          <button
-            type="button"
-            aria-disabled={saving}
-            onClick={() => {
-              if (!saving) closeReview();
-            }}
-            className="ui-button ui-button-ghost ui-button-held max-[899px]:flex-1"
-          >
+          <Button look="ghost" held={saving} onClick={closeReview} className="max-[899px]:flex-1">
             Cancel
-          </button>
+          </Button>
           <SaveButton saving={saving} held={held} onSave={save} />
         </>
       }

@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, type ClipboardEvent, type Ref } from 'react';
 
 import { AmountField } from '@/components/ui/AmountField';
+import { Button } from '@/components/ui/Button';
 import { ListField } from '@/components/ui/ListField';
 import { Select } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
@@ -105,9 +106,9 @@ function SecretControl(props: Omit<ControlProps, 'saved'>) {
     return (
       <>
         <TextControl {...said} field={field} id={id} value={draft} onChange={onChange} />
-        <button type="button" onClick={onUndo} className="ui-button ui-button-ghost shrink-0">
+        <Button look="ghost" onClick={onUndo} className="shrink-0">
           Cancel
-        </button>
+        </Button>
       </>
     );
   }
@@ -117,19 +118,18 @@ function SecretControl(props: Omit<ControlProps, 'saved'>) {
       <span className={`text-sm ${set ? 'text-foreground' : 'text-muted'}`}>
         {valueInWords(field, set)}
       </span>
-      <button
+      <Button
         id={id}
-        type="button"
         aria-label={`${set ? 'Replace' : 'Add'} ${field.label}`}
         aria-describedby={said['aria-describedby']}
         onClick={() => {
           pressed.current = true;
           onChange('');
         }}
-        className="ui-button ui-button-secondary shrink-0"
+        className="shrink-0"
       >
         {set ? 'Replace' : 'Add'}
-      </button>
+      </Button>
     </>
   );
 }
