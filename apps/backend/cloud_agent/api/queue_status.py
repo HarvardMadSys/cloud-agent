@@ -73,6 +73,13 @@ class OwnerQueueStatus(BaseModel):
             "is updated. May be true while `stalled` is set, and is then the reason to show."
         )
     )
+    waits_for_removed_server: bool = Field(
+        description=(
+            "Whether the turn named by `job_id` can only run on a server that was removed. It "
+            "starts if an administrator adds that server back; a new chat runs elsewhere. May be "
+            "true while `stalled` is set, and is then the reason to show."
+        )
+    )
     waits_for_disk_space: bool = Field(
         description=(
             "Whether the turn named by `job_id` waits because its server has no "
@@ -107,7 +114,8 @@ class AdminQueueStatus(BaseModel):
         description=(
             "Empty when turns are starting; otherwise `execution_unconfigured`, "
             "`queued_without_host`, `queue_not_starting`, `queued_for_server_update`, "
-            "`queued_without_storage`, `sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read)."
+            "`queued_without_storage`, `sandbox_restore_failing`, `queued_for_removed_host` or "
+            "`queue_health_unavailable` (the queue could not be read)."
         )
     )
     queue: dict[str, int] = Field(
@@ -116,7 +124,9 @@ class AdminQueueStatus(BaseModel):
             "those, turns no serving host may take), `storage_low` (turns that only "
             "hosts short of storage could take), `update_outstanding` (turns that wait for a "
             "server that takes none until it is updated), `restore_failing` (sandboxes "
-            "with a waiting turn that several restores have failed), `running`, and when the "
+            "with a waiting turn that several restores have failed), `host_removed` (turns that "
+            "can only run on a server that was removed, in none of the counts before), "
+            "`running`, and when the "
             "host and worker signing key is empty `control_signing_key_missing` and "
             "`control_signing_key_in_environment`."
         )
@@ -186,6 +196,20 @@ async def _waits_for_server_update(
         return bool(hosts) and lately_refused_our_credential(hosts[0])
 
     return bool(await _owner_read("owner_server_update_read_failed", refused()))
+
+
+async def _waits_for_removed_server(
+    store: _QueueStorage | None, user_id: str, waiting_job_id: str | None
+) -> bool:
+    """Whether only a removed server can run this turn; a failed read is no."""
+    if store is None or waiting_job_id is None:
+        return False
+    return bool(
+        await _owner_read(
+            "owner_removed_server_read_failed",
+            store.host_pool.waits_for_removed_host(job_id=waiting_job_id, user_id=user_id),
+        )
+    )
 
 
 async def _waits_for_disk_space(
@@ -264,11 +288,13 @@ async def owner_queue_status(
     """Why queued turns are not starting, without counts or names; null when they are."""
     status = await reader.status(None if store is None else store.host_pool)
     updating = await _waits_for_server_update(store, user["user_id"], job_id)
+    removed = await _waits_for_removed_server(store, user["user_id"], job_id)
     if status.alarm in OWNER_VISIBLE_ALARMS:
         return OwnerQueueStatus(
             stalled=cast("OwnerQueueStall", status.alarm),
             at_running_turn_cap=False,
             waits_for_server_update=updating,
+            waits_for_removed_server=removed,
             waits_for_disk_space=False,
             waits_for_sandbox_storage=False,
             sandbox_restore_failed=False,
@@ -278,6 +304,7 @@ async def owner_queue_status(
         stalled=None,
         at_running_turn_cap=at_cap,
         waits_for_server_update=updating,
+        waits_for_removed_server=removed,
         waits_for_disk_space=await _waits_for_disk_space(store, user["user_id"], job_id),
         waits_for_sandbox_storage=not at_cap
         and await _waits_for_sandbox_storage(store, user["user_id"], job_id, status.queue),

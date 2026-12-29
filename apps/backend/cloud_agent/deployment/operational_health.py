@@ -100,6 +100,9 @@ def queue_alarm(snapshot: dict[str, int]) -> str:
         return "queued_without_storage"
     if snapshot.get("restore_failing"):
         return "sandbox_restore_failing"
+    # Last: it lasts until somebody acts, and must not hide a fault of the pool.
+    if snapshot.get("host_removed"):
+        return "queued_for_removed_host"
     return ""
 
 

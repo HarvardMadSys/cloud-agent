@@ -61,6 +61,7 @@ import { forkBlockedZhCN } from './forkBlocked.zh-CN';
 import { restoreZhCN } from './restore.zh-CN';
 import { forkDialogZhCN } from './forkDialog.zh-CN';
 import { forkRefusedZhCN } from './forkRefused.zh-CN';
+import { queueStallZhCN } from './queueStall.zh-CN';
 import { restoreDialogZhCN } from './restoreDialog.zh-CN';
 import { goalZhCN } from './goal.zh-CN';
 import { gettingStartedZhCN } from './gettingStarted.zh-CN';
@@ -148,6 +149,7 @@ export const zhCNCore = {
   ...restoreZhCN,
   ...forkDialogZhCN,
   ...forkRefusedZhCN,
+  ...queueStallZhCN,
   ...restoreDialogZhCN,
   ...goalZhCN,
   ...gettingStartedZhCN,

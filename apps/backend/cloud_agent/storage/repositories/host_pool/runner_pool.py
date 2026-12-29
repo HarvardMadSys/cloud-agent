@@ -14,6 +14,7 @@ from cloud_agent.storage._sql.hosts import (
     HOST_COLUMNS,
     JOB_HOST_SQL,
     QUALIFIED_HOST_COLUMNS,
+    REMOVED_HOST_SQL,
     TAKES_NEW_SANDBOXES_SQL,
     UNDELETED_GROUP_SQL,
 )
@@ -60,13 +61,25 @@ _RESTORE_DUE_SQL = restore_claim_due(
     "g.restore_attempts", "g.last_activity_at", extra_wait_s=RESTORE_OTHER_HOSTS_FIRST_S
 )
 
+#: Whether only the host of group ``g`` can run its turns: no checkpoint of it can be restored
+#: elsewhere.
+_TIED_TO_HOST_SQL = (
+    f"(g.state NOT IN {sql_list(GroupState.COLD, GroupState.RESTORING, GroupState.LOST)} "
+    f"AND {UNDELETED_GROUP_SQL})"
+)
+
 #: The one host that can run a queued turn, or NULL where another may restore its sandbox or any
 #: may take a new chat.
 _ONLY_HOST_SQL = f"""CASE
            WHEN g.id IS NULL THEN (SELECT active_host FROM agent_runner_policy WHERE id)
-           WHEN g.state NOT IN {sql_list(GroupState.COLD, GroupState.RESTORING, GroupState.LOST)}
-                AND {UNDELETED_GROUP_SQL} THEN g.host
+           WHEN {_TIED_TO_HOST_SQL} THEN g.host
        END"""
+
+#: Whether a queued turn waits for the host of its chat, which was removed from the pool. No other
+#: turn waits for that host, so it says nothing about the pool.
+_HOST_REMOVED_SQL = (
+    f"COALESCE({_TIED_TO_HOST_SQL} AND {REMOVED_HOST_SQL.format(host='g.host')}, FALSE)"
+)
 
 #: What decides which hosts could run a queued turn, and where it is read.
 _WAITING_COLUMNS_SQL = f"""g.host AS owner, t.execution_profile, {_ONLY_HOST_SQL} AS only_host,
@@ -313,6 +326,18 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
             )
 
     @override
+    async def waits_for_removed_host(self, *, job_id: str, user_id: str) -> bool:
+        async with self._pool.acquire() as conn:
+            return bool(
+                await conn.fetchval(
+                    f"SELECT {_HOST_REMOVED_SQL} {_WAITING_TABLES_SQL} "
+                    "WHERE j.id = $1 AND j.user_id = $2 AND j.state = 'queued'",
+                    job_id,
+                    user_id,
+                )
+            )
+
+    @override
     async def hosts_waited_for(self, *, job_id: str | None = None) -> list[dict[str, Any]]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
@@ -353,13 +378,13 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
             archive_required, archive_revision = await _archive_requirement(conn)
             row = await conn.fetchrow(
                 f"""
-                WITH waiting AS (
-                    SELECT {_WAITING_COLUMNS_SQL}{capped}
+                WITH queued AS (
+                    SELECT {_WAITING_COLUMNS_SQL}, {_HOST_REMOVED_SQL} AS host_removed{capped}
                     {_WAITING_TABLES_SQL}
                     WHERE j.state = 'queued' AND NOT j.cancel_requested
                       AND j.updated_at < NOW() - $3 * INTERVAL '1 second'
                       AND {first_unfinished_turn("j")}
-                ), {_SERVING_SQL}
+                ), waiting AS (SELECT * FROM queued WHERE NOT host_removed), {_SERVING_SQL}
                 SELECT COUNT(*) FILTER (WHERE NOT {held} OR {_NO_HOST_SERVES_SQL}) AS queued,
                        COUNT(*) FILTER (WHERE {_NO_HOST_SERVES_SQL}) AS unavailable,
                        COUNT(*) FILTER (WHERE NOT {held} AND {_ONLY_FULL_HOSTS_SERVE_SQL})
@@ -369,6 +394,7 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
                                           AND waiting.only_host = ANY({refusing}::text[]))
                            AS update_outstanding,
                        ({_RESTORE_FAILING_SQL}) AS restore_failing,
+                       (SELECT COUNT(*) FROM queued WHERE host_removed) AS host_removed,
                        (SELECT COUNT(*) FROM agent_jobs WHERE state = 'running') AS running
                 FROM waiting
                 """,

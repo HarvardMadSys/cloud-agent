@@ -88,6 +88,13 @@ class HostPoolRepository(Protocol):
         """
         ...
 
+    async def waits_for_removed_host(self, *, job_id: str, user_id: str) -> bool:
+        """Whether this owner's queued turn can run only on a host that was removed from the pool.
+
+        That is a turn that ``host_removed`` of :meth:`queue_health` counts, whatever its age.
+        """
+        ...
+
     async def hosts_waited_for(self, *, job_id: str | None = None) -> list[dict[str, Any]]:
         """The hosts that queued turns can only run on, by name; with ``job_id``, that turn's.
 
@@ -120,6 +127,10 @@ class HostPoolRepository(Protocol):
         free place would not start them. Of the others, ``queued`` leaves out
         those whose owner is at their cap, or was within
         ``queue_alert_after_s``: they have not waited that long for a host.
+
+        ``host_removed`` are the waiting turns of chats whose sandbox only a host
+        that was removed can run. No other count includes them: they say
+        nothing about the pool.
 
         ``update_outstanding`` are the turns of ``queued`` that can only run on
         one of ``refusing_hosts``, which take none until they are updated,

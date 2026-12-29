@@ -80,6 +80,11 @@ describe('admin queue outage notice', () => {
       { queued: 3, unavailable: 0, storage_low: 2, running: 1 },
       '2 turns waiting for a new sandbox',
     ],
+    [
+      'queued_for_removed_host',
+      { queued: 0, unavailable: 0, host_removed: 1, running: 2 },
+      '1 turn waiting for a chat’s server that was removed',
+    ],
     ['queue_health_unavailable', {}, 'could not be read'],
   ])('says what %s means and links Servers', (alarm, queue, text) => {
     const notice = queueNoticeText(status(alarm, queue));
@@ -100,10 +105,11 @@ describe('admin queue outage notice', () => {
     expect(notice?.href).toBe('/admin/hosts');
   });
 
-  it('does not say that all turns wait while other servers run them', async () => {
-    vi.mocked(getAdminQueueStatus).mockResolvedValue(
-      status('queued_for_server_update', { queued: 1, update_outstanding: 1 }, ['runner-a']),
-    );
+  it.each([
+    status('queued_for_server_update', { queued: 1, update_outstanding: 1 }, ['runner-a']),
+    status('queued_for_removed_host', { queued: 0, host_removed: 1 }),
+  ])('does not say that all turns wait while other servers run them', async (answer) => {
+    vi.mocked(getAdminQueueStatus).mockResolvedValue(answer);
     render(<AdminQueueNotice />);
     expect(await screen.findByText('Some turns are not starting.')).toBeVisible();
   });

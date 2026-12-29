@@ -20,6 +20,8 @@ function waitingTurnsText({ alarm, queue, servers_to_update }: AdminQueueStatus)
     return `${turns(queue.update_outstanding ?? 0)} waiting past the alert age for ${servers_to_update.join(', ')}. No turn starts there until the server is updated.`;
   if (alarm === 'queued_without_storage')
     return `${turns(queue.storage_low ?? 0)} waiting for a new sandbox, and every server that could run them is below its storage reserve. Chats whose sandbox is on a server go on.`;
+  if (alarm === 'queued_for_removed_host')
+    return `${turns(queue.host_removed ?? 0)} waiting for a chat’s server that was removed. Such a turn starts only if that server is added back. Its owner can start a new task instead.`;
   if (alarm === 'queue_not_starting')
     return `${queued} waiting past the alert age and none is running.`;
   if (alarm === 'queue_health_unavailable')
@@ -64,7 +66,7 @@ export function AdminQueueNotice() {
   if (!status || !notice) return null;
   // Other servers go on there.
   const lead =
-    status.alarm === 'queued_for_server_update'
+    status.alarm === 'queued_for_server_update' || status.alarm === 'queued_for_removed_host'
       ? 'Some turns are not starting.'
       : 'Turns are not starting.';
   return <ConsoleNotice tone="alarm" lead={lead} {...notice} />;

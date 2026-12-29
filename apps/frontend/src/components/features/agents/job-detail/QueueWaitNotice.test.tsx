@@ -9,6 +9,7 @@ import { getQueueStatus } from '@/lib/api/queueStatus';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 
+import { DeferredQueueStallNotice } from './DeferredQueueStallNotice';
 import { QUEUE_STATUS_POLL_MS, QueueWaitNotice } from './QueueWaitNotice';
 
 vi.mock('@/lib/api/queueStatus', () => ({ getQueueStatus: vi.fn() }));
@@ -39,6 +40,7 @@ it('stays a plain waiting line while turns start', async () => {
     stalled: null,
     at_running_turn_cap: false,
     waits_for_server_update: false,
+    waits_for_removed_server: false,
     waits_for_disk_space: false,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
@@ -55,6 +57,7 @@ it('names an unconfigured deployment and where an administrator fixes it', async
     stalled: 'execution_unconfigured',
     at_running_turn_cap: false,
     waits_for_server_update: false,
+    waits_for_removed_server: false,
     waits_for_disk_space: false,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
@@ -72,6 +75,7 @@ it('says no server can run the turn', async () => {
     stalled: 'queued_without_host',
     at_running_turn_cap: false,
     waits_for_server_update: false,
+    waits_for_removed_server: false,
     waits_for_disk_space: false,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
@@ -85,6 +89,7 @@ it('says the server of the chat is being updated, before any other reason', asyn
     stalled: 'queue_not_starting',
     at_running_turn_cap: false,
     waits_for_server_update: true,
+    waits_for_removed_server: false,
     waits_for_disk_space: false,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
@@ -93,11 +98,29 @@ it('says the server of the chat is being updated, before any other reason', asyn
   expect(await screen.findByRole('status')).toHaveTextContent('Its server is being updated.');
 });
 
+it('names the way out for a chat whose server was removed, before any other reason', async () => {
+  vi.mocked(getQueueStatus).mockResolvedValue({
+    stalled: 'queued_without_host',
+    at_running_turn_cap: true,
+    waits_for_server_update: false,
+    waits_for_removed_server: true,
+    waits_for_disk_space: false,
+    waits_for_sandbox_storage: false,
+    sandbox_restore_failed: false,
+  });
+  renderNotice(true);
+  const notice = await screen.findByRole('status');
+  expect(notice).toHaveAttribute('data-stall', 'server_removed');
+  expect(notice).toHaveTextContent('Its server was removed');
+  expect(notice).toHaveTextContent('To go on now, start a new task.');
+});
+
 it('says the server has no room for the files of the chat, before the owner limit', async () => {
   vi.mocked(getQueueStatus).mockResolvedValue({
     stalled: null,
     at_running_turn_cap: true,
     waits_for_server_update: false,
+    waits_for_removed_server: false,
     waits_for_disk_space: true,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
@@ -113,6 +136,7 @@ it('keeps the reason of a turn that a server took and handed back, and not for a
     stalled: null,
     at_running_turn_cap: false,
     waits_for_server_update: false,
+    waits_for_removed_server: false,
     waits_for_disk_space: true,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
@@ -138,6 +162,7 @@ it('says that the sandbox could not be restored, and that it is tried again', as
     stalled: null,
     at_running_turn_cap: true,
     waits_for_server_update: false,
+    waits_for_removed_server: false,
     waits_for_disk_space: false,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: true,
@@ -153,6 +178,7 @@ it('says that no server has storage for a new sandbox', async () => {
     stalled: null,
     at_running_turn_cap: false,
     waits_for_server_update: false,
+    waits_for_removed_server: false,
     waits_for_disk_space: false,
     waits_for_sandbox_storage: true,
     sandbox_restore_failed: true,
@@ -170,6 +196,7 @@ it('says in Chinese that the server has no room', async () => {
     stalled: null,
     at_running_turn_cap: false,
     waits_for_server_update: false,
+    waits_for_removed_server: false,
     waits_for_disk_space: true,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
@@ -183,6 +210,7 @@ it('says an owner at their limit waits for another of their tasks, as plain info
     stalled: null,
     at_running_turn_cap: true,
     waits_for_server_update: false,
+    waits_for_removed_server: false,
     waits_for_disk_space: false,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
@@ -200,6 +228,7 @@ it('names a stall of the service before the owner limit', async () => {
     stalled: 'queued_without_host',
     at_running_turn_cap: true,
     waits_for_server_update: false,
+    waits_for_removed_server: false,
     waits_for_disk_space: false,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
@@ -218,12 +247,14 @@ it('asks nothing for a turn that is not waiting', () => {
 });
 
 it('asks again while waiting and keeps its answer when a read fails', async () => {
+  await DeferredQueueStallNotice.load();
   vi.useFakeTimers();
   vi.mocked(getQueueStatus)
     .mockResolvedValueOnce({
       stalled: 'queue_not_starting',
       at_running_turn_cap: false,
       waits_for_server_update: false,
+      waits_for_removed_server: false,
       waits_for_disk_space: false,
       waits_for_sandbox_storage: false,
       sandbox_restore_failed: false,
@@ -233,6 +264,7 @@ it('asks again while waiting and keeps its answer when a read fails', async () =
       stalled: null,
       at_running_turn_cap: false,
       waits_for_server_update: false,
+      waits_for_removed_server: false,
       waits_for_disk_space: false,
       waits_for_sandbox_storage: false,
       sandbox_restore_failed: false,
@@ -259,6 +291,7 @@ it('asks nothing while the page is hidden, and at once when it shows again', asy
       stalled: null,
       at_running_turn_cap: false,
       waits_for_server_update: false,
+      waits_for_removed_server: false,
       waits_for_disk_space: false,
       waits_for_sandbox_storage: false,
       sandbox_restore_failed: false,
