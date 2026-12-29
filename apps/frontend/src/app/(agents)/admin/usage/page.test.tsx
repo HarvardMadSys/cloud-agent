@@ -910,13 +910,20 @@ describe('admin usage page', () => {
       cost_microusd: 5_004_200,
       requests: 12,
       estimated_requests: 0,
+      unpriced_requests: 0,
       by_user: {},
       by_model: {},
       by_day: [
-        { date: '2026-09-03', cost_microusd: 5_000_000, requests: 9 },
-        { date: '2026-09-04', cost_microusd: 4_200, requests: 3 },
+        { date: '2026-09-03', cost_microusd: 5_000_000, requests: 9, unpriced_requests: 0 },
+        { date: '2026-09-04', cost_microusd: 4_200, requests: 3, unpriced_requests: 0 },
       ],
-      previous: { first_day: '2026-09-01', last_day: '2026-09-02', cost_microusd: 0, requests: 0 },
+      previous: {
+        first_day: '2026-09-01',
+        last_day: '2026-09-02',
+        cost_microusd: 0,
+        requests: 0,
+        unpriced_requests: 0,
+      },
     };
     answer(usage({ provided_cost: provided }), usage());
     render(<AdminUsagePageComponent />);
@@ -943,6 +950,66 @@ describe('admin usage page', () => {
       'true',
     );
     expect(headline('Estimated cost')).toHaveTextContent('$5.00');
+  });
+
+  describe('with requests that no price is known for', () => {
+    /** So many of 12 requests, and of the 10 of the days before. */
+    async function open(unpriced: number, before = 0) {
+      const provided: AdminUsageProvidedCost = {
+        first_day: '2026-09-03',
+        last_day: '2026-09-10',
+        cost_microusd: unpriced === 12 ? 0 : 1_250_000,
+        requests: 12,
+        estimated_requests: 0,
+        unpriced_requests: unpriced,
+        by_user: {},
+        by_model: {},
+        by_day: [],
+        previous: {
+          first_day: '2026-08-26',
+          last_day: '2026-09-02',
+          cost_microusd: before === 10 ? 0 : 1_000_000,
+          requests: 10,
+          unpriced_requests: before,
+        },
+      };
+      answer(usage({ provided_cost: provided }), usage());
+      render(<AdminUsagePageComponent />);
+      await loaded();
+      const figure = headline('Estimated cost');
+      return { figure, note: figure.nextElementSibling as HTMLElement };
+    }
+
+    it('says that the cost is unknown where none has one, not that it is nothing', async () => {
+      const { figure, note } = await open(12);
+      expect(figure).toHaveTextContent(/^—$/);
+      expect(note).toHaveTextContent('12 requests, no price');
+      expect(note).toHaveTextContent('provided models');
+      expect(note).not.toHaveTextContent('previous');
+      expect(screen.queryByText(/^Not in the cost/)).toBeNull();
+    });
+
+    it('says how many the cost leaves out', async () => {
+      const { figure, note } = await open(3);
+      expect(figure).toHaveTextContent('$1.25');
+      expect(note).toHaveTextContent('+25% from the previous 8 UTC days');
+      expect(
+        screen.getByText('Not in the cost: 3 of 12 requests, which have no price.'),
+      ).toBeInTheDocument();
+      expect(screen.getByText('Estimated cost')).toHaveAttribute(
+        'title',
+        expect.stringMatching(
+          / 3 requests were for models without a listed price and add nothing\.$/,
+        ),
+      );
+    });
+
+    it('compares it with no days before whose cost is unknown', async () => {
+      const { figure, note } = await open(0, 10);
+      expect(figure).toHaveTextContent('$1.25');
+      expect(note).not.toHaveTextContent('previous');
+      expect(note).toHaveTextContent('whole UTC days');
+    });
   });
 
   it('shows no cost where the deployment recorded no provided-model request', async () => {

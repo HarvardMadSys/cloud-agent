@@ -10,7 +10,7 @@ import { Section } from '@/components/ui/Section';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { AdminUsageDay, AdminUsageDayCost, AdminUsageFilters } from '@/lib/api/adminUsage';
 
-import { chartDays, type ChartMeasure } from './chartDays';
+import { chartDays, latestDay, type ChartMeasure } from './chartDays';
 import { dayBarClass, shortDay } from './dashboard';
 import { FittedFigure } from './FittedFigure';
 import { activityHref, runsHref } from './present';
@@ -73,7 +73,7 @@ export function DailyChart({
   const width = few ? 'w-3/5 max-w-14' : 'w-full max-w-16';
   const ticks = new Set(tickIndexes(days.length, FEW_DAYS));
   // The day pointed at, otherwise the latest.
-  const shown = pointed !== null && pointed < days.length ? pointed : days.length - 1;
+  const shown = pointed !== null && pointed < days.length ? pointed : latestDay(days, readAt);
   const name = WITH_COST.find((item) => item.value === measure)?.name ?? '';
   return (
     <Section

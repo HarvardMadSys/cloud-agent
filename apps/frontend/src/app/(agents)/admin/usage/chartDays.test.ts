@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AdminUsageDay, AdminUsageDayCost } from '@/lib/api/adminUsage';
 
-import { chartDays } from './chartDays';
+import { chartDays, latestDay } from './chartDays';
 
 const READ_AT = Date.parse('2026-09-10T15:00:00Z');
 
@@ -23,11 +23,12 @@ function day(date: string, turns = 1, from = 0, to = 24): AdminUsageDay {
   };
 }
 
-const costing = (date: string, cost_microusd: number, requests = 1): AdminUsageDayCost => ({
-  date,
-  cost_microusd,
-  requests,
-});
+const costing = (
+  date: string,
+  cost_microusd: number,
+  requests = 1,
+  unpriced_requests = 0,
+): AdminUsageDayCost => ({ date, cost_microusd, requests, unpriced_requests });
 
 const costOf = (shown: AdminUsageDay, cost: AdminUsageDayCost, readAt = READ_AT) =>
   chartDays([shown], 'cost', [cost], readAt)[0];
@@ -63,7 +64,7 @@ describe('the estimated cost of a day', () => {
     expect(costOf(today, cost, READ_AT + 86_400_000).partial).toBe(false);
   });
 
-  it('tells a day without requests from one whose models have no price', () => {
+  it('tells a day without requests from one of free models', () => {
     const date = '2026-09-03';
     expect(costOf(day(date), costing(date, 0, 0)).reading).toBe(
       'Sep 3 · no requests to provided models',
@@ -71,6 +72,22 @@ describe('the estimated cost of a day', () => {
     expect(costOf(day(date), costing(date, 0, 2_210)).reading).toBe(
       'Sep 3 · $0.00 estimated · 2,210 requests',
     );
+  });
+
+  it('is unknown where no request has a price, and says how many have none beside others', () => {
+    const date = '2026-09-03';
+    expect(costOf(day(date), costing(date, 0, 7, 7))).toEqual({
+      value: null,
+      partial: false,
+      full: '—',
+      short: '—',
+      exact: null,
+      reading: 'Sep 3 · 7 requests, no price',
+    });
+    expect(costOf(day(date), costing(date, 1_200_000, 1_210, 1_003))).toMatchObject({
+      value: 1_200_000,
+      reading: 'Sep 3 · $1.20 estimated · 1,210 requests, 1,003 with no price',
+    });
   });
 
   it('is shortened over a narrow bar, and never rounded to nothing', () => {
@@ -96,5 +113,39 @@ describe('the estimated cost of a day', () => {
       '$12.3K',
     ]);
     expect(shown[5].exact).toBe('$1,234.56789 estimated');
+  });
+});
+
+describe('a window that ends after the day it was read on', () => {
+  const days = ['2026-09-09', '2026-09-10', '2026-09-11', '2026-09-12'].map((date) =>
+    day(date, date <= '2026-09-10' ? 3 : 0),
+  );
+  const costs = days.map(({ date }) => costing(date, 0, 0));
+
+  it.each(['turns', 'tokens_in', 'cost'] as const)(
+    'says nothing of days to come in %s',
+    (measure) => {
+      const [before, today, ...rest] = chartDays(days, measure, costs, READ_AT);
+      expect(before.partial).toBe(false);
+      expect(today.partial).toBe(true);
+      expect(today.reading).toMatch(/^Sep 10 \(part of the day\) · /);
+      expect(rest).toEqual(
+        ['Sep 11', 'Sep 12'].map((reading) => ({
+          value: 0,
+          partial: false,
+          full: '',
+          short: '',
+          exact: null,
+          reading,
+        })),
+      );
+    },
+  );
+
+  it('is shown at its latest day that has begun', () => {
+    expect(latestDay(days, READ_AT)).toBe(1);
+    expect(latestDay(days.slice(0, 1), READ_AT)).toBe(0);
+    // All of it is to come.
+    expect(latestDay(days.slice(2), READ_AT)).toBe(1);
   });
 });

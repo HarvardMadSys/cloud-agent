@@ -423,6 +423,35 @@ test.describe('on a phone', () => {
     expect(left.x + left.width).toBeLessThanOrEqual(right.x);
     await expect(days.getByText(/ · \$1,234\.57 estimated · /)).toBeVisible();
     await expectNoSpill(page);
+    // Where the four measures have no room, their bar scrolls, and not the page.
+    for (const width of [360, 320]) {
+      await page.setViewportSize({ width, height: 640 });
+      await expectNoSpill(page);
+      const bar = (await measures.locator('xpath=..').boundingBox())!;
+      expect(bar.x).toBeGreaterThanOrEqual(0);
+      expect(bar.x + bar.width).toBeLessThanOrEqual(width);
+    }
+  });
+
+  test('a day whose requests have no price has a dash and no bar', async ({ page }) => {
+    await routeAdminUsage(page, ({ provided_cost }) => {
+      const [first, second] = provided_cost.by_day;
+      Object.assign(first, { cost_microusd: 0, requests: 7, unpriced_requests: 7 });
+      Object.assign(second, { cost_microusd: 1_200_000, requests: 9, unpriced_requests: 2 });
+      provided_cost.unpriced_requests = 9;
+    });
+    await page.goto('/admin/usage');
+    await expect(
+      page.getByText('Not in the cost: 9 of 2,210 requests, which have no price.'),
+    ).toBeVisible();
+    await page.getByRole('group', { name: 'Chart' }).getByRole('button', { name: 'Cost' }).tap();
+    const days = page.getByRole('region', { name: 'Estimated cost per day' }).getByRole('link');
+    await expect(days.first()).toHaveText('—', { useInnerText: true });
+    await expect(days.first()).toHaveAccessibleName(/ · 7 requests, no price$/);
+    await expect(days.nth(1)).toHaveAccessibleName(
+      / · \$1\.20 estimated · 9 requests, 2 with no price$/,
+    );
+    await expectNoSpill(page);
   });
 
   test('the days under the bars never run into each other on the narrowest phone', async ({

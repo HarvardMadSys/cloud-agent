@@ -2,11 +2,17 @@
 
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
-import type { AdminUsage, AdminUsageAggregate, AdminUsageFilters } from '@/lib/api/adminUsage';
+import type {
+  AdminUsage,
+  AdminUsageAggregate,
+  AdminUsageFilters,
+  AdminUsageProvidedCost,
+} from '@/lib/api/adminUsage';
 
 import { FINE_PRINT } from '../console';
+import { number } from '../shared';
 import { DailyChart } from './DailyChart';
-import { notFinal } from './dashboard';
+import { hasNoPrice, notFinal } from './dashboard';
 import { costHint, Headline, showsCost } from './Headline';
 import { RANKINGS, UNDER_FIGURES } from './places';
 import { Ranking, type RankedDimension } from './Ranking';
@@ -39,6 +45,7 @@ export function WindowFigures({
       />
       <div className={UNDER_FIGURES}>
         <NotFinal summary={summary} />
+        <NotInCost cost={cost} />
       </div>
       <DailyChart
         days={usage.days}
@@ -75,6 +82,18 @@ function NotFinal({ summary }: { summary: AdminUsageAggregate }) {
   return (
     <p className={FINE_PRINT} title={detail.join('\n')}>
       Not final: {clauses.join(' · ')}.
+    </p>
+  );
+}
+
+/** Under the figures and not beside the cost, where one more line would move the chart. */
+function NotInCost({ cost }: { cost: AdminUsageProvidedCost | null }) {
+  if (!cost?.unpriced_requests || hasNoPrice(cost)) return null;
+  const { requests, unpriced_requests: unpriced } = cost;
+  return (
+    <p className={FINE_PRINT}>
+      Not in the cost: {number(unpriced)} of {number(requests)} requests, which{' '}
+      {unpriced === 1 ? 'has' : 'have'} no price.
     </p>
   );
 }

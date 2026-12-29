@@ -17,6 +17,7 @@ import { number } from '../shared';
 import {
   changeReading,
   dayRange,
+  hasNoPrice,
   metricDisplay,
   metricValue,
   previousDaysName,
@@ -44,6 +45,17 @@ const HEADLINE: { metric: UsageMetric; label: string; hint: string }[] = [
 /** Below it a cost with its cents fits a strip of any width. */
 const HUNDRED_THOUSAND_DOLLARS = 100_000_000_000;
 
+/** What of the cost is not known, in the words of its explanation. */
+function priceNote({ requests, unpriced_requests: unpriced }: AdminUsageProvidedCost): string[] {
+  if (!unpriced) return [];
+  if (unpriced === requests) return ['No price is listed for the models these requests were for.'];
+  return [
+    unpriced === 1
+      ? '1 request was for a model without a listed price and adds nothing.'
+      : `${number(unpriced)} requests were for models without a listed price and add nothing.`,
+  ];
+}
+
 const COST_NOTES = ['provided models', 'whole UTC days'];
 const NOTES = 'flex min-h-5 flex-wrap gap-x-2 tabular-nums';
 
@@ -58,6 +70,7 @@ export function costHint(cost: AdminUsageProvidedCost): string {
     ...(estimated > 0
       ? [`${requests} recorded by estimate: the provider’s answer named no usage.`]
       : []),
+    ...priceNote(cost),
   ].join(' ');
 }
 
@@ -104,23 +117,32 @@ export function Headline({
           />
         );
       })}
-      {showsCost(cost) && (
-        <Tile
-          label="Estimated cost"
-          hint={costHint(cost)}
-          display={formatUsd(cost.cost_microusd)}
-          short={
-            cost.cost_microusd < HUNDRED_THOUSAND_DOLLARS ? undefined : shortUsd(cost.cost_microusd)
-          }
-          exact={formatUsd(cost.cost_microusd, { precise: true })}
-          change={changeReading(cost.cost_microusd, cost.previous.cost_microusd, formatUsd)}
-          before={formatUsd(cost.previous.cost_microusd)}
-          earlier={previousDaysName(cost.previous)}
-          days={dayRange(cost.previous.first_day, cost.previous.last_day)}
-          notes={COST_NOTES}
-        />
-      )}
+      {showsCost(cost) && <CostTile cost={cost} />}
     </StatStrip>
+  );
+}
+
+function CostTile({ cost }: { cost: AdminUsageProvidedCost }) {
+  const { cost_microusd: microusd, requests, previous } = cost;
+  const unknown = hasNoPrice(cost);
+  const change = changeReading(microusd, previous.cost_microusd, formatUsd);
+  return (
+    <Tile
+      label="Estimated cost"
+      hint={costHint(cost)}
+      display={unknown ? '—' : formatUsd(microusd)}
+      short={microusd < HUNDRED_THOUSAND_DOLLARS ? undefined : shortUsd(microusd)}
+      exact={unknown ? null : formatUsd(microusd, { precise: true })}
+      change={unknown || hasNoPrice(previous) ? null : change}
+      before={formatUsd(previous.cost_microusd)}
+      earlier={previousDaysName(previous)}
+      days={dayRange(previous.first_day, previous.last_day)}
+      notes={
+        unknown
+          ? [`${number(requests)} request${requests === 1 ? '' : 's'}, no price`, ...COST_NOTES]
+          : COST_NOTES
+      }
+    />
   );
 }
 
