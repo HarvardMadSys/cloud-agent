@@ -6371,6 +6371,8 @@ export interface ApiSchemas {
     /** With interrupted, for a chat no turn of which has settled: the session its agent saved the prompt in. */
     native_session_id?: string | null;
     sandbox_generation: number;
+    /** The reservation's start_seq when the sandbox manager was never asked to start anything under it. */
+    unused_start_seq?: number | null;
   };
   /** Durably reserve this job before its prompt can reach Agent CLI stdin. */
   WorkerSandboxAdmissionRequest: {
