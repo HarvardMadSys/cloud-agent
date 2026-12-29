@@ -25,9 +25,14 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+#: Spans that a reader of an upload is given. Turns have a few open ones; without a bound, a turn
+#: that opens calls and never ends them would make each upload slower than the one before.
+_MOST_KNOWN = 1_000
+
 #: Whether the log of attempt ``$1`` has all its events, or those that are ``older``. An event
 #: leaves a record in its own transaction, which is later than the event's time. One that a control
-#: plane of an earlier release stored leaves none.
+#: plane of an earlier release stored leaves none. That event has the time its transaction began, so
+#: it is missed if a newer control plane wrote to the same attempt while it waited for the lock.
 _WHOLE_SQL = """
     COALESCE((SELECT created_at FROM agent_job_events
               WHERE attempt_id = $1 AND {older} ORDER BY seq DESC LIMIT 1), '-infinity')
@@ -37,7 +42,7 @@ _WHOLE_SQL = """
 _IS_WHOLE_SQL = f"SELECT {_WHOLE_SQL.format(older='TRUE')}"
 
 #: What a reader of the events ``$2`` and later needs to know: one row at least, without a span when
-#: there is none. No row if the log is not whole.
+#: there is none, and at most ``$5``. No row if the log is not whole.
 _KNOWN_SQL = f"""
     WITH running AS (
         SELECT no, parent, kind FROM agent_spans WHERE attempt_id = $1 AND ended IS NULL
@@ -55,8 +60,8 @@ _KNOWN_SQL = f"""
               OR s.name = $4)
     WHERE a.id = $1
       AND {_WHOLE_SQL.format(older="id < $2")}
+    LIMIT $5
 """
-
 
 _FORGET_SQL = """
     WITH spans AS (DELETE FROM agent_spans WHERE attempt_id = $1)
@@ -84,8 +89,10 @@ async def record_events(
     The caller holds the attempt's row lock and has just stored them, as for every function here.
     """
     async with _recording(conn, attempt_id):
-        rows = await conn.fetch(_KNOWN_SQL, attempt_id, first_id, named_ids(events), OWNER_STOPPED)
-        if not rows:
+        rows = await conn.fetch(
+            _KNOWN_SQL, attempt_id, first_id, named_ids(events), OWNER_STOPPED, _MOST_KNOWN + 1
+        )
+        if not 0 < len(rows) <= _MOST_KNOWN:
             await forget_records(conn, attempt_id)
             return
         spans = [span_of_row(row) for row in rows if row["no"] is not None]

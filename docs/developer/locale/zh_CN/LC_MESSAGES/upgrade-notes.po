@@ -2125,8 +2125,8 @@ msgid "`0194_trajectory` adds `agent_records` and `agent_spans`, both empty. The
 msgstr "`0194_trajectory` 新增 `agent_records` 和 `agent_spans` 两张空表。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这两张表。"
 
 #: ../developer/upgrade-notes.md
-msgid "The control plane fills them as turns run, beside the events and the resource reports it stores as before. A worker fills them for the turns that have ended, those from before the update included, newest first: up to about 10,000 events every 15 seconds, and one attempt per transaction. They take about as much space as the events of the same turns, so have that much free before the update. A turn that cannot be read is logged as `agent_trajectory_conversion_failed` and left without rows until the control plane starts again. No page reads the tables yet."
-msgstr "控制平面会在轮次运行时写入这两张表，同时照常存储事件和资源报告。对于已经结束的轮次（包括更新之前的轮次），由一个后台任务从最新的开始写入：每 15 秒最多约 10,000 个事件，每个 attempt 一个事务。它们占用的空间与同一批轮次的事件大致相同，因此更新前请预留这么多空间。无法读取的轮次会以 `agent_trajectory_conversion_failed` 记入日志，在控制平面重新启动之前没有数据。目前还没有页面读取这两张表。"
+msgid "The control plane fills them as turns run, beside the events and the resource reports it stores as before. A worker fills them for the turns that have ended, those from before the update included, newest first: up to about 10,000 events every 15 seconds, and one attempt per transaction. They take about as much space as the events of the same turns, so have that much free before the update. A turn that cannot be converted is logged as `agent_trajectory_conversion_failed` and left as it is until the control plane starts again. No page reads the tables yet."
+msgstr "控制平面会在轮次运行时写入这两张表，同时照常存储事件和资源报告。对于已经结束的轮次（包括更新之前的轮次），由一个后台任务从最新的开始写入：每 15 秒最多约 10,000 个事件，每个 attempt 一个事务。它们占用的空间与同一批轮次的事件大致相同，因此更新前请预留这么多空间。无法转换的轮次会以 `agent_trajectory_conversion_failed` 记入日志，在控制平面重新启动之前保持原样。目前还没有页面读取这两张表。"
 
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"
