@@ -95,7 +95,7 @@ def test_a_rejected_connection_says_what_to_do():
     verified = public_connection({"id": "c", "status": "verified"})
 
     assert [reason["code"] for reason in rejected["blocked_reasons"]] == ["credential_rejected"]
-    assert "Edit account" in rejected["blocked_reasons"][0]["message"]
+    assert "Edit the account" in rejected["blocked_reasons"][0]["message"]
     assert "secret_ciphertext" not in rejected
     assert [reason["code"] for reason in unverified["blocked_reasons"]] == ["connection_unverified"]
     assert verified["blocked_reasons"] == []
