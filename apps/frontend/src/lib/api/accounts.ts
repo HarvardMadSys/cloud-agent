@@ -146,6 +146,8 @@ export interface AccountFilters {
   q?: string;
   sort?: 'created' | 'last_login';
   team?: string;
+  /** Only administrators, or only the others. */
+  admin?: boolean;
 }
 export async function listAccounts(
   status: WaitlistStatus | '',
@@ -161,9 +163,15 @@ export async function listAccounts(
     q: filters.q?.trim(),
     sort: filters.sort === 'created' ? undefined : filters.sort,
     team: filters.team,
+    admin: filters.admin,
   });
   return getJson(path, signal);
 }
+/** Who the setting names and is no administrator yet, and how many addresses no account has. */
+export const listListedAdministrators = (
+  signal?: AbortSignal,
+): Promise<ApiSchemas['ListedAdministratorsResponse']> =>
+  getJson('/v1/admin/accounts/listed-administrators', signal);
 export async function updateAccount(
   account: AccountEntry,
   action: AccountAction,

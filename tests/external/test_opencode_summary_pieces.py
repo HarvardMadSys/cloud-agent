@@ -18,7 +18,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cloud_agent_host.runtimes import ExactBaseUrl, OpencodeRuntime
+from cloud_agent_host.cli_connection import ExactBaseUrl
+from cloud_agent_host.runtimes import OpencodeRuntime
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

@@ -10,7 +10,7 @@ import os
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.resident_transport import ResidentLaunch
+from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_shared.model_connections import MODEL_RELAY_URL_ENV, relayed_base_url
 
 if TYPE_CHECKING:

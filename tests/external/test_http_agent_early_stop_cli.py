@@ -21,9 +21,10 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import pytest
 from tests.support.process_backend import ProcessBackend
 
+from cloud_agent_host.cli_connection import ExactBaseUrl
 from cloud_agent_host.container.sandbox import SandboxSpec
 from cloud_agent_host.drivers import LaunchContext, TurnInput
-from cloud_agent_host.runtimes import ExactBaseUrl, KiloRuntime, OpencodeRuntime
+from cloud_agent_host.runtimes import KiloRuntime, OpencodeRuntime
 from cloud_agent_host.runtimes.live import get_driver
 
 if TYPE_CHECKING:

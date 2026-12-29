@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import subprocess
 from typing import TYPE_CHECKING, Any
 
@@ -10,6 +11,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from tests.support.fake_storage import _MCP_ENCRYPTION_KEY, FakeStorage
+from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.jobs import _attach_shared_workspace, _build_app
 from tests.support.owners import on_connection, use_session_secret
 from tests.support.process_backend import ProcessBackend
@@ -28,6 +30,7 @@ from cloud_agent_host.workspace_git import (
     run_multi_git_metadata,
     validate_git_mount,
 )
+from cloud_agent_shared.contract.manager_files import READ_GIT
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -247,17 +250,14 @@ def test_workspace_git_routes_check_all_project_repo_entitlements_and_forward_mo
 
     captured_mounts: list[Any] = []
 
-    class _StubManager:
-        async def git_metadata(
-            self,
-            workspace_id: str,
-            base_sha: str | None = None,
-            changes_limit: int | None = None,
-            *,
-            mounts: Any = None,
-        ) -> dict[str, Any]:
-            del workspace_id, base_sha, changes_limit
-            captured_mounts.append(mounts)
+    class _StubManager(AnswersCalls):
+        @answers(READ_GIT)
+        async def view(self, asked: Asked) -> dict[str, Any]:
+            captured_mounts.append(json.loads(asked.request.mounts))
+            return self.metadata() if asked.request.metadata else self.git()
+
+        @staticmethod
+        def metadata() -> dict[str, Any]:
             return {
                 "available": True,
                 "revision": "a" * 64,
@@ -286,11 +286,8 @@ def test_workspace_git_routes_check_all_project_repo_entitlements_and_forward_mo
                 ],
             }
 
-        async def git(
-            self, workspace_id: str, base_sha: str | None = None, *, mounts: Any = None
-        ) -> dict[str, Any]:
-            del workspace_id, base_sha
-            captured_mounts.append(mounts)
+        @staticmethod
+        def git() -> dict[str, Any]:
             return {
                 "available": True,
                 "revision": "a" * 64,
