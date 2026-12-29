@@ -14,21 +14,9 @@ import httpx
 from pydantic import ValidationError
 
 from cloud_agent_host.bounded_output import MAX_PROTOCOL_LINE_BYTES, protocol_lines
-from cloud_agent_host.manager_api.models import (
-    SharedAbandonRequest,
-    SharedIdleStopRequest,
-    SharedKeptLoginRequest,
-    SharedLeaseRequest,
-    SharedNativeMemoriesRequest,
-    SharedResidencyLostRequest,
-    SharedRestorePointRequest,
-    SharedSettleRequest,
-    SharedTurnRequest,
-    SharedUnusedRequest,
-)
+from cloud_agent_host.manager_api.models import SharedTurnRequest, SharedUnusedRequest
 from cloud_agent_host.session_lifecycle import (
     CHECKPOINT_VALID_HEADER,
-    CONFLICT_ACTIVATION_UNKNOWN,
     CONFLICT_HEADER,
     CONFLICTS,
     CONTAINER_ACTION_HEADER,
@@ -43,6 +31,25 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.shared_client import SharedClient
 from cloud_agent_shared.contract.call import REFUSAL_HEADER, NoFields
+from cloud_agent_shared.contract.manager_members import (
+    ABANDON,
+    ACTIVATION_UNKNOWN,
+    FORGET_INSTALLATION,
+    INTERRUPT,
+    KEPT_LOGIN,
+    NATIVE_MEMORIES,
+    POINT_BEFORE_RUN,
+    RESIDENCY_LOST,
+    SIGN_IN_WAIT,
+    STOP_IDLE,
+    SharedAbandonRequest,
+    SharedIdleStopRequest,
+    SharedKeptLoginRequest,
+    SharedLeaseRequest,
+    SharedNativeMemoriesRequest,
+    SharedResidencyLostRequest,
+    SharedRestorePointRequest,
+)
 from cloud_agent_shared.contract.manager_snapshots import (
     CAPTURE_SNAPSHOT,
     DELETE_SNAPSHOTS,
@@ -108,7 +115,8 @@ class SandboxManagerError(RuntimeError):
 
     status_code: int
     message: str
-    #: Which refusal a 409 is, as its :data:`CONFLICT_HEADER` names it.
+    #: Which refusal a 409 is, as its :data:`CONFLICT_HEADER` names it, from a route that answers no
+    #: :class:`.Call` yet.
     conflict: str | None = None
     #: What a refused acquire had done to the container by then.
     container_action: str | None = None
@@ -145,7 +153,7 @@ class SandboxManagerError(RuntimeError):
     @property
     def activation_unknown(self) -> bool:
         """The manager restarted since the activation, and serves chats but does not know it."""
-        return self.conflict == CONFLICT_ACTIVATION_UNKNOWN
+        return self.refusal == ACTIVATION_UNKNOWN or self.conflict == ACTIVATION_UNKNOWN.code
 
 
 #: Where a FastAPI validation error says a field came from; dropped from the field path.
@@ -259,8 +267,8 @@ _SANDBOX_MANAGER_LIMITS = httpx.Limits(
 )
 
 
-#: The first capture of a large project, after one that was already running.
-_RESTORE_POINT_TIMEOUT_S = 120.0
+#: What the client's own errors call the part of the manager that holds the shared sandboxes.
+_SUPERVISOR = "shared Session Supervisor"
 
 
 class SandboxManagerClient:
@@ -415,11 +423,14 @@ class SandboxManagerClient:
         request: Request,
         *,
         timeout: float | httpx.Timeout | None = None,
+        service: str = "sandbox manager",
+        refused: str | None = None,
         **path_values: str,
     ) -> Answer:
         """Send ``request`` as ``call`` says, and read the answer as its type.
 
-        ``timeout`` is the caller's own, for one that has less time than the call allows.
+        ``timeout`` is the caller's own, for one that has less time than the call allows. ``refused``
+        introduces a refusal that brings no sentence.
         """
         path = call.url_path(**path_values)
         body = self._request_object(
@@ -428,14 +439,35 @@ class SandboxManagerClient:
             params=call.query(request),
             payload=call.body(request),
             timeout=call.timeout_s if timeout is None else timeout,
-            refused=f"sandbox manager refused {path}",
+            refused=refused or f"{service} refused {path}",
+            service=service,
             call=call,
         )
         try:
             return call.answer.model_validate(body)
         except ValidationError:
             # Its text quotes the answer, which can hold a credential.
-            raise SandboxManagerError(502, "sandbox manager returned invalid data") from None
+            raise SandboxManagerError(502, f"{service} returned invalid data") from None
+
+    def send_step[Request: BaseModel, Answer: BaseModel](
+        self,
+        call: Call[Request, Answer],
+        thread_id: str,
+        request: Request,
+        *,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        """Send one step of a member; the fields that the manager answered with."""
+        step = call.path.rpartition("/")[2]
+        answer = self._send(
+            call,
+            request,
+            timeout=timeout,
+            service=_SUPERVISOR,
+            refused=f"{_SUPERVISOR} rejected the lifecycle transition ({step})",
+            thread_id=thread_id,
+        )
+        return answer.model_dump(exclude_unset=True)
 
     def _shared_request(
         self,
@@ -450,8 +482,8 @@ class SandboxManagerClient:
             f"/shared-sandboxes/{quote(thread_id, safe='')}/{suffix}",
             payload=payload,
             timeout=timeout,
-            service="shared Session Supervisor",
-            refused=f"shared Session Supervisor rejected the lifecycle transition ({suffix})",
+            service=_SUPERVISOR,
+            refused=f"{_SUPERVISOR} rejected the lifecycle transition ({suffix})",
         )
 
     def apply_profiling_policy(self, policy: dict[str, Any]) -> dict[str, Any]:
@@ -693,10 +725,8 @@ class SandboxManagerClient:
 
     def forget_installation(self, thread_id: str, *, token: str) -> None:
         """Let the install script run again in the workspace that this member empties next."""
-        self._shared_request(
-            thread_id,
-            "forget-installation",
-            _body(SharedLeaseRequest.model_construct(token=token)),
+        self.send_step(
+            FORGET_INSTALLATION, thread_id, SharedLeaseRequest.model_construct(token=token)
         )
 
     def start_shared_turn(
@@ -744,38 +774,14 @@ class SandboxManagerClient:
 
     def interrupt_shared(self, thread_id: str, *, token: str) -> None:
         """Interrupt one exact member turn."""
-        self._shared_request(
-            thread_id,
-            "interrupt",
-            _body(SharedLeaseRequest.model_construct(token=token)),
-        )
+        self.send_step(INTERRUPT, thread_id, SharedLeaseRequest.model_construct(token=token))
 
     def shared_residency_lost(self, thread_id: str, *, generation: int) -> dict[str, Any]:
         """Close the exact member process whose renewable grant was rejected."""
-        return self._shared_request(
+        return self.send_step(
+            RESIDENCY_LOST,
             thread_id,
-            "residency-lost",
-            _body(SharedResidencyLostRequest.model_construct(generation=generation)),
-        )
-
-    def settle_shared(
-        self,
-        thread_id: str,
-        *,
-        token: str,
-        job_id: str,
-        context_status: str,
-    ) -> dict[str, Any]:
-        """Release a successful member activation while keeping its process."""
-        return self._shared_request(
-            thread_id,
-            "settle",
-            _body(
-                SharedSettleRequest.model_construct(
-                    token=token, job_id=job_id, context_status=context_status
-                )
-            ),
-            timeout=10.0,
+            SharedResidencyLostRequest.model_construct(generation=generation),
         )
 
     def restore_point(
@@ -789,32 +795,26 @@ class SandboxManagerClient:
         unanswered: bool,
     ) -> dict[str, Any]:
         """The ``point`` of the workspace before the member's next prompt, or a ``reason``."""
-        return self._shared_request(
+        return self.send_step(
+            POINT_BEFORE_RUN,
             thread_id,
-            "restore-point",
-            _body(
-                SharedRestorePointRequest.model_construct(
-                    token=token,
-                    changed=changed,
-                    most_points=most_points,
-                    asked_until=asked_until,
-                    unanswered=unanswered,
-                )
+            SharedRestorePointRequest.model_construct(
+                token=token,
+                changed=changed,
+                most_points=most_points,
+                asked_until=asked_until,
+                unanswered=unanswered,
             ),
-            timeout=_RESTORE_POINT_TIMEOUT_S,
         )
 
     def sign_in_wait(self, thread_id: str, *, token: str) -> dict[str, Any]:
         """``sign_ins`` the member's terminals finished, and whether its owner ``stopped`` it."""
-        return self._shared_request(
-            thread_id,
-            "sign-in-wait",
-            _body(SharedLeaseRequest.model_construct(token=token)),
-            timeout=10.0,
+        return self.send_step(
+            SIGN_IN_WAIT, thread_id, SharedLeaseRequest.model_construct(token=token)
         )
 
     def capture_kept_login(
-        self, thread_id: str, *, token: str, timeout_s: float = 30.0
+        self, thread_id: str, *, token: str, timeout_s: float | None = None
     ) -> dict[str, Any]:
         """The member's login, when it changed since its marker: the owner's credential.
 
@@ -822,44 +822,39 @@ class SandboxManagerClient:
         (``content``), its ``digest``, the copy it changed from (``base``) and the ``marker``
         that the chat holds now.
         """
-        return self._shared_request(
+        return self.send_step(
+            KEPT_LOGIN,
             thread_id,
-            "kept-login",
-            _body(SharedKeptLoginRequest.model_construct(token=token, mark=None)),
+            SharedKeptLoginRequest.model_construct(token=token, mark=None),
             timeout=timeout_s,
         )
 
     def mark_kept_login(
-        self, thread_id: str, *, token: str, digest: str, over: str, timeout_s: float = 30.0
+        self, thread_id: str, *, token: str, digest: str, over: str, timeout_s: float | None = None
     ) -> None:
         """Record ``digest`` as the login the member last gave, in place of the marker ``over``."""
-        self._shared_request(
+        self.send_step(
+            KEPT_LOGIN,
             thread_id,
-            "kept-login",
-            _body(SharedKeptLoginRequest.model_construct(token=token, mark=digest, over=over)),
+            SharedKeptLoginRequest.model_construct(token=token, mark=digest, over=over),
             timeout=timeout_s,
         )
 
     def capture_native_memories(self, thread_id: str, *, token: str) -> dict[str, Any]:
         """The notes the member's CLI keeps in the sandbox: ``{"notes": [{name, content}]}``."""
-        return self._shared_request(
-            thread_id,
-            "native-memories",
-            _body(SharedNativeMemoriesRequest.model_construct(token=token)),
-            timeout=10.0,
+        return self.send_step(
+            NATIVE_MEMORIES, thread_id, SharedNativeMemoriesRequest.model_construct(token=token)
         )
 
     def abandon_shared(
         self, thread_id: str, *, token: str, lost: bool, interrupted_job_id: str | None = None
     ) -> dict[str, Any]:
         """Release one failed member without stopping healthy siblings."""
-        return self._shared_request(
+        return self.send_step(
+            ABANDON,
             thread_id,
-            "abandon",
-            _body(
-                SharedAbandonRequest.model_construct(
-                    token=token, lost=lost, interrupted_job_id=interrupted_job_id
-                )
+            SharedAbandonRequest.model_construct(
+                token=token, lost=lost, interrupted_job_id=interrupted_job_id
             ),
         )
 
@@ -873,19 +868,15 @@ class SandboxManagerClient:
         member_activation_generations: dict[str, int] | None,
     ) -> dict[str, Any]:
         """Apply a group- and activation-fenced shared idle stop."""
-        return self._shared_request(
+        return self.send_step(
+            STOP_IDLE,
             thread_id,
-            "stop-idle",
-            _body(
-                SharedIdleStopRequest.model_construct(
-                    generation=generation,
-                    activation_generation=activation_generation,
-                    reason=reason,
-                    member_activation_generations=member_activation_generations,
-                )
+            SharedIdleStopRequest.model_construct(
+                generation=generation,
+                activation_generation=activation_generation,
+                reason=reason,
+                member_activation_generations=member_activation_generations,
             ),
-            # A stop that finds an archive still owed uploads it before it answers.
-            timeout=1800.0,
         )
 
     def stop_full_sandbox(
@@ -895,15 +886,11 @@ class SandboxManagerClient:
 
         One that a turn or a workspace operation is using is refused.
         """
-        return self._shared_request(
+        return self.send_step(
+            STOP_IDLE,
             thread_id,
-            "stop-idle",
-            _body(
-                SharedIdleStopRequest.model_construct(
-                    generation=generation,
-                    activation_generation=activation_generation,
-                    reason="full",
-                )
+            SharedIdleStopRequest.model_construct(
+                generation=generation, activation_generation=activation_generation, reason="full"
             ),
             # The caller's turn waits for it. The manager goes on without the caller.
             timeout=_FULL_STOP_TIMEOUT_S,
