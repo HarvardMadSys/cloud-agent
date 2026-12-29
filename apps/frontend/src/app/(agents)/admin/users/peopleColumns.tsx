@@ -53,7 +53,7 @@ function User({
         />
         {(!compact || !isVerified(account)) && (
           <RowLine className="pl-[1.625rem]">
-            {!compact && <span className={mono}>{label}</span>}
+            {!compact && <span className={`text-secondary ${mono}`}>{label}</span>}
             {!isVerified(account) && (
               <span className={`text-status-warning ${compact ? '' : 'ml-2'}`}>
                 {t('adminAccounts.emailUnverified')}

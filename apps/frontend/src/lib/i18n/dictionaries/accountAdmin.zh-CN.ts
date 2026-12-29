@@ -32,7 +32,6 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.previous': '上一页',
   'adminAccounts.next': '下一页',
   'adminAccounts.previousRead': '以下内容来自上一次读取。',
-  'adminAccounts.page': '第 {from}–{to} 个，共 {total} 个',
   'adminAccounts.waited': '{count} 天',
   'adminAccounts.waitedHours': '{count} 小时',
   'adminAccounts.waitedUnderAnHour': '不到 1 小时',

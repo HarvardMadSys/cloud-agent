@@ -69,7 +69,7 @@ function Search({ value, onChange, ...field }: ListSearch) {
 }
 
 /** Room for a number of three digits, so that the views after it stand still when it arrives. */
-const COUNT = 'inline-block min-w-[3.25ch] text-left';
+const COUNT = 'inline-block min-w-[3ch] text-left';
 
 function Views<T extends string>({ items, current, onChange }: ListViews<T>) {
   const words = useListWords();
@@ -92,10 +92,12 @@ function Views<T extends string>({ items, current, onChange }: ListViews<T>) {
           pressed={value === current}
           count={
             count === undefined ? undefined : (
-              <span
-                className={`${COUNT} ${attention && count ? 'font-semibold text-status-info' : ''}`}
-              >
-                {count}
+              // The room is measured in the weight of the number that may come, so the weight does
+              // not wait for it.
+              <span className={`${COUNT} ${attention ? 'font-semibold' : ''}`}>
+                <span className={attention ? (count ? 'text-status-info' : 'font-normal') : ''}>
+                  {count}
+                </span>
               </span>
             )
           }

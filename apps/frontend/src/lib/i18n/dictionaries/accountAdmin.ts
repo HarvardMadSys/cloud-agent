@@ -32,7 +32,6 @@ export const accountAdminEn = english({
   'adminAccounts.previous': 'Previous',
   'adminAccounts.next': 'Next',
   'adminAccounts.previousRead': 'What follows is from the previous read.',
-  'adminAccounts.page': '{from}–{to} of {total}',
   'adminAccounts.waited': '{count} days',
   'adminAccounts.waitedHours': '{count} hours',
   'adminAccounts.waitedUnderAnHour': 'Under 1 hour',
