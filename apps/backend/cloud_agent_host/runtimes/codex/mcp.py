@@ -8,9 +8,15 @@ policy a sibling Codex member runs against.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.sandbox_mcp import SANDBOX_MCP_URL as SANDBOX_MCP_URL
+
+if TYPE_CHECKING:
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
 
 
 def relay_endpoint(base_url: str) -> str:
@@ -32,6 +38,21 @@ def relay_endpoint(base_url: str) -> str:
 def install_policy_argv(endpoint: str, python: str = "/usr/bin/python3") -> list[str]:
     """The guest-root command that installs the policy for ``endpoint``."""
     return [python, "-I", "-c", INSTALL_POLICY, endpoint, SANDBOX_MCP_URL]
+
+
+def install_mcp_policy(commands: SandboxCommands, spec: ChatSandboxSpec, base_url: str) -> None:
+    """Allow only this deployment's relay before starting a Codex member."""
+    endpoint = relay_endpoint(base_url)
+    result = commands.exec_capture(
+        spec,
+        install_policy_argv(endpoint),
+        workdir="/",
+        timeout_s=20,
+        user_uid=0,
+        user_gid=0,
+    )
+    if result.returncode != 0:
+        raise SandboxError("could not install the isolated Codex MCP relay policy")
 
 
 # Run as guest root by the trusted host, never through repository code. The directories and

@@ -25,7 +25,7 @@ from __future__ import annotations
 import contextlib
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, NoReturn, override
@@ -47,6 +47,10 @@ _STRENGTHS = ("key share", "share", "no key update", "update")
 #: Columns that say how often or in which transaction a row was written. How far one moves depends
 #: on how many statements write the row, so the record says only that it moved.
 _COUNTERS = frozenset({"revision", "change_xid"})
+
+#: Tables whose rows are named by what they say, in this column. A step before the call may add such
+#: a row at any time, and that must not give the others another number.
+_TOLD_BY = {"agent_admin_audit_log": "action"}
 
 _KEYS_SQL = """
 SELECT c.relname AS name, array_agg(a.attname::text ORDER BY a.attname) AS key
@@ -189,16 +193,22 @@ class Recorder:
 
         ``SKIP LOCKED`` alone would hang here: the database takes this lock on the row as it was,
         then waits for the call to end if it has since locked its own new version more strongly.
+        With the table's lock in hand, only the call can hold up the query, so a longer wait tells
+        no more.
         """
         table, key = row
-        try:
-            return not await self._observer.fetch(
-                f"SELECT 1 FROM {table} t WHERE {_key_sql(self._keys[table])} = $1 "
-                "FOR KEY SHARE SKIP LOCKED",
-                key,
-            )
-        except asyncpg.LockNotAvailableError:
-            return True
+        async with self._observer.transaction():
+            await self._observer.execute(f"LOCK TABLE {table} IN ROW SHARE MODE")
+            await self._observer.execute("SET LOCAL lock_timeout = '20ms'")
+            try:
+                async with self._observer.transaction():
+                    return not await self._observer.fetch(
+                        f"SELECT 1 FROM {table} t WHERE {_key_sql(self._keys[table])} = $1 "
+                        "FOR KEY SHARE SKIP LOCKED",
+                        key,
+                    )
+            except asyncpg.LockNotAvailableError:
+                return True
 
     def _refuse_two_connections(self) -> None:
         assert not self._used_two, "the call used two connections: whose locks are whose?"
@@ -369,6 +379,13 @@ class _Names:
             there = [key for key in unnamed if (table, key) in before]
             made = [key for key in unnamed if (table, key) not in before]
             places = {key: f"#{number}" for number, key in enumerate(there, 1)}
+            if column := _TOLD_BY.get(table):
+                said = {key: str(keys[key][column]) for key in there}
+                often = Counter(said.values())
+                places = {
+                    key: text if often[text] == 1 else f"{text} {places[key]}"
+                    for key, text in said.items()
+                }
             places |= {
                 key: "new" if len(made) == 1 else f"new-{number}"
                 for number, key in enumerate(made, 1)
@@ -507,8 +524,8 @@ async def recorder(
     ``delays_s`` are the seconds by which the watched calls set a time in the future.
     """
     async with observing.acquire() as observer:
-        # Only a lock of the paused call can hold up the observer, so a longer wait tells no more.
-        await observer.execute("SET lock_timeout = '20ms'")
+        # Autovacuum holds a table for a moment, and a call that locks one would do so for good.
+        await observer.execute("SET lock_timeout = '10s'")
         keys = {row["name"]: row["key"] for row in await observer.fetch(_KEYS_SQL)}
         made: list[Recorder] = []
 

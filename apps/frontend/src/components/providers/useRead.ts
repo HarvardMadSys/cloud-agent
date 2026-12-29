@@ -33,10 +33,14 @@ export interface Read<T> extends Shown<T> {
   replace: (change: (old: T | null) => T) => void;
 }
 
-/** A kept read as a view shows it: the last answer at once, and a read behind it. */
+/**
+ * A kept read as a view shows it: the last answer at once, and a read behind it. While not
+ * `active`, it sends none, and `loading` stays true where nothing is kept.
+ */
 export function useRead<T, A extends readonly unknown[]>(
   resource: KeptRead<T, A>,
   args: A,
+  { active = true }: { active?: boolean } = {},
 ): Read<T> {
   const account = useSignedInAccount();
   const id = hashKey(resource.keyOf(account ?? '', ...args));
@@ -84,11 +88,12 @@ export function useRead<T, A extends readonly unknown[]>(
   );
 
   useEffect(() => {
+    if (!active) return;
     void send('read');
     return () => {
       visit.last += 1;
     };
-  }, [send, visit]);
+  }, [send, visit, active]);
 
   const refresh = useCallback(() => {
     show(() => ({ refreshing: true }));
@@ -99,7 +104,9 @@ export function useRead<T, A extends readonly unknown[]>(
     visit.last += 1;
     show((old) => ({ data: change(old.data), refreshing: false }));
     const kept = resource.last(account, ...args);
-    if (kept !== null) resource.keep(account, change(kept), ...args);
+    // Either way a read under way is let go of, and whoever else waits for it gets a newer answer.
+    if (kept === null) resource.forget(account, ...args);
+    else resource.keep(account, change(kept), ...args);
   };
 
   const loading = data === null && error === null;

@@ -13,6 +13,7 @@ from cloud_agent_host.container.sandbox import SANDBOX_PATH
 from cloud_agent_host.driver_errors import ForkPointUnknown
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.guest_json import load_guest_json
+from cloud_agent_host.member_setup.mcp_helpers import install_fork_helper_once
 from cloud_agent_host.member_setup.member_homes import prepare_member_cli_home
 from cloud_agent_host.platform_instructions import platform_instructions
 from cloud_agent_host.runtimes.claude.plugins import install_claude_plugins
@@ -104,7 +105,7 @@ class ClaudeMember(MemberLaunch):
     @override
     def prepare_fork(self, manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:
         # A chat keeps its container, and its image's helper, through every release.
-        manager.ensure_fork_helper(spec)
+        install_fork_helper_once(manager.commands, spec)
 
     @override
     def fork_child(

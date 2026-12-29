@@ -18,6 +18,7 @@ from cloud_agent.api._progress_answer import answer_with_progress
 from cloud_agent.application import send_now
 from cloud_agent.application.detached_work import start_detached
 from cloud_agent.bootstrap import lifespan as lifespan_module
+from cloud_agent.bootstrap.background_loops import BackgroundLoops
 from cloud_agent.workers.stop_notice import StopNotice
 
 if TYPE_CHECKING:
@@ -50,6 +51,7 @@ class _Shutdown:
         return await asyncio.wait_for(
             lifespan_module._shutdown_lifespan(
                 FastAPI(),
+                loops=BackgroundLoops(),
                 pool=SimpleNamespace(close=self._closes("pool")),
                 http=None,
                 writer=None,

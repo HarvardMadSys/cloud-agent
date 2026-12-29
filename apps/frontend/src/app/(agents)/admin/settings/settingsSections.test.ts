@@ -12,7 +12,7 @@ const FIXED = [
   tab('Sandbox', 'sandbox'),
   tab('Agent versions', 'versions'),
   tab('Compute', 'compute'),
-  tab('Models', 'models'),
+  tab('Models'),
 ];
 
 const labels = (tabs: SettingsTab[]) => orderSettingsTabs(tabs).map(({ label }) => label);

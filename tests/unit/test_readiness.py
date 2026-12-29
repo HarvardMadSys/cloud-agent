@@ -14,7 +14,7 @@ import httpx
 from cloud_agent import settings
 from cloud_agent.app import create_app
 from cloud_agent.bootstrap.background_loops import LoopState
-from cloud_agent.bootstrap.lifespan import _SHUTDOWN_TASK_ATTRS
+from cloud_agent.bootstrap.loops import MAIN_LOOPS
 from cloud_agent.bootstrap.readiness import ESSENTIAL_LOOPS, Readiness, unconfigured_execution
 from cloud_agent.tokens import ENV_SIGNING_SECRET
 
@@ -41,7 +41,7 @@ async def _hangs() -> None:
 def _readiness(
     ask: Callable[[], Awaitable[None]] = _answers, dead: str | None = None, **options: Any
 ) -> Readiness:
-    states = [LoopState(name=name, alive=name != dead, restarts=0) for name in _SHUTDOWN_TASK_ATTRS]
+    states = [LoopState(name=loop.name, alive=loop.name != dead, restarts=0) for loop in MAIN_LOOPS]
     loops: Any = SimpleNamespace(states=lambda: states)
     options.setdefault("unconfigured", list)
     return Readiness(ask, loops, **options)
@@ -89,7 +89,7 @@ async def test_liveness_does_not_follow_readiness() -> None:
 
 
 async def test_essential_loops_are_loops_the_lifespan_starts() -> None:
-    assert set(_SHUTDOWN_TASK_ATTRS) >= ESSENTIAL_LOOPS
+    assert {loop.name for loop in MAIN_LOOPS} >= ESSENTIAL_LOOPS
 
 
 def test_nothing_shipped_restarts_or_cuts_off_the_control_plane_because_of_it() -> None:
