@@ -332,11 +332,17 @@ describe('leases that need attention', () => {
 
   it('says what becomes of a lease, and calls it out by the same rule', () => {
     const outlook = (over: Partial<ComputeAllocation>, ...asked: ComputeOperation[]) =>
-      leaseOutlook(elm(over).list[0], asked);
+      leaseOutlook(elm(over).list[0], asked, NOW);
     expect(outlook({})).toBe('ends');
     expect(outlook(automatic)).toBe('renews');
     expect(outlook(automatic, refusal(ends))).toBe('refused');
     expect(outlook({ ...automatic, desired_state: 'absent' }, refusal(ends))).toBe('released');
+    const doubt = (over: Partial<ComputeOperation>) => outlook(automatic, refusal(ends, over));
+    expect(doubt({ state: 'unknown' })).toBe('unclear');
+    expect(doubt({ state: 'running', updated_at: iso(NOW - 2 * DAY) })).toBe('unclear');
+    expect(doubt({ state: 'running', updated_at: iso(NOW - MINUTE) })).toBe('renews');
+    expect(doubt({ state: 'succeeded' })).toBe('renews');
+    expect(outlook({ ...automatic, expires_at: iso(NOW - MINUTE) })).toBe('unclear');
     expect(leaseNeedsAttention('ends', 3 * DAY)).toBe(true);
     expect(leaseNeedsAttention('ends', 4 * DAY)).toBe(false);
     expect(leaseNeedsAttention('refused', 9 * DAY)).toBe(true);

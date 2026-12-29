@@ -24,6 +24,7 @@ const ROW = `${COLUMNS} min-h-[3.3125rem] items-center border-b border-border/60
 const OUTLOOK: Record<LeaseOutlook, string> = {
   refused: 'Renewal refused',
   renews: 'Renews itself',
+  unclear: 'Renewal unclear',
   ends: 'Does not renew',
   released: 'Being released',
 };
@@ -78,7 +79,7 @@ function Leases({
           <LeaseRow
             key={lease.key}
             lease={lease}
-            outlook={known(leaseOutlook(lease, operations ?? []), operations !== null)}
+            outlook={known(leaseOutlook(lease, operations ?? [], now), operations !== null)}
             weeks={weeks}
             now={now}
           />
@@ -123,7 +124,7 @@ function LeaseRow({
       >
         <span
           data-lease-bar
-          className={`h-2 transition-[width,background-color] duration-gentle ease-spring-gentle ${share < 1 ? 'rounded-r-full' : ''} ${act ? 'bg-amber-600 dark:bg-amber-300' : 'bg-muted'}`}
+          className={`h-2 min-w-0.5 transition-[width,background-color] duration-gentle ease-spring-gentle ${share < 1 ? 'rounded-r-full' : ''} ${act ? 'bg-amber-600 dark:bg-amber-300' : 'bg-muted'}`}
           style={{ width: `${share * 100}%` }}
         />
       </span>
@@ -152,7 +153,7 @@ function Axis({ weeks }: { weeks: number }) {
                 ? 'left-0'
                 : week === weeks
                   ? 'right-0'
-                  : 'hidden -translate-x-1/2 [@container(min-width:29rem)]:block'
+                  : 'hidden -translate-x-1/2 [@container(min-width:33rem)]:block'
             }`}
             style={week > 0 && week < weeks ? { left: `${(week / weeks) * 100}%` } : undefined}
           >
