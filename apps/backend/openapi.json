@@ -36140,7 +36140,7 @@
           },
           "interrupted": {
             "default": false,
-            "description": "With lost: the agent can go on from its saved session, so the chat is kept if that session is known.",
+            "description": "The agent can go on from its saved session, so the chat of an admitted turn is kept if that session is known. Without lost, the turn may not have been admitted.",
             "title": "Interrupted",
             "type": "boolean"
           },
@@ -44140,7 +44140,7 @@
         "summary": "Read Settings"
       },
       "put": {
-        "description": "Validate and atomically persist the submitted settings, recording safe changes.",
+        "description": "Validate the submitted settings, then persist and record them in one transaction.",
         "operationId": "update_settings_admin_agent_settings_put",
         "parameters": [
           {

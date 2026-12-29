@@ -17,11 +17,12 @@ from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlsplit, urlunsplit
 
 import anyio
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel
 from starlette.responses import StreamingResponse
 
 from cloud_agent import settings
+from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import (
     get_client_ip,
     get_storage,
@@ -52,15 +53,7 @@ TURNED_OFF = (
 _running = False
 
 
-def _no_store(response: Response) -> None:
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(
-    prefix="/admin/agent",
-    tags=["admin-database"],
-    dependencies=[Depends(_no_store), Depends(verify_admin_access)],
-)
+router = admin_router("/admin/agent", tags=["admin-database"])
 
 
 class DatabaseBackupStatus(BaseModel):

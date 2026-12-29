@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSettings';
 
 import ApplicationSettings from './ApplicationSettings';
@@ -30,9 +31,8 @@ function savedMail() {
   );
 }
 
-function mailGroup(): HTMLElement {
-  return screen.getByRole('form', { name: 'Account email' });
-}
+const type = (name: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(name), { target: { value } });
 
 beforeEach(() => {
   window.history.replaceState(null, '', window.location.pathname);
@@ -46,51 +46,41 @@ describe('a saved SMTP password and a new SMTP host', () => {
   it('asks for the password again before a review, and saves both together', async () => {
     render(<ApplicationSettings />);
     await screen.findByRole('heading', { name: 'Account email' });
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Account email settings' }));
-    fireEvent.change(within(mailGroup()).getByLabelText('SMTP host'), {
-      target: { value: 'smtp.elsewhere.example' },
-    });
-    const review = within(mailGroup()).getByRole('button', {
-      name: 'Review Account email changes',
-    });
-
-    fireEvent.click(review);
-
-    expect(screen.queryByRole('dialog', { name: 'Review changes' })).not.toBeInTheDocument();
-    expect(within(mailGroup()).getByRole('alert')).toHaveTextContent(
-      'Enter SMTP password again, or clear it, to change SMTP host: ' +
+    type('SMTP host', 'smtp.elsewhere.example');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Enter SMTP password again, or remove it, to change SMTP host: ' +
         'a saved secret is sent only where it was entered for.',
+    );
+    fireEvent.click(within(saveBar()).getByRole('button', { name: 'Review' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // The bar leads to what is missing.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Replace SMTP password' })).toHaveFocus(),
     );
     expect(write).not.toHaveBeenCalled();
 
-    fireEvent.click(within(mailGroup()).getByRole('button', { name: 'Replace SMTP password' }));
-    fireEvent.change(within(mailGroup()).getByLabelText('SMTP password'), {
-      target: { value: 'entered-again' },
-    });
-    expect(within(mailGroup()).queryByRole('alert')).not.toBeInTheDocument();
-    fireEvent.click(review);
-    const dialog = screen.getByRole('dialog', { name: 'Review changes' });
-    await act(async () => {
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Apply changes' }));
-    });
-    expect(write).toHaveBeenCalledExactlyOnceWith(
-      { 'accounts.smtp_host': 'smtp.elsewhere.example', 'accounts.smtp_password': 'entered-again' },
-      1,
-      expect.anything(),
-      undefined,
+    fireEvent.click(screen.getByRole('button', { name: 'Replace SMTP password' }));
+    type('SMTP password', 'entered-again');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    saveIn(await openReview());
+    await waitFor(() =>
+      expect(write).toHaveBeenCalledExactlyOnceWith(
+        {
+          'accounts.smtp_host': 'smtp.elsewhere.example',
+          'accounts.smtp_password': 'entered-again',
+        },
+        1,
+        expect.anything(),
+        undefined,
+      ),
     );
   });
 
   it('needs nothing more for a change that sends the password nowhere new', async () => {
     render(<ApplicationSettings />);
     await screen.findByRole('heading', { name: 'Account email' });
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Account email settings' }));
-    fireEvent.change(within(mailGroup()).getByLabelText('Sender address'), {
-      target: { value: 'mail@example.edu' },
-    });
-    fireEvent.click(
-      within(mailGroup()).getByRole('button', { name: 'Review Account email changes' }),
-    );
-    expect(screen.getByRole('dialog', { name: 'Review changes' })).toBeInTheDocument();
+    type('Sender address', 'mail@example.edu');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(await openReview()).toHaveAccessibleName('Review 1 change');
   });
 });

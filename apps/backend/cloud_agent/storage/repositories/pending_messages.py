@@ -66,7 +66,7 @@ _CLIENT_REQUEST_CONSTRAINT = "uq_agent_pending_messages_client_request"
 _PAUSE_FOR_ENDING = {"failed": QUEUE_PAUSED_FAILED, "cancelled": QUEUE_PAUSED_STOPPED}
 
 _SEND_NOW_TARGET_ENDED = (
-    "Send now was not delivered because the target turn ended before taking the message."
+    "The target turn ended before it was known whether it took the message sent now."
 )
 
 

@@ -46,7 +46,9 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       // The home page is downloaded whole by a reader who signs out, so it brings no part of the
       // app with it (`first-load.spec.ts`).
       'components/features/landing/ProductWindowWorkspace.tsx': 'the tabs of a picture of the app',
+      'components/ui/ListField.tsx': 'from its input to its entries, and Alt moves an entry',
       // Not lists: a value, a width, an order or a scroll position.
+      'components/ui/AmountField.tsx': 'the next number up or down',
       'app/(agents)/admin/hosts/CapacityChart.tsx': 'a point on a chart',
       [`${AGENTS}/context/dashboard/ContextTrend.tsx`]: 'a point on a chart',
       'components/ui/TableScrollbar.tsx': 'a scrollbar',

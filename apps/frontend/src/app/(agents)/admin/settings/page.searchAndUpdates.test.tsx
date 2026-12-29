@@ -57,6 +57,7 @@ import {
   upgrades,
 } from './settingsTestFixtures';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
+import { saveBar } from '@/components/features/admin/values/editingTestHelpers';
 import { applyChanges } from '@/test/reviewedSettings';
 import { deferred } from '@/test/deferred';
 import { followAddressBar } from '../searchParamsTestFixtures';
@@ -270,7 +271,7 @@ describe('settings search', () => {
     );
     await waitFor(() => expect(applicationName).toHaveFocus());
     expect(screen.getByRole('textbox', { name: 'Application name' })).toBe(applicationName);
-    expect(screen.getByRole('button', { name: 'Review Branding changes' })).toBeEnabled();
+    expect(saveBar()).toHaveTextContent('1 unsaved change');
     expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
   });
 
@@ -371,11 +372,9 @@ describe('settings search', () => {
     );
 
     const input = screen.getByLabelText('Future limit');
-    expect(input).toHaveTextContent('Read only');
+    expect(input).toHaveTextContent('10');
+    expect(input).toHaveAccessibleDescription('Set by the deployment');
     await waitFor(() => expect(input).toHaveFocus());
-    expect(
-      screen.getByRole('button', { name: 'Edit Future / category ✓ settings' }),
-    ).toBeDisabled();
     expect(screen.getByRole('tabpanel', { name: 'Future / category ✓' })).toBeVisible();
   });
 
@@ -476,7 +475,7 @@ describe('polling and account boundaries', () => {
     renderSettings('Agent versions');
     await vi.waitFor(() => expect(screen.getByLabelText('Claude Code')).toBeInTheDocument());
     list.mockRejectedValue(new Error('Connection lost'));
-    await vi.advanceTimersByTimeAsync(30_000);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(screen.getByRole('alert')).toHaveTextContent('Connection lost');
     expect(screen.getByLabelText('Claude Code')).toBeInTheDocument();
   });
@@ -490,7 +489,7 @@ describe('polling and account boundaries', () => {
     });
     expect(screen.getByRole('region', { name: 'Settings search results' })).toBeInTheDocument();
     list.mockRejectedValue(new APIError('FORBIDDEN', 'Forbidden', 403));
-    await vi.advanceTimersByTimeAsync(30_000);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(screen.getByText('Admin access required')).toBeInTheDocument();
     expect(screen.queryByLabelText('Claude Code')).not.toBeInTheDocument();
     expect(screen.queryByRole('searchbox', { name: 'Search settings' })).not.toBeInTheDocument();

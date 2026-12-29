@@ -15,10 +15,12 @@ import { setBrowserLocale } from '@/test/browserLocale';
 import { LanguageMenu } from '@/test/locale';
 import { inTimeZone } from '@/test/timeZone';
 
+import * as models from '@/lib/api/adminOperatorModels';
+
 import AutoscalingStatus from './hosts/AutoscalingStatus';
-import { ProvidedConnectionCard } from './settings/ProvidedConnectionCard';
+import { ConnectionSection } from './models/ConnectionSection';
+import { providedConnection } from './models/modelsTestFixtures';
 import SandboxArchiveSettingsCard from './settings/SandboxArchiveSettings';
-import { providedConnection } from './settings/providedModelsTestFixtures';
 import { sandboxArchiveSettings } from './settings/settingsTestFixtures';
 import { ago, dateTime, Time, timeTitle, TimeWithUtc } from './shared';
 import { AccountFacts, UserTable } from './users/UserTable';
@@ -196,16 +198,17 @@ describe("a page in the administrator's language", () => {
   });
 
   it("says since when a provided key is refused in the administrator's language", () => {
+    vi.spyOn(models, 'getOperatorModelUsage').mockReturnValue(new Promise(() => {}));
     render(
       <LocaleProvider>
         <LanguageMenu />
-        <ProvidedConnectionCard
+        <ConnectionSection
           connection={providedConnection({ key_refused_at: NOON })}
           featureOff={false}
-          locked={false}
           onEdit={vi.fn()}
           onChange={vi.fn()}
           onDelete={vi.fn()}
+          onAccessDenied={vi.fn()}
         />
       </LocaleProvider>,
     );

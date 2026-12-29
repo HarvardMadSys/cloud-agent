@@ -42,6 +42,7 @@ from cloud_agent.context.context_running import (
     event_tokens,
 )
 from cloud_agent_shared.event_payloads import codex_usage_is_estimate
+from cloud_agent_shared.model_request import MODEL_REQUEST
 from cloud_agent_shared.step_usage import STEP_USAGE_ID
 from cloud_agent_shared.text_tokens import ESTIMATE_BASIS, estimate_from_counts
 
@@ -331,8 +332,11 @@ class ContextProfileAccumulator:
             self._main_tool(event_type, payload.get("tool_name"), meta)
 
     def _follow_answer(self, event_type: str, usage_id: Any) -> None:
-        """Note the end of a streaming answer: anything but its own blocks and raw records."""
-        if self._streaming is None or event_type == "raw":
+        """Note the end of a streaming answer: anything but its own blocks and raw records.
+
+        A model request that ends is no sign of it: it can be another one, sent beside the answer.
+        """
+        if self._streaming is None or event_type in ("raw", MODEL_REQUEST):
             return
         if event_type not in _CONTENT_EVENT or usage_id != self._streaming.usage_id:
             self._streaming = None

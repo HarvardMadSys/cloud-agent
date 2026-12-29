@@ -13,6 +13,7 @@ from tests.support.agent_jobs import (
     reserve_shared_chat as _reserve_shared_chat,
     shared_claim_attestation as _shared_claim_attestation,
 )
+from tests.support.audit import BY_ADMIN
 from tests.support.follow_ups import append_follow_up
 from tests.support.queue_health import enrol_host as _host, owned_host as _owned_host
 from tests.support.sandbox_restores import covered
@@ -150,8 +151,7 @@ async def test_archive_policy_revision_is_part_of_queue_health_serving_capacity(
         "multipart_part_bytes": 8 * 1024**2,
     }
     first = await job_store.host_pool.set_sandbox_archive_settings(
-        expected_revision=0,
-        settings=policy,
+        expected_revision=0, settings=policy, **BY_ADMIN
     )
     assert first is not None and first["revision"] == 1
     assert (
@@ -173,8 +173,7 @@ async def test_archive_policy_revision_is_part_of_queue_health_serving_capacity(
     )["unavailable"] == 0
 
     second = await job_store.host_pool.set_sandbox_archive_settings(
-        expected_revision=1,
-        settings={**policy, "max_archive_bytes": 1024**3},
+        expected_revision=1, settings={**policy, "max_archive_bytes": 1024**3}, **BY_ADMIN
     )
     assert second is not None and second["revision"] == 2
     assert (
@@ -301,7 +300,7 @@ async def test_autoscaling_observes_only_new_groups_and_effective_free_slots(job
     assert initial["observed_at"] is not None
     assert [row["host"] for row in initial["hosts"]] == ["runner-a"]
 
-    await job_store.host_pool.set_host_slots_desired(host="runner-a", slots=2)
+    await job_store.host_pool.set_host_slots_desired(host="runner-a", slots=2, **BY_ADMIN)
     await job_pool.execute("UPDATE agent_runner_hosts SET slots_used=1 WHERE host='runner-a'")
     limited = await job_store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"
@@ -348,6 +347,7 @@ async def test_autoscaling_counts_a_host_that_applied_a_policy_with_an_access_ke
             "aws_access_key_id": _ACCESS_KEY_ID,
             "aws_secret_access_key": _SECRET_ACCESS_KEY,
         },
+        **BY_ADMIN,
     )
     assert saved is not None and saved["revision"] == 1
     sealed = await job_pool.fetchval(

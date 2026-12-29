@@ -29,31 +29,35 @@ const FIELDS = [
   field('password', 'SMTP password', { secret: true, sent_to: ['host', 'port'] }),
 ];
 
-const saved = accountProviderSnapshot({}, { secret_configured: { password: true } });
+const saved = accountProviderSnapshot(
+  {},
+  { definitions: FIELDS, secret_configured: { password: true } },
+);
 
 describe('a saved secret and where it is sent', () => {
-  it('must be entered again, or cleared, to save a new destination', () => {
-    expect(secretsToEnterAgain(FIELDS, { host: 'smtp.elsewhere.example' }, saved)).toEqual({
+  it('must be entered again, or removed, to save a new destination', () => {
+    expect(secretsToEnterAgain(new Set(['host']), saved)).toEqual({
       password:
-        'Enter SMTP password again, or clear it, to change SMTP host: ' +
+        'Enter SMTP password again, or remove it, to change SMTP host: ' +
         'a saved secret is sent only where it was entered for.',
     });
-    expect(
-      secretsToEnterAgain(FIELDS, { host: 'smtp.elsewhere.example', port: 2525 }, saved),
-    ).toHaveProperty('password', expect.stringContaining('to change SMTP host and SMTP port:'));
+    expect(secretsToEnterAgain(new Set(['host', 'port']), saved)).toHaveProperty(
+      'password',
+      expect.stringContaining('to change SMTP host and SMTP port:'),
+    );
   });
 
   it('asks nothing when it is entered, never saved, or not sent anywhere new', () => {
-    expect(
-      secretsToEnterAgain(FIELDS, { host: 'smtp.elsewhere.example', password: 'new' }, saved),
-    ).toEqual({});
+    expect(secretsToEnterAgain(new Set(['host', 'password']), saved)).toEqual({});
     expect(
       secretsToEnterAgain(
-        FIELDS,
-        { host: 'smtp.elsewhere.example' },
-        accountProviderSnapshot({}, { secret_configured: { password: false } }),
+        new Set(['host']),
+        accountProviderSnapshot(
+          {},
+          { definitions: FIELDS, secret_configured: { password: false } },
+        ),
       ),
     ).toEqual({});
-    expect(secretsToEnterAgain(FIELDS, { user: 'mailer' }, saved)).toEqual({});
+    expect(secretsToEnterAgain(new Set(['user']), saved)).toEqual({});
   });
 });

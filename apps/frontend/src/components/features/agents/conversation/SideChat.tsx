@@ -1,5 +1,6 @@
 'use client';
 
+import { useEscape } from '@/components/ui/escapeLayers';
 import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -245,20 +246,14 @@ function SideChatContent({
     setSendWhenReady,
   });
 
-  useEffect(() => {
-    if (!active) return;
-    const onEscape = (event: KeyboardEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      const ownsFocus =
-        target === document.body ||
-        target?.closest('[data-side-chat-id]')?.getAttribute('data-side-chat-id') === tab.id;
-      if (!isFreshEscape(event) || !ownsFocus || target?.closest(KEYBOARD_INPUT_SELECTOR)) return;
-      event.preventDefault();
-      void stop();
-    };
-    window.addEventListener('keydown', onEscape, true);
-    return () => window.removeEventListener('keydown', onEscape, true);
-  }, [active, stop, tab]);
+  // From its own parts, the tab among them, the key is the chat's before any pane's. With nothing
+  // focused the chat is one of the panes, and the one opened last has it.
+  useEscape(active, 'part', ({ target }) => {
+    const from = target instanceof Element ? target : null;
+    const chat = from?.closest('[data-side-chat-id]')?.getAttribute('data-side-chat-id');
+    return chat === tab.id && !from?.closest(KEYBOARD_INPUT_SELECTOR) ? void stop() : false;
+  });
+  useEscape(active, 'pane', ({ target }) => (target === document.body ? void stop() : false));
   useEffect(() => {
     const clear = (event: Event) => {
       if ((event as CustomEvent).detail === userId) {
@@ -304,7 +299,7 @@ function SideChatContent({
           current={current}
           presentation={presentation}
         />
-        <div ref={scroll.composerRef} className="sticky bottom-0 bg-white p-3 dark:bg-gray-900">
+        <div ref={scroll.composerRef} className="sticky bottom-0 bg-surface p-3">
           {scroll.awayFromBottom ? (
             <div className="mb-2 flex justify-end">
               <BackToBottom hasNewContent={scroll.hasNewContent} onReturn={scroll.returnToBottom} />

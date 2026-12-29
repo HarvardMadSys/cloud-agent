@@ -1,0 +1,10 @@
+The owner's access ends after the owner stopped the running turn.
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_thread_sandbox_memberships chat-1: update
+
+rows
+agent_thread_sandbox_memberships chat-1: updated
+  residency_ends_at: null -> in 30 s
+  residency_ends_generation: null -> 2

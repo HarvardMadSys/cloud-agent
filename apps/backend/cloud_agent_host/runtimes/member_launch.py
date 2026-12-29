@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.launch.runtime import RuntimeFacet
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
     from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
+    from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 
 
@@ -159,12 +160,14 @@ class MemberLaunch:
         source_id: str,
         source_native_turn_no: int,
         numbered: NumberedTurns | None,
+        prompt: ForkPrompt | None,
         baseline: set[str] | None,
     ) -> str:
         """Ask the CLI for the fork's child session; return its id. By default, the live session.
 
         ``numbered`` is what the source's history is compared with to find the turn, or None if the
-        control plane does not ask for it.
+        control plane does not ask for it. ``prompt`` is the turn's, for an agent whose history is
+        searched for it.
         """
         fork = getattr(source.session, "fork_native", None)
         if fork is None:

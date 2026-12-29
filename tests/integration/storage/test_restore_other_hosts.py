@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
+from tests.support.audit import BY_ADMIN
 from tests.support.db import settle_task, waiting_on
 from tests.support.follow_ups import append_follow_up
 from tests.support.host_pool import archive_settings
@@ -571,6 +572,7 @@ async def test_a_sandbox_that_no_message_can_continue_is_not_restored(
     assert await job_store.host_pool.set_sandbox_archive_settings(
         expected_revision=settings["revision"],
         settings=archive_settings(s3_uri="s3://example-archives/cloud-agent/sandbox"),
+        **BY_ADMIN,
     )
 
 

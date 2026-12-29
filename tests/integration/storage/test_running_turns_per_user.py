@@ -17,6 +17,7 @@ from typing import Any
 import asyncpg
 import pytest
 from tests.support.agent_jobs import (
+    as_released_by,
     claim_job as _claim_job,
     create_job as _create_job,
     settled as _settled,
@@ -109,7 +110,8 @@ async def test_a_claim_handed_back_frees_the_owners_place(job_pool, job_store):
     assert again is not None and again["id"] == first["id"]
 
 
-async def test_a_turn_says_why_it_was_just_handed_back(job_pool, job_store):
+@pytest.mark.parametrize("release", ["this", "earlier"])
+async def test_a_turn_says_why_it_was_just_handed_back(job_pool, job_store, release):
     turn = await _create_job(job_store)
     reads = job_store.conversation_queries
 
@@ -125,6 +127,7 @@ async def test_a_turn_says_why_it_was_just_handed_back(job_pool, job_store):
         assert await job_store.attempt_commands.release_claim(
             job_id=claim["id"], attempt_id=claim["attempt_id"], reason=given
         )
+        await as_released_by(job_pool, claim["attempt_id"], release)
         assert await reason() == given
         assert await reason("user-2") is None
         before = given

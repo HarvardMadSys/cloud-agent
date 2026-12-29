@@ -6325,7 +6325,7 @@ export interface ApiSchemas {
     checkpoint_valid?: boolean | null;
     detail?: string | null;
     idle_timeout_seconds?: number;
-    /** With lost: the agent can go on from its saved session, so the chat is kept if that session is known. */
+    /** The agent can go on from its saved session, so the chat of an admitted turn is kept if that session is known. Without lost, the turn may not have been admitted. */
     interrupted?: boolean;
     lost: boolean;
     /** With interrupted, for a chat no turn of which has settled: the session its agent saved the prompt in. */

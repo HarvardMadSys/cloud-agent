@@ -21,7 +21,11 @@ function useRoomFor(place: HTMLElement | null) {
     const observer = new ResizeObserver(() => {
       const height = `${place.offsetHeight}px`;
       canvas.style.setProperty('--console-notices', height);
-      scroller?.style.setProperty('scroll-padding-bottom', height);
+      // An editor's bar of unsaved changes stands over them (`SaveBar`).
+      scroller?.style.setProperty(
+        'scroll-padding-bottom',
+        `calc(${height} + var(--save-bar, 0px))`,
+      );
     });
     observer.observe(place);
     return () => {

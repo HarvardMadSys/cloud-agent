@@ -9,10 +9,11 @@ from typing import Any
 
 import pytest
 import yaml
+from tests.support.process_backend import ProcessBackend
 from tests.unit.test_runner_host_service import FakeHeartbeat, service as service
 
 from cloud_agent_host import host_capacity, memory_room
-from cloud_agent_host.container.sandbox import KATA_RUNTIME, ProcessBackend
+from cloud_agent_host.container.sandbox import KATA_RUNTIME
 from cloud_agent_host.memory_room import (
     NEW_SANDBOX_BYTES,
     RECLAIM_BYTES,
