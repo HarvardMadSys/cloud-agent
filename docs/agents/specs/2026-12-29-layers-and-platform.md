@@ -193,7 +193,7 @@ Streams keep their own code for the frames and take their path and deadline from
 
 **Today.** Ten statements in seven modules end a turn or send it back to the queue. Each caller puts together the rest: the attempt, its event, the sandbox member, the group, the goal, the messages that wait, the host's slot. Three of them do most of it (`transition`, `release_claim`, `_reap_attempt`), each in its own order and with a comment on why it differs. The work after the commit differs too: the finish route and the cancel route each send the next waiting message, the worker that reaps leases closes processes, and a sweep repairs what a path left out.
 
-**The design.** One function writes it, and each cause is a type with only the fields that it has. The [vocabulary](../../developer/code-structure.md#vocabulary) explains attempt, member and group. A prompt is *admitted* when it is given to the agent CLI, and a turn *settles* when the host has stored how the CLI's session ended.
+**The design.** One function writes it, and each cause is a type with only the fields that it has. The [vocabulary](../../developer/code-structure.md#vocabulary) explains attempt, member and group. A prompt is *admitted* when it is given to the agent CLI, and a turn *settles* when the control plane has stored the state in which the turn left the CLI's session.
 
 ```python
 ended = await end_turns(conn, locked, LeaseExpired(reached=Reached.ADMITTED, tries_left=False))
