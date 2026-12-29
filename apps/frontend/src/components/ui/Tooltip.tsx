@@ -17,8 +17,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { pageLanguage, popoverContainer } from './anchoredPopover';
+import { pushLayer } from './escapeLayers';
 import { assignRef } from './menuParts';
-import { isComposingText } from '@/lib/keyboardShortcuts';
 
 export const TOOLTIP_DELAY_MS = 500;
 /** After a tooltip hides, how long the next one shows without the delay. */
@@ -46,19 +46,8 @@ let shown: TooltipState | null = null;
 /** When the pointer last left a tooltip's control. */
 let leftAt = Number.NEGATIVE_INFINITY;
 
-/**
- * Escape hides the tooltip on screen and does nothing else. The listener is
- * added once at module load, so it runs before every page's own capture
- * handlers and the press never also stops a run or closes a dialog.
- */
-function hideOnEscape(event: KeyboardEvent) {
-  if (!shown || event.key !== 'Escape' || isComposingText(event)) return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-  shown.hide();
-}
-
-if (typeof window !== 'undefined') window.addEventListener('keydown', hideOnEscape, true);
+// Escape hides the tooltip on screen and does nothing else.
+pushLayer({ level: 'tip', take: () => (shown ? shown.hide() : false) });
 
 function keyboardFocus(element: Element): boolean {
   try {
