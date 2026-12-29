@@ -155,7 +155,6 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'sideChat.sendHint': '发送 — 回车发送，Shift+回车换行',
   'sideChat.stop': '停止侧聊',
   'sideChat.waiting': '等待主任务完成…',
-  'sideChat.preparing': '正在准备侧聊…',
   'sideChat.sendsWhenReady': '侧聊准备好后会自动发送你的消息。',
   'sideChat.queued': '将在当前运行之后执行',
   'sideChat.created': '侧聊已创建',

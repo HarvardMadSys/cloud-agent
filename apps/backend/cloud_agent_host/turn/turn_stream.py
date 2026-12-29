@@ -23,6 +23,7 @@ from cloud_agent_host.sandbox_manager_client import (
 from cloud_agent_host.turn.run_failure import SANDBOX_FAILED, log_hidden_text
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
+from cloud_agent_shared.trajectory.stages import STAGE
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
         ControlPlane,
     )
     from cloud_agent_host.service.attempt_lease import Heartbeater
+    from cloud_agent_host.turn.startup_stages import StartupStages
 
 # How often the control checks run while the agent is silent.
 _POLL_INTERVAL_S = 0.5
@@ -326,6 +328,9 @@ class _TurnRelay:
         if self._on_saved_session is not None and frame.get("saved_session_id"):
             self._on_saved_session(str(frame["saved_session_id"]))
         event_type = str(frame.get("event_type") or "")
+        if event_type == STAGE:
+            # Only the runner itself tells of the turn's startup.
+            event_type = "raw"
         # Before the cut, which could take the page's title.
         reported = without_page_in(event_type, frame.get("payload"))
         payload = _relayed_payload(self._control, reported)
@@ -415,12 +420,13 @@ def _stream_shared_agent_turn(
     lease_token: str,
     timeout_s: float,
     measurement: operation_profiling.Measurement | None = None,
+    startup: StartupStages | None = None,
     on_frozen: Callable[[operation_profiling.Measurement], None] | None = None,
     on_saved_session: Callable[[str], None] | None = None,
 ) -> _TurnOutcome:
     """Relay exactly one sandbox-manager-framed member turn under its attempt fence.
 
-    Handing the prompt over closes the startup measurement. ``on_saved_session`` hears of the
+    Handing the prompt over ends the ``startup`` and its measurement. ``on_saved_session`` hears of the
     session that the agent has saved the prompt in, as soon as the sandbox manager names it.
     """
     stream = supervisor.start_shared_turn(
@@ -434,6 +440,9 @@ def _stream_shared_agent_turn(
         read_timeout_s=max(0.0, timeout_s) + _SHARED_TURN_INTERRUPT_DRAIN_S + _POLL_INTERVAL_S,
     )
     operation_profiling.finish(measurement, outcome="dispatched")
+    if startup is not None:
+        # Before ``turn_started``, which takes what this tells along.
+        startup.end()
     # Queued now: the model may run past the experiment's grace period.
     if measurement is not None and on_frozen is not None:
         on_frozen(measurement)

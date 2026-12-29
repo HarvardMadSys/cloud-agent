@@ -19,6 +19,8 @@ from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
     from cloud_agent_host.supervisor.shared_session_state import SharedSessionState
 
@@ -73,9 +75,11 @@ def probe_live_resident(
     thread_id: str,
     token: str,
     launch: ResidentLaunch,
+    call: Callable[..., dict[str, Any]] = lambda ask, *args, **kwargs: ask(*args, **kwargs),
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Borrow the member's live process if the lease says it has one.
 
+    ``call`` makes the call to the sandbox manager, and hears its answer or its error.
     Returns the sandbox manager's descriptor and the fragment call id it answered, or
     ``(None, None)``: the caller then rotates this member's grant and resumes its session.
     """
@@ -92,7 +96,8 @@ def probe_live_resident(
     # Timed here: a refused probe answers with an error, which carries no fragment.
     started = measurement.offset_us() if measurement is not None else 0
     try:
-        descriptor = supervisor.ensure_shared_resident(
+        descriptor = call(
+            supervisor.ensure_shared_resident,
             thread_id,
             token=token,
             launch=launch,

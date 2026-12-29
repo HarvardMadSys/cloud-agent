@@ -164,7 +164,6 @@ export const taskPageEn = english({
   'sideChat.sendHint': 'Send — ⏎ to send, ⇧⏎ for a new line',
   'sideChat.stop': 'Stop side chat',
   'sideChat.waiting': 'Waiting for the main task to finish…',
-  'sideChat.preparing': 'Preparing side chat…',
   'sideChat.sendsWhenReady': 'Your message sends once the side chat is ready.',
   'sideChat.queued': 'Queued after this run',
   'sideChat.created': 'Side chat created',
