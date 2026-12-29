@@ -560,6 +560,9 @@ def test_a_server_left_out_goes_on_starting_and_is_in_a_later_list(served, monke
             process = backend.process
             await asyncio.wait_for(asyncio.shield(backend.listing()), 30)
             assert backend.process is process
+            # A list looks at every process of the machine before it waits, which can take longer
+            # than the limit above. A new start would still take longer than INSTALL_WAIT_S.
+            monkeypatch.setattr(gateway, "LIST_WAIT_S", 30.0)
             assert len(await runner.list_tools()) == 2
         finally:
             _stop_all(runner)

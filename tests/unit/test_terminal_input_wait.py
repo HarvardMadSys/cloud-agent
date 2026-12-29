@@ -28,6 +28,13 @@ pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="needs a Linux P
 _PASTE = b"a line of a pasted log file\n" * 2000
 
 
+@pytest.fixture(autouse=True)
+def _time_to_end_input(monkeypatch):
+    """A close looks at every process several times: a sandbox has few, this machine may have
+    thousands. No test here is about how long that takes."""
+    monkeypatch.setattr(chat_sandbox_terminal, "_END_INPUT_S", 30)
+
+
 @contextmanager
 def _terminal(*command: str):
     """A session whose program is ``command``, on a real PTY that passes every byte through."""
