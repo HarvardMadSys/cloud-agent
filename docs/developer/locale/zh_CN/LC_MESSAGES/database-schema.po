@@ -1216,6 +1216,30 @@ msgstr ""
 "之前运行的所有轮次都是如此。来自两台机器的时间能对得多准，取决于这两台机器的时钟。"
 
 #: ../developer/database-schema.md
+msgid "An attempt's trajectory is a log of records and the spans they add up to. The log is the source: a span is written in the transaction that stores its records, by the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from them. Nothing writes these two tables yet."
+msgstr "一次 attempt 的轨迹由记录（record）组成的日志和这些记录合成的 span 构成。日志是数据来源：span 按 `cloud_agent_shared/trajectory/spans.py` 中的规则，在保存其记录的同一个事务中写入，也可以由这些记录重新生成。目前还没有代码写入这两张表。"
+
+#: ../developer/database-schema.md
+msgid "`agent_records`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid "One record of an attempt's log: that a span opened, grew, was noted on or ended (`record`), the span's number (`no`), when (`at`) and the rest of what the record says (`value`). `seq` counts an attempt's records from 1 without gaps. Append-only."
+msgstr "attempt 日志中的一条记录：某个 span 开始、增长、补充信息或结束（`record`）、该 span 的编号（`no`）、发生的时间（`at`），以及记录的其余内容（`value`）。`seq` 从 1 开始为一次 attempt 的记录连续编号。只追加。"
+
+#: ../developer/database-schema.md
+msgid "`0194_trajectory.py`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid "`agent_spans`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid "What the records of one span add up to: one answer, text, tool call, request or process of an attempt, with its kind, name, times, state and facts. `opened` and `ended` name its records in the log, which has its text."
+msgstr "一个 span 的各条记录合成的结果：attempt 中的一次回答、一段文本、一次工具调用、一次请求或一个进程，包括它的类型、名称、时间、状态和各项事实（fact）。`opened` 和 `ended` 指出它在日志中的记录，其文本保存在日志中。"
+
+#: ../developer/database-schema.md
 msgid "`agent_attempt_resources`"
 msgstr ""
 
