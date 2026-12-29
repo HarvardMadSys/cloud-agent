@@ -6,6 +6,7 @@ import asyncio
 import re
 from dataclasses import replace
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -223,6 +224,33 @@ def test_every_server_is_said_only_of_the_same_obstacle():
         assert why_turn_waits(replace(NEW, servers=servers)) == TurnWait(
             "server_full", said_of="every", slots_used=4, slots=4
         )
+
+
+#: What keeps a server from a turn that another could run too, the farthest from taking it first.
+_FARTHEST_FIRST: tuple[tuple[str, dict[str, Any]], ...] = (
+    ("server_offline", {"heard_from": False}),
+    ("server_outdated", {"current": False}),
+    ("server_held", {"admits_turns": False, "admits_new_sandboxes": False}),
+    ("server_provider_not_ready", {"admits_new_sandboxes": False, "provider_refuses": "not_ready"}),
+    ("server_provider_not_read", {"admits_new_sandboxes": False, "provider_refuses": "not_read"}),
+    ("server_draining", {"draining": True}),
+    ("server_not_ready", {"ready": False}),
+    ("restore_failed", {"leaves_restore": True}),
+    ("server_short_of_room", {"has_room": False}),
+    ("server_full", {"slots_used": 4}),
+)
+
+
+@pytest.mark.parametrize(("farther", "nearer"), list(pairwise(_FARTHEST_FIRST)))
+def test_the_nearest_of_two_servers_is_named(
+    farther: tuple[str, dict[str, Any]], nearer: tuple[str, dict[str, Any]]
+):
+    cause, keeps = nearer
+    servers = [replace(FREE, host="runner-b", **farther[1]), replace(FREE, **keeps)]
+    for order in (servers, servers[::-1]):
+        wait = why_turn_waits(replace(NEW, servers=order))
+        assert wait is not None
+        assert (wait.cause, wait.said_of, wait.host) == (cause, "nearest", "runner-a")
 
 
 def test_a_removed_server_is_not_said_of_a_turn_that_any_may_take():
