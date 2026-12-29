@@ -28,7 +28,7 @@ import { session } from '../../reads/activity';
 import { DETAIL_COLUMN, DETAIL_LINK, FINE_PRINT, DetailLines } from '../../console';
 import { SECTION_TEXT } from '../../runs/detail';
 import { RunStatus } from '../../runs/RunStatus';
-import { AdminRequired, Time, TimeWithUtc } from '../../shared';
+import { AdminRequired, number, Time, TimeWithUtc } from '../../shared';
 import { WorkplaceFact } from '../../workplace';
 import { useCursorPages } from '../../useCursorPages';
 import { conversationLink } from '../filters';
@@ -253,7 +253,7 @@ function TurnsTable({
                 {turn.runtime}
                 <span className="block text-xs text-secondary">{turn.model}</span>
               </td>
-              <td className={`${DATA_TD} ${NUMERIC}`}>{turn.tool_calls}</td>
+              <td className={`${DATA_TD} ${NUMERIC}`}>{number(turn.tool_calls)}</td>
               <td className={`${DATA_TD} whitespace-nowrap text-xs text-muted`}>
                 <Time value={turn.created_at} />
               </td>

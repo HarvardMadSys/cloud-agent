@@ -9,7 +9,7 @@ import { useT } from '@/components/providers';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
 import type { Span } from '@/lib/api/agents/spans';
-import { callDuration, processCount } from '@/lib/trajectory/spans';
+import { callDuration, isMeasured, processCount } from '@/lib/trajectory/spans';
 import type { ToolTiming } from './toolTimings';
 
 /**
@@ -186,7 +186,7 @@ export function ToolTimingTable({
                   <td
                     className="py-1 text-right align-top tabular-nums text-gray-700 dark:text-gray-300"
                     title={
-                      timing.ms !== null && call?.clock !== 'exact'
+                      timing.ms !== null && !(call && isMeasured(call))
                         ? t('measurements.approximate')
                         : undefined
                     }

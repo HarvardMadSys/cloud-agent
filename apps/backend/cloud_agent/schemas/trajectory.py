@@ -58,6 +58,7 @@ class SpanFacts(TypedDict, total=False):
     exit_code: int
     read_ms: int
     returned_ms: int
+    returned_exact: bool
     process_resources_partial: bool
     protocol: str
     status_code: int

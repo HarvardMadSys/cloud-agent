@@ -348,7 +348,8 @@ export interface ApiSchemas {
     state: string;
     thread_id?: string | null;
     title?: string | null;
-    tool_calls?: number;
+    /** Null while an attempt is not converted from its events. */
+    tool_calls?: number | null;
     turn_no: number;
     updated_at: string;
     user_id: string;
@@ -392,7 +393,8 @@ export interface ApiSchemas {
     state: string;
     thread_id?: string | null;
     title?: string | null;
-    tool_calls?: number;
+    /** Null while an attempt is not converted from its events. */
+    tool_calls?: number | null;
     turn_no: number;
     updated_at: string;
     user_id: string;
@@ -5582,6 +5584,7 @@ export interface ApiSchemas {
     request_bytes?: number;
     response_bytes?: number;
     response_id?: string;
+    returned_exact?: boolean;
     returned_ms?: number;
     server?: string;
     status?: string;

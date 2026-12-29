@@ -245,6 +245,8 @@ def _random_span(chance: random.Random, no: int) -> Open:
         facts = {name: chance.randrange(50) for name in TOKEN_COUNTS if chance.random() < 0.8}
     elif kind == "tool" and chance.random() < 0.2:
         facts = {"returned_ms": chance.randrange(50)}
+        if chance.random() < 0.8:
+            facts["returned_exact"] = True
     return _open(
         no,
         kind,
@@ -300,9 +302,11 @@ def _by_hand(spans: list[Open], whole: dict[str, int], untimed: list[Open]) -> A
         ),
         tools_ms=len(busy),
         tools_exact={
-            span.clock for span, length in zip(tools, lengths, strict=True) if length is not None
+            "returned_exact" in span.facts if "returned_ms" in span.facts else span.clock == "exact"
+            for span, length in zip(tools, lengths, strict=True)
+            if length is not None
         }
-        == {"exact"},
+        == {True},
         recorded_ms=max(end for _, end in seen) - min(start for start, _ in seen) if seen else 0,
         first_output_at=min(output, default=None),
         **tokens,

@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.trajectory_events import OWNER_STOPPED, EventReader, named_ids
-from cloud_agent.domain.trajectory_resources import REPORT, resource_records
+from cloud_agent.domain.trajectory_resources import REPORT, TURN_STARTED, resource_records
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.storage._sql.attempt_totals import keep_totals
 from cloud_agent.storage._sql.trajectory import append_records, span_of_row
@@ -30,17 +30,24 @@ logger = get_logger(__name__)
 #: that opens calls and never ends them would make each upload slower than the one before.
 _MOST_KNOWN = 1_000
 
-#: Whether the log of attempt ``$1`` has all its events, or those that are ``older``. An event
-#: leaves a record in its own transaction, which is later than the event's time. One that a control
-#: plane of an earlier release stored leaves none. That event has the time its transaction began, so
-#: it is missed if a newer control plane wrote to the same attempt while it waited for the lock.
-_WHOLE_SQL = """
-    COALESCE((SELECT created_at FROM agent_job_events
-              WHERE attempt_id = $1 AND {older} ORDER BY seq DESC LIMIT 1), '-infinity')
-    <= COALESCE((SELECT stored_at FROM agent_records
-                 WHERE attempt_id = $1 ORDER BY seq DESC LIMIT 1), '-infinity')
-"""
-_IS_WHOLE_SQL = f"SELECT {_WHOLE_SQL.format(older='TRUE')}"
+
+def whole_sql(attempt: str, *, older: str = "TRUE") -> str:
+    """Whether the log of ``attempt`` has all its events, or those that are ``older``.
+
+    An event leaves a record in its own transaction, which is later than the event's time. One that
+    a control plane of an earlier release stored leaves none. That event has the time its
+    transaction began, so it is missed if a newer control plane wrote to the same attempt while it
+    waited for the lock.
+    """
+    return f"""
+        COALESCE((SELECT created_at FROM agent_job_events
+                  WHERE attempt_id = {attempt} AND {older} ORDER BY seq DESC LIMIT 1), '-infinity')
+        <= COALESCE((SELECT stored_at FROM agent_records
+                     WHERE attempt_id = {attempt} ORDER BY seq DESC LIMIT 1), '-infinity')
+    """
+
+
+_IS_WHOLE_SQL = f"SELECT {whole_sql('$1')}"
 
 #: What a reader of the events ``$2`` and later needs to know: one row at least, without a span when
 #: there is none, and at most ``$5``. No row if the log is not whole.
@@ -60,7 +67,7 @@ _KNOWN_SQL = f"""
               OR s.facts->>'response_id' = ANY($3::text[])
               OR s.name = $4)
     WHERE a.id = $1
-      AND {_WHOLE_SQL.format(older="id < $2")}
+      AND {whole_sql("$1", older="id < $2")}
     LIMIT $5
 """
 
@@ -70,16 +77,18 @@ _FORGET_SQL = """
     DELETE FROM agent_records WHERE attempt_id = $1
 """
 
-#: The attempt's calls, whether it has a report with the key ``$2``, and its last span's number: one
-#: row at least, without a call when there is none. No row if the log is not whole.
+#: The attempt's calls and its event ``$3``, whether it has a report with the key ``$2``, and its
+#: last span's number: one row at least, without a span when there is none. No row if the log is not
+#: whole.
 _CALLS_SQL = f"""
     SELECT s.*, a.last_no, a.reported
     FROM (SELECT COALESCE(MAX(no), 0) AS last_no,
                  EXISTS (SELECT FROM agent_records
                          WHERE attempt_id = $1 AND no = 0 AND value->'data' ? $2) AS reported
           FROM agent_spans WHERE attempt_id = $1) a
-    LEFT JOIN agent_spans s ON s.attempt_id = $1 AND s.kind = 'tool'
-    WHERE {_WHOLE_SQL.format(older="TRUE")}
+    LEFT JOIN agent_spans s ON s.attempt_id = $1
+         AND (s.kind = 'tool' OR s.kind = 'event' AND s.name = $3)
+    WHERE {whole_sql("$1")}
 """
 
 
@@ -107,14 +116,14 @@ async def record_events(
 async def record_resources(conn: Any, attempt_id: int, report: Mapping[str, Any]) -> None:
     """Add the attempt's resource report to its log."""
     async with _recording(conn, attempt_id):
-        rows = await conn.fetch(_CALLS_SQL, attempt_id, REPORT)
+        rows = await conn.fetch(_CALLS_SQL, attempt_id, REPORT, TURN_STARTED)
         if not rows or rows[0]["reported"]:
             # Of two reports the later counts. The log is made anew once the attempt is over.
             await forget_records(conn, attempt_id)
             return
-        calls = [span_of_row(row) for row in rows if row["no"] is not None]
+        spans = [span_of_row(row) for row in rows if row["no"] is not None]
         # A thread, because a report of thousands of processes takes a tenth of a second.
-        records = await to_thread(resource_records, report, calls, last_no=rows[0]["last_no"])
+        records = await to_thread(resource_records, report, spans, last_no=rows[0]["last_no"])
         await append_records(conn, attempt_id, records)
 
 

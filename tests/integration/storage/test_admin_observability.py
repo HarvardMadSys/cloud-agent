@@ -68,7 +68,6 @@ async def test_list_is_cross_user_content_free_and_filters_do_not_duplicate_turn
     await _event(ledger_db, ledger_store, first, a1, 1, "tool_use", {"input": "PRIVATE-INPUT"})
     await _event(ledger_db, ledger_store, first, a2, 1, "tool_use", {"input": "PRIVATE-INPUT"})
     await _event(ledger_db, ledger_store, second, b1, 1, "message", {"text": "PRIVATE-OUTPUT"})
-    await read_events(ledger_store)
     queries = ledger_store.admin_runs
 
     async def page(**filters):
@@ -80,11 +79,15 @@ async def test_list_is_cross_user_content_free_and_filters_do_not_duplicate_turn
             limit=20,
         )
 
+    # Not yet read into spans, which is not "none".
+    assert [run.tool_calls for run in (await page()).runs] == [None, None]
+    await read_events(ledger_store)
     all_runs = await page()
     assert {run.user_id for run in all_runs.runs} == {"owner-one", "owner-two"}
     assert "PRIVATE" not in all_runs.model_dump_json()
     by_id = {run.id: run for run in all_runs.runs}
     assert by_id[first["id"]].tool_calls == 2
+    assert by_id[second["id"]].tool_calls == 0
     assert "event_count" not in all_runs.model_dump_json()
     assert by_id[first["id"]].hosts == ["runner-one"]
     assert len(by_id[first["id"]].title) == 160
