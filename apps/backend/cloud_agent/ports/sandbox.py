@@ -710,6 +710,7 @@ class SandboxRepository(Protocol):
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
+        unused_start_seq: int | None = None,
         checkpoint_valid: bool | None = None,
         interrupted: bool = False,
         native_session_id: str | None = None,
@@ -728,6 +729,11 @@ class SandboxRepository(Protocol):
 
         ``checkpoint_valid`` is what a failed restore found out about the stored checkpoint:
         whether it is what its record says, or ``None`` when it did not get that far.
+
+        ``unused_start_seq`` is the reservation's ``start_seq`` when its host's sandbox manager
+        was never asked to start anything under it. The count is taken back, unless another request
+        counted a start since: otherwise no checkpoint would ever name it, and the chat could not
+        leave its host.
         """
         ...
 
