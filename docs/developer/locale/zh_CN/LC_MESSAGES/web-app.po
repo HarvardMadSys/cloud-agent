@@ -5854,6 +5854,18 @@ msgid ""
 msgstr "输入内容之前，点击外部会关闭它；`closeOnScrim={false}` 则始终不允许"
 
 #: ../developer/web-app.md
+msgid "One entry of a list, over its page"
+msgstr "在页面上方显示列表中的一个条目"
+
+#: ../developer/web-app.md
+msgid "[`Drawer`](../../apps/frontend/src/components/ui/Drawer.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "A dialog at the window's right edge, which covers a phone"
+msgstr "位于窗口右侧边缘的对话框，在手机上会盖住整个页面"
+
+#: ../developer/web-app.md
 msgid "A question before an action"
 msgstr "操作前的确认"
 
@@ -6069,6 +6081,20 @@ msgid ""
 msgstr "32px，触摸屏上为 44px。`RowMenu` 放一行中不常用的操作"
 
 #: ../developer/web-app.md
+msgid "A button with words that opens a menu"
+msgstr "打开菜单的文字按钮"
+
+#: ../developer/web-app.md
+msgid "[`MenuButton`](../../apps/frontend/src/components/ui/MenuButton.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"For the ways to do one thing, such as Export. `note` is a line that holds"
+" for all of them"
+msgstr "用于同一件事的几种做法，例如 Export。`note` 是一行对所有选项都适用的说明"
+
+#: ../developer/web-app.md
 msgid "Copying"
 msgstr "复制"
 
@@ -6144,6 +6170,59 @@ msgstr ""
 "[`AdminPage`](../../apps/frontend/src/app/(agents)/admin/AdminPage.tsx)。读取失败时显示"
 " `ReadNotice`；如果页面仍在显示之前的应答，它会说明这一点。逐页读取的列表使用 `CursorList`；按偏移量分页的列表使用 "
 "`OffsetPager`。列表的筛选条件由 `useQueryFilters` 保存在地址中。"
+
+#: ../developer/web-app.md:2721
+msgid ""
+"A list that is a page of its own is put together from "
+"[`components/features/admin/list`](../../apps/frontend/src/components/features/admin/list)."
+" `ListHead` is the title with its actions and tabs. Under it a `ListArea`"
+" holds the `ListToolbar` and the `ListTable`:"
+msgstr ""
+"自成一页的列表由 "
+"[`components/features/admin/list`](../../apps/frontend/src/components/features/admin/list)"
+" 中的部件拼成。`ListHead` 是标题以及它的操作和标签页。它下面的 `ListArea` 包含 `ListToolbar` 和 "
+"`ListTable`："
+
+#: ../developer/web-app.md:2726
+msgid ""
+"The toolbar is one line: the search, the views, and at the far end Filter"
+" and Refresh. Whatever else narrows or orders the list is a `ListFilter`,"
+" made by `choiceFilter`, `textFilter` or `linkFilter`. It stands in the "
+"panel behind Filter, applies at once, and is named under the bar while it"
+" applies."
+msgstr ""
+"工具栏只有一行：搜索框、视图，以及最右侧的 Filter 和 Refresh。其他用来缩小列表范围或改变顺序的条件都是 "
+"`ListFilter`，由 `choiceFilter`、`textFilter` 或 `linkFilter` 生成。它们位于 Filter "
+"打开的面板中，选择后立即生效，生效期间显示在工具栏下方。"
+
+#: ../developer/web-app.md:2730
+msgid ""
+"The table has the outline, the failure and the empty list too. While "
+"other rows are read, the ones on screen stay, dimmed. A row opens where "
+"its `RowName` leads, wherever it is pressed: a page, or a `Drawer` whose "
+"entry is in the address."
+msgstr ""
+"表格还负责加载轮廓、读取失败和空列表的显示。读取其他行时，屏幕上的行会变暗但保留在原处。按下一行的任意位置，都会打开该行 `RowName` "
+"指向的内容：一个页面，或者一个 `Drawer`，后者打开的条目会记录在地址中。"
+
+#: ../developer/web-app.md:2734
+msgid ""
+"A column with `folds` goes in a narrower list. The Tailwind variants "
+"`list-narrow` and `list-phone` follow the width of the `ListArea`, not of"
+" the window, because the sidebar can be open, closed or dragged."
+msgstr ""
+"带有 `folds` 的列在较窄的列表中会隐藏。Tailwind 变体 `list-narrow` 和 `list-phone` 依据的是 "
+"`ListArea` 的宽度，而不是窗口的宽度，因为侧边栏可以打开、关闭或拖动。"
+
+#: ../developer/web-app.md:2737
+msgid "`ListStale` stands over rows from an earlier read once a later one failed."
+msgstr "如果后来的一次读取失败，`ListStale` 会显示在先前读取的行上方。"
+
+#: ../developer/web-app.md:2738
+msgid ""
+"`ListWordsProvider` gives the parts their words on a page in the "
+"administrator's language."
+msgstr "在使用管理员语言的页面上，`ListWordsProvider` 为这些部件提供文字。"
 
 #: ../developer/web-app.md:2719
 msgid "What parts and pages do is shared too:"
@@ -6505,4 +6584,3 @@ msgstr ""
 "Watch PR and merge 以所有者的身份通过 GitHub 中继工作，使用 git 和 `gh api` REST "
 "调用，所以所有者需要一个有权推送到该仓库的 GitHub 账号。中继拒绝 GraphQL，因此 agent "
 "会请所有者把草稿标记为就绪，并且从不合并草稿。"
-

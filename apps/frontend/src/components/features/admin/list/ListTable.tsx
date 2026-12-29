@@ -1,0 +1,422 @@
+'use client';
+
+import Link from 'next/link';
+import { memo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { Bone } from '@/components/ui/Bone';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Outlined } from '@/components/ui/Outlined';
+import { RetryNotice } from '@/components/ui/RetryNotice';
+import { SortMark } from '@/components/ui/SortMark';
+import { FOLDS, type ListFold } from './listFolds';
+import { ROW_OPENER, useRowKeys } from './listKeyboard';
+import { useListWords } from './listWords';
+import { RowRoom, useRowSteps } from './rowSteps';
+
+export interface ListColumn<Row> {
+  key: string;
+  label: string;
+  /** The heading is for screen readers alone, as over a row's menu. */
+  labelHidden?: boolean;
+  /** More about the heading, on hover. */
+  hint?: string;
+  /** Where the column goes. Its value then stands under the row's name, or in its detail. */
+  folds?: ListFold;
+  /**
+   * The class of its width, and of its width in a narrower list. Every column has one but the
+   * first, which takes what is left: the outline and the rows then line up, whatever is in them.
+   */
+  width?: string;
+  /** Its values stand at the far edge, as numbers and times do. */
+  end?: boolean;
+  /** The heading sorts the list by it. */
+  sorts?: boolean;
+  /** Pass a stable function: a row is drawn again when it changes. */
+  cell: (row: Row) => ReactNode;
+  /** The widths of its grey bars while the list is read, one for each line. */
+  bones?: readonly string[];
+}
+
+export interface ListSort {
+  key: string;
+  direction: 'asc' | 'desc';
+  onSort: (key: string) => void;
+}
+
+export interface TickedRows<Row> {
+  /** The keys of the rows that are ticked. */
+  ticked: ReadonlySet<string>;
+  onTick: (keys: string[], ticked: boolean) => void;
+  /** Names a row's box. */
+  name: (row: Row) => string;
+  /** The boxes wait while something is done with the rows. */
+  busy?: boolean;
+}
+
+/** The interactive parts of a row, whose clicks are their own, and a card that opens over it. */
+const OWN_CLICKS =
+  'a, button, input, textarea, select, label, [role="combobox"], [role="dialog"], [data-account-card]';
+
+const EDGES = '[&>*:first-child]:pl-0 [&>*:last-child]:pr-0';
+const FIRST_LINE = 'flex h-5 items-center';
+const LATER_LINE = 'mt-0.5 flex h-4 items-center';
+
+const columnClass = ({ folds, end }: ListColumn<never>) =>
+  `${folds ? FOLDS[folds] : ''} ${end ? 'text-right tabular-nums' : ''}`;
+
+/** A click anywhere on a row does what its name does, with the keys that open a link elsewhere. */
+function openRow(event: MouseEvent<HTMLElement>) {
+  if (!(event.target instanceof Element) || event.target.closest(OWN_CLICKS)) return;
+  if (window.getSelection()?.toString()) return;
+  const { ctrlKey, metaKey, shiftKey } = event;
+  event.target
+    .closest('tr')
+    ?.querySelector(`[${ROW_OPENER}]`)
+    ?.dispatchEvent(
+      new window.MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey,
+        metaKey,
+        shiftKey,
+      }),
+    );
+}
+
+/** The name of a row, which opens it: with `href` a page of its own, with `onOpen` a drawer. */
+export function RowName({
+  href,
+  onOpen,
+  children,
+}: { children: ReactNode } & (
+  | { href: string; onOpen?: undefined }
+  | { onOpen: () => void; href?: undefined }
+)) {
+  const look = {
+    [ROW_OPENER]: '',
+    className:
+      'ui-focus-ring rounded text-left font-medium text-foreground transition-colors duration-fast group-hover/row:text-accent',
+  };
+  return href === undefined ? (
+    <button {...look} type="button" onClick={onOpen}>
+      {children}
+    </button>
+  ) : (
+    <Link {...look} href={href}>
+      {children}
+    </Link>
+  );
+}
+
+/** The second line of a row, in smaller and quieter type. */
+export function RowLine({ className = '', children }: { className?: string; children: ReactNode }) {
+  return (
+    <span className={`mt-0.5 block text-xs font-normal leading-4 text-muted ${className}`}>
+      {children}
+    </span>
+  );
+}
+
+function Heading<Row>({ column, sort }: { column: ListColumn<Row>; sort?: ListSort }) {
+  const { key, label, labelHidden, hint, sorts, width = '' } = column;
+  const direction = sort?.key === key ? sort.direction : undefined;
+  return (
+    <th
+      scope="col"
+      title={hint}
+      aria-sort={direction && (direction === 'asc' ? 'ascending' : 'descending')}
+      className={`${DATA_TH} ${width} ${columnClass(column)}`}
+    >
+      {sorts && sort ? (
+        <button
+          type="button"
+          onClick={() => sort.onSort(key)}
+          className="ui-focus-ring inline-flex items-center gap-1 rounded py-1 transition-colors hover:text-foreground [@media(pointer:coarse)]:-my-2.5 [@media(pointer:coarse)]:py-3.5"
+        >
+          {label}
+          <SortMark direction={direction} />
+        </button>
+      ) : (
+        <span className={labelHidden ? 'sr-only' : undefined}>{label}</span>
+      )}
+    </th>
+  );
+}
+
+const TICK = 'relative w-9 [@media(pointer:coarse)]:w-11';
+/** It fills its cell: a press beside the box would open the row. */
+const Tick = (props: {
+  label: string;
+  checked: boolean;
+  mixed?: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) => (
+  <label className="absolute inset-0 flex items-center">
+    <input
+      type="checkbox"
+      aria-label={props.label}
+      checked={props.checked}
+      disabled={props.disabled}
+      ref={(input) => {
+        if (input) input.indeterminate = props.mixed === true;
+      }}
+      onChange={(event) => props.onChange(event.target.checked)}
+      className="h-4 w-4"
+    />
+  </label>
+);
+
+function OutlineRows<Row>({ columns, ticks }: { columns: ListColumn<Row>[]; ticks: boolean }) {
+  return (
+    <>
+      {Array.from({ length: 8 }, (_, row) => (
+        <tr key={row} className={EDGES}>
+          {ticks ? <td className={DATA_TD} /> : null}
+          {columns.map((column, at) => (
+            <td key={column.key} className={`${DATA_TD} ${columnClass(column)}`}>
+              {(column.bones ?? (at ? ['w-14'] : ['w-32', 'w-20'])).map((width, line) => (
+                <span
+                  key={line}
+                  className={`${line ? LATER_LINE : FIRST_LINE} ${column.end ? 'justify-end' : ''}`}
+                >
+                  <Bone className={`max-w-full ${line ? 'h-2' : 'h-2.5'} ${width}`} />
+                </span>
+              ))}
+            </td>
+          ))}
+        </tr>
+      ))}
+    </>
+  );
+}
+
+function CellsOf<Row>({ row, columns }: { row: Row; columns: ListColumn<Row>[] }) {
+  return (
+    <>
+      {columns.map((column, at) => {
+        const className = `${DATA_TD} [overflow-wrap:anywhere] ${columnClass(column)}`;
+        return at === 0 ? (
+          <th key={column.key} scope="row" className={`${className} font-normal`}>
+            {column.cell(row)}
+          </th>
+        ) : (
+          <td key={column.key} className={className}>
+            {column.cell(row)}
+          </td>
+        );
+      })}
+    </>
+  );
+}
+const Cells = memo(CellsOf) as typeof CellsOf;
+
+interface TableProps<Row> {
+  /** What the table is of, for a screen reader. */
+  label: string;
+  columns: ListColumn<Row>[];
+  rowKey: (row: Row) => string;
+  /** The row whose detail is open. */
+  open?: string | null;
+  sort?: ListSort;
+  ticks?: TickedRows<Row>;
+}
+
+function Head<Row>({
+  columns,
+  rows,
+  rowKey,
+  sort,
+  ticks,
+}: Pick<TableProps<Row>, 'columns' | 'rowKey' | 'sort' | 'ticks'> & { rows: Row[] }) {
+  const words = useListWords();
+  const count = ticks ? rows.filter((row) => ticks.ticked.has(rowKey(row))).length : 0;
+  return (
+    <thead>
+      <tr className={EDGES}>
+        {ticks ? (
+          <th scope="col" className={`${DATA_TH} ${TICK}`}>
+            <Tick
+              label={words.selectAll}
+              checked={count > 0 && count === rows.length}
+              mixed={count > 0 && count < rows.length}
+              disabled={ticks.busy || rows.length === 0}
+              onChange={(ticked) => ticks.onTick(rows.map(rowKey), ticked)}
+            />
+          </th>
+        ) : null}
+        {columns.map((column) => (
+          <Heading key={column.key} column={column} sort={sort} />
+        ))}
+      </tr>
+    </thead>
+  );
+}
+
+function Rows<Row>({
+  label,
+  columns,
+  rows,
+  rowKey,
+  open,
+  sort,
+  ticks,
+  waiting,
+}: TableProps<Row> & {
+  rows: Row[];
+  /** Other rows are on their way. */
+  waiting: boolean;
+}) {
+  const words = useListWords();
+  const table = useRef<HTMLTableElement>(null);
+  const drawn = useRowSteps(rows.length);
+  useRowKeys(table);
+  return (
+    <table
+      ref={table}
+      aria-label={label}
+      aria-busy={waiting || undefined}
+      className={`${DATA_TABLE} table-fixed transition-opacity duration-fast ${waiting ? 'pointer-events-none opacity-50' : ''}`}
+    >
+      <Head columns={columns} rows={rows} rowKey={rowKey} sort={sort} ticks={ticks} />
+      {/* The row's name is the control; a press on the row beside it does the same. */}
+      <tbody onClick={openRow}>
+        {rows.map((row, at) => {
+          const key = rowKey(row);
+          return (
+            <tr
+              key={key}
+              data-row={key}
+              data-open={key === open || undefined}
+              className={`group/row ${DATA_ROW} ${EDGES} has-[[data-row-opener]:focus-visible]:bg-surface-muted has-[[data-row-opener]]:cursor-pointer data-[open]:bg-surface-muted`}
+            >
+              {at >= drawn ? (
+                <RowRoom />
+              ) : (
+                <>
+                  {ticks ? (
+                    <td className={`${DATA_TD} relative`}>
+                      <Tick
+                        label={words.select(ticks.name(row))}
+                        checked={ticks.ticked.has(key)}
+                        disabled={ticks.busy}
+                        onChange={(ticked) => ticks.onTick([key], ticked)}
+                      />
+                    </td>
+                  ) : null}
+                  <Cells row={row} columns={columns} />
+                </>
+              )}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+interface ListTableProps<Row> extends TableProps<Row> {
+  /** The page and list, for `useSkeleton`. */
+  name: string;
+  /** What the rows are, such as `entries`. */
+  what: string;
+  /** Null until they are read, for each search and filter anew. */
+  rows: Row[] | null;
+  loading: boolean;
+  /** Why they could not be read. Beside rows from before, `ListStale` says it over them. */
+  error?: string | null;
+  onRetry?: () => void;
+  /** Whether a search, a view or a filter leaves some out. */
+  filtered?: boolean;
+  onClearFilters?: () => void;
+  /** What stands in place of rows where there are none at all: one line, and what to do next. */
+  empty: ReactNode;
+  /** Under the rows: the button that reads more of them. */
+  more?: ReactNode;
+}
+
+function NoRows({
+  what,
+  filtered,
+  onClearFilters,
+  empty,
+}: Pick<ListTableProps<never>, 'what' | 'filtered' | 'onClearFilters' | 'empty'>) {
+  const words = useListWords();
+  return (
+    <EmptyState as="div" className="flex flex-col items-center gap-3 py-10 text-sm">
+      {filtered ? <p role="status">{words.noMatch(what)}</p> : empty}
+      {filtered && onClearFilters ? (
+        <button type="button" onClick={onClearFilters} className="ui-button ui-button-secondary">
+          {words.clearFilters}
+        </button>
+      ) : null}
+    </EmptyState>
+  );
+}
+
+/**
+ * The rows of a list, one line between them and no frame, or what stands in their place: grey bars
+ * while they are first read, why they could not be, that nothing matches, or that there are none.
+ * While other rows are read, as after another filter, the ones on screen stay, dimmed.
+ */
+export function ListTable<Row>({
+  name,
+  what,
+  rows,
+  loading,
+  error = null,
+  onRetry,
+  filtered = false,
+  onClearFilters,
+  empty,
+  more,
+  ...table
+}: ListTableProps<Row>) {
+  const words = useListWords();
+  const [last, setLast] = useState(rows);
+  if (rows && rows !== last) setLast(rows);
+  const waiting = rows === null && loading && Boolean(last?.length);
+  const shown = waiting ? last : rows;
+  if (shown === null && error !== null)
+    return (
+      <RetryNotice
+        layout="center"
+        className="py-10 text-sm"
+        message={words.failed(what)}
+        detail={error}
+        label={words.retry}
+        onRetry={onRetry}
+      />
+    );
+  let body: ReactNode = null;
+  if (shown?.length)
+    body = (
+      <>
+        {waiting ? (
+          <p role="status" className="sr-only">
+            {words.loading(what)}
+          </p>
+        ) : null}
+        <Rows {...table} rows={shown} waiting={waiting} />
+        {waiting ? null : more}
+      </>
+    );
+  else if (shown) body = <NoRows {...{ what, filtered, onClearFilters, empty }} />;
+  return (
+    <Outlined
+      name={name}
+      loading={loading && shown === null}
+      label={words.loading(what)}
+      outline={
+        <table className={`${DATA_TABLE} table-fixed`}>
+          <Head columns={table.columns} rows={[]} rowKey={table.rowKey} ticks={table.ticks} />
+          <tbody>
+            <OutlineRows columns={table.columns} ticks={table.ticks !== undefined} />
+          </tbody>
+        </table>
+      }
+    >
+      {body}
+    </Outlined>
+  );
+}
