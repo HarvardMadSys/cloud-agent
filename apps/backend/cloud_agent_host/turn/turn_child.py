@@ -36,9 +36,10 @@ from cloud_agent_host.service.host_runtime import (
 from cloud_agent_host.service.local_settings import _new_sandbox_storage_error, host_setting
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.service.runner_stop import drain_on_sigterm as _drain_on_sigterm
-from cloud_agent_host.service.turn_launch import handed_worker_id, read_turn_input
+from cloud_agent_host.service.turn_launch import CLAIM_KEY, handed_worker_id, read_turn_input
 from cloud_agent_host.turn.shared_live_attempt import _run_shared_live_attempt
 from cloud_agent_host.turn.startup_requests import fails_instead, release_to_queue, unserved
+from cloud_agent_host.turn.startup_stages import StartupStages
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.host_settings import (
     HOST_SETTINGS_BY_KEY,
@@ -62,6 +63,7 @@ def run_turn(
     host: str | None = None,
     measurement: operation_profiling.Measurement | None = None,
     host_settings: Mapping[str, float] | None = None,
+    startup: StartupStages | None = None,
 ) -> int:
     """Deliver one already-claimed turn, report its outcome, then what it measured."""
     logger.info(
@@ -78,6 +80,8 @@ def run_turn(
     )
     control = ControlPlane(base_url, job.worker_token, secrets=_claim_secret_values(job))
     control.job_id = job.job_id
+    startup = startup or StartupStages(measurement)
+    startup.send_with(control, job)
     # As the parent claimed it, so renewals ask for the same length.
     lease_ttl = host_setting("lease_ttl_s", host_settings)
     heart = Heartbeater(control, ttl=lease_ttl, interval=HEARTBEAT_INTERVAL_S)
@@ -89,6 +93,7 @@ def run_turn(
             operation_profiling.finish(
                 measurement, outcome="failed", failure_stage="runtime_lookup"
             )
+            startup.fail(stopped=heart.cancel_requested)
             send_failure(job.job_id, control.finish, str(exc), heart=heart)
             return 2
         return _run_shared_live_attempt(
@@ -101,6 +106,7 @@ def run_turn(
             finish_attempt=control.finish,
             measurement=measurement,
             host_settings=host_settings,
+            startup=startup,
         )
     except LeaseLost as exc:
         _log_control_failure("attempt_dispatch_fenced", job.job_id, exc)
@@ -109,6 +115,7 @@ def run_turn(
         # Preparation before the shared handler failed: report a terminal
         # outcome before renewal stops, or the attempt reads as a lost lease.
         _log_control_failure("attempt_dispatch", job.job_id, exc)
+        startup.fail(stopped=heart.cancel_requested)
         if _returned_to_queue(exc, job, control, heart):
             return 0
         failure = f"attempt dispatch failed ({type(exc).__name__})"
@@ -179,6 +186,7 @@ def _serve_turn(
     # Malformed measurement metadata leaves the turn unmeasured, never unrun.
     payload = None
     measurement = None
+    startup = StartupStages()
     with contextlib.suppress(Exception):
         payload = decode_turn(raw)
         if payload is not None:
@@ -187,10 +195,12 @@ def _serve_turn(
                 attempt_id=payload.get("attempt_id"),
                 thread_id=payload.get("thread_id"),
             )
+            startup = StartupStages(claimed=payload.get(CLAIM_KEY))
             measurement = operation_profiling.attach_selection(payload.get("_profiling"))
+            startup.measurement = measurement
 
     # Empty input runs the full deployment canary; a real turn adopts what its host proved.
-    operation_profiling.mark(measurement, "preflight")
+    startup.mark("preflight")
     try:
         with operation_profiling.span(measurement, "preflight"):
             backend = build_backend_from_env()
@@ -208,7 +218,7 @@ def _serve_turn(
         write_handover(handover_fd, f"{HANDOVER_DECLINED} {exc}")
         return 2
 
-    operation_profiling.mark(measurement, "handover")
+    startup.mark("handover")
     if payload is None:
         operation_profiling.discard(measurement)
         write_handover(handover_fd, f"{HANDOVER_DECLINED} no turn was delivered")
@@ -237,4 +247,5 @@ def _serve_turn(
         host=host,
         measurement=measurement,
         host_settings=host_settings,
+        startup=startup,
     )

@@ -16,9 +16,7 @@ const ALLOWED: Record<string, string[]> = {
     'app/(agents)/admin/database/DatabaseExplorer.tsx',
     'app/(agents)/admin/database/PgAdminTools.tsx',
     'app/(agents)/admin/measurements/MeasurementControlPanel.tsx',
-    'app/(agents)/admin/sandboxes/BatchSandboxManagement.tsx',
-    'app/(agents)/admin/sandboxes/SandboxManagement.tsx',
-    'app/(agents)/admin/sandboxes/[sandboxId]/deletionRequest.ts',
+    'app/(agents)/admin/sandboxes/useSandboxReview.ts',
     'app/(agents)/admin/settings/ApplicationSettings.tsx',
     'components/features/agents/conversation/ThreadActions.tsx',
     'components/features/settings/MemoryScopePanel.tsx',
@@ -26,7 +24,6 @@ const ALLOWED: Record<string, string[]> = {
   ],
   'the answer counts only for the task, workspace, link or account it was asked for': [
     'components/features/agents/composer/usePromptRewrite.ts',
-    'components/features/agents/conversation/useSideChatSend.ts',
     'components/features/agents/mcp/useThreadComposerMcp.ts',
     'components/features/agents/ssh/useComposerSsh.ts',
     'components/features/agents/workspace/TerminalWorkspace.tsx',

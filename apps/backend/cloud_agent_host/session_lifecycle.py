@@ -93,6 +93,10 @@ SIGN_IN_REQUIRED_HEADER = "X-Sandbox-Sign-In-Required"
 #: On a sandbox manager's error: ``1`` when its whole detail is written for the chat's owner. Any
 #: other detail may quote Docker, the host or the agent's CLI, and stays on this host.
 OWNER_READABLE_HEADER = "X-Sandbox-Owner-Readable"
+#: On an acquire or a resident start that failed: the stages it had by then
+#: (:meth:`.StageLog.told`), as JSON of at most this length.
+STAGES_HEADER = "X-Sandbox-Stages"
+MAX_STAGES_HEADER_CHARS = 8192
 #: Longest a request waits at any one conflict without its own ``conflict_wait_s``.
 CONFLICT_WAIT_S = 30.0
 

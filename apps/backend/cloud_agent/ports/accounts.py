@@ -171,6 +171,10 @@ class AccountBroadcasts(Protocol):
         """How many accounts a broadcast to these states would reach now."""
         ...
 
+    async def broadcast_audience_counts(self) -> list[dict[str, Any]]:
+        """How many it would reach for each ``status`` and ``admission`` that has any."""
+        ...
+
     async def create_broadcast(
         self,
         *,
@@ -184,8 +188,16 @@ class AccountBroadcasts(Protocol):
         scheduled_at: datetime | None,
         created_by: str,
         admin_ip: str,
-    ) -> int:
-        """Create a scheduled broadcast with its recipients fixed now; how many."""
+        request_key: str | None = None,
+    ) -> int | None:
+        """Create a scheduled broadcast with its recipients fixed now; how many.
+
+        ``None``, with nothing created, when a broadcast has this ``request_key``.
+        """
+        ...
+
+    async def broadcast_of_request(self, request_key: str) -> tuple[dict[str, Any], str] | None:
+        """The broadcast created with this key and its plain text; ``None`` if there is none."""
         ...
 
     async def list_broadcasts(self, *, limit: int, offset: int) -> tuple[list[dict[str, Any]], int]:
@@ -195,7 +207,10 @@ class AccountBroadcasts(Protocol):
     async def broadcast_detail(
         self, *, broadcast_id: str, limit: int, offset: int
     ) -> tuple[dict[str, Any], list[dict[str, Any]], int] | None:
-        """One broadcast, a page of its recipients and their total; ``None`` if unknown."""
+        """One broadcast with its body, a page of its recipients and their total.
+
+        Those it failed for come first. ``None`` if the broadcast is unknown.
+        """
         ...
 
     async def cancel_broadcast(
@@ -1064,17 +1079,5 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         The account signs in by login name and is verified, approved and an
         administrator. Of two concurrent requests with the right code exactly
         one succeeds: both take the setup lock and re-check it is pending.
-        """
-        ...
-
-
-class OwnerWorkTermination(Protocol):
-    """Stopping an owner's work once their Agent access has ended."""
-
-    async def end_owner_work(self, user_id: str) -> dict[str, Any]:
-        """Cancel queued turns, ask running ones to stop and release residencies.
-
-        Returns ``cancelled`` and ``stopping`` job counts and the
-        ``released_residencies`` whose processes the caller closes.
         """
         ...

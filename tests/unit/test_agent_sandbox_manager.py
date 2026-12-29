@@ -1021,7 +1021,7 @@ def _runner_client(app) -> SandboxManagerClient:
                 )
             return httpx.Response(
                 answered.status_code,
-                headers={"content-type": answered.headers.get("content-type", "")},
+                headers=answered.headers,
                 content=answered.content,
             )
 
@@ -1056,7 +1056,7 @@ def test_runner_github_credential_survives_sandbox_manager_roundtrip_without_ent
     launches = []
 
     class RecordingSupervisor(SharedSupervisor):
-        def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
+        def ensure_resident(self, thread_id, token, launch, **_options):
             launches.append(launch)
             return session_descriptor(thread_id)
 
@@ -1089,7 +1089,7 @@ def test_a_runtime_refusal_reaches_the_runner_in_the_runtimes_own_words(refusal)
     """Regression: a refused resident launch read as an opaque platform failure."""
 
     class _RefusingSupervisor(SharedSupervisor):
-        def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
+        def ensure_resident(self, thread_id, token, launch, **_options):
             raise refusal
 
     client = _runner_client(manager_app(_RefusingSupervisor()))
@@ -1107,7 +1107,7 @@ def test_an_unexpected_sandbox_manager_failure_names_its_type_and_route_but_not_
     """A failure no route anticipated still answers a body the runner can read."""
 
     class _CrashingSupervisor(SharedSupervisor):
-        def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
+        def ensure_resident(self, thread_id, token, launch, **_options):
             raise OSError(24, "Too many open files", "/var/lib/agent/private-state")
 
     client = _runner_client(manager_app(_CrashingSupervisor()))
@@ -1155,7 +1155,7 @@ async def test_the_sandbox_manager_launches_tools_through_its_hosts_own_mcp_rela
     launches: list[ResidentLaunch] = []
 
     class _RecordingSupervisor(SharedSupervisor):
-        def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
+        def ensure_resident(self, thread_id, token, launch, **_options):
             launches.append(launch)
             return session_descriptor(thread_id)
 

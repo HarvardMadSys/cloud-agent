@@ -244,6 +244,7 @@ def test_the_worker_reports_the_models_a_failed_start_carried_before_failing(mon
     from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
     from cloud_agent_host.sandbox_manager_client import SandboxManagerError
     from cloud_agent_host.turn import shared_live_attempt
+    from cloud_agent_host.turn.startup_stages import StartupStages
     from cloud_agent_shared.model_connections import ModelConnectionAccess
 
     access = ModelConnectionAccess(
@@ -288,6 +289,7 @@ def test_the_worker_reports_the_models_a_failed_start_carried_before_failing(mon
         control=control,
         _ask=lambda _operation, call: call(),
         measurement=None,
+        startup=StartupStages(),
         spec=SimpleNamespace(sandbox_id="asbx_1"),
         _acquired=lambda: (supervisor, "lease"),
         _chat_is_gone=lambda _exc: False,

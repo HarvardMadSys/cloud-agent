@@ -14,8 +14,8 @@ from tests.unit.test_mcp_protocol_and_authorization import _connection
 
 from cloud_agent.mcp import host, jsonrpc, protocol
 from cloud_agent.mcp.models import ConnectionConfig, ExecutionLocation, Transport as Kind
-from cloud_agent.mcp.net_policy import EgressPolicy
 from cloud_agent.mcp.transports import connect_streamable
+from cloud_agent.outbound.addresses import EgressPolicy
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

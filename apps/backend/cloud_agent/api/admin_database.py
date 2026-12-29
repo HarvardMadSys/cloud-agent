@@ -32,6 +32,7 @@ from cloud_agent.api.deps import (
     verify_admin_access,
 )
 from cloud_agent.deployment.pgadmin_setup import initialize_pgadmin
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
 from cloud_agent.settings import setting_env
 
 if TYPE_CHECKING:
@@ -235,9 +236,9 @@ def pgadmin_config(*, bootstrap: bool = False) -> PgAdminConfig | None:
 
 def pgadmin_client() -> httpx.AsyncClient:
     """Use the deployment's private network and leave long queries streaming."""
-    return httpx.AsyncClient(
+    return outbound_client(
+        AddressPolicy.CODE_NAMED,
         trust_env=False,
-        follow_redirects=False,
         timeout=httpx.Timeout(3600, connect=5, pool=5),
     )
 

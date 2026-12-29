@@ -156,11 +156,12 @@ test.describe('a list that is read again', () => {
 
   test('a refresh of the sandboxes says so without pushing the table', async ({ page }) => {
     await openInTurn(page, '/admin/sandboxes', readsOf('/admin/sandboxes'), 'few');
-    const table = page.getByRole('region', { name: 'Sandboxes table' });
+    const table = page.getByRole('table', { name: 'Sandboxes' });
     const before = await table.boundingBox();
     await page.route('**/api/admin/agent/sandboxes?*', () => {});
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await expect(page.getByText('Refreshing running sandboxes…')).toBeVisible();
+    const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+    await refresh.click();
+    await expect(refresh).toHaveAttribute('aria-disabled', 'true');
     expect(await table.boundingBox()).toEqual(before);
   });
 });
@@ -188,7 +189,7 @@ test('notices known from one page are at the foot of the next as it opens', asyn
   await expectSteady(page);
 });
 
-/** What each page is called in the console's own links. */
+/** What each page is called in the console's own links. A server's page is opened from the list. */
 const NAMES = {
   '/admin': 'Overview',
   '/admin/users': 'Users',
@@ -199,7 +200,7 @@ const NAMES = {
   '/admin/security': 'Security',
   '/admin/database': 'Database',
   '/admin/settings': 'Settings',
-} satisfies Record<AdminPath, string>;
+} satisfies Partial<Record<AdminPath, string>>;
 
 /** Which outlines were drawn, frame by frame, and how opaque each was. */
 async function watchOutlines(page: Page) {
@@ -230,7 +231,7 @@ async function watchOutlines(page: Page) {
 test.describe("a page opened from the console's links", () => {
   test.use({ viewport: DESKTOP });
 
-  for (const path of Object.keys(PAGES) as AdminPath[])
+  for (const path of Object.keys(NAMES) as (keyof typeof NAMES)[])
     test(`${path} goes on from the outline drawn at the click`, async ({ page }) => {
       const reads = await heldAdministrator(page, 'few');
       await withoutLongTimers(page);

@@ -6,7 +6,7 @@ import asyncio
 import secrets
 from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING, Any, Literal, NoReturn, Protocol
+from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
 from cloud_agent.application.model_connections import (
     access_for_job,
@@ -47,35 +47,13 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent.domain.execution import JobRow
-    from cloud_agent.ports import (
-        HostPoolRepository,
-        ModelConnectionRepository,
-        ResidencyRepository,
-        SandboxRepository,
-        SessionForkRepository,
-    )
-    from cloud_agent.ports.environments import EnvironmentBindingRepository
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
+    from cloud_agent.storage.assembly import Storage
     from cloud_agent_shared.environment import BoundEnvironment
 
 
 #: The routes' logger name, which the deployment's log pipeline selects on.
 logger = get_logger("cloud_agent.api.routes")
-
-
-class _ForkMaterializationStorage(Protocol):
-    """What materializing a fork reaches the store for."""
-
-    host_pool: HostPoolRepository
-    model_connections: ModelConnectionRepository
-    residency: ResidencyRepository
-    sandbox: SandboxRepository
-    session_fork: SessionForkRepository
-
-    @property
-    def environments(self) -> EnvironmentBindingRepository:
-        """Environment persistence needed by this flow."""
-        ...
 
 
 #: Why a Fork failed whose answer from the host was lost.
@@ -155,9 +133,7 @@ def _credential_refused(exc: Exception) -> Refused | Unavailable:
     return Unavailable("model_connections_unconfigured", "Model connection keys cannot be read.")
 
 
-async def _fork_source_job(
-    job_store: _ForkMaterializationStorage, operation: dict[str, Any]
-) -> dict[str, Any]:
+async def _fork_source_job(job_store: Storage, operation: dict[str, Any]) -> dict[str, Any]:
     """The anchor turn, refused if it runs on a connection that can no longer serve it."""
     source_job: dict[str, Any] = operation.get("source_job") or {}
     try:
@@ -168,7 +144,7 @@ async def _fork_source_job(
 
 
 async def _fork_credentials(
-    job_store: _ForkMaterializationStorage,
+    job_store: Storage,
     source_job: dict[str, Any],
     residencies: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -188,7 +164,7 @@ async def _fork_credentials(
 
 
 async def _coordinate(
-    job_store: _ForkMaterializationStorage,
+    job_store: Storage,
     operation_id: str,
     coordinator_token: str,
     *,
@@ -205,7 +181,7 @@ async def _coordinate(
 
 
 async def _required_environment(
-    job_store: _ForkMaterializationStorage, source_job: dict[str, Any]
+    job_store: Storage, source_job: dict[str, Any]
 ) -> BoundEnvironment | None:
     """The source's environment, or ``None`` when it has nothing to prepare."""
     if not source_job.get("environment_binding_id"):
@@ -221,7 +197,7 @@ async def _required_environment(
     return environment if environment.required else None
 
 
-async def _count_start(job_store: _ForkMaterializationStorage, operation: dict[str, Any]) -> int:
+async def _count_start(job_store: Storage, operation: dict[str, Any]) -> int:
     """Count one start of the source's container, and return the fence its host requests name.
 
     Counted only for the host and the generation the registration named.
@@ -238,7 +214,7 @@ async def _count_start(job_store: _ForkMaterializationStorage, operation: dict[s
 
 
 async def _ready_host(
-    job_store: _ForkMaterializationStorage,
+    job_store: Storage,
     sandbox_manager: SandboxManagerClient,
     operation: dict[str, Any],
     environment: BoundEnvironment | None,
@@ -282,7 +258,7 @@ async def _ready_host(
 
 
 async def _end_on_host(
-    job_store: _ForkMaterializationStorage,
+    job_store: Storage,
     sandbox_manager: SandboxManagerClient,
     operation: dict[str, Any],
     coordinator_token: str,
@@ -328,7 +304,7 @@ async def _end_on_host(
 
 
 async def _give_up(
-    job_store: _ForkMaterializationStorage,
+    job_store: Storage,
     sandbox_manager: SandboxManagerClient,
     operation: dict[str, Any],
     coordinator_token: str,
@@ -349,15 +325,13 @@ async def _give_up(
     raise _recorded_failure(_GIVEN_UP)
 
 
-async def end_given_up_forks(job_store: _ForkMaterializationStorage) -> None:
+async def end_given_up_forks(job_store: Storage) -> None:
     """Ask the hosts to end the Forks that were given up without their word on it."""
     operations = await job_store.session_fork.given_up_session_forks()
     await asyncio.gather(*(_end_given_up_fork(job_store, operation) for operation in operations))
 
 
-async def _end_given_up_fork(
-    job_store: _ForkMaterializationStorage, operation: dict[str, Any]
-) -> None:
+async def _end_given_up_fork(job_store: Storage, operation: dict[str, Any]) -> None:
     with bind(job_id=operation.get("source_job_id"), thread_id=operation.get("source_thread_id")):
         operation_id = str(operation["id"])
         try:
@@ -422,7 +396,7 @@ async def materialize_session_fork(
     operation: dict[str, Any],
     *,
     job_id: str,
-    job_store: _ForkMaterializationStorage,
+    job_store: Storage,
 ) -> dict[str, Any]:
     """Drive a PREPARING fork operation to MATERIALIZED and return it so, or refuse it.
 
@@ -677,7 +651,7 @@ def refuse_ineligible_anchor(job: JobRow) -> None:
 
 
 async def _prepared_operation(
-    job_store: _ForkMaterializationStorage,
+    job_store: Storage,
     *,
     job_id: str,
     user_id: str,
@@ -723,7 +697,7 @@ def _recorded_failure(message: str) -> Refused:
 
 
 async def _materialize_or_fail(
-    job_store: _ForkMaterializationStorage, operation: dict[str, Any], *, job_id: str
+    job_store: Storage, operation: dict[str, Any], *, job_id: str
 ) -> dict[str, Any]:
     """Materialize the operation; one refused before the host could fork is failed at once.
 
@@ -754,7 +728,7 @@ class ForkedTurn:
 
 
 async def fork_settled_turn(
-    job_store: _ForkMaterializationStorage,
+    job_store: Storage,
     job: JobRow,
     *,
     job_id: str,

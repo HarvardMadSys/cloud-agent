@@ -1,0 +1,84 @@
+== all granted
+answer 200
+environment test running: None
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+github POST /app/installations/11/access_tokens
+== account withdrawn
+answer 503 Environment credentials or repository access are unavailable
+environment test failed: Agent access has not been granted for this account.
+== account unknown
+answer 503 Environment credentials or repository access are unavailable
+environment test failed: Agent access has not been granted for this account.
+== account store silent
+answer 503 Environment credentials or repository access are unavailable
+environment test queued: None
+log agent_local_directory_unavailable
+log agent_access_unavailable
+log environment_run_claim_unavailable error_type=HTTPException
+== repository lost
+answer 503 Environment credentials or repository access are unavailable
+environment test failed: Repository is not available to this owner
+github GET /repos/owner/name/installation
+== repository renamed
+answer 503 Environment credentials or repository access are unavailable
+environment test failed: 'owner/name' is now 'owner/new-name' on GitHub. Start a new chat with 'owner/new-name'. A chat that started under the old name cannot continue, but its files, changes and terminals stay open.
+github GET /repos/owner/name/installation
+github GET /repositories/7
+github GET /repositories/7/installation
+== repository withheld
+answer 503 Environment credentials or repository access are unavailable
+environment test failed: 'owner' opens 'owner/name' only after its single sign-on. Sign in on GitHub and then connect GitHub again in Settings, under Integrations.
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+== GitHub to reconnect
+answer 503 Environment credentials or repository access are unavailable
+environment test failed: Repository is not available to this owner
+== GitHub silent
+answer 503 Environment credentials or repository access are unavailable
+environment test queued: None
+github GET /repos/owner/name/installation
+log environment_run_claim_unavailable error_type=RepoAccessUnavailable
+== connection store silent
+answer 503 Environment credentials or repository access are unavailable
+environment test queued: None
+log environment_run_claim_unavailable error_type=RepoAccessUnavailable
+== on the allowlist
+answer 200
+environment test running: None
+github GET /repos/owner/name/installation
+github POST /app/installations/99/access_tokens
+== no App
+answer 503 Environment credentials or repository access are unavailable
+environment test failed: Repository is not available to this owner
+== team left
+answer 503 Environment credentials or repository access are unavailable
+environment test failed: This chat uses an environment of a team you are no longer a member of
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+== environment store silent
+answer 503 Environment credentials or repository access are unavailable
+environment test queued: None
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+log environment_run_claim_unavailable error_type=ConnectionError
+== environment unreadable
+answer 503 Environment credentials or repository access are unavailable
+environment test queued: None
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+log environment_run_claim_unavailable error_type=EnvironmentEncryptionError
+== everything lost
+answer 503 Environment credentials or repository access are unavailable
+environment test failed: Agent access has not been granted for this account.
+== repository lost, account store silent
+answer 503 Environment credentials or repository access are unavailable
+environment test queued: None
+log agent_local_directory_unavailable
+log agent_access_unavailable
+log environment_run_claim_unavailable error_type=HTTPException
+== team left, GitHub silent
+answer 503 Environment credentials or repository access are unavailable
+environment test queued: None
+github GET /repos/owner/name/installation
+log environment_run_claim_unavailable error_type=RepoAccessUnavailable

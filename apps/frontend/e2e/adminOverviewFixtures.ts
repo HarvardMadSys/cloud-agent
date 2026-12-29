@@ -97,6 +97,12 @@ export function overviewAnswers(now = Date.now()) {
       unfinished_deletions: { count: 0, oldest: [] },
     },
     '/admin/agent/runs': { runs: [], next_cursor: null, since: iso(now - DAY), until: iso(now) },
+    '/admin/agent/runs/counts': {
+      since: iso(now - DAY),
+      until: iso(now),
+      step_hours: 1,
+      counts: [],
+    },
     '/admin/agent/overview/security-checks': {
       generated_at: iso(now),
       checks: [

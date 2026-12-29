@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
+from cloud_agent.domain.operator_models import ChargeOutcomeUnknown
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.operator_models import ChargeOutcomeUnknown
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from starlette.types import ASGIApp, Receive, Scope, Send
 
     from cloud_agent.domain.model_usage import TokenUsage
-    from cloud_agent.ports import OperatorModelRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger("cloud_agent.model_relay")
 
@@ -35,10 +35,6 @@ RETRY_DELAYS = (1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0)
 CUT_REQUESTS_S = 5.0
 LAST_TRY_S = 10.0
 CANCEL_WAIT_S = 1.0
-
-
-class _ChargeStorage(Protocol):
-    operator_models: OperatorModelRepository
 
 
 @dataclass(frozen=True)
@@ -72,7 +68,7 @@ class Charge:
         }
 
 
-async def write_charge(store: _ChargeStorage, charge: Charge) -> None:
+async def write_charge(store: Storage, charge: Charge) -> None:
     """Add ``charge`` to its owner's use on its day; raises when the write failed."""
     await store.operator_models.record_operator_request(
         connection_id=charge.connection_id,
@@ -156,7 +152,7 @@ class PendingCharges:
         """How many charges are waiting to be written."""
         return len(self._tasks)
 
-    def keep(self, store: _ChargeStorage, charge: Charge) -> None:
+    def keep(self, store: Storage, charge: Charge) -> None:
         """Write ``charge`` later."""
         task = asyncio.get_running_loop().create_task(self._write_later(store, charge))
         self._tasks[task] = charge
@@ -184,7 +180,7 @@ class PendingCharges:
         while True:
             yield self._delays[-1]
 
-    async def _write_later(self, store: _ChargeStorage, charge: Charge) -> None:
+    async def _write_later(self, store: Storage, charge: Charge) -> None:
         try:
             for delay in self._waits():
                 try:
@@ -203,7 +199,7 @@ class PendingCharges:
                 report("agent_model_relay_charge_lost", charge, error=True)
             raise
 
-    async def _try(self, store: _ChargeStorage, charge: Charge) -> bool:
+    async def _try(self, store: Storage, charge: Charge) -> bool:
         """Write ``charge`` once; whether there is nothing more to try."""
         try:
             await write_charge(store, charge)

@@ -80,11 +80,11 @@ describe('a managed server', () => {
 
     showTab('history');
     expect(screen.queryByText('Other server activity')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /acquire · running/ }));
-    const dialog = screen.getByRole('dialog', { name: 'Resource operation' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close panel' }));
+    fireEvent.click(screen.getByRole('button', { name: /Create .*Running/ }));
+    const dialog = screen.getByRole('dialog', { name: /^Create / });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /acquire · running/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: /Create .*Running/ })).toBeVisible();
   });
 
   it('offers no placement and no lease for an SSH server without an agent', async () => {
@@ -211,7 +211,7 @@ describe('a managed server', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(router.push).toHaveBeenCalledWith('/admin/servers/resource-a/history');
     showTab('history');
-    expect(screen.getByRole('button', { name: /acquire · unknown/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Create .*Unknown/ })).toBeInTheDocument();
   });
 
   it('leads a removal refused for an unreleased resource to the release step', async () => {

@@ -1467,7 +1467,8 @@ msgid ""
 "`result` record until the job ends, while the platform saves the "
 "workspace. **Stop** is a secondary button with a square for its icon, so "
 "it does not compete with the message box's send button, and it stays "
-"until the run has ended."
+"until the run has ended. On a phone it is in the message box instead, and"
+" in the header only while no message box shows."
 msgstr ""
 "标题行末尾有一个状态标签，显示所显示轮次的运行状态（`RunStatusPill.tsx`）。它显示 **Queued**、**Setting "
 "up**、**Starting agent**、**Awaiting reply**、**Thinking**、**Running "
@@ -1481,7 +1482,8 @@ msgstr ""
 "sign-in** 是唯一比状态标签更宽的状态：运行时间以小时计时如此，宽度不到 42rem "
 "时也是如此。运行以这种方式结束时，状态标签会变宽一次。状态标签、对话记录和消息框里的状态行，以及侧边栏那一行的图标，都读取同一个状态，这个状态由该轮的记录行和它的事件推出（`runState.ts`）。从"
 " agent CLI 最后的 `result` 记录到任务结束，平台在保存工作区，这段时间运行状态是 **Finishing**。**Stop**"
-" 是次要按钮，图标是一个方块，这样它不会和消息框的发送按钮抢注意力；运行结束之前它一直显示。"
+" "
+"是次要按钮，图标是一个方块，这样它不会和消息框的发送按钮抢注意力；运行结束之前它一直显示。在手机上，它在消息框里，只有在没有消息框时才出现在页眉。"
 
 #: ../developer/web-app.md:745
 #, python-format
@@ -1673,7 +1675,7 @@ msgstr ""
 msgid "The composer's layout"
 msgstr "输入框的布局"
 
-#: ../developer/web-app.md:844
+#: ../developer/web-app.md:845
 msgid ""
 "Under the message box, one row holds the **+** menu, **Prompt options**, "
 "the model and reasoning pickers, and **Steer now** or Send. The row is a "
@@ -1681,12 +1683,12 @@ msgid ""
 "composer narrower than 36rem, as beside the workspace or the inspector, "
 "it hides the words that repeat a control's name, such as **Reasoning** "
 "and **Auto only**, and cuts the model's name short, so the row does not "
-"wrap. A phone keeps two rows."
+"wrap. On a phone the box is one row ([On a phone](#on-a-phone))."
 msgstr ""
 "消息框下方的一行放着 **+** 菜单、**Prompt options**、模型和推理强度选择器，以及 **Steer now** 或 "
 "Send。这一行是一个尺寸容器（`composer.css` 里的 `composer-controls`）。从 640px 起，输入框窄于 "
 "36rem 时（例如旁边打开了工作区或检查器），它会隐藏重复控件名称的文字，例如 **Reasoning** 和 **Auto "
-"only**，并截短模型名称，使这一行不换行。手机上仍是两行。"
+"only**，并截短模型名称，使这一行不换行。在手机上，消息框只有一行（[在手机上](#on-a-phone)）。"
 
 #: ../developer/web-app.md:852
 msgid ""
@@ -5688,11 +5690,11 @@ msgstr ""
 "涉及的文件。空文件夹会注明是空的。工作区既没有文件也没有改动时（没有仓库的新对话就是这样），面板不显示文件树和预览，而是说明还没有文件，并提供 "
 "**Refresh files**。"
 
-#: ../developer/web-app.md:2657
+#: ../developer/web-app.md:2658
 msgid "On a phone"
 msgstr "在手机上"
 
-#: ../developer/web-app.md:2659
+#: ../developer/web-app.md:2660
 msgid ""
 "The page reaches the edges of the screen, under the camera and the home "
 "bar, and its controls keep clear of them. `styles/tokens.css` has what is"
@@ -5708,7 +5710,7 @@ msgstr ""
 "safe-b`），所以底色能画到边缘。占满整个窗口的层，如果底色要到边缘，就用 `top-view-t bottom-"
 "view-b`，例如侧边面板；如果要留在里面，就用 `top-clear-t bottom-clear-b`，例如对话框。"
 
-#: ../developer/web-app.md:2667
+#: ../developer/web-app.md:2668
 msgid ""
 "A touch keyboard makes the window smaller where the browser supports it "
 "(`interactiveWidget` in `app/layout.tsx`). A Safari before 27.3 lays the "
@@ -5721,7 +5723,7 @@ msgstr ""
 "[`windowEdges.ts`](../../apps/frontend/src/lib/windowEdges.ts) "
 "会把这些层的边缘移到键盘留下的范围内。"
 
-#: ../developer/web-app.md:2673
+#: ../developer/web-app.md:2674
 msgid ""
 "Hover styles apply only to a pointer that can hover, since a tap would "
 "leave them behind: `hover:` classes by a setting in `tailwind.config.ts`,"
@@ -5733,7 +5735,7 @@ msgstr ""
 "里的一项设置限定，`styles/` 里的规则由各自的媒体查询限定，并由 `hoverStyles.test.ts` "
 "检查。用手指时，控件在按住期间会变色（`touch.css`）；点按打开的菜单不会标记任何一行。"
 
-#: ../developer/web-app.md:2679
+#: ../developer/web-app.md:2680
 msgid ""
 "Return on a touch screen breaks the line in a message box, and **Send** "
 "or **Run** sends it: a message starts a run and cannot be taken back. "
@@ -5743,6 +5745,82 @@ msgstr ""
 "在触摸屏上，消息框里按回车是换行，发送要按 **Send** 或 "
 "**Run**：一条消息会启动一次运行，发出后无法收回。如果接了键盘，Command 或 Control "
 "加回车仍然可以发送（`composerKeys.ts` 里的 `enterSends`）。"
+
+#: ../developer/web-app.md:2703
+msgid ""
+"Back closes what is open over the page before it leaves the page, one "
+"thing for one press: a dialog, a list inside a sheet, the task list, the "
+"workspace, the to-dos and subagents, a step's details, a subagent's "
+"conversation, and the Trajectory or Context tab, from which it goes to "
+"Chat. Whatever opens over a page says so with `useBackCloses(open, "
+"close)` ([`backCloses.ts`](../../apps/frontend/src/lib/backCloses.ts)), "
+"as every modal dialog does already. Each open thing has an entry in the "
+"browser's history. One closed in another way leaves its entry behind, "
+"since taking it out would drop a page that is on its way. The next thing "
+"to open takes that entry over, and Back goes past it."
+msgstr ""
+"在手机上，按返回时先关闭盖在页面上的内容，然后才离开页面，每按一次关闭一样：对话框、底部面板里的列表、任务列表、工作区、待办和子 "
+"Agent、某一步的详情、子 Agent 的对话，以及 Trajectory 或 Context 标签（从那里回到 "
+"Chat）。凡是盖在页面上打开的内容，都用 `useBackCloses(open, "
+"close)`（[`backCloses.ts`](../../apps/frontend/src/lib/backCloses.ts)）声明，所有模态对话框都已经这样做。每样打开的内容在浏览器的历史里都有一条记录。用其他方式关闭时，这条记录会留下，因为去掉它会让正在打开的页面被丢弃。下一样打开的内容会接着使用这条记录，按返回时则会越过它。"
+
+#: ../developer/web-app.md:2685
+msgid ""
+"A phone is a window up to 639px wide, or one as low as a phone held on "
+"its side ([`phoneQuery.ts`](../../apps/frontend/src/lib/phoneQuery.ts)). "
+"Styles take it as the `phone:` variant, a stylesheet as `@media "
+"theme('phone')`, and a component that draws something else there reads "
+"`usePhone()`."
+msgstr ""
+"宽度不超过 639px "
+"的窗口，或者和横放的手机一样矮的窗口，都算作手机（[`phoneQuery.ts`](../../apps/frontend/src/lib/phoneQuery.ts)）。类名用"
+" `phone:` 变体，样式表用 `@media theme('phone')`，在手机上绘制不同内容的组件则读取 `usePhone()`。"
+
+#: ../developer/web-app.md:2690
+msgid ""
+"A task's message box is one row there: the **+** button, the text, and "
+"one round button at its end (`PhoneMessageActions.tsx`). That button is "
+"**Stop** while the agent runs, **Send** once there is text, and both when"
+" a draft waits for the run to end; a box at rest has none. A waiting "
+"message's **Send now** steers. The **+** button opens a sheet "
+"(`PlusSheet.tsx`) with the model, the reasoning level, files, skills, MCP"
+" servers, SSH servers, the goal and **Prompt options**. The sheet's lists"
+" open inside it, at the height of its first page. A row that opens "
+"something else closes the sheet first, since nothing behind it can take "
+"the focus. A model or level other than the last turn's stands as a chip "
+"over the text, and its cross goes back."
+msgstr ""
+"在手机上，任务的消息框只有一行：**+** 按钮、文字，以及末尾的一个圆形按钮（`PhoneMessageActions.tsx`）。agent "
+"运行时，这个按钮是 **Stop**；有文字后是 "
+"**Send**；草稿要等本次运行结束才发送时，两个按钮都在；空闲且没有文字时，末尾没有按钮。排队的消息用 **Send now** "
+"插入正在进行的运行。**+** 按钮打开一个底部面板（`PlusSheet.tsx`），里面有模型、推理级别、文件、技能、MCP 服务器、SSH "
+"服务器、目标和 **Prompt "
+"options**。面板里的列表就在面板内打开，高度与它的第一页相同。会打开其他内容的行先关闭面板，因为面板后面的内容都得不到焦点。所选的模型或推理级别与上一轮不同时，会作为标签显示在文字上方，点它的叉号就恢复原来的选择。"
+
+#: ../developer/web-app.md:2701
+msgid ""
+"A question of the agent's is a card over the box in place of a dialog, at"
+" most half as high as the page, with its options scrolling and its two "
+"buttons in view. It takes no focus, since that would open the keyboard, "
+"and its title folds it. One message that waits is one line that starts "
+"with **Next**; more fold into a line with their number."
+msgstr ""
+"agent "
+"的提问是消息框上方的一张卡片，不是对话框。它最高占页面的一半，选项可以滚动，两个按钮始终可见。它不获取焦点，因为那样会弹出键盘；点它的标题可以把它折叠。只有一条消息在等待时，它显示为一行，以"
+" **Next** 开头；更多消息则折叠成一行，并写明条数。"
+
+#: ../developer/web-app.md:2707
+msgid ""
+"A dialog with `sheet` rises from the foot of a window narrower than 900px"
+" and goes back there (`.ui-sheet-panel` in `motion.css`, "
+"`exitGhost.tsx`). Its lists are the cards and rows of "
+"[`SheetList.tsx`](../../apps/frontend/src/components/ui/SheetList.tsx), "
+"on the `cards` ground of `DialogFrame`."
+msgstr ""
+"带 `sheet` 的对话框在宽度小于 900px 的窗口里从底部升起，关闭时回到底部（`motion.css` 里的 `.ui-sheet-"
+"panel`、`exitGhost.tsx`）。它的列表使用 "
+"[`SheetList.tsx`](../../apps/frontend/src/components/ui/SheetList.tsx) "
+"的卡片和行，放在 `DialogFrame` 的 `cards` 底色上。"
 
 #: ../developer/web-app.md:2657
 msgid "Buttons"

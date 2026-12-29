@@ -1518,7 +1518,7 @@ async def test_a_message_that_overtakes_a_completion_keeps_the_goal_scheduled(
     job_store, job_pool, monkeypatch, message_turn_ended: bool
 ):
     """A message accepted while a completion is decided is still followed by the goal."""
-    from cloud_agent.goals import controller
+    from cloud_agent.application import conversation_access
     from cloud_agent.goals.controller import consume_wakeup, run_goal_wakeups
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
@@ -1546,7 +1546,7 @@ async def test_a_message_that_overtakes_a_completion_keeps_the_goal_scheduled(
     assert wakeup["id"] == finish_id
 
     messages: list[dict[str, Any]] = []
-    entitled = controller.require_entitled_repo
+    entitled = conversation_access.require_entitled_repo
 
     async def owner_writes_during_the_access_check(*args: Any, **kwargs: Any) -> None:
         # The repository check runs after the decision read the round and
@@ -1567,7 +1567,9 @@ async def test_a_message_that_overtakes_a_completion_keeps_the_goal_scheduled(
                 await _end_persons_turn(job_store, job_pool, message)
         return await entitled(*args, **kwargs)
 
-    monkeypatch.setattr(controller, "require_entitled_repo", owner_writes_during_the_access_check)
+    monkeypatch.setattr(
+        conversation_access, "require_entitled_repo", owner_writes_during_the_access_check
+    )
 
     assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=wakeup) == "wait"
 
@@ -1699,7 +1701,7 @@ async def test_repository_lookup_outages_do_not_exhaust_real_goal_wakeups(
     job, first, _ = await _live_goal_job(job_store)
     await _finish(job_pool, first)
     lookup = AsyncMock(side_effect=RepoAccessUnavailable("provider unavailable"))
-    monkeypatch.setattr("cloud_agent.goals.controller.require_entitled_repo", lookup)
+    monkeypatch.setattr("cloud_agent.application.conversation_access.require_entitled_repo", lookup)
     for _ in range(MAX_WAKEUP_ATTEMPTS + 1):
         assert await run_goal_wakeups(store=job_store, owners=_GATEWAY) == 1
         row = await _pending_wakeup(job_pool, job["thread_id"])

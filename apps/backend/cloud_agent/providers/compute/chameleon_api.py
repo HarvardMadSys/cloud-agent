@@ -23,8 +23,8 @@ from uuid import UUID
 import httpx
 
 from cloud_agent.domain.chameleon import CHAMELEON_SITES
-from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS
-from cloud_agent.mcp.network_failure import failure_causes
+from cloud_agent.outbound.http_body import IDENTITY_ENCODING_HEADERS
+from cloud_agent.outbound.network_failure import failure_causes
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.providers.compute.cloud_common import (
     STEP_TIMEOUT_S,

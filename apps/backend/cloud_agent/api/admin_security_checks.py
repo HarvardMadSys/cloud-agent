@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import Depends
 
@@ -16,7 +16,7 @@ from cloud_agent.accounts.captcha import captcha_checked, site_key
 from cloud_agent.accounts.config import signup_flag_enabled
 from cloud_agent.accounts.policy import approval_policy
 from cloud_agent.api._admin_router import admin_router
-from cloud_agent.api.deps import ENV_ADMIN_TOKEN, get_storage, require_store
+from cloud_agent.api.deps import ENV_ADMIN_TOKEN, get_required_storage
 from cloud_agent.application.sign_in_provider import approves_new_accounts, offered_provider
 from cloud_agent.schemas.admin_security_checks import (
     AdminSecurityChecks,
@@ -34,31 +34,12 @@ from cloud_agent.settings import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.accounts import SignupDomain
-    from cloud_agent.ports.admin_queries import AdminOverviewQueries
     from cloud_agent.schemas.admin_security_checks import SecurityCheckStatus
+    from cloud_agent.storage.assembly import Storage
 
 ADMIN_TOKEN_WINDOW = timedelta(days=7)
 
 STATUS_PAGE_SETTING = "site.status_url"
-
-
-class _SignupDomains(Protocol):
-    async def list_signup_domains(self) -> list[SignupDomain]:
-        """Every allowed signup domain."""
-        ...
-
-
-class _ChecklistStorage(Protocol):
-    """The capabilities this module reaches the storage layer for."""
-
-    admin_overview: AdminOverviewQueries
-    local_accounts: _SignupDomains
-
-
-def _checklist_storage(store: _ChecklistStorage | None = Depends(get_storage)) -> _ChecklistStorage:
-    """The storage layer, or 503."""
-    return require_store(store)
 
 
 router = admin_router("/admin/agent/overview/security-checks")
@@ -125,7 +106,7 @@ def _weak_credentials() -> WeakCredentialsSecurityCheck:
 
 @router.get("", response_model=AdminSecurityChecks)
 async def get_security_checks(
-    store: _ChecklistStorage = Depends(_checklist_storage),
+    store: Storage = Depends(get_required_storage),
 ) -> AdminSecurityChecks:
     """Each check's status, and the facts the Overview words it with."""
     now = datetime.now(UTC)

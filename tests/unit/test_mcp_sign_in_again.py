@@ -21,8 +21,9 @@ from tests.unit.test_mcp_connections_api import (
 
 from cloud_agent.api._stream_slots import MCP_SIGN_IN_SLOTS
 from cloud_agent.api.mcp_authorization import authorize_connection
-from cloud_agent.mcp import net_policy, transports
+from cloud_agent.mcp import transports
 from cloud_agent.mcp.registry import oauth_cipher
+from cloud_agent.outbound import addresses
 
 if TYPE_CHECKING:
     from fastapi.testclient import TestClient
@@ -110,8 +111,7 @@ def issuer(monkeypatch: pytest.MonkeyPatch) -> Issuer:
     async def resolved(*_: Any) -> None:
         return None
 
-    for module in (net_policy, transports):
-        monkeypatch.setattr(module, "resolve_checked", resolved)
+    monkeypatch.setattr(addresses, "resolve_checked", resolved)
     monkeypatch.setattr(
         transports,
         "pinned_client",
@@ -176,7 +176,7 @@ async def test_an_account_starts_two_sign_ins_at_a_time(
         waiting.release()
         await answered.wait()
 
-    monkeypatch.setattr(transports, "resolve_checked", slow)
+    monkeypatch.setattr(addresses, "resolve_checked", slow)
 
     def start() -> asyncio.Task[Any]:
         return asyncio.create_task(

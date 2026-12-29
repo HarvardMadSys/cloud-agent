@@ -29,6 +29,7 @@ from cloud_agent.domain.attempt_rollup_state import (
     encode_time,
 )
 from cloud_agent_shared.runtime_catalog import runtimes_with
+from cloud_agent_shared.trajectory.stages import STAGE
 
 # The runner's normalized event kinds (``cloud_agent_host.runtimes``) read here.
 _TOOL_USE = "tool_use"
@@ -167,8 +168,13 @@ class AttemptStatsAccumulator:
         self._result_usage = UsageTally()
 
     def add(self, event: Mapping[str, Any]) -> None:
-        """Fold one next-sequence event into the attempt state."""
+        """Fold one next-sequence event into the attempt state.
+
+        The stages of a startup are not in it: an attempt's time begins once its sandbox is there.
+        """
         event_type = event.get("event_type")
+        if event_type == STAGE:
+            return
         payload = _payload(event)
         timestamp = _timestamp(event)
         self._record_timestamp(event_type, timestamp)
@@ -631,6 +637,7 @@ def summarize_session_statistics(
 
 def _has_complete_timing(ordered: Sequence[Mapping[str, Any]]) -> bool:
     """Require an observed event span and unambiguous, fully paired tool windows."""
+    ordered = [event for event in ordered if event.get("event_type") != STAGE]
     observed = [event.get("created_at") for event in ordered]
     if len(observed) < 2 or any(not isinstance(ts, datetime) for ts in observed):
         return False

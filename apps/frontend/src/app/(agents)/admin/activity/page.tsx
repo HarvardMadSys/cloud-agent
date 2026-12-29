@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useMemo, useState } from 'react';
 
+import { linkFilter } from '@/components/features/admin/list/listFilters';
 import { ListArea, ListHead, ListStale } from '@/components/features/admin/list/ListHead';
 import { ListTable, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
@@ -23,13 +24,17 @@ import {
   isNarrowed,
   queryFromSelection,
   refreshedWindow,
+  rowsOf,
   selectionFromQuery,
   unfiltered,
   withFilters,
+  withPicked,
   type ActivityLevel,
   type ActivitySelection,
 } from './filters';
 import { Period } from './Period';
+import { TurnsByTime } from './TurnsByTime';
+import { stepName } from './turnSteps';
 import { UserSearch } from './UserSearch';
 
 const VIEWS = [
@@ -88,7 +93,8 @@ interface ListProps {
 
 /** Each task with a matching turn, the one with the newest first. */
 function TaskList({ view, select, onDenied }: ListProps) {
-  const { days, filters, error } = view;
+  const { error } = view;
+  const { days, filters } = rowsOf(view);
   const [refreshKey, setRefreshKey] = useState(0);
   const list = useCursorPages({
     first: useAdminView(sessions, days, filters),
@@ -128,7 +134,8 @@ function TaskList({ view, select, onDenied }: ListProps) {
 
 /** Every matching turn, from every task, newest first. */
 function TurnList({ view, select, onDenied }: ListProps) {
-  const { days, filters, error } = view;
+  const { error } = view;
+  const { days, filters } = rowsOf(view);
   const [refreshKey, setRefreshKey] = useState(0);
   const list = useCursorPages({
     first: useAdminView(turns, days, filters),
@@ -144,20 +151,28 @@ function TurnList({ view, select, onDenied }: ListProps) {
   });
   const rows = list.page?.runs ?? null;
   return (
-    <Listing
-      what="turns"
-      columns={TURN_COLUMNS}
-      rows={rows}
-      rowKey={(run) => run.id}
-      seen={{
-        user_id: (rows ?? []).map((run) => run.user_id),
-        runtime: (rows ?? []).map((run) => run.runtime),
-        model: (rows ?? []).map((run) => run.model),
-        repo: (rows ?? []).flatMap((run) => run.repo ?? []),
-      }}
-      {...{ list, view, select }}
-      onRefresh={() => setRefreshKey((value) => value + 1)}
-    />
+    <>
+      <TurnsByTime
+        view={view}
+        refreshKey={refreshKey}
+        onPick={(picked) => select((current) => withPicked(current, picked))}
+        onDenied={onDenied}
+      />
+      <Listing
+        what="turns"
+        columns={TURN_COLUMNS}
+        rows={rows}
+        rowKey={(run) => run.id}
+        seen={{
+          user_id: (rows ?? []).map((run) => run.user_id),
+          runtime: (rows ?? []).map((run) => run.runtime),
+          model: (rows ?? []).map((run) => run.model),
+          repo: (rows ?? []).flatMap((run) => run.repo ?? []),
+        }}
+        {...{ list, view, select }}
+        onRefresh={() => setRefreshKey((value) => value + 1)}
+      />
+    </>
   );
 }
 
@@ -183,13 +198,23 @@ function Listing<Row>({
   select: Select;
   onRefresh: () => void;
 }) {
-  const { level, filters } = view;
+  const { level, filters, picked } = view;
   const { state } = filters;
   // Every row's user in one lookup, with the rows still to be drawn.
   useAccounts(seen.user_id);
   const change = (next: Parameters<typeof withFilters>[1]) =>
     select((current) => withFilters(current, next));
   const listFilters = useActivityFilters(level, filters, seen, change);
+  if (picked)
+    listFilters.push(
+      linkFilter({
+        key: 'created',
+        // A task is listed for its turns, and may be older than they are.
+        label: level === 'turns' ? 'Created' : 'Turns created',
+        applied: `${stepName(picked)} UTC`,
+        onRemove: () => select((current) => withPicked(current, null)),
+      }),
+    );
   const clear = () => select(() => unfiltered(level));
   return (
     <>

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from pydantic import ValidationError
+from tests.support.storage import partial_storage
 
 from cloud_agent.application.mcp_binding_selection import prepare_bindings
 from cloud_agent.domain.errors import Refused
@@ -76,7 +77,7 @@ async def _prepare(
     store: _Store, *entries: dict[str, Any], require_usable: bool, **kwargs: Any
 ) -> list[dict[str, Any]]:
     return await prepare_bindings(
-        store,  # type: ignore[arg-type]
+        partial_storage(mcp=store),
         [McpBindingInput(**entry) for entry in entries],
         user_id=_OWNER,
         require_usable=require_usable,

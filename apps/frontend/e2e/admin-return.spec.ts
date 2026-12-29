@@ -28,12 +28,20 @@ for (const { name, path, answered } of POLLED) {
   test(`coming back to ${name} reads each of its lists once`, async ({ page }) => {
     await page.clock.install();
     const asked = await routeAdmin(page, () => Promise.resolve());
+    const lists: string[] = [];
+    page.on('request', (request) => {
+      const { pathname, search } = new URL(request.url());
+      // Sandboxes reads one path for its list and for each of the counts over it.
+      if (/^\/api\/(v1\/)?admin\//.test(pathname))
+        lists.push(pathname.endsWith('/sandboxes') ? pathname + search : pathname);
+    });
     await page.goto(path);
     await expect(page.locator('#agents-workspace')).toContainText(answered);
     await expect.poll(() => AHEAD.filter((read) => !asked.includes(read))).toEqual([]);
 
     await setHidden(page, true);
     asked.length = 0;
+    lists.length = 0;
     await page.clock.runFor(150_000);
     expect(asked).toEqual([]);
 
@@ -41,6 +49,6 @@ for (const { name, path, answered } of POLLED) {
     await expect.poll(() => asked.length).toBeGreaterThan(1);
     // Within the shortest pace, so that no second read is due.
     await page.clock.runFor(2_000);
-    expect([...asked].sort()).toEqual([...new Set(asked)].sort());
+    expect([...lists].sort()).toEqual([...new Set(lists)].sort());
   });
 }

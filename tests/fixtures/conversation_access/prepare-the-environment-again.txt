@@ -1,0 +1,86 @@
+== all granted
+answer 200
+turn human succeeded
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+host prepare
+== account withdrawn
+answer 403 Agent access has not been granted for this account.
+turn human succeeded
+== account unknown
+answer 403 Agent access has not been granted for this account.
+turn human succeeded
+== account store silent
+answer 503 Cannot confirm Agent access; try again shortly. (after 5 s)
+turn human succeeded
+log agent_local_directory_unavailable
+log agent_access_unavailable
+== repository renamed
+answer 403 'owner/name' is now 'owner/new-name' on GitHub. Start a new chat with 'owner/new-name'. A chat that started under the old name cannot continue, but its files, changes and terminals stay open.
+turn human succeeded
+github GET /repos/owner/name/installation
+github GET /repositories/7
+github GET /repositories/7/installation
+== repository withheld
+answer 403 'owner' opens 'owner/name' only after its single sign-on. Sign in on GitHub and then connect GitHub again in Settings, under Integrations.
+turn human succeeded
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+== GitHub to reconnect
+answer 403 Repository is not available to this owner
+turn human succeeded
+== connection store silent
+answer 503 repo_access_unavailable: Repository access is temporarily unavailable. Please try again. (after 30 s)
+turn human succeeded
+== on the allowlist
+answer 200
+turn human succeeded
+host prepare
+== no App
+answer 403 Repository is not available to this owner
+turn human succeeded
+== environment store silent
+answer 500 Internal Server Error
+turn human succeeded
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+== environment unreadable
+answer 503 Environment encryption is unavailable. Contact the deployment administrator.
+turn human succeeded
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+== everything lost
+answer 403 Agent access has not been granted for this account.
+turn human succeeded
+== repository lost, account store silent
+answer 503 Cannot confirm Agent access; try again shortly. (after 5 s)
+turn human succeeded
+log agent_local_directory_unavailable
+log agent_access_unavailable
+== team left, GitHub silent
+answer 503 repo_access_unavailable: Repository access is temporarily unavailable. Please try again. (after 30 s)
+turn human succeeded
+github GET /repos/owner/name/installation
+== no repository
+answer 200
+turn human succeeded
+host prepare
+== project: one repository renamed
+answer 403 'owner/name' is now 'owner/new-name' on GitHub. Edit the project 'Shop': replace 'owner/name' with 'owner/new-name', then start a new chat in it. A chat that started under the old name cannot continue, but its files, changes and terminals stay open.
+turn human succeeded
+github GET /repos/owner/name/installation
+github GET /repos/owner/second
+github GET /repos/owner/second/installation
+github GET /repositories/7
+github GET /repositories/7/installation
+== project: one repository silent
+answer 503 repo_access_unavailable: Repository access is temporarily unavailable. Please try again. (after 30 s)
+turn human succeeded
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+github GET /repos/owner/second/installation
+== project: one lost and one silent
+answer 403 Repository is not available to this owner
+turn human succeeded
+github GET /repos/owner/name/installation
+github GET /repos/owner/second/installation
