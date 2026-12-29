@@ -379,8 +379,8 @@ function placement(definition: AdminSettingDefinition): SettingPlacement {
  * tab in search results.
  */
 export const HOSTED_CATEGORIES: ReadonlyMap<string, { tab: string; section: string }> = new Map([
-  ['Agent versions', { tab: 'versions', section: 'Agent versions' }],
   ['Sandbox', { tab: 'sandbox', section: 'Sandbox' }],
+  ['Agent versions', { tab: 'compute', section: 'Compute' }],
   ['CloudLab', { tab: 'compute', section: 'Compute' }],
   ['Model sign-in', { tab: 'models', section: 'Models' }],
   ['Bring your own subscription', { tab: 'models', section: 'Models' }],
@@ -388,10 +388,11 @@ export const HOSTED_CATEGORIES: ReadonlyMap<string, { tab: string; section: stri
 
 /**
  * The keys of the tabs the page adds itself, and of the one that stands in for the categories while
- * they load.
+ * they load. `versions` was one, and now leads to the Agents page (`next.config.js`).
  */
 const PAGE_TABS = new Set([
   'application',
+  'versions',
   ...[...HOSTED_CATEGORIES.values()].map(({ tab }) => tab),
 ]);
 

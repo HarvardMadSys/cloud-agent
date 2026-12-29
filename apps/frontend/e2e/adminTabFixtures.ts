@@ -160,6 +160,13 @@ const ANSWERS: Record<string, unknown> = {
   '/admin/agent/overview/security-checks': answerTo('security', 'many'),
   '/admin/agent/servers': answerTo('servers', 'many'),
   '/admin/agent/runner-hosts': answerTo('hosts', 'many'),
+  '/admin/agent/runtime-upgrades': answerTo('upgrades', 'many'),
+  ...Object.fromEntries(
+    ['claude-code', 'codex'].map((runtime) => [
+      `/admin/agent/runtime-upgrades/${runtime}/versions`,
+      { runtime, versions: [], deprecated: null, error: null },
+    ]),
+  ),
   '/admin/agent/compute-providers': answerTo('providers', 'many'),
   '/admin/agent/compute-connections': answerTo('connections', 'many'),
   '/admin/agent/compute-operations': answerTo('operations', 'many'),
@@ -265,6 +272,7 @@ export const ADMIN_TABS = [
     heading: 'Sandboxes',
     answered: 'Fix the flaky scheduler test 1',
   },
+  { name: 'Agents', path: '/admin/agents', heading: 'Agents', answered: 'Default (2.1.0)' },
   { name: 'Activity', path: '/admin/activity', heading: 'Activity', answered: 'Fixture session 1' },
   { name: 'Measurements', path: '/admin/measurements', heading: 'Measurements', answered: '4,321' },
   {

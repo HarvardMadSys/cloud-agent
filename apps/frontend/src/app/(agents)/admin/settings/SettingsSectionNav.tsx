@@ -58,10 +58,6 @@ export function SettingsSectionNav({
 /** What a section's (i) says, for the sections that have one. */
 const ABOUT = new Map<string, ReactNode>([
   [
-    'versions',
-    'Which version of each agent a new sandbox starts. Existing sessions and their forks keep theirs.',
-  ],
-  [
     'admin-tokens',
     <>
       <p>

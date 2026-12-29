@@ -21,7 +21,6 @@ const SECTION_ORDER = [
   category('Integrations'),
   'compute',
   'sandbox',
-  'versions',
   category('Operations'),
   'admin-tokens',
 ];

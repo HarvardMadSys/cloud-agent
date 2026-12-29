@@ -135,17 +135,14 @@ describe("one server's sandbox settings", () => {
 });
 
 describe('ServerDefaultsNote', () => {
-  it('links to each Settings tab whose values every server shares', () => {
+  it('links to each place whose values every server shares', () => {
     render(<ServerDefaultsNote />);
-    for (const [name, tab] of [
-      ['sandbox defaults', 'sandbox'],
-      ['agent versions', 'versions'],
-      ['compute setup', 'compute'],
+    for (const [name, href] of [
+      ['sandbox defaults', '/admin/settings?tab=sandbox'],
+      ['agent versions', '/admin/agents'],
+      ['compute setup', '/admin/settings?tab=compute'],
     ]) {
-      expect(screen.getByRole('link', { name })).toHaveAttribute(
-        'href',
-        `/admin/settings?tab=${tab}`,
-      );
+      expect(screen.getByRole('link', { name })).toHaveAttribute('href', href);
     }
   });
 });

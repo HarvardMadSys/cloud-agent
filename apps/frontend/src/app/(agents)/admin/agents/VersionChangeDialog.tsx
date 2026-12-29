@@ -1,0 +1,98 @@
+'use client';
+
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+
+import { agentName } from './agentNames';
+import {
+  downloads,
+  isRelease,
+  lacking,
+  lackingLines,
+  versionLabel,
+  type Agent,
+  type VersionChange,
+} from './versions';
+
+const VERBS = { choose: 'Change version', update: 'Update', return: 'Go back' };
+
+function title(agent: Agent, { how, to }: VersionChange): string {
+  const name = agentName(agent.runtime);
+  if (isRelease(agent) && !agent.saved) return `Install ${name} ${to}?`;
+  if (how === 'update') return `Update ${name} to ${to}?`;
+  const version = to || (isRelease(agent) ? 'not installed' : 'its default');
+  return how === 'return'
+    ? `Go back to ${name} ${to || 'default'}?`
+    : `Change ${name} to ${version}?`;
+}
+
+/** The versions new tasks go from and to. */
+function changeText(agent: Agent, to: string): string {
+  const name = agentName(agent.runtime);
+  if (isRelease(agent) && !agent.saved) return `New tasks can then run ${name}.`;
+  if (isRelease(agent) && !to) return `New tasks can then no longer run ${name}.`;
+  return `Now: ${versionLabel(agent, agent.saved)}. New: ${versionLabel(agent, to)}.`;
+}
+
+/**
+ * Every server downloads and checks the release first, and new tasks switch once all of them have
+ * it.
+ */
+function downloadText(agent: Agent, version: string): string {
+  const missing = lacking(agent, version).length || agent.servers.length;
+  const where =
+    missing === 1 ? '1 server downloads and checks' : `${missing} servers download and check`;
+  return `${where} ${version} first. New tasks switch once every server has it.`;
+}
+
+/** Asks before new tasks get another version. */
+export function VersionChangeDialog({
+  agent,
+  change,
+  waitingOn,
+  busy,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  agent: Agent;
+  change: VersionChange;
+  /** Servers not yet on the saved package registry: until they are, nothing can download. */
+  waitingOn: string | null;
+  busy: boolean;
+  error: string | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const downloading = downloads(agent, change);
+  const install = isRelease(agent) && !agent.saved;
+  return (
+    <ConfirmDialog
+      title={title(agent, change)}
+      confirmLabel={install ? 'Install' : VERBS[change.how]}
+      cancelLabel="Cancel"
+      lang="en"
+      waiting={downloading && waitingOn !== null}
+      busy={busy}
+      error={error}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    >
+      <p>{changeText(agent, change.to)}</p>
+      {downloading ? (
+        <p>{downloadText(agent, change.to)}</p>
+      ) : (
+        lackingLines(agent, change.to, true).map((line) => (
+          <p key={line} className="break-words text-status-warning">
+            {line}
+          </p>
+        ))
+      )}
+      {downloading && waitingOn !== null && (
+        <p className="break-words text-status-warning">
+          It waits until every online server uses the saved package registry. Not yet: {waitingOn}.
+        </p>
+      )}
+      <p>Tasks that already started keep their version.</p>
+    </ConfirmDialog>
+  );
+}

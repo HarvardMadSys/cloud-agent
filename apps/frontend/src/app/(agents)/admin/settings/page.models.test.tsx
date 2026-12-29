@@ -44,10 +44,6 @@ vi.mock('@/lib/api/adminArchiveSettings', async (original) => ({
   ...(await original<typeof import('@/lib/api/adminArchiveSettings')>()),
   getSandboxArchiveSettings: vi.fn(async () => null),
 }));
-vi.mock('@/lib/api/adminRuntimeUpgrades', async (original) => ({
-  ...(await original<typeof import('@/lib/api/adminRuntimeUpgrades')>()),
-  getRuntimeUpgrades: vi.fn(async () => ({ runtimes: [] })),
-}));
 vi.mock('@/lib/api/adminOperatorModels', async (original) => ({
   ...(await original<typeof import('@/lib/api/adminOperatorModels')>()),
   listOperatorModelConnections: vi.fn(),

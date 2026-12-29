@@ -107,7 +107,7 @@ for (const [name, viewport] of [
       });
     }
 
-    for (const tab of ['versions', 'sandbox', 'compute'])
+    for (const tab of ['sandbox', 'compute'])
       test(`the ${tab} settings stay where they are as each read answers`, async ({ page }) => {
         const order = readsOf('/admin/settings').reverse();
         await openInTurn(page, `/admin/settings?tab=${tab}`, order, 'few');
@@ -186,6 +186,7 @@ const NAMES = {
   '/admin/users': 'Users',
   '/admin/hosts': 'Servers',
   '/admin/sandboxes': 'Sandboxes',
+  '/admin/agents': 'Agents',
   '/admin/database': 'Database',
   '/admin/settings': 'Settings',
 } satisfies Record<AdminPath, string>;

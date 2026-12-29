@@ -4,7 +4,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRunnerHost, AgentRunnerHostPool } from '@/lib/api/admin';
-import type { RuntimeUpgradeItem } from '@/lib/api/adminRuntimeUpgrades';
 
 import { APIError } from '@/lib/utils/errors';
 
@@ -14,18 +13,12 @@ vi.mock('next/navigation', async () =>
 vi.mock('@/lib/api/admin', () => ({
   getAgentRunnerHosts: vi.fn(),
   setAgentHostSettings: vi.fn(),
-  setAgentRuntimeVersion: vi.fn(),
 }));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
   setAgentAdminSettings: vi.fn(),
 }));
 vi.mock('@/lib/api/compute', async () => (await import('./settingsTestFixtures')).computeApiMock());
-vi.mock('@/lib/api/adminRuntimeUpgrades', () => ({
-  getRuntimeUpgrades: vi.fn(async () => ({ runtimes: [], registry_waiting_on: [] })),
-  getRuntimeVersions: vi.fn(),
-  requestRuntimeUpgrade: vi.fn(),
-}));
 vi.mock('@/lib/api/adminTokens', async () => (await import('./settingsTestFixtures')).tokensMock());
 vi.mock('@/lib/api/adminArchiveSettings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminArchiveSettings')>()),
@@ -33,16 +26,11 @@ vi.mock('@/lib/api/adminArchiveSettings', async (importOriginal) => ({
   updateSandboxArchiveSettings: vi.fn(),
 }));
 
-import { getAgentRunnerHosts, setAgentHostSettings, setAgentRuntimeVersion } from '@/lib/api/admin';
+import { getAgentRunnerHosts, setAgentHostSettings } from '@/lib/api/admin';
 import {
   getSandboxArchiveSettings,
   updateSandboxArchiveSettings,
 } from '@/lib/api/adminArchiveSettings';
-import {
-  getRuntimeUpgrades,
-  getRuntimeVersions,
-  requestRuntimeUpgrade,
-} from '@/lib/api/adminRuntimeUpgrades';
 import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSettings';
 import { getCloudLabDefaults, saveCloudLabDefaults } from '@/lib/api/compute';
 
@@ -51,12 +39,8 @@ import { settingsRead } from './settingsRead';
 import {
   applicationSnapshot,
   hostSettingDefinitions,
-  runtimeUpgrade,
   sandboxArchiveSettings,
-  upgradeProgress,
-  upgrades,
 } from './settingsTestFixtures';
-import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
 import { saveBar } from '@/components/features/admin/values/editingTestHelpers';
 import { applyChanges } from '@/test/reviewedSettings';
 import { deferred } from '@/test/deferred';
@@ -64,7 +48,6 @@ import { followAddressBar } from '../searchParamsTestFixtures';
 
 const list = vi.mocked(getAgentRunnerHosts);
 const setLimit = vi.mocked(setAgentHostSettings);
-const setVersion = vi.mocked(setAgentRuntimeVersion);
 const cloudLabDefaults = {
   project: 'mad-cloudlab',
   duration: 4,
@@ -145,8 +128,6 @@ function submit(control: HTMLElement) {
   if (apply) fireEvent.click(apply);
 }
 
-const applyReview = () => applyChanges(screen.getByRole('dialog', { name: 'Review changes' }));
-
 type SettingsTab = string;
 
 function selectSettingsTab(name: SettingsTab) {
@@ -165,21 +146,10 @@ beforeEach(() => {
   followAddressBar();
   list.mockReset().mockResolvedValue(pool());
   setLimit.mockReset();
-  setVersion.mockReset();
   vi.mocked(getCloudLabDefaults).mockReset().mockResolvedValue({ defaults: cloudLabDefaults });
   vi.mocked(saveCloudLabDefaults).mockReset();
   getArchiveSettings.mockReset().mockResolvedValue(archiveSettings);
   updateArchiveSettings.mockReset();
-  vi.mocked(getRuntimeUpgrades).mockReset().mockResolvedValue(upgrades([]));
-  vi.mocked(getRuntimeVersions)
-    .mockReset()
-    .mockImplementation(async (runtime) => ({
-      runtime,
-      versions: [],
-      deprecated: null,
-      error: null,
-    }));
-  vi.mocked(requestRuntimeUpgrade).mockReset();
   vi.mocked(getAgentAdminSettings).mockReset().mockResolvedValue({
     revision: 1,
     definitions: [],
@@ -217,9 +187,10 @@ describe('settings search', () => {
       act(() => input.focus());
       fireEvent.compositionStart(input);
       const results = searchFor('claude code');
-      expect(
-        within(results).getByRole('button', { name: 'Open Claude Code in Agent versions' }),
-      ).toBeVisible();
+      const result = within(results).getByRole('link', { name: 'Open Claude Code in Agents' });
+      expect(result).toHaveAttribute('href', '/admin/agents#agent-version-claude-code');
+      const opened = vi.fn((event: Event) => event.preventDefault());
+      result.addEventListener('click', opened);
 
       expect(fireEvent.keyDown(input, { key, isComposing, keyCode })).toBe(true);
       expect(input).toHaveValue('claude code');
@@ -234,13 +205,8 @@ describe('settings search', () => {
       expect(
         screen.queryByRole('region', { name: 'Settings search results' }),
       ).not.toBeInTheDocument();
-      if (key === 'Enter') {
-        await waitFor(() => expect(screen.getByLabelText('Claude Code')).toHaveFocus());
-        expect(screen.getByRole('tabpanel', { name: 'Agent versions' })).toBeVisible();
-      } else {
-        expect(input).toHaveFocus();
-        expect(screen.getByRole('tabpanel', { name: 'Sandbox' })).toBeVisible();
-      }
+      expect(opened).toHaveBeenCalledTimes(key === 'Enter' ? 1 : 0);
+      expect(screen.getByRole('tabpanel', { name: 'Sandbox' })).toBeVisible();
     },
   );
 
@@ -321,8 +287,8 @@ describe('settings search', () => {
     expect(searchInput).toHaveFocus();
     expect(searchInput).toHaveValue('claude code');
     expect(
-      within(screen.getByRole('region', { name: 'Settings search results' })).getByRole('button', {
-        name: 'Open Claude Code in Agent versions',
+      within(screen.getByRole('region', { name: 'Settings search results' })).getByRole('link', {
+        name: 'Open Claude Code in Agents',
       }),
     ).toBeVisible();
     expectVisibleSetting(oldTarget);
@@ -410,15 +376,12 @@ describe('settings search', () => {
 describe('polling and account boundaries', () => {
   it('preserves drafts while polling, then updates application status', async () => {
     vi.useFakeTimers();
-    renderSettings('Agent versions');
-    await vi.waitFor(() => expect(screen.getByLabelText('Claude Code')).toBeInTheDocument());
-    chooseOption(screen.getByLabelText('Claude Code'), '2.1.235');
-    selectSettingsTab('Sandbox');
+    renderSettings('Sandbox');
+    await vi.waitFor(() => expect(screen.getByLabelText('Turn time limit')).toBeInTheDocument());
     fireEvent.change(editField('Turn time limit for all servers'), {
       target: { value: '2' },
     });
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(screen.getByLabelText('Claude Code')).toHaveTextContent('2.1.235');
     expect(screen.getByLabelText('Turn time limit for all servers')).toHaveValue(2);
 
     setLimit.mockResolvedValue(pool({ host_settings: { agent_timeout_s: 7200 } }));
@@ -436,54 +399,40 @@ describe('polling and account boundaries', () => {
     expect(screen.getByText('In use on 1 server')).toBeInTheDocument();
   });
 
-  it('waits for Save, sends the choice, takes the returned snapshot, and discards a read that started before the save', async () => {
+  it('takes the snapshot a save returns, and discards a read that started before the save', async () => {
     vi.useFakeTimers();
-    renderSettings('Agent versions');
-    await vi.waitFor(() => expect(screen.getByLabelText('Claude Code')).toBeInTheDocument());
-    let finishPoll!: (value: AgentRunnerHostPool) => void;
-    list.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finishPoll = resolve;
-        }),
-    );
-    await vi.advanceTimersByTimeAsync(30_000);
-    setVersion.mockResolvedValue(pool({ runtime_versions: { 'claude-code': '2.1.235' } }));
-    const select = screen.getByLabelText('Claude Code');
-    chooseOption(select, '2.1.235');
-    expect(setVersion).not.toHaveBeenCalled();
-    submit(select);
+    renderSettings('Sandbox');
+    await vi.waitFor(() => expect(screen.getByLabelText('Turn time limit')).toBeInTheDocument());
+    const poll = deferred<AgentRunnerHostPool>();
+    list.mockReturnValueOnce(poll.promise);
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    setLimit.mockResolvedValue(pool({ host_settings: { agent_timeout_s: 7200 } }));
+    const input = editField('Turn time limit for all servers');
+    fireEvent.change(input, { target: { value: '2' } });
+    expect(setLimit).not.toHaveBeenCalled();
+    submit(input);
     await vi.waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent(
-        'New Claude Code sandboxes use 2.1.235.',
-      ),
+      expect(screen.getByText('Applied on 0 of 1 server')).toBeInTheDocument(),
     );
-    expect(setVersion).toHaveBeenCalledWith('claude-code', '2.1.235');
-    expect(screen.getByLabelText('Claude Code')).toHaveTextContent('2.1.235');
-    expect(
-      within(screen.getByLabelText('Claude Code').closest('form')!).getByRole('button', {
-        name: 'Review change',
-      }),
-    ).toBeDisabled();
-    finishPoll(pool());
-    await vi.advanceTimersByTimeAsync(0);
-    expect(screen.getByLabelText('Claude Code')).toHaveTextContent('2.1.235');
+    expect(setLimit).toHaveBeenCalledWith({ agent_timeout_s: 7200 });
+    await act(async () => poll.resolve(pool()));
+    expect(screen.getByText('Applied on 0 of 1 server')).toBeInTheDocument();
   });
 
   it('keeps the last snapshot on a failed poll and labels the failure', async () => {
     vi.useFakeTimers();
-    renderSettings('Agent versions');
-    await vi.waitFor(() => expect(screen.getByLabelText('Claude Code')).toBeInTheDocument());
+    renderSettings('Sandbox');
+    await vi.waitFor(() => expect(screen.getByLabelText('Turn time limit')).toBeInTheDocument());
     list.mockRejectedValue(new Error('Connection lost'));
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(screen.getByRole('alert')).toHaveTextContent('Connection lost');
-    expect(screen.getByLabelText('Claude Code')).toBeInTheDocument();
+    expect(screen.getByLabelText('Turn time limit')).toBeInTheDocument();
   });
 
   it('clears protected data and stops polling when admin access is revoked', async () => {
     vi.useFakeTimers();
-    renderSettings('Agent versions');
-    await vi.waitFor(() => expect(screen.getByLabelText('Claude Code')).toBeInTheDocument());
+    renderSettings('Sandbox');
+    await vi.waitFor(() => expect(screen.getByLabelText('Turn time limit')).toBeInTheDocument());
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search settings' }), {
       target: { value: 'Claude Code' },
     });
@@ -491,7 +440,7 @@ describe('polling and account boundaries', () => {
     list.mockRejectedValue(new APIError('FORBIDDEN', 'Forbidden', 403));
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(screen.getByText('Admin access required')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Claude Code')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Turn time limit')).not.toBeInTheDocument();
     expect(screen.queryByRole('searchbox', { name: 'Search settings' })).not.toBeInTheDocument();
     expect(
       screen.queryByRole('region', { name: 'Settings search results' }),
@@ -501,287 +450,17 @@ describe('polling and account boundaries', () => {
   });
 
   it('does not apply a pending save after the page closes and opens again', async () => {
-    let finishSave!: (value: AgentRunnerHostPool) => void;
-    setVersion.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finishSave = resolve;
-        }),
-    );
-    const view = renderSettings('Agent versions');
-    const select = await screen.findByLabelText('Claude Code');
-    chooseOption(select, '2.1.235');
-    submit(select);
+    const save = deferred<AgentRunnerHostPool>();
+    setLimit.mockReturnValueOnce(save.promise);
+    const view = renderSettings('Sandbox');
+    const input = await loadedField('Turn time limit for all servers');
+    fireEvent.change(input, { target: { value: '2' } });
+    submit(input);
+    expect(setLimit).toHaveBeenCalledOnce();
     view.unmount();
-    renderSettings('Agent versions');
-    expect(await screen.findByLabelText('Claude Code')).toHaveTextContent(/^Server default/);
-    finishSave(pool({ runtime_versions: { 'claude-code': '2.1.235' } }));
-    await waitFor(() =>
-      expect(screen.getByLabelText('Claude Code')).toHaveTextContent(/^Server default/),
-    );
-    expect(screen.queryByText(/sandboxes use/)).not.toBeInTheDocument();
-  });
-});
-
-describe('agent updates', () => {
-  const listUpdates = vi.mocked(getRuntimeUpgrades);
-  const startUpdate = vi.mocked(requestRuntimeUpgrade);
-
-  const update = (over: Partial<RuntimeUpgradeItem> = {}) =>
-    runtimeUpgrade({
-      runtime: 'claude-code',
-      current_version: '2.1.220',
-      latest_version: '2.1.300',
-      update_available: true,
-      ...over,
-    });
-
-  const downloading = (progress: number) =>
-    update({ update_available: false, upgrade: upgradeProgress({ version: '2.1.300', progress }) });
-
-  it('offers the latest release and shows the dinosaur while every server downloads it', async () => {
-    listUpdates.mockResolvedValue(upgrades([update()]));
-    startUpdate.mockResolvedValue(upgrades([downloading(5)]));
-    renderSettings('Agent versions');
-    const button = await screen.findByRole('button', { name: 'Update to 2.1.300' });
-    listUpdates.mockResolvedValue(upgrades([downloading(5)]));
-    fireEvent.click(button);
-    applyReview();
-    await waitFor(() => expect(startUpdate).toHaveBeenCalledWith('claude-code', '2.1.300'));
-    const bar = await screen.findByRole('progressbar', {
-      name: 'Downloading Claude Code 2.1.300 on every server',
-    });
-    expect(bar).toHaveAttribute('aria-valuenow', '5');
-    expect(screen.queryByRole('button', { name: 'Update to 2.1.300' })).not.toBeInTheDocument();
-  });
-
-  it('reads progress while downloading, then shows the update and refreshes the menu', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    listUpdates.mockResolvedValue(upgrades([downloading(40)]));
-    renderSettings('Agent versions');
-    expect(await screen.findByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
-    const reads = list.mock.calls.length;
-    listUpdates.mockResolvedValue(
-      upgrades([
-        update({
-          current_version: '2.1.300',
-          update_available: false,
-          upgrade: {
-            ...downloading(100).upgrade!,
-            state: 'updated',
-            progress: 100,
-            activated_at: 'x',
-          },
-        }),
-      ]),
-    );
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(3_100);
-    });
-    expect(await screen.findByText('Updated to 2.1.300.')).toBeInTheDocument();
-    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-    await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(reads));
-  });
-
-  it('rolls an update back to the version new chats used before', async () => {
-    listUpdates.mockResolvedValue(
-      upgrades([
-        update({
-          current_version: '2.1.300',
-          update_available: false,
-          upgrade: {
-            ...downloading(100).upgrade!,
-            state: 'updated',
-            progress: 100,
-            previous_version: '2.1.235',
-            activated_at: '2026-10-15T00:05:00Z',
-          },
-        }),
-      ]),
-    );
-    setVersion.mockResolvedValue(pool({ runtime_versions: { 'claude-code': '2.1.235' } }));
-    renderSettings('Agent versions');
-    fireEvent.click(await screen.findByRole('button', { name: 'Roll back to 2.1.235' }));
-    applyReview();
-    await waitFor(() => expect(setVersion).toHaveBeenCalledWith('claude-code', '2.1.235'));
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'New Claude Code sandboxes use 2.1.235 again.',
-    );
-  });
-
-  it('says which server failed and retries the same version', async () => {
-    listUpdates.mockResolvedValue(
-      upgrades([
-        update({
-          update_available: false,
-          upgrade: {
-            ...downloading(0).upgrade!,
-            state: 'failed',
-            error: 'runner-a: npm could not download claude-code 2.1.300',
-          },
-        }),
-      ]),
-    );
-    startUpdate.mockResolvedValue(upgrades([downloading(5)]));
-    renderSettings('Agent versions');
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Updating to 2.1.300 failed; new chats still use 2.1.220. runner-a: npm could not download',
-    );
-    // It never switched, so there is nothing to roll back.
-    expect(screen.queryByRole('button', { name: /Roll back/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    applyReview();
-    await waitFor(() => expect(startUpdate).toHaveBeenCalledWith('claude-code', '2.1.300'));
-    expect(await screen.findByRole('progressbar')).toBeInTheDocument();
-  });
-
-  it('says when a server could not download a chosen version, and retries it', async () => {
-    listUpdates.mockResolvedValue(
-      upgrades([
-        update({
-          current_version: '2.1.235',
-          upgrade: {
-            ...downloading(0).upgrade!,
-            version: '2.1.235',
-            state: 'failed',
-            error: 'runner-b: npm could not download claude-code 2.1.235',
-            activated_at: '2026-10-15T00:05:00Z',
-            kind: 'selection',
-          },
-        }),
-      ]),
-    );
-    startUpdate.mockResolvedValue(upgrades([update({ current_version: '2.1.235' })]));
-    renderSettings('Agent versions');
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Some servers could not download 2.1.235; they start new chats on their own default. ' +
-        'runner-b: npm could not download',
-    );
-    // A chosen version is not an update.
-    expect(screen.queryByRole('button', { name: /Roll back/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    applyReview();
-    await waitFor(() => expect(startUpdate).toHaveBeenCalledWith('claude-code', '2.1.235'));
-  });
-
-  describe('any npm release', () => {
-    const releases = vi.mocked(getRuntimeVersions);
-    const npm = (versions: string[], over: { deprecated?: string; error?: string } = {}) =>
-      releases.mockImplementation(async (runtime) => ({
-        runtime,
-        versions,
-        deprecated: over.deprecated ?? null,
-        error: over.error ?? null,
-      }));
-
-    it('lists releases the servers lack, and downloads one before switching to it', async () => {
-      listUpdates.mockResolvedValue(upgrades([update()]));
-      npm(['2.1.300', '2.1.250', '2.1.235', '2.1.220']);
-      startUpdate.mockResolvedValue(upgrades([downloading(5)]));
-      renderSettings('Agent versions');
-
-      const menu = await screen.findByLabelText('Claude Code');
-      await waitFor(() => expect(optionNames(menu)).toContain('2.1.250'));
-      // What the servers hold, then what npm has besides, newest first.
-      const groups = within(openSelect(menu)).getAllByRole('group');
-      expect(
-        groups.map(
-          (group) => document.getElementById(group.getAttribute('aria-labelledby')!)?.textContent,
-        ),
-      ).toEqual(['On servers', 'Download from npm']);
-      expect(
-        within(groups[1])
-          .getAllByRole('option')
-          .map((option) => option.textContent),
-      ).toEqual(['2.1.300', '2.1.250']);
-      expect(releases).toHaveBeenCalledWith('claude-code', expect.anything());
-
-      chooseOption(menu, '2.1.250');
-      fireEvent.click(screen.getByRole('button', { name: 'Review change' }));
-      expect(screen.getByRole('dialog', { name: 'Review changes' })).toHaveTextContent(
-        '1 server downloads and checks 2.1.250 first; new sandboxes switch once every server has it.',
-      );
-      applyReview();
-
-      await waitFor(() => expect(startUpdate).toHaveBeenCalledWith('claude-code', '2.1.250'));
-      expect(setVersion).not.toHaveBeenCalled();
-      expect(await screen.findByRole('progressbar')).toBeInTheDocument();
-    });
-
-    it('says when npm deprecates the whole package, and when it cannot list releases', async () => {
-      listUpdates.mockResolvedValue(
-        upgrades([
-          update({ runtime: 'pi', current_version: '0.73.1', latest_version: '0.73.1' }),
-          update({ runtime: 'codex', current_version: '0.145.0', latest_version: '0.162.1' }),
-        ]),
-      );
-      const moved = {
-        runtime: 'pi',
-        versions: ['0.73.1', '0.72.1'],
-        deprecated: 'please use @earendil-works/pi-coding-agent instead going forward',
-        error: null,
-      };
-      const unreachable = {
-        runtime: 'codex',
-        versions: [],
-        deprecated: null,
-        error: 'npm answered 503 for @openai/codex',
-      };
-      releases.mockImplementation(async (runtime) => (runtime === 'pi' ? moved : unreachable));
-      list.mockResolvedValue(
-        pool({
-          hosts: [
-            host({
-              runtime_versions: { pi: '0.73.1', codex: '0.145.0' },
-              runtime_versions_available: { pi: ['0.73.1'], codex: ['0.145.0'] },
-            }),
-          ],
-        }),
-      );
-      renderSettings('Agent versions');
-
-      expect(
-        await screen.findByText(
-          'npm marks this package deprecated: please use @earendil-works/pi-coding-agent instead going forward',
-        ),
-      ).toBeInTheDocument();
-      expect(
-        await screen.findByText('Could not list npm releases: npm answered 503 for @openai/codex'),
-      ).toBeInTheDocument();
-      expect(optionNames(screen.getByLabelText('Codex'))).toContain('0.145.0');
-    });
-  });
-
-  it('says when the agent is current, and why it could not check', async () => {
-    listUpdates.mockResolvedValue(
-      upgrades([
-        update({ latest_version: '2.1.220', update_available: false }),
-        update({
-          runtime: 'codex',
-          current_version: '0.145.0',
-          latest_version: null,
-          latest_error: 'could not reach the npm registry: ConnectError',
-          update_available: false,
-        }),
-      ]),
-    );
-    list.mockResolvedValue(
-      pool({
-        hosts: [
-          host({
-            runtime_versions: { 'claude-code': '2.1.220', codex: '0.145.0' },
-            runtime_versions_available: { 'claude-code': ['2.1.220'], codex: ['0.145.0'] },
-          }),
-        ],
-      }),
-    );
-    renderSettings('Agent versions');
-    expect(await screen.findByText('Up to date (latest 2.1.220).')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Could not check for a newer version: could not reach the npm registry: ConnectError',
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Update to/ })).not.toBeInTheDocument();
+    renderSettings('Sandbox');
+    await screen.findByLabelText('Turn time limit');
+    await act(async () => save.resolve(pool({ host_settings: { agent_timeout_s: 7200 } })));
+    expect(screen.queryByText('Applied on 0 of 1 server')).not.toBeInTheDocument();
   });
 });

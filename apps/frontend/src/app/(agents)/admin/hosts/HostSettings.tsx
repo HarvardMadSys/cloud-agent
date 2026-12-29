@@ -270,7 +270,7 @@ export function ServerDefaultsNote() {
         sandbox defaults
       </Link>
       ,{' '}
-      <Link href="/admin/settings?tab=versions" className={SETTINGS_LINK_CLASS}>
+      <Link href="/admin/agents" className={SETTINGS_LINK_CLASS}>
         agent versions
       </Link>{' '}
       and{' '}

@@ -24,9 +24,7 @@ function upgrades(state: string): RuntimeUpgrades {
 }
 
 function show() {
-  return renderHook(() =>
-    useRuntimeUpgrades({ enabled: true, onAccessDenied: vi.fn(), onUpdated: vi.fn() }),
-  );
+  return renderHook(() => useRuntimeUpgrades({ onAccessDenied: vi.fn(), onUpdated: vi.fn() }));
 }
 
 const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));

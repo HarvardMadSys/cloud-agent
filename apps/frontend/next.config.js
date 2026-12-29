@@ -205,7 +205,16 @@ const nextConfig = {
   // browser, and a section the link names is then not scrolled to. Temporary, so that no browser
   // keeps it for good.
   async redirects() {
-    return [{ source: '/settings/usage', destination: '/usage', permanent: false }];
+    return [
+      { source: '/settings/usage', destination: '/usage', permanent: false },
+      // A tab of the settings until it got a page.
+      {
+        source: '/admin/settings',
+        has: [{ type: 'query', key: 'tab', value: 'versions' }],
+        destination: '/admin/agents',
+        permanent: false,
+      },
+    ];
   },
 };
 

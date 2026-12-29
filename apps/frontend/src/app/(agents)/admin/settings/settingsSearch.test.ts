@@ -168,22 +168,22 @@ describe('settings search', () => {
     expect(searchSettingsItems(catalog, 'idle timeout')).toEqual([sandboxIdle, terminalIdle]);
   });
 
-  it('routes host, agent version, archive, and Compute metadata to their controls', () => {
+  it('routes host, agent, archive, and Compute metadata to their controls', () => {
     const catalog = items();
     expect(searchSettingsItems(catalog, 'terminal_max_sessions')).toEqual([
       expect.objectContaining({ tab: 'sandbox', targetId: 'host-setting-terminal_max_sessions' }),
     ]);
     expect(searchSettingsItems(catalog, 'claude code')).toEqual([
-      expect.objectContaining({ tab: 'versions', targetId: 'agent-version-claude-code' }),
+      expect.objectContaining({ href: '/admin/agents#agent-version-claude-code' }),
     ]);
     expect(searchSettingsItems(catalog, 'future agent')).toEqual([
-      expect.objectContaining({ tab: 'versions', targetId: 'agent-version-future-agent' }),
+      expect.objectContaining({ href: '/admin/agents#agent-version-future-agent' }),
     ]);
     expect(searchSettingsItems(catalog, 'npm registry')).toEqual([
       expect.objectContaining({
         applicationKey: 'runtime_registry_url',
-        tab: 'versions',
-        section: 'Agent versions',
+        tab: 'compute',
+        section: 'Compute',
       }),
     ]);
     expect(searchSettingsItems(catalog, 'multipart_part_bytes uploaded')).toEqual([

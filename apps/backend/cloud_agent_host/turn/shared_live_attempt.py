@@ -161,8 +161,7 @@ def runtime_version_unavailable(job: ClaimedJob, backend: SandboxBackend) -> str
             agent = vendor.agent if vendor is not None else job.runtime
             return (
                 f"{agent} is not installed on this server. An admin installs it from "
-                f"Settings → Agent versions, which downloads {release.publisher}'s release "
-                "to every server."
+                f"Admin → Agents, which downloads {release.publisher}'s release to every server."
             )
         return None
     available = (
@@ -178,7 +177,7 @@ def runtime_version_unavailable(job: ClaimedJob, backend: SandboxBackend) -> str
     return (
         f"this attempt is stamped {job.runtime} {version}, which this host does not "
         f"hold (it offers: {', '.join(available) or 'nothing'}). Update the agent to "
-        "that version again from the admin Settings page so this host downloads it, "
+        "that version again from Admin → Agents so this host downloads it, "
         "or choose another version there."
     )
 

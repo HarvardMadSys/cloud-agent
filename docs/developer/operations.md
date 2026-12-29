@@ -143,11 +143,12 @@ Each section of **Sandbox defaults**, **Sandbox archives**, **CloudLab
 defaults**, **Chameleon defaults** and **Auto-scaling** is read-only until you
 choose **Edit**. Change its fields, select **Review changes**, check the current
 and proposed values, then choose **Apply changes**. A row that holds one choice
-has no **Edit**: choose an agent's version under **Agent versions**, or the
-**SSH key** every server signs in with, then **Review change**. **Update**,
-**Install**, **Retry** and **Roll back** open the same review. When the server
-refuses a save, the review stays open and says why; **Back to editing** keeps
-the drafts. Accounts and SSH
+has no **Edit**: choose the **SSH key** every server signs in with, then
+**Review change**. When the server refuses a save, the review stays open and
+says why; **Back to editing** keeps the drafts. **Admin → Agents** holds each
+agent's version for new tasks: a choice in its menu, **Update**, **Install**,
+**Retry** and **Go back** each ask first, and say in that dialog why the server
+refused. Accounts and SSH
 keys, **Server setup**, provided models and the GitHub App are saved when you
 add or change them, without a review.
 
@@ -2355,7 +2356,7 @@ host network rules installed and read back. The equivalent by hand:
 ```bash
 # The image carries exactly the source-reviewed pins, which change together
 # with SHARED_SANDBOX_RUNTIME_PINS. Other agent versions are installed from
-# Admin -> Settings -> Agent versions, without a rebuild.
+# Admin -> Agents, without a rebuild.
 docker build -f deploy/sandbox/Dockerfile.agent-sandbox \
              -t freeinference-cloud-agent-job:latest .
 
@@ -2376,7 +2377,7 @@ sharding.
 | `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. `process` (no isolation) refuses to start unless `AGENT_SANDBOX_ALLOW_UNISOLATED=1` |
 | `AGENT_SANDBOX_IMAGE` | required | Image built from `Dockerfile.agent-sandbox`, or an equivalent deployment-owned image |
 | `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off and `/bin/false` as its script shell, or, for a vendor's release such as Muse Code, `curl`, which fetches only the HTTPS file pinned by digest: under the sandboxes' runtime on `bridge`, and on Docker's default runtime on any other network, which a Kata guest may not be able to use; the scripts and the check run with no network, under the sandboxes' runtime |
-| `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Agent package registry** in Admin → Settings → Agent versions. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
+| `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Agent package registry** in Admin → Settings → Compute. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
 | `AGENT_EGRESS_CHAT_NETWORK_POOL` | required | This deployment's RFC1918 IPv4 pool, one `/29` per active group bridge. Keep it disjoint from every other deployment's pool on the machine (of two that overlap, the host rules refuse the one installed later) and from the host's Docker, VPN and private-service routes |
 | `AGENT_EGRESS_DNS_SERVER` | required | The one IPv4 resolver sandboxes may use, on TCP and UDP 53, and the only exception to the protected ranges. Not loopback, and not inside the pool; see [Choosing the resolver](#choosing-the-resolver) |
 | `AGENT_EGRESS_PROTECTED_CIDRS` | none | Extra IPv4 blocks to refuse on top of the built-in ranges, such as an institution's services on public addresses. It can only add protection. Set the same value on the control plane, whose SSH server and model connection checks and MCP connections refuse these blocks too |
@@ -5256,7 +5257,7 @@ run on something other than the owner's sign-in, which this feature does not
 allow. Grok Build is not updated from Admin: the image pins one release by the
 SHA-256 of each architecture's binary (`deploy/sandbox/install-runtimes.sh`),
 and a new release needs its digests recorded there, with the image's default
-and `SHARED_SANDBOX_RUNTIME_PINS`, in one reviewed change. Agent versions
+and `SHARED_SANDBOX_RUNTIME_PINS`, in one reviewed change. **Admin → Agents**
 offers only the Muse Code and Antigravity releases this deployment pins, each
 by the SHA-256 and size of each architecture's file (`MUSE` and `ANTIGRAVITY`
 in `apps/backend/cloud_agent_shared/runtime_catalog.py`): a new one is a
@@ -5292,7 +5293,7 @@ cannot continue.
 ### Installing Muse Code and Antigravity
 
 No image carries Muse Code or Antigravity, because neither Meta's terms nor
-Google's let one. Under **Admin → Settings → Agent versions**, each one's row
+Google's let one. Under **Admin → Agents**, each one's row
 offers **Install** with the release this deployment pins. Every online server
 then downloads the vendor's file for its architecture over HTTPS (Meta's
 binary, or Google's tarball, of which it keeps only the `antigravity` binary,

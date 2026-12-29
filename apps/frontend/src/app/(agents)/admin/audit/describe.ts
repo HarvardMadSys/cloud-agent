@@ -3,7 +3,7 @@ import { asRecord } from '@/lib/record';
 import { shortId } from '@/lib/shortId';
 
 import { formatSettingValue } from '../hosts/settings';
-import { agentName } from '../settings/AgentVersions';
+import { agentName } from '../agents/agentNames';
 import { countOf } from '../shared';
 
 type Details = Record<string, unknown>;

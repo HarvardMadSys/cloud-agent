@@ -22,6 +22,7 @@ export const ADMIN_SECTION_GROUPS: { name?: string; sections: AdminSection[] }[]
       // The address predates the name; `/admin/servers` redirects here.
       { key: 'servers', label: 'Servers', href: '/admin/hosts' },
       { key: 'sandboxes', label: 'Sandboxes', href: '/admin/sandboxes' },
+      { key: 'agents', label: 'Agents', href: '/admin/agents' },
     ],
   },
   {
@@ -41,6 +42,7 @@ export type AdminSectionKey =
   | 'users'
   | 'servers'
   | 'sandboxes'
+  | 'agents'
   | 'runs'
   | 'activity'
   | 'usage'

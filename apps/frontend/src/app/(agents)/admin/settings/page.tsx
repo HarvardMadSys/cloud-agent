@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import type { AgentRunnerHostPool } from '@/lib/api/admin';
-import { setAgentHostSettings, setAgentRuntimeVersion } from '@/lib/api/admin';
+import { setAgentHostSettings } from '@/lib/api/admin';
 import type { ArchiveBucketRefusal, SandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { archiveBucketRefusal, updateSandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
@@ -19,7 +19,6 @@ import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 
-import AgentVersions, { agentName } from './AgentVersions';
 import {
   ApplicationSettingsCategory,
   ApplicationSettingsEditing,
@@ -38,8 +37,6 @@ import { AdminTokensPanel } from './AdminTokens';
 import ComputeSettings from './ComputeSettings';
 import SandboxArchiveSettingsCard from './SandboxArchiveSettings';
 import { SettingsSearch } from './SettingsSearchPanel';
-import { useRuntimeUpgrades } from './useRuntimeUpgrades';
-import { useRuntimeVersions } from './useRuntimeVersions';
 import {
   EXPECTED_CATEGORIES,
   HOSTED_CATEGORIES,
@@ -72,7 +69,6 @@ import { accessDenied, AdminRequired } from '../shared';
 const OTHER_SETTINGS_TABS = [
   { id: 'compute', label: 'Compute' },
   { id: 'sandbox', label: 'Sandbox' },
-  { id: 'versions', label: 'Agent versions' },
   { id: 'admin-tokens', label: 'Admin tokens' },
 ] as const;
 
@@ -84,25 +80,14 @@ const EXPECTED_TABS = new Set<string | null>([
   ...EXPECTED_CATEGORIES.map(categoryTabKey),
 ]);
 
-type SaveTab = 'versions' | 'sandbox';
-
-type TabMessage = { tab: SaveTab; message: string };
-
 /**
  * One with `bucket` refused a change of the archive bucket, which the archive card says beside the
  * bucket, not the tab.
  */
-type Refusal = TabMessage & { bucket: ArchiveBucketRefusal | null };
+type Refusal = { message: string; bucket: ArchiveBucketRefusal | null };
 
-/**
- * A sandbox setting, the archive card or an agent's version: each keeps the last refusal of its own
- * save.
- */
-function saveSubject(tab: SaveTab, item: string): string {
-  return `${tab}:${item}`;
-}
-
-const ARCHIVE_SAVE = saveSubject('sandbox', 'archive');
+/** The archive card's, beside the sections of the sandbox defaults: each keeps its last refusal. */
+const ARCHIVE_SAVE = 'archive';
 
 /**
  * A refused bucket change made at another revision goes, since the card's draft is then stale or
@@ -235,12 +220,12 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   const [archiveEditorReset, setArchiveEditorReset] = useState(0);
   const [loading, setLoading] = useState(kept.pool === null);
   const [busy, setBusy] = useState(false);
-  // A failed read of the Sandbox and Agent versions settings.
+  // A failed read of the Sandbox settings.
   const [loadError, setLoadError] = useState<string | null>(null);
   // Kept until the same item's next save, or until Cancel discards the draft it answered; reading
   // again or saving something else does not answer it.
   const [refusals, setRefusals] = useState<Record<string, Refusal>>({});
-  const [notice, setNotice] = useState<TabMessage | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const mounted = useMountedRef();
   const writing = useRef(false);
   /** The last read sent, or the last save: an earlier read may hold what was there before it. */
@@ -331,30 +316,6 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
     }
   }, [account, fail, mounted]);
 
-  const updates = useRuntimeUpgrades({
-    enabled: selectedTab === 'versions',
-    onAccessDenied: fail,
-    onUpdated: () => void load(),
-  });
-  // Saving the package registry changes whom an update waits for, so read that at once. The first
-  // revision is the page loading.
-  const settingsRevision = applicationSettings.snapshot?.revision;
-  const seenRevision = useRef(settingsRevision);
-  const reloadUpdates = updates.reload;
-  useEffect(() => {
-    const seen = seenRevision.current;
-    seenRevision.current = settingsRevision;
-    if (seen !== undefined && seen !== settingsRevision && selectedTab === 'versions') {
-      void reloadUpdates();
-    }
-  }, [settingsRevision, selectedTab, reloadUpdates]);
-  const releases = useRuntimeVersions({
-    runtimes: updates.items?.map((item) => item.runtime) ?? [],
-    enabled: selectedTab === 'versions',
-    onAccessDenied: fail,
-    registry: String(applicationSettings.snapshot?.values.runtime_registry_url ?? ''),
-  });
-
   useEffect(() => {
     void load();
   }, [load]);
@@ -366,12 +327,11 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
     setRefusals(({ [subject]: _answered, ...others }) => others);
 
   /**
-   * Saves one reviewed change made on `tab`. The outcome goes back to the review that asked; the
-   * tab also keeps saying a refusal.
+   * Saves one reviewed change of the Sandbox tab. The outcome goes back to the review that asked;
+   * the tab also keeps saying a refusal.
    */
   const save = async <Result,>(
-    tab: SaveTab,
-    item: string,
+    subject: string,
     action: () => Promise<Result>,
     apply: (next: Result) => void,
     message: string | null,
@@ -381,7 +341,6 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
     if (writing.current) return { saved: false };
     writing.current = true;
     setBusy(true);
-    const subject = saveSubject(tab, item);
     forgetRefusal(subject);
     setNotice(null);
     // A poll started before a save must never restore the old value afterwards.
@@ -390,7 +349,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
       const next = await action();
       if (!mounted.current) return { saved: false };
       apply(next);
-      setNotice(message === null ? null : { tab, message });
+      setNotice(message);
       return { saved: true };
     } catch (cause) {
       if (accessDenied(cause)) {
@@ -399,7 +358,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
       }
       const bucket = bucketRefused?.(cause) ?? null;
       const message = bucket?.message ?? getErrorMessage(cause);
-      setRefusals((current) => ({ ...current, [subject]: { tab, message, bucket } }));
+      setRefusals((current) => ({ ...current, [subject]: { message, bucket } }));
       return { saved: false, refusal: message };
     } finally {
       writing.current = false;
@@ -407,26 +366,12 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
     }
   };
 
-  const saveVersion = (runtime: string, version: string | null, message: string) =>
-    save(
-      'versions',
-      runtime,
-      () => setAgentRuntimeVersion(runtime, version),
-      (next) => {
-        setPool(next);
-        // A version chosen by hand withdraws an update.
-        void updates.reload();
-      },
-      message,
-    );
-
   const servers: NamedHost[] = serverInventory(
     pool?.hosts ?? [],
     pool?.execution_profile ?? 'untrusted-kata-v1',
   ).flatMap(({ name, host }) => (host && host.status !== 'disabled' ? [{ name, host }] : []));
   const definitions = pool?.host_setting_definitions ?? [];
-  const showHostStatus = selectedTab === 'versions' || selectedTab === 'sandbox';
-  const versionMenu = runtimeMenu(servers.map(({ host }) => host));
+  const onSandbox = selectedTab === 'sandbox';
   const appliedSettings = new Set(applicationSettings.editor.fields.map(({ key }) => key));
   const searchItems = [
     ...buildSettingsSearchItems({
@@ -434,7 +379,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
       hostDefinitions: definitions,
       runtimes: [
         ...new Set([
-          ...versionMenu.map(([runtime]) => runtime),
+          ...runtimeMenu(servers.map(({ host }) => host)).map(([runtime]) => runtime),
           ...Object.keys(pool?.runtime_versions ?? {}),
         ]),
       ],
@@ -445,6 +390,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   ];
 
   const selectSearchResult = (item: SettingsSearchItem) => {
+    if (item.href !== undefined) return;
     if (item.applicationKey) {
       setSearchTarget(null);
       applicationSettings.revealSetting(item.applicationKey);
@@ -517,7 +463,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
               ) : undefined
             }
           />
-          {showHostStatus && loadError && (
+          {onSandbox && loadError && (
             <RetryNotice
               className={NOTICE}
               message={loadError}
@@ -527,17 +473,17 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
             />
           )}
           {Object.entries(refusals).map(
-            ([subject, { tab, message, bucket }]) =>
-              tab === selectedTab &&
+            ([subject, { message, bucket }]) =>
+              onSandbox &&
               !bucket && (
                 <ErrorText key={subject} role="alert" className={NOTICE}>
                   {message}
                 </ErrorText>
               ),
           )}
-          {notice?.tab === selectedTab && (
+          {onSandbox && notice && (
             <p role="status" className={NOTICE_MUTED}>
-              {notice.message}
+              {notice}
             </p>
           )}
           {/* Keep inactive panels mounted so switching tabs preserves unsaved edits. */}
@@ -590,52 +536,6 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
           </div>
           <div
             role="tabpanel"
-            id="admin-settings-panel-versions"
-            aria-labelledby="admin-settings-tab-versions"
-            hidden={selectedTab !== 'versions'}
-            tabIndex={0}
-          >
-            <CardsLoading when={loading} />
-            {pool && (
-              <AgentVersions
-                menu={versionMenu}
-                servers={servers}
-                selected={pool.runtime_versions ?? {}}
-                busy={busy}
-                onChange={(runtime, version) =>
-                  saveVersion(
-                    runtime,
-                    version || null,
-                    version
-                      ? `New ${agentName(runtime)} sandboxes use ${version}.`
-                      : `New ${agentName(runtime)} sandboxes use each server’s default version.`,
-                  )
-                }
-                updates={updates.items}
-                registryWaitingOn={updates.waitingOn}
-                updateBusy={updates.busy}
-                updateError={updates.error}
-                onUpdate={updates.update}
-                releases={releases}
-                onRollback={(runtime, version) =>
-                  saveVersion(
-                    runtime,
-                    version,
-                    `New ${agentName(runtime)} sandboxes use ${version ?? 'each server’s default version'} again.`,
-                  )
-                }
-              />
-            )}
-            <Below ready={!loading} className={SETTING_GROUP}>
-              <HostedApplicationSettings
-                settings={applicationSettings}
-                tab="versions"
-                selected={selectedTab === 'versions'}
-              />
-            </Below>
-          </div>
-          <div
-            role="tabpanel"
             id="admin-settings-panel-sandbox"
             aria-labelledby="admin-settings-tab-sandbox"
             hidden={selectedTab !== 'sandbox'}
@@ -659,16 +559,13 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                     // No notice: each setting's own line says how far a saved value has reached.
                     onSave={(changes, section) =>
                       save(
-                        'sandbox',
                         `defaults:${section}`,
                         () => setAgentHostSettings(changes),
                         setPool,
                         null,
                       )
                     }
-                    onDiscard={(section) =>
-                      forgetRefusal(saveSubject('sandbox', `defaults:${section}`))
-                    }
+                    onDiscard={(section) => forgetRefusal(`defaults:${section}`)}
                   />
                 ) : (
                   <EmptyState className={NOTICE}>No sandbox settings are available.</EmptyState>
@@ -683,8 +580,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                   focusEditOnMount={archiveEditorReset > 0}
                   onSave={(update) =>
                     save(
-                      'sandbox',
-                      'archive',
+                      ARCHIVE_SAVE,
                       () => updateSandboxArchiveSettings(update),
                       (next) => {
                         setArchiveSettings(next);

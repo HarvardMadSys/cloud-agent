@@ -14,18 +14,12 @@ vi.mock('next/navigation', async () =>
 vi.mock('@/lib/api/admin', () => ({
   getAgentRunnerHosts: vi.fn(),
   setAgentHostSettings: vi.fn(),
-  setAgentRuntimeVersion: vi.fn(),
 }));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
   setAgentAdminSettings: vi.fn(),
 }));
 vi.mock('@/lib/api/compute', async () => (await import('./settingsTestFixtures')).computeApiMock());
-vi.mock('@/lib/api/adminRuntimeUpgrades', () => ({
-  getRuntimeUpgrades: vi.fn(async () => ({ runtimes: [], registry_waiting_on: [] })),
-  getRuntimeVersions: vi.fn(),
-  requestRuntimeUpgrade: vi.fn(),
-}));
 vi.mock('@/lib/api/adminTokens', async () => (await import('./settingsTestFixtures')).tokensMock());
 vi.mock('@/lib/api/adminArchiveSettings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminArchiveSettings')>()),
@@ -33,21 +27,15 @@ vi.mock('@/lib/api/adminArchiveSettings', async (importOriginal) => ({
   updateSandboxArchiveSettings: vi.fn(),
 }));
 
-import { getAgentRunnerHosts, setAgentHostSettings, setAgentRuntimeVersion } from '@/lib/api/admin';
+import { getAgentRunnerHosts, setAgentHostSettings } from '@/lib/api/admin';
 import {
   getSandboxArchiveSettings,
   updateSandboxArchiveSettings,
 } from '@/lib/api/adminArchiveSettings';
-import {
-  getRuntimeUpgrades,
-  getRuntimeVersions,
-  requestRuntimeUpgrade,
-} from '@/lib/api/adminRuntimeUpgrades';
 import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSettings';
 import { getCloudLabDefaults, saveCloudLabDefaults } from '@/lib/api/compute';
 
 import { categoryTabKey } from './settingsOrganization';
-import { openAbout } from '../aboutTestFixtures';
 import AdminSettingsPage from './page';
 import { settingsRead } from './settingsRead';
 import {
@@ -55,9 +43,8 @@ import {
   hostSettingDefinitions,
   resourceDefinitions,
   sandboxArchiveSettings,
-  upgrades,
 } from './settingsTestFixtures';
-import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { chooseOption } from '@/components/ui/__tests__/select';
 
 import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { deferred } from '@/test/deferred';
@@ -65,7 +52,6 @@ import { followAddressBar } from '../searchParamsTestFixtures';
 
 const list = vi.mocked(getAgentRunnerHosts);
 const setLimit = vi.mocked(setAgentHostSettings);
-const setVersion = vi.mocked(setAgentRuntimeVersion);
 const cloudLabDefaults = {
   project: 'mad-cloudlab',
   duration: 4,
@@ -173,21 +159,10 @@ beforeEach(() => {
   followAddressBar();
   list.mockReset().mockResolvedValue(pool());
   setLimit.mockReset();
-  setVersion.mockReset();
   vi.mocked(getCloudLabDefaults).mockReset().mockResolvedValue({ defaults: cloudLabDefaults });
   vi.mocked(saveCloudLabDefaults).mockReset();
   getArchiveSettings.mockReset().mockResolvedValue(archiveSettings);
   updateArchiveSettings.mockReset();
-  vi.mocked(getRuntimeUpgrades).mockReset().mockResolvedValue(upgrades([]));
-  vi.mocked(getRuntimeVersions)
-    .mockReset()
-    .mockImplementation(async (runtime) => ({
-      runtime,
-      versions: [],
-      deprecated: null,
-      error: null,
-    }));
-  vi.mocked(requestRuntimeUpgrade).mockReset();
   vi.mocked(getAgentAdminSettings).mockReset().mockResolvedValue({
     revision: 1,
     definitions: [],
@@ -212,14 +187,6 @@ describe('admin Settings', () => {
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'Application',
     ]);
-    selectSettingsTab('Agent versions');
-    expect(screen.getByRole('heading', { name: 'Agent versions' })).toBeVisible();
-    expect(screen.queryByLabelText('New sandbox location')).not.toBeInTheDocument();
-    expect(screen.queryByText('Runtime settings')).not.toBeInTheDocument();
-    expect(openAbout('Agent versions')).toHaveTextContent(
-      'Existing sessions and their forks keep theirs.',
-    );
-    expect(screen.queryByText(/EXTRA_VERSIONS/)).not.toBeInTheDocument();
     selectSettingsTab('Sandbox');
     expect(screen.getByRole('heading', { name: 'Sandbox' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Sandbox archives' })).toBeVisible();
@@ -235,11 +202,8 @@ describe('admin Settings', () => {
     expect(window.location.hash).toBe('#details');
     const project = await screen.findByLabelText('CloudLab project');
     fireEvent.change(project, { target: { value: 'draft-project' } });
-    act(() => window.history.replaceState(null, '', '/admin/settings?tab=versions'));
-    expect(screen.getByRole('tab', { name: 'Agent versions' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    act(() => window.history.replaceState(null, '', '/admin/settings?tab=sandbox'));
+    expect(screen.getByRole('tab', { name: 'Sandbox' })).toHaveAttribute('aria-selected', 'true');
     act(() => window.history.replaceState(null, '', '/admin/settings?tab=compute'));
     expect(screen.getByRole('tabpanel', { name: 'Compute' })).toBeVisible();
     expect(screen.getByLabelText('CloudLab project')).toHaveValue('draft-project');
@@ -248,7 +212,7 @@ describe('admin Settings', () => {
     expect(getCloudLabDefaults).toHaveBeenCalledTimes(1);
   });
 
-  it('preserves unsaved application, version, and sandbox drafts when switching tabs', async () => {
+  it('preserves unsaved application and sandbox drafts when switching tabs', async () => {
     vi.mocked(getAgentAdminSettings).mockResolvedValue({
       revision: 1,
       definitions: [
@@ -269,8 +233,6 @@ describe('admin Settings', () => {
     fireEvent.change(await loadedField('Application name'), {
       target: { value: 'My agent' },
     });
-    selectSettingsTab('Agent versions');
-    chooseOption(await screen.findByLabelText('Claude Code'), '2.1.235');
     selectSettingsTab('Sandbox');
     fireEvent.change(await loadedField('Turn time limit for all servers'), {
       target: { value: '2' },
@@ -279,26 +241,21 @@ describe('admin Settings', () => {
     selectSettingsTab('General');
     expect(screen.getByLabelText('Application name')).toHaveValue('My agent');
     expect(saveBar()).toHaveTextContent('1 unsaved change');
-    selectSettingsTab('Agent versions');
-    expect(screen.getByLabelText('Claude Code')).toHaveTextContent('2.1.235');
     selectSettingsTab('Sandbox');
     expect(screen.getByLabelText('Turn time limit for all servers')).toHaveValue(2);
     expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
     expect(list).toHaveBeenCalledTimes(1);
     expect(setAgentAdminSettings).not.toHaveBeenCalled();
-    expect(setVersion).not.toHaveBeenCalled();
     expect(setLimit).not.toHaveBeenCalled();
   });
 
   it('recovers from an initial read failure without claiming the settings are empty', async () => {
     list.mockRejectedValueOnce(new Error('Service unavailable'));
-    renderSettings('Agent versions');
+    renderSettings('Sandbox');
     expect(await screen.findByRole('alert')).toHaveTextContent('Service unavailable');
-    expect(
-      screen.queryByText('No server has reported available versions yet.'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText('No sandbox settings are available.')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await screen.findByLabelText('Claude Code');
+    await screen.findByLabelText('Turn time limit');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -327,7 +284,7 @@ describe('application category tabs', () => {
     renderSettings();
     await settingsRead();
     const tablist = screen.getByRole('navigation', { name: 'Settings sections' });
-    const fixed = ['Compute', 'Sandbox', 'Agent versions', 'Admin tokens'];
+    const fixed = ['Compute', 'Sandbox', 'Admin tokens'];
     const names = ['General', 'Accounts', ...fixed, 'Future / category ✓'];
     expect(
       within(tablist)
@@ -389,7 +346,7 @@ describe('application category tabs', () => {
     move('ArrowRight', 'General');
     move('ArrowUp', 'Future / category ✓');
     move('ArrowLeft', 'Admin tokens');
-    move('ArrowLeft', 'Agent versions');
+    move('ArrowLeft', 'Sandbox');
     move('Home', 'General');
     move('ArrowDown', 'Accounts');
   });
@@ -594,80 +551,6 @@ describe('application category tabs', () => {
     expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
     expect(setAgentAdminSettings).toHaveBeenCalledTimes(1);
     expect(screen.queryByLabelText('Application name')).not.toBeInTheDocument();
-  });
-});
-
-describe('agent versions', () => {
-  it('offers the server default before every version the pool holds', async () => {
-    renderSettings('Agent versions');
-    const select = await screen.findByLabelText('Claude Code');
-    expect(optionNames(select)).toEqual(['Server default (2.1.220)', '2.1.220', '2.1.235']);
-    expect(select).toHaveTextContent(/^Server default/);
-    expect(
-      within(select.closest('form')!).getByRole('button', { name: 'Review change' }),
-    ).toBeDisabled();
-  });
-
-  it('explains an unavailable menu without hiding the section', async () => {
-    list.mockResolvedValue(pool({ hosts: [host({ runtime_versions_available: null })] }));
-    renderSettings('Agent versions');
-    await screen.findByText('No server has reported available versions yet.');
-    expect(screen.getByRole('heading', { name: 'Agent versions' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Claude Code')).not.toBeInTheDocument();
-    const inventory = screen.getByRole('table', {
-      name: 'Agent versions installed on each server',
-    });
-    expect(inventory).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Installed versions' })).toBeVisible();
-    const row = within(inventory).getByRole('row', {
-      name: 'runner-a Claude Code 2.1.220 Not reported',
-    });
-    expect(within(row).getByText('2.1.220')).toBeVisible();
-  });
-
-  it('keeps an unavailable saved version visible and lets the admin clear it', async () => {
-    list.mockResolvedValue(pool({ hosts: [], runtime_versions: { 'claude-code': '2.1.235' } }));
-    setVersion.mockResolvedValue(pool({ hosts: [] }));
-    renderSettings('Agent versions');
-    const select = await screen.findByLabelText('Claude Code');
-    expect(select).toHaveTextContent('2.1.235');
-    expect(screen.getByText('2.1.235 (unavailable)')).toBeInTheDocument();
-    chooseOption(select, /^Server default/);
-    submit(select);
-    await waitFor(() => expect(setVersion).toHaveBeenCalledWith('claude-code', null));
-  });
-
-  it('names a server that lacks the chosen version, before and after Save', async () => {
-    const lacking = host({
-      host: 'runner-b',
-      runtime_versions_available: { 'claude-code': ['2.1.220'] },
-    });
-    list.mockResolvedValue(pool({ hosts: [host(), lacking] }));
-    setVersion.mockResolvedValue(
-      pool({ hosts: [host(), lacking], runtime_versions: { 'claude-code': '2.1.235' } }),
-    );
-    renderSettings('Agent versions');
-    const select = await screen.findByLabelText('Claude Code');
-    expect(screen.queryByText(/Not on runner-b/)).not.toBeInTheDocument();
-    chooseOption(select, '2.1.235');
-    expect(
-      screen.getByText('Not on runner-b: new sandboxes there would use 2.1.220.'),
-    ).toBeInTheDocument();
-    submit(select);
-    expect(
-      await screen.findByText('Not on runner-b: new sandboxes there use 2.1.220.'),
-    ).toBeInTheDocument();
-  });
-
-  it('says when the servers do not agree on a default', async () => {
-    list.mockResolvedValue(
-      pool({
-        hosts: [host(), host({ host: 'runner-b', runtime_versions: { 'claude-code': '2.1.235' } })],
-      }),
-    );
-    renderSettings('Agent versions');
-    const select = await screen.findByLabelText('Claude Code');
-    expect(optionNames(select)[0]).toBe('Server default (varies by server)');
   });
 });
 

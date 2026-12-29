@@ -694,8 +694,8 @@ msgid "`runtime_upgrades`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "Agent CLI updates started from the admin Settings page"
-msgstr "从管理员设置页面发起的 Agent CLI 升级"
+msgid "Agent CLI updates started from Admin → Agents"
+msgstr "从 Admin → Agents 发起的 Agent CLI 升级"
 
 #: ../developer/code-structure.md
 msgid "`integrations`, `mcp`, `session`"

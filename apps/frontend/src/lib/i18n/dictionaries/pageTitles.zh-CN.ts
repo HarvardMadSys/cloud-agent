@@ -7,6 +7,7 @@ export const pageTitlesZhCN: Record<keyof typeof pageTitlesEn, string> = {
   'pageTitle.admin.users': '用户 · 管理后台',
   'pageTitle.admin.servers': '服务器 · 管理后台',
   'pageTitle.admin.sandboxes': '沙箱 · 管理后台',
+  'pageTitle.admin.agents': 'Agent · 管理后台',
   'pageTitle.admin.activity': '活动 · 管理后台',
   'pageTitle.admin.usage': '用量 · 管理后台',
   'pageTitle.admin.measurements': '测量 · 管理后台',

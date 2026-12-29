@@ -10,9 +10,8 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
 
 import { useAgainAfterChange } from '../adminKept';
-import { runtimeUpgrades } from '../reads/settings';
+import { runtimeUpgrades } from '../reads/agents';
 import { accessDenied } from '../shared';
-import type { ReviewOutcome } from './ReviewChangesDialog';
 
 const DOWNLOADING_POLL_MS = 3_000;
 const IDLE_POLL_MS = 60_000;
@@ -21,12 +20,10 @@ const IDLE_POLL_MS = 60_000;
  * `onUpdated` is called when an update finishes, because that switches the version new chats use.
  */
 export function useRuntimeUpgrades({
-  enabled,
   onAccessDenied,
   onUpdated,
 }: {
-  enabled: boolean;
-  onAccessDenied: (cause: unknown) => void;
+  onAccessDenied: () => void;
   onUpdated: () => void;
 }) {
   const account = useSignedInAccount();
@@ -35,7 +32,6 @@ export function useRuntimeUpgrades({
   const [items, setItems] = useState<RuntimeUpgradeItem[] | null>(kept?.runtimes ?? null);
   const [waitingOn, setWaitingOn] = useState<string[]>(kept?.registry_waiting_on ?? []);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   /** The last read or request sent. An earlier read's answer is not taken. */
   const latest = useRef(0);
   /** The read in flight. */
@@ -63,7 +59,7 @@ export function useRuntimeUpgrades({
 
   const fail = useCallback((cause: unknown) => {
     if (accessDenied(cause)) {
-      callbacks.current.onAccessDenied(cause);
+      callbacks.current.onAccessDenied();
     } else {
       setError(getErrorMessage(cause));
     }
@@ -87,34 +83,23 @@ export function useRuntimeUpgrades({
   const downloading = items?.some((item) => item.upgrade?.state === 'downloading') ?? false;
 
   useEffect(() => {
-    if (enabled) void load();
-  }, [enabled, load]);
-  useAgainAfterChange(() => void load(), enabled);
+    void load();
+  }, [load]);
+  useAgainAfterChange(() => void load());
 
   const pace = downloading ? DOWNLOADING_POLL_MS : IDLE_POLL_MS;
-  usePoll(() => (awaitsRead(reading.current) ? undefined : load()), enabled ? pace : null);
+  usePoll(() => (awaitsRead(reading.current) ? undefined : load()), pace);
 
+  /** Starts the download on every server. */
   const update = useCallback(
-    async (runtime: string, version: string): Promise<ReviewOutcome> => {
-      setBusy(true);
-      setError(null);
+    async (runtime: string, version: string) => {
       // A poll started before the request must not paint the old state after it.
       latest.current += 1;
-      try {
-        const next = await requestRuntimeUpgrade(runtime, version);
-        if (mounted.current) adopt(next);
-        return { saved: true };
-      } catch (cause) {
-        if (mounted.current) fail(cause);
-        return accessDenied(cause)
-          ? { saved: false }
-          : { saved: false, refusal: getErrorMessage(cause) };
-      } finally {
-        setBusy(false);
-      }
+      const next = await requestRuntimeUpgrade(runtime, version);
+      if (mounted.current) adopt(next);
     },
-    [adopt, fail, mounted],
+    [adopt, mounted],
   );
 
-  return { items, waitingOn, error, busy, update, reload: load };
+  return { items, waitingOn, error, update, reload: load };
 }

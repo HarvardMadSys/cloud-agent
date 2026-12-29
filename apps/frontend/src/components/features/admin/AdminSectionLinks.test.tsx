@@ -23,6 +23,7 @@ describe('AdminSectionLinks', () => {
       'Audit log',
       'Servers',
       'Sandboxes',
+      'Agents',
       'Activity',
       'Measurements',
       'Database',
@@ -31,6 +32,7 @@ describe('AdminSectionLinks', () => {
     expect(labels(within(nav).getByRole('group', { name: 'Infrastructure' }))).toEqual([
       'Servers',
       'Sandboxes',
+      'Agents',
     ]);
     expect(labels(within(nav).getByRole('group', { name: 'Diagnostics' }))).toEqual([
       'Activity',

@@ -1,4 +1,4 @@
-"""Updating an agent CLI from the admin Settings page.
+"""Updating an agent CLI from the admin Agents page.
 
 An update stores a target, every host downloads and checks it, and the heartbeat that
 reports the last host ready switches new chats over. This module asks the registry what

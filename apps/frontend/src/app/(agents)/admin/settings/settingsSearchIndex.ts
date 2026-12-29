@@ -2,8 +2,8 @@ import type { HostSettingDefinition } from '@/lib/api/admin';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import type { Translator } from '@/lib/i18n/translate';
 
+import { agentName } from '../agents/agentNames';
 import { isAdvancedHostSetting } from '../hosts/HostSettings';
-import { agentName } from './AgentVersions';
 import {
   HOSTED_CATEGORIES,
   applicationCategory,
@@ -13,19 +13,21 @@ import {
 } from './settingsOrganization';
 import { GOVERNING_SEARCH_KEYWORDS } from './settingsVisibility';
 
-export interface SettingsSearchItem {
+/** Where a result leads: a setting of a tab, or another page of the console. */
+type SearchPlace =
+  | { tab: string; targetId: string; applicationKey?: string; href?: undefined }
+  | { href: string; tab?: undefined; targetId?: undefined; applicationKey?: undefined };
+
+export type SettingsSearchItem = SearchPlace & {
   id: string;
   label: string;
   description: string;
   section: string;
   /** Its name as a search result, for an item whose words follow the interface's language. */
   opens?: string;
-  tab: string;
-  targetId: string;
-  applicationKey?: string;
   keywords?: string[];
   lang?: string;
-}
+};
 
 interface StaticSearchField {
   key: string;
@@ -275,11 +277,10 @@ export function buildSettingsSearchItems({
     ...runtimes.map((runtime) => ({
       id: `runtime:${runtime}`,
       label: agentName(runtime),
-      description: 'Choose the default version for each agent.',
-      section: 'Agent versions',
-      tab: 'versions',
-      targetId: `agent-version-${runtime}`,
-      keywords: [runtime],
+      description: 'Choose the version for new tasks.',
+      section: 'Agents',
+      href: `/admin/agents#agent-version-${runtime}`,
+      keywords: [runtime, 'agent versions', 'update'],
     })),
     ...(archiveAvailable
       ? staticItems(ARCHIVE_FIELDS, 'archive', 'Sandbox archives', 'sandbox')

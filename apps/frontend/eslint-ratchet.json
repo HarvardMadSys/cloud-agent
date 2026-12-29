@@ -72,10 +72,6 @@
       "rules": { "complexity": ["error", 23] }
     },
     {
-      "files": ["src/app/(agents)/admin/settings/AgentVersions.tsx"],
-      "rules": { "complexity": ["error", 24] }
-    },
-    {
       "files": ["src/app/(agents)/admin/hosts/CapacityPanel.tsx", "src/lib/api/agentChanges.ts"],
       "rules": { "complexity": ["error", 25] }
     },
@@ -92,7 +88,7 @@
     },
     {
       "files": ["src/app/(agents)/admin/settings/page.tsx"],
-      "rules": { "complexity": ["error", 29] }
+      "rules": { "complexity": ["error", 25] }
     },
     {
       "files": [
