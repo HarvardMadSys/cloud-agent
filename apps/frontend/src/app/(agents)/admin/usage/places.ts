@@ -1,7 +1,7 @@
 // The page's figures and its outline, laid out alike.
 
-/** The line that says what is not final, or its room. */
-export const UNDER_FIGURES = 'flex min-h-9 items-center';
+/** The line that says what is not final and what has no price, or its room. */
+export const UNDER_FIGURES = 'flex min-h-9 flex-wrap items-center gap-x-4 py-2';
 
 /** Side by side where each has the room for its columns. */
 export const RANKINGS =

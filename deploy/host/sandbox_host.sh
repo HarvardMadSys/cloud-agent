@@ -214,7 +214,7 @@ validate_retained_config() {
   for default_pin in CLAUDE_CODE_VERSION CODEX_VERSION PI_VERSION OPENCODE_VERSION KILO_VERSION GROK_VERSION; do
     configured_pin="$(env_or_dotenv "$default_pin")"
     [[ -z "$configured_pin" ]] || die \
-      "$default_pin is a source-level shared protocol pin, not a host override. Remove it from this host's configuration. To change the default, update the Dockerfile and SHARED_SANDBOX_RUNTIME_PINS together in a reviewed change; to run another version of an agent, update it from Admin -> Settings -> Agent versions."
+      "$default_pin is a source-level shared protocol pin, not a host override. Remove it from this host's configuration. To change the default, update the Dockerfile and SHARED_SANDBOX_RUNTIME_PINS together in a reviewed change; to run another version of an agent, update it from Admin -> Agents."
   done
 
   # The runner's own vocabulary is wider, so a value only one side knows is

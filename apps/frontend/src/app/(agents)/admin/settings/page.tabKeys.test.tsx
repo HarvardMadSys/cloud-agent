@@ -28,10 +28,6 @@ vi.mock('@/lib/api/adminArchiveSettings', async (original) => ({
   ...(await original<typeof import('@/lib/api/adminArchiveSettings')>()),
   getSandboxArchiveSettings: vi.fn(async () => null),
 }));
-vi.mock('@/lib/api/adminRuntimeUpgrades', async (original) => ({
-  ...(await original<typeof import('@/lib/api/adminRuntimeUpgrades')>()),
-  getRuntimeUpgrades: vi.fn(async () => ({ runtimes: [] })),
-}));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -62,7 +58,6 @@ describe('settings tab keys', () => {
       Accounts: 'accounts',
       Compute: 'compute',
       Sandbox: 'sandbox',
-      'Agent versions': 'versions',
       'Admin tokens': 'admin-tokens',
       'Future / category ✓': 'future-category',
     });

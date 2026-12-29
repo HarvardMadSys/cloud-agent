@@ -11,7 +11,7 @@ import { adminSandboxHref } from '../adminLinks';
 import { ServerName } from '../serverName';
 import { EMPTY_VALUE, DETAIL_LINK as LINK, ID_LINK } from '../console';
 import { TimeWithUtc } from '../shared';
-import { agentName } from '../settings/AgentVersions';
+import { agentName } from '../agents/agentNames';
 import { WorkplaceFact } from '../workplace';
 
 /** What keeps the sandbox apart from its server. */

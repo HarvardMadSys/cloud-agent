@@ -14,11 +14,11 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.exceptions import RequestValidationError
 
-from cloud_agent.api._model_relay_charges import Charge, report, write_charge
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute, encodable_422
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import error_detail
+from cloud_agent.application.operator_model_charges import Charge, report, write_charge
 from cloud_agent.application.prompt_rewrite import (
     RewriteLimiter,
     RewriteUse,

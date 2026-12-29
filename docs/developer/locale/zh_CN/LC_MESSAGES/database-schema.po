@@ -640,10 +640,10 @@ msgid ""
 "or a link to the deployment's sign-in provider. An identifier belongs to "
 "one account, and an account has at most one of each kind. `owner_proven` "
 "is false for a provider link a model setup made, until the owner signs in "
-"with it (added in `0201_linked_model_accounts.py`)."
+"with it (added in `0202_linked_model_accounts.py`)."
 msgstr ""
 "登录某个账号的一种方式：邮箱、登录名、手机号，或者与部署的登录服务商的关联。一个标识只属于一个账号，每个账号每种方式最多一个。服务商关联由模型设置建立时，`owner_proven`"
-" 为 false，直到所有者用它登录（在 `0201_linked_model_accounts.py` 中添加）。"
+" 为 false，直到所有者用它登录（在 `0202_linked_model_accounts.py` 中添加）。"
 
 #: ../developer/database-schema.md
 msgid "`agent_local_password_credentials`"
@@ -1214,8 +1214,8 @@ msgstr ""
 "之前运行的所有轮次都是如此。来自两台机器的时间能对得多准，取决于这两台机器的时钟。"
 
 #: ../developer/database-schema.md
-msgid "An attempt's trajectory is a log of records and the spans they add up to. The log is the source: a span is written in the transaction that stores its records, by the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from them. Both are written in the transaction that stores the attempt's events in `agent_job_events`, or its resource report in the three tables below. An attempt whose log would lack something has none while it runs. Once it is over, a worker makes the log that it lacks from those tables. No page reads the trajectory's two tables yet."
-msgstr "一次 attempt 的轨迹由记录（record）组成的日志和这些记录合成的 span 构成。日志是数据来源：span 按 `cloud_agent_shared/trajectory/spans.py` 中的规则，在保存其记录的同一个事务中写入，也可以由这些记录重新生成。两张表都在把 attempt 的事件存入 `agent_job_events`（或把它的资源报告存入下面三张表）的同一个事务中写入。如果日志会缺少内容，该 attempt 在运行期间就没有日志；它结束之后，后台任务会根据那些表补上所缺的日志。目前还没有页面读取轨迹的这两张表。"
+msgid "An attempt's trajectory is a log of records and the spans they add up to. The log is the source: a span is written in the transaction that stores its records, by the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from them. Both are written in the transaction that stores the attempt's events in `agent_job_events`, or its resource report in the three tables below. An attempt whose log would lack something has none while it runs. Once it is over, a worker makes the log that it lacks from those tables."
+msgstr "一次 attempt 的轨迹由记录（record）组成的日志和这些记录合成的 span 构成。日志是数据来源：span 按 `cloud_agent_shared/trajectory/spans.py` 中的规则，在保存其记录的同一个事务中写入，也可以由这些记录重新生成。两张表都在把 attempt 的事件存入 `agent_job_events`（或把它的资源报告存入下面三张表）的同一个事务中写入。如果日志会缺少内容，该 attempt 在运行期间就没有日志；它结束之后，后台任务会根据那些表补上所缺的日志。"
 
 #: ../developer/database-schema.md
 msgid "`agent_records`"
@@ -2092,12 +2092,12 @@ msgid ""
 " issued a key. Where the provider also signs people in, `identity_key` is "
 "the account there that the handle stands for, and `connection_id` the "
 "connection the last setup saved (both added in "
-"`0201_linked_model_accounts.py`)."
+"`0202_linked_model_accounts.py`)."
 msgstr ""
 "在会自己创建账号的服务商那里代表某个所有者的随机 "
 "handle：在所有者第一次一键设置时生成，之后原样发送，让服务商回到它创建的那个账号。`claimed_until` "
 "是所有者的设置占用，防止同时进行的两次设置各自被签发一个密钥。如果该服务商也用于登录，`identity_key` 是 handle "
-"所代表的账号，`connection_id` 是上一次设置保存的连接（两者都在 `0201_linked_model_accounts.py` "
+"所代表的账号，`connection_id` 是上一次设置保存的连接（两者都在 `0202_linked_model_accounts.py` "
 "中添加）。"
 
 #: ../developer/database-schema.md

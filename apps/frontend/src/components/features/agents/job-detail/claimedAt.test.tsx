@@ -41,7 +41,6 @@ function timing(job_id: string, claims: number[]): AgentTrajectoryJobTimingApi {
       started_at: at(claim).toISOString(),
       duration_ms: 60_000,
       tool_time_ms: null,
-      tool_calls_truncated: false,
       tool_timing_exact: false,
     })),
   };

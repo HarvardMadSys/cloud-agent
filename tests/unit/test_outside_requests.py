@@ -23,7 +23,6 @@ from fastapi import FastAPI
 
 from cloud_agent.accounts.captcha import verify_captcha
 from cloud_agent.accounts.tencent_cloud import call_tencent_cloud
-from cloud_agent.api import github_relay, model_relay
 from cloud_agent.api.admin_database import pgadmin_client
 from cloud_agent.application.github_app_manifest import convert_code
 from cloud_agent.application.model_connection_check import discover_listing
@@ -40,6 +39,8 @@ from cloud_agent.providers.compute.sandbox_image import pin_sandbox_image
 from cloud_agent.providers.compute.sandbox_provenance import SandboxProvenance
 from cloud_agent.providers.weather import current_weather
 from cloud_agent.providers.web_search import search
+from cloud_agent.relays.github import relay as github_relay
+from cloud_agent.relays.model import relay as model_relay
 from cloud_agent.settings import reset_settings
 from cloud_agent.skills.imports import fetch_github_skill
 from cloud_agent.source_control.github_app import AppConfig, GitHubAppCredentials

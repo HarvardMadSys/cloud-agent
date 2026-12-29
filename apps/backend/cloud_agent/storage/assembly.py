@@ -21,6 +21,7 @@ from cloud_agent.storage.repositories import (
     PostgresChangeWakes,
     PostgresCommandExecutionQueries,
     PostgresComputeResourceRepository,
+    PostgresConfigurationRepository,
     PostgresContextQueries,
     PostgresConversationCommands,
     PostgresConversationQueries,
@@ -61,6 +62,7 @@ from cloud_agent.storage.repositories import (
     PostgresTeamAdminQueries,
     PostgresTeamRepository,
     PostgresTrajectoryConversion,
+    PostgresTrajectoryRepository,
     PostgresUserProfileRepository,
     PostgresWebSearchRepository,
     PostgresWorkInsightsRepository,
@@ -137,7 +139,7 @@ class Storage:
         )
         self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
         self.attempt_summaries: AttemptSummaries = PostgresAttemptSummaryRepository(pool)
-        self.trajectory_conversion = PostgresTrajectoryConversion(pool)
+        self._trajectories(pool)
         self._admin_access(pool)
         self.compute_resources: ComputeResourceRepository = PostgresComputeResourceRepository(pool)
         self._conversations(pool)
@@ -166,7 +168,7 @@ class Storage:
         self.sandbox: SandboxRepository = PostgresSandboxRepository(pool, wakes)
         self.sandbox_incidents = PostgresSandboxIncidentRepository(pool, wakes)
         self.session_fork: SessionForkRepository = PostgresSessionForkRepository(pool)
-        self.settings: SettingsRepository = PostgresSettingsRepository(pool)
+        self._configuration(pool)
         self.skills = PostgresSkillRepository(pool)
         self.attachments = PostgresAttachmentRepository(pool)
         self.source_control: SourceControlRepository = PostgresSourceControlRepository(pool)
@@ -183,6 +185,11 @@ class Storage:
         self.local_accounts: LocalAccountRepository = PostgresLocalAccountRepository(pool)
         self.owner_work = PostgresOwnerWorkRepository(pool)
 
+    def _trajectories(self, pool: asyncpg.Pool) -> None:
+        """What the runs of a turn did, and what makes it from the events of their hosts."""
+        self.trajectories = PostgresTrajectoryRepository(pool)
+        self.trajectory_conversion = PostgresTrajectoryConversion(pool)
+
     def _conversations(self, pool: asyncpg.Pool) -> None:
         """Conversations, their waiting messages, and the named projects that group them."""
         self.conversation_commands: ConversationCommands = PostgresConversationCommands(pool)
@@ -195,6 +202,11 @@ class Storage:
         self.audit = PostgresAuditRepository(pool)
         self.audit_log = PostgresAuditLogRepository(pool)
         self.admin_tokens = PostgresAdminTokenRepository(pool)
+
+    def _configuration(self, pool: asyncpg.Pool) -> None:
+        """What administrators configure: the application settings, and the save of everything."""
+        self.settings: SettingsRepository = PostgresSettingsRepository(pool)
+        self.configuration = PostgresConfigurationRepository(pool)
 
     def _subscriptions(self, pool: asyncpg.Pool) -> None:
         """What owners' own vendor sign-ins keep: their logins, and the models they offer."""

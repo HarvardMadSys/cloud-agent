@@ -5,8 +5,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useT } from '@/components/providers';
-import { getAgentAttemptTelemetry, type AgentJobApi } from '@/lib/api/agents';
+import { getAgentAttemptTrajectory, type AgentJobApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
+import { callDuration, isMeasured } from '@/lib/trajectory/spans';
 
 import { AssistantStepDetails } from './AssistantStepDetails';
 import { HarnessDetails } from './HarnessDetails';
@@ -26,7 +27,6 @@ import { RunDetails, turnAttemptNumbers } from './RunDetails';
 import { isSetupStep, SetupStepDetails } from './SetupStepDetails';
 import { StepLinkButton } from './StepLinkButton';
 import { ToolStepDetails } from './ToolStepDetails';
-import type { ToolCallTelemetry } from './ToolTimingTab';
 import {
   RUN_TABS,
   normalizeStepTab,
@@ -50,50 +50,29 @@ import { PaneHeader } from '@/components/ui/PaneHeader';
 import '@/lib/i18n/dictionaries/trajectory';
 
 /**
- * The sandbox's own measurement of the selected call. Without one, the Timing tab falls back to
- * the stored event times. A call id the attempt measured more than once names no single
- * measurement, so none is reported.
+ * How long the sandbox measured a call to take. Without a measurement, the Timing tab falls back to
+ * the stored event times. An id that the attempt used for more calls names no single measurement,
+ * so none is reported.
  */
-function useToolCallTelemetry(
-  jobId: string,
-  attemptId: number,
-  callId: string,
-  enabled: boolean,
-): ToolCallTelemetry | null {
-  const key = enabled && callId ? `${jobId}:${attemptId}:${callId}` : null;
-  const [loaded, setLoaded] = useState<{ key: string; value: ToolCallTelemetry | null } | null>(
-    null,
-  );
+function useMeasuredMs(jobId?: string, attemptId?: number, callId?: string): number | null {
+  const key = `${jobId}:${attemptId}:${callId}`;
+  const [measured, setMeasured] = useState<{ key: string; ms: number | null } | null>(null);
 
   useEffect(() => {
-    if (key === null) return undefined;
+    if (!jobId || !attemptId || !callId) return undefined;
     const controller = new AbortController();
-    getAgentAttemptTelemetry(jobId, attemptId, controller.signal)
-      .then((data) => {
-        if (controller.signal.aborted || data.attempt_id !== attemptId) return;
-        const matches = (data.resources?.tool_calls ?? []).filter(
-          (call) => call.tool_use_id === callId,
-        );
-        const match = matches.length === 1 ? matches[0] : undefined;
-        if (!match) {
-          setLoaded({ key, value: null });
-          return;
-        }
-        setLoaded({
-          key,
-          value: {
-            timingSource: match.timing_source === 'exact' ? 'exact' : 'message',
-            durationMs: match.duration_ms,
-          },
-        });
+    getAgentAttemptTrajectory(jobId, attemptId, ['tool'], controller.signal)
+      .then(({ spans }) => {
+        if (controller.signal.aborted) return;
+        const calls = spans.filter(({ facts }) => facts.call_id === callId);
+        const exact = calls.length === 1 && isMeasured(calls[0]);
+        setMeasured({ key, ms: exact ? callDuration(calls[0]) : null });
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setLoaded({ key, value: null });
-      });
+      .catch(() => undefined);
     return () => controller.abort();
   }, [attemptId, callId, jobId, key]);
 
-  return loaded?.key === key ? loaded.value : null;
+  return measured?.key === key ? measured.ms : null;
 }
 
 /** What the page knows of the run that recorded an event step. */
@@ -272,13 +251,10 @@ export function TrajectoryInspector({
   const byKey = useMemo(() => new Map(steps.map((step) => [step.key, step])), [steps]);
   const step = selection.kind === 'step' ? byKey.get(selection.stepKey) : undefined;
   const stepRun = useStepRun(step, jobs, currentJob);
-  const toolStep = step?.kind === 'tool' ? step : undefined;
-  const telemetry = useToolCallTelemetry(
-    toolStep?.jobId ?? '',
-    toolStep?.attemptId ?? 0,
-    toolStep?.callId ?? '',
-    Boolean(toolStep && toolStep.status !== 'not_recorded'),
-  );
+  // A step whose records disagree names no single call, so no measurement can be attributed to it.
+  const call =
+    step?.kind === 'tool' && step.status !== 'not_recorded' && !step.ambiguity ? step : undefined;
+  const measuredMs = useMeasuredMs(call?.jobId, call?.attemptId, call?.callId);
 
   if (selection.kind === 'run') {
     const threadJob = jobs.find((item) => item.id === selection.jobId);
@@ -385,7 +361,7 @@ export function TrajectoryInspector({
           tab={activeTab as ToolTab}
           parent={parent}
           delegatedSteps={delegatedSteps}
-          telemetry={telemetry}
+          measuredMs={measuredMs}
           onSelectStep={onSelectStep}
           onSelectTab={(tab) => onSelectTab(tab)}
         />

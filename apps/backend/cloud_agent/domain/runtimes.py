@@ -10,7 +10,7 @@ logger = get_logger(__name__)
 
 #: An agent update record (``agent_runner_policy.runtime_upgrades``) made by Admin's Update button.
 KIND_UPDATE = "update"
-#: One made by an admin's own choice of version; the Settings page shows it only if it fails.
+#: One made by an admin's own choice of version; the Agents page shows it only if it fails.
 KIND_SELECTION = "selection"
 
 

@@ -3,12 +3,13 @@
 // Each tool call of an attempt, with what the host measured of it. A number that was not measured
 // is never rendered as one, and a time derived from message arrival is labelled approximate.
 
-import { Fragment, useMemo, type ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
-import type { ToolCallResources } from '../types';
+import type { Span } from '@/lib/api/agents/spans';
+import { callDuration, isMeasured, processCount } from '@/lib/trajectory/spans';
 import type { ToolTiming } from './toolTimings';
 
 /**
@@ -21,8 +22,11 @@ function withNodes(sentence: string, nodes: Record<string, ReactNode>): ReactNod
     .map((part, index) => (index % 2 ? <Fragment key={index}>{nodes[part]}</Fragment> : part));
 }
 
-/** A measured cell, or the dash that says nothing was measured here. */
-function MeasuredCell({ value, shared }: { value: string | null; shared: boolean }) {
+/**
+ * What the call's own processes used, as the guest kernel accounts it when each one exits, or the
+ * dash that says nothing was measured. Marked, because it counts child processes only.
+ */
+function ConsumptionCell({ value, partial }: { value: string | null; partial: boolean }) {
   const t = useT();
   if (value === null) {
     return (
@@ -32,50 +36,13 @@ function MeasuredCell({ value, shared }: { value: string | null; shared: boolean
     );
   }
   return (
-    <span
-      title={shared ? t('measurements.shared') : undefined}
-      className={shared ? 'text-secondary' : undefined}
-    >
-      {value}
-      {shared ? <span className="ml-0.5">*</span> : null}
-    </span>
-  );
-}
-
-/**
- * One call's CPU or memory: a sampler reading that spanned the call, else the guest kernel's
- * exit-time accounting of the call's own processes, marked because it counts child processes only.
- */
-function ConsumptionCell({
-  sampled,
-  shared,
-  accounted,
-  partial,
-}: {
-  sampled: string | null;
-  shared: boolean;
-  accounted: string | null;
-  partial: boolean;
-}) {
-  const t = useT();
-  if (sampled !== null) {
-    return <MeasuredCell value={sampled} shared={shared} />;
-  }
-  if (accounted === null) {
-    return <MeasuredCell value={null} shared={false} />;
-  }
-  return (
     <span title={t(partial ? 'measurements.accountedPartial' : 'measurements.accounted')}>
-      {accounted}
+      {value}
       <span className="ml-0.5 text-muted">ᵖ</span>
     </span>
   );
 }
 
-/**
- * The longest call in the turn. Ranking by consumption would order only the few calls long enough
- * to be sampled.
- */
 function longestCall(timings: ToolTiming[]): ToolTiming | null {
   let longest: ToolTiming | null = null;
   for (const timing of timings) {
@@ -93,11 +60,11 @@ export function TimeSplit({
   durationMs,
   toolTimeMs,
 }: {
-  durationMs: number | null;
-  toolTimeMs: number | null;
+  durationMs: number | null | undefined;
+  toolTimeMs: number | null | undefined;
 }) {
   const t = useT();
-  if (durationMs === null || toolTimeMs === null) return null;
+  if (durationMs == null || toolTimeMs == null) return null;
   const rest = Math.max(0, durationMs - toolTimeMs);
   return (
     <p className="mb-1.5 text-[12px] text-gray-600 dark:text-gray-400">
@@ -125,50 +92,34 @@ export function TimeSplit({
   );
 }
 
+/**
+ * Each of `timings` with its span: of two calls with one id, the second has the second span. A span
+ * without a length may have been read before its call returned, so the call's records say it then.
+ */
+function measuredCalls(timings: ToolTiming[], calls: Span[]) {
+  const left = [...calls];
+  return timings.map((timing) => {
+    const next = left.findIndex(({ facts }) => facts.call_id === timing.toolUseId);
+    const [call] = next < 0 ? [] : left.splice(next, 1);
+    return { ...timing, call, ms: (call && callDuration(call)) ?? timing.ms };
+  });
+}
+
 export function ToolTimingTable({
   timings,
   calls,
-  truncated,
-  processObservationComplete,
+  processes,
+  allProcesses,
 }: {
   timings: ToolTiming[];
-  calls: ToolCallResources[];
-  truncated: boolean;
-  processObservationComplete: boolean;
+  calls: Span[];
+  processes: Span[];
+  /** Whether `processes` are all that ran. */
+  allProcesses: boolean;
 }) {
   const t = useT();
-  const byId = useMemo(() => {
-    const index = new Map<string, ToolCallResources[]>();
-    for (const call of calls) {
-      const matches = index.get(call.toolUseId) ?? [];
-      matches.push(call);
-      index.set(call.toolUseId, matches);
-    }
-    return index;
-  }, [calls]);
-  const usedById = new Map<string, number>();
-  const rows = timings.map((timing) => {
-    const matches = timing.toolUseId ? byId.get(timing.toolUseId) : undefined;
-    const used = timing.toolUseId ? (usedById.get(timing.toolUseId) ?? 0) : 0;
-    const recorded = matches?.[used];
-    if (timing.toolUseId && recorded) usedById.set(timing.toolUseId, used + 1);
-    return {
-      timing: {
-        ...timing,
-        // A recorded null means the call never returned; fall back only when there is no resource
-        // row at all.
-        ms: recorded ? recorded.durationMs : timing.ms,
-      },
-      measurement: recorded && recorded.sampleCount >= 2 ? recorded : null,
-      processCount: recorded?.processCount ?? 0,
-      timingSource: recorded?.timingSource ?? 'message',
-      // Exit-time accounting of the call's own processes, present however short the call.
-      accountedCpuUsec: recorded?.processCpuUsec ?? null,
-      accountedMemPeakBytes: recorded?.processMemPeakBytes ?? null,
-      accountedPartial: recorded?.processResourcesPartial === true,
-    };
-  });
-  const longest = longestCall(rows.map((row) => row.timing));
+  const rows = measuredCalls(timings, calls);
+  const longest = longestCall(rows);
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -208,21 +159,11 @@ export function ToolTimingTable({
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, index) => {
-              const {
-                measurement: call,
-                processCount,
-                timing,
-                timingSource,
-                accountedCpuUsec,
-                accountedMemPeakBytes,
-                accountedPartial,
-              } = row;
+            {rows.map(({ call, ...timing }, index) => {
+              const started = call ? processCount(call, processes) : 0;
+              const partial = call?.facts.process_resources_partial === true;
               return (
-                <tr
-                  key={`${timing.tool}-${index}`}
-                  className="border-t border-gray-100 dark:border-white/5"
-                >
+                <tr key={index} className="border-t border-gray-100 dark:border-white/5">
                   <td className="break-words py-1 pr-3 align-top text-gray-800 dark:text-gray-200">
                     {timing.tool}
                     {timing.isError ? (
@@ -245,7 +186,7 @@ export function ToolTimingTable({
                   <td
                     className="py-1 text-right align-top tabular-nums text-gray-700 dark:text-gray-300"
                     title={
-                      timing.ms !== null && timingSource !== 'exact'
+                      timing.ms !== null && !(call && isMeasured(call))
                         ? t('measurements.approximate')
                         : undefined
                     }
@@ -255,27 +196,18 @@ export function ToolTimingTable({
                   <td
                     className="py-1 pl-3 text-right align-top tabular-nums text-gray-700 dark:text-gray-300"
                     title={
-                      !processObservationComplete && processCount > 0
-                        ? t('measurements.processesFloor')
-                        : undefined
+                      !allProcesses && started > 0 ? t('measurements.processesFloor') : undefined
                     }
                   >
-                    {processObservationComplete || processCount > 0 ? processCount : '—'}
+                    {allProcesses || started > 0 ? started : '—'}
+                  </td>
+                  <td className="py-1 pl-3 text-right align-top tabular-nums text-gray-700 dark:text-gray-300">
+                    <ConsumptionCell value={formatCpu(call?.facts.cpu_usec)} partial={partial} />
                   </td>
                   <td className="py-1 pl-3 text-right align-top tabular-nums text-gray-700 dark:text-gray-300">
                     <ConsumptionCell
-                      sampled={call ? formatCpu(call.cpuUsec) : null}
-                      shared={call ? !call.exclusive : false}
-                      accounted={formatCpu(accountedCpuUsec)}
-                      partial={accountedPartial}
-                    />
-                  </td>
-                  <td className="py-1 pl-3 text-right align-top tabular-nums text-gray-700 dark:text-gray-300">
-                    <ConsumptionCell
-                      sampled={call ? formatBytes(call.memPeakBytes) : null}
-                      shared={call ? !call.exclusive : false}
-                      accounted={formatBytes(accountedMemPeakBytes)}
-                      partial={accountedPartial}
+                      value={formatBytes(call?.facts.mem_peak_bytes)}
+                      partial={partial}
                     />
                   </td>
                 </tr>
@@ -284,9 +216,6 @@ export function ToolTimingTable({
           </tbody>
         </table>
       </div>
-      {truncated ? (
-        <p className="text-[12px] text-secondary">{t('measurements.truncated')}</p>
-      ) : null}
     </div>
   );
 }

@@ -178,7 +178,7 @@ the complete stack on one machine:
 Open <http://127.0.0.1:13002>. The stack includes the web app, the account
 system, control plane, database, an enrolled host, and the six agent CLIs the
 sandbox image pins. No image carries Muse Code or Antigravity. An
-administrator installs them under **Admin → Settings → Agent versions**
+administrator installs them under **Admin → Agents**
 ([Installing Muse Code and Antigravity](docs/developer/operations.md#installing-muse-code-and-antigravity)).
 Like Grok Build, they take no model connection. Each runs only on its owner's
 own sign-in, once an administrator turns it on

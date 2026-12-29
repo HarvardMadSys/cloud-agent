@@ -18,6 +18,8 @@ import {
 import ComputeResources from './ComputeResources';
 import { catalog, connections, operation } from './computeTestFixtures';
 
+// These read the table; ServerDials.test.tsx reads the dials.
+vi.mock('./serversView', () => ({ useServersAsTable: () => [true, () => undefined] }));
 vi.mock('@/lib/api/compute', () => ({
   getComputeProviders: vi.fn(),
   getComputeConnections: vi.fn(),
