@@ -379,21 +379,21 @@ describe('the admin Overview', () => {
     expect(within(leases).getByText('14 days')).toBeInTheDocument();
   });
 
-  it('calls out a lease that nothing renews, and says no more until the renewals are read', async () => {
+  it('calls out a lease that nothing renews, and claims no renewal until those are read', async () => {
     let answer!: (read: { operations: [] }) => void;
     vi.mocked(getComputeOperations).mockReturnValue(new Promise((resolve) => (answer = resolve)));
     vi.mocked(getComputeServers).mockResolvedValue({
       ...inventory(),
       allocations: [
-        allocation('elm', { expires_at: iso(NOW + 5 * DAY + HOUR) }),
+        allocation('elm', { ...RENEWED, expires_at: iso(NOW + 5 * DAY + HOUR) }),
         allocation('oak', { expires_at: iso(NOW + 2 * DAY + HOUR) }),
       ],
     });
     render(<AdminOverviewPage />);
     const leases = await part('Leases ending first');
-    expect(texts(leases)).toEqual(['oak2 days left', 'elm5 days left']);
+    expect(texts(leases)).toEqual(['oak2 days leftDoes not renew', 'elm5 days left']);
     await act(async () => answer({ operations: [] }));
-    expect(texts(leases)).toEqual(['oak2 days leftDoes not renew', 'elm5 days leftDoes not renew']);
+    expect(texts(leases)).toEqual(['oak2 days leftDoes not renew', 'elm5 days leftRenews itself']);
     const said = (words: string) => within(leases).getByText(words).parentElement;
     expect(said('2 days left')).toHaveClass('text-status-warning');
     expect(said('5 days left')).not.toHaveClass('text-status-warning');

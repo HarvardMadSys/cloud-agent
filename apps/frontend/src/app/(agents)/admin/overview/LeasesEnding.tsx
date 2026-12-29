@@ -44,16 +44,14 @@ export function LeasesEnding({
       read={read}
       loading={<Outline />}
     >
-      {({ list }) => (
-        <Leases
-          leases={soonestLeases(list, ROWS)}
-          operations={operations.data ?? []}
-          waiting={operations.data === null && operations.error === null}
-        />
-      )}
+      {({ list }) => <Leases leases={soonestLeases(list, ROWS)} operations={operations.data} />}
     </OverviewPart>
   );
 }
+
+/** A renewal may have been refused, which only the operations tell. */
+const known = (outlook: LeaseOutlook, read: boolean) =>
+  outlook === 'renews' && !read ? null : outlook;
 
 type Lease = OverviewServer & { expiresAt: string };
 
@@ -61,11 +59,10 @@ type Lease = OverviewServer & { expiresAt: string };
 function Leases({
   leases,
   operations,
-  waiting,
 }: {
   leases: Lease[];
-  operations: ComputeOperation[];
-  waiting: boolean;
+  /** Null while they are read, and where they could not be. */
+  operations: ComputeOperation[] | null;
 }) {
   if (leases.length === 0) {
     return (
@@ -81,7 +78,7 @@ function Leases({
           <LeaseRow
             key={lease.key}
             lease={lease}
-            outlook={waiting ? null : leaseOutlook(lease, operations)}
+            outlook={known(leaseOutlook(lease, operations ?? []), operations !== null)}
             weeks={weeks}
             now={now}
           />
@@ -99,7 +96,7 @@ function LeaseRow({
   now,
 }: {
   lease: Lease;
-  /** Null until it is known. */
+  /** Null while it is not known. */
   outlook: LeaseOutlook | null;
   weeks: number;
   now: number;
