@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from cloud_agent_host.error_pages import page_title
+from cloud_agent_host.error_pages import page_title, without_page
 
 #: The JSON-RPC error ACP answers a session request with when nobody is signed in.
 AUTH_REQUIRED_CODE = -32000
@@ -46,7 +46,7 @@ def grok_error(error: Any) -> Any:
     if status == 401:
         return {**error, "code": AUTH_REQUIRED_CODE}
     # Later lines name the request's model and address.
-    lines = reason.strip().splitlines() if isinstance(reason, str) else []
+    lines = without_page(reason.strip()).splitlines() if isinstance(reason, str) else []
     return {**error, "message": _GROK_ADDRESS.sub("", lines[0])} if lines else error
 
 

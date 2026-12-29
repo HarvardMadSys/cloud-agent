@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import pytest
@@ -10,6 +11,8 @@ from tests.unit.test_turn_stream_endings import _relay
 
 from cloud_agent_host.error_pages import without_page
 from cloud_agent_host.runtimes import cut_by_runner
+from cloud_agent_host.runtimes.acp.failures import grok_error
+from cloud_agent_shared.secret_redaction import SecretRedactor
 
 _TITLE = "models.example | 520: Web server is returning an unknown error"
 #: As Cloudflare writes it: conditional comments come before the title.
@@ -23,6 +26,7 @@ _PAGE = (
     + '<meta http-equiv="X-UA-Compatible" content="IE=Edge" />\n' * 6
     + f"<title>{_TITLE}</title>\n</head>\n<body><h1>Error</h1>{'<p>More.</p>' * 400}</body></html>"
 )
+_FAILED = {"kind": "result", "status": "failed", "exit_code": 1}
 _NGINX = "<html>\r\n<head><title>502 Bad Gateway</title></head>\r\n<body></body>\r\n</html>\r\n"
 
 
@@ -41,12 +45,76 @@ _NGINX = "<html>\r\n<head><title>502 Bad Gateway</title></head>\r\n<body></body>
         pytest.param(
             "<html><body>no</body>", "the model provider answered with a web page", id="no title"
         ),
+        pytest.param(
+            "API error (status 520): <!DOCTYPE html>",
+            "API error (status 520): the model provider answered with a web page",
+            id="first line only",
+        ),
+        pytest.param("<html><h1>Down</h1></html>", "the model provider answered with a web page"),
         pytest.param("The key was refused (401).", "The key was refused (401).", id="no page"),
-        pytest.param("a < b and <title>", "a < b and <title>", id="other markup"),
     ],
 )
 def test_a_page_in_a_reason_is_its_title(said: str, kept: str) -> None:
     assert without_page(said) == kept
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "a < b and <title>",
+        "Unexpected token in response: expected JSON, got <html> tag. Check base URL.",
+        "The tag <html lang='x'> is not allowed in this field (400 invalid_request)",
+        "Error 400: <html> is not allowed in this field",
+        '400 {"error":{"message":"The text <!DOCTYPE html><html> cannot be read."}}',
+        """Unexpected token '<', "<!DOCTYPE html>" is not valid JSON""",
+    ],
+)
+def test_a_reason_that_mentions_html_stays(said: str) -> None:
+    assert without_page(said) == said
+
+
+def test_a_long_reason_is_read_in_little_time() -> None:
+    parts = ("<!doctype ", "<html ", "<!--", "<title", " ", "<!doctype html>", "<html>", "520:")
+    began = time.monotonic()
+    for part in parts:
+        without_page(part * (400_000 // len(part)))
+        without_page("<html><head>" + part * (400_000 // len(part)))
+    assert time.monotonic() - began < 5
+
+
+def test_a_title_past_what_the_sandbox_sends_is_named_as_a_page() -> None:
+    page = _PAGE.replace("<title>", f"<style>{'a{}' * 1000}</style><title>")
+    sent = cut_by_runner({"text": page}, text=500)["text"]
+    assert without_page(sent) == "the model provider answered with a web page"
+
+
+def test_a_secret_in_a_title_is_masked_before_the_cut() -> None:
+    secret = "sk-" + "ab" * 12
+    title = "x" * 490 + secret
+    control = _Control()
+    control.redactor = SecretRedactor({"KEY": secret})
+    failure = cut_by_runner({"text": f"<html><head><title>{title}</title>{'.' * 900}"}, text=500)
+
+    _relay([_event("error", failure), _FAILED], control=control)
+
+    (text,) = [payload["text"] for kind, payload in control.events if kind == "error"]
+    assert text.startswith("x" * 480) and "sk-" not in text
+
+
+def test_the_other_reasons_name_the_page_too() -> None:
+    control = _Control()
+    compaction = {"phase": "compaction_aborted", "text": f"520 {_PAGE}"}
+    _relay([_event("lifecycle", compaction), _FAILED], control=control)
+    assert ("lifecycle", {**compaction, "text": f"520: {_TITLE}"}) in control.events
+
+    broken = {"kind": "error", "detail": f"the agent said 520: {_PAGE}", "owner_readable": True}
+    assert _relay([broken]).reported_failure == (f"sandbox failed: the agent said 520: {_TITLE}")
+    assert grok_error(
+        {"message": "Internal error", "data": f"API error (status 520): {_PAGE}"}
+    ) == {
+        "message": f"API error (status 520): {_TITLE}",
+        "data": f"API error (status 520): {_PAGE}",
+    }
 
 
 def _event(event_type: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -57,9 +125,10 @@ def test_a_failed_turn_and_its_retry_notice_show_the_title_of_the_page() -> None
     control = _Control()
     retry = cut_by_runner({"phase": "api_retry", "attempt": 1, "message": _PAGE}, message=500)
     failure = cut_by_runner({"text": f"520 {_PAGE}"}, text=2000)
-    ended = {"kind": "result", "status": "failed", "exit_code": 1}
 
-    outcome = _relay([_event("lifecycle", retry), _event("error", failure), ended], control=control)
+    outcome = _relay(
+        [_event("lifecycle", retry), _event("error", failure), _FAILED], control=control
+    )
 
     assert outcome.reported_failure == f"agent reported an error: 520: {_TITLE}"
     assert ("lifecycle", {"phase": "api_retry", "attempt": 1, "message": _TITLE}) in control.events

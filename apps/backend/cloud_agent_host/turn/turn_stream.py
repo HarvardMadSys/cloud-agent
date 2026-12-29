@@ -13,7 +13,7 @@ import httpx
 from cloud_agent_host import question_change_signals
 from cloud_agent_host.bounded_output import OutputPump, TextTail
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
-from cloud_agent_host.error_pages import without_page_in
+from cloud_agent_host.error_pages import without_page, without_page_in
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.runtimes import SERVER_FAILED_PREFIX, NormalizedEvent, cut_once_masked
 from cloud_agent_host.sandbox_manager_client import (
@@ -298,7 +298,7 @@ class _TurnRelay:
             return None
         if kind == "error":
             self._result_frame = frame
-            detail = str(frame.get("detail") or "shared turn failed")
+            detail = without_page(str(frame.get("detail") or "shared turn failed"))
             if frame.get("session_gone") is True:
                 self._agent_error = ""
                 self._sandbox_error = self._control.redactor.head(detail, 900)
