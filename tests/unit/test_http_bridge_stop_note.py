@@ -5,6 +5,7 @@ text or tool call, nothing in that request showed it, and the agent did both.
 """
 
 import threading
+import time
 
 import pytest
 from tests.unit.test_http_bridge_early_stop import RUNTIMES, Server
@@ -113,6 +114,7 @@ def test_a_note_that_could_not_be_stored_is_made_up_for(
     names = _names(server)
     monkeypatch.setitem(names, "STOP_FILE", stop_file)
     monkeypatch.setitem(names, "NOTE_LIMIT_S", 0.2)
+    monkeypatch.setitem(names, "LATE_NOTE_LIMIT_S", 1.0)
     answered, broken = server.request, threading.Event()
     broken.set()
 
@@ -170,3 +172,44 @@ def test_a_turn_that_ends_by_itself_gets_no_note(monkeypatch, stop_file):
     server.event("session.idle")
     server.settled()
     assert _texts(server)[-1] == ["go"]
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_the_requests_for_a_note_share_one_limit(late, monkeypatch, stop_file):
+    """The turn cannot settle, or the next one begin, before they are done."""
+    server = Server("opencode", monkeypatch, start_s=0.0)
+    names = _names(server)
+    monkeypatch.setitem(names, "STOP_FILE", stop_file)
+    monkeypatch.setitem(names, "NOTE_LIMIT_S", 0.3)
+    monkeypatch.setitem(names, "LATE_NOTE_LIMIT_S", 0.3)
+    server.history = []  # So the bridge reads the whole history too.
+    answered, waits = server.request, []
+
+    def request(method, path, payload=None, *, timeout=30):
+        if method == "PATCH" or "/message" in path:
+            waits.append(timeout)
+            time.sleep(min(timeout, 0.2))
+            if timeout < 0.2:
+                raise server.error("timed out")
+        return answered(method, path, payload, timeout=timeout)
+
+    monkeypatch.setattr(server.bridge, "request", request)
+    server.prompt()
+    server.seen("_server_answered")
+    if late:
+        monkeypatch.setitem(names, "NOTE_LIMIT_S", 0.0)
+    server.stop()
+    server.settled()
+    if late:
+        assert waits == []
+        server.prompt("turn-2")
+    assert len(waits) == 2
+    assert waits[1] < 0.15
+    assert stop_file.exists() is not late
+
+
+@pytest.mark.parametrize("prompt_id", [None, "msg_empty"])
+def test_a_prompt_without_parts_gets_no_note(prompt_id, monkeypatch):
+    names = _names(Server("opencode", monkeypatch))
+    info = {"id": "msg_empty", "role": "user", "time": {"created": 5}}
+    assert names["_stopped_prompt"]([{"info": info, "parts": []}], 1, prompt_id) is None

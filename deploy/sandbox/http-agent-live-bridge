@@ -297,17 +297,32 @@ def compacted_in_vain(rows: list[dict[str, Any]]) -> bool:
 def _stopped_prompt(rows: list[dict[str, Any]], since: float, prompt_id: str | None) -> int | None:
     """Where the last message is that the stopped turn asked the model with.
 
-    ``prompt_id`` names it if the bridge had the server go on behind summaries. The time
-    keeps the note from an earlier turn's prompt when the server never stored this one's.
+    That may be a request to go on behind a summary, which the server or the bridge wrote.
+    The owner's prompt can be hidden by the summary then, and a note before the request
+    would be undone by it. ``prompt_id`` names the prompt behind summaries in pieces, whose
+    request gives no order. The time keeps the note from an earlier turn's prompt when the
+    server never stored this one's.
     """
     for at in reversed(range(len(rows))):
         info = rows[at]["info"]
+        if not rows[at].get("parts"):
+            continue
         if prompt_id is not None:
             if info.get("id") == prompt_id:
                 return at
-        elif _asked([rows[at]]) and rows[at].get("parts"):
+        elif _asked([rows[at]]):
             return at if info["time"]["created"] >= since else None
     return None
+
+
+def _is_answered(rows: list[dict[str, Any]], at: int) -> bool:
+    """Whether the model gave a whole answer to the message at ``at``.
+
+    The server can summarize behind it. The message it then writes itself, to repeat the
+    prompt or to go on, is a new one: the model sees it without an answer.
+    """
+    later = (message["info"] for message in rows[at + 1 :])
+    return any(_finished(info) and info.get("summary") is not True for info in later)
 
 
 def visible_prompts(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1193,8 +1208,10 @@ MAX_CONTEXT_OVERFLOWS = 3
 PIECE_FILE = Path(data) / "summary-piece.json" if (data := os.environ.get("XDG_DATA_HOME")) else None
 #: The stopped turn whose prompt has yet to get its note. Kept for the next process too.
 STOP_FILE = Path(data) / "stopped-turn.json" if data else None
-#: How long each request for that note may take before the stopped turn settles without it.
+#: How long all requests for that note may take before the stopped turn settles without it,
+#: and at the next message or Fork.
 NOTE_LIMIT_S = 1.0
+LATE_NOTE_LIMIT_S = 5.0
 
 
 def _beside(name: str) -> Path:
@@ -2820,7 +2837,7 @@ class Bridge:
             self._forget_stop()
             return
         if session == self.session_id:
-            self._try_note(since, prompt_id, 10 * NOTE_LIMIT_S)
+            self._try_note(since, prompt_id, LATE_NOTE_LIMIT_S)
 
     def _try_note(self, since: float, prompt_id: str | None, limit_s: float) -> None:
         try:
@@ -2832,19 +2849,27 @@ class Bridge:
     def _note_stopped(self, since: float, prompt_id: str | None, limit_s: float) -> bool:
         """Put the note behind the prompt of the turn that began at ``since``.
 
-        False if the server does not have the prompt. A turn that was answered in full just
-        before the Stop needs no note. The note is written as a part of its own: a request
-        that adds to the message also sets its time, and a Fork then moves it.
+        False if the server does not have the prompt. A turn that was answered in full before
+        the Stop needs no note. The note is written as a part of its own: a request that adds
+        to the message also sets its time, and a Fork then moves it.
         """
+        deadline = time.monotonic() + limit_s
+
+        def ask(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise BridgeError("no time is left for the note")
+            return self.request(method, path, body, timeout=left)
+
         path = self._session_path("message")
-        for query in (f"?limit={PROMPT_LOOKBACK}", ""):
-            rows = _history(self.request("GET", path + query, timeout=limit_s))
+        rows = _history(ask("GET", f"{path}?limit={PROMPT_LOOKBACK}"))
+        at = _stopped_prompt(rows, since, prompt_id)
+        if at is None:
+            rows = _history(ask("GET", path))
             at = _stopped_prompt(rows, since, prompt_id)
-            if at is not None:
-                break
-        else:
+        if at is None:
             return False
-        if _finished(rows[-1]["info"]) and rows[-1]["info"].get("summary") is not True:
+        if _is_answered(rows, at):
             return True
         info, parts = rows[at]["info"], rows[at]["parts"]
         if _is_marked(parts[-1], STOPPED):
@@ -2859,7 +2884,7 @@ class Bridge:
             "metadata": {STOPPED: True},
         }
         path = self._session_path("message", info["id"], "part", note["id"])
-        self.request("PATCH", path, note, timeout=limit_s)
+        ask("PATCH", path, note)
         return True
 
     def _shorten(self, messages: list[dict[str, Any]], history: Any) -> None:
