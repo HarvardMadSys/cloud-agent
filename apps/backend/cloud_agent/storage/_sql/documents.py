@@ -10,7 +10,7 @@ from cloud_agent.storage._sql.archive_document import ArchiveDocument
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent.storage._sql.configuration import Document, Record, read_records
 from cloud_agent.storage._sql.rows import load_json
-from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
+from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY, admin_values
 
 if TYPE_CHECKING:
     from cloud_agent.domain.configuration import DocumentName, SettingRefusal
@@ -19,6 +19,19 @@ if TYPE_CHECKING:
 ACTIVE_HOST = "active_host"
 #: The turns one server is asked to run at once, a setting of ``server`` with a column of its own.
 SLOTS = "slots"
+
+
+_APPLICATION_SQL = 'SELECT revision, "values" FROM agent_settings WHERE id = TRUE'
+_SERVERS_SQL = """
+SELECT host_settings, active_host, host_settings_revision FROM agent_runner_policy WHERE id"""
+_SERVER_SQL = """
+SELECT h.settings_desired, h.slots_desired, h.slots_total, h.settings_revision,
+       EXISTS (
+           SELECT 1 FROM agent_compute_nodes n
+           JOIN agent_cloudlab_autoscaling_members m ON m.allocation_id = n.allocation_id
+           WHERE n.id = h.compute_node_id AND m.state <> 'released'
+       ) AS autoscaling_managed
+FROM agent_runner_hosts h WHERE h.host = $1"""
 
 
 def settings_snapshot(row: Any) -> tuple[int, dict[str, Any]]:
@@ -49,13 +62,20 @@ class ApplicationDocument(Document):
         return key in settings.SETTINGS_BY_KEY
 
     @override
-    async def hold(self, conn: Any) -> None:
-        row = await conn.fetchrow(
-            'SELECT revision, "values" FROM agent_settings WHERE id = TRUE FOR UPDATE'
-        )
+    async def load(self, conn: Any, *, lock: bool = False) -> None:
+        row = await conn.fetchrow(f"{_APPLICATION_SQL} FOR UPDATE" if lock else _APPLICATION_SQL)
         if row is None:
             raise RuntimeError("Agent settings have not been initialized.")
         self.revision, self.before = settings_snapshot(row)
+
+    @override
+    async def fixed(self, conn: Any) -> dict[str, str]:
+        saved = [key for key in settings.KEPT_KEYS if self.before.get(key)]
+        return dict.fromkeys(saved, "Cannot be replaced: stored credentials are encrypted with it.")
+
+    @override
+    async def hold(self, conn: Any) -> None:
+        await super().hold(conn)
         found = {refusal.key: ValueError(refusal.message) for refusal in self.refused}
         self.after = settings.validate_settings_update(self.before, self.merged(), found)
         for refusal in self.refused:
@@ -111,17 +131,18 @@ class ServersDocument(Document):
         }
 
     @override
-    async def hold(self, conn: Any) -> None:
-        row = await conn.fetchrow(
-            "SELECT host_settings, active_host, host_settings_revision "
-            "FROM agent_runner_policy WHERE id FOR UPDATE"
-        )
+    async def load(self, conn: Any, *, lock: bool = False) -> None:
+        row = await conn.fetchrow(f"{_SERVERS_SQL} FOR UPDATE" if lock else _SERVERS_SQL)
         if row is not None:
             self.revision = row["host_settings_revision"]
             self.before = dict(load_json(row["host_settings"]) or {})
             if row["active_host"] is not None:
                 self.before[ACTIVE_HOST] = row["active_host"]
-        self.after = self.merged()
+        for key in self.before.keys() - admin_values(self.before).keys() - {ACTIVE_HOST}:
+            if key in HOST_SETTINGS_BY_KEY:
+                self.problems[key] = (
+                    "The saved value is outside the limits of this release. Servers use the default."
+                )
 
     @override
     async def refusals(self, conn: Any) -> list[SettingRefusal]:
@@ -220,16 +241,9 @@ class ServerDocument(Document):
         return key == SLOTS or key in HOST_SETTINGS_BY_KEY
 
     @override
-    async def hold(self, conn: Any) -> None:
+    async def load(self, conn: Any, *, lock: bool = False) -> None:
         self._row = await conn.fetchrow(
-            """SELECT h.settings_desired, h.slots_desired, h.slots_total, h.settings_revision,
-                      EXISTS (
-                          SELECT 1 FROM agent_compute_nodes n
-                          JOIN agent_cloudlab_autoscaling_members m
-                            ON m.allocation_id=n.allocation_id
-                          WHERE n.id=h.compute_node_id AND m.state<>'released'
-                      ) AS autoscaling_managed
-               FROM agent_runner_hosts h WHERE h.host=$1 FOR UPDATE OF h""",
+            f"{_SERVER_SQL} FOR UPDATE OF h" if lock else _SERVER_SQL,
             self.edit.host,
         )
         if self._row is not None:
@@ -237,7 +251,6 @@ class ServerDocument(Document):
             self.before = dict(load_json(self._row["settings_desired"]) or {})
             if self._row["slots_desired"] is not None:
                 self.before[SLOTS] = self._row["slots_desired"]
-        self.after = self.merged()
 
     @property
     @override

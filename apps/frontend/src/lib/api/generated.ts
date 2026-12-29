@@ -2677,9 +2677,30 @@ export interface ApiSchemas {
     settings: ApiSchemas['ChangedSetting'][];
     type: 'configuration_changed';
   };
-  /** What administrators can configure, in the order the admin pages show it. */
+  /** Saves of the configuration, newest first. */
+  ConfigurationHistoryResponse: {
+    /** Pass it as before for the saves that follow. Absent at the end. */
+    next_before?: number | null;
+    saves: ApiSchemas['ConfigurationSave'][];
+  };
+  /** What administrators can configure, in the order the admin pages show it, and its values. */
   ConfigurationResponse: {
+    /** All but server: one server's values are in the answer of the pool. */
+    documents: Partial<Record<'application' | 'servers' | 'server' | 'sandbox-archive', ApiSchemas['DocumentState']>>;
     pages: ApiSchemas['SettingsPageView'][];
+  };
+  /** One save of one document, from the audit trail. */
+  ConfigurationSave: {
+    at: string;
+    by: string;
+    changes: ApiSchemas['RecordedSetting'][];
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive';
+    /** The server, for the document server. */
+    host?: string | null;
+    id: number;
+    note?: string | null;
+    /** A number missing between two saves is one whose record was lost. */
+    revision?: number | null;
   };
   /** The state of an authorization whose connect answer did not arrive. */
   ConnectOutcomeRequest: {
@@ -3099,6 +3120,14 @@ export interface ApiSchemas {
     reviewed?: Record<string, unknown>;
     /** The revision the changes were reviewed against. */
     reviewed_revision: number;
+  };
+  /** The settings that are saved together, and the revision to save changes against. */
+  DocumentState: {
+    revision: number;
+    /** For the sandbox archive, which servers use this revision. */
+    servers?: ApiSchemas['ServersUsing'] | null;
+    /** Every setting, by its key. */
+    settings: Record<string, ApiSchemas['SettingState']>;
   };
   /**
    * What the provider's listings declared about one API's reasoning levels for a model.
@@ -4973,6 +5002,17 @@ export interface ApiSchemas {
     turns_profiled: number;
     turns_truncated: number;
   };
+  /** What one save made of one setting. */
+  RecordedSetting: {
+    /** Why previous cannot be saved again. Absent when it can. */
+    final?: string | null;
+    key: string;
+    /** null on one server without a value of its own, or where final says so. */
+    previous: string | number | boolean | null;
+    /** Then the values say only whether it was set. */
+    secret: boolean;
+    value: string | number | boolean | null;
+  };
   /** One category's recorded content, estimated in tokens. */
   RecordedShare: {
     key: 'turn_prompts' | 'platform_context' | 'user_messages' | 'assistant' | 'reasoning' | 'tool_calls' | 'tool_results' | 'compaction_summary' | 'injected' | 'skills';
@@ -5396,6 +5436,17 @@ export interface ApiSchemas {
     name: string;
     revision: number;
   };
+  /** How far a saved value has reached the servers that are connected. */
+  ServersUsing: {
+    /** Those that should use it and have not said so. */
+    not_yet?: string[];
+    /** Servers that are connected. */
+    online: number;
+    /** Those with a value of their own, which wins. */
+    own?: string[];
+    /** Servers that say they use the value for every server. */
+    using: number;
+  };
   /** Whether a task started now would start as usual. */
   ServiceLoadResponse: {
     /** `normal`; `busy` (most of the servers' places for tasks are taken, so a new task may start slower); or `full` (none is free, so a new task waits for one). `normal` too when the load could not be measured, and when no server takes new tasks at all, which `GET /v1/agent/queue-status` reports. It changes at most every half minute and falls back only after the load has stayed lower. */
@@ -5549,6 +5600,19 @@ export interface ApiSchemas {
     /** The setting's key in Admin → Settings. */
     setting: string;
     status: 'passed' | 'warning' | 'failed';
+  };
+  /** What a setting is now. */
+  SettingState: {
+    /** Of a secret, whether it is set. */
+    configured?: boolean | null;
+    /** Why the stored value cannot be used; value is then the default. */
+    problem?: string | null;
+    /** Why it cannot be changed now. */
+    read_only?: string | null;
+    /** For a setting of every server. */
+    servers?: ApiSchemas['ServersUsing'] | null;
+    /** The saved value or the default. Absent for a secret. */
+    value?: string | number | boolean | null;
   };
   /** One page of Admin → Settings. */
   SettingsPageView: {
