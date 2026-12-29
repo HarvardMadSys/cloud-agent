@@ -3616,6 +3616,8 @@ export interface ApiSchemas {
     capacity?: ApiSchemas['HostCapacityReport'] | null;
     /** Non-numeric configuration in use, by name; unknown names are dropped. */
     config_reports?: Record<string, string> | null;
+    /** Whole seconds since the last success of each loop of the host's processes, or null for none since the process started. Unknown names and other values are dropped. */
+    host_loops?: Record<string, number | null> | null;
     /** Why this host claims nothing despite having room; an empty string clears it. */
     launch_error?: string | null;
     /** Why this host takes only turns of sandboxes it holds, such as low storage or memory. Left out or empty, it takes new sandboxes too. */

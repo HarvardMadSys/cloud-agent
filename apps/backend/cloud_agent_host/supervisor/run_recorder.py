@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from cloud_agent_host.archive.sandbox_checkpoint_store import checkpoint_members
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -100,7 +101,8 @@ class RunRecorder:
                 if _runs_on_locked(group)
             }
         for sandbox_id, run in runs.items():
-            self._record(sandbox_id, run)
+            with bind(sandbox_id=sandbox_id):
+                self._record(sandbox_id, run)
         for kept in (self._recorded, self._failures):
             for sandbox_id in kept.keys() - runs.keys():
                 del kept[sandbox_id]

@@ -9,7 +9,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from datetime import datetime
+
+    from cloud_agent_shared.host_loops import HostLoop
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +46,18 @@ class HostSlots:
 
 
 @dataclass(frozen=True, slots=True)
+class HostSuccesses:
+    """When a Host last sent a heartbeat, and when each of its loops that it reported last succeeded.
+
+    In seconds since 1970, by the control plane's clock.
+    """
+
+    host: str
+    heartbeat_at: float
+    loops: Mapping[HostLoop, float]
+
+
+@dataclass(frozen=True, slots=True)
 class DeploymentReading:
     """The queue, the Hosts and the turns' progress, from one snapshot."""
 
@@ -54,3 +69,5 @@ class DeploymentReading:
     oldest_wait_s: float
     hosts: tuple[HostSlots, ...]
     turns: tuple[TurnProgress, ...]
+    #: Of every Host that has sent a heartbeat and is not disabled, offline ones included.
+    successes: tuple[HostSuccesses, ...] = ()

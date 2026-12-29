@@ -60,7 +60,6 @@ async def _end(pool: Any, store: Storage, claim: dict[str, Any]) -> None:
         job_id=claim["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 

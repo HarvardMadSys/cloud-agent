@@ -503,7 +503,6 @@ async def test_two_replicas_settling_at_once_create_one_turn(api: Api):
         job_id=job["id"],
         attempt_id=first["attempt_id"],
         lease_generation=first["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 

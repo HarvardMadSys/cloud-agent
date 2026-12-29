@@ -16,7 +16,7 @@ import {
 import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sidebarIconButton';
 import { OPENING_SIDEBAR_WIDTH } from '@/lib/sidebarPlace';
 import { PencilIcon, SearchIcon } from '@/components/ui/icons';
-import { ShellHeader, SidebarToggleGhost } from './shellChrome';
+import { SHELL_FRAME, ShellHeader, SidebarToggleGhost } from './shellChrome';
 
 // The frame of the app as the server draws it for a signed-in request: what is the same for every
 // account, in the shell's own geometry, so that nothing moves when the shell takes its place. The
@@ -36,7 +36,7 @@ function SidebarFrame({ tasks, current }: { tasks: boolean; current: 'new' | 'ar
     <>
       <aside
         style={{ width: OPENING_SIDEBAR_WIDTH }}
-        className={`flex min-h-0 shrink-0 flex-col bg-surface-muted ${LIST_OPEN}`}
+        className={`flex min-h-0 shrink-0 flex-col bg-surface-muted pb-safe-b ${LIST_OPEN}`}
       >
         <SidebarBrand action={<SidebarToggleGhost />} />
         <div className="min-h-0 flex-1 overflow-hidden px-2 pb-2">
@@ -68,7 +68,7 @@ function SidebarFrame({ tasks, current }: { tasks: boolean; current: 'new' | 'ar
 function RailFrame() {
   return (
     <div
-      className={`w-12 shrink-0 flex-col items-center border-r border-border bg-surface-muted pb-2.5 ${LIST_FOLDED}`}
+      className={`w-12 shrink-0 flex-col items-center border-r border-border bg-surface-muted pb-[calc(0.625rem+var(--ui-safe-bottom))] ${LIST_FOLDED}`}
     >
       <div className="flex h-[52px] shrink-0 items-center">
         <SidebarToggleGhost />
@@ -108,7 +108,7 @@ export function OpeningShell({
     if (opening) opening.current.drawn = true;
   }, [opening]);
   return (
-    <div className="ui-opening fixed inset-0 z-50 flex flex-col bg-surface-muted">
+    <div className={`ui-opening ${SHELL_FRAME}`}>
       <ShellHeader
         className={hasList ? 'md:hidden' : ''}
         toggle={hasList ? <SidebarToggleGhost /> : null}
@@ -122,7 +122,7 @@ export function OpeningShell({
           />
           <RailFrame />
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface">
+            <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface pb-safe-b pr-safe-r">
               {pathname === '/' ? <NewTaskOpening userId={userId} /> : <Waiting />}
             </main>
           </div>

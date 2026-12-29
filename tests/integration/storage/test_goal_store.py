@@ -867,7 +867,6 @@ async def test_a_finished_round_commits_its_report_and_its_wakeup(job_store, job
         job_id=round_job["id"],
         attempt_id=claimed["attempt_id"],
         lease_generation=claimed["lease_generation"],
-        from_states=("running",),
         to_state="cancelled",
         goal_envelope=GoalReportEnvelope(
             parse_result="valid",
@@ -895,12 +894,11 @@ async def test_only_a_turn_that_ends_can_have_a_report(job_store, job_pool):
     round_job = await _round(job_store, job=job, goal=goal)
     claimed = await _claim_round(job_store)
 
-    with pytest.raises(ValueError, match="cannot have a goal report"):
+    with pytest.raises(ValueError, match="does not end queued"):
         await job_store.attempt_commands.transition(
             job_id=round_job["id"],
             attempt_id=claimed["attempt_id"],
             lease_generation=claimed["lease_generation"],
-            from_states=("running",),
             to_state="queued",
             goal_envelope=GoalReportEnvelope(
                 parse_result="valid", outcome="complete", reason="done", detail=None
@@ -930,7 +928,6 @@ async def test_a_report_is_fenced_to_the_live_lease(job_store, job_pool):
         job_id=round_job["id"],
         attempt_id=claimed["attempt_id"],
         lease_generation=claimed["lease_generation"],
-        from_states=("running",),
         to_state="cancelled",
         goal_envelope=envelope,
     )
@@ -947,7 +944,6 @@ async def test_a_report_is_fenced_to_the_live_lease(job_store, job_pool):
         job_id=round_job["id"],
         attempt_id=claimed["attempt_id"],
         lease_generation=claimed["lease_generation"] + 1,
-        from_states=("running",),
         to_state="cancelled",
         goal_envelope=GoalReportEnvelope(
             parse_result="valid",
@@ -1219,7 +1215,6 @@ async def test_a_goal_created_with_the_first_message_queues_its_first_round(
         job_id=str(job["id"]),
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="cancelled",
     )
     assert (
@@ -1267,7 +1262,6 @@ async def test_an_unloaded_github_app_leaves_the_goal_waiting_on_its_rows(
         job_id=str(job["id"]),
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="cancelled",
     )
     due = await _pending_wakeup(job_pool, thread_id)

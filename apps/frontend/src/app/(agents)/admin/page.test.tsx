@@ -312,7 +312,7 @@ describe('the admin Overview', () => {
       '/admin/activity?level=turns&days=90&state=running',
     );
     expect(await figure('Sandboxes 3')).toHaveAttribute('href', '/admin/sandboxes');
-    expect(await figure('Servers online 2 of 3')).toHaveAttribute('href', '/admin/hosts');
+    expect(await figure('Servers online 2 of 3')).toHaveAttribute('href', '/admin/servers');
     expect(await figure('Turns 1,204')).toHaveAttribute('href', WEEK_LINK);
     const tokens = await figure('Tokens 24.9M');
     expect(tokens).toHaveAttribute('title', '24,900,000 tokens');
@@ -371,7 +371,7 @@ describe('the admin Overview', () => {
     expect(texts(leases)).toEqual(['oak40 hours left', 'elm6 days left']);
     expect(within(leases).getByRole('link', { name: 'oak' })).toHaveAttribute(
       'href',
-      '/admin/hosts?server=oak',
+      '/admin/servers/oak/lease',
     );
     expect(within(leases).getByText('40 hours left')).toHaveClass('text-status-warning');
     expect(within(leases).getByText('6 days left')).not.toHaveClass('text-status-warning');

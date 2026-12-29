@@ -22,7 +22,12 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application.host_commands import HostCommandError, HostCommands, SandboxPlacement
 from cloud_agent.application.host_pool_view import pool_snapshot
-from cloud_agent.domain.host_pool import ENROLL_TOKEN_TTL_S, HOST_DRAINING, HOST_ONLINE
+from cloud_agent.domain.host_pool import (
+    ENROLL_TOKEN_TTL_S,
+    HOST_DRAINING,
+    HOST_ONLINE,
+    ForceReason,
+)
 from cloud_agent.schemas.admin_hosts import (
     AcquireHostDrainFenceRequest,
     ListAgentRunnerHostsResponse,
@@ -313,6 +318,15 @@ async def remove_agent_runner_host(
             "instead of waiting for them."
         ),
     ),
+    reason: ForceReason | None = Query(
+        None,
+        description=(
+            "Why `force` ends them: `gone` for a host that has neither registered nor reported "
+            "for 10 minutes, `now` while its removal is under way, `deployment` while a "
+            "deployment holds it. 409 refuses it when that does not hold. Without a reason, one "
+            "of the first two must."
+        ),
+    ),
     allow_unmoved: bool = Query(
         False,
         description="Leave sandboxes that cannot move on the host; otherwise 409 refuses it.",
@@ -329,11 +343,17 @@ async def remove_agent_runner_host(
     LOST, not replayed. The row survives, disabled, for the attempts that name it.
     """
     deferred = await _apply(
-        change.commands.remove(host=host, force=force, allow_unmoved=allow_unmoved)
+        change.commands.remove(host=host, force=force, reason=reason, allow_unmoved=allow_unmoved)
     )
     await change.record_change(
         "agent.runner_host.remove",
-        {"host": host, "force": force, "allow_unmoved": allow_unmoved, "deferred": deferred},
+        {
+            "host": host,
+            "force": force,
+            "reason": reason if force else None,
+            "allow_unmoved": allow_unmoved,
+            "deferred": deferred,
+        },
     )
     return await pool_snapshot(change.pool)
 

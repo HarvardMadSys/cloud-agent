@@ -201,6 +201,20 @@ const week = (size: Size) => {
 
 const hostId = (index: number) => `compute-${pad(index)}`;
 
+const leasePolicy = {
+  enabled: false,
+  renew_before_seconds: 3600,
+  extend_to_horizon_seconds: 14400,
+  stop_new_groups_before_seconds: 1800,
+  stop_claims_before_seconds: 300,
+  move_out_before_seconds: 7200,
+  reason: '',
+  rotation_enabled: false,
+  max_node_age_seconds: 604800,
+  node_types: [],
+  node_type_binding: 'phystype',
+};
+
 const servers = (size: Size) => ({
   allocations: rows(size, 1, 8, (index) => ({
     id: `alloc-${index}`,
@@ -212,10 +226,10 @@ const servers = (size: Size) => ({
     observed_at: iso(0),
     created_at: iso(48),
     revision: 1,
-    allowed_actions: [],
+    allowed_actions: ['policy'],
     blocked_reasons: [],
     nodes: [{ id: `node-${index}`, name: `node-${index}`, hosts: [hostId(index)] }],
-    policy: {},
+    policy: leasePolicy,
   })),
   hosts: rows(size, 1, 8, (index) => ({
     host: hostId(index),
@@ -533,7 +547,7 @@ export const PAGES = {
     'week',
   ],
   '/admin/users': ['accounts'],
-  '/admin/hosts': ['providers', 'connections', 'servers', 'operations', 'hosts'],
+  '/admin/servers': ['providers', 'connections', 'servers', 'operations', 'hosts'],
   '/admin/sandboxes': ['sandboxes', 'servers'],
   '/admin/agents': ['hosts', 'upgrades'],
   '/admin/models': ['modelConnections', 'modelUsage'],

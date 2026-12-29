@@ -22,6 +22,7 @@ from cloud_agent_host.loops import HostLoops
 from cloud_agent_host.subscription_sign_in import sign_in_spec
 from cloud_agent_host.terminal_session import _TerminalLimits, _TerminalSession
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -625,13 +626,14 @@ class _TerminalManager:
                 )
             ]
         for workspace_id, terminal_id, session in expired:
-            try:
-                session.close(mark_activity=False)
-            except (SandboxError, OSError):
-                logger.exception("workspace_terminal_reap_cleanup_failed")
-                # The sandbox can then go idle, and stopping it ends what this close could not.
-                session.release_activity()
-                continue
+            with bind(**session.log_ids):
+                try:
+                    session.close(mark_activity=False)
+                except (SandboxError, OSError):
+                    logger.exception("workspace_terminal_reap_cleanup_failed")
+                    # The sandbox can then go idle, and stopping it ends what this close could not.
+                    session.release_activity()
+                    continue
             with self._lock:
                 group = self._sessions.get(workspace_id)
                 if group is not None and group.get(terminal_id) is session:
