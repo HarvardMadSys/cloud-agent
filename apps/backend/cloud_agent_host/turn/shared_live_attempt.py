@@ -1352,9 +1352,9 @@ class _SharedLiveAttempt:
         try:
             if self._stopped_before_admission(self.base_sha):
                 return 0
+            next_try = ask_next_try(self.control, self.job, exc.reason, heart=self.heart)
         except LeaseLost:
             return self._end_without_lease()
-        next_try = ask_next_try(self.control, self.job, exc.reason, heart=self.heart)
         if not next_try.goes_back:
             return self._fail_unfinished(exc, exc.if_it_fails)
         self.failure_detail = str(exc)

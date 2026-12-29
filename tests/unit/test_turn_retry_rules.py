@@ -31,6 +31,7 @@ from cloud_agent_host.turn.startup_requests import HandBack, NextTry, ask_next_t
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from types import SimpleNamespace
 
     from cloud_agent_host.claimed_job import ClaimedJob
 
@@ -73,15 +74,19 @@ def _outcome(control: Mock, finish: Mock, job: ClaimedJob) -> tuple[str, Any]:
     return "queued", wait_before_retry(reason, tries_of(job))
 
 
-def _attempt(
+def _run_attempt(
     monkeypatch: pytest.MonkeyPatch,
     control_plane: _ControlPlane,
     error: Exception,
     job: ClaimedJob,
     *,
     reserved: bool = True,
-) -> tuple[str, Any]:
-    """Run an attempt that ``error`` ends before its prompt, once it has its sandbox or before."""
+    heart: SimpleNamespace | None = None,
+) -> tuple[int, Mock, Mock]:
+    """Run an attempt that ``error`` ends before its prompt, once it has its sandbox or before.
+
+    Returns its exit status, its control plane and the finish that it was given.
+    """
 
     def configure(control: Any, supervisor: Any, _finish: Any) -> None:
         control_plane(control, job)
@@ -96,28 +101,59 @@ def _attempt(
     changes = {
         name: getattr(job, name) for name in ("attempt_no", "unserved_attempts", "unserved_s")
     }
-    _result, control, _supervisor, finish = _run_shared_boundary_case(
-        monkeypatch, 0, None, "claude-code", configure=configure, job_changes=changes
+    result, control, _supervisor, finish = _run_shared_boundary_case(
+        monkeypatch, 0, None, "claude-code", configure=configure, job_changes=changes, heart=heart
+    )
+    return result, control, finish
+
+
+def _attempt(
+    monkeypatch: pytest.MonkeyPatch,
+    control_plane: _ControlPlane,
+    error: Exception,
+    job: ClaimedJob,
+    *,
+    reserved: bool = True,
+) -> tuple[str, Any]:
+    """What becomes of a turn whose attempt ``error`` ends before its prompt."""
+    _result, control, finish = _run_attempt(
+        monkeypatch, control_plane, error, job, reserved=reserved
     )
     return _outcome(control, finish, job)
 
 
-def _child(
-    monkeypatch: pytest.MonkeyPatch, control_plane: _ControlPlane, job: ClaimedJob
-) -> tuple[str, Any]:
-    """Run a turn whose host cannot read the sandbox image, before the attempt begins."""
+def _run_child(
+    monkeypatch: pytest.MonkeyPatch,
+    control_plane: _ControlPlane,
+    job: ClaimedJob,
+    *,
+    heart: SimpleNamespace | None = None,
+) -> tuple[int, Mock]:
+    """Run a turn whose host cannot read the sandbox image, before the attempt begins.
+
+    Returns the child's exit status and its control plane.
+    """
     backend = ContainerBackend(image="img")
     monkeypatch.setattr(backend, "version_stamp", Mock(side_effect=SandboxError("no Docker")))
     control = Mock(cancel_requested=False, admission_asked=False)
     control_plane(control, job)
     monkeypatch.setattr(turn_child, "ControlPlane", Mock(return_value=control))
-    heart = lease_heart(start=Mock(), stop=Mock())
+    heart = heart or lease_heart()
+    heart.start, heart.stop = Mock(), Mock()
     monkeypatch.setattr(turn_child, "Heartbeater", Mock(return_value=heart))
     manager = Mock(**{"ready.return_value": False})
     monkeypatch.setattr(turn_child, "sandbox_manager_from_env", Mock(return_value=manager))
-    turn_child.run_turn(
+    result = turn_child.run_turn(
         job, base_url="http://control", worker_id="runner-1", backend=backend, host="host-a"
     )
+    return result, control
+
+
+def _child(
+    monkeypatch: pytest.MonkeyPatch, control_plane: _ControlPlane, job: ClaimedJob
+) -> tuple[str, Any]:
+    """What becomes of a turn whose host cannot read the sandbox image."""
+    _result, control = _run_child(monkeypatch, control_plane, job)
     return _outcome(control, control.finish, job)
 
 
@@ -283,7 +319,7 @@ def test_a_control_plane_that_restarts_is_asked_again(monkeypatch: pytest.Monkey
 
 @pytest.mark.parametrize(
     "unanswered",
-    [httpx.ConnectError("connection refused"), LeaseLost("lease_lost"), KeyError("goes_back")],
+    [httpx.ConnectError("connection refused"), KeyError("goes_back")],
 )
 def test_without_a_decision_the_turn_goes_on_as_before(
     monkeypatch: pytest.MonkeyPatch, unanswered: Exception
@@ -295,6 +331,40 @@ def test_without_a_decision_the_turn_goes_on_as_before(
     for number, goes_back in ((2, True), (3, False)):
         decided = ask_next_try(control, _tried(number), "sandbox_stopped", heart=lease_heart())
         assert decided == NextTry("sandbox_stopped", goes_back)
+
+
+@pytest.mark.parametrize("ends_in", ["sandbox", "reservation", "child"])
+@pytest.mark.parametrize("attempt_no", [1, 3])
+@pytest.mark.parametrize("answered", [True, False], ids=["refused", "unanswered"])
+def test_an_attempt_that_lost_its_lease_neither_releases_nor_fails_the_turn(
+    monkeypatch: pytest.MonkeyPatch, ends_in: str, attempt_no: int, answered: bool
+) -> None:
+    """It hears so from the answer, or from its heartbeat while the question is repeated."""
+    _virtual_clock(monkeypatch)
+    heart, job = lease_heart(), _tried(attempt_no)
+
+    def asked(_reason: str) -> bool:
+        if answered:
+            raise LeaseLost("lease_lost")
+        heart.lease_lost = True
+        raise httpx.ConnectError("connection refused")
+
+    def lost(control: Mock, _job: ClaimedJob) -> None:
+        control.start_failed.side_effect = asked
+
+    if ends_in == "child":
+        result, control = _run_child(monkeypatch, lost, job, heart=heart)
+        finish = control.finish
+    else:
+        error, reserved = HandBack("control_plane_unavailable", _WHY), ends_in == "sandbox"
+        result, control, finish = _run_attempt(
+            monkeypatch, lost, error, job, reserved=reserved, heart=heart
+        )
+
+    assert result == 3
+    control.start_failed.assert_called_once()
+    control.release_turn.assert_not_called()
+    finish.assert_not_called()
 
 
 def test_a_stop_ends_the_wait_for_the_decision(monkeypatch: pytest.MonkeyPatch) -> None:

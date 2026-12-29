@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
+from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.control_plane_client import _log_control_failure
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service.attempt_lease import (
@@ -94,6 +95,9 @@ def ask_next_try(
 
     Without a decision the rules of the release before decide: its control plane does not know the
     request, and one that gives no answer will hardly hear what follows either.
+
+    Raises:
+        LeaseLost: The turn is no longer this attempt's to hand back or to fail.
     """
     try:
         goes_back = _retry_control_receipt(
@@ -103,6 +107,8 @@ def ask_next_try(
             heart=heart,
             ends_on_stop=True,
         )
+    except LeaseLost:
+        raise
     except Exception as exc:
         _log_control_failure("start_failed", job.job_id, exc)
         rules = earlier_retry_rules
@@ -141,7 +147,10 @@ def end_unreserved(
     heart: Heartbeater,
 ) -> int:
     """End an attempt that did not get a sandbox; its exit status."""
-    next_try = ask_next_try(control, job, back.reason, heart=heart)
+    try:
+        next_try = ask_next_try(control, job, back.reason, heart=heart)
+    except LeaseLost:
+        return 3
     if not (next_try.goes_back or heart.cancel_requested):
         send_failure(job.job_id, finish, back.if_it_fails, heart=heart)
         return 2

@@ -116,8 +116,12 @@ def run_turn(
         # outcome before renewal stops, or the attempt reads as a lost lease.
         _log_control_failure("attempt_dispatch", job.job_id, exc)
         startup.fail(stopped=heart.cancel_requested)
-        if _returned_to_queue(exc, job, control, heart):
-            return 0
+        try:
+            if _returned_to_queue(exc, job, control, heart):
+                return 0
+        except LeaseLost as lost:
+            _log_control_failure("attempt_dispatch_fenced", job.job_id, lost)
+            return 3
         failure = f"attempt dispatch failed ({type(exc).__name__})"
         send_failure(job.job_id, control.finish, failure, heart=heart)
         return 2
@@ -134,7 +138,11 @@ def run_turn(
 def _returned_to_queue(
     exc: Exception, job: ClaimedJob, control: ControlPlane, heart: Heartbeater
 ) -> bool:
-    """Hand a turn back that failed before its sandbox because the sandbox manager was away."""
+    """Hand a turn back that failed before its sandbox because the sandbox manager was away.
+
+    Raises:
+        LeaseLost: The turn is no longer this attempt's to end.
+    """
     if control.admission_asked:
         return False
     try:
