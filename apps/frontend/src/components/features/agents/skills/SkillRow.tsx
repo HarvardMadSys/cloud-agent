@@ -6,7 +6,7 @@ import type { SkillSummaryApi } from '@/lib/api/skills';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { RowMenu } from '@/components/ui/RowMenu';
-import { SettingsRow } from '@/components/features/settings/layout';
+import { SettingsRow } from '@/components/ui/SettingsRows';
 import '@/lib/i18n/dictionaries/skillLibrary';
 
 export const SOURCE_LABELS = {

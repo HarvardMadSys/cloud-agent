@@ -18,7 +18,7 @@ import {
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
 import { APIError } from '@/lib/utils/errors';
-import { SettingsGroup, SettingsRow } from './layout';
+import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRows';
 
 export interface AddFailure {
   key: TranslationKey;

@@ -19,7 +19,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { MemoryScopePanel } from './MemoryScopePanel';
-import { memoryScope } from './settingsReads';
+import { memoryScope } from '@/components/features/agents/settingsReads';
 import { deferred } from '@/test/deferred';
 import { held, press } from '@/test/heldRequest';
 import { agentMemory, agentMemoryScope } from '@/test/responses';

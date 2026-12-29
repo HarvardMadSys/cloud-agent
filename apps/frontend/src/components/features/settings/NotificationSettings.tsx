@@ -7,7 +7,7 @@ import {
   NOTIFICATION_PERMISSION_EVENT,
   useNotificationPreferences,
 } from '@/components/features/agents/notificationPreferences';
-import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
 
 function supported(): boolean {
   return typeof Notification === 'function' && typeof Notification.requestPermission === 'function';
