@@ -182,22 +182,34 @@ async def _add_provided_cost(
 def _total(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """The relay rows' sum, zero where it recorded nothing."""
     total = next((row for row in rows if row["level"] == "total"), None)
-    return total or {"cost_microusd": 0, "requests": 0, "estimated_requests": 0}
+    return total or dict.fromkeys(
+        ("cost_microusd", "requests", "estimated_requests", "unpriced_requests"), 0
+    )
 
 
 def _cost_by_day(rows: list[dict[str, Any]], days: tuple[date, date]) -> list[AdminUsageDayCost]:
     """Every day of ``days``, one without a recorded request included."""
     recorded = {row["day"]: row for row in rows if row["level"] == "day"}
-    nothing = {"cost_microusd": 0, "requests": 0}
+    nothing = {"cost_microusd": 0, "requests": 0, "unpriced_requests": 0}
     count = (days[1] - days[0]).days + 1
     return [
         AdminUsageDayCost(
             date=day.isoformat(),
             cost_microusd=int(recorded.get(day, nothing)["cost_microusd"]),
             requests=int(recorded.get(day, nothing)["requests"]),
+            unpriced_requests=int(recorded.get(day, nothing)["unpriced_requests"]),
         )
         for day in (days[0] + timedelta(days=at) for at in range(count))
     ]
+
+
+def _cost_by(level: str, column: str, rows: list[dict[str, Any]]) -> dict[str, int]:
+    """The cost of each account or model, without one that no price is known for."""
+    return {
+        str(row[column]): int(row["cost_microusd"])
+        for row in rows
+        if row["level"] == level and row["unpriced_requests"] < row["requests"]
+    }
 
 
 def _provided_cost(
@@ -215,17 +227,15 @@ def _provided_cost(
         cost_microusd=int(total["cost_microusd"]),
         requests=int(total["requests"]),
         estimated_requests=int(total["estimated_requests"]),
-        by_user={
-            str(row["user_id"]): int(row["cost_microusd"]) for row in rows if row["level"] == "user"
-        },
-        by_model={
-            str(row["model"]): int(row["cost_microusd"]) for row in rows if row["level"] == "model"
-        },
+        unpriced_requests=int(total["unpriced_requests"]),
+        by_user=_cost_by("user", "user_id", rows),
+        by_model=_cost_by("model", "model", rows),
         by_day=_cost_by_day(rows, days),
         previous=AdminUsagePreviousCost(
             first_day=before[0],
             last_day=before[1],
             cost_microusd=int(previous["cost_microusd"]),
             requests=int(previous["requests"]),
+            unpriced_requests=int(previous["unpriced_requests"]),
         ),
     )

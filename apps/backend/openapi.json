@@ -4658,12 +4658,18 @@
             "minimum": 0.0,
             "title": "Requests",
             "type": "integer"
+          },
+          "unpriced_requests": {
+            "minimum": 0.0,
+            "title": "Unpriced Requests",
+            "type": "integer"
           }
         },
         "required": [
           "date",
           "cost_microusd",
-          "requests"
+          "requests",
+          "unpriced_requests"
         ],
         "title": "AdminUsageDayCost",
         "type": "object"
@@ -4716,13 +4722,19 @@
             "minimum": 0.0,
             "title": "Requests",
             "type": "integer"
+          },
+          "unpriced_requests": {
+            "minimum": 0.0,
+            "title": "Unpriced Requests",
+            "type": "integer"
           }
         },
         "required": [
           "first_day",
           "last_day",
           "cost_microusd",
-          "requests"
+          "requests",
+          "unpriced_requests"
         ],
         "title": "AdminUsagePreviousCost",
         "type": "object"
@@ -4779,6 +4791,11 @@
             "minimum": 0.0,
             "title": "Requests",
             "type": "integer"
+          },
+          "unpriced_requests": {
+            "minimum": 0.0,
+            "title": "Unpriced Requests",
+            "type": "integer"
           }
         },
         "required": [
@@ -4787,6 +4804,7 @@
           "cost_microusd",
           "requests",
           "estimated_requests",
+          "unpriced_requests",
           "previous"
         ],
         "title": "AdminUsageProvidedCost",

@@ -785,6 +785,7 @@ export interface ApiSchemas {
     cost_microusd: number;
     date: string;
     requests: number;
+    unpriced_requests: number;
   };
   /** One breakdown row; its key is the complete stored identity. */
   AdminUsageGroup: {
@@ -797,6 +798,7 @@ export interface ApiSchemas {
     first_day: string;
     last_day: string;
     requests: number;
+    unpriced_requests: number;
   };
   /**
    * What the deployment's provided models cost, as the model relay recorded it.
@@ -817,6 +819,7 @@ export interface ApiSchemas {
     last_day: string;
     previous: ApiSchemas['AdminUsagePreviousCost'];
     requests: number;
+    unpriced_requests: number;
   };
   /** One read view's totals, UTC day buckets and two independent breakdowns. */
   AdminUsageResponse: {

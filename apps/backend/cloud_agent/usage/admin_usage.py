@@ -113,8 +113,9 @@ class AdminUsageDayCost(BaseModel):
 
     date: str
     cost_microusd: int = Field(ge=0)
-    #: Tells a day without a request from one whose models have no price: both cost nothing.
     requests: int = Field(ge=0)
+    #: Of ``requests``: recorded at no cost, because no price is known for their model.
+    unpriced_requests: int = Field(ge=0)
 
 
 class AdminUsagePreviousCost(BaseModel):
@@ -126,6 +127,7 @@ class AdminUsagePreviousCost(BaseModel):
     last_day: date
     cost_microusd: int = Field(ge=0)
     requests: int = Field(ge=0)
+    unpriced_requests: int = Field(ge=0)
 
 
 class AdminUsageProvidedCost(BaseModel):
@@ -146,9 +148,14 @@ class AdminUsageProvidedCost(BaseModel):
     requests: int = Field(ge=0)
     #: Of ``requests``: recorded by estimate, the provider's answer naming no usage.
     estimated_requests: int = Field(ge=0)
-    #: Micro-dollars for each account the user breakdown ranks that the relay recorded.
+    #: Of ``requests``: recorded at no cost, because no price is known for their model. Only the
+    #: ones a price can be ruled out for: a model priced since, or taken off its connection, is
+    #: not among them.
+    unpriced_requests: int = Field(ge=0)
+    #: Micro-dollars for each account the user breakdown ranks that the relay recorded, without
+    #: one whose requests are all ``unpriced_requests``.
     by_user: dict[str, int] = Field(default_factory=dict)
-    #: Micro-dollars for each model the model breakdown ranks that the relay recorded.
+    #: The same for each model the model breakdown ranks.
     by_model: dict[str, int] = Field(default_factory=dict)
     #: Each day from ``first_day`` to ``last_day``; together they are ``cost_microusd``.
     by_day: list[AdminUsageDayCost] = Field(default_factory=list)

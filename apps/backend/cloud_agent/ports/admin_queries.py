@@ -410,8 +410,9 @@ class AdminUsageQueries(Protocol):
         one row per account of ``user_ids`` (``"user"``) and one per model of
         ``models`` (``"model"``) among them, and with ``by_day`` one per day
         that has a request (``"day"``). Each row has ``level``, ``user_id``,
-        ``model``, ``day``, ``cost_microusd``, ``requests`` and
-        ``estimated_requests``.
+        ``model``, ``day``, ``cost_microusd``, ``requests``,
+        ``estimated_requests`` and ``unpriced_requests``: the requests recorded
+        at no cost, of a model its connection still lists without a price.
 
         Raises:
             UsageQueryUnavailable: If the read fails or exceeds its timeout.
