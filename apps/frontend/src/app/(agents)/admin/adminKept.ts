@@ -119,6 +119,11 @@ export interface LeftPages<T> {
 interface AdminKept<T, A extends readonly unknown[]> extends KeptRead<T, A> {
   /** For a list with more than one page, whose first page alone is the kept answer. */
   left: Pick<KeptRead<LeftPages<T>, A>, 'last' | 'keep' | 'forget'>;
+  /**
+   * How many pages of that list came after the first when it was left. A change does not make the
+   * number outdated, as it does the pages, so that Back can read as many again.
+   */
+  later: Pick<KeptRead<number, A>, 'last' | 'keep'>;
 }
 
 /** `keptRead` for what only administrators may read. */
@@ -144,8 +149,14 @@ export function adminKept<T, A extends readonly unknown[] = []>(
     () => Promise.reject(new Error('Only a list that is left keeps its pages')),
     { most: SELECTIONS_KEPT, key },
   );
+  const later = keptRead<number, A>(
+    `admin-${name}-later`,
+    () => Promise.reject(new Error('Only a list that is left keeps how many pages it had')),
+    { most: SELECTIONS_KEPT, key },
+  );
   reads.add(read);
   reads.add(left);
+  reads.add({ empty: later.empty, forgetAll: () => undefined });
   return {
     ...read,
     last: (account, ...args) => (changes.size ? null : read.last(account, ...args)),
@@ -153,6 +164,7 @@ export function adminKept<T, A extends readonly unknown[] = []>(
       ...left,
       last: (account, ...args) => (changes.size ? null : left.last(account, ...args)),
     },
+    later,
   };
 }
 
@@ -167,29 +179,42 @@ export interface AdminView<T> {
     last: () => LeftPages<T> | null;
     keep: (pages: LeftPages<T>) => void;
     forget: () => void;
+    /** How many came after the first, also once a change has made the pages outdated. */
+    later: () => number;
+    keepLater: (later: number) => void;
+  };
+}
+
+function leftPagesOf<T, A extends readonly unknown[]>(
+  { left, later }: Partial<Pick<AdminKept<T, A>, 'left' | 'later'>>,
+  account: string | undefined,
+  args: A,
+): AdminView<T>['left'] {
+  if (!left || !later) return undefined;
+  return {
+    last: () => left.last(account, ...args),
+    keep: (pages) => left.keep(account, pages, ...args),
+    forget: () => left.forget(account, ...args),
+    later: () => later.last(account, ...args) ?? 0,
+    keepLater: (pages) => later.keep(account, pages, ...args),
   };
 }
 
 /** The same view until the account or the selection changes, which is told by its JSON. */
 export function useAdminView<T, A extends readonly unknown[]>(
-  kept: KeptRead<T, A> & Partial<Pick<AdminKept<T, A>, 'left'>>,
+  kept: KeptRead<T, A> & Partial<Pick<AdminKept<T, A>, 'left' | 'later'>>,
   ...selection: A
 ): AdminView<T> {
   const account = useSignedInAccount();
   const key = JSON.stringify(selection);
   return useMemo(() => {
     const args = JSON.parse(key) as A;
-    const { left } = kept;
     return {
       last: () => kept.last(account, ...args),
       read: () => kept.read(account, ...args),
       reread: () => kept.reread(account, ...args),
       keep: (answer) => kept.keep(account, answer, ...args),
-      left: left && {
-        last: () => left.last(account, ...args),
-        keep: (pages) => left.keep(account, pages, ...args),
-        forget: () => left.forget(account, ...args),
-      },
+      left: leftPagesOf(kept, account, args),
     };
   }, [account, kept, key]);
 }

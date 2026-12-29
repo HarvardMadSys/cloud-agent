@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import { openedRow } from '@/components/features/admin/list/openedRow';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { adminChangesSeen, useAgainAfterChange, type AdminView } from './adminKept';
@@ -37,12 +38,20 @@ interface CursorPagesOptions<Page extends CursorPage> {
 }
 
 /** What a list opens with: every page that was on screen when it was left, or the first alone. */
-const opening = <Page>(first: AdminView<Page>) =>
-  first.left?.last() ?? { page: first.last(), later: 0 };
+const opening = <Page>(first: AdminView<Page>) => first.left?.last()?.page ?? first.last();
+
+/**
+ * How many pages after the first a list opens with. Once a change has made those kept outdated, as
+ * many are read again before the list shows, but only on the way back to a row of it: another
+ * visit shows the first page as soon as it is there.
+ */
+const openingLater = <Page>({ left }: AdminView<Page>) =>
+  left ? (left.last()?.later ?? (openedRow() ? left.later() : 0)) : 0;
 
 /**
  * Keeps the pages on screen when the list is left, so that Back finds the row that was opened from
- * a later one. Not once a change has made them outdated, or a refusal has taken them away.
+ * a later one. Once a change has made them outdated only their number is kept, and after a refusal
+ * nothing.
  */
 function useLeftPages<Page>(shown: { first: AdminView<Page>; page: Page | null }) {
   /** How many later pages are on screen. */
@@ -56,13 +65,14 @@ function useLeftPages<Page>(shown: { first: AdminView<Page>; page: Page | null }
   useEffect(
     () => () => {
       const { first, page } = latest.current;
+      first.left?.keepLater(later.current);
       if (page && later.current > 0 && asked.current === adminChangesSeen())
         first.left?.keep({ page, later: later.current });
       else first.left?.forget();
     },
     [],
   );
-  return { later, asked };
+  return { later, asked, latest };
 }
 
 /**
@@ -81,7 +91,7 @@ export function useCursorPages<Page extends CursorPage>({
   onReading,
 }: CursorPagesOptions<Page>) {
   const [view, setView] = useState(first);
-  const [page, setPage] = useState(() => (unreadable ? null : opening(first).page));
+  const [page, setPage] = useState(() => (unreadable ? null : opening(first)));
   const [reading, setReading] = useState(!unreadable);
   const [moreLoading, setMoreLoading] = useState(false);
   const [error, setError] = useState<string | null>(unreadable);
@@ -94,7 +104,7 @@ export function useCursorPages<Page extends CursorPage>({
   const firstRead = useRef<Promise<Page | null> | null>(null);
   /** The read of a later page under way. */
   const moreRead = useRef<Promise<void> | null>(null);
-  const { later: laterPages, asked } = useLeftPages({ first, page });
+  const { later: laterPages, asked, latest } = useLeftPages({ first, page });
   const following = useRef({ next, merge });
   useEffect(() => {
     following.current = { next, merge };
@@ -107,7 +117,7 @@ export function useCursorPages<Page extends CursorPage>({
   // From the render that brings another view, no row of the one before is shown.
   if (view !== first && !unreadable) {
     setView(first);
-    setPage(opening(first).page);
+    setPage(opening(first));
     setReading(true);
     setMoreLoading(false);
     setError(null);
@@ -122,7 +132,7 @@ export function useCursorPages<Page extends CursorPage>({
     if (unreadable) return undefined;
     let left = false;
     const same = sent.current?.first === first;
-    if (!same) laterPages.current = opening(first).later;
+    if (!same) laterPages.current = openingLater(first);
     const again = same && sent.current?.nonce !== nonce;
     // On a return, after a change made elsewhere, or a failure, the rows on screen are read again,
     // whichever page has them.
@@ -131,13 +141,20 @@ export function useCursorPages<Page extends CursorPage>({
     sent.current = { first, nonce };
     moreRequest.current?.abort();
     const controller = new AbortController();
-    async function withLater(firstPage: Page): Promise<Page> {
+    async function withLater(firstPage: Page) {
       let all = firstPage;
-      for (let read = 0; read < later && !left && all.next_cursor != null; read += 1) {
-        const more = await following.current.next(all.next_cursor, all, controller.signal);
-        all = following.current.merge(all, more);
+      let read = 0;
+      try {
+        for (; read < later && !left && all.next_cursor != null; read += 1) {
+          const more = await following.current.next(all.next_cursor, all, controller.signal);
+          all = following.current.merge(all, more);
+        }
+      } catch (e) {
+        // With no row on screen yet, those read so far are shown, and the rest can be asked for.
+        if (latest.current.page || accessDenied(e)) throw e;
+        return { pages: all, count: read, missing: getErrorMessage(e) };
       }
-      return all;
+      return { pages: all, count: later, missing: null };
     }
     setMoreLoading(false);
     setReading(true);
@@ -147,16 +164,18 @@ export function useCursorPages<Page extends CursorPage>({
     const read = (again ? first.reread() : first.read())
       .then(withLater)
       .then(
-        (pages) => {
+        ({ pages, count, missing }) => {
           if (left) return null;
-          laterPages.current = later;
+          laterPages.current = count;
           asked.current = changesSeen;
           setPage(pages);
+          setMoreError(missing);
           return pages;
         },
         (e: unknown) => {
           if (left) return null;
           if (accessDenied(e)) {
+            laterPages.current = 0;
             setPage(null);
             onDenied();
           } else setError(getErrorMessage(e));
@@ -175,7 +194,7 @@ export function useCursorPages<Page extends CursorPage>({
       controller.abort();
       moreRequest.current?.abort();
     };
-  }, [first, unreadable, nonce, changes, onDenied, onReading, laterPages, asked]);
+  }, [first, unreadable, nonce, changes, onDenied, onReading, laterPages, asked, latest]);
 
   function loadMore() {
     const read = readMore();

@@ -114,6 +114,20 @@ describe('the answers kept of the admin pages', () => {
     }
   });
 
+  it('leave the number of pages a list had, which a refusal takes too', async () => {
+    const { result } = renderHook(() => useAdminView(rows, 'a'));
+    const left = result.current.left!;
+    left.keep({ page: 'two pages', later: 1 });
+    left.keepLater(1);
+    const changed = change();
+    sent.at(-1)!.answer({});
+    await changed;
+    await settle();
+    expect([left.last(), left.later()]).toEqual([null, 1]);
+    emptyAdminAnswers();
+    expect(left.later()).toBe(0);
+  });
+
   it('count as changed once a refusal has emptied them', () => {
     const seen = adminChangesSeen();
     emptyAdminAnswers();
