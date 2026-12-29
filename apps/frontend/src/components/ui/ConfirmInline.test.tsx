@@ -85,6 +85,8 @@ describe('a question asked in place', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
     fireEvent.keyDown(yes, { key: 'Escape' });
     expect(yes).toHaveAttribute('aria-disabled', 'true');
+    // Busy, not only held: it keeps its colour.
+    expect(yes).toHaveAttribute('aria-busy', 'true');
     expect(yes).toHaveFocus();
     expect(onConfirm).not.toHaveBeenCalled();
     expect(onCancel).not.toHaveBeenCalled();

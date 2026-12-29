@@ -85,7 +85,7 @@ export function ConfirmInline({
         <Button
           look={danger ? 'danger' : 'primary'}
           disabled={held}
-          held={busy}
+          busy={busy}
           onClick={() => onConfirm()}
         >
           {confirmLabel}

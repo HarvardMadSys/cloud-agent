@@ -477,6 +477,15 @@ describe('typing while a request is out', () => {
     fireEvent.click(screen.getByRole('button', { name: `environment.${label}` }));
   const plain = (variable: string, value: string) => savedVariable({ name: variable, value });
   const valueOf = (variable: string) => screen.queryByLabelText(`environment.value ${variable}`);
+  /** The button pressed is busy; Save, unless it is that one, only waits. */
+  function expectBusy(label: string) {
+    const button = (name: string) => screen.getByRole('button', { name: `environment.${name}` });
+    expect(button(label)).toHaveAttribute('aria-busy', 'true');
+    if (label !== 'save') {
+      expect(button('save')).toHaveAttribute('aria-disabled', 'true');
+      expect(button('save')).not.toHaveAttribute('aria-busy', 'true');
+    }
+  }
   /** The request `press('save')` sends once the held one has answered. */
   async function savedNext() {
     vi.mocked(saveEnvironment).mockClear().mockResolvedValue(config);
@@ -492,6 +501,7 @@ describe('typing while a request is out', () => {
     open({ ...config, id: null, revision: 0 });
     type('First');
     press('save');
+    expectBusy('save');
     type('First and more');
     await answer.answer({ ...config, name: 'First', id: 'created', revision: 1 });
     expect(name()).toHaveValue('First and more');
@@ -573,6 +583,7 @@ describe('typing while a request is out', () => {
     press('previewImport');
     fireEvent.click(await screen.findByRole('button', { name: 'environment.confirmImportOne' }));
     await waitFor(() => expect(importEnvironmentVariables).toHaveBeenCalledOnce());
+    expectBusy('confirmImportOne');
     type('Renamed');
     await answer.answer({ ...config, revision: 2, variables: [plain('DEBUG', '1')] });
     expect(name()).toHaveValue('Renamed');
@@ -600,6 +611,7 @@ describe('typing while a request is out', () => {
     restore.closest('details')!.open = true;
     fireEvent.click(restore);
     press('confirmRestore');
+    expectBusy('confirmRestore');
     type('Renamed');
     await answer.answer({ ...config, revision: 2, setup_script: 'npm ci' });
     expect(name()).toHaveValue('Renamed');
