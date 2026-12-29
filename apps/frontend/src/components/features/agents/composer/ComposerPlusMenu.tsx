@@ -19,6 +19,7 @@ import { MENU_HEADING, MENU_ROW, menuRowClass } from '@/components/ui/menuStyles
 import { Tooltip, type TooltipSide } from '@/components/ui/Tooltip';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { ForwardIcon, PlusIcon } from '@/components/ui/icons';
+import { MCP_LOGO } from '@/components/ui/mcpLogo';
 import {
   COMPOSER_POPOVER_SURFACE,
   COMPOSER_MENU_DETAIL,
@@ -53,7 +54,7 @@ function RowIcon({ children }: { children: ReactNode }) {
 
 const MCP_ICON = (
   <RowIcon>
-    <path d="M9 3v4m6-4v4M5 7h14v5a7 7 0 0 1-14 0V7Zm7 12v2" />
+    <path {...MCP_LOGO} />
   </RowIcon>
 );
 const PLUGIN_ICON = (
