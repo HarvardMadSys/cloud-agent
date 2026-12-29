@@ -20,7 +20,7 @@ export function serverNow(observation: SandboxObservation, nowMs: number): numbe
 }
 
 /** `42m`, `3h`, `12d`: an age in one unit, for a narrow column. */
-const shortAge = (seconds: number) => formatAge(seconds).replace(' ago', '');
+export const shortAge = (seconds: number) => formatAge(seconds).replace(' ago', '');
 
 /** How long the server of a sandbox has said nothing; null while it answers. */
 export function silentFor(observation: SandboxObservation, nowMs: number): number | null {

@@ -15,7 +15,7 @@ import { number } from '../shared';
 import { reportedTokens } from '../usage/dashboard';
 import { hasNoPrice } from '../usage/dashboard';
 import { costHint } from '../usage/Headline';
-import { isIdle } from '../sandboxes/inventory';
+import { isIdle } from '../sandboxes/sandboxKinds';
 import { isOnline, RUNNING_HREF, SANDBOXES_HREF, USAGE_DAYS, usageHref } from './present';
 import type { OverviewServer } from './servers';
 import type { OverviewReads, PartRead } from './useOverview';

@@ -33,10 +33,12 @@ import { SandboxActionDialog, type SandboxAsk } from './SandboxActionDialog';
 import type { SandboxAction } from './sandboxActions';
 import { sandboxColumns, sandboxName } from './sandboxColumns';
 import { SandboxFigures } from './SandboxFigures';
+import { SandboxMap, type SandboxMapProps } from './SandboxMap';
 import { hostOptions, sandboxListFilters } from './sandboxListFilters';
 import { wasAccepted, type SandboxResult } from './sandboxReview';
 import { useFleet } from './useFleet';
 import { useSandboxInventory } from './useSandboxInventory';
+import { useSilentHosts } from './useSilentHosts';
 import { keyOf, useTicks } from './useTicks';
 
 const LABEL = 'Sandboxes';
@@ -200,6 +202,31 @@ function useRows(
 /** Which list the filters turn to. Search, server and activity only narrow it. */
 const listName = ({ state, removed }: SandboxFilters) => `${state}:${removed}`;
 
+/** The map over the list, while that holds the running sandboxes, which are what it draws. */
+function MapOfRunning({
+  read,
+  failed,
+  filters,
+  ...map
+}: {
+  /** Every one of them, and those that the filters leave. */
+  read: { all: SandboxObservation[]; rows: SandboxObservation[] } | null;
+  failed: boolean;
+  filters: SandboxFilters;
+} & Pick<SandboxMapProps, 'silent' | 'hosts' | 'onFilter' | 'onChosen' | 'ticked' | 'onTick'>) {
+  if (viewOf(filters) !== 'running' || (!read && failed)) return null;
+  const kept = read && isNarrowed(filters) ? new Set(read.rows.map(keyOf)) : null;
+  return (
+    <SandboxMap
+      {...map}
+      running={read && read.all}
+      kept={kept}
+      host={filters.host}
+      activity={filters.activity}
+    />
+  );
+}
+
 function Sandboxes({ onDenied }: { onDenied: () => void }) {
   const [filters, setFilters] = useQueryFilters(sandboxFiltersFromQuery, queryFromSandboxFilters);
   const change = useCallback(
@@ -254,59 +281,77 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
   const clear = () =>
     setFilters({ ...DEFAULT_SANDBOX_FILTERS, ...inView(viewOf(filters) ?? 'running') });
   const hosts = useMemo(() => [...new Set(all.map(({ sandbox }) => sandbox.host))], [all]);
+  const serverChoices = hostOptions(hosts, servers, filters.host);
+  const silent = useSilentHosts(fleet.running ?? NO_ROWS);
+  const list = useRef<HTMLDivElement>(null);
   return (
     <>
-      <SandboxFigures running={fleet.running} />
+      <SandboxFigures running={fleet.running} silent={silent} />
       <OldReads reads={old} busy={loading} onRetry={reload} />
-      <ListArea>
-        <ListToolbar
-          search={{
-            label: 'Search sandboxes',
-            placeholder: 'Task, repository, owner or server',
-            value: filters.search,
-            onChange: (search) => change({ search }),
-          }}
-          views={{
-            items: [
-              { value: 'running', label: 'Running', count: fleet.counts.running },
-              { value: 'stopped', label: 'Stopped', count: fleet.counts.stopped },
-              { value: 'removed', label: 'Removed', count: fleet.counts.removed },
-            ],
-            current: viewOf(filters),
-            onChange: (view) => change(inView(view)),
-          }}
-          filters={sandboxListFilters(filters, hostOptions(hosts, servers, filters.host), change)}
-          onClearFilters={clear}
-          onRefresh={reload}
-          refreshing={loading}
-          selection={{
-            count: ticks.ticked.length,
-            actions: <SelectionActions rows={ticks.ticked} waiting={ticks.waiting} onAsk={open} />,
-            onClear: ticks.clear,
-          }}
-        />
-        <ListTable
-          name="admin:sandboxes"
-          label={LABEL}
-          what="sandboxes"
-          columns={columns}
-          rows={snapshot && rows}
-          rowKey={keyOf}
-          loading={loading}
-          error={error}
-          onRetry={reload}
-          sort={{ ...sort, onSort: sortBy }}
-          ticks={{ ticked: ticks.ids, onTick: ticks.tick, name: sandboxName }}
-          filtered={all.length > 0 || isNarrowed(filters)}
-          onClearFilters={clear}
-          empty={EMPTY[viewOf(filters) ?? 'running']}
-          more={
-            snapshot ? (
-              <ListCount snapshot={{ ...snapshot, sandboxes: all }} shown={rows.length} />
-            ) : null
-          }
-        />
-      </ListArea>
+      <MapOfRunning
+        read={snapshot && { all, rows }}
+        failed={error !== null}
+        filters={filters}
+        silent={silent}
+        hosts={serverChoices}
+        onFilter={change}
+        onChosen={() => list.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })}
+        ticked={ticks.ids}
+        onTick={ticks.tick}
+      />
+      <div ref={list} className="scroll-mt-4">
+        <ListArea>
+          <ListToolbar
+            search={{
+              label: 'Search sandboxes',
+              placeholder: 'Task, repository, owner or server',
+              value: filters.search,
+              onChange: (search) => change({ search }),
+            }}
+            views={{
+              items: [
+                { value: 'running', label: 'Running', count: fleet.counts.running },
+                { value: 'stopped', label: 'Stopped', count: fleet.counts.stopped },
+                { value: 'removed', label: 'Removed', count: fleet.counts.removed },
+              ],
+              current: viewOf(filters),
+              onChange: (view) => change(inView(view)),
+            }}
+            filters={sandboxListFilters(filters, serverChoices, change)}
+            onClearFilters={clear}
+            onRefresh={reload}
+            refreshing={loading}
+            selection={{
+              count: ticks.ticked.length,
+              actions: (
+                <SelectionActions rows={ticks.ticked} waiting={ticks.waiting} onAsk={open} />
+              ),
+              onClear: ticks.clear,
+            }}
+          />
+          <ListTable
+            name="admin:sandboxes"
+            label={LABEL}
+            what="sandboxes"
+            columns={columns}
+            rows={snapshot && rows}
+            rowKey={keyOf}
+            loading={loading}
+            error={error}
+            onRetry={reload}
+            sort={{ ...sort, onSort: sortBy }}
+            ticks={{ ticked: ticks.ids, onTick: ticks.tick, name: sandboxName }}
+            filtered={all.length > 0 || isNarrowed(filters)}
+            onClearFilters={clear}
+            empty={EMPTY[viewOf(filters) ?? 'running']}
+            more={
+              snapshot ? (
+                <ListCount snapshot={{ ...snapshot, sandboxes: all }} shown={rows.length} />
+              ) : null
+            }
+          />
+        </ListArea>
+      </div>
       {ask ? (
         <SandboxActionDialog
           ask={ask}

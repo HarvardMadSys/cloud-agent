@@ -1,0 +1,378 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
+
+import { Bone } from '@/components/ui/Bone';
+import { FilterChip } from '@/components/ui/FilterChip';
+import { Section } from '@/components/ui/Section';
+import { ShowMore } from '@/components/ui/ShowMore';
+
+import { useShownNames } from '../accountNames';
+import { adminSandboxHref } from '../adminLinks';
+import { countOf, formatAge } from '../shared';
+import { serverNow } from './liveReadings';
+import type { SandboxObservation } from './present';
+import { sandboxName } from './sandboxColumns';
+import {
+  ACTIVITIES,
+  byIdle,
+  cellsShown,
+  kindOf,
+  mapServers,
+  type MapServer,
+  type SandboxActivityFilter,
+} from './sandboxKinds';
+import styles from './sandboxMap.module.css';
+
+const CELL_PX = 24;
+const SERVERS = { wide: 8, narrow: 4 };
+const LINES = { wide: 3, narrow: 1 };
+const SMALL = 'text-xs leading-4';
+
+export interface SandboxMapProps {
+  /** Null until they are read. */
+  running: SandboxObservation[] | null;
+  /** The hosts that have stopped answering, and how long ago. */
+  silent: ReadonlyMap<string, string>;
+  /** The sandboxes that the filters leave, or null while they leave them all. */
+  kept: ReadonlySet<string> | null;
+  /** What each host is called. */
+  hosts: { value: string; label: string }[];
+  host: string;
+  activity: SandboxActivityFilter;
+  onFilter: (next: { host?: string; activity?: SandboxActivityFilter }) => void;
+  /** Once a phone, where the list is out of sight, has chosen a server. */
+  onChosen: () => void;
+  ticked: ReadonlySet<string>;
+  onTick: (ids: string[], on: boolean) => void;
+}
+
+/** How many cells fit on a line of a block, and whether the blocks are in one column. */
+function useRoom() {
+  const [room, setRoom] = useState({ perLine: 0, narrow: false });
+  const watch = useCallback((blocks: HTMLDivElement | null) => {
+    if (!blocks) return;
+    const measure = () => {
+      const columns = getComputedStyle(blocks).gridTemplateColumns.split(' ');
+      // The outer two pixels of the first and last cell stand outside of the block.
+      const perLine = Math.floor(((parseFloat(columns[0]) || 336) + 4) / CELL_PX);
+      const narrow = columns.length === 1;
+      setRoom((last) =>
+        last.perLine === perLine && last.narrow === narrow ? last : { perLine, narrow },
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(blocks);
+    return () => observer.disconnect();
+  }, []);
+  return { ...room, watch };
+}
+
+/** The hosts in the order they had when they were first read, so that a refresh moves none. */
+function useStill(servers: Map<string, MapServer>): MapServer[] {
+  const [order, setOrder] = useState<string[]>([]);
+  const added = byIdle(servers).filter((host) => !order.includes(host));
+  if (added.length > 0) setOrder([...order, ...added]);
+  return [...order, ...added].flatMap((host) => servers.get(host) ?? []);
+}
+
+/** The row of the list under the pointer, whose cell is ringed. */
+function usePointedRow(): string | null {
+  const [row, setRow] = useState<string | null>(null);
+  useEffect(() => {
+    const point = ({ target, pointerType }: PointerEvent) => {
+      if (pointerType !== 'mouse' || !(target instanceof Element)) return;
+      setRow(target.closest<HTMLElement>('tr[data-row]')?.dataset.row ?? null);
+    };
+    document.addEventListener('pointerover', point);
+    return () => document.removeEventListener('pointerover', point);
+  }, []);
+  return row;
+}
+
+/** `Idle 3h`, `Running a turn`: what a sandbox does, as short as it can be said. */
+function doing(row: SandboxObservation, silent: string | undefined): string {
+  const kind = kindOf(row.sandbox, silent !== undefined);
+  if (silent !== undefined) return silent;
+  if (kind !== 'idle') return ACTIVITIES.find(({ value }) => value === kind)!.label;
+  const idle =
+    (serverNow(row, performance.now()) - Date.parse(row.sandbox.last_activity_at)) / 1000;
+  const stays = row.sandbox.idle_deadline ? '' : ' · Does not stop by itself';
+  return `Idle ${Number.isFinite(idle) ? formatAge(idle).replace(' ago', '') : ''}`.trim() + stays;
+}
+
+/** `Port the tokenizer · Ada Marsh · Idle 3h`. */
+function saidOf(
+  row: SandboxObservation,
+  owner: string | undefined,
+  silent: ReadonlyMap<string, string>,
+): string {
+  const { host, last_incident } = row.sandbox;
+  const incident = last_incident && `Incident: ${last_incident.replace(/[._]+/g, ' ')}`;
+  const parts = [sandboxName(row), owner, doing(row, silent.get(host)), incident];
+  return parts.filter(Boolean).join(' · ');
+}
+
+/** What the running sandboxes do, by the server they are on. It filters the list under it. */
+export function SandboxMap({ running, ...props }: SandboxMapProps) {
+  if (running === null) return <Outline />;
+  return running.length > 0 ? <MapOf running={running} {...props} /> : null;
+}
+
+function MapOf({
+  running,
+  silent,
+  kept,
+  hosts,
+  host: chosen,
+  activity,
+  onFilter,
+  onChosen,
+  ticked,
+  onTick,
+}: SandboxMapProps & { running: SandboxObservation[] }) {
+  const router = useRouter();
+  const { perLine, narrow, watch } = useRoom();
+  const servers = useStill(useMemo(() => mapServers(running, silent), [running, silent]));
+  const [all, setAll] = useState(false);
+  const [pointed, setPointed] = useState<string | null>(null);
+  const row = usePointedRow();
+  const names = useMemo(() => new Map(hosts.map(({ value, label }) => [value, label])), [hosts]);
+  const size = narrow ? 'narrow' : 'wide';
+  const shown = servers.filter(
+    ({ host }, at) =>
+      all || at < SERVERS[size] || host === chosen || servers.length <= SERVERS[size],
+  );
+
+  /** The cells are links for a mouse, and all have one handler. */
+  function press(event: MouseEvent<HTMLElement>) {
+    const cell = (event.target as Element).closest<HTMLAnchorElement>('a[data-id]');
+    if (!cell || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    const id = cell.dataset.id!;
+    if (ticked.size > 0) onTick([id], !ticked.has(id));
+    else router.push(adminSandboxHref(id));
+  }
+
+  const block = (server: MapServer) => {
+    const { host, sandboxes } = server;
+    const isChosen = host === chosen;
+    const folded = cellsShown(sandboxes.length, perLine, LINES[size]);
+    return (
+      <Block
+        key={host}
+        server={server}
+        name={names.get(host) ?? host}
+        silent={silent.get(host)}
+        chosen={isChosen}
+        narrow={narrow}
+        room={isChosen ? sandboxes.length : folded}
+        kept={kept}
+        ticked={ticked}
+        row={row}
+        onChoose={() => {
+          onFilter({ host: isChosen ? '' : host });
+          if (narrow && !isChosen) onChosen();
+        }}
+      />
+    );
+  };
+
+  return (
+    <Section title="By server" className="relative">
+      <ReadingLine
+        row={running.find(({ sandbox }) => sandbox.id === pointed) ?? null}
+        silent={silent}
+        rest={kept ? `${kept.size} of ${countOf(running.length, 'sandbox', 'sandboxes')}` : ''}
+      />
+      <div className={`${styles.map} pt-2`}>
+        <div
+          ref={watch}
+          className={styles.blocks}
+          onClick={press}
+          onPointerOver={(event) =>
+            setPointed(
+              (event.target as Element).closest<HTMLElement>('a[data-id]')?.dataset.id ?? null,
+            )
+          }
+          onPointerLeave={() => setPointed(null)}
+        >
+          {perLine > 0 && shown.map(block)}
+        </div>
+        {shown.length < servers.length ? (
+          <ShowMore onClick={() => setAll(true)} className="mt-2">
+            Show all {servers.length} servers
+          </ShowMore>
+        ) : null}
+        <Key running={running} silent={silent} activity={activity} onFilter={onFilter} />
+      </div>
+    </Section>
+  );
+}
+
+/** Reads out the cell under the mouse, in a place of its own beside the heading. */
+function ReadingLine({
+  row,
+  silent,
+  rest,
+}: {
+  row: SandboxObservation | null;
+  silent: ReadonlyMap<string, string>;
+  /** What stands there while nothing is pointed at. */
+  rest: string;
+}) {
+  const owner = useShownNames([row?.sandbox.user_id]);
+  const words = row ? saidOf(row, owner(row.sandbox.user_id)[0], silent) : rest;
+  return (
+    <p
+      aria-hidden
+      className={`absolute left-28 right-0 top-0 truncate text-right !leading-8 tabular-nums ${SMALL} ${row ? 'text-foreground' : 'text-secondary'}`}
+    >
+      {words}
+    </p>
+  );
+}
+
+const WORDS = { executing: 'running', busy: 'in use', idle: 'idle' } as const;
+
+function Block({
+  server: { host, sandboxes, counts },
+  name,
+  silent,
+  chosen,
+  narrow,
+  room,
+  kept,
+  ticked,
+  row,
+  onChoose,
+}: {
+  server: MapServer;
+  name: string;
+  silent: string | undefined;
+  chosen: boolean;
+  narrow: boolean;
+  /** How many of its cells are drawn. */
+  room: number;
+  kept: ReadonlySet<string> | null;
+  ticked: ReadonlySet<string>;
+  row: string | null;
+  onChoose: () => void;
+}) {
+  const summary = (['executing', 'busy', 'idle'] as const)
+    .filter((kind) => counts[kind] > 0)
+    .map((kind) => `${counts[kind]} ${WORDS[kind]}`)
+    .join(', ');
+  const more = sandboxes.length - room;
+  return (
+    <div className="relative min-w-0">
+      <div className="mb-1.5 flex items-baseline gap-3 text-[13px] leading-5">
+        <button
+          type="button"
+          aria-pressed={chosen}
+          title={name === host ? name : `${name}\n${host}`}
+          onClick={onChoose}
+          className={`ui-focus-ring min-w-0 truncate rounded text-left font-medium hover:text-accent ${chosen ? 'text-accent' : 'text-foreground'} ${narrow ? 'after:absolute after:-inset-x-1 after:-inset-y-1.5 after:z-[1]' : ''}`}
+        >
+          {name}
+          {chosen ? <span aria-hidden> ×</span> : null}
+        </button>
+        <span
+          className={`ml-auto shrink-0 tabular-nums ${SMALL} ${silent ? 'font-medium text-status-warning' : 'text-secondary'}`}
+        >
+          {silent ?? summary}
+        </span>
+      </div>
+      {/* The list has every one of them as a row, for the keyboard and a screen reader. */}
+      <div aria-hidden className={styles.cells}>
+        {sandboxes.slice(0, room).map(({ sandbox }) => (
+          <a
+            key={sandbox.id}
+            href={adminSandboxHref(sandbox.id)}
+            tabIndex={-1}
+            draggable={false}
+            data-id={sandbox.id}
+            data-off={(kept && !kept.has(sandbox.id)) || undefined}
+            data-ringed={ticked.has(sandbox.id) || row === sandbox.id || undefined}
+            className={styles.cell}
+          >
+            <span className={styles.mark} data-kind={kindOf(sandbox, silent !== undefined)}>
+              {sandbox.last_incident ? <span className={styles.incident} /> : null}
+            </span>
+          </a>
+        ))}
+      </div>
+      {more > 0 ? (
+        narrow ? (
+          <p className={`mt-1.5 text-secondary ${SMALL}`}>and {more} more</p>
+        ) : (
+          <ShowMore onClick={onChoose} className="mt-0.5">
+            and {more} more<span className="sr-only"> on {name}</span>
+          </ShowMore>
+        )
+      ) : null}
+    </div>
+  );
+}
+
+/** What each colour means, with how many there are. Each is a filter too. */
+function Key({
+  running,
+  silent,
+  activity,
+  onFilter,
+}: {
+  running: SandboxObservation[];
+  silent: ReadonlyMap<string, string>;
+  activity: SandboxActivityFilter;
+  onFilter: SandboxMapProps['onFilter'];
+}) {
+  const counts = new Map<SandboxActivityFilter, number>();
+  const add = (kind: SandboxActivityFilter) => counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  for (const { sandbox } of running) {
+    add(kindOf(sandbox, silent.has(sandbox.host)));
+    if (sandbox.last_incident) add('incident');
+  }
+  const always = ['executing', 'idle'];
+  return (
+    <div role="group" aria-label="Activity" className="-mx-2 mt-3 flex flex-wrap gap-0.5">
+      {ACTIVITIES.filter(
+        ({ value }) =>
+          value !== 'all' && (counts.has(value) || always.includes(value) || value === activity),
+      ).map(({ value, label }) => (
+        <FilterChip
+          key={value}
+          pressed={value === activity}
+          count={counts.get(value) ?? 0}
+          onClick={() => onFilter({ activity: value === activity ? 'all' : value })}
+          className={value === 'incident' ? styles.apart : ''}
+        >
+          <span aria-hidden data-kind={value} className={`mr-1 ${styles.swatch}`} />
+          {label}
+        </FilterChip>
+      ))}
+    </div>
+  );
+}
+
+/** As tall as a few servers with a line of cells each. */
+function Outline() {
+  return (
+    <Section title="By server">
+      <div className={`${styles.map} pt-2`}>
+        <div className={styles.blocks}>
+          <div>
+            <Bone className="mb-[calc(0.375rem+5px)] mt-[5px] h-2.5 w-24" />
+            <Bone className="h-5 w-3/4" />
+          </div>
+        </div>
+        <div className="mt-3 flex min-h-7 items-center [@media(pointer:coarse)]:min-h-11">
+          <Bone className="h-2.5 w-40" />
+        </div>
+      </div>
+    </Section>
+  );
+}

@@ -26,9 +26,11 @@ import { fakePollTimers } from '@/test/pollTimers';
 import AdminSandboxesPage from './page';
 
 const auth = vi.hoisted(() => ({ id: 'admin-one' }));
+const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
   useSearchParams: () => new URLSearchParams(window.location.search),
+  useRouter: () => router,
 }));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({
@@ -129,6 +131,82 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+describe('the map of the running sandboxes', () => {
+  const map = () => screen.getByRole('region', { name: 'By server' });
+  const key = (name: RegExp) =>
+    within(within(map()).getByRole('group', { name: 'Activity' })).getByRole('button', { name });
+  const cells = () => [...map().querySelectorAll<HTMLAnchorElement>('a[data-id]')];
+  const lit = () => cells().flatMap((one) => ('off' in one.dataset ? [] : [one.dataset.id]));
+  const rows = [
+    adminSandbox('turn', { active_attempt_count: 1 }),
+    adminSandbox('idle', { last_incident: 'agent_restarted' }),
+    adminSandbox('far', { host: 'host-two', active_operation_count: 1 }),
+  ];
+
+  it('has a cell for each, and filters the list by its key and its servers', async () => {
+    await open(rows);
+    expect(cells().map(({ dataset }) => dataset.id)).toEqual(['idle', 'turn', 'far']);
+    expect(map()).toHaveTextContent('host-one1 running, 1 idle');
+    expect(key(/^Running a turn/)).toHaveTextContent('Running a turn 1');
+    expect(within(map()).queryByRole('button', { name: /^Silent/ })).toBeNull();
+
+    fireEvent.click(key(/^In use/));
+    expect(titles()).toEqual(['Task far']);
+    expect(lit()).toEqual(['far']);
+    expect(window.location.search).toBe('?activity=busy');
+    fireEvent.click(key(/^In use/));
+
+    const server = within(map()).getByRole('button', { name: 'host-one' });
+    fireEvent.click(server);
+    expect(server).toHaveAttribute('aria-pressed', 'true');
+    expect(lit()).toEqual(['idle', 'turn']);
+    fireEvent.click(server);
+    expect(lit()).toHaveLength(3);
+    fireEvent.click(key(/^Incident/));
+    expect(titles()).toEqual(['Task idle']);
+  });
+
+  it('opens the sandbox of a cell, and ticks it instead while rows are ticked', async () => {
+    await open(rows);
+    fireEvent.click(cells()[0]);
+    expect(router.push).toHaveBeenCalledWith('/admin/sandboxes/idle');
+    tick('Select Task turn');
+    fireEvent.click(cells()[0]);
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('checkbox', { name: 'Select Task idle' })).toBeChecked();
+    expect(cells().filter(({ dataset }) => 'ringed' in dataset)).toHaveLength(2);
+  });
+
+  it('reads out the cell under the mouse', async () => {
+    await open(rows);
+    fireEvent.pointerOver(cells()[0]);
+    expect(map()).toHaveTextContent(
+      'Task idle · Idle 1m · Does not stop by itself · Incident: agent restarted',
+    );
+    fireEvent.pointerLeave(cells()[0].closest('[class*=blocks]')!);
+    expect(map()).not.toHaveTextContent('Does not stop by itself');
+  });
+
+  it('claims nothing of a silent server but how long it has been', async () => {
+    const heard = new Date(Date.parse(observedAt) - 42 * 60_000).toISOString();
+    await open([
+      adminSandbox('mute', { host_last_heartbeat_at: heard }),
+      adminSandbox('one', { host: 'host-two' }),
+    ]);
+    expect(map()).toHaveTextContent('host-oneSilent 42m');
+    expect(key(/^Silent/)).toHaveTextContent('Silent 1');
+    expect(key(/^Idle/)).toHaveTextContent('Idle 1');
+    expect(figure('Running')).toBe('Running21 idle');
+    fireEvent.click(key(/^Idle/));
+    expect(titles()).toEqual(['Task one']);
+  });
+
+  it('is there for the running ones alone', async () => {
+    await open([adminSandbox('gone', { state: 'stopped' })]);
+    expect(screen.queryByRole('region', { name: 'By server' })).toBeNull();
+  });
 });
 
 describe('the list of sandboxes', () => {
@@ -522,7 +600,7 @@ describe('the views and filters', () => {
     expect(titles()).toEqual(['Task a', 'Task b']);
     choose('Activity', 'Idle');
     expect(titles()).toEqual(['Task b']);
-    expect(screen.getByText('1 of 4 sandboxes')).toBeInTheDocument();
+    expect(screen.getByText('1 of 4 sandboxes', { selector: '[role=status]' })).toBeInTheDocument();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search sandboxes' }), {
       target: { value: 'nothing such' },
     });

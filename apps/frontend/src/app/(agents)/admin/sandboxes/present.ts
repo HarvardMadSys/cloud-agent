@@ -1,7 +1,7 @@
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 import { finiteMetric, formatBinaryBytes } from '@/lib/metricFormat';
 
-import { isIdle } from './inventory';
+import { isIdle } from './sandboxKinds';
 
 export const STALE_RESOURCE_SECONDS = 90;
 
@@ -65,7 +65,12 @@ export function sampleFreshness(sandbox: AdminSandbox, observedAtMs: number, now
   };
 }
 
-export function summarizeSandboxes(observations: SandboxObservation[], nowMs: number) {
+export function summarizeSandboxes(
+  observations: SandboxObservation[],
+  nowMs: number,
+  /** The hosts that have stopped answering, whose sandboxes are not known to be idle. */
+  silent?: { has: (host: string) => boolean },
+) {
   const summary = {
     sandboxCount: observations.length,
     activeTurns: 0,
@@ -80,7 +85,7 @@ export function summarizeSandboxes(observations: SandboxObservation[], nowMs: nu
   };
   for (const { sandbox, observedAtMs } of observations) {
     summary.activeTurns += finiteMetric(sandbox.active_attempt_count) ?? 0;
-    if (isIdle(sandbox)) summary.idle += 1;
+    if (isIdle(sandbox) && !silent?.has(sandbox.host)) summary.idle += 1;
     summary.sessions += finiteMetric(sandbox.member_count) ?? 0;
     summary.hosts.add(sandbox.host);
     if (sampleFreshness(sandbox, observedAtMs, nowMs).stale) continue;
