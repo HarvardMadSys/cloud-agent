@@ -10,7 +10,7 @@ import { Outlined } from '@/components/ui/Outlined';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SortMark } from '@/components/ui/SortMark';
 import { FOLDS, type ListFold } from './listFolds';
-import { ROW_OPENER, useRowKeys } from './listKeyboard';
+import { ROW_OPENER, useRowKeys, useRowWalk } from './listKeyboard';
 import { useListWords } from './listWords';
 import { RowRoom, useRowSteps } from './rowSteps';
 
@@ -70,18 +70,12 @@ function openRow(event: MouseEvent<HTMLElement>) {
   if (!(event.target instanceof Element) || event.target.closest(OWN_CLICKS)) return;
   if (window.getSelection()?.toString()) return;
   const { ctrlKey, metaKey, shiftKey } = event;
-  event.target
-    .closest('tr')
-    ?.querySelector(`[${ROW_OPENER}]`)
-    ?.dispatchEvent(
-      new window.MouseEvent('click', {
-        bubbles: true,
-        cancelable: true,
-        ctrlKey,
-        metaKey,
-        shiftKey,
-      }),
-    );
+  const opener = event.target.closest('tr')?.querySelector<HTMLElement>(`[${ROW_OPENER}]`);
+  // As after a press on the name itself, so that a drawer gives the focus back to it.
+  opener?.focus({ preventScroll: true });
+  opener?.dispatchEvent(
+    new window.MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey, metaKey, shiftKey }),
+  );
 }
 
 /** The name of a row, which opens it: with `href` a page of its own, with `onOpen` a drawer. */
@@ -219,6 +213,8 @@ interface TableProps<Row> {
   rowKey: (row: Row) => string;
   /** The row whose detail is open. */
   open?: string | null;
+  /** Shows another row in the open drawer, for `j` and `k`. */
+  onWalk?: (key: string) => void;
   sort?: ListSort;
   ticks?: TickedRows<Row>;
 }
@@ -260,6 +256,7 @@ function Rows<Row>({
   rows,
   rowKey,
   open,
+  onWalk,
   sort,
   ticks,
   waiting,
@@ -272,6 +269,7 @@ function Rows<Row>({
   const table = useRef<HTMLTableElement>(null);
   const drawn = useRowSteps(rows.length);
   useRowKeys(table);
+  useRowWalk(rows.map(rowKey), open, onWalk);
   return (
     <table
       ref={table}
@@ -332,7 +330,7 @@ interface ListTableProps<Row> extends TableProps<Row> {
   onClearFilters?: () => void;
   /** What stands in place of rows where there are none at all: one line, and what to do next. */
   empty: ReactNode;
-  /** Under the rows: the button that reads more of them. */
+  /** Under the rows, or what stands in their place: the way to more of them, or to other pages. */
   more?: ReactNode;
 }
 
@@ -376,17 +374,6 @@ export function ListTable<Row>({
   if (rows && rows !== last) setLast(rows);
   const waiting = rows === null && loading && Boolean(last?.length);
   const shown = waiting ? last : rows;
-  if (shown === null && error !== null)
-    return (
-      <RetryNotice
-        layout="center"
-        className="py-10 text-sm"
-        message={words.failed(what)}
-        detail={error}
-        label={words.retry}
-        onRetry={onRetry}
-      />
-    );
   let body: ReactNode = null;
   if (shown?.length)
     body = (
@@ -397,14 +384,14 @@ export function ListTable<Row>({
           </p>
         ) : null}
         <Rows {...table} rows={shown} waiting={waiting} />
-        {waiting ? null : more}
       </>
     );
   else if (shown) body = <NoRows {...{ what, filtered, onClearFilters, empty }} />;
-  return (
+  const reading = loading && shown === null;
+  const list = (
     <Outlined
       name={name}
-      loading={loading && shown === null}
+      loading={reading}
       label={words.loading(what)}
       outline={
         <table className={`${DATA_TABLE} table-fixed`}>
@@ -417,5 +404,22 @@ export function ListTable<Row>({
     >
       {body}
     </Outlined>
+  );
+  return (
+    <>
+      {shown === null && error !== null ? (
+        <RetryNotice
+          layout="center"
+          className="py-10 text-sm"
+          message={words.failed(what)}
+          detail={error}
+          label={words.retry}
+          onRetry={onRetry}
+        />
+      ) : (
+        list
+      )}
+      {reading ? null : more}
+    </>
   );
 }

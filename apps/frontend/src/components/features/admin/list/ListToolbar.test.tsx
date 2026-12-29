@@ -124,6 +124,17 @@ describe('the search', () => {
     expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'birch' }));
   });
 
+  it('of one part of the row applies too when its panel closes before typing pauses', async () => {
+    render(<List />);
+    const { panel } = await openFilters();
+    fireEvent.change(within(panel).getByRole('searchbox', { name: 'Owner' }), {
+      target: { value: 'ada ' },
+    });
+    fireEvent.keyDown(panel, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ owner: 'ada' }));
+  });
+
   it('leaves / to a field and to a dialog', async () => {
     render(<List />);
     const { panel } = await openFilters();

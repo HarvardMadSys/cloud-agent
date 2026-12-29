@@ -10,6 +10,14 @@ function isPageKey(event: KeyboardEvent): boolean {
   return !document.querySelector('[aria-modal="true"]');
 }
 
+/** Whether it is the key of the one dialog that is open, not of a field or a menu in it. */
+function isDrawerKey(event: KeyboardEvent): boolean {
+  if (!isBareKey(event)) return false;
+  const own = `${KEYBOARD_INPUT_SELECTOR}, [role="menu"]`;
+  if (event.target instanceof Element && event.target.closest(own)) return false;
+  return document.querySelectorAll('[aria-modal="true"]').length === 1;
+}
+
 /** `/` goes to the list's search. */
 export function useSearchKey(field: RefObject<HTMLInputElement>) {
   useEffect(() => {
@@ -26,6 +34,34 @@ export function useSearchKey(field: RefObject<HTMLInputElement>) {
 
 /** Marks the control that opens a row (`RowName`). */
 export const ROW_OPENER = 'data-row-opener';
+
+/** The control that opens a row, by the row's key: what a drawer gives the focus back to. */
+export const rowOpener = (key: string): RefObject<HTMLElement> => ({
+  get current() {
+    return document.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"] [${ROW_OPENER}]`);
+  },
+});
+
+/** With the drawer of a row open, `j` and `k` go to the next row and the one before. */
+export function useRowWalk(
+  keys: string[],
+  open: string | null | undefined,
+  onWalk: ((key: string) => void) | undefined,
+) {
+  useEffect(() => {
+    if (!open || !onWalk) return undefined;
+    const press = (event: KeyboardEvent) => {
+      if ((event.key !== 'j' && event.key !== 'k') || !isDrawerKey(event)) return;
+      const at = keys.indexOf(open);
+      const next = at < 0 ? undefined : keys[at + (event.key === 'j' ? 1 : -1)];
+      if (next === undefined) return;
+      event.preventDefault();
+      onWalk(next);
+    };
+    window.addEventListener('keydown', press);
+    return () => window.removeEventListener('keydown', press);
+  });
+}
 
 /** `j` and `k` move the focus to the next row and the one before, which Enter then opens. */
 export function useRowKeys(table: RefObject<HTMLElement>) {

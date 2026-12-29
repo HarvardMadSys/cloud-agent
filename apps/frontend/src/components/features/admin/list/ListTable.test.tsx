@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SKELETON_DELAY_MS } from '@/lib/useSkeleton';
 
 import { ListStale } from './ListHead';
+import { rowOpener } from './listKeyboard';
 import { ListTable, RowLine, RowName, type ListColumn } from './ListTable';
 
 vi.mock('next/link', () => ({
@@ -90,6 +91,8 @@ describe('the rows', () => {
     render(table());
     fireEvent.click(within(row('cedar')).getByRole('cell', { name: '7' }));
     expect(onOpen).toHaveBeenLastCalledWith('cedar');
+    // A drawer gives the focus back to what had it.
+    expect(screen.getByRole('button', { name: 'cedar' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'birch' }));
     expect(onOpen).toHaveBeenLastCalledWith('birch');
     expect(onOpen).toHaveBeenCalledTimes(2);
@@ -147,6 +150,31 @@ describe('the rows', () => {
     expect(row('birch')).not.toHaveAttribute('data-open');
   });
 
+  it('are walked behind the drawer that is open, but not from a field or under a menu', () => {
+    const onWalk = vi.fn();
+    render(
+      <>
+        {table({ open: 'cedar', onWalk })}
+        <div role="dialog" aria-modal="true">
+          <button>Close</button>
+          <input aria-label="Words" />
+          <div role="menu" tabIndex={-1} />
+        </div>
+      </>,
+    );
+    const press = (key: string, target: HTMLElement) => fireEvent.keyDown(target, { key });
+    const close = screen.getByRole('button', { name: 'Close' });
+    press('j', close);
+    expect(onWalk).toHaveBeenLastCalledWith('elm');
+    press('k', close);
+    expect(onWalk).toHaveBeenLastCalledWith('birch');
+    press('j', screen.getByRole('textbox'));
+    press('j', screen.getByRole('menu'));
+    expect(onWalk).toHaveBeenCalledTimes(2);
+    expect(rowOpener('elm').current).toBe(screen.getByRole('button', { name: 'elm' }));
+    expect(rowOpener('oak').current).toBeNull();
+  });
+
   it('are sorted by a heading that says which way', () => {
     const onSort = vi.fn();
     const { rerender } = render(table({ sort: { key: 'id', direction: 'asc', onSort } }));
@@ -190,6 +218,18 @@ describe('the rows', () => {
 });
 
 describe('what stands in the place of the rows', () => {
+  it.each([
+    ['while others are read', { rows: null, loading: true }],
+    ['where a page past the end has none', { rows: [] }],
+    ['where they could not be read', { rows: null, error: 'The database is busy.' }],
+  ])('keeps the way to the other pages under it %s', (_when, state) => {
+    const more = <button>Previous</button>;
+    const { rerender } = render(table({ more }));
+    const previous = screen.getByRole('button', { name: 'Previous' });
+    rerender(table({ more, ...state }));
+    expect(screen.getByRole('button', { name: 'Previous' })).toBe(previous);
+  });
+
   it('is an outline with the same headings while they are first read', async () => {
     const { container, rerender } = render(table({ rows: null, loading: true }));
     expect(screen.getByRole('status')).toHaveTextContent('Loading servers…');
@@ -208,10 +248,9 @@ describe('what stands in the place of the rows', () => {
 
   it('is the rows before, dimmed, while others are read', () => {
     const { rerender } = render(table({ more: <button>Show more</button> }));
-    rerender(table({ rows: null, loading: true, more: <button>Show more</button> }));
+    rerender(table({ rows: null, loading: true }));
     expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'true');
     expect(row('birch')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
     rerender(table({ rows: [SERVERS[2]] }));
     expect(screen.getByRole('table')).not.toHaveAttribute('aria-busy');
     expect(screen.queryByText('birch')).not.toBeInTheDocument();
