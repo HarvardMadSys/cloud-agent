@@ -210,9 +210,26 @@ describe('the rows', () => {
     press('j', screen.getByRole('textbox'));
     press('j', screen.getByRole('menu'));
     expect(onWalk).toHaveBeenCalledTimes(2);
-    expect(rowOpener('elm').current).toBe(screen.getByRole('button', { name: 'elm' }));
-    // A row that is not here gives it to the first.
-    expect(rowOpener('oak').current).toBe(screen.getByRole('button', { name: 'birch' }));
+  });
+
+  it('give the focus back to the row of a drawer, else to the first of the same list, else to its heading', () => {
+    const other = SERVERS.map(({ id, turns }) => ({ id: `old-${id}`, turns }));
+    const lists = (rows: Server[]) => (
+      <>
+        <h1 tabIndex={-1}>Servers</h1>
+        {table({ rows: other, name: 'admin:servers:removed' })}
+        <h2 id="here">Here</h2>
+        {table({ rows })}
+      </>
+    );
+    const { rerender } = render(lists(SERVERS));
+    const opener = (key: string, heading?: string) =>
+      rowOpener(key, 'admin:servers', heading).current;
+    expect(opener('elm')).toBe(screen.getByRole('button', { name: 'elm' }));
+    expect(opener('old-elm')).toBe(screen.getByRole('button', { name: 'birch' }));
+    rerender(lists([]));
+    expect(opener('elm')).toBe(screen.getByRole('heading', { name: 'Servers' }));
+    expect(opener('elm', '#here')).toBe(screen.getByRole('heading', { name: 'Here' }));
   });
 
   it('are sorted by a heading that says which way', () => {

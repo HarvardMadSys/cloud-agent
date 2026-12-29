@@ -192,6 +192,9 @@ function Outline() {
   );
 }
 
+/** The list that it opens over. */
+export const AUDIT_LIST = 'admin:audit';
+
 interface DrawerProps {
   id: number;
   definitions: NamedSetting[];
@@ -213,7 +216,7 @@ export function AuditDrawer({
   children?: ReactNode;
 }) {
   // `j` and `k` show another entry in the same drawer.
-  const opener = useMemo(() => rowOpener(String(id)), [id]);
+  const opener = useMemo(() => rowOpener(String(id), AUDIT_LIST), [id]);
   return (
     <Drawer
       title={entry ? describeRow(entry, definitions, servers).what : `Entry #${id}`}

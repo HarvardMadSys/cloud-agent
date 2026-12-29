@@ -5,6 +5,7 @@ import type {
 } from '@/lib/api/adminMeasurements';
 
 import { number } from '../shared';
+import type { MeasurementSelection } from './selection';
 
 /** The fewest eligible samples that make a percentile worth reading. */
 export const MIN_PERCENTILE_SAMPLES = 20;
@@ -14,8 +15,8 @@ export const SERVER_SIDE_NOTE =
   'Timed on the server. A sandbox startup runs from the runner claiming the turn to the prompt ' +
   'reaching the agent; a terminal or file request runs from the request being authorized to its ' +
   'result being ready. Network and browser time are not included, so none of these is the wait a ' +
-  `user saw. With fewer than ${MIN_PERCENTILE_SAMPLES} counted samples a median or p95 is only a ` +
-  'rough figure.';
+  `user saw. With fewer than ${MIN_PERCENTILE_SAMPLES} counted samples a median or 95th ` +
+  'percentile is only a rough figure.';
 
 export function producerLabel(producer: string): string {
   return producer === 'sandbox_manager' ? 'Sandbox Manager' : producer;
@@ -272,7 +273,7 @@ export function coverageScope(scope: string | null | undefined): CoverageLabel {
 
 export function coverageLine(scope: string | null | undefined): string {
   const { label, basis } = coverageScope(scope);
-  return `${label} — ${basis}`;
+  return `${label}. ${basis}`;
 }
 
 export const ATTACHED_STAGE_NOTE =
@@ -468,11 +469,13 @@ export function measuredBetween(
   return null;
 }
 
-interface TimingRow {
+export interface TimingRow {
   key: string;
   label: string;
   detail: string | null;
   title: string;
+  /** Holds the samples to the operation and the request that the row is of, if it names one. */
+  narrows: Pick<MeasurementSelection, 'operation' | 'request_kind' | 'coverage_scope'> | null;
   samples: number;
   excluded: { label: string; title: string } | null;
   min: FormattedDuration;
@@ -501,6 +504,17 @@ function dimensionText(name: string, group: Record<string, string | number | nul
   if (name === 'boundary_version') return `boundary v${value}`;
   if (name === 'execution_profile') return String(value);
   return `${name} ${value}`;
+}
+
+/** Only what the label says: a request named like its operation, and a known scope, go without. */
+function narrowsTo(operation: string, dims: Record<string, string | number | null>) {
+  const kind = String(dims.request_kind ?? '');
+  const scope = String(dims.coverage_scope ?? '');
+  return {
+    operation: [operation],
+    request_kind: kind && kind !== operation ? [kind] : [],
+    coverage_scope: scope && !SCOPES[scope] ? [scope] : [],
+  };
 }
 
 /**
@@ -580,6 +594,7 @@ export function timingRows(response: MeasurementSummaryResponse): TimingRow[] {
       title: Object.entries(dims)
         .map(([name, value]) => `${name}=${value ?? 'not reported'}`)
         .join('\n'),
+      narrows: operation ? narrowsTo(operation, dims) : null,
       samples: group.sample_count,
       excluded: excludedCount > 0 ? { label: excludedLabel, title: excludedTitle } : null,
       min: duration(group.min_us),
