@@ -7,12 +7,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAccessApi } from '@/lib/api/session';
 
 vi.mock('@/lib/api/session', () => ({ getSessionUser: vi.fn(), endSession: vi.fn() }));
+vi.mock('@/lib/api/accountSelf', () => ({ saveAccountLocale: async () => ({ chosen_at: null }) }));
 
+import { Providers } from '@/app/Providers';
 import { composerDraftStorageKey } from '@/components/features/agents/composer/useComposerDraft';
 import { sideChatKeys } from '@/components/features/agents/conversation/sideChatStorage';
 import { peekComposerDraft, rememberReturn } from '@/components/features/agents/githubReturn';
+import { NEUTRAL_SITE_CONFIG } from '@/config/site';
+import { keepAnnouncementDraft, readAnnouncementDraft } from '@/lib/announcementDraft';
 import { endSession, getSessionUser } from '@/lib/api/session';
-import { fetchWithAuth, pinAccount } from '@/lib/api/client';
+import { AUTH_EXPIRED_EVENT, fetchWithAuth, pinAccount } from '@/lib/api/client';
 import { APIError } from '@/lib/utils/errors';
 import { AuthProvider, hasAgentPermission, RETRY_TIMEOUT_MS, useAuth } from './AuthProvider';
 import { held } from '@/test/heldRequest';
@@ -247,9 +251,9 @@ it('clears only the signing-out user’s unsent side and composer drafts', async
   rememberReturn('/', trip, 'draft-owner');
   rememberReturn('/', trip, 'other-owner');
   render(
-    <AuthProvider>
+    <Providers siteConfig={NEUTRAL_SITE_CONFIG}>
       <Consumer />
-    </AuthProvider>,
+    </Providers>,
   );
   await waitFor(() => expect(current().loading).toBe(false));
   fireEvent.click(screen.getByText('Sign out'));
@@ -263,6 +267,29 @@ it('clears only the signing-out user’s unsent side and composer drafts', async
   expect(peekComposerDraft('other-owner')?.task).toBe('private draft');
   localStorage.clear();
   sessionStorage.clear();
+});
+
+it('clears the side and announcement drafts of an account whose session expired, and keeps its composer draft', async () => {
+  getMe.mockResolvedValue({ id: 'draft-owner' });
+  const side = sideChatKeys('draft-owner', 'main', 'side-chat-1').draft;
+  sessionStorage.setItem(side, 'private draft');
+  keepAnnouncementDraft('draft-owner', { subject: 'private draft' });
+  const composer = composerDraftStorageKey('draft-owner', 'new-task');
+  localStorage.setItem(composer, 'private draft');
+  render(
+    <Providers siteConfig={NEUTRAL_SITE_CONFIG}>
+      <Consumer />
+    </Providers>,
+  );
+  await waitFor(() => expect(current().loading).toBe(false));
+
+  act(() => window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT)));
+
+  expect(current().isAuthenticated).toBe(false);
+  expect(sessionStorage.getItem(side)).toBeNull();
+  expect(readAnnouncementDraft('draft-owner')).toBeNull();
+  expect(localStorage.getItem(composer)).toBe('private draft');
+  localStorage.removeItem(composer);
 });
 
 // Only the server's answer deletes the session cookie: showing a signed-out app after a failed
@@ -283,9 +310,9 @@ it('stays signed in, drafts kept, when the server did not end the session', asyn
     return <output data-testid="auth">{JSON.stringify(auth.state)}</output>;
   }
   render(
-    <AuthProvider>
+    <Providers siteConfig={NEUTRAL_SITE_CONFIG}>
       <Capture />
-    </AuthProvider>,
+    </Providers>,
   );
   await waitFor(() => expect(current().loading).toBe(false));
 

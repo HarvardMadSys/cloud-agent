@@ -5,7 +5,7 @@ import { hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProtectedRoute } from '@/components/features/auth/ProtectedRoute';
-import { Providers } from '@/components/providers';
+import { Providers } from '@/app/Providers';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { getAuthOptions } from '@/lib/api/accounts';
 import { getSessionUser } from '@/lib/api/session';
