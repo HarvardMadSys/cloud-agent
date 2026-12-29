@@ -8,6 +8,8 @@ export interface Section extends ChoiceItem {
   lang?: string;
   /** A small number at the row's end, which a screen reader skips. */
   count?: number;
+  /** How many changes in it are not saved, which a screen reader skips too. */
+  unsaved?: number;
   /** The id of what the section shows, where `idPrefix` does not name it. */
   controls?: string;
 }
@@ -64,6 +66,14 @@ export function SectionList({
               {item.count}
             </span>
           )}
+          {item.unsaved ? (
+            <span
+              aria-hidden="true"
+              className="min-w-[18px] rounded-full bg-status-info/10 px-[5px] text-center text-xs font-semibold leading-4 text-status-info"
+            >
+              {item.unsaved}
+            </span>
+          ) : null}
         </button>
       ))}
     </div>

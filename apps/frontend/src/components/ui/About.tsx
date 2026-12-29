@@ -11,7 +11,18 @@ import { InfoPopover } from './InfoPopover';
  * do not need there: how a figure is measured, what a setting costs or what it does not cover. It
  * goes after the heading or label, outside it, so that it is no part of its name.
  */
-export function About({ name, children }: { name: ReactNode; children: ReactNode }) {
+export function About({
+  name,
+  actions,
+  className = '',
+  children,
+}: {
+  name: ReactNode;
+  /** Buttons under the notes (`InfoPopover`). */
+  actions?: (close: () => void) => ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
   const { locale, t } = useLocale();
   const mark = useRef<HTMLSpanElement>(null);
   // Its name is in the reader's language, what it opens in the page's: Admin is in English.
@@ -22,10 +33,18 @@ export function About({ name, children }: { name: ReactNode; children: ReactNode
     <span
       ref={mark}
       lang={LOCALE_HTML_LANG[locale]}
-      className="inline-flex h-5 shrink-0 items-center align-middle [@media(pointer:coarse)]:-ml-2"
+      className={`inline-flex h-5 shrink-0 items-center align-middle ${className || '[@media(pointer:coarse)]:-ml-2'}`}
     >
       <InfoPopover
         label={typeof name === 'string' ? t('common.about', { name }) : t('common.moreInformation')}
+        actions={
+          actions &&
+          ((close) => (
+            <div lang={lang} className="contents">
+              {actions(close)}
+            </div>
+          ))
+        }
       >
         <div lang={lang} className="space-y-2">
           {children}

@@ -128,9 +128,14 @@ describe('AgentsConnectedPage', () => {
     await wait(GIVE_UP_MS + 5_000);
 
     expect(screen.getByRole('alert')).toHaveTextContent('Could not complete the connection.');
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    const again = screen.getByRole('button', { name: 'Try again' });
+    expect(again).toBeEnabled();
     // Trying again comes back through this page, which then returns to the task.
     expect(sessionStorage.getItem('agents.github.return')).not.toBeNull();
+
+    vi.mocked(getAgentIntegrations).mockReturnValue(new Promise(() => {}));
+    fireEvent.click(again);
+    expect(again).toHaveAttribute('aria-busy', 'true');
   });
 
   it.each([

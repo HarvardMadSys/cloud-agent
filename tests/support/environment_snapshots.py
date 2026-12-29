@@ -15,6 +15,7 @@ from tests.support.agent_jobs import (
     claim_job as _claim_job,
     shared_claim_attestation as _shared_claim_attestation,
 )
+from tests.support.audit import BY_ADMIN
 from tests.support.environments import job as _job, save as _save
 
 from cloud_agent_shared.environment_snapshots import owner_hash, snapshot_object_key
@@ -38,6 +39,7 @@ async def enable_archives(store) -> None:
             "multipart_threshold_bytes": 8 * 1024**2,
             "multipart_part_bytes": 8 * 1024**2,
         },
+        **BY_ADMIN,
     )
     assert configured is not None
 

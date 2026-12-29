@@ -171,6 +171,20 @@ def test_a_request_of_codex_stays_as_it_came() -> None:
     assert codex_event({"protocol": "codex-app-server", "notification": notification}) is None
 
 
+@pytest.mark.parametrize("stages", [("started", "completed"), ("completed",)])
+def test_a_patch_whose_files_the_host_cut_says_so(stages: tuple[str, ...]) -> None:
+    item = {"type": "fileChange", "id": "patch", "changes": [{"path": "a.py"}]}
+    notes = [
+        {"method": f"item/{stage}", "params": {"item": item}, "lists_cut_by_host": True}
+        for stage in stages
+    ]
+    [_answer, call] = _read(
+        "codex",
+        *(("raw", {"protocol": "codex-app-server", "notification": note}) for note in notes),
+    )
+    assert call["facts"]["output_truncated"] is True
+
+
 def test_ids_that_cannot_be_stored_are_not_looked_for() -> None:
     events = [ReportedEvent("tool_result", {"tool_use_id": name}) for name in ("a\x00", "b", "")]
     assert named_ids(events) == ["b"]

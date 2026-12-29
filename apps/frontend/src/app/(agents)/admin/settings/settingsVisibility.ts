@@ -1,6 +1,4 @@
-import type { AdminSettingValue, AgentAdminSettings } from '@/lib/api/adminSettings';
-
-/** Reads an unsaved draft first, then the saved value. */
+/** Reads what is entered, else what is saved. */
 type SettingReader = (key: string) => string;
 
 const EMAIL_PROVIDER = 'accounts.email_provider';
@@ -10,16 +8,6 @@ const TENCENT_CREDENTIALS = new Set([
   'accounts.tencent_secret_id',
   'accounts.tencent_secret_key',
   'accounts.tencent_token',
-]);
-
-/**
- * Settings whose value decides which others apply. Their editors share unsaved drafts with the
- * page, so choosing a provider shows its fields at once, in other groups too.
- */
-export const GOVERNING_SETTINGS: ReadonlySet<string> = new Set([
-  EMAIL_PROVIDER,
-  SMS_ENABLED,
-  SMS_PROVIDER,
 ]);
 
 // Match the server's readers: delivery.py strips the email provider and treats empty as smtp;
@@ -61,16 +49,3 @@ export const GOVERNING_SEARCH_KEYWORDS: ReadonlyMap<string, string[]> = new Map(
   [SMS_ENABLED, ['SMS', 'text message', 'phone', 'Tencent SMS']],
   [SMS_PROVIDER, ['SMS', 'Tencent SMS']],
 ]);
-
-export function settingReader(
-  snapshot: AgentAdminSettings | null,
-  drafts: Record<string, string>,
-): SettingReader {
-  return (key) => {
-    if (drafts[key] !== undefined) return drafts[key];
-    const value: AdminSettingValue | undefined =
-      snapshot?.values[key] ??
-      snapshot?.definitions.find((definition) => definition.key === key)?.default;
-    return String(value ?? '');
-  };
-}

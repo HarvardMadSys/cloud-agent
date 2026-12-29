@@ -21,6 +21,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.owners import launch_connection
+from tests.support.process_backend import ProcessBackend
 from tests.support.supervisor_stand_ins import (
     StandInManager as _Manager,
     StandInTransport as _Transport,
@@ -42,7 +43,7 @@ from cloud_agent_host.container.chat_sandbox_markers import (
     INITIAL_ARCHIVE_MARKER_ROOT,
 )
 from cloud_agent_host.container.chat_sandbox_models import claude_member_config_dir
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError, InputOutcome
 from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
 from cloud_agent_host.member_setup.member_homes import member_state_dir
@@ -156,8 +157,7 @@ def _pending_question() -> dict[str, Any]:
 
 
 def test_abandon_before_first_native_locator_keeps_member_stopped():
-    manager = _Manager()
-    supervisor = hooked_supervisor(manager)
+    supervisor = hooked_supervisor(_Manager())
     fresh_members = [
         SharedMemberManifest(
             thread_id="athr_source",
@@ -2690,7 +2690,7 @@ def test_claude_fork_flushes_the_source_before_reading_its_historical_boundary(m
     monkeypatch.setattr(factory, "_read_fork_journal", lambda *_args: None)
     monkeypatch.setattr(factory, "_write_fork_journal", lambda *_args: None)
 
-    def fork_claude(_manager, spec, source_id, launch, source_native_turn_no, _latest):
+    def fork_claude(_manager, spec, source_id, launch, source_native_turn_no, *_told):
         assert lifecycle == ["flush"]
         assert spec == _spec()
         assert launch == source_launch
@@ -2939,7 +2939,7 @@ def test_native_fork_tracks_activity_but_does_not_lock_a_sibling_operation(
 
     def native_forker(spec, source_transport, operation_id, target_launch, *turn_nos):
         assert source_transport.native_session_id == "native-source"
-        assert (operation_id, turn_nos) == ("fork-one", (1, NumberedTurns(3)))
+        assert (operation_id, turn_nos) == ("fork-one", (1, NumberedTurns(3), None))
         assert target_launch.plugins == source_transport.launch.plugins
         token, peer = supervisor.operation_opened("athr_peer")
         assert peer.operation_count == 1
@@ -3114,7 +3114,7 @@ async def test_sandbox_manager_fork_materializes_reserved_target_and_replays_sta
         assert refused.status_code == 409, refused.text
         assert "slot is already occupied" in refused.json()["detail"]
 
-    assert fork_calls == [("fork-reserved-target", 1, NumberedTurns(3, 0, 2))]
+    assert fork_calls == [("fork-reserved-target", 1, NumberedTurns(3, 0, 2), None)]
     assert first.json()["target_native_session_id"] == "native-child"
     assert retried.json()["target_native_session_id"] == "native-child"
     assert retried.json()["target_residency_generation"] == 11

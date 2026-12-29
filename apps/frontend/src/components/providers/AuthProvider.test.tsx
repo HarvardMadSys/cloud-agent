@@ -658,14 +658,17 @@ describe('a page the server found signed in', () => {
   });
 
   it('gives way to the account the browser switched to since, and says so', async () => {
-    getMe.mockResolvedValue({ id: 'bob', agent_access: access });
+    const bob = { id: 'bob', agent_access: access };
+    const again = held<typeof bob>();
+    getMe.mockResolvedValueOnce(bob).mockReturnValueOnce(again.promise);
     open();
-    await waitFor(() => expect(current().user?.id).toBe('bob'));
+    await waitFor(() => expect(current().loading).toBe(true));
+    await again.answer(bob);
+    expect(current().user?.id).toBe('bob');
     expect(screen.getByTestId('switched')).toHaveTextContent('true');
     // Never the first account's page once the second is known.
     const last = states.findIndex((state) => state.id === 'bob');
     expect(states.slice(last).every((state) => state.id === 'bob')).toBe(true);
-    expect(states.some((state) => state.loading)).toBe(true);
   });
 
   it('keeps the page when that second read gets no answer', async () => {

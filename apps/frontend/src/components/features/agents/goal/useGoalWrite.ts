@@ -8,13 +8,15 @@ import { isGoalRevisionConflict } from './goalApi';
 
 /**
  * One goal write at a time. Every write re-reads the conversation, a refused one too: the revision
- * on screen is what the server just refused.
+ * on screen is what the server just refused. `switch` names the write that pauses or resumes.
  */
-export function useGoalWrite(onChanged: () => void): Action<never> {
+export function useGoalWrite(onChanged: () => void): Action<'switch'> {
   const t = useT();
-  const { run, ...write } = useAction((cause) => say(t, failure(cause, 'goal.actionFailed')));
+  const { run, ...write } = useAction<'switch'>((cause) =>
+    say(t, failure(cause, 'goal.actionFailed')),
+  );
   const writeGoal = useCallback(
-    (action: () => Promise<unknown>) =>
+    (action: () => Promise<unknown>, key?: 'switch') =>
       run(async () => {
         try {
           await action();
@@ -23,7 +25,7 @@ export function useGoalWrite(onChanged: () => void): Action<never> {
           throw cause;
         }
         onChanged();
-      }),
+      }, key),
     [run, onChanged],
   );
   return { ...write, run: writeGoal };

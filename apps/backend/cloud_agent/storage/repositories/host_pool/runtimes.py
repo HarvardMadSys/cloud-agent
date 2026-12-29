@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, override
 from cloud_agent.domain.host_pool import HOST_ONLINE
 from cloud_agent.domain.runtimes import KIND_SELECTION, KIND_UPDATE
 from cloud_agent.ports.host_pool import HostPoolRepository
+from cloud_agent.storage._sql.admin_audit import insert_audit_row
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import (
     download_of,
@@ -74,7 +75,9 @@ class RuntimesMixin(HostPoolBase, HostPoolRepository):
     """Select, download and upgrade agent runtimes."""
 
     @override
-    async def set_runtime_version(self, *, runtime: str, version: str | None) -> bool:
+    async def set_runtime_version(
+        self, *, runtime: str, version: str | None, actor_id: str, admin_ip: str
+    ) -> bool:
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
             policy = await conn.fetchrow(
@@ -93,6 +96,7 @@ class RuntimesMixin(HostPoolBase, HostPoolRepository):
                 if not any(version in (menu.get(runtime) or []) for menu in menus):
                     return False
             selection = dict(load_json(current) or {})
+            previous = selection.get(runtime)
             if version is None:
                 selection.pop(runtime, None)
             else:
@@ -115,6 +119,13 @@ class RuntimesMixin(HostPoolBase, HostPoolRepository):
                 """,
                 json.dumps(selection),
                 json.dumps(upgrades),
+            )
+            await insert_audit_row(
+                conn,
+                action="agent.runtime_version.set",
+                actor_id=actor_id,
+                admin_ip=admin_ip,
+                details={"runtime": runtime, "old_version": previous, "new_version": version},
             )
             return True
 
