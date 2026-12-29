@@ -6637,10 +6637,17 @@ export interface ApiSchemas {
     context_status: 'new' | 'live' | 'restored';
     idle_timeout_seconds?: number;
     native_session_id?: string | null;
+    /** How the turn ends if the lease expires before the finish. One that cannot be read is left out; without it, an expired lease fails the turn. */
+    outcome?: ApiSchemas['WorkerSettledOutcome'] | null;
     prompt_lost?: boolean;
     repository_bases?: Record<string, unknown> | null;
     residency_generation: number;
     sandbox_generation: number;
+  };
+  /** How the worker has decided that a turn ends, before its finish says the same. */
+  WorkerSettledOutcome: {
+    detail?: string | null;
+    state: 'succeeded' | 'failed' | 'cancelled';
   };
   /** Protected workspace phase that requires every owner PTY to pause. */
   WorkerTerminalSuspendRequest: {

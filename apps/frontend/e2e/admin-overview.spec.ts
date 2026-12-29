@@ -10,6 +10,8 @@ import { expect, test } from './network-change';
 
 const CHECKS = '/admin/agent/overview/security-checks';
 
+const USAGE = '/admin/agent/usage';
+
 const LOWER = ['Turns per day', 'Most active users', 'Leases ending first', 'Recent changes'];
 const part = (page: Page, name: string) => page.getByRole('region', { name });
 
@@ -20,6 +22,17 @@ async function boxes(page: Page, names: string[]) {
     found.push((await part(page, name).boundingBox())!);
   }
   return found;
+}
+
+/** Keeps the week's usage back until the function it answers is called. */
+async function holdUsage(page: Page, json: unknown) {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/admin/agent/usage?*', async (route) => {
+    await held;
+    return route.fulfill({ json });
+  });
+  return () => answer();
 }
 
 /** How far anything on the page is wider than its place. */
@@ -173,6 +186,30 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(page.getByText('This link')).toHaveCount(0);
   });
 
+  for (const [place, width] of [
+    ['two abreast', 1100],
+    ['one under another', 390],
+  ] as const)
+    test(`a week without a turn leaves no room for one, ${place}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 760 });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const usage = overviewAnswers()[USAGE];
+      const answer = await holdUsage(page, {
+        ...usage,
+        summary: { ...usage.summary, run_count: 0 },
+        by_user: { group_count: 0, groups: [], other: null },
+      });
+      await page.goto('/admin');
+      await expect(part(page, 'Recent changes').getByRole('listitem')).toHaveCount(5);
+      const [, waiting] = await boxes(page, LOWER);
+      answer();
+      await expect(page.getByText('No turns in the last 7 days')).toHaveCount(2);
+      const [turns, users] = await boxes(page, LOWER);
+      expect(waiting.height).toBeGreaterThan(200);
+      expect(users.height).toBe(turns.height);
+      expect(users.height).toBeLessThan(100);
+    });
+
   test('a bar is as tall as its day had turns, and opens them', async ({ page }) => {
     await page.goto('/admin');
     const days = part(page, 'Turns per day').getByRole('listitem').getByRole('link');
@@ -191,12 +228,7 @@ test.describe('beside the task list at 1,100px', () => {
   test("the week's usage holds up nothing else and moves nothing", async ({ page }) => {
     // The page would be measured as it comes in.
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    let answer = () => {};
-    const held = new Promise<void>((resolve) => (answer = resolve));
-    await page.route('**/api/admin/agent/usage?*', async (route) => {
-      await held;
-      return route.fulfill({ json: overviewAnswers()['/admin/agent/usage'] });
-    });
+    const answer = await holdUsage(page, overviewAnswers()[USAGE]);
     await page.goto('/admin');
     await expect(page.getByRole('link', { name: 'Turns running 14 of 60' })).toBeVisible();
     await expect(part(page, 'Recent changes').getByRole('listitem')).toHaveCount(5);

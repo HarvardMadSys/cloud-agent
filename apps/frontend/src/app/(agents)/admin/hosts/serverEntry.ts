@@ -1,0 +1,42 @@
+// One server as the Servers page lists it, for its dials and its table.
+
+import type { ServerLease } from './serverCells';
+import type { ServerLoad } from './serverLoad';
+
+/** One machine of a server that is a group of them. */
+export interface ServerNodeEntry {
+  id: string;
+  name: string;
+  /** A host on it, which its server's page opens on; null while none has reported. */
+  host: string | null;
+  status: string;
+  /** Null until they are read. */
+  sandboxes: number | null;
+  load: ServerLoad | null;
+  /** It takes new sandboxes. */
+  open: boolean;
+  /** A host of the server on none of its machines, and so no machine to count. */
+  apart?: boolean;
+}
+
+export interface ServerEntry {
+  /** What the address of its page names it by. */
+  id: string;
+  name: string;
+  source: string;
+  /** Read again as time passes: it may say how long ago something started. */
+  status: () => string;
+  /** New sandboxes are sent to it. */
+  selected: boolean;
+  /** Null until they are read. */
+  sandboxes: number | null;
+  load: ServerLoad | null;
+  lease?: ServerLease;
+  warning?: string;
+  /** At least one of its hosts takes new sandboxes. */
+  open: boolean;
+  /** It is being created. */
+  making: boolean;
+  /** Its machines, where it has several: `load` adds up their turns and is the busiest one's. */
+  nodes?: ServerNodeEntry[];
+}

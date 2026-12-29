@@ -5,6 +5,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import { cancelPreTaskSignIn, startPreTaskSignIn } from '@/lib/api/preTaskSignIn';
 import { DeferredPreTaskSignIn } from './DeferredPreTaskSignIn';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import './PreTaskSignInDialog';
 
 vi.mock('@/lib/api/preTaskSignIn', () => ({
   startPreTaskSignIn: vi.fn(() => new Promise(() => {})),
