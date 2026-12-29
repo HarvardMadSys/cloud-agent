@@ -8,14 +8,15 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
-from fastapi import HTTPException
 
+from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.source_control.github_app import (
     AppNotInstalled,
     GitHubAppError,
     InstallationRefused,
 )
+from cloud_agent_shared.environment import EnvironmentInputError
 
 _COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
 #: GitHub's answers for a ref that names no commit, 409 being an empty repository's.
@@ -31,9 +32,9 @@ async def read_repository_token(repo: str, credentials: Any) -> str | None:
     except AppNotInstalled:
         return None
     except InstallationRefused as exc:
-        raise HTTPException(403, str(exc)) from None
+        raise Refused("forbidden", "repo_not_allowed", str(exc)) from None
     except GitHubAppError:
-        raise HTTPException(503, "Repository credentials are temporarily unavailable") from None
+        raise Unavailable(None, "Repository credentials are temporarily unavailable") from None
 
 
 class _Refused(Exception):
@@ -44,8 +45,8 @@ class _Refused(Exception):
         self.status = status
 
 
-def _unavailable() -> HTTPException:
-    return HTTPException(503, "Repository metadata is unavailable; retry after checking access")
+def _unavailable() -> Unavailable:
+    return Unavailable(None, "Repository metadata is unavailable; retry after checking access")
 
 
 async def _read(repo: str, suffix: str, credentials: Any, *, accept: str) -> bytes:
@@ -57,7 +58,7 @@ async def _read(repo: str, suffix: str, credentials: Any, *, accept: str) -> byt
     api_base = text_setting("github_api_url") or GITHUB_API
     if not github_api_url_is_usable(api_base):
         # Checked before a repository token is read for it; the App refuses this URL too.
-        raise HTTPException(503, "Repository metadata is unavailable; check the GitHub API URL")
+        raise Unavailable(None, "Repository metadata is unavailable; check the GitHub API URL")
     api_base = api_base.rstrip("/")
     headers = {"Accept": accept}
     token = await read_repository_token(repo, credentials)
@@ -73,7 +74,7 @@ async def _read(repo: str, suffix: str, credentials: Any, *, accept: str) -> byt
             content = bytearray()
             async for chunk in response.aiter_bytes():
                 if len(content) + len(chunk) > 2 * 1024 * 1024:
-                    raise HTTPException(422, "Repository metadata exceeds size limit")
+                    raise EnvironmentInputError("Repository metadata exceeds size limit")
                 content.extend(chunk)
             return bytes(content)
     except httpx.HTTPError:
@@ -86,6 +87,8 @@ async def _get(repo: str, suffix: str, credentials: Any) -> dict[str, Any]:
         result = json.loads(
             await _read(repo, suffix, credentials, accept="application/vnd.github+json")
         )
+    except EnvironmentInputError:
+        raise
     except (_Refused, ValueError):
         raise _unavailable() from None
     if not isinstance(result, dict):
@@ -98,7 +101,7 @@ async def resolve_test_commit(repo: str, ref: str | None, credentials: Any) -> s
     if not ref:
         ref = str((await _get(repo, "", credentials)).get("default_branch") or "")
     if not ref:
-        raise HTTPException(422, "Repository has no default branch")
+        raise EnvironmentInputError("Repository has no default branch")
     try:
         # The hash alone: the JSON answer also holds the commit's patches.
         answer = await _read(
@@ -117,10 +120,10 @@ async def resolve_test_commit(repo: str, ref: str | None, credentials: Any) -> s
         if refused.status == 404:
             # Also its answer for a repository that it does not show to the one who asks.
             message += " If the repository is private, check that the GitHub App has access to it."
-        raise HTTPException(422, message) from None
+        raise EnvironmentInputError(message) from None
     sha = answer.decode("ascii", "replace").strip()
     if not _COMMIT_SHA.fullmatch(sha):
-        raise HTTPException(422, "Repository ref does not identify a commit")
+        raise EnvironmentInputError("Repository ref does not identify a commit")
     return sha
 
 

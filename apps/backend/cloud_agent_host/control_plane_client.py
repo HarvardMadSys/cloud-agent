@@ -693,6 +693,7 @@ class ControlPlane:
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
+        unused_start_seq: int | None = None,
         checkpoint_valid: bool | None = None,
         interrupted: bool = False,
         native_session_id: str | None = None,
@@ -714,6 +715,8 @@ class ControlPlane:
                 **({"interrupted": True} if interrupted else {}),
                 **({"native_session_id": native_session_id} if native_session_id else {}),
                 "checkpoint_valid": checkpoint_valid,
+                # The start fence under which the sandbox manager was never asked for anything.
+                **({"unused_start_seq": unused_start_seq} if unused_start_seq else {}),
                 "detail": (
                     None
                     if detail is None

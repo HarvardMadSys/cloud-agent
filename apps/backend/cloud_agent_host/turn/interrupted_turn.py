@@ -66,6 +66,7 @@ def tell_control_plane(
             **going_on,
             idle_timeout_seconds=attempt.idle_timeout_s,
             checkpoint_valid=attempt.checkpoint_valid,
+            unused_start_seq=attempt.reservation.get("start_seq") if attempt.unasked else None,
         )
 
     try:

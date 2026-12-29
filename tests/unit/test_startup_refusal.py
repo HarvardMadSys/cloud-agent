@@ -25,5 +25,4 @@ async def test_a_refused_start_stops_both_listeners_and_closes_the_pool(monkeypa
         async with lifespan(app, background=background):
             pytest.fail("A refused start must never serve")
     pool.close.assert_awaited_once()
-    assert not hasattr(app.state, "owners")
-    assert not hasattr(app.state, "background_loops")
+    assert not hasattr(app.state, "services")

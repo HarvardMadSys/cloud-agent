@@ -6,6 +6,7 @@ import {
 } from 'react';
 
 import { SearchIcon } from './icons';
+import type { SuggestionInput } from './SuggestionInput';
 
 /** `sm` in a side panel's rows, `md` in a page's filters, `lg` beside 36px controls. */
 export type SearchFieldSize = 'sm' | 'md' | 'lg' | 'menu';
@@ -41,6 +42,10 @@ interface SearchFieldProps extends Omit<
   className?: string;
   /** A control at the field's end. */
   children?: ReactNode;
+  /** `SuggestionInput`, to offer what a search found. Passed in, so that only its page loads it. */
+  as?: typeof SuggestionInput;
+  suggestions?: readonly string[];
+  onChoose?: (suggestion: string) => void;
 }
 
 function SearchFieldImpl(
@@ -53,10 +58,12 @@ function SearchFieldImpl(
     children,
     placeholder = label,
     type = 'search',
+    as,
     ...input
   }: SearchFieldProps,
   ref: ForwardedRef<HTMLInputElement>,
 ) {
+  const Input = (as ?? 'input') as 'input';
   return (
     <div
       data-search-field=""
@@ -67,7 +74,7 @@ function SearchFieldImpl(
         className={`flex min-w-0 flex-1 cursor-text items-center gap-2 self-stretch [&:has(input:disabled)]:cursor-not-allowed ${size === 'sm' ? 'px-2' : 'px-2.5'} ${children ? '!pr-0' : ''}`}
       >
         <SearchIcon size={14} className="text-muted" />
-        <input
+        <Input
           {...input}
           ref={ref}
           type={type}

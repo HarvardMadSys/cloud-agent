@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from cloud_agent.domain.errors import Refused
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.manager_address import manager_transport, never_sandbox_manager
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
@@ -37,8 +38,11 @@ logger = get_logger(__name__)
 ENV_SANDBOX_MANAGER_HOSTS = "AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS"
 
 
-class SandboxManagerUrlRefused(ValueError):
+class SandboxManagerUrlRefused(Refused):
     """A host reported a sandbox manager address this deployment will not talk to."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("invalid", "invalid_sandbox_manager_url", message)
 
 
 def _origin(scheme: str, hostname: str, port: int | None) -> str:

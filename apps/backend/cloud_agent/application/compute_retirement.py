@@ -15,6 +15,7 @@ from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from cloud_agent.application.compute_reconcile import ComputeReconciler
@@ -188,32 +189,33 @@ class ComputeRetirement:
             return held
         refusals: list[ProviderError] = []
         for container in superseded:
-            request_id = container["request_id"]
-            try:
-                confirmed = await discard_container(sandbox_manager, container)
-            except SandboxManagerError as exc:
-                refusals.append(
-                    superseded_refusal(host, container, exc, operation_id=str(operation["id"]))
-                )
-                continue
-            if not confirmed:
-                refusals.append(
-                    ProviderError(
-                        "superseded_container_not_removed",
-                        "The Host did not confirm removing a container its groups left behind",
+            with bind(sandbox_id=container.get("sandbox_id")):
+                request_id = container["request_id"]
+                try:
+                    confirmed = await discard_container(sandbox_manager, container)
+                except SandboxManagerError as exc:
+                    refusals.append(
+                        superseded_refusal(host, container, exc, operation_id=str(operation["id"]))
                     )
+                    continue
+                if not confirmed:
+                    refusals.append(
+                        ProviderError(
+                            "superseded_container_not_removed",
+                            "The Host did not confirm removing a container its groups left behind",
+                        )
+                    )
+                    continue
+                await self.repository.record_superseded_removal(request_id=request_id)
+                logger.info(
+                    "superseded_container_removed",
+                    extra={
+                        "event": "superseded_container_removed",
+                        "host": host["host"],
+                        "sandbox_id": container["sandbox_id"],
+                        "generation": container["generation"],
+                    },
                 )
-                continue
-            await self.repository.record_superseded_removal(request_id=request_id)
-            logger.info(
-                "superseded_container_removed",
-                extra={
-                    "event": "superseded_container_removed",
-                    "host": host["host"],
-                    "sandbox_id": container["sandbox_id"],
-                    "generation": container["generation"],
-                },
-            )
         if refusals:
             # One that waits for an administrator outranks one that may pass.
             raise next((item for item in refusals if not item.retryable), refusals[0])

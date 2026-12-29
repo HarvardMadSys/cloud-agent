@@ -125,7 +125,7 @@ async def relay(pool: asyncpg.Pool, link, monkeypatch) -> AsyncIterator[_Relay]:
         """One running turn, whose use goes to the listener's own storage."""
 
         async def record_operator_request(self, **charge: Any) -> None:
-            await app.state.storage.operator_models.record_operator_request(**charge)
+            await app.state.services.storage.operator_models.record_operator_request(**charge)
 
     async def provider(request: httpx.Request) -> httpx.Response:
         await request.aread()

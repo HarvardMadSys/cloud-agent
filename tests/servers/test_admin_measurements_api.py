@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI  # noqa: TC002 — used in a runtime annotation.
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.services import use_services
 
 from cloud_agent.api.deps import get_storage
 from cloud_agent.app import create_app
@@ -69,6 +70,7 @@ def setup(monkeypatch, capability):
     monkeypatch.setenv("ADMIN_TOKEN", "admin-measurements-test")
     use_session_secret(monkeypatch)
     app = create_app()
+    use_services(app)
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
         local_accounts=SESSIONS, operation_measurements=capability
     )

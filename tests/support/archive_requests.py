@@ -23,6 +23,7 @@ from tests.support.storage import AllCapabilities
 
 from cloud_agent.api import host_archive_requests
 from cloud_agent.api.deps import get_storage
+from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.api.host_archive_requests import get_archive_signer
 from cloud_agent.domain.host_pool import HOST_DISABLED, HOST_ONLINE, hash_secret
 from cloud_agent.sandbox_archive.archive_signer import (
@@ -131,13 +132,14 @@ class StubVersioning(ArchiveSigner):
         if self.answer == "unreachable":
             raise ArchiveStorageUnavailable("S3 did not answer")
         if self.answer != "Enabled":
-            raise ArchiveVersioningDisabled("archive bucket versioning is not enabled")
+            raise ArchiveVersioningDisabled
 
 
 def archive_request_app(store: ArchiveHostStore, signer: ArchiveSigner) -> FastAPI:
     """The archive-request route alone, over ``store`` and ``signer``."""
     app = FastAPI()
     app.include_router(host_archive_requests.router)
+    install_domain_errors(app)
     app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[get_archive_signer] = lambda: signer
     return app

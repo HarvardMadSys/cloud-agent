@@ -7,6 +7,7 @@ import os
 import socket
 import threading
 import time
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 from typing import Any
@@ -21,9 +22,12 @@ from tests.unit.test_runner_host_service import (
     service as service,
 )
 
+from cloud_agent_host import sandbox_manager_client
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service import host_service, runner_stop
 from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult
+from cloud_agent_shared.contract.manager_host import CONFIRM_INCIDENTS, READ_INVENTORY
+from cloud_agent_shared.contract.manager_members import RESIDENCY_LOST
 
 
 @pytest.fixture
@@ -127,6 +131,17 @@ def test_retained_heartbeat_passes_group_resources_and_terminal_count(
     supervisor.close.assert_called_once()
 
 
+def _wait_for_the_inventory(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
+    monkeypatch.setattr(host_service, "_HOST_BEAT_SANDBOX_MANAGER_TIMEOUT_S", seconds)
+    call = replace(READ_INVENTORY, timeout_s=seconds)
+    monkeypatch.setattr(sandbox_manager_client, "READ_INVENTORY", call)
+
+
+@pytest.mark.parametrize("call", [CONFIRM_INCIDENTS, READ_INVENTORY, RESIDENCY_LOST])
+def test_no_call_of_the_heartbeat_thread_waits_longer_than_it_may(call):
+    assert call.timeout_s <= host_service._HOST_BEAT_SANDBOX_MANAGER_TIMEOUT_S
+
+
 def test_a_sandbox_manager_that_never_answers_costs_the_host_beat_only_its_observation(
     monkeypatch, beat_client
 ):
@@ -137,7 +152,7 @@ def test_a_sandbox_manager_that_never_answers_costs_the_host_beat_only_its_obser
     listener.listen(8)
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_URL", f"http://127.0.0.1:{listener.getsockname()[1]}")
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "sandbox-manager-token")
-    monkeypatch.setattr(host_service, "_HOST_BEAT_SANDBOX_MANAGER_TIMEOUT_S", 0.05)
+    _wait_for_the_inventory(monkeypatch, 0.05)
     observed: list[Any] = []
     beat = threading.Thread(
         target=lambda: observed.append(host_service._retained_sandbox_heartbeat_rows(beat_client)),
@@ -162,7 +177,7 @@ def test_residency_cleanup_waits_on_a_silent_sandbox_manager_no_longer_than_the_
     listener.listen(8)
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_URL", f"http://127.0.0.1:{listener.getsockname()[1]}")
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "sandbox-manager-token")
-    monkeypatch.setattr(host_service, "_HOST_BEAT_SANDBOX_MANAGER_TIMEOUT_S", 0.05)
+    _wait_for_the_inventory(monkeypatch, 0.05)
     beat = threading.Thread(
         target=host_service._handle_host_residencies_lost,
         args=([{"thread_id": "athr_1", "generation": 3}], beat_client),

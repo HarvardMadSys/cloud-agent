@@ -2,7 +2,6 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccountEntry } from '@/lib/api/accounts';
@@ -14,7 +13,7 @@ vi.mock('@/lib/api/accounts', async (importOriginal) => ({
 }));
 
 import { listAccounts } from '@/lib/api/accounts';
-import { accountChoice, UserFilter } from './UserFilter';
+import { accountChoice, UserSearch } from './UserSearch';
 
 function account(id: string, email: string | null, name?: string): AccountEntry {
   return {
@@ -32,26 +31,6 @@ function account(id: string, email: string | null, name?: string): AccountEntry 
 
 const ADA = account('acct-ada', 'ada@example.com', 'Ada Lovelace');
 const ALAN = account('acct-alan', 'alan@example.com');
-
-/** The filter as Activity holds it: the applied account ID is the page's state. */
-function Filter({
-  initial,
-  onChange = vi.fn(),
-}: {
-  initial?: string;
-  onChange?: (id?: string) => void;
-}) {
-  const [userId, setUserId] = useState(initial);
-  return (
-    <UserFilter
-      userId={userId}
-      onChange={(next) => {
-        onChange(next);
-        setUserId(next);
-      }}
-    />
-  );
-}
 
 function field() {
   return screen.getByRole('combobox', { name: 'User' });
@@ -79,10 +58,10 @@ describe('accountChoice', () => {
   });
 });
 
-describe('UserFilter', () => {
+describe('UserSearch', () => {
   it('searches accounts once two characters are typed and applies the chosen account’s ID', async () => {
-    const onChange = vi.fn();
-    render(<Filter onChange={onChange} />);
+    const onChoose = vi.fn();
+    render(<UserSearch onChoose={onChoose} />);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     type('a');
     await act(() => vi.advanceTimersByTimeAsync(300));
@@ -95,85 +74,72 @@ describe('UserFilter', () => {
     expect(vi.mocked(listAccounts).mock.calls[0][3]).toEqual({ q: 'al' });
     fireEvent.click(screen.getByRole('option', { name: 'alan@example.com' }));
 
-    expect(onChange).toHaveBeenCalledExactlyOnceWith('acct-alan');
-    // The chosen user replaces the field, with the button that removes it in focus.
-    const remove = screen.getByRole('button', { name: 'Remove the user filter' });
-    expect(remove).toHaveFocus();
-    expect(screen.getByTitle('alan@example.com · acct-alan')).toHaveTextContent('alan@example.com');
-    // A name already known is not read again.
-    expect(listAccounts).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(remove);
-    expect(onChange).toHaveBeenLastCalledWith(undefined);
-    expect(screen.getByLabelText('User')).toHaveFocus();
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith('acct-alan');
+    // The field is empty again, and has the focus for another search.
     expect(screen.getByLabelText('User')).toHaveValue('');
   });
 
   it('applies the one matching account on Enter, and typed text that matches none as an ID', async () => {
-    const onChange = vi.fn();
+    const onChoose = vi.fn();
     vi.mocked(listAccounts).mockResolvedValueOnce({ accounts: [ADA], total: 1 });
-    render(<Filter onChange={onChange} />);
+    render(<UserSearch onChoose={onChoose} />);
     type('Lovelace');
     await waitFor(() => expect(field()).toHaveAttribute('aria-expanded', 'true'));
-    fireEvent.submit(field().closest('form')!);
-    expect(onChange).toHaveBeenLastCalledWith('acct-ada');
-    expect(screen.getByTitle('Ada Lovelace · ada@example.com · acct-ada')).toBeVisible();
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    expect(onChoose).toHaveBeenLastCalledWith('acct-ada');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove the user filter' }));
     vi.mocked(listAccounts).mockResolvedValue({ accounts: [], total: 0 });
     type('acct-gone');
     await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(2));
-    fireEvent.submit(screen.getByLabelText('User').closest('form')!);
+    fireEvent.keyDown(screen.getByLabelText('User'), { key: 'Enter' });
     // An account search knows no deleted or external user; their ID still filters.
-    expect(onChange).toHaveBeenLastCalledWith('acct-gone');
+    expect(onChoose).toHaveBeenLastCalledWith('acct-gone');
   });
 
   it('waits on Enter for the search of exactly the typed text', async () => {
-    const onChange = vi.fn();
+    const onChoose = vi.fn();
     vi.mocked(listAccounts).mockResolvedValue({ accounts: [ADA], total: 1 });
-    render(<Filter onChange={onChange} />);
+    render(<UserSearch onChoose={onChoose} />);
     type('Lovelace');
     // Enter before typing paused long enough for a search: it runs one now.
-    fireEvent.submit(screen.getByLabelText('User').closest('form')!);
-    expect(onChange).not.toHaveBeenCalled();
-    await waitFor(() => expect(onChange).toHaveBeenCalledExactlyOnceWith('acct-ada'));
+    fireEvent.keyDown(screen.getByLabelText('User'), { key: 'Enter' });
+    expect(onChoose).not.toHaveBeenCalled();
+    await waitFor(() => expect(onChoose).toHaveBeenCalledExactlyOnceWith('acct-ada'));
     expect(vi.mocked(listAccounts).mock.calls[0][3]).toEqual({ q: 'Lovelace' });
-    expect(screen.getByTitle('Ada Lovelace · ada@example.com · acct-ada')).toBeVisible();
 
     // A letter typed after the results for the shorter text arrived.
-    fireEvent.click(screen.getByRole('button', { name: 'Remove the user filter' }));
     vi.mocked(listAccounts).mockResolvedValue({ accounts: [ADA, ALAN], total: 2 });
     type('al');
     await waitFor(() => expect(field()).toHaveAttribute('aria-expanded', 'true'));
     vi.mocked(listAccounts).mockResolvedValue({ accounts: [ALAN], total: 1 });
     fireEvent.change(field(), { target: { value: 'ala' } });
     // The results for 'al' are no longer offered.
-    fireEvent.submit(screen.getByRole('textbox', { name: 'User' }).closest('form')!);
-    // Still the removal: nothing is applied before the search for 'ala' answers.
-    expect(onChange).toHaveBeenLastCalledWith(undefined);
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('acct-alan'));
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: 'User' }), { key: 'Enter' });
+    // Nothing is applied before the search for 'ala' answers.
+    expect(onChoose).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onChoose).toHaveBeenLastCalledWith('acct-alan'));
     expect(vi.mocked(listAccounts).mock.lastCall?.[3]).toEqual({ q: 'ala' });
   });
 
   it('drops a waiting Enter when typing goes on', async () => {
-    const onChange = vi.fn();
+    const onChoose = vi.fn();
     let answer: (page: { accounts: AccountEntry[]; total: number }) => void = () => undefined;
     vi.mocked(listAccounts).mockImplementationOnce(
       () => new Promise((resolve) => (answer = resolve)),
     );
-    render(<Filter onChange={onChange} />);
+    render(<UserSearch onChoose={onChoose} />);
     type('Lovelace');
-    fireEvent.submit(screen.getByLabelText('User').closest('form')!);
+    fireEvent.keyDown(screen.getByLabelText('User'), { key: 'Enter' });
     type('Lovelace, Ada');
     answer({ accounts: [ADA], total: 1 });
     await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(2));
-    expect(onChange).not.toHaveBeenCalled();
+    expect(onChoose).not.toHaveBeenCalled();
     expect(screen.getByLabelText('User')).toHaveValue('Lovelace, Ada');
   });
 
   it('applies typed text that several accounts match as typed, without guessing one', async () => {
-    const onChange = vi.fn();
-    render(<Filter onChange={onChange} />);
+    const onChoose = vi.fn();
+    render(<UserSearch onChoose={onChoose} />);
     type('example');
     await waitFor(() => expect(field()).toHaveAttribute('aria-expanded', 'true'));
     expect(
@@ -181,39 +147,35 @@ describe('UserFilter', () => {
         .getAllByRole('option')
         .map((option) => option.textContent),
     ).toEqual(['Ada Lovelace · ada@example.com', 'alan@example.com']);
-    fireEvent.submit(field().closest('form')!);
+    fireEvent.keyDown(field(), { key: 'Enter' });
     // Neither account is the text, so the text is what is applied.
-    expect(onChange).toHaveBeenLastCalledWith('example');
+    expect(onChoose).toHaveBeenLastCalledWith('example');
   });
 
-  it('names a user a link applied, and shows the ID when no account has it', async () => {
-    vi.mocked(listAccounts).mockResolvedValueOnce({ accounts: [ADA], total: 1 });
-    const view = render(<Filter initial="acct-ada" />);
-    expect(screen.getByTitle('acct-ada')).toHaveTextContent('acct-ada');
-    await screen.findByText('Ada Lovelace · ada@example.com');
-    expect(vi.mocked(listAccounts).mock.calls[0][3]).toEqual({ q: 'acct-ada' });
-    view.unmount();
-
-    vi.mocked(listAccounts).mockRejectedValueOnce(new Error('offline'));
-    render(<Filter initial="acct-ada" />);
-    await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(2));
-    expect(screen.getByTitle('acct-ada')).toHaveTextContent('acct-ada');
+  it('is emptied by Escape, which also drops a waiting Enter', async () => {
+    const onChoose = vi.fn();
+    render(<UserSearch onChoose={onChoose} />);
+    type('Lovelace');
+    fireEvent.keyDown(screen.getByLabelText('User'), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByLabelText('User'), { key: 'Escape' });
+    expect(screen.getByLabelText('User')).toHaveValue('');
+    await act(async () => {});
+    expect(onChoose).not.toHaveBeenCalled();
   });
 
   it('offers nothing when the search fails, and still applies what was typed', async () => {
-    const onChange = vi.fn();
+    const onChoose = vi.fn();
     vi.mocked(listAccounts).mockRejectedValue(new Error('No accounts here'));
-    render(<Filter onChange={onChange} />);
+    render(<UserSearch onChoose={onChoose} />);
     type('acct-7');
     await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole('textbox', { name: 'User' })).not.toHaveAttribute('aria-expanded');
-    fireEvent.submit(screen.getByLabelText('User').closest('form')!);
-    expect(onChange).toHaveBeenLastCalledWith('acct-7');
+    expect(screen.getByRole('searchbox', { name: 'User' })).not.toHaveAttribute('aria-expanded');
+    fireEvent.keyDown(screen.getByLabelText('User'), { key: 'Enter' });
+    expect(onChoose).toHaveBeenLastCalledWith('acct-7');
 
     // Also when Enter waited for that search.
-    fireEvent.click(screen.getByRole('button', { name: 'Remove the user filter' }));
     type('acct-8');
-    fireEvent.submit(screen.getByLabelText('User').closest('form')!);
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('acct-8'));
+    fireEvent.keyDown(screen.getByLabelText('User'), { key: 'Enter' });
+    await waitFor(() => expect(onChoose).toHaveBeenLastCalledWith('acct-8'));
   });
 });

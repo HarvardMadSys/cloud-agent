@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import HTTPException, Query, Request
 
@@ -42,6 +42,15 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.supervisor.workspace_copy import CopyRequest
 from cloud_agent_shared.contract.call import Done
+from cloud_agent_shared.contract.manager_host import (
+    READ_INVENTORY,
+    AsideContainer,
+    Inventory,
+    InventoryRequest,
+    ListedMember,
+    ListedSandbox,
+    UnreadableContainer,
+)
 from cloud_agent_shared.contract.manager_members import (
     ABANDON,
     FORGET_INSTALLATION,
@@ -79,6 +88,11 @@ if TYPE_CHECKING:
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
+
+
+def _listed(row: dict[str, Any]) -> ListedSandbox:
+    members = [ListedMember.model_construct(**member) for member in row["members"]]
+    return ListedSandbox.model_construct(**{**row, "members": members})
 
 
 class SharedSessionRoutes:
@@ -516,11 +530,8 @@ class SharedSessionRoutes:
         )
         return {"ended": ended}
 
-    @route("GET", "/sandboxes")
-    async def list_chat_sandboxes(
-        self,
-        thread_id: str | None = Query(None, min_length=1, max_length=256),
-    ) -> dict[str, Any]:
+    @serves(READ_INVENTORY)
+    async def list_chat_sandboxes(self, query: Annotated[InventoryRequest, Query()]) -> Inventory:
         """Return Docker-observed state for all groups or one member's group.
 
         A member query inspects only its known group, without host reconciliation, and names nothing
@@ -528,7 +539,7 @@ class SharedSessionRoutes:
         known group is in ``sandboxes`` too, as last observed, and any other is only there.
         ``aside`` names the containers whose files a move set aside, which Docker does not have.
         """
-        pool = self._context.container_pool
+        pool, thread_id = self._context.container_pool, query.thread_id
         if thread_id is None:
             shared_descriptors, unreadable = await self._context.supervisor_call(
                 lambda owner: owner.inventory(background_recovery=True),
@@ -579,8 +590,8 @@ class SharedSessionRoutes:
             if thread_id is None
             else []
         )
-        return {
-            "sandboxes": rows,
-            "unreadable": [asdict(item) for item in unreadable],
-            "aside": aside,
-        }
+        return Inventory.model_construct(
+            sandboxes=[_listed(row) for row in rows],
+            unreadable=[UnreadableContainer.model_construct(**asdict(item)) for item in unreadable],
+            aside=[AsideContainer.model_construct(**item) for item in aside],
+        )

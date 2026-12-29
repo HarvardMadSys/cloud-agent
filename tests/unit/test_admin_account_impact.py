@@ -13,6 +13,7 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_accounts
 from cloud_agent.api.deps import verify_admin_access
@@ -78,7 +79,7 @@ class _Store:
 def _client(store: _Store, admin: str | None = "admin-token") -> TestClient:
     app = FastAPI()
     app.include_router(admin_accounts.router)
-    app.state.storage = store
+    use_services(app, storage=store)
     if admin is not None:
         app.dependency_overrides[verify_admin_access] = lambda: admin
     return TestClient(app)

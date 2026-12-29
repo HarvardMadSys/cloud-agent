@@ -201,7 +201,8 @@ no named token reaches with any method:
 
 Three reads that stay open name accounts as the audit trail recorded them: the
 Audit log, the Overview's recent actions, and who added each cloud account and
-SSH key.
+SSH key. The Overview gives a named token how many people wait for approval,
+without their names.
 
 The writes each scope allows:
 
@@ -398,9 +399,23 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
 - **Unlinking** is allowed while the account keeps another way in: a phone, or
   a password with a login name or verified email. Its owner confirms it as for
   linking, with the password or, for an account without one, a code sent to
-  its phone. It ends the account's other sessions. A closed account keeps its link, as it keeps its other
-  identifiers, so Continue answers `account_deleted` until an administrator
-  erases the account; erasing frees the provider account to make a new one.
+  its phone. It ends the account's other sessions.
+- **A closed account** keeps its link, as it keeps its other identifiers, so
+  Continue answers `account_deleted` until an administrator erases the account;
+  erasing frees the provider account to make a new one. Someone who made a
+  second account by mistake can delete it and then link the provider from the
+  first. The link moves if the owner closed the account, it has no email, login
+  name or phone, no administrator had rejected or revoked it, and it holds no
+  work: no conversation, skill, team or connection other than to models, only a
+  profile and settings.
+  Such an empty account can no longer be reopened, since nothing signs in to it.
+  Any other closed account keeps its link and can be restored.
+- **Linking a provider account that another account holds** is refused with the
+  way out: `provider_identity_linked` (delete that account first),
+  `provider_identity_in_use` (unlink it there first, after adding another way to
+  sign in where it has none) or
+  `provider_identity_out_of_use` (that account is closed or suspended, and an
+  administrator can restore or erase it).
 - **An account that signs in only with the provider** confirms its own changes
   (a first password, an email, a phone number, deletion) by having signed in
   within the last ten minutes. Otherwise its owner signs out, continues with the provider
@@ -625,7 +640,7 @@ replica and keyed by hashes of the normalized identifier:
 | Mail | 3 per email in an hour and 10 in a day; 10 per address in an hour |
 | Token redemption | 30 per address in 15 minutes |
 | Verification codes | 5 checks per code; 10 per account in a day; 20 wrong per account, ever; 30 per address in an hour |
-| Sign-in provider | 20 started and 20 returned per address in 15 minutes; 5 links started per account in an hour. A new account also counts against the sign-up limits |
+| Sign-in provider | 20 started and 20 returned per address in 15 minutes; 5 links started per account in an hour; 50 new accounts per address in an hour and 100 in a day (settings), in place of the sign-up limits. A new account whose address cannot be told counts against the budget sign-ups share |
 | Phone codes (settings) | One per 60 seconds per number; 5 an hour and 10 a day per number; 20 an hour and 100 a day per address; 5 checks per code |
 
 A request from a loopback, private or link-local address is a proxy's or a
@@ -797,6 +812,14 @@ which follow the bucket's retention policy: no host learns to delete those
 snapshots once their rows are gone. Ids in columns that name a person without owning a row
 (team owners and creators, team audit actors and targets, invitation creators,
 join-request deciders) stay, and resolve to nobody.
+
+The services' logs are personal data, and erasing an account does not reach them.
+Their lines name tasks, conversations and sandboxes by id, and a conversation's
+id leads to its owner, through other lines and on GitHub, where its branch is
+named after it. They end when Docker deletes them, which keeps at most five files
+of 100 MB for each service ([The edge and request
+logs](operations.md#the-edge-and-request-logs)), or when whoever keeps them
+longer deletes them.
 
 ### What an action reaches
 

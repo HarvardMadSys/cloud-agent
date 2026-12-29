@@ -41,7 +41,6 @@ from cloud_agent.schemas.integrations import (
 from cloud_agent.settings import setting_env
 from cloud_agent.source_control.entitlement import (
     ListedRepositories,
-    RepoNotAllowed,
     list_repositories,
     repos_for_user,
     require_entitled_repo,
@@ -878,12 +877,9 @@ async def list_repo_branches(
     it would enumerate any covered repository.
     """
     job_store = require_store(store)
-    try:
-        await require_entitled_repo(
-            repo, user["user_id"], store=job_store.source_control, app_credentials=app_credentials
-        )
-    except RepoNotAllowed as exc:
-        raise typed_error(403, "repo_not_allowed", str(exc)) from exc
+    await require_entitled_repo(
+        repo, user["user_id"], store=job_store.source_control, app_credentials=app_credentials
+    )
     if app_credentials is None:
         return RepoBranchesResponse()
     try:

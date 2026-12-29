@@ -20,6 +20,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import setting_env
@@ -59,12 +60,27 @@ _WAIT_WITH_LAST_S = 1.0
 _REACHED_WAIT_S = 3.0
 
 
-class RepoNotAllowed(Exception):
+class RepoNotAllowed(Refused):
     """A job names a repository this deployment will not work on."""
 
+    def __init__(self, message: str) -> None:
+        super().__init__("forbidden", "repo_not_allowed", message)
 
-class RepoAccessUnavailable(Exception):
-    """Repository access cannot currently be verified; retry without granting it."""
+
+class RepoAccessUnavailable(Unavailable):
+    """Repository access cannot currently be verified; retry without granting it.
+
+    Its ``str`` is ``reason``, for callers that word the outage themselves. An owner is
+    answered with ``message``, which never holds it.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(
+            "repo_access_unavailable",
+            "Repository access is temporarily unavailable. Please try again.",
+            retry_after_seconds=30,
+        )
+        self.args = (reason,)
 
 
 class GitHubReconnectRequired(RepoNotAllowed):
