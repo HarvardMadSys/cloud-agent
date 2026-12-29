@@ -139,7 +139,7 @@ class _Chat:
         )
 
     async def reaper_passes(self) -> None:
-        await attempts._reap_expired_attempts(self._storage, None)
+        await attempts._reap_expired_attempts(self._storage, None, None)
 
     async def replay_passes(self) -> None:
         await _reconcile_settled_terminals(self._storage, cursor=ReplayCursor())
@@ -224,7 +224,7 @@ def _keep_connections_apart(monkeypatch: pytest.MonkeyPatch, manager: TerminalHo
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", client_for)
 
 
-async def _idle(_storage: object) -> None:
+async def _idle(_storage: object, **_kwargs: Any) -> None:
     await asyncio.Event().wait()
 
 
