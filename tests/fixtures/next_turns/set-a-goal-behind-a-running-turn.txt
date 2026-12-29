@@ -1,0 +1,30 @@
+The owner sets a goal while a turn runs.
+
+starts nothing
+
+locks, in order
+  - agent_threads chat-1: no key update
+
+locks, in order
+  - agent_threads chat-1: no key update
+
+rows
+agent_goal_wakeups new: inserted
+  thread_id: "chat-1"
+  goal_id: "goal-1"
+  revision: 1
+  trigger: "owner"
+  trigger_ref: "set:1"
+  state: "pending"
+  waiting_job_id: "turn-1"
+  attempts: 0
+  detail: "waiting for the turn already in this conversation"
+  now: not_before, created_at, updated_at
+agent_threads chat-1: updated
+  goal_objective: null -> "the export works"
+  goal_state: null -> "active"
+  goal_revision: 0 -> 1
+  goal_created_at: null -> now
+  goal_updated_at: null -> now
+  goal_id: null -> "goal-1"
+  renewed updated_at, revision, last_activity_at
