@@ -5,8 +5,9 @@ and session state only in its writable layer, and is deactivated by ``docker sto
 operation goes through :class:`~cloud_agent_host.container.exact_container.ExactContainer`'s
 identity gate.
 
-:class:`ChatSandboxManager` keeps the container lifecycle and terminals here; the rest are mixins,
-one concern each, in the ``chat_sandbox_*`` modules beside it.
+:class:`ChatSandboxManager` keeps the container lifecycle and terminals here. It holds the commands
+part (:mod:`.sandbox_commands`); the rest are mixins, one concern each, in the ``chat_sandbox_*``
+modules beside it.
 """
 
 from __future__ import annotations
@@ -62,8 +63,9 @@ from cloud_agent_host.container.chat_sandbox_terminal import (
 from cloud_agent_host.container.chat_sandbox_workspace import WorkspaceFilesMixin
 from cloud_agent_host.container.exact_container import ExactContainer
 from cloud_agent_host.container.guest_root_exec import GuestRootExec
-from cloud_agent_host.container.process_headroom import SANDBOX_PIDS_LIMIT, ProcessHeadroom
+from cloud_agent_host.container.process_headroom import SANDBOX_PIDS_LIMIT
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError, TerminalProcess
+from cloud_agent_host.container.sandbox_commands import SandboxCommands
 from cloud_agent_host.network.chat_sandbox_network import (
     CHAT_BOOTSTRAP_NETWORK,
     CHAT_NULL_NETWORK,
@@ -112,7 +114,7 @@ class ChatSandboxManager(
     def __init__(self, backend: ContainerBackend) -> None:
         self.backend = backend
         self.exact = ExactContainer(backend, state_roots=(CHAT_WORKDIR, CHAT_STATE_DIR))
-        self._process_headroom = ProcessHeadroom(self.exact)
+        self.commands = SandboxCommands(self.exact)
         self._network_lifecycle = ChatSandboxNetwork(self)
         # One observer critical section per container: fork siblings admit turns concurrently.
         self._guest_observers = GuestObserverLocks()
@@ -626,7 +628,7 @@ class ChatSandboxManager(
         if current.container_id != exact_container_id:
             raise RetainedChatLost("chat sandbox container identity changed during start")
         if (current.pids_limit or 0) > SANDBOX_PIDS_LIMIT:
-            self._process_headroom.restore(exact_container_id)
+            self.commands.headroom.restore(exact_container_id)
         if current.running:
             if facts is not None:
                 facts.note("reuse")
@@ -836,41 +838,11 @@ class ChatSandboxManager(
             )
         self.exact.record_proof(spec, current)
 
-    def ensure_kilo_mcp_runtime(self, spec: ChatSandboxSpec, version: str) -> None:
-        """Bring retained Kilo members onto the deployment's isolated runtime."""
-        from cloud_agent_host.runtimes.http_bridge.kilo_mcp import ensure_kilo_runtime_once
-
-        ensure_kilo_runtime_once(self, spec, version)
-
     def warm_first_launch(self, spec: ChatSandboxSpec, container_id: str) -> None:
         """Do a just-proven Kata guest's once-per-container launch work ahead of its launch."""
         from cloud_agent_host.member_setup.first_launch_warmup import warm_first_launch
 
         warm_first_launch(self, spec, container_id)
-
-    def ensure_downloaded_runtime(self, spec: ChatSandboxSpec, runtime: str, version: str) -> None:
-        """Copy a version downloaded after the image was built into this chat."""
-        from cloud_agent_host.member_setup.runtime_install import ensure_downloaded_runtime_once
-
-        ensure_downloaded_runtime_once(self, spec, runtime, version)
-
-    def ensure_mcp_helpers(self, spec: ChatSandboxSpec, runtime: str) -> None:
-        """Install this host's MCP adapters in a retained container."""
-        from cloud_agent_host.member_setup.mcp_helpers import install_mcp_helpers_once
-
-        install_mcp_helpers_once(self, spec, runtime)
-
-    def ensure_sandbox_mcp(self, spec: ChatSandboxSpec) -> None:
-        """Install this host's sandbox MCP program in a retained container."""
-        from cloud_agent_host.member_setup.mcp_helpers import install_sandbox_mcp_once
-
-        install_sandbox_mcp_once(self, spec)
-
-    def ensure_fork_helper(self, spec: ChatSandboxSpec) -> None:
-        """Install this host's Claude fork helper in a retained container."""
-        from cloud_agent_host.member_setup.mcp_helpers import install_fork_helper_once
-
-        install_fork_helper_once(self, spec)
 
     def spawn_terminal(
         self,
@@ -890,7 +862,10 @@ class ChatSandboxManager(
         member's sign-in, which writes its login into the member's private home.
         """
         current, env = spawn_target(
-            self, spec, env, not_running="chat sandbox must be started before terminal exec"
+            self.commands,
+            spec,
+            env,
+            not_running="chat sandbox must be started before terminal exec",
         )
         token = secrets.token_hex(16)
         member_uid: int | None = None

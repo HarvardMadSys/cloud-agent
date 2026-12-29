@@ -12,9 +12,11 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+PURGE_INTERVAL_S = 3600.0
+
 
 async def maintain_agent_memories(
-    repository: AgentMemoryRepository, *, interval_seconds: float = 3600.0
+    repository: AgentMemoryRepository, *, interval_seconds: float = PURGE_INTERVAL_S
 ) -> None:
     """Purge expired archives periodically."""
     await run_now_and_every(

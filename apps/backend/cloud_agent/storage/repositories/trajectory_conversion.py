@@ -1,8 +1,8 @@
 """The trajectories of ended attempts that have none, made from what was stored of them.
 
 Those are the attempts from before there were records, and the few whose log would have lacked
-something (``cloud_agent.storage._sql.trajectory_events``). It goes when hosts write records themselves and
-every older attempt is converted.
+something (``cloud_agent.storage._sql.trajectory_events``). It goes when hosts write records
+themselves and every older attempt is converted.
 """
 
 from __future__ import annotations

@@ -4,6 +4,7 @@ import { translate } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 
 import {
+  costByDay,
   initialFields,
   isAccessDenied,
   newProvidedConnection,
@@ -13,10 +14,13 @@ import {
   providedFieldProblems,
   providedKeyRequired,
   refusedFields,
-  utcDay,
   type ProvidedFields,
-} from './providedModelsForm';
-import { priced, providedConnection, refusal } from './providedModelsTestFixtures';
+  usageTotals,
+  utcDay,
+  sentNotes,
+  withRecommended,
+} from './connectionForm';
+import { priced, providedConnection, refusal } from './modelsTestFixtures';
 
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) =>
   translate('en', key, vars);
@@ -127,7 +131,7 @@ describe('how a refusal reads', () => {
   it('has a sentence for each refusal the page knows', () => {
     const said = (code: string, status: number) => providedFailure(refusal(code, 'raw', status), t);
     expect(said('operator_model_connection_name_taken', 409)).toBe(
-      'Another provided connection already has this name.',
+      'Another connection already has this name.',
     );
     expect(
       providedFailure(
@@ -197,5 +201,54 @@ describe('UTC days', () => {
     const now = Date.parse('2026-11-12T23:30:00-05:00');
     expect(utcDay(0, now)).toBe('2026-11-13');
     expect(utcDay(6, now)).toBe('2026-11-07');
+  });
+});
+
+describe('the usage of a connection', () => {
+  const row = (day: string, cost: number, requests: number) => ({
+    day,
+    account_id: 'acct_ada',
+    email: '',
+    model: 'house-fast',
+    requests,
+    cost_microusd: cost,
+    input_tokens: 100,
+    cache_read_tokens: 80,
+    cache_write_tokens: 0,
+    output_tokens: 5,
+    estimated_requests: 0,
+  });
+  const usage = {
+    rows: [row('2026-11-30', 40, 2), row('2026-12-02', 1, 1), row('2026-12-02', 2, 1)],
+    truncated: false,
+  };
+
+  it('adds up its rows, cached input counted once', () => {
+    expect(usageTotals(usage)).toEqual({ requests: 4, tokens: 315, cost: 43 });
+  });
+
+  it('has a cost for every day of the range, over the end of a month', () => {
+    expect(costByDay(usage, '2026-11-29', '2026-12-02')).toEqual([
+      { day: '2026-11-29', cost: 0 },
+      { day: '2026-11-30', cost: 40 },
+      { day: '2026-12-01', cost: 0 },
+      { day: '2026-12-02', cost: 3 },
+    ]);
+  });
+});
+
+describe('the notes on the models', () => {
+  const notes = { a: { description: 'Fast', recommended: true } };
+
+  it('change only in what is recommended', () => {
+    expect(withRecommended(notes, { a: false, b: true })).toEqual({
+      a: { description: 'Fast', recommended: false },
+      b: { description: '', recommended: true },
+    });
+  });
+
+  it('leave out a model nothing is said about', () => {
+    const cleared = withRecommended({ a: { description: ' ', recommended: true } }, { a: false });
+    expect(sentNotes(cleared)).toEqual({});
   });
 });

@@ -20,7 +20,7 @@ import pytest
 from tests.support.docker_listing import listed_row
 from tests.unit.test_chat_sandbox import _inspect_payload, _spec as _chat_spec
 
-from cloud_agent_host.container import chat_sandbox as chat_sandbox_mod, chat_sandbox_members
+from cloud_agent_host.container import chat_sandbox as chat_sandbox_mod, sandbox_commands
 from cloud_agent_host.container.chat_sandbox import (
     CHAT_NAMESPACE_LABEL,
     CHAT_WORKDIR,
@@ -159,7 +159,7 @@ def _world(monkeypatch, *, runtime: str | None = None):
     manager = ChatSandboxManager(backend)
     docker = _Docker()
     monkeypatch.setattr(manager.exact, "run", docker.run)
-    monkeypatch.setattr(chat_sandbox_members, "capture_bounded", docker.capture)
+    monkeypatch.setattr(sandbox_commands, "capture_bounded", docker.capture)
     # The group network is not what these tests are about: its proof is the
     # one test_chat_group_network.py runs against a model of Docker.
     monkeypatch.setattr(
@@ -218,7 +218,7 @@ def test_exec_is_bound_to_the_inspected_container_and_workspace(monkeypatch):
         raise AssertionError(argv)
 
     monkeypatch.setattr("cloud_agent_host.container.chat_sandbox.subprocess.run", fake_run)
-    monkeypatch.setattr(chat_sandbox_members, "capture_bounded", fake_run)
+    monkeypatch.setattr(sandbox_commands, "capture_bounded", fake_run)
 
     result = manager.exec_capture(
         spec,
