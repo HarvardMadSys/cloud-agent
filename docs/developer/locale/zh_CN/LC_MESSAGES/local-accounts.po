@@ -1565,8 +1565,10 @@ msgstr "登录提供方"
 #: ../developer/local-accounts.md
 msgid ""
 "20 started and 20 returned per address in 15 minutes; 5 links started per"
-" account in an hour. A new account also counts against the sign-up limits"
-msgstr "每个地址 15 分钟内最多发起 20 次、返回 20 次；每个账号每小时最多发起 5 次关联。新建账号还计入注册限制"
+" account in an hour; 50 new accounts per address in an hour and 100 in a "
+"day (settings), in place of the sign-up limits. A new account whose "
+"address cannot be told counts against the budget sign-ups share"
+msgstr "每个地址 15 分钟内最多发起 20 次、返回 20 次；每个账号每小时最多发起 5 次关联；每个地址每小时最多新建 50 个账号、每天最多 100 个（均可设置），取代注册限制。无法判断地址的新建账号计入各种注册共用的限额"
 
 #: ../developer/local-accounts.md
 msgid "Phone codes (settings)"
