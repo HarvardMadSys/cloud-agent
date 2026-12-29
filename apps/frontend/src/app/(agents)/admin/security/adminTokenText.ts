@@ -26,7 +26,7 @@ export const SCOPES: { value: AdminTokenScope; label: string; description: strin
 ];
 
 export const OUT_OF_REACH =
-  'No token can change accounts, settings or admin tokens, or read accounts, teams, conversations or sandbox trajectories.';
+  'No token can change accounts, settings or admin tokens, or read accounts, teams, conversations or sandbox histories.';
 
 /** How long a token still works, or why it does not. */
 export function expiryWords(token: AdminToken, now: number = Date.now()): string {

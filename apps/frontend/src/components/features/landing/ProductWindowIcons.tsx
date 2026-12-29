@@ -2,6 +2,7 @@
 // the app's 24px grid, with its own paths.
 
 import type { ReactNode } from 'react';
+import { MCP_LOGO } from '@/components/ui/mcpLogo';
 import type { DemoStep } from './demoScript';
 
 function Icon({
@@ -168,7 +169,7 @@ const STEP_PATHS: Record<DemoStep['kind'], string> = {
   create: 'M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7l-4-4Zm0 0v4h4',
   edit: 'M16.86 4.49a1.5 1.5 0 0 1 2.12 0l.53.53a1.5 1.5 0 0 1 0 2.12L8.53 18.12 4 19.5l1.38-4.53L16.86 4.49Z',
   run: 'm7 8 4 4-4 4m6 0h4M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z',
-  tool: 'M9 3v4m6-4v4M7 7h10v3a5 5 0 0 1-10 0V7Zm5 8v6',
+  tool: MCP_LOGO.d,
 };
 
 /** What a call does, or that it failed. */
@@ -181,7 +182,10 @@ export function StepIcon({ kind, failed }: { kind: DemoStep['kind']; failed: boo
           <path d="m9.25 9.25 5.5 5.5m0-5.5-5.5 5.5" />
         </>
       ) : (
-        <path d={STEP_PATHS[kind]} />
+        <path
+          d={STEP_PATHS[kind]}
+          strokeWidth={kind === 'tool' ? MCP_LOGO.strokeWidth : undefined}
+        />
       )}
     </Icon>
   );

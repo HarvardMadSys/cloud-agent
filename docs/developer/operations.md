@@ -360,10 +360,11 @@ and Firefox keep at most 180 for one site) or more than 512 query parameters
 There are two request logs:
 
 - **Each listener's uvicorn access log**, in its container's log, for example
-  `docker compose logs control-plane`. It has every request: those the hosts
-  send over their tunnels and those the web app's server sends, which never pass
-  the edge, as well as the browsers'. With `AGENT_LOG_FORMAT=json` its lines are
-  JSON too.
+  `docker compose logs control-plane`. It has every request, whatever
+  `AGENT_LOG_LEVEL` says: those the hosts send over their tunnels and those the
+  web app's server sends, which never pass the edge, as well as the browsers'.
+  Its lines are in the format of the service's other lines, text or JSON, as
+  `AGENT_LOG_FORMAT` says.
 - **The edge's access log**, in `docker compose logs edge`. It has only the
   requests browsers send through the edge, in nginx's `main` format: the
   client's `X-Forwarded-For` as the front reported it, the status nginx
@@ -893,11 +894,11 @@ removal. While the host is offline or removed from the pool, the details say so,
 and what ends the wait: the host reconnecting, or being enrolled again. The
 exception is a host whose server its provider confirmed `terminated`: after 10
 minutes of silence, the container is taken as gone with the machine and the
-deletion finishes without it (`host_reclaimed` in the trajectory and audit),
-even after automatic retries have stopped. Because the workspace files and native
-session history cannot be recovered, the red button stays disabled until you type
-the phrase shown, such as `delete 1 sandbox`; the browser then asks once more
-before the request is sent.
+deletion finishes without it (`host_reclaimed` in the sandbox's history and
+audit), even after automatic retries have stopped. Because the workspace files
+and native session history cannot be recovered, the red button stays disabled
+until you type the phrase shown, such as `delete 1 sandbox`; the browser then
+asks once more before the request is sent.
 
 **Delete without archive** also takes over a request for an archive that waits for
 its turn or for its next attempt, or whose retries have stopped. The host first
@@ -1213,7 +1214,7 @@ its target (`target_type`, `target_id`) and the user it affected
   deletes no audit row.
 - **Outcome** is `applied`, `refused`, `failed`, `replayed`, or `requested` for
   work that runs later. A requested sandbox deletion or compute operation
-  carries its final result; the worker's steps are in the sandbox's trajectory.
+  carries its final result; the worker's steps are in the sandbox's history.
   Removing a server deletes its operations and keeps their results. One that
   had not ended is kept as `cancelled`, but the release of a server already
   gone as `applied`. While a compute operation runs, `progress_at` is when it
@@ -1232,8 +1233,10 @@ its target (`target_type`, `target_id`) and the user it affected
   `%` and `_` taken literally. `since=` and `until=` bound `created_at` (from,
   inclusive; until, exclusive). Every filter is a condition on the row, so
   `before` pages the same filtered list. The page keeps its filters in the
-  address bar and asks for whole days in the viewer's time zone.
-- **Changes.** An opened row shows a change field by field, before and after,
+  address bar, with `entry=<id>` for the entry that is open, so a link opens
+  the same rows and the same entry. It asks for the last 24 hours or 7 days, or
+  for whole days in the viewer's time zone.
+- **Changes.** An opened entry shows a change field by field, before and after,
   with the raw `details` one click away. A change to the configuration
   (application, server and archive settings, compute defaults, the SSH key and
   autoscaling) is saved in one transaction with its row, which holds the fields
@@ -3163,7 +3166,9 @@ checkpoint covers a group when it matches the group's container, generation and
 start fence, records every member's last settled turn, and has a base image
 another host can pull by digest. For a chat that has run no turn since the Fork
 that made it, a checkpoint that records no settled turn is enough, and a chat marked
-lost needs no record. Other groups stay bound to the removed host and
+lost needs no record. For a chat whose last run was cut short, a checkpoint that names
+the turn before that run is enough: the start fence shows that it was taken after the
+run, and the new host goes on from the session the control plane recorded. Other groups stay bound to the removed host and
 continue only if it is enrolled again; the admin sandbox page shows which is
 which. A provider confirming that a node terminated, or a host
 [moving out before its lease ends](operations-compute.md#moving-sandboxes-out-before-a-lease-ends),

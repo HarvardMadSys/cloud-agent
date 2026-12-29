@@ -1,9 +1,26 @@
-"""Runtime ids, MCP support and reasoning-effort levels, as declarations hosts' adapters consume."""
+"""The agent CLIs: one entry for each, with every fact that the control plane or the host asks for.
+
+Other code asks for a fact and never compares a runtime id. A new CLI is to need an entry here
+and a package under ``cloud_agent_host/runtimes/``, and no other change. That is not so yet:
+``TO_MOVE`` in ``tests/unit/test_agent_cli_names.py`` lists the files that a new CLI may still have
+to be added to. The sandbox image installs it in any case, and the web app has facts of its own.
+"""
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+#: The APIs a CLI can speak to a model connection.
+ModelProtocol = Literal["chat_completions", "responses", "anthropic_messages"]
+#: What can enter, leave or change a conversation's context, and how much of it a CLI records.
+ContextEventKind = Literal["injection", "compaction", "prune", "model_switch", "mode"]
+ContextEventSupport = Literal["reported", "partly_reported", "not_reported"]
 
 
 @dataclass(frozen=True)
@@ -34,6 +51,14 @@ class RuntimeRelease:
 
 
 @dataclass(frozen=True)
+class PluginSupport:
+    """The plugins a CLI loads: from a marketplace the owner names, or npm packages."""
+
+    name_pattern: str
+    marketplace: bool = False
+
+
+@dataclass(frozen=True)
 class RuntimeDefinition:
     """The runtime facts needed before a job reaches a host.
 
@@ -49,6 +74,8 @@ class RuntimeDefinition:
     """
 
     name: str
+    #: What people are shown for it.
+    display_name: str = ""
     mcp: bool = False
     reasoning_efforts: tuple[str, ...] = ()
     npm_package: str = ""
@@ -58,6 +85,47 @@ class RuntimeDefinition:
     publisher: str = ""
     reset_commands: tuple[str, ...] = ()
     resumes_interrupted: bool = False
+    #: The version the sandbox image carries; empty for a CLI that it does not carry. The build
+    #: argument ``<NAME>_VERSION`` of ``deploy/sandbox/Dockerfile.agent-sandbox``, such as
+    #: ``CLAUDE_CODE_VERSION``, holds the same version.
+    image_version: str = ""
+    #: The API the CLI speaks to a model connection. ``None`` runs on none, only on its owner's
+    #: own sign-in.
+    protocol: ModelProtocol | None = None
+    plugins: PluginSupport | None = None
+    #: Whether its final message is attributable enough to read a goal's report from, verified
+    #: for each pinned version. On any other CLI a goal pauses.
+    reports_goals: bool = False
+    #: Whether it keeps notes of its own in the sandbox by default, imported as memory. The host
+    #: must know their directory (``cloud_agent_host.native_memories``), or it imports none.
+    keeps_notes: bool = False
+    #: The lower-cased names under which it records a command. With none, the platform
+    #: recognizes no command of it.
+    command_tools: tuple[str, ...] = ()
+    #: How much of each kind of context event its records show, and why no more. A kind that is
+    #: left out gives no row on the Context page, so name all of them; with none at all, every
+    #: kind is shown as unknown. The web app words the reasons (``contextEventsPresent.ts``) and
+    #: shows one it does not know as unknown.
+    context_events: Mapping[ContextEventKind, tuple[ContextEventSupport, str | None]] = field(
+        default_factory=dict, hash=False
+    )
+    #: Whether its context can be read without adding to the conversation. Its session on the
+    #: host must then send the report (``cloud_agent_host.runtimes.context_snapshot``).
+    context_snapshot: bool = False
+    #: ``disjoint``: it counts uncached input, cache reads and cache writes apart. ``inclusive``:
+    #: its input already holds the other two. ``None`` is unknown.
+    input_counts: Literal["disjoint", "inclusive"] | None = None
+    #: Whether the host counts the prompts of its own history before every Fork, and not only
+    #: after a turn that was cut short.
+    fork_counts_history: bool = False
+    #: What the variables that configure it start with, which an owner may not set.
+    env_prefix: str = ""
+    #: The vendor's API keys, each of which would replace its owner's own sign-in.
+    vendor_keys: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Make the one mapping read-only, since every request shares it."""
+        object.__setattr__(self, "context_events", MappingProxyType(dict(self.context_events)))
 
     def resets_session(self, message: str) -> bool:
         """Whether the CLI would run ``message`` as one of its ``reset_commands``.
@@ -68,50 +136,146 @@ class RuntimeDefinition:
         return command is not None and command[1] in self.reset_commands
 
 
+_NPM_PLUGINS = PluginSupport(
+    r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*"
+    r"(?:@(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+    r"(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)?"
+)
+
 CLAUDE_CODE = RuntimeDefinition(
     name="claude-code",
+    display_name="Claude Code",
     mcp=True,
     reasoning_efforts=("low", "medium", "high", "xhigh", "max"),
     npm_package="@anthropic-ai/claude-code",
     binary="claude",
     reset_commands=("clear", "new", "reset"),
     resumes_interrupted=True,
+    image_version="2.1.337",
+    protocol="anthropic_messages",
+    plugins=PluginSupport(
+        r"[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*", marketplace=True
+    ),
+    reports_goals=True,
+    keeps_notes=True,
+    command_tools=("bash",),
+    context_events={
+        "injection": ("partly_reported", "since_this_release"),
+        "compaction": ("reported", None),
+        "prune": ("not_reported", "claude_microcompact_unrecorded"),
+        "model_switch": ("reported", "turn_settings"),
+        # A mode the owner toggles inside the CLI is not stored.
+        "mode": ("partly_reported", "claude_plan_tools"),
+    },
+    context_snapshot=True,
+    input_counts="disjoint",
+    env_prefix="CLAUDE_",
 )
 CODEX = RuntimeDefinition(
     name="codex",
+    display_name="Codex",
     mcp=True,
     reasoning_efforts=("none", "minimal", "low", "medium", "high", "xhigh", "max"),
     npm_package="@openai/codex",
     binary="codex",
     resumes_interrupted=True,
+    image_version="0.174.0",
+    protocol="responses",
+    plugins=PluginSupport(r"[A-Za-z0-9][A-Za-z0-9_-]*@[A-Za-z0-9][A-Za-z0-9_-]*", marketplace=True),
+    reports_goals=True,
+    command_tools=("commandexecution", "exec_command", "shell", "local_shell"),
+    context_events={
+        "injection": ("partly_reported", "platform_only"),
+        "compaction": ("reported", None),
+        "prune": ("not_reported", "no_native_record"),
+        "model_switch": ("reported", "turn_settings"),
+        "mode": ("not_reported", "platform_fixed_mode"),
+    },
+    input_counts="inclusive",
+    env_prefix="CODEX_",
 )
 #: The image's 0.73.1 is the last release under the old name,
 #: ``@mariozechner/pi-coding-agent``; updates come from this package.
 PI = RuntimeDefinition(
     name="pi",
+    display_name="pi",
     mcp=True,
     reasoning_efforts=("minimal", "low", "medium", "high"),
     npm_package="@earendil-works/pi-coding-agent",
     binary="pi",
     resumes_interrupted=True,
+    image_version="0.73.1",
+    protocol="chat_completions",
+    plugins=_NPM_PLUGINS,
+    reports_goals=True,
+    command_tools=("bash",),
+    context_events={
+        "injection": ("partly_reported", "since_this_release"),
+        "compaction": ("reported", None),
+        "prune": ("not_reported", "no_native_record"),
+        "model_switch": ("reported", "per_request"),
+        "mode": ("not_reported", "platform_fixed_mode"),
+    },
+    input_counts="disjoint",
+    env_prefix="PI_",
 )
 OPENCODE = RuntimeDefinition(
     name="opencode",
+    display_name="OpenCode",
     mcp=True,
     reasoning_efforts=("none", "minimal", "low", "medium", "high", "xhigh", "max"),
     npm_package="opencode-ai",
     binary="opencode",
     resumes_interrupted=True,
+    image_version="1.18.9",
+    protocol="chat_completions",
+    plugins=_NPM_PLUGINS,
+    reports_goals=True,
+    command_tools=("bash",),
+    context_events={
+        "injection": ("partly_reported", "since_this_release"),
+        "compaction": ("reported", None),
+        "prune": ("not_reported", "opencode_prune_off"),
+        "model_switch": ("reported", "turn_settings"),
+        "mode": ("not_reported", "platform_fixed_mode"),
+    },
+    context_snapshot=True,
+    input_counts="disjoint",
+    fork_counts_history=True,
+    env_prefix="OPENCODE_",
 )
 KILO = RuntimeDefinition(
     name="kilo",
+    display_name="Kilo Code",
     mcp=True,
     reasoning_efforts=("none", "minimal", "low", "medium", "high", "xhigh", "max"),
     resumes_interrupted=True,
+    image_version="7.4.17",
+    protocol="chat_completions",
+    plugins=_NPM_PLUGINS,
+    reports_goals=True,
+    command_tools=("bash",),
+    context_events={
+        **OPENCODE.context_events,
+        # 7.4.17 prunes before a request whose payload is too large; its end-of-turn prune is off.
+        "prune": ("partly_reported", "kilo_payload_limit_only"),
+    },
+    context_snapshot=True,
+    input_counts="disjoint",
+    fork_counts_history=True,
+    env_prefix="KILO_",
 )
 
 #: xAI's coding agent over ACP, on its owner's own Grok sign-in only.
-GROK = RuntimeDefinition(name="grok", binary="grok", fork=False)
+GROK = RuntimeDefinition(
+    name="grok",
+    display_name="Grok Build",
+    binary="grok",
+    fork=False,
+    image_version="1.0.92",
+    input_counts="inclusive",
+    vendor_keys=("XAI_API_KEY",),
+)
 
 
 def _muse_asset(file: str, sha256: str, size: int) -> ReleaseAsset:
@@ -130,9 +294,11 @@ def _muse_asset(file: str, sha256: str, size: int) -> ReleaseAsset:
 #: lists.
 MUSE = RuntimeDefinition(
     name="muse",
+    display_name="Muse Code",
     binary="muse",
     fork=False,
     publisher="Meta",
+    vendor_keys=("META_API_KEY",),
     releases=(
         RuntimeRelease(
             version="1.4.25-R9361.1",
@@ -167,10 +333,13 @@ def _antigravity_asset(file: str, sha256: str, size: int) -> ReleaseAsset:
 #: Its thinking level is a session option apart from the model.
 ANTIGRAVITY = RuntimeDefinition(
     name="antigravity",
+    display_name="Antigravity",
     reasoning_efforts=("low", "medium", "high", "xhigh"),
     binary="agy",
     fork=False,
     publisher="Google",
+    input_counts="disjoint",
+    vendor_keys=("GEMINI_API_KEY", "GOOGLE_API_KEY"),
     releases=(
         RuntimeRelease(
             version="1.5.25",
@@ -189,6 +358,16 @@ ANTIGRAVITY = RuntimeDefinition(
 )
 
 RUNTIME_CATALOG = (CLAUDE_CODE, CODEX, PI, OPENCODE, KILO, GROK, MUSE, ANTIGRAVITY)
+
+
+def runtime_definition(runtime: str | None) -> RuntimeDefinition | None:
+    """The entry of ``runtime``, or ``None`` for an id the catalog does not hold."""
+    return next((entry for entry in RUNTIME_CATALOG if entry.name == runtime), None)
+
+
+def runtimes_with(fact: Callable[[RuntimeDefinition], object]) -> frozenset[str]:
+    """The ids of the runtimes whose entry has ``fact``."""
+    return frozenset(entry.name for entry in RUNTIME_CATALOG if fact(entry))
 
 
 def registered_runtimes() -> list[str]:

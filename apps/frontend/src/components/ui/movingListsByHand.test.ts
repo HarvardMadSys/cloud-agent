@@ -70,8 +70,8 @@ describe('lists and sections that move', () => {
   it('say which rows a group has, where they can come and go', () => {
     expect(filesWhere(hasUnnamedRows)).toEqual([
       // As many as there are providers, steps, shortcuts.
-      'components/features/agents/IntegrationsView.tsx',
       'components/features/settings/GettingStartedSettings.tsx',
+      'components/features/settings/IntegrationsView.tsx',
       'components/features/settings/KeyboardShortcutsSettings.tsx',
       // Nothing here adds or removes one: models an administrator chose, requests a team answers.
       'components/features/settings/ProvidedModelsCard.tsx',

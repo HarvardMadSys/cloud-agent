@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FirstRunProvider, useFirstRun } from '@/components/features/agents/firstRun';
+import { FirstRunProvider, useFirstRun } from '@/components/features/agents/composer/firstRun';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import {
   getAgentConfig,

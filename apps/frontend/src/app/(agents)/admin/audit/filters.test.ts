@@ -9,10 +9,10 @@ import {
   auditHref,
   auditFiltersFromQuery,
   auditQuery,
-  clearForm,
   isFiltered,
   NO_FILTERS,
   queryFromAuditFilters,
+  rowsQuery,
 } from './filters';
 
 describe('Audit log filters in the address bar', () => {
@@ -29,10 +29,12 @@ describe('Audit log filters in the address bar', () => {
       actor: 'juncheng',
       target: 'rtx',
       action: 'agent.runner_host.drain',
+      period: 'dates',
       from: '2026-12-01',
       to: '2026-12-02',
       user: 'acct-7',
       object: { type: 'sandbox', id: 'asbx_1' },
+      entry: null,
     });
     expect(queryFromAuditFilters(filters)).toBe(query);
     expect(queryFromAuditFilters(NO_FILTERS)).toBe('');
@@ -46,22 +48,29 @@ describe('Audit log filters in the address bar', () => {
     ).toEqual({ ...NO_FILTERS, q: 'x'.repeat(200) });
   });
 
-  it('counts any narrowing as filtered, but not Include automation', () => {
+  it('counts any narrowing as filtered, but not Automation', () => {
     expect(isFiltered(NO_FILTERS)).toBe(false);
     expect(isFiltered({ ...NO_FILTERS, everyone: true })).toBe(false);
     expect(isFiltered({ ...NO_FILTERS, to: '2026-12-01' })).toBe(true);
     expect(isFiltered({ ...NO_FILTERS, user: 'acct-7' })).toBe(true);
   });
 
-  it('clears the form and the kind, but not a history or Include automation', () => {
-    const history = { user: 'acct-7', object: { type: 'sandbox', id: 'asbx_1' }, everyone: true };
-    expect(clearForm({ ...NO_FILTERS, ...history, category: 'sandboxes', q: 'rtx' })).toEqual({
-      ...NO_FILTERS,
-      ...history,
-    });
-    expect(clearForm({ ...NO_FILTERS, ...history })).toBeNull();
-    expect(clearForm({ ...NO_FILTERS, everyone: true })).toBeNull();
-    expect(clearForm({ ...NO_FILTERS, from: '2026-12-01' })).toEqual(NO_FILTERS);
+  it('keeps which entry is open apart from which rows there are', () => {
+    const filters = auditFiltersFromQuery('q=lab&entry=9120');
+    expect(filters.entry).toBe(9120);
+    expect(queryFromAuditFilters(filters)).toBe('q=lab&entry=9120');
+    expect(rowsQuery(filters)).toBe('q=lab');
+    expect(isFiltered({ ...NO_FILTERS, entry: 9120 })).toBe(false);
+    for (const entry of ['0', '-3', '1.5', 'last'])
+      expect(auditFiltersFromQuery(`entry=${entry}`).entry).toBeNull();
+  });
+
+  it('takes days over a period, and leaves out Dates without a day', () => {
+    expect(auditFiltersFromQuery('period=7d').period).toBe('7d');
+    expect(auditFiltersFromQuery('period=7d&to=2026-12-02').period).toBe('dates');
+    expect(auditFiltersFromQuery('period=1y').period).toBe('');
+    expect(queryFromAuditFilters({ ...NO_FILTERS, period: '24h' })).toBe('period=24h');
+    expect(queryFromAuditFilters({ ...NO_FILTERS, period: 'dates' })).toBe('');
   });
 
   it("links to one actor's actions, with automation shown when the actor is not a person", () => {
@@ -89,6 +98,18 @@ describe('what the server is asked for', () => {
     expect(auditQuery({ ...NO_FILTERS, to: '2026-12-01' })).toMatchObject({
       since: null,
       until: '2026-12-01T16:00:00.000Z',
+    });
+  });
+
+  it('counts a period back from the moment it asks', () => {
+    const now = Date.parse('2026-12-29T12:00:00Z');
+    expect(auditQuery({ ...NO_FILTERS, period: '24h' }, now)).toMatchObject({
+      since: '2026-12-28T12:00:00.000Z',
+      until: null,
+    });
+    expect(auditQuery({ ...NO_FILTERS, period: '7d' }, now)).toMatchObject({
+      since: '2026-12-22T12:00:00.000Z',
+      until: null,
     });
   });
 

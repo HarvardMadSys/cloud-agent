@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 from typing import TYPE_CHECKING
 
@@ -55,6 +56,58 @@ agent_compute_allocations #1: updated
   renewed updated_at
 """
     )
+
+
+async def test_an_audit_row_is_named_by_its_action(job_pool) -> None:
+    # One more row before the call then changes no other name.
+    async with job_pool.acquire() as conn:
+        for action in ("save", "delete", "save"):
+            await conn.execute(
+                "INSERT INTO agent_admin_audit_log "
+                "(action, actor_id, admin_ip, target_type, target_id, outcome) "
+                "VALUES ($1, 'admin-1', 'x', 'account', 'a-1', 'applied')",
+                action,
+            )
+    async with (
+        recorder(job_pool, delays_s=()) as watched,
+        watched.watching(),
+        watched.pool.acquire() as conn,
+        conn.transaction(),
+    ):
+        for action in ("delete", "save"):
+            await conn.execute(
+                "SELECT 1 FROM agent_admin_audit_log WHERE action = $1 FOR KEY SHARE", action
+            )
+    assert (
+        watched.text
+        == """locks, in order
+  - agent_admin_audit_log delete: key share
+  - agent_admin_audit_log save #1: key share
+    agent_admin_audit_log save #3: key share
+
+writes nothing
+"""
+    )
+
+
+async def test_a_table_that_is_locked_for_a_moment_is_waited_for(job_pool) -> None:
+    # As autovacuum locks one that it shortens, after an earlier test deleted its rows.
+    async with job_pool.acquire() as conn:
+        await conn.execute(_INSERT, 1)
+
+    async def lock(locked: asyncio.Event) -> None:
+        async with job_pool.acquire() as vacuum, vacuum.transaction():
+            await vacuum.execute("LOCK TABLE agent_compute_allocations IN ACCESS EXCLUSIVE MODE")
+            locked.set()
+            await asyncio.sleep(0.1)
+
+    async with recorder(job_pool, delays_s=()) as watched, asyncio.TaskGroup() as tasks:
+        locked = asyncio.Event()
+        tasks.create_task(lock(locked))
+        await locked.wait()
+        async with watched.watching():
+            pass
+    assert watched.text == "locks nothing\n\nwrites nothing\n"
 
 
 async def _on_two_connections(pool: asyncpg.Pool) -> None:
