@@ -12,7 +12,7 @@ from cloud_agent.domain.audited_changes import (
     recorded_value,
     start_and_length,
 )
-from cloud_agent.domain.compute_forms import as_text
+from cloud_agent.domain.compute_forms import POOL_PARAMETERS, as_text
 from cloud_agent.schemas.audit import AdminAuditActor
 from cloud_agent.schemas.configuration import (
     CutText,
@@ -103,6 +103,9 @@ def value_now(current: CurrentDocument, key: str) -> Any:
     """What a setting is now: of a secret whether it is set, on one server its own value if any."""
     if current.document == "server":
         return current.values.get(key)
+    if key == POOL_PARAMETERS:
+        # They can hold a credential, so they are recorded like one.
+        return bool(current.values.get(key))
     state = _state(current, ()).settings[key]
     return state.value if state.configured is None else state.configured
 
@@ -134,7 +137,7 @@ def setting_history(
     ``oldest`` the last, which ends with the value that was there before.
     """
     setting = PLACED.get((place[0], key))
-    secret = isinstance(setting, Setting) and setting.secret
+    secret = key == POOL_PARAMETERS or (isinstance(setting, Setting) and setting.secret)
     default = False if secret else setting and setting.default
 
     def told(recorded: Any) -> Any:

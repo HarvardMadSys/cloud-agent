@@ -135,6 +135,9 @@ class ComputeDocument(Document):
         return refusals
 
     async def _scales(self, conn: Any) -> bool:
+        pool = self.beside.get("autoscaling")
+        if pool is not None:
+            return bool(pool.after.get("enabled"))
         return bool(
             await conn.fetchval("SELECT enabled FROM agent_cloudlab_autoscaling_policy WHERE id")
         )

@@ -14396,7 +14396,8 @@
               "servers",
               "server",
               "sandbox-archive",
-              "compute"
+              "compute",
+              "autoscaling"
             ],
             "title": "Document",
             "type": "string"
@@ -17342,7 +17343,8 @@
                 "servers",
                 "server",
                 "sandbox-archive",
-                "compute"
+                "compute",
+                "autoscaling"
               ]
             },
             "title": "Documents",
@@ -19928,7 +19930,8 @@
               "servers",
               "server",
               "sandbox-archive",
-              "compute"
+              "compute",
+              "autoscaling"
             ],
             "title": "Document",
             "type": "string"
@@ -30618,7 +30621,8 @@
               "servers",
               "server",
               "sandbox-archive",
-              "compute"
+              "compute",
+              "autoscaling"
             ],
             "title": "Document",
             "type": "string"
@@ -32699,7 +32703,8 @@
               "servers",
               "server",
               "sandbox-archive",
-              "compute"
+              "compute",
+              "autoscaling"
             ],
             "title": "Document",
             "type": "string"
@@ -33431,7 +33436,8 @@
               "servers",
               "server",
               "sandbox-archive",
-              "compute"
+              "compute",
+              "autoscaling"
             ],
             "title": "Document",
             "type": "string"
@@ -33796,7 +33802,8 @@
               "application",
               "servers",
               "sandbox-archive",
-              "compute"
+              "compute",
+              "autoscaling"
             ],
             "title": "Document",
             "type": "string"
@@ -33913,7 +33920,9 @@
               {
                 "enum": [
                   "server",
-                  "ssh-key"
+                  "ssh-key",
+                  "account",
+                  "server-setup"
                 ],
                 "type": "string"
               },
@@ -41990,7 +41999,8 @@
                     "servers",
                     "server",
                     "sandbox-archive",
-                    "compute"
+                    "compute",
+                    "autoscaling"
                   ],
                   "type": "string"
                 },
@@ -44207,7 +44217,8 @@
                     "servers",
                     "server",
                     "sandbox-archive",
-                    "compute"
+                    "compute",
+                    "autoscaling"
                   ],
                   "type": "string"
                 },

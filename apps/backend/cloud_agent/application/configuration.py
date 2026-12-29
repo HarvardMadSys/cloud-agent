@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent import settings
-from cloud_agent.domain.compute_forms import stored_value
+from cloud_agent.domain.compute_forms import stored_pool_value, stored_value
 from cloud_agent.domain.configuration import SettingRefusal
 from cloud_agent.domain.errors import Unavailable
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import seal_archive_storage
@@ -79,6 +79,8 @@ def _stored(document: DocumentName, key: str, value: Any) -> Any:
         if value is None or stored_value(key, value) is None:
             return None
         return stored_value(key, setting.validate(value))
+    if document == "autoscaling":
+        return None if value is None else stored_pool_value(key, setting.validate(value))
     # An empty text is the default, which is not stored.
     if value is None or setting.validate(value) == "":
         return None

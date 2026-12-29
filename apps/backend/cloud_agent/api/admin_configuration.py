@@ -8,8 +8,10 @@ from fastapi import Depends, HTTPException, Query, Request
 
 from cloud_agent import settings
 from cloud_agent.api._admin_router import admin_router
+from cloud_agent.api.admin_compute import get_compute_commands
 from cloud_agent.api.admin_settings import refuse_unreachable_webhook, terms_from_site_files
 from cloud_agent.api.deps import get_client_ip, get_required_storage, verify_admin_access
+from cloud_agent.application.autoscaling_save import save_with_pool
 from cloud_agent.application.configuration import checked_edits, is_setting, use_saved_settings
 from cloud_agent.application.configuration_view import (
     document_states,
@@ -39,6 +41,7 @@ from cloud_agent_shared.storable_fields import NO_NUL_PATTERN, DbBigint
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from cloud_agent.application.compute_resources import ComputeCommands
     from cloud_agent.domain.configuration import Edit
     from cloud_agent.storage.assembly import Storage
 
@@ -172,6 +175,7 @@ async def save_configuration(
     body: SaveConfigurationRequest,
     request: Request,
     store: Storage = Depends(get_required_storage),
+    commands: ComputeCommands = Depends(get_compute_commands),
     admin_id: str = Depends(verify_admin_access),
 ) -> SaveConfigurationResponse:
     """Save changes to several documents together, and record them, or save nothing.
@@ -182,9 +186,11 @@ async def save_configuration(
     try:
         edits, refused = checked_edits(requested)
         refused += await _refused_by_the_deployment(requested, refused)
-        saved = await store.configuration.save(
+        saved = await save_with_pool(
+            store,
+            commands,
             edits,
-            refused=refused,
+            refused,
             actor_id=admin_id,
             admin_ip=get_client_ip(request),
             note=(body.note or "").strip() or None,

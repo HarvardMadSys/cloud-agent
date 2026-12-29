@@ -2416,7 +2416,7 @@ export interface ApiSchemas {
     by?: string | null;
     /** Of a secret, the settings that say where it is sent and that were changed. Those that the save sets itself are not among them. */
     destinations?: ApiSchemas['ChangedDestination'][] | null;
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
     /** The server, for the document server. */
     host?: string | null;
     key: string;
@@ -2960,7 +2960,7 @@ export interface ApiSchemas {
   /** What administrators can configure, in the order the admin pages show it, and its values. */
   ConfigurationResponse: {
     /** All but server: one server's values are in the answer of the pool. */
-    documents: Partial<Record<'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute', ApiSchemas['DocumentState']>>;
+    documents: Partial<Record<'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling', ApiSchemas['DocumentState']>>;
     pages: ApiSchemas['SettingsPageView'][];
     setup: ApiSchemas['SetupState'];
   };
@@ -3381,7 +3381,7 @@ export interface ApiSchemas {
   DocumentChanges: {
     /** The new value of each changed setting. null returns one to its default, or on one server to the value for every server. */
     changes: Record<string, unknown>;
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
     /** The server, for the document server and no other. */
     host?: string | null;
     /** The same of single settings of changes, for each that was reviewed at another revision. */
@@ -5394,7 +5394,7 @@ export interface ApiSchemas {
   };
   /** A setting whose value cannot be saved, or the other half of a pair that does not fit. */
   RefusedSetting: {
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
     /** The server, for the document server. */
     host?: string | null;
     key: string;
@@ -5752,7 +5752,7 @@ export interface ApiSchemas {
   SavedDocumentView: {
     /** What the save changed. A setting that already was what the save makes it is not among them: there is nothing to take back. */
     changes: ApiSchemas['RecordedSetting'][];
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
     /** The server, for the document server. */
     host?: string | null;
     revision: number;
@@ -5893,7 +5893,7 @@ export interface ApiSchemas {
   SettingChange: {
     at?: string | null;
     by?: ApiSchemas['AdminAuditActor'] | null;
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
     /** Why previous cannot be saved again. null when it can. */
     final?: string | null;
     /** The server, for the document server. */
@@ -5948,7 +5948,7 @@ export interface ApiSchemas {
     default: string | number | boolean;
     description?: string | null;
     /** The settings that are stored and saved together with it. */
-    document: 'application' | 'servers' | 'sandbox-archive' | 'compute';
+    document: 'application' | 'servers' | 'sandbox-archive' | 'compute' | 'autoscaling';
     /** The name the admin pages showed before, a search word. */
     former_label?: string | null;
     /** The guide section that explains the setting, as page.md#section. */
@@ -5968,7 +5968,7 @@ export interface ApiSchemas {
     /** Of such a text: the first entry is tried first. */
     ordered?: boolean;
     /** What a text names; empty is any of them. */
-    refers_to?: 'server' | 'ssh-key' | null;
+    refers_to?: 'server' | 'ssh-key' | 'account' | 'server-setup' | null;
     /** Its environment variable and more words that a search finds it by. */
     search_words?: string | null;
     /** Write-only: its value is never read back. */

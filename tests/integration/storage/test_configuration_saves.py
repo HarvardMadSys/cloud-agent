@@ -765,6 +765,7 @@ async def test_what_is_saved_is_read_with_what_each_server_uses(saves):
         ("servers", 1),
         ("sandbox-archive", 0),
         ("compute", 0),
+        ("autoscaling", 0),
     ]
     assert documents[0].values["accounts.signup_per_hour"] == 7
     assert documents[1].values == {"sandbox_memory_mib": 1024, "active_host": "birch"}

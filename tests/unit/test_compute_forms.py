@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
+from tests.support.saved_settings import adopt_settings
 
 from cloud_agent.application.configuration import checked_edits
-from cloud_agent.domain.compute_forms import COMPUTE_FORMS, SSH_KEY, flattened, nested
+from cloud_agent.domain.compute_forms import COMPUTE_FORMS, POOL, SSH_KEY, flattened, nested
 from cloud_agent.domain.configuration import Edit
+from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.settings_pages import settings_of
 
 SETUP = {
@@ -79,3 +83,20 @@ def test_a_form_is_checked_and_written_by_its_model() -> None:
     }
     refused = COMPUTE_FORMS["cloudlab"].check({"node_types": ["r650", "a b"]})[1]
     assert refused.keys() == {"node_types"}
+
+
+def test_each_value_of_the_pool_has_a_setting(monkeypatch) -> None:
+    adopt_settings(monkeypatch, {"compute.cloudlab_api_url": "https://portal.example.org"})
+    registry = build_registry(resolver=SimpleNamespace(), transport=SimpleNamespace())
+    declared = settings_of("autoscaling")
+    configuration = {key for key in declared if key.startswith("configuration.")}
+    assert declared.keys() - configuration == POOL.fields.keys()
+    offered = {
+        f"configuration.{field['key']}"
+        for provider in ("cloudlab", "chameleon")
+        for field in registry.get(provider).fields
+        if "provision" in field.get("modes", ("provision",))
+    }
+    # A pool names each server itself, and its servers always register.
+    assert offered - configuration == {"configuration.name", "configuration.host_key_source"}
+    assert configuration <= offered

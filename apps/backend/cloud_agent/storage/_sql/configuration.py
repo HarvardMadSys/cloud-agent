@@ -110,6 +110,9 @@ class Document:
         )
         #: Why a stored value cannot be used, by setting; :meth:`load` fills it.
         self.problems: dict[str, str] = {}
+        #: The other documents of the save, by name; a server's own are not among them.
+        self.beside: Mapping[str, Document] = {}
+        self.actor_id = ""
         self.revision = 0
         self.before: dict[str, Any] = {}
         self.after: dict[str, Any] = {}
@@ -186,6 +189,11 @@ class Document:
         return audited_changes(before, after, secrets=self.secrets)
 
     @property
+    def saved_again(self) -> bool:
+        """Whether a save without a change is one all the same."""
+        return False
+
+    @property
     def unseen(self) -> list[str]:
         """The settings that are stored differently although their value stays.
 
@@ -251,6 +259,11 @@ async def save_documents(
         ConfigurationChanged: Somebody else changed a setting of the save since it was reviewed.
         SettingsRefused: A setting needs a change.
     """
+    beside: dict[str, Document] = {
+        one.edit.document: one for one in documents if one.edit.host is None
+    }
+    for document in documents:
+        document.beside, document.actor_id = beside, actor_id
     ordered = sorted(documents, key=lambda document: (document.order, document.edit.host or ""))
     fenced = False
     for document in ordered:
@@ -268,7 +281,7 @@ async def save_documents(
     changed: dict[Document, list[RecordedChange]] = {}
     for document in ordered:
         changes = document.changes
-        if not changes:
+        if not changes and not document.saved_again:
             if document.unseen:
                 # What everybody sees stays, so there is nothing to conflict with or to record.
                 await document.write(conn, raised=0)
@@ -370,10 +383,14 @@ async def _conflicts(conn: Any, document: Document) -> list[SettingConflict]:
     edit = document.edit
     if document.missing or edit.reviewed_revision is None:
         return []
-    reviewed = {key: edit.reviewed.get(key, edit.reviewed_revision) for key in edit.changes}
+    changes = document.changes
+    # Also what a preparation filled in, which the document was reviewed without.
+    reviewed = {
+        key: edit.reviewed.get(key, edit.reviewed_revision) for key in {**edit.changes, **changes}
+    }
     # The database was put back to an earlier state: these are not the values that were reviewed.
-    ahead = max(reviewed.values(), default=0) > document.revision
-    compared = list(edit.changes if ahead else document.changes)
+    ahead = max((reviewed[key] for key in edit.changes), default=0) > document.revision
+    compared = list(edit.changes if ahead else changes)
     oldest = min((reviewed[key] for key in compared), default=document.revision)
     trail = await _Trail.read(conn, document, document.revision if ahead else oldest)
     conflicts = []

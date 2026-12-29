@@ -6,6 +6,7 @@ import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
@@ -19,11 +20,13 @@ from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.deployment import site_content
 from cloud_agent.domain.audit import PEOPLE
 from cloud_agent.domain.audited_changes import RecordedChange, recorded_value
+from cloud_agent.domain.compute_values import CloudLabAutoscalingPolicy
 from cloud_agent.domain.configuration import (
     ChangedDestination,
     ConfigurationChanged,
     CurrentDocument,
     Edit,
+    PreparedPool,
     RecordedSave,
     SavedDocument,
     ServerReport,
@@ -135,6 +138,12 @@ def test_every_published_setting_is_saved_in_its_document(client, repository) ->
     limits = {"accounts.provider_signup_per_hour": 5, "accounts.provider_signup_per_day": 20}
     assert limits.keys() < defaults["application"].keys()
     defaults["application"] |= limits
+    policy = {"policy": CloudLabAutoscalingPolicy().model_dump(mode="json")}
+    commands = SimpleNamespace(
+        cloudlab_autoscaling=AsyncMock(return_value=policy),
+        prepared_pool=AsyncMock(return_value=PreparedPool(0, {}, {})),
+    )
+    use_services(client.app, compute_commands=commands)
 
     answer = client.put(
         URL,

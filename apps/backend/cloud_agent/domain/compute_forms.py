@@ -6,9 +6,10 @@ field. A setting is named by the form and the path of its field: ``cloudlab.proj
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, get_origin
+from typing import TYPE_CHECKING, Any, Literal, get_origin
 
 from annotated_types import Ge, Le, MaxLen
 from pydantic import BaseModel, ValidationError
@@ -16,6 +17,7 @@ from pydantic import BaseModel, ValidationError
 from cloud_agent.domain.compute_values import (
     AutomaticDeploymentSetup,
     ChameleonDefaults,
+    CloudLabAutoscalingPolicy,
     CloudLabDefaults,
     UnfitValues,
 )
@@ -72,6 +74,7 @@ class SettingsForm:
     left_out: frozenset[str] = frozenset()
     #: Lists whose first entry is tried first.
     ordered: frozenset[str] = frozenset()
+    document: Literal["compute", "autoscaling"] = "compute"
 
     @property
     def fields(self) -> dict[str, FieldInfo]:
@@ -80,7 +83,7 @@ class SettingsForm:
             path: field for path, field in _leaves(self.model).items() if path not in self.left_out
         }
 
-    def setting(self, path: str, label: str, **words: Any) -> Setting:
+    def setting(self, path: str, label: str, *, key: str = "", **words: Any) -> Setting:
         """The declaration of one field, with the limits and the default of the model."""
         field = self.fields[path]
         limits = {type(rule): rule for rule in field.metadata}
@@ -89,17 +92,15 @@ class SettingsForm:
         lowest, highest = limits.get(Ge), limits.get(Le)
         longest = None if listed else limits.get(MaxLen)
         return Setting(
-            f"{self.name}.{path}",
+            key or (f"{self.name}.{path}" if self.name else path),
             label,
-            document="compute",
             default="" if default is None else as_text(default),
             minimum=None if lowest is None else lowest.ge,
             maximum=None if highest is None else highest.le,
             maximum_length=None if longest is None else longest.max_length,
             comma_separated=listed,
             ordered=path in self.ordered,
-            applies_to="New servers",
-            **words,
+            **{"document": self.document, "applies_to": "New servers", **words},
         )
 
     def stored(self, path: str, value: Any) -> Any:
@@ -153,11 +154,31 @@ SERVER_SETUP = SettingsForm(
     # The run's own id, and a key that replaces the one every server has.
     left_out=frozenset({"request_id", "control.connection_id"}),
 )
+#: The auto-scaling policy but for what its provider is asked for, which is ``configuration``.
+POOL = SettingsForm(
+    "",
+    CloudLabAutoscalingPolicy,
+    left_out=frozenset(
+        {
+            "configuration",
+            # Auto-scaling replaces no node.
+            "renewal_policy.rotation_enabled",
+            "renewal_policy.max_node_age_seconds",
+            "renewal_policy.node_types",
+            "renewal_policy.node_type_binding",
+        }
+    ),
+    document="autoscaling",
+)
+#: Free values of the provider's template, which can hold a credential.
+POOL_PARAMETERS = "configuration.bindings"
 COMPUTE_FORMS = {form.name: form for form in (CLOUDLAB, CHAMELEON, SERVER_SETUP)}
 
 
 def as_text(value: Any) -> Any:
     """A stored value as the configuration answers it: a list as its entries."""
+    if isinstance(value, Mapping):
+        return json.dumps(value, indent=2)
     return ", ".join(map(str, value)) if isinstance(value, list) else value
 
 
@@ -187,3 +208,32 @@ def stored_value(key: str, value: Any) -> Any:
     stored = COMPUTE_FORMS[name].stored(path, value)
     # Empty is an entry of its own where the default is not: no node types, say.
     return None if stored in ("", []) and default_of(key) in (None, "") else stored
+
+
+def flattened_pool(policy: Mapping[str, Any]) -> dict[str, Any]:
+    """The values of an auto-scaling policy by path; a template's parameters are one value."""
+    configuration = dict(policy.get("configuration") or {})
+    parameters = configuration.pop("bindings", None)
+    flat = flattened({**policy, "configuration": configuration})
+    if parameters:
+        flat[POOL_PARAMETERS] = parameters
+    return {key: value for key, value in flat.items() if value is not None}
+
+
+def stored_pool_value(key: str, value: Any) -> Any:
+    """A checked setting of ``autoscaling`` as it is stored; ``None`` where the text is empty."""
+    if key == POOL_PARAMETERS:
+        try:
+            parameters = json.loads(value or "{}")
+        except ValueError:
+            parameters = None
+        if not isinstance(parameters, dict):
+            raise ValueError("Enter the template's parameters as a JSON object.")
+        return parameters or None
+    if key == "configuration.node_types":
+        return CLOUDLAB.stored("node_types", value) or None
+    if key in POOL.fields:
+        value = POOL.stored(key, value)
+    elif isinstance(value, str):
+        value = value.strip()
+    return None if value in ("", []) else value

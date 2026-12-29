@@ -17,7 +17,9 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.audited_changes import RecordedChange
 
-DocumentName = Literal["application", "servers", "server", "sandbox-archive", "compute"]
+DocumentName = Literal[
+    "application", "servers", "server", "sandbox-archive", "compute", "autoscaling"
+]
 
 #: Why a value is refused, where a caller has to tell the reasons apart.
 RefusalReason = Literal[
@@ -28,7 +30,32 @@ RefusalReason = Literal[
     "unknown_key",
     "unverified_key",
     "key_in_use",
+    "connection_unverified",
+    "placement_pinned",
+    "provider_in_use",
+    "setup_in_use",
+    "setup_unavailable",
+    "setup_removed",
 ]
+
+
+@dataclass(frozen=True)
+class PreparedPool:
+    """The auto-scaling policy a save would store, checked before its transaction.
+
+    The check reads accounts and server setups, whose credentials it may have to open, so it does
+    not run with the locks of the save in hand.
+    """
+
+    #: The revision of the policy it was made from.
+    revision: int
+    policy: Mapping[str, Any] = field(repr=False)
+    #: The server setups the policy names, as each is now.
+    setups: Mapping[str, Mapping[str, Any]] = field(repr=False)
+
+
+class PoolMoved(Exception):
+    """The auto-scaling policy was saved since it was prepared. Nothing was saved."""
 
 
 @dataclass(frozen=True)
@@ -46,6 +73,8 @@ class Edit:
     reviewed_revision: int | None = None
     #: The same of single settings, for those that were reviewed at another revision.
     reviewed: Mapping[str, int] = field(default_factory=dict)
+    #: For the document ``autoscaling``, what the save would store.
+    pool: PreparedPool | None = None
 
     @property
     def place(self) -> tuple[DocumentName, str | None]:

@@ -226,12 +226,14 @@ to its default and removes the saved value. Writes appear in the Audit log.
 `PUT /admin/agent/configuration` saves changes to several documents together, or
 none of them: `application`, `servers` (the settings of every server and the
 server for new sandboxes), `sandbox-archive`, `compute` (the SSH key, the
-defaults of new CloudLab and Chameleon servers and the values of Server setup)
-and `server` (one server's own settings and its turns at once, with `host`).
-Saving the values of Server setup starts nothing: they are what its next run
-starts from. Each names in `reviewed_revision` the revision its changes were
-reviewed against, and in `reviewed` that of each setting that was reviewed at
-another one, such as `{"slots": 9}`. `note` is recorded as the reason:
+defaults of new CloudLab and Chameleon servers and the values of Server setup),
+`autoscaling` and `server` (one server's own settings and its turns at once,
+with `host`). Saving the values of Server setup starts nothing: they are what
+its next run starts from. A change of `autoscaling` is checked with its account
+and server setups first. Each names in `reviewed_revision` the revision its
+changes were reviewed against, and in `reviewed` that of each setting that was
+reviewed at another one, such as `{"slots": 9}`. `note` is recorded as the
+reason:
 
 ```json
 {"note": "Builds ran out of memory",

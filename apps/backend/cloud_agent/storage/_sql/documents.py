@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, override
 
 from cloud_agent import settings
 from cloud_agent.storage._sql.archive_document import ArchiveDocument
+from cloud_agent.storage._sql.autoscaling_document import AutoscalingDocument
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent.storage._sql.compute_document import ComputeDocument
 from cloud_agent.storage._sql.configuration import Document, Record, read_records
@@ -320,4 +321,5 @@ DOCUMENTS: dict[DocumentName, type[Document]] = {
     "server": ServerDocument,
     "sandbox-archive": ArchiveDocument,
     "compute": ComputeDocument,
+    "autoscaling": AutoscalingDocument,
 }
