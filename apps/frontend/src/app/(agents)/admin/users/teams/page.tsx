@@ -34,7 +34,7 @@ import { useQueryFilters } from '../../useQueryFilters';
 import { ListedTime } from '../ListedTime';
 import { useMoreWords, useUsersListWords } from '../listWords';
 import { useUsersTabs } from '../UsersTabs';
-import { NAME_TARGET, OwnerStanding } from './standing';
+import { OwnerStanding, REACH } from './standing';
 
 /** Each view, what its rows are called and what it says when it has none. */
 const STATES: {
@@ -88,11 +88,12 @@ function Owner({ team }: { team: AdminTeamSummary }) {
   const t = useT();
   const { owner } = team;
   return (
-    <span className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 ${NAME_TARGET}`}>
+    <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
       <AccountName
         id={owner.user_id}
         recorded={personName(owner) ?? owner.email}
         withState={team.state !== 'active'}
+        reach={REACH}
         localized
       />
       <OwnerStanding team={team} title={t('adminTeams.owner.hint')} />
@@ -161,7 +162,7 @@ function columnsOf(t: Translator): ListColumn<AdminTeamSummary>[] {
       key: 'owner',
       label: t('adminTeams.owner'),
       folds: 'phone',
-      width: 'w-[34%]',
+      width: 'w-[34%] list-narrow:w-[29%]',
       cell: (team) => <Owner team={team} />,
       bones: ['w-36'],
     },

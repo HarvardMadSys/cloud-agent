@@ -381,9 +381,12 @@ async def test_relay_lifespan_runs_maintenance_and_releases_upstream_sessions(mo
     app = FastAPI()
     async with lifespan(app, background=False):
         await asyncio.wait_for(started.wait(), timeout=0.5)
-        assert loop_names(app.state.background_loops) == ["settings_task", "mcp_maintenance_task"]
+        assert loop_names(app.state.services.background_loops) == [
+            "settings_task",
+            "mcp_maintenance_task",
+        ]
         assert not current.transport.closed
-    assert app.state.background_loops.task("mcp_maintenance_task").cancelled()
+    assert app.state.services.background_loops.task("mcp_maintenance_task").cancelled()
     assert current.transport.closed
 
 

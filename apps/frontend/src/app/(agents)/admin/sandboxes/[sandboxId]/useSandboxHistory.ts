@@ -1,27 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import { getAdminSandboxTrajectory, type AdminSandboxTrajectory } from '@/lib/api/adminSandboxes';
+import { getAdminSandboxHistory, type AdminSandboxHistory } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useAgainAfterChange } from '../../adminKept';
-import { SANDBOX_EVENTS, sandboxTrajectory } from '../../reads/sandboxes';
+import { SANDBOX_EVENTS, sandboxHistory } from '../../reads/sandboxes';
 import { accessDenied } from '../../shared';
 
-import { mergeEvents, mergeRefresh, orderedEvents } from './trajectoryEvents';
+import { mergeEvents, mergeRefresh, orderedEvents } from './historyEvents';
 
 /**
  * The detail page's state for one sandbox. It opens with the first page of the
- * trajectory kept from the last visit, reads that page on mount and after each
+ * history kept from the last visit, reads that page on mount and after each
  * `setRevision`, reads the next page on `loadMore`, and aborts both the
  * next-page read and the deletion request when the page unmounts. The deletion
  * request's own state is declared here, among the rest, in the order the page
  * has always declared it.
  */
-export function useSandboxTrajectory(sandboxId: string) {
+export function useSandboxHistory(sandboxId: string) {
   const account = useSignedInAccount();
-  const [trajectory, setTrajectory] = useState<AdminSandboxTrajectory | null>(() =>
-    sandboxTrajectory.last(account, sandboxId),
+  const [history, setHistory] = useState<AdminSandboxHistory | null>(() =>
+    sandboxHistory.last(account, sandboxId),
   );
   const [loading, setLoading] = useState(true);
   const [moreLoading, setMoreLoading] = useState(false);
@@ -35,12 +35,12 @@ export function useSandboxTrajectory(sandboxId: string) {
   const [revision, setRevision] = useState(0);
   const moreRequest = useRef<AbortController | null>(null);
   /** The read of the first page under way. */
-  const firstRead = useRef<Promise<AdminSandboxTrajectory | null> | null>(null);
+  const firstRead = useRef<Promise<AdminSandboxHistory | null> | null>(null);
   const actionRequest = useRef<AbortController | null>(null);
 
   const readFailed = useCallback((cause: unknown) => {
     if (accessDenied(cause)) {
-      setTrajectory(null);
+      setHistory(null);
       setDenied(true);
     } else {
       setLoadError(getErrorMessage(cause));
@@ -55,17 +55,17 @@ export function useSandboxTrajectory(sandboxId: string) {
     moreRequest.current = null;
     setMoreLoading(false);
     setMoreError(null);
-    if (again) setTrajectory(null);
+    if (again) setHistory(null);
     setLoading(true);
     setLoadError(null);
     setOutdated(false);
     const read = again
-      ? sandboxTrajectory.reread(account, sandboxId)
-      : sandboxTrajectory.read(account, sandboxId);
+      ? sandboxHistory.reread(account, sandboxId)
+      : sandboxHistory.read(account, sandboxId);
     firstRead.current = read
       .then((next) => {
         if (left) return null;
-        setTrajectory(next);
+        setHistory(next);
         return next;
       })
       .catch((cause: unknown) => {
@@ -88,10 +88,10 @@ export function useSandboxTrajectory(sandboxId: string) {
   useEffect(() => {
     if (!changes) return undefined;
     let left = false;
-    sandboxTrajectory.read(account, sandboxId).then(
+    sandboxHistory.read(account, sandboxId).then(
       (next) => {
         if (left) return;
-        setTrajectory((current) => mergeRefresh(current, next));
+        setHistory((current) => mergeRefresh(current, next));
         setLoadError(null);
         setOutdated(false);
       },
@@ -113,7 +113,7 @@ export function useSandboxTrajectory(sandboxId: string) {
   );
 
   async function loadMore() {
-    if (!trajectory?.next_cursor || moreRequest.current) return;
+    if (!history?.next_cursor || moreRequest.current) return;
     const controller = new AbortController();
     moreRequest.current = controller;
     setMoreLoading(true);
@@ -121,16 +121,16 @@ export function useSandboxTrajectory(sandboxId: string) {
     try {
       // What follows a kept first page would be lost with it once that is read again.
       const first = firstRead.current ? await firstRead.current : null;
-      const cursor = (first ?? trajectory).next_cursor;
+      const cursor = (first ?? history).next_cursor;
       if (!cursor || controller.signal.aborted) return;
-      const next = await getAdminSandboxTrajectory(
+      const next = await getAdminSandboxHistory(
         sandboxId,
         { limit: SANDBOX_EVENTS, cursor },
         controller.signal,
       );
       if (controller.signal.aborted) return;
-      if (next.next_cursor === cursor) throw new Error('Unable to load the complete trajectory.');
-      setTrajectory((current) => {
+      if (next.next_cursor === cursor) throw new Error('Unable to load the complete history.');
+      setHistory((current) => {
         if (!current) return { ...next, events: orderedEvents(next.events) };
         return {
           ...current,
@@ -141,7 +141,7 @@ export function useSandboxTrajectory(sandboxId: string) {
     } catch (cause) {
       if (controller.signal.aborted) return;
       if (accessDenied(cause)) {
-        setTrajectory(null);
+        setHistory(null);
         setDenied(true);
       } else {
         setMoreError(getErrorMessage(cause));
@@ -155,15 +155,15 @@ export function useSandboxTrajectory(sandboxId: string) {
   /** Reads again what a failure left from before, or did not bring at all. */
   function retry() {
     setLoadError(null);
-    if (trajectory) setChanges((value) => value + 1);
+    if (history) setChanges((value) => value + 1);
     else setRevision((value) => value + 1);
   }
 
   return {
-    trajectory,
-    setTrajectory,
+    history,
+    setHistory,
     loading,
-    hasMore: Boolean(trajectory?.next_cursor),
+    hasMore: Boolean(history?.next_cursor),
     moreLoading,
     setMoreLoading,
     moreError,
@@ -171,7 +171,7 @@ export function useSandboxTrajectory(sandboxId: string) {
     setDeleting,
     loadError,
     /** Whether the events on screen are from before the read that failed. */
-    stale: loadError !== null && outdated && trajectory !== null,
+    stale: loadError !== null && outdated && history !== null,
     retry,
     setLoadError,
     setOutdated,
@@ -186,4 +186,4 @@ export function useSandboxTrajectory(sandboxId: string) {
   };
 }
 
-export type SandboxTrajectoryState = ReturnType<typeof useSandboxTrajectory>;
+export type SandboxHistoryState = ReturnType<typeof useSandboxHistory>;

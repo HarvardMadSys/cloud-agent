@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import httpx
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.app import create_app
@@ -49,7 +50,7 @@ def _readiness(
 
 async def _get(readiness: Readiness, path: str = "/readyz") -> httpx.Response:
     app = create_app()
-    app.state.readiness = readiness
+    use_services(app, readiness=readiness)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         return await client.get(path)

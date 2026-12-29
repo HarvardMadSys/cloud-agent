@@ -36,7 +36,7 @@ class SandboxRepositoryBase:
     _wakes: ChangeWakes
 
     @staticmethod
-    async def _record_trajectory_event(
+    async def _record_history_event(
         conn: asyncpg.Connection,
         *,
         group: Any,
