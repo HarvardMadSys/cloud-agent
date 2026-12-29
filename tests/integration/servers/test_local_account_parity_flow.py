@@ -841,7 +841,7 @@ async def test_a_listed_administrator_keeps_administration_until_its_address_lea
 
 
 async def test_a_listed_address_is_told_of_before_its_account_is_an_administrator(env, monkeypatch):
-    storage = env.state.storage
+    storage = env.state.services.storage
     boss = await make_account(storage, "boss@example.edu", admission="approved", admin=True)
     known = await make_account(storage, "known@example.edu", admission="approved")
     unproven = await make_account(storage, "unproven@example.edu", verified=False)
