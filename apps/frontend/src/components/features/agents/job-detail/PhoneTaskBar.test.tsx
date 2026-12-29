@@ -4,14 +4,25 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { listSideChats } from '@/lib/api/agents';
 import { stubMedia } from '@/lib/mediaTestSupport';
 import { PHONE_QUERY } from '@/lib/phoneQuery';
+import { appQueryClient } from '@/lib/query/appQueryClient';
 import { PhoneBarPlace } from '../phoneBar';
 import { taskList } from '../taskList';
 import { saveTaskLog } from '../trajectory/taskLog';
 import type { AgentJob } from '../types';
 import { header, job, type Lists } from './headerTestSupport';
+import type { JobDetailPanels } from './useJobDetailPanels';
 
+vi.mock('@/lib/api/agents', async (original) => ({
+  ...(await original<object>()),
+  listSideChats: vi.fn(async () => []),
+}));
+vi.mock('@/components/providers/AuthProvider', async (original) => ({
+  ...(await original<object>()),
+  useSignedInAccount: () => 'me',
+}));
 vi.mock('../trajectory/taskLog', () => ({ saveTaskLog: vi.fn() }));
 
 const done: AgentJob = { ...job, state: 'done', conversationState: 'idle' };
@@ -52,6 +63,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   taskList.archive = undefined;
   taskList.remove = undefined;
+  appQueryClient.clear();
 });
 
 it('has the title, the run and one button in the bar, and no header of its own', () => {
@@ -75,15 +87,15 @@ it('says that a task is archived, with the way to the others in the sheet', asyn
 });
 
 it('closes the sheet before it opens a part, and says what is in each', async () => {
-  const openWorkspace = vi.fn(() =>
+  const openPart = vi.fn(() =>
     expect(screen.queryByRole('dialog', { name: 'Fix the issue' })).not.toBeInTheDocument(),
   );
-  render(show(done, 'done', 'chat', { panels: { openWorkspace } }));
+  render(show(done, 'done', 'chat', { panels: { openPart } }));
   const sheet = await openSheet();
   expect(sheet.getByText('owner/repository · agent/task')).toBeInTheDocument();
   expect(sheet.getByRole('button', { name: /^Changes\s*1\b.*file/ })).toBeInTheDocument();
   fireEvent.click(sheet.getByRole('button', { name: 'Files' }));
-  await waitFor(() => expect(openWorkspace).toHaveBeenCalledWith('files'));
+  await waitFor(() => expect(openPart).toHaveBeenCalledWith('files'));
 });
 
 it('shows a part under its own name, with the way back to Chat', () => {
@@ -93,6 +105,60 @@ it('shows a part under its own name, with the way back to Chat', () => {
   expect(bar().getByText('Fix the issue')).toBeInTheDocument();
   fireEvent.click(bar().getByRole('button', { name: 'Back to chat' }));
   expect(setTab).toHaveBeenCalledWith('chat');
+});
+
+it('names a part of the workspace, and the way back to what is under it', () => {
+  const toggleWorkspace = vi.fn();
+  const review = { id: 'side-chat-2', number: 2, reviewPrompt: 'Review this' } as const;
+  const workspaceTabs = { chats: [review] } as unknown as JobDetailPanels['workspaceTabs'];
+  const open = { workspaceOpen: true, workspaceTabs, toggleWorkspace };
+  const { rerender } = render(show(done, 'done', 'chat', { panels: open }));
+  expect(bar().getByRole('heading', { level: 1 })).toHaveTextContent('Changes');
+  fireEvent.click(bar().getByRole('button', { name: 'Back to chat' }));
+  expect(toggleWorkspace).toHaveBeenCalled();
+  const panels = { ...open, workspaceTab: review.id };
+  rerender(show(done, 'done', 'trajectory', { panels }));
+  expect(bar().getByRole('heading', { level: 1 })).toHaveTextContent('Review 2');
+  expect(bar().getByRole('button', { name: 'Back' })).toBeInTheDocument();
+});
+
+it('starts a side chat from the sheet, and lists them once there are some', async () => {
+  const openPart = vi.fn();
+  const { unmount } = render(show(done, 'done', 'chat', { panels: { openPart } }));
+  fireEvent.click((await openSheet()).getByRole('button', { name: 'New side chat' }));
+  await waitFor(() => expect(openPart).toHaveBeenCalledWith('side-chat-new'));
+  unmount();
+
+  const unsent = { id: 'side-chat-1', number: 1 } as const;
+  vi.mocked(listSideChats).mockResolvedValue([
+    {
+      thread_id: 'side',
+      job_id: 'side-job',
+      state: 'running',
+      first_message: 'Why is it slow?',
+      sandbox_id: 'box',
+      fork_anchor_job_id: 'job-a',
+      last_activity_at: '2026-12-29T10:00:00Z',
+    },
+  ]);
+  const closeSideChat = vi.fn();
+  const panels = {
+    openPart,
+    closeSideChat,
+    workspaceTabs: { chats: [unsent] } as unknown as JobDetailPanels['workspaceTabs'],
+  };
+  render(show(done, 'done', 'chat', { panels }));
+  const sheet = await openSheet();
+  fireEvent.click(await sheet.findByRole('button', { name: /^Side chats\s*2/ }));
+  const list = within(screen.getByRole('dialog', { name: 'Side chats' }));
+  expect(list.getByRole('button', { name: 'Back' })).toHaveFocus();
+  expect(list.getByRole('button', { name: 'Why is it slow?, running' })).toBeInTheDocument();
+  expect(list.getByRole('button', { name: /^Stop/ })).toBeInTheDocument();
+  expect(list.getByRole('button', { name: /^Delete/ })).toBeInTheDocument();
+  fireEvent.click(list.getByRole('button', { name: 'Close Side chat' }));
+  expect(closeSideChat).toHaveBeenCalledWith(unsent.id);
+  fireEvent.click(list.getByRole('button', { name: 'Side chat' }));
+  await waitFor(() => expect(openPart).toHaveBeenLastCalledWith('side-chat-new'));
 });
 
 it('puts the focus on a part that opens, and on the actions once it is closed', () => {

@@ -190,6 +190,7 @@ export const trajectoryEn = english({
   'stepDetails.finished': 'Finished',
   'stepDetails.background': 'Background work',
   'stepDetails.backgroundRunning': 'Running',
+  'stepDetails.backgroundLeft': 'Left running',
   'stepDetails.backgroundEnded': 'Background work ended',
   'stepDetails.timingSource': 'Timing source',
   'stepDetails.hooks': 'Tool execution hooks',

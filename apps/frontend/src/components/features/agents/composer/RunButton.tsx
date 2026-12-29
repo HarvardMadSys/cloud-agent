@@ -2,7 +2,7 @@
 
 import { useT } from '@/components/providers';
 import { useTouchScreen } from '@/lib/touchScreen';
-import { SendMark } from './ConversationComposer';
+import { SendMark } from './SendMark';
 
 /**
  * The new task's Run control. Its title names the choice Run is still waiting for, or the key that

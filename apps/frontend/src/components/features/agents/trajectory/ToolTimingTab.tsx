@@ -21,7 +21,7 @@ const SOURCE: Record<
 
 const GOES_ON = {
   running: 'stepDetails.backgroundRunning',
-  left: 'executions.status.leftRunning',
+  left: 'stepDetails.backgroundLeft',
 } as const;
 
 /** A fact's name with an (i) beside it, where there is something to say. */

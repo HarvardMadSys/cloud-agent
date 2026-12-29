@@ -1203,7 +1203,7 @@ run in Admin read the new tables. For a turn from before the update they stay em
 until the worker has come to it, and so they do for one that runs during the update
 until it has ended.
 
-`0203_record_notes_index` indexes the notes in `agent_records`, which a page of a
+`0204_record_notes_index` indexes the notes in `agent_records`, which a page of a
 conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`:
 records go on being written, and the build waits for the transactions already
 running to finish. When it is interrupted, apply the revision again, which drops the
@@ -1264,7 +1264,7 @@ cache hit ratio and the output rate.
 The web app reads the steps of a conversation, its commands and file activity, and its
 Context from `agent_records` and `agent_spans`.
 
-`0204_context_totals` adds columns to `agent_attempts`, `agent_spans` and
+`0205_context_totals` adds columns to `agent_attempts`, `agent_spans` and
 `agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the
 lock of each table. The control plane being replaced serves on it, and the downgrade
 drops the columns.

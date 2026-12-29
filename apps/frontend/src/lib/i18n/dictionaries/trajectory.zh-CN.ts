@@ -183,6 +183,7 @@ export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
   'stepDetails.finished': '结束时间',
   'stepDetails.background': '后台任务',
   'stepDetails.backgroundRunning': '运行中',
+  'stepDetails.backgroundLeft': '结束时仍在运行',
   'stepDetails.backgroundEnded': '后台任务结束于',
   'stepDetails.timingSource': '计时来源',
   'stepDetails.hooks': '工具执行钩子',

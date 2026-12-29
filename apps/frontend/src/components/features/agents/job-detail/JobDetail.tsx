@@ -14,11 +14,10 @@ import { useJobRunActions } from './useJobRunActions';
 import { useJobCommandActions } from './useJobCommandActions';
 import { runRecovery } from './runRecovery';
 import { useSignInAgain } from './useSignInAgain';
-import { useViewKeys } from './singleKeys';
-import { useSingleKeysPreference } from '@/lib/singleKeysPreference';
+import { useSingleKeys } from './singleKeys';
 import { terminalWorkspaceReady } from './terminalWorkspaceReady';
 import { JobActivityPane, useActivityPane, useActivityPaneEscape } from './JobActivityPane';
-import { JobMainPane } from './JobMainPane';
+import { JobMainPane, JobViewPage } from './JobMainPane';
 import {
   BackToBottomOverlay,
   ComposerBackToBottom,
@@ -93,9 +92,8 @@ export function JobDetail({
   const t = useT();
   const threadId = job.threadId;
   const panels = useJobDetailPanels({ job, userId, trajectory, threadJobs, loading });
-  const { tab, showWorkspace, workspaceTabs, activityToggleRef, layoutContainerRef } = panels;
-  const [singleKeys] = useSingleKeysPreference(userId);
-  useViewKeys(panels.setTab, singleKeys);
+  const { column, showWorkspace, workspaceTabs, activityToggleRef, layoutContainerRef } = panels;
+  const singleKeys = useSingleKeys(panels, userId);
   const liveAttempt = job.attempts.at(-1)?.no ?? 0;
   const [attemptNo, setAttemptNo] = useSelectedAttempt(job.id, liveAttempt);
   const [title, setTitle] = useState(job.title);
@@ -215,17 +213,23 @@ export function JobDetail({
     openWorkspace: panels.openWorkspace,
   });
   const showRail = showsTurnRail({
-    tab,
+    tab: column,
     showingSubagent,
     navigationEntries,
     sending: outgoing.shown !== null,
     scroll,
   });
   const composerHeight = scroll.viewport.composerHeight;
+  const views = {
+    ...{ panels, job, threadJobs, subagentView, lineage, run, loading },
+    ...{ recordedOutputs, singleKeys },
+    incomplete: failed || ![...trajectory.values()].every(areWhole),
+  };
 
   const content = (
     <section className="flex h-full min-h-0 flex-col bg-surface">
       <JobDetailHeader
+        userId={userId}
         panels={panels}
         job={job}
         title={title}
@@ -253,7 +257,7 @@ export function JobDetail({
           full screen leaves its place empty. */}
       <div
         ref={layoutContainerRef}
-        className="grid min-h-0 flex-1 grid-flow-col grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip"
+        className="grid min-h-0 flex-1 grid-flow-col grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip phone:relative"
       >
         <PaneMotion
           panels={panels}
@@ -274,23 +278,14 @@ export function JobDetail({
           >
             <div
               className={`flex w-full flex-1 flex-col pb-4 pt-4 ${
-                tab !== 'chat'
+                column !== 'chat'
                   ? 'px-4'
                   : `mx-auto ${CHAT_COLUMN_MAX_WIDTH} ${CHAT_PROSE_MEASURE} ${chatColumnPadding(showRail, scroll.viewport.width)}`
               }`}
             >
               <JobMainPane
-                panels={panels}
-                job={job}
-                threadJobs={threadJobs}
+                {...views}
                 presentation={presentation}
-                subagentView={subagentView}
-                lineage={lineage}
-                run={run}
-                loading={loading}
-                incomplete={failed || ![...trajectory.values()].every(areWhole)}
-                recordedOutputs={recordedOutputs}
-                singleKeys={singleKeys}
                 transcript={
                   <JobTranscript
                     panels={panels}
@@ -345,13 +340,13 @@ export function JobDetail({
                 submitFollowUp={submitFollowUp}
                 steerNow={steerNow}
                 onReload={onReload}
-                todo={tab === 'chat' ? todoControl : undefined}
-                view={showingSubagent ? 'subagent' : tab}
+                todo={column === 'chat' ? todoControl : undefined}
+                view={showingSubagent ? 'subagent' : column}
                 oneAgent={subagentView.openSubagent !== undefined}
                 commands={commands}
                 run={run}
                 backToBottom={
-                  <ComposerBackToBottom tab={tab} showRail={showRail} scroll={scroll} />
+                  <ComposerBackToBottom tab={column} showRail={showRail} scroll={scroll} />
                 }
               />
             </div>
@@ -367,7 +362,7 @@ export function JobDetail({
             />
           ) : null}
 
-          {tab === 'chat' && !showingSubagent ? (
+          {column === 'chat' && !showingSubagent ? (
             <BackToBottomOverlay
               scroll={scroll}
               composerHeight={composerHeight}
@@ -376,6 +371,8 @@ export function JobDetail({
             />
           ) : null}
         </div>
+
+        <JobViewPage {...views} />
 
         <JobActivityPane
           activity={activity}

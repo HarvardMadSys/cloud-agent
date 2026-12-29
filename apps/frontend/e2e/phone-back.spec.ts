@@ -98,7 +98,9 @@ test('closes the task list, and a task opened from it goes back to the page befo
 test('goes from a step to the trajectory, and from there to the chat', async ({ page }) => {
   await openTask(page);
   await openView(page, 'trajectory');
+  // The chat's own row of the step is under the page.
   await page
+    .locator('[data-side-pane="view"]')
     .getByRole('button', { name: /pytest/ })
     .first()
     .tap();
