@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { whenIdle } from '@/lib/whenIdle';
 import { useAgentReads } from '../AgentReadProvider';
-import type { TasksAhead } from '../tasksAhead';
+import type { TasksAhead } from './tasksAhead';
 import type { SidebarConversation } from './useConversationList';
 
 /** Whether the reader asked their browser to use little data. */
@@ -34,7 +34,7 @@ export function useTasksAhead(
       cancel();
       cancel = whenIdle(() => {
         if (ahead) return want();
-        import('../tasksAhead').then(
+        import('./tasksAhead').then(
           ({ createTasksAhead }) => {
             if (left) return;
             ahead ??= createTasksAhead(reads);

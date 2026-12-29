@@ -107,6 +107,7 @@ describe('the files', () => {
         entry(1, { actor_label: '@admin', subject_label: '-1+1', target_id: '=cmd' }),
       ],
       [],
+      new Map(),
     );
 
     expect(text.startsWith('\uFEFF')).toBe(true);
@@ -134,6 +135,7 @@ describe('the files', () => {
         { entries: [entry(1)], truncated: false },
         { q: 'rtx', actor: null, actors: 'people' },
         [],
+        new Map([['rtx6000b', { name: 'hazel' }]]),
         new Date('2026-12-21T15:30:00Z'),
       ),
     );
@@ -147,7 +149,8 @@ describe('the files', () => {
     });
     expect(body.entries[0]).toMatchObject({
       id: 1,
-      description: 'Paused new work on rtx6000b',
+      // As the page names it; its id is in the details.
+      description: 'Paused new work on hazel',
       details: { host: 'rtx6000b' },
     });
   });

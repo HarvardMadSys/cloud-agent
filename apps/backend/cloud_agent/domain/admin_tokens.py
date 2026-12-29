@@ -46,6 +46,8 @@ NEVER: tuple[str, ...] = (
     "/admin/agent/admin-tokens",
     "/admin/agent/pgadmin",
     "/admin/agent/conversations",
+    "/admin/agent/sandboxes/{sandbox_id}/history",
+    # COMPAT(remove-after=2027-01-31): the history's former address is no longer served.
     "/admin/agent/sandboxes/{sandbox_id}/trajectory",
 )
 
