@@ -16,6 +16,8 @@ from tests.support.sandbox_restores import (
     sandbox_fence,
 )
 
+from cloud_agent.storage._sql.sandbox_transitions import FORGET_UNUSED_MEMBER_SQL
+
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
@@ -138,6 +140,11 @@ async def test_only_the_turn_that_has_the_message_can_free_the_chat(job_store: S
             "SELECT id, 1, 'something', 'host' FROM agent_sandboxes",
             False,
         ),
+        (
+            "INSERT INTO agent_sandbox_usage_days (sandbox_id, user_id, day) "
+            "SELECT id, user_id, current_date FROM agent_sandboxes",
+            False,
+        ),
     ],
 )
 async def test_a_sandbox_with_anything_on_record_stays(
@@ -156,3 +163,32 @@ async def test_a_sandbox_with_anything_on_record_stays(
     assert kept is not None
     assert (kept["sandbox_id"], kept["host"]) == (sandbox["sandbox_id"], _FULL)
     assert kept["container_id"] == "c"
+
+
+async def test_nothing_goes_with_a_sandbox_unseen(job_pool):
+    """The deletion of a sandbox deletes the rows of these tables too, without a refusal."""
+    tables = await job_pool.fetch(
+        "SELECT DISTINCT conrelid::regclass::text AS name FROM pg_constraint "
+        "WHERE confrelid = 'agent_sandboxes'::regclass AND contype = 'f' AND confdeltype <> 'r' "
+        "AND confdeltype <> 'a'"
+    )
+    # Nothing writes the last of them any more.
+    unseen = {row["name"] for row in tables if row["name"] not in FORGET_UNUSED_MEMBER_SQL}
+    assert unseen == {"agent_model_connection_scan_keys"}
+
+
+async def test_a_turn_can_tell_that_another_asked_for_the_sandbox_before(job_store: Storage):
+    """Then the server may still be making it, though it did not begin with this turn's request."""
+    job, claim, sandbox = await _first_turn(job_store)
+    assert sandbox["activation_generation"] == 1
+    await _release(job_store, job, claim, sandbox, lost=False)
+    assert await job_store.attempt_commands.release_claim(
+        job_id=claim["id"],
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        retry_after_seconds=0,
+    )
+    again = await claim_on_host(job_store, _FULL, RESTORE_HOST)
+    assert again is not None
+
+    assert (await reserve(job_store, job, again, _FULL))["activation_generation"] == 2
