@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.unit.test_turn_ending_rules import _RETRIES
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.directory import OwnerDirectoryError
@@ -22,6 +25,7 @@ from cloud_agent.domain.turn_wait import (
     why_turn_waits,
 )
 from cloud_agent.tokens import ENV_SIGNING_SECRET
+from cloud_agent_shared.shared_protocol import SANDBOX_MANAGER_UNAVAILABLE
 
 if TYPE_CHECKING:
     from cloud_agent.domain.turn_wait import TurnWaitCause
@@ -402,3 +406,11 @@ async def test_a_read_that_fails_leaves_the_cause_unknown(monkeypatch, fails: st
         "unknown"
     )
     assert await answer.turn_wait(pool, _Owners(), job_id="job", state="running") is None
+
+
+def test_the_page_has_words_for_every_reason_that_a_turn_is_given_back_for():
+    """One without words would show its code."""
+    pages = Path(__file__).resolve().parents[2] / "apps/frontend/src/app/(agents)/admin"
+    words = re.findall(r"^  ([a-z_]+): '", (pages / "runs/TurnWaiting.tsx").read_text(), re.M)
+    reasons = {*_RETRIES, SANDBOX_MANAGER_UNAVAILABLE} - {"a_reason_of_a_later_release"}
+    assert sorted(words) == sorted(reasons)

@@ -7,6 +7,7 @@ claim finds nothing, and once the cause is gone it takes the turn.
 from __future__ import annotations
 
 from dataclasses import asdict
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pytest
@@ -25,7 +26,12 @@ from tests.support.sandbox_restores import (
 )
 
 from cloud_agent.domain.turn_wait import why_turn_waits
-from cloud_agent_shared.shared_protocol import DISK_FULL_RELEASE_REASON
+from cloud_agent_shared.sandbox_restore import RESTORE_FAILED_RELEASE_REASON
+from cloud_agent_shared.shared_protocol import (
+    DISK_FULL_RELEASE_REASON,
+    SANDBOX_MANAGER_UNAVAILABLE,
+    SANDBOX_STOPPED,
+)
 
 if TYPE_CHECKING:
     from typing import Any
@@ -407,6 +413,88 @@ async def test_a_turn_that_was_given_back_says_by_whom_and_why(job_pool, job_sto
     assert await _wait(job_store, task) == given_back
     await _sql(job_pool, "UPDATE agent_runner_hosts SET status = 'draining'")
     assert await _wait(job_store, task) == {"cause": "server_draining", "said_of": "every"}
+
+
+async def _cannot_start(
+    pool: Any, store: Storage, task: dict[str, Any], reason: str
+) -> dict[str, Any] | None:
+    """The turn's cause once ``runner-a`` took it and gave it back, for as long as the rules say.
+
+    ``retry_at`` is given as the time since then.
+    """
+    await _sql(pool, "UPDATE agent_jobs SET claim_retry_at = NULL")
+    claim = await claim_on_host(store, "runner-a", RESTORE_HOST)
+    assert claim is not None and claim["id"] == task["id"]
+    assert await store.attempt_commands.release_claim(
+        job_id=task["id"],
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        reason=reason,
+    )
+    wait = await _wait(store, task)
+    if wait is not None and "retry_at" in wait:
+        wait["retry_at"] -= await pool.fetchval(
+            "SELECT finished_at FROM agent_attempts WHERE id = $1", claim["attempt_id"]
+        )
+    return wait
+
+
+def _after(seconds: float) -> Any:
+    return pytest.approx(timedelta(seconds=seconds), abs=timedelta(seconds=2))
+
+
+async def test_a_turn_that_could_not_start_says_when_it_is_tried_again(
+    job_pool, job_store: Storage
+):
+    """As the control plane decides, which waits longer for a sandbox manager that stays away."""
+    await enable_archives(job_store)
+    await enrol_host(job_store, "runner-a", RESTORE_HOST)
+    task = await create_job(job_store)
+    given_back = {"cause": "handed_back", **ON_A}
+    for reason, wait_s in (
+        *((SANDBOX_MANAGER_UNAVAILABLE, wait_s) for wait_s in (30, 60, 120, 240, 240)),
+        (SANDBOX_STOPPED, 30),
+        ("credential_unavailable", 30),
+    ):
+        wait = await _cannot_start(job_pool, job_store, task, reason)
+        assert wait == {**given_back, "reason": reason, "retry_at": _after(wait_s)}
+    # Refused its place there, it is offered at once, and a claim asks what the refusal asked.
+    assert await _cannot_start(job_pool, job_store, task, "host_not_online") == {"cause": "unknown"}
+
+    # On its last attempt it fails instead, and waits no more.
+    claim = await claim_on_host(job_store, "runner-a", RESTORE_HOST)
+    assert claim is not None
+    assert await job_store.attempt_commands.transition(
+        job_id=task["id"],
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        to_state="failed",
+        detail="The sandbox stopped.",
+    )
+    assert await _wait(job_store, task) is None
+
+
+async def test_a_turn_whose_restore_failed_is_tried_again_once_the_next_one_is_due(
+    job_pool, job_store: Storage
+):
+    job, _ = await covered(job_pool, job_store)
+    message = await _message(job_pool, job)
+    await _sql(job_pool, "UPDATE agent_sandboxes SET state = 'cold', container_id = NULL")
+    for wait_s in (30, 300, 1800, 1800):
+        wait = await _cannot_start(job_pool, job_store, message, RESTORE_FAILED_RELEASE_REASON)
+        assert wait == {
+            "cause": "handed_back",
+            **ON_A,
+            "reason": RESTORE_FAILED_RELEASE_REASON,
+            "retry_at": _after(wait_s),
+        }
+        # Offered again by the turn's own wait, it still waits for the restore.
+        await _sql(job_pool, "UPDATE agent_jobs SET claim_retry_at = NOW()")
+        assert await claim_on_host(job_store, "runner-a", RESTORE_HOST) is None
+        await _sql(
+            job_pool,
+            "UPDATE agent_sandboxes SET last_activity_at = NOW() - INTERVAL '1 hour'",
+        )
 
 
 async def test_a_turn_waits_until_its_agent_has_the_message(job_pool, job_store: Storage):

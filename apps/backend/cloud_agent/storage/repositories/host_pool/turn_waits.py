@@ -28,7 +28,11 @@ from cloud_agent.storage._sql.jobs import (
     release_reason_sql,
     runnable_queued_turn,
 )
-from cloud_agent.storage._sql.sandbox import restore_claim_due, restore_host_due
+from cloud_agent.storage._sql.sandbox import (
+    restore_claim_due,
+    restore_due_at,
+    restore_host_due,
+)
 from cloud_agent.storage._sql.server_names import server_name_sql
 from cloud_agent.storage._sql.turn_caps import effective_running_cap
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
@@ -55,7 +59,12 @@ _READ_TIMEOUT_S = 5
 #: ``may_move`` and ``next_restore_waits`` ask as a claim does.
 _WAITING_TURN_SQL = f"""
     SELECT {_WAITING_COLUMNS_SQL},
-           j.state, j.user_id, j.claim_retry_at, g.id AS sandbox_id,
+           j.state, j.user_id, g.id AS sandbox_id,
+           -- A saved sandbox whose restore failed is offered no sooner than its next one is due.
+           CASE WHEN j.claim_retry_at IS NOT NULL THEN GREATEST(j.claim_retry_at,
+               CASE WHEN g.state = {GroupState.COLD.sql} AND g.restore_attempts > 0
+                    THEN {restore_due_at("g.restore_attempts", "g.last_activity_at")} END)
+           END AS retry_at,
            COALESCE(j.claim_retry_at > clock_timestamp(), FALSE) AS backing_off,
            {runnable_queued_turn("j", including_backoff=True)}
                AND NOT COALESCE(g.state = {GroupState.LOST.sql} OR m.context_status = 'lost'
@@ -213,7 +222,7 @@ class TurnWaitsMixin(HostPoolBase, HostPoolRepository):
         return WaitingTurn(
             state=row["state"],
             user_id=row["user_id"],
-            retry_at=row["claim_retry_at"],
+            retry_at=row["retry_at"],
             backing_off=row["backing_off"],
             hand_back_reason=row["hand_back_reason"],
             tried_host=row["tried_host"],
