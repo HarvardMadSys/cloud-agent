@@ -5,15 +5,15 @@ from __future__ import annotations
 import functools
 from typing import TYPE_CHECKING, Any, TypeVar, get_type_hints
 
-from fastapi import HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.session_lifecycle import CONFLICT_HEADER
-from cloud_agent_shared.contract.call import REFUSAL_HEADER, Call, NoFields, Refusal
+from cloud_agent_shared.contract.call import REFUSAL_HEADER, Call, NoFields
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping
+    from collections.abc import Awaitable, Callable
 
     from fastapi import APIRouter
 
@@ -33,16 +33,6 @@ def route(method: str, path: str) -> Callable[[_Endpoint], _Endpoint]:
         return endpoint
 
     return declare
-
-
-class Refused(HTTPException):
-    """A route's answer that declines its call, with a sentence that says why."""
-
-    def __init__(
-        self, refusal: Refusal, detail: str, headers: Mapping[str, str] | None = None
-    ) -> None:
-        super().__init__(refusal.status, detail, dict(headers) if headers else None)
-        self.refusal = refusal
 
 
 def serves[**Params, Answer: BaseModel](
