@@ -481,9 +481,10 @@ async def release_covered_sandboxes(
 
 
 async def lock_and_release_covered_sandboxes(conn: Any, hosts: list[str]) -> list[str]:
-    """:func:`release_covered_sandboxes` for a caller that holds none of the groups.
+    """Take the groups that :func:`release_covered_sandboxes` hands on in id order, then do so.
 
-    The update locks them in the order of its plan, so they are taken in id order first.
+    The update alone locks them in the order of its plan. The caller holds none of the hosts'
+    groups yet, or every undeleted one (:func:`lock_revocation_rows`).
     """
     covered = await conn.fetch(
         f"SELECT g.id FROM agent_sandboxes g WHERE g.host = ANY($1::text[]) "
