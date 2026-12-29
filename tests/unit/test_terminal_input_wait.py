@@ -9,6 +9,7 @@ import pty
 import signal
 import subprocess
 import sys
+import termios
 import threading
 import time
 from contextlib import contextmanager
@@ -356,6 +357,7 @@ def _beside_jobs(tmp_path, *, cut: bool):
         time.sleep(0.2)
         session.write(b"\n", now=time.monotonic())
         if cut:
+            terminal = os.open(f"/proc/{session._process._process.pid}/fd/0", os.O_NOCTTY)
             inside = os.dup(session._process._input_fd)
             os.set_blocking(inside, True)
             pending = _started(os.write, inside, _PASTE)
@@ -368,8 +370,18 @@ def _beside_jobs(tmp_path, *, cut: bool):
                 with contextlib.suppress(ProcessLookupError):
                     os.kill(pid, signal.SIGKILL)
             if cut:
-                assert _ends(pending, 5)
+                _throw_away_the_rest(terminal, pending)
+                os.close(terminal)
                 os.close(inside)
+
+
+def _throw_away_the_rest(terminal: int, pending: threading.Thread) -> None:
+    """A close stops throwing away once the terminal stays empty, and a busy machine can hand
+    it more of a paste after that. No program reads it then, and its writer would stay for good."""
+    deadline = time.monotonic() + 30
+    while not _ends(pending, 0.02) and time.monotonic() < deadline:
+        termios.tcflush(terminal, termios.TCIFLUSH)
+    assert not pending.is_alive()
 
 
 @pytest.mark.parametrize("cut", [False, True], ids=["key", "cut paste"])
