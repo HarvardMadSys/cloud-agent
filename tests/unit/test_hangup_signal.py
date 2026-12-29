@@ -5,6 +5,7 @@ from __future__ import annotations
 import signal
 import subprocess
 import sys
+from pathlib import Path
 
 
 def test_a_started_program_ends_by_a_hangup() -> None:
@@ -22,5 +23,6 @@ def test_a_run_that_ignores_hangups_gives_its_programs_the_default_action() -> N
         "ended = subprocess.run(['sh', '-c', 'kill -HUP $$'], check=False)\n"
         "sys.exit(0 if ended.returncode == -signal.SIGHUP else 1)\n"
     )
-    run = subprocess.run([sys.executable, "-c", script], check=False, capture_output=True)
+    root = Path(__file__).resolve().parents[2]
+    run = subprocess.run([sys.executable, "-c", script], check=False, capture_output=True, cwd=root)
     assert run.returncode == 0, run.stderr.decode()
