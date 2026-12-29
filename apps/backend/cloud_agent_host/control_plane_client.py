@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import math
+import random
 import threading
 import time
 from typing import TYPE_CHECKING, Any
@@ -48,10 +49,18 @@ _ATTACHMENT_TIMEOUT_S = 120.0
 _EVENT_RETRY_BUDGET_S = 60.0
 #: The least a try is given, however little is left of the lease.
 _EVENT_LAST_TRY_S = 1.0
-_EVENT_RETRY_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
+#: What Cloudflare answers itself when it gets no good answer from the control plane.
+EDGE_FAILURE_STATUSES = frozenset({520, 521, 522, 523, 524})
+_EVENT_RETRY_STATUSES = frozenset({408, 429, 500, 502, 503, 504}) | EDGE_FAILURE_STATUSES
 #: A backed-off retry waits 1, 2, 4, then 8 seconds between tries.
 _RETRY_FIRST_DELAY_S = 1.0
 _RETRY_MAX_DELAY_S = 8.0
+#: The longest ``Retry-After`` of a 429 that is waited out.
+_RATE_LIMIT_MAX_WAIT_S = 30.0
+#: How long before the end of its time a request gets its last try, when a 429 asks to wait past it.
+_LAST_TRY_LEAD_S = 5.0
+#: How often a pause between two tries looks for a reason to end.
+_PAUSE_POLL_S = 0.1
 _JSON_CONTENT = {"Content-Type": "application/json"}
 #: The control plane's uvicorn closes a connection after five idle seconds, and a
 #: request sent as it closes is lost: this side lets go a second earlier.
@@ -146,6 +155,34 @@ def _log_control_failure(operation: str, job_id: str, exc: Exception) -> None:
     )
 
 
+def retry_after_seconds(response: httpx.Response) -> float | None:
+    """A ``Retry-After`` given in seconds; the HTTP-date form is not used here."""
+    raw = (response.headers.get("Retry-After") or "").strip()
+    try:
+        seconds = float(raw)
+    except ValueError:
+        return None
+    return seconds if math.isfinite(seconds) and seconds >= 0 else None
+
+
+def _rate_limit_wait(exc: Exception) -> float:
+    """How long a 429 asks to wait, within ``_RATE_LIMIT_MAX_WAIT_S``; 0 for anything else."""
+    if not isinstance(exc, httpx.HTTPStatusError) or exc.response.status_code != 429:
+        return 0.0
+    return min(retry_after_seconds(exc.response) or 0.0, _RATE_LIMIT_MAX_WAIT_S)
+
+
+def pause_unless(seconds: float, stopped: Callable[[], bool]) -> bool:
+    """Sleep ``seconds``, or less if ``stopped`` turns true; whether it stayed false."""
+    deadline = time.monotonic() + seconds
+    while not stopped():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return True
+        time.sleep(min(remaining, _PAUSE_POLL_S))
+    return False
+
+
 def _sleep(delay: float, _exc: Exception) -> bool:
     time.sleep(delay)
     return True
@@ -160,11 +197,15 @@ def retry_with_backoff[Answer](
     give_up_at: Callable[[], float],
     give_up: Callable[[Exception], bool] = lambda _exc: False,
     pause: Callable[[float, Exception], bool] = _sleep,
+    spread: bool = False,
 ) -> Answer:
     """Call until it succeeds, backing off between tries, or raise why it did not.
 
     A transport failure, or an answer whose status is in ``statuses``, is retried;
-    any other answer is raised at once. ``give_up_at`` is read at the first retried
+    any other answer is raised at once. A 429 is waited out for as long as its
+    ``Retry-After`` asks, when that is longer; one that asks for more than is left gets
+    a last try shortly before the end. ``spread`` shortens each backoff at random, and
+    adds it to what a 429 asks for. ``give_up_at`` is read at the first retried
     failure, and no wait runs past the time it returns. ``give_up`` is asked about
     each retried failure, and ``pause`` waits between tries: either may raise its
     own error, and ``give_up`` returning ``True`` or ``pause`` returning ``False``
@@ -182,10 +223,16 @@ def retry_with_backoff[Answer](
                 raise
             if deadline is None:
                 deadline = give_up_at()
-            if time.monotonic() + delay > deadline:
-                raise
+            backoff = delay * random.uniform(0.5, 1.0) if spread else delay
+            asked = _rate_limit_wait(exc)
+            wait = asked + backoff if spread and asked else max(asked, backoff)
+            left = deadline - time.monotonic()
+            if wait > left:
+                wait = left - _LAST_TRY_LEAD_S
+                if not asked or wait <= 0:
+                    raise
             _log_control_failure(operation, job_id, exc)
-            if not pause(delay, exc):
+            if not pause(wait, exc):
                 raise
         delay = min(delay * 2, _RETRY_MAX_DELAY_S)
 
@@ -316,6 +363,18 @@ class ControlPlane:
         with self._appending:
             self._queue(self._streams.rows(event, self._redactor, self._secret_values))
 
+    def append_quietly(self, event: NormalizedEvent) -> None:
+        """Queue one event that keeps its place among the others and that nothing waits for.
+
+        It brings about no upload before a prompt: it goes with the next one, or by itself after a
+        while. It never raises what stopped the sender, and is dropped if the queue is full.
+        """
+        with self._appending:
+            for row in self._streams.rows(event, self._redactor, self._secret_values):
+                # Only an event that is queued takes a number.
+                if self._events.put_quietly(_event_json(row, self._event_seq + 1)):
+                    self._event_seq += 1
+
     def _queue(self, rows: list[Row]) -> None:
         """Number and queue ``rows``, already masked; the caller holds ``_appending``."""
         for row in rows:
@@ -323,7 +382,10 @@ class ControlPlane:
             self._events.put(_event_json(row, self._event_seq))
 
     def flush(self) -> None:
-        """Wait until every queued event is stored, or raise what made the sender give up."""
+        """Wait until the queued events are stored, or raise what made the sender give up.
+
+        Those of :meth:`append_quietly` are not waited for.
+        """
         self._events.flush()
 
     def _drain_events(self) -> None:
@@ -336,7 +398,7 @@ class ControlPlane:
         try:
             with self._appending:
                 self._queue(self._streams.drain())
-            self.flush()
+            self._events.flush(quiet=True)
         except LeaseLost:
             raise
         except Exception as exc:
@@ -391,8 +453,7 @@ class ControlPlane:
             return time_left() <= 0
 
         def pause(delay: float, _exc: Exception) -> bool:
-            time.sleep(max(0.0, min(delay, lease_left(), time_left())))
-            return True
+            return pause_unless(min(delay, lease_left(), time_left()), stopped)
 
         try:
             retry_with_backoff(
@@ -693,6 +754,7 @@ class ControlPlane:
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
+        unused_start_seq: int | None = None,
         checkpoint_valid: bool | None = None,
         interrupted: bool = False,
         native_session_id: str | None = None,
@@ -714,6 +776,8 @@ class ControlPlane:
                 **({"interrupted": True} if interrupted else {}),
                 **({"native_session_id": native_session_id} if native_session_id else {}),
                 "checkpoint_valid": checkpoint_valid,
+                # The start fence under which the sandbox manager was never asked for anything.
+                **({"unused_start_seq": unused_start_seq} if unused_start_seq else {}),
                 "detail": (
                     None
                     if detail is None
@@ -722,6 +786,24 @@ class ControlPlane:
                 "idle_timeout_seconds": idle_timeout_seconds,
             },
         )
+
+    def forget_unused_sandbox(
+        self, *, sandbox_id: str, sandbox_generation: int, activation_generation: int
+    ) -> bool:
+        """Have the record of a new chat's released sandbox removed, which this server never made.
+
+        ``True``: there is none, so another server may take the chat. An older control plane does
+        not know the request.
+        """
+        answer = self._post(
+            "sandbox/forget",
+            {
+                "sandbox_id": sandbox_id,
+                "sandbox_generation": sandbox_generation,
+                "activation_generation": activation_generation,
+            },
+        )
+        return answer.get("forgotten") is True
 
     def release_turn(self, reason: str, *, retry_after_s: float | None = None) -> None:
         """Hand this never-admitted turn back to the queue without spending an attempt.

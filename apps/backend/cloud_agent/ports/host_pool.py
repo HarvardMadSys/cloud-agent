@@ -12,10 +12,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
     from datetime import datetime
     from uuid import UUID
 
+    from cloud_agent.domain.host_pool import ForceReason
     from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 
@@ -88,6 +89,17 @@ class HostPoolRepository(Protocol):
         """
         ...
 
+    async def waits_for_removed_host(self, *, job_id: str, user_id: str) -> bool:
+        """Whether this owner's queued turn can run only on a host that was removed from the pool.
+
+        That is a turn that ``host_removed`` of :meth:`queue_health` counts, whatever its age.
+        """
+        ...
+
+    async def removed_hosts_waited_for(self, *, queue_alert_after_s: float) -> list[str]:
+        """The names of the hosts of the turns that ``host_removed`` of :meth:`queue_health` counts."""
+        ...
+
     async def hosts_waited_for(self, *, job_id: str | None = None) -> list[dict[str, Any]]:
         """The hosts that queued turns can only run on, by name; with ``job_id``, that turn's.
 
@@ -120,6 +132,10 @@ class HostPoolRepository(Protocol):
         free place would not start them. Of the others, ``queued`` leaves out
         those whose owner is at their cap, or was within
         ``queue_alert_after_s``: they have not waited that long for a host.
+
+        ``host_removed`` are the waiting turns of chats whose sandbox only a host
+        that was removed can run. No other count includes them: they say
+        nothing about the pool.
 
         ``update_outstanding`` are the turns of ``queued`` that can only run on
         one of ``refusing_hosts``, which take none until they are updated,
@@ -251,6 +267,7 @@ class HostPoolRepository(Protocol):
         sandbox_archive_settings_applied_revision: int | None = None,
         runtime_downloads: Sequence[Mapping[str, Any]] | None = None,
         config_reports: Mapping[str, str] | None = None,
+        host_loops: Mapping[str, int | None] | None = None,
     ) -> dict[str, Any] | None:
         """Record a heartbeat, promoting the host to ``online`` when it may.
 
@@ -317,6 +334,11 @@ class HostPoolRepository(Protocol):
                 was asked to hold, already validated. ``None`` leaves it.
             config_reports: Non-numeric configuration the host says it uses
                 now, such as its npm registry. ``None`` leaves the report.
+            host_loops: Whole seconds since the last success of each loop of the
+                host, ``None`` for a loop without one since its process started.
+                Stored as this clock's time less the age. A loop left out keeps
+                its time, and so does one with ``None``; without a time, that one
+                gets the time of this heartbeat.
 
         Returns:
             The updated host row, or ``None`` when the host no longer exists
@@ -413,12 +435,19 @@ class HostPoolRepository(Protocol):
         ...
 
     async def remove_host(
-        self, *, host: str, force: bool = False, allow_unmoved: bool = False
+        self,
+        *,
+        host: str,
+        force: bool = False,
+        reason: ForceReason | None = None,
+        allow_unmoved: bool = False,
     ) -> str:
         """Take a host out of the pool, moving its groups out first when they can.
 
         Returns ``"ok"``, ``"unknown"``, ``"fenced"``, ``"moving_out"``,
-        ``"draining"``, ``"no_move_target"``, ``"cannot_move"`` or ``"busy"``.
+        ``"draining"``, ``"no_move_target"``, ``"checkpoints_off"``,
+        ``"settings_not_applied"``, ``"cannot_move"``, ``"busy"``, or for a refused
+        ``force`` ``"still_reporting"``, ``"not_removing"`` or ``"not_held"``.
 
         A stopped group its checkpoint covers moves on revocation. When other
         groups can move -- checkpoints work, another host would restore them,
@@ -435,11 +464,17 @@ class HostPoolRepository(Protocol):
 
         A removal that would leave groups bound to the host needs
         ``allow_unmoved``: ``"no_move_target"`` when groups could move but no
-        host or checkpoint is there to take them, ``"cannot_move"`` when some
+        other host is there to take them, also when their checkpoints cover them
+        already (no host restores a group it still has the container of, so
+        enrolling this one again is no help) or when they left another host and
+        this is the last that could restore them; ``"checkpoints_off"`` when
+        archives or checkpoints are; ``"settings_not_applied"`` while this host
+        still works with older archive settings; ``"cannot_move"`` when some
         never can (``UNMOVABLE_GROUP_SQL``: a stopped group whose checkpoint
-        failed, say). With it, whatever can move still moves first; then a
-        host still running turns or environment runs drains (``"draining"``)
-        and is revoked once they end, and an idle one is revoked now. A group that
+        failed, say) or cannot stop now, as on a silent host. With it, whatever
+        can move still moves first; then a host still running turns or
+        environment runs drains (``"draining"``) and is revoked once they end,
+        and an idle one is revoked now. A group that
         stops moving during the move, as when its checkpoint fails, holds the
         removal until the administrator repeats it with ``allow_unmoved``.
         ``"busy"`` is left for the busy host that cannot drain at all.
@@ -453,6 +488,11 @@ class HostPoolRepository(Protocol):
         already-queued descendants instead. An environment run fails once its
         lease lapses, which only its host's credential renews. Covered stopped
         groups still move.
+
+        ``reason`` says why, and is checked under the host's lock, since the host may
+        have changed after the administrator looked: ``"gone"`` needs a host that has
+        not reported for ``RECLAIMED_QUIET_SECONDS``, ``"now"`` a removal under way and
+        ``"deployment"`` an active drain fence. Without one, either of the first two.
 
         A removal deletes the enrollment tokens issued for the host's name
         (``cancel_enroll_tokens``), when it is requested and again when the
@@ -497,9 +537,10 @@ class HostPoolRepository(Protocol):
         A compute node's placeholder row has none until its machine enrolls:
         it is waiting for a machine, not missing heartbeats.
 
-        ``COALESCE(last_heartbeat_at, first_seen_at)`` so a machine that
-        registered and then never came up ages out of ``enrolling`` too,
-        instead of sitting there looking like it is mid-setup forever.
+        Silence counts from the last heartbeat or, without one, from the last
+        registration, so a machine that registered and then never came up ages
+        out of ``enrolling`` too, instead of sitting there looking like it is
+        mid-setup forever.
 
         **``draining`` is not a candidate, and that is the point.** Were it
         one, an operator's drain would undo itself: this pass would move
@@ -514,6 +555,15 @@ class HostPoolRepository(Protocol):
         predecessor by that token, and the status change rotates the epoch.
 
         Returns the hosts it changed.
+        """
+        ...
+
+    async def offline_hosts(self, *, hosts: Collection[str]) -> dict[str, bool]:
+        """Those of ``hosts`` that are ``offline`` now, and whether each is silent by plan.
+
+        It is while a move has stopped it to start it on another server, once the provider has
+        ended a server that is being released, and once the lease of a server of the auto-scaling
+        pool has ended.
         """
         ...
 
@@ -675,9 +725,13 @@ class HostPoolRepository(Protocol):
         """
         ...
 
-    async def host_settings(self) -> dict[str, Any]:
-        """The runtime settings set for every server, as stored.
+    async def host_settings(self) -> tuple[int, dict[str, Any]]:
+        """The runtime settings set for every server, as stored, and their revision.
 
+        The revision counts every change of a value here or of the server for
+        new sandboxes, whoever makes it. The record of each change holds it. A
+        change whose record could not be written stands and is counted too, so
+        its number is then missing among the records.
         A server's own values win over these, and a setting set nowhere falls
         back to the built-in default. Read through
         ``cloud_agent_shared.host_settings.admin_values``, which drops anything

@@ -23,6 +23,7 @@ from tests.support.agent_jobs import create_job as _create_job
 from tests.support.follow_ups import append_follow_up
 from tests.support.owners import CONNECTION_ID, use_session_secret
 from tests.support.run_sums import aggregate_prepared, breakdown, days_of
+from tests.support.services import use_services
 from tests.unit.test_codex_usage import _completed, _run, _session, _spawn, _usage
 
 from cloud_agent.api import admin_usage, owner_usage, usage
@@ -119,6 +120,7 @@ async def _turn(db, store, *, user_id="owner-one", model="model-a", created_at=S
 
 def _client(store, *, owner: str | None = None) -> AsyncClient:
     app = FastAPI()
+    use_services(app)
     app.include_router(admin_usage.router)
     app.include_router(owner_usage.router)
     app.include_router(usage.router)

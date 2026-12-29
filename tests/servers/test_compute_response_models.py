@@ -215,6 +215,7 @@ async def test_defaults_availability_and_setup_status_are_described(compute_api)
     )
     status = await answer(client, "GET", "/compute-automatic-setup")
     assert set(described(views.ComputeAutomaticSetupStatus, status)) == {
+        "revision",
         "available",
         "deployment_sha",
         "blocked_reasons",

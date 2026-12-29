@@ -103,9 +103,9 @@ async def test_provider_defaults_are_isolated_and_replace_atomically(host_pool_s
     assert await repo.provider_defaults("cloudlab") == {}
 
     saved = {"project": "research", "duration": 12}
-    assert await repo.set_provider_defaults("cloudlab", saved, **BY_ADMIN) == saved
+    assert await repo.set_provider_defaults("cloudlab", saved, **BY_ADMIN) == 1
     other = {"network": "test"}
-    assert await repo.set_provider_defaults("chameleon", other, **BY_ADMIN) == other
+    assert await repo.set_provider_defaults("chameleon", other, **BY_ADMIN) == 2
     assert await repo.provider_defaults("cloudlab") == saved
     assert await repo.provider_defaults("chameleon") == other
 
@@ -1226,7 +1226,6 @@ async def test_retirement_freezes_fork_membership_at_source_group(host_pool_stor
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     op = await operation(repo, allocation_id)

@@ -1,0 +1,298 @@
+The terminals are still suspended, and the host does not resume them.
+
+== list the files
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+store sandbox.fence_workspace_start of runner-a, generation 3
+host GET /workspaces/{chat}/files, start 27, for 30 s, in a place of {chat}
+  asks {"path": ""}
+answer 200 {"path":"","kind":"directory","entries":[],"content":null,"size":null,"binary":false,"truncated":false,"status":null,"omitted_reason":null,"writable":true,"source":"workspace"}
+
+== open a file
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+store sandbox.fence_workspace_start of runner-a, generation 3
+host GET /workspaces/{chat}/files, start 27, for 30 s, in a place of {chat}
+  asks {"path": "api/a.py"}
+answer 200 {"path":"","kind":"directory","entries":[],"content":null,"size":null,"binary":false,"truncated":false,"status":null,"omitted_reason":null,"writable":true,"source":"workspace"}
+
+== open a file to edit it
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+store sandbox.fence_workspace_start of runner-a, generation 3
+host GET /workspaces/{chat}/files, start 27, for 30 s, in a place of {chat}
+  asks {"path": "api/a.py", "editing": "true"}
+answer 200 {"path":"","kind":"directory","entries":[],"content":null,"size":null,"binary":false,"truncated":false,"status":null,"omitted_reason":null,"writable":true,"source":"workspace"}
+
+== save a file
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.thread_files_ready
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+store sandbox.fence_workspace_start of runner-a, generation 3
+host PUT /workspaces/{chat}/files, start 27, for 30 s, in a place of {chat}
+  asks {"path": "api/a.py"}
+  sends {"content": "x"}
+answer 200 {"path":"","kind":"directory","entries":[],"content":null,"size":null,"binary":false,"truncated":false,"status":null,"omitted_reason":null,"writable":true,"source":"workspace","profiling":null}
+
+== show an image
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+store sandbox.fence_workspace_start of runner-a, generation 3
+host GET /workspaces/{chat}/files/image, start 27, for 30 s, in a place of {chat}
+  asks {"path": "api/a.py"}
+answer 200 hi
+  with {"cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox"}
+
+== download a file
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+store sandbox.fence_workspace_start of runner-a, generation 3
+host GET /workspaces/{chat}/files/bytes, start 27, for 30 s, in a place of {chat}
+  asks {"path": "api/a.py"}
+answer 200 hi
+  with {"content-disposition": "attachment; filename=\"file\"; filename*=UTF-8''a.py", "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox"}
+
+== list the screenshots
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+store sandbox.fence_workspace_start of runner-a, generation 3
+host GET /workspaces/{chat}/artifacts/images, start 27, for 30 s, in a place of {chat}
+  asks {"since": "0.0"}
+answer 200 {"images":[],"truncated":false}
+
+== download the workspace
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+store sandbox.fence_workspace_start of runner-a, generation 3
+host GET /workspaces/{chat}/archive, start 27, for any time
+answer 200 an archive
+  with {"content-disposition": "attachment; filename=\"workspace-{chat}.tar.gz\"; filename*=UTF-8''Fix%20the%20shop.tar.gz", "cache-control": "no-store", "x-content-type-options": "nosniff"}
+
+== summarize the changes
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+store sandbox.fence_workspace_start of runner-a, generation 3
+host GET /workspaces/{chat}/git, start 27, for 130 s
+  asks {"metadata": "true", "mounts": "[{\"repo\":\"owner/api\",\"mount_path\":\"api\",\"base_sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"repo\":\"owner/web\",\"mount_path\":\"web\",\"base_sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]", "changes_limit": "9"}
+answer 200 {"available":true,"revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","branch":"main","changes":[],"change_count":0,"changes_omitted":false,"too_large":false}
+
+== show the changes
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+store sandbox.fence_workspace_start of runner-a, generation 3
+host GET /workspaces/{chat}/git, start 27, for 130 s
+  asks {"mounts": "[{\"repo\":\"owner/api\",\"mount_path\":\"api\",\"base_sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"repo\":\"owner/web\",\"mount_path\":\"web\",\"base_sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]"}
+answer 200 {"available":true,"revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","branch":"main","changes":[],"change_count":0,"patch":"","left_out":[],"commits":[]}
+
+== download a file as it was
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+store sandbox.fence_workspace_start of runner-a, generation 3
+host GET /workspaces/{chat}/git/file, start 27, for 130 s
+  asks {"path": "api/a.py", "mounts": "[{\"repo\":\"owner/api\",\"mount_path\":\"api\",\"base_sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"repo\":\"owner/web\",\"mount_path\":\"web\",\"base_sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]"}
+answer 200 hi
+  with {"content-disposition": "attachment; filename=\"file\"; filename*=UTF-8''a.py", "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox"}
+
+== preview a restore
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+store sandbox.fence_workspace_start of runner-a, generation 3
+host GET /workspaces/{chat}/history/0123456789abcdef, start 27, for 110 s, in a place of {chat}
+answer 200 {"returns":{"count":0,"paths":[]},"changes":{"count":1,"paths":["a.py"]},"goes":{"count":2,"paths":["b.py","c.py"]},"left_alone":{"count":0,"paths":[]}}
+
+== restore the files
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store file_restores.get
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+store sandbox.thread_files_ready
+store file_restores.begin
+store sandbox.fence_workspace_start of runner-a, generation 3
+host POST /workspaces/{chat}/history/0123456789abcdef/restore, start 27, for 1200 s, in a place of {chat}
+  sends {"request_id": "request-0123456789", "asked_at": <time>}
+store file_restores.finish
+log info files_restored
+answer 200 {"id":"request-0123456789","job_id":"{job}","thread_id":"{chat}","turn_no":1,"reverses":null,"requested_at":"<time>","finished_at":"<time>","unknown":false,"complete":true,"reversible":true,"changes":{"returns":{"count":0,"paths":[]},"changes":{"count":1,"paths":["a.py"]},"goes":{"count":2,"paths":["b.py","c.py"]},"left_alone":{"count":0,"paths":[]}}}
+
+== list the terminals, open a terminal, open a terminal with its stream, sign in in a terminal, keep a sign-in
+store conversation_queries.get_job
+store environments.require_binding_access
+store sandbox.thread_workspace_ready
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+host POST /workspaces/{chat}/terminals/resume, for 60 s
+log warning agent_terminal_settled_resume_failed
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The settled terminal workspace is still resuming."}}}
+
+== attach to a terminal
+store conversation_queries.get_job
+store environments.require_binding_access
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+host POST /workspaces/{chat}/terminals/resume, for 60 s
+log warning agent_terminal_settled_resume_failed
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The settled terminal workspace is still resuming."}}}
+
+== type, resize a terminal
+store sandbox.terminal_control_route
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store conversation_queries.get_job
+store environments.require_binding_access
+store sandbox.thread_workspace_ready
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+host POST /workspaces/{chat}/terminals/resume, for 60 s
+log warning agent_terminal_settled_resume_failed
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The settled terminal workspace is still resuming."}}}
+
+== close a terminal
+store sandbox.terminal_control_route
+store conversation_queries.get_job
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+host POST /workspaces/{chat}/terminals/resume, for 60 s
+log warning agent_terminal_settled_resume_failed
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The settled terminal workspace is still resuming."}}}
+
+== start an action
+store conversation_queries.get_job
+store environments.create_environment_action_run
+store conversation_queries.get_job
+store environments.require_binding_access
+store sandbox.thread_workspace_ready
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+host POST /workspaces/{chat}/terminals/resume, for 60 s
+log warning agent_terminal_settled_resume_failed
+store environments.update_environment_action_run: {"state": "failed", "output": "The settled terminal workspace is still resuming."}
+answer 200 {"id":"run","binding_id":"bind","terminal_id":null,"output":"The settled terminal workspace is still resuming.","state":"failed"}
+  with {"cache-control": "no-store"}
+
+== start an action again
+store conversation_queries.get_job
+store environments.create_environment_action_run
+store conversation_queries.get_job
+store environments.require_binding_access
+store sandbox.thread_workspace_ready
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+host POST /workspaces/{chat}/terminals/resume, for 60 s
+log warning agent_terminal_settled_resume_failed
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The settled terminal workspace is still resuming."}}}
+  with {"cache-control": "no-store"}
+
+== look at an action
+store environments.get_environment_action_run
+store conversation_queries.get_job
+store environments.require_binding_access
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+host POST /workspaces/{chat}/terminals/resume, for 60 s
+log warning agent_terminal_settled_resume_failed
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The settled terminal workspace is still resuming."}}}
+  with {"cache-control": "no-store"}
+
+== stop an action
+store environments.get_environment_action_run
+store conversation_queries.get_job
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+host POST /workspaces/{chat}/terminals/resume, for 60 s
+log warning agent_terminal_settled_resume_failed
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The settled terminal workspace is still resuming."}}}
+  with {"cache-control": "no-store"}
+
+== prepare the environment
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+store environments.get_environment_binding
+host GET /health, for 5 s
+store sandbox.fence_workspace_start of runner-a, generation 3
+host POST /workspaces/{chat}/environment/prepare, start 27, for 1050 s
+  sends {"environment": "..."}
+store environments.record_environment_preparation
+answer 200 {"binding_id":"bind","steps":[]}
+  with {"cache-control": "no-store"}
+
+== skip the start script
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store host_pool.host_for_job
+host GET /workspaces/{chat}/environment/status, for 5 s
+  asks {"binding_id": "bind"}
+store environments.request_skip_environment_start
+answer 200 {"skip_start_next_turn":true}
+  with {"cache-control": "no-store"}
+
+== show the environment
+store conversation_queries.get_job
+store environments.workspace_environment_view
+store host_pool.host_for_job
+host GET /workspaces/{chat}/environment/status, for 5 s
+  asks {"binding_id": "bind"}
+store environments.redact_environment_steps
+answer 200 {"binding_id":"bind","required":true,"steps":[{"phase":"start","state":"failed"}]}
+  with {"cache-control": "no-store"}
+
+== stop the turn
+store conversation_queries.get_job
+store attempt_commands.request_cancel
+store pending_messages.settle_queue
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+host POST /workspaces/{chat}/terminals/resume, for 60 s
+log warning agent_terminal_settled_resume_failed
+store conversation_queries.get_job
+answer 200 {"id":"{job}","state":"succeeded","cancel_requested":true}

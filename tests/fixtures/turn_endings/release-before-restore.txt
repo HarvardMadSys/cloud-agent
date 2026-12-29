@@ -5,9 +5,9 @@ locks, in order
   - agent_threads chat-1: no key update
   - agent_jobs turn-2: no key update
     agent_notification_changes turn-2 job: no key update
-  - agent_runner_hosts runner-c: no key update
   - agent_admin_sandbox_changes asbx_restore sandbox: no key update
     agent_sandboxes asbx_restore: no key update
+  - agent_runner_hosts runner-c: no key update
 
 rows
 agent_admin_sandbox_changes asbx_restore sandbox: renewed change_xid, changed_at
@@ -29,6 +29,13 @@ agent_jobs turn-2: updated
   claim_retry_at: null -> in 45 s
   renewed updated_at, revision
 agent_notification_changes turn-2 job: renewed change_xid, changed_at
+agent_records turn-2-attempt-1 1: inserted
+  attempt_id: turn-2-attempt-1
+  seq: 1
+  no: 1
+  record: "open"
+  value: {"data": {"reason": "credential_unavailable"}, "kind": "event", "name": "attempt_aborted", "state": "done"}
+  now: at, stored_at
 agent_runner_hosts runner-c: updated
   slots_used: 1 -> 0
 agent_sandbox_events new: inserted
@@ -45,4 +52,16 @@ agent_sandboxes asbx_restore: updated
   restore_attempts: 1 -> 0
   restore_attempt_id: turn-2-attempt-1 -> null
   renewed updated_at
+agent_spans turn-2-attempt-1 1: inserted
+  attempt_id: turn-2-attempt-1
+  no: 1
+  kind: "event"
+  name: "attempt_aborted"
+  parent: 0
+  state: "done"
+  clock: "read"
+  facts: {}
+  opened: 1
+  ended: 1
+  now: started_at
 agent_threads chat-1: renewed last_activity_at

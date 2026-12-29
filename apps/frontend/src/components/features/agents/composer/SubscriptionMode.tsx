@@ -1,7 +1,7 @@
 'use client';
 
 import type { AgentConfigApi } from '@/lib/api/agents';
-import { useModelSetup } from '@/components/features/settings/modelSetup';
+import { useModelSetup } from '@/components/features/agents/models/modelSetup';
 import { DisclosingSlot } from '@/components/ui/Disclosing';
 import { ModelConnectionNotice } from './ModelConnectionNotice';
 import type { ComposerModes } from './useComposerMode';

@@ -11,7 +11,7 @@ import {
   providedSources,
   sourceMode,
   subscriptionSources,
-} from './providedModels';
+} from '@/components/features/agents/models/providedModels';
 
 // Where a model runs is part of the choice. A save that would list one id on two of an owner's
 // connections is refused, but connections saved before that rule may still do so (`gpt-5` on two

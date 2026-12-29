@@ -5,6 +5,8 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING, Self
 
+from cloud_agent_shared.log_context import carry
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from types import TracebackType
@@ -45,7 +47,7 @@ class SideSteps:
             except BaseException as exc:
                 self._errors.append(exc)
 
-        thread = threading.Thread(target=run, name="launch-side-step", daemon=True)
+        thread = threading.Thread(target=carry(run), name="launch-side-step", daemon=True)
         try:
             thread.start()
         except RuntimeError:

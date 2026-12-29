@@ -8,8 +8,10 @@
       background-color var(--ui-duration-fast) var(--ui-ease);
   }
 
-  .ui-composer:hover {
-    border-color: rgb(var(--ui-border-control));
+  @media (hover: hover) and (pointer: fine) {
+    .ui-composer:hover {
+      border-color: rgb(var(--ui-border-control));
+    }
   }
 
   .ui-composer:focus-within {
@@ -39,8 +41,10 @@
     box-shadow: var(--ui-shadow-sm);
   }
 
-  .ui-composer:hover .ui-composer-shell {
-    border-color: rgb(var(--ui-border-control));
+  @media (hover: hover) and (pointer: fine) {
+    .ui-composer:hover .ui-composer-shell {
+      border-color: rgb(var(--ui-border-control));
+    }
   }
 
   .ui-composer:focus-within .ui-composer-shell {
@@ -63,6 +67,59 @@
       .ui-composer-controls [data-composer-optional] {
         display: none;
       }
+    }
+  }
+
+  /*
+   * On a phone a task's message box is one row: the + button, the text, and the round button at its
+   * end. What else the box says has lines of its own: files and choices over the text, notices
+   * under it.
+   */
+  @media theme('phone') {
+    /* Under a finger the keyboard and the caret say where the text goes. */
+    @media (pointer: coarse) {
+      .ui-composer:has(.ui-message-form):focus-within,
+      .ui-composer:has(.ui-message-form):focus-within .ui-composer-shell {
+        border-color: rgb(var(--ui-border-strong));
+        box-shadow: var(--ui-shadow-sm);
+      }
+    }
+
+    .ui-message-form {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: end;
+      padding: 3px;
+    }
+
+    .ui-message-form > * {
+      order: 5;
+      grid-column: 1 / -1;
+      min-width: 0;
+    }
+
+    .ui-message-form > :has(~ textarea),
+    .ui-message-form > textarea + ul {
+      order: 1;
+    }
+
+    .ui-message-form > textarea {
+      order: 3;
+      grid-column: 2;
+    }
+
+    .ui-message-form > .ui-composer-controls {
+      display: contents;
+    }
+
+    .ui-composer-controls > button {
+      order: 2;
+      grid-column: 1;
+    }
+
+    .ui-composer-controls > [data-message-end] {
+      order: 4;
+      grid-column: 3;
     }
   }
 

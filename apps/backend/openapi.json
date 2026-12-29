@@ -1895,7 +1895,7 @@
         "type": "object"
       },
       "AdminOverview": {
-        "description": "The admin Overview's counts and its latest sensitive actions.",
+        "description": "The admin Overview's counts.",
         "properties": {
           "failed_turns": {
             "$ref": "#/components/schemas/OverviewFailedTurns"
@@ -1909,18 +1909,26 @@
             "$ref": "#/components/schemas/OverviewPendingApplications"
           },
           "sensitive_events": {
-            "description": "The latest ``SENSITIVE_ACTIONS`` taken by people, newest first.",
+            "description": "Replaced by the Audit log's ``kind=change`` and removed soon: the latest ``SENSITIVE_ACTIONS`` taken by people, newest first.",
             "items": {
               "$ref": "#/components/schemas/AdminAuditLogEntry"
             },
             "title": "Sensitive Events",
             "type": "array"
+          },
+          "turns": {
+            "$ref": "#/components/schemas/OverviewTurns"
+          },
+          "unfinished_deletions": {
+            "$ref": "#/components/schemas/OverviewUnfinishedDeletions"
           }
         },
         "required": [
           "generated_at",
           "pending_applications",
+          "turns",
           "failed_turns",
+          "unfinished_deletions",
           "sensitive_events"
         ],
         "title": "AdminOverview",
@@ -1931,7 +1939,7 @@
         "description": "The queue monitor's decision, with the counts it was made from.",
         "properties": {
           "alarm": {
-            "description": "Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting`, `queued_for_server_update`, `queued_without_storage`, `sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read).",
+            "description": "Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting`, `queued_for_server_update`, `queued_without_storage`, `sandbox_restore_failing`, `queued_for_removed_host` or `queue_health_unavailable` (the queue could not be read).",
             "title": "Alarm",
             "type": "string"
           },
@@ -1944,9 +1952,17 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`.",
+            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `host_removed` (turns that can only run on a server that was removed, in none of the counts before), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`.",
             "title": "Queue",
             "type": "object"
+          },
+          "removed_servers": {
+            "description": "The removed servers that the turns of `host_removed` wait for, by name. Empty while that count is 0, and when the names could not be read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed Servers",
+            "type": "array"
           },
           "servers_to_update": {
             "description": "The servers that turns wait for and that take none until they are updated, by name. Empty while `update_outstanding` is 0.",
@@ -1961,6 +1977,7 @@
           "alarm",
           "queue",
           "servers_to_update",
+          "removed_servers",
           "checked_at"
         ],
         "title": "AdminQueueStatus",
@@ -2116,6 +2133,69 @@
           "updated_at"
         ],
         "title": "AdminRun",
+        "type": "object"
+      },
+      "AdminRunCount": {
+        "description": "The turns created within one step.",
+        "properties": {
+          "failed": {
+            "minimum": 0.0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "since": {
+            "description": "When the step starts, also where the window starts later.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "turns": {
+            "description": "Every turn created in it, whatever became of it.",
+            "minimum": 1.0,
+            "title": "Turns",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "since",
+          "turns",
+          "failed"
+        ],
+        "title": "AdminRunCount",
+        "type": "object"
+      },
+      "AdminRunCounts": {
+        "description": "How many turns were created in each step of a window, oldest first, without empty steps.",
+        "properties": {
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/AdminRunCount"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "step_hours": {
+            "title": "Step Hours",
+            "type": "integer"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "until",
+          "step_hours",
+          "counts"
+        ],
+        "title": "AdminRunCounts",
         "type": "object"
       },
       "AdminRunDetail": {
@@ -3075,6 +3155,153 @@
         "title": "AdminSandboxDetail",
         "type": "object"
       },
+      "AdminSandboxHistoryEvent": {
+        "description": "One content-free retained-sandbox lifecycle observation.",
+        "properties": {
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "from_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From State"
+          },
+          "generation": {
+            "minimum": 1.0,
+            "title": "Generation",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "system",
+              "admin",
+              "host"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "to_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To State"
+          }
+        },
+        "required": [
+          "id",
+          "generation",
+          "event_type",
+          "source",
+          "created_at"
+        ],
+        "title": "AdminSandboxHistoryEvent",
+        "type": "object"
+      },
+      "AdminSandboxHistoryPage": {
+        "description": "Current tombstone and bounded membership context beside a stable event page.",
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AdminSandboxHistoryEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "latest_checkpoint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminSandboxCheckpoint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "member_history_count": {
+            "minimum": 0.0,
+            "title": "Member History Count",
+            "type": "integer"
+          },
+          "member_history_truncated": {
+            "title": "Member History Truncated",
+            "type": "boolean"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/AdminSandboxMember"
+            },
+            "maxItems": 128,
+            "title": "Members",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "sandbox": {
+            "$ref": "#/components/schemas/AdminSandbox"
+          }
+        },
+        "required": [
+          "sandbox",
+          "members",
+          "member_history_count",
+          "member_history_truncated",
+          "events",
+          "observed_at"
+        ],
+        "title": "AdminSandboxHistoryPage",
+        "type": "object"
+      },
       "AdminSandboxHostObservation": {
         "description": "One host heartbeat change, shared by all its sandbox rows.",
         "properties": {
@@ -3534,153 +3761,6 @@
           "last_activity_at"
         ],
         "title": "AdminSandboxStopRequest",
-        "type": "object"
-      },
-      "AdminSandboxTrajectoryEvent": {
-        "description": "One content-free retained-sandbox lifecycle observation.",
-        "properties": {
-          "actor_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Actor Id"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "details": {
-            "additionalProperties": true,
-            "title": "Details",
-            "type": "object"
-          },
-          "event_type": {
-            "title": "Event Type",
-            "type": "string"
-          },
-          "from_state": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "From State"
-          },
-          "generation": {
-            "minimum": 1.0,
-            "title": "Generation",
-            "type": "integer"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "source": {
-            "enum": [
-              "system",
-              "admin",
-              "host"
-            ],
-            "title": "Source",
-            "type": "string"
-          },
-          "to_state": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "To State"
-          }
-        },
-        "required": [
-          "id",
-          "generation",
-          "event_type",
-          "source",
-          "created_at"
-        ],
-        "title": "AdminSandboxTrajectoryEvent",
-        "type": "object"
-      },
-      "AdminSandboxTrajectoryPage": {
-        "description": "Current tombstone and bounded membership context beside a stable event page.",
-        "properties": {
-          "events": {
-            "items": {
-              "$ref": "#/components/schemas/AdminSandboxTrajectoryEvent"
-            },
-            "title": "Events",
-            "type": "array"
-          },
-          "latest_checkpoint": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AdminSandboxCheckpoint"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "member_history_count": {
-            "minimum": 0.0,
-            "title": "Member History Count",
-            "type": "integer"
-          },
-          "member_history_truncated": {
-            "title": "Member History Truncated",
-            "type": "boolean"
-          },
-          "members": {
-            "items": {
-              "$ref": "#/components/schemas/AdminSandboxMember"
-            },
-            "maxItems": 128,
-            "title": "Members",
-            "type": "array"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          },
-          "observed_at": {
-            "format": "date-time",
-            "title": "Observed At",
-            "type": "string"
-          },
-          "sandbox": {
-            "$ref": "#/components/schemas/AdminSandbox"
-          }
-        },
-        "required": [
-          "sandbox",
-          "members",
-          "member_history_count",
-          "member_history_truncated",
-          "events",
-          "observed_at"
-        ],
-        "title": "AdminSandboxTrajectoryPage",
         "type": "object"
       },
       "AdminSecurityChecks": {
@@ -5095,6 +5175,12 @@
             "default": false,
             "description": "Whether `repos` is incomplete only because GitHub is still listing the repositories: a later read finds more.",
             "title": "Repos Reading",
+            "type": "boolean"
+          },
+          "repos_withheld": {
+            "default": false,
+            "description": "Whether `repos` is incomplete because an organization keeps its repositories back, by its single sign-on, its IP allow list or a suspended App. Waiting does not mend it; the integrations say which one and why.",
+            "title": "Repos Withheld",
             "type": "boolean"
           },
           "runtime_reasoning_efforts": {
@@ -9536,6 +9622,12 @@
             "description": "The host's bootstrap environment values, for diagnostics.",
             "title": "Settings Local"
           },
+          "settings_revision": {
+            "default": 0,
+            "description": "Raised by one with each change of `settings_desired` or of the turns at once.",
+            "title": "Settings Revision",
+            "type": "integer"
+          },
           "slots_desired": {
             "anyOf": [
               {
@@ -9807,6 +9899,95 @@
           "thread_ids"
         ],
         "title": "AgentSessionSelection",
+        "type": "object"
+      },
+      "AgentSideChat": {
+        "description": "One side chat of a conversation. No task list has it.",
+        "properties": {
+          "first_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Message"
+          },
+          "fork_anchor_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fork Anchor Job Id"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "last_activity_at": {
+            "title": "Last Activity At",
+            "type": "string"
+          },
+          "sandbox_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox Id"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread_id",
+          "job_id",
+          "state",
+          "first_message",
+          "sandbox_id",
+          "fork_anchor_job_id",
+          "last_activity_at"
+        ],
+        "title": "AgentSideChat",
+        "type": "object"
+      },
+      "AgentSideChatsResponse": {
+        "description": "A conversation's side chats, the one last active first.",
+        "properties": {
+          "side_chats": {
+            "items": {
+              "$ref": "#/components/schemas/AgentSideChat"
+            },
+            "title": "Side Chats",
+            "type": "array"
+          }
+        },
+        "required": [
+          "side_chats"
+        ],
+        "title": "AgentSideChatsResponse",
         "type": "object"
       },
       "AgentTerminalSessionCreateRequest": {
@@ -11257,6 +11438,39 @@
           "content"
         ],
         "title": "AgentWorkspaceWriteRequest",
+        "type": "object"
+      },
+      "AlertTestResult": {
+        "description": "What came back for a test alert.",
+        "properties": {
+          "delivered": {
+            "title": "Delivered",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "The same in words.",
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The HTTP status the receiver answered with; null when it did not answer.",
+            "title": "Status"
+          }
+        },
+        "required": [
+          "delivered",
+          "status",
+          "message"
+        ],
+        "title": "AlertTestResult",
         "type": "object"
       },
       "ArchiveObjectMetadata": {
@@ -12808,9 +13022,15 @@
         "properties": {
           "defaults": {
             "$ref": "#/components/schemas/ChameleonDefaults"
+          },
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
+          "revision",
           "defaults"
         ],
         "title": "ChameleonDefaultsResponse",
@@ -13118,9 +13338,15 @@
         "properties": {
           "defaults": {
             "$ref": "#/components/schemas/CloudLabDefaults"
+          },
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
+          "revision",
           "defaults"
         ],
         "title": "CloudLabDefaultsResponse",
@@ -13514,6 +13740,7 @@
               "running",
               "completed",
               "failed",
+              "stopped",
               "unknown"
             ],
             "title": "Status",
@@ -14227,9 +14454,15 @@
               }
             ],
             "title": "Pending Request Id"
+          },
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
+          "revision",
           "available",
           "deployment_sha",
           "blocked_reasons"
@@ -14273,6 +14506,11 @@
             "title": "Providers",
             "type": "array"
           },
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
+          },
           "secret_store_configured": {
             "title": "Secret Store Configured",
             "type": "boolean"
@@ -14290,6 +14528,7 @@
           }
         },
         "required": [
+          "revision",
           "providers",
           "deployment_profiles",
           "secret_store_configured",
@@ -15483,15 +15722,38 @@
       "ComputeSignInKey": {
         "description": "The SSH key every server and Server setup's machine sign in with.",
         "properties": {
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
+          },
           "ssh_connection_id": {
             "title": "Ssh Connection Id",
             "type": "string"
           }
         },
         "required": [
+          "revision",
           "ssh_connection_id"
         ],
         "title": "ComputeSignInKey",
+        "type": "object"
+      },
+      "ConfigurationResponse": {
+        "description": "What administrators can configure, in the order the admin pages show it.",
+        "properties": {
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsPageView"
+            },
+            "title": "Pages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "title": "ConfigurationResponse",
         "type": "object"
       },
       "ConnectOutcomeRequest": {
@@ -18542,6 +18804,12 @@
         "title": "EnvironmentListEntry",
         "type": "object"
       },
+      "EnvironmentPreparationReceipt": {
+        "additionalProperties": true,
+        "description": "What the workspace host answers a preparation with.",
+        "title": "EnvironmentPreparationReceipt",
+        "type": "object"
+      },
       "EnvironmentRunView": {
         "additionalProperties": false,
         "description": "An environment test or snapshot build.",
@@ -21110,6 +21378,30 @@
             "description": "Non-numeric configuration in use, by name; unknown names are dropped.",
             "title": "Config Reports"
           },
+          "host_loops": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "maximum": 2147483647.0,
+                      "minimum": 0.0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whole seconds since the last success of each loop of the host's processes, or null for none since the process started. Unknown names and other values are dropped.",
+            "title": "Host Loops"
+          },
           "launch_error": {
             "anyOf": [
               {
@@ -22832,6 +23124,12 @@
             "description": "Runtime settings set for every server.",
             "title": "Host Settings",
             "type": "object"
+          },
+          "host_settings_revision": {
+            "default": 0,
+            "description": "Raised by one with each change of `host_settings` or `active_host`.",
+            "title": "Host Settings Revision",
+            "type": "integer"
           },
           "hosts": {
             "items": {
@@ -25329,6 +25627,17 @@
             "title": "Count",
             "type": "integer"
           },
+          "most_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewHostTurns"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The host most of them last ran on; null when no host had taken any."
+          },
           "since": {
             "format": "date-time",
             "title": "Since",
@@ -25343,9 +25652,35 @@
         "required": [
           "count",
           "since",
-          "until"
+          "until",
+          "most_on"
         ],
         "title": "OverviewFailedTurns",
+        "type": "object"
+      },
+      "OverviewHostTurns": {
+        "description": "How many of the counted turns one host had.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "name": {
+            "description": "The server name the host reports, else its id.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "name",
+          "count"
+        ],
+        "title": "OverviewHostTurns",
         "type": "object"
       },
       "OverviewPendingApplications": {
@@ -25354,6 +25689,14 @@
           "count": {
             "title": "Count",
             "type": "integer"
+          },
+          "names": {
+            "description": "Up to three who have waited longest: each account's own name, else its email, login name or phone.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "array"
           },
           "oldest_submitted_at": {
             "anyOf": [
@@ -25370,9 +25713,30 @@
           }
         },
         "required": [
-          "count"
+          "count",
+          "names"
         ],
         "title": "OverviewPendingApplications",
+        "type": "object"
+      },
+      "OverviewSandboxDeletion": {
+        "description": "A sandbox whose deletion has not finished.",
+        "properties": {
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "sandbox_id": {
+            "title": "Sandbox Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sandbox_id",
+          "requested_at"
+        ],
+        "title": "OverviewSandboxDeletion",
         "type": "object"
       },
       "OverviewTopUsers": {
@@ -25410,6 +25774,49 @@
           "by_user"
         ],
         "title": "OverviewTopUsers",
+        "type": "object"
+      },
+      "OverviewTurns": {
+        "description": "The turns that have not ended.",
+        "properties": {
+          "running": {
+            "title": "Running",
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "Turns waiting to be started. One that waits for an earlier turn of its own conversation is not counted.",
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "running",
+          "waiting"
+        ],
+        "title": "OverviewTurns",
+        "type": "object"
+      },
+      "OverviewUnfinishedDeletions": {
+        "description": "Sandbox deletions requested over six hours ago that have not finished.\n\nAlso those whose automatic retries stopped, which wait for an administrator.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "oldest": {
+            "description": "Up to three, the longest waiting first.",
+            "items": {
+              "$ref": "#/components/schemas/OverviewSandboxDeletion"
+            },
+            "title": "Oldest",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "oldest"
+        ],
+        "title": "OverviewUnfinishedDeletions",
         "type": "object"
       },
       "OwnJoinRequestListResponse": {
@@ -25899,6 +26306,11 @@
             "title": "Waits For Disk Space",
             "type": "boolean"
           },
+          "waits_for_removed_server": {
+            "description": "Whether the turn named by `job_id` can only run on a server that was removed. It starts if an administrator adds that server back; a new chat runs elsewhere. May be true while `stalled` is set, and is then the reason to show.",
+            "title": "Waits For Removed Server",
+            "type": "boolean"
+          },
           "waits_for_sandbox_storage": {
             "description": "Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage or memory. Always false while `stalled` or `at_running_turn_cap` is set.",
             "title": "Waits For Sandbox Storage",
@@ -25914,6 +26326,7 @@
           "stalled",
           "at_running_turn_cap",
           "waits_for_server_update",
+          "waits_for_removed_server",
           "waits_for_disk_space",
           "waits_for_sandbox_storage",
           "sandbox_restore_failed"
@@ -30698,6 +31111,397 @@
         "title": "SetTeamMemberRoleRequest",
         "type": "object"
       },
+      "SettingChoice": {
+        "description": "One text a setting takes, and its name on the admin pages.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "SettingChoice",
+        "type": "object"
+      },
+      "SettingConsequence": {
+        "description": "What follows from a change, said before it is saved. It has one trigger: to or when.",
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "const": "provider_links",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the page counts to say how much a change affects.",
+            "title": "Count"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent where the page writes it from count.",
+            "title": "Text"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new value it follows from.",
+            "title": "To"
+          },
+          "when": {
+            "anyOf": [
+              {
+                "enum": [
+                  "lowered",
+                  "changed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "changed is a value that was set becoming another one.",
+            "title": "When"
+          }
+        },
+        "title": "SettingConsequence",
+        "type": "object"
+      },
+      "SettingDefinition": {
+        "description": "One setting: its rules, and the words the admin pages show for it. Never a saved value.",
+        "properties": {
+          "applies_to": {
+            "anyOf": [
+              {
+                "enum": [
+                  "New sign-ins",
+                  "New sign-ups",
+                  "New tasks",
+                  "New turns",
+                  "New sandboxes",
+                  "New uploads",
+                  "New servers",
+                  "New connections"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a change applies to, where it does not apply at once.",
+            "title": "Applies To"
+          },
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SettingChoice"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The only texts it takes.",
+            "title": "Choices"
+          },
+          "comma_separated": {
+            "default": false,
+            "description": "A text of entries separated by commas.",
+            "title": "Comma Separated",
+            "type": "boolean"
+          },
+          "consequence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SettingConsequence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ],
+            "title": "Default"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "document": {
+            "description": "The settings that are stored and saved together with it.",
+            "enum": [
+              "application",
+              "servers"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "guide": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The guide section that explains the setting, as page.md#section.",
+            "title": "Guide"
+          },
+          "key": {
+            "description": "Unique in its document.",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "string",
+              "boolean",
+              "integer",
+              "number"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "maximum_length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a text, in characters.",
+            "title": "Maximum Length"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "minimum_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a secret, once it is set.",
+            "title": "Minimum Bytes"
+          },
+          "multiline": {
+            "default": false,
+            "description": "A text of several lines.",
+            "title": "Multiline",
+            "type": "boolean"
+          },
+          "secret": {
+            "default": false,
+            "description": "Write-only: its value is never read back.",
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "sent_to": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a secret, the settings that say where it is sent; changing one needs the secret entered again or cleared.",
+            "title": "Sent To"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "seconds",
+                  "hours",
+                  "days",
+                  "bytes",
+                  "KiB",
+                  "MiB",
+                  "millicores",
+                  "per 15 minutes",
+                  "per hour",
+                  "per day"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The unit an amount is stored in; a plain count has none.",
+            "title": "Unit"
+          },
+          "zero": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What 0 means where it is not an amount, such as \"No limit\".",
+            "title": "Zero"
+          }
+        },
+        "required": [
+          "document",
+          "key",
+          "label",
+          "kind",
+          "default"
+        ],
+        "title": "SettingDefinition",
+        "type": "object"
+      },
+      "SettingGroupView": {
+        "description": "Settings shown together. Consecutive groups of one title are shown under it once.",
+        "properties": {
+          "advanced": {
+            "description": "Tuning most deployments leave alone, shown folded.",
+            "title": "Advanced",
+            "type": "boolean"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/SettingDefinition"
+            },
+            "title": "Settings",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "when": {
+            "description": "Alternatives, each naming application settings and their values: the group is shown while one holds, and always when there is none.",
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "title": "When",
+            "type": "array"
+          }
+        },
+        "required": [
+          "title",
+          "advanced",
+          "when",
+          "settings"
+        ],
+        "title": "SettingGroupView",
+        "type": "object"
+      },
       "SettingSecurityCheck": {
         "description": "Whether a setting the deployment should have is set.",
         "properties": {
@@ -30735,6 +31539,45 @@
           "configured"
         ],
         "title": "SettingSecurityCheck",
+        "type": "object"
+      },
+      "SettingsPageView": {
+        "description": "One page of Admin → Settings.",
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/SettingGroupView"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "key": {
+            "description": "Its address, /admin/settings/<key>.",
+            "title": "Key",
+            "type": "string"
+          },
+          "section": {
+            "enum": [
+              "Service",
+              "Work",
+              "Infrastructure",
+              "Administration"
+            ],
+            "title": "Section",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "section",
+          "groups"
+        ],
+        "title": "SettingsPageView",
         "type": "object"
       },
       "SetupAdminRequest": {
@@ -31623,6 +32466,13 @@
             "default": false,
             "title": "Repositories Reading",
             "type": "boolean"
+          },
+          "withheld": {
+            "items": {
+              "$ref": "#/components/schemas/WithheldRepositories"
+            },
+            "title": "Withheld",
+            "type": "array"
           }
         },
         "required": [
@@ -34676,6 +35526,47 @@
         "title": "WeatherResponse",
         "type": "object"
       },
+      "WithheldRepositories": {
+        "description": "An organization that keeps its repositories from the user until something changes there.",
+        "properties": {
+          "organization": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization"
+          },
+          "reason": {
+            "enum": [
+              "single_sign_on",
+              "ip_allow_list",
+              "app_suspended"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "sign_on_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sign On Url"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "WithheldRepositories",
+        "type": "object"
+      },
       "WorkInsights": {
         "description": "What the owner's recent requests show, for the home page and avatar.",
         "properties": {
@@ -35195,6 +36086,11 @@
             },
             "title": "Plugins",
             "type": "array"
+          },
+          "reads_stages": {
+            "default": false,
+            "title": "Reads Stages",
+            "type": "boolean"
           },
           "reasoning_effort": {
             "anyOf": [
@@ -36161,6 +37057,20 @@
             "minimum": 1.0,
             "title": "Sandbox Generation",
             "type": "integer"
+          },
+          "unused_start_seq": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reservation's start_seq when the sandbox manager was never asked to start anything under it.",
+            "title": "Unused Start Seq"
           }
         },
         "required": [
@@ -36241,6 +37151,51 @@
           "residency_generation"
         ],
         "title": "WorkerSandboxAdmissionRequest",
+        "type": "object"
+      },
+      "WorkerSandboxForgetRequest": {
+        "description": "The sandbox of a new chat for which its host never made a container.",
+        "properties": {
+          "activation_generation": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Activation Generation",
+            "type": "integer"
+          },
+          "sandbox_generation": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Sandbox Generation",
+            "type": "integer"
+          },
+          "sandbox_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Sandbox Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sandbox_id",
+          "sandbox_generation",
+          "activation_generation"
+        ],
+        "title": "WorkerSandboxForgetRequest",
+        "type": "object"
+      },
+      "WorkerSandboxForgetResponse": {
+        "description": "Whether the sandbox is off the record, so that any host may take the chat.",
+        "properties": {
+          "forgotten": {
+            "title": "Forgotten",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "forgotten"
+        ],
+        "title": "WorkerSandboxForgetResponse",
         "type": "object"
       },
       "WorkerSandboxMember": {
@@ -37665,6 +38620,29 @@
                 }
               ],
               "title": "Category"
+            }
+          },
+          {
+            "description": "Only actions of this kind: ``change`` leaves out those that only opened someone's data, ``access``, and accounts changing themselves, ``self_service``.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "change",
+                    "access",
+                    "self_service"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only actions of this kind: ``change`` leaves out those that only opened someone's data, ``access``, and accounts changing themselves, ``self_service``.",
+              "title": "Kind"
             }
           },
           {
@@ -39767,6 +40745,53 @@
         "summary": "Set Sign In Key"
       }
     },
+    "/admin/agent/configuration": {
+      "get": {
+        "description": "Return the Settings pages with their groups and settings, without any saved value.",
+        "operationId": "read_configuration_admin_agent_configuration_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Configuration"
+      }
+    },
     "/admin/agent/conversations": {
       "get": {
         "description": "List distinct conversations in a bounded turn-creation cohort.",
@@ -41402,7 +42427,7 @@
     },
     "/admin/agent/overview": {
       "get": {
-        "description": "Applications waiting, turns failed in the last 24 hours, and recent sensitive actions.",
+        "description": "Who waits for approval, what runs now, what failed in 24 hours and what stands open.\n\nA named token gets the count of applications without the names: it may not read accounts.",
         "operationId": "get_admin_overview_admin_agent_overview_get",
         "parameters": [
           {
@@ -41496,7 +42521,8 @@
     },
     "/admin/agent/overview/top-users": {
       "get": {
-        "description": "The accounts with the most reported tokens over the last 7 days.",
+        "deprecated": true,
+        "description": "The accounts with the most reported tokens over the last 7 days, as Usage lists them.",
         "operationId": "get_overview_top_users_admin_agent_overview_top_users_get",
         "parameters": [
           {
@@ -42296,6 +43322,29 @@
             }
           },
           {
+            "description": "Why `force` ends them: `gone` for a host that has neither registered nor reported for 10 minutes, `now` while its removal is under way, `deployment` while a deployment holds it. 409 refuses it when that does not hold. Without a reason, one of the first two must.",
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "gone",
+                    "now",
+                    "deployment"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Why `force` ends them: `gone` for a host that has neither registered nor reported for 10 minutes, `now` while its removal is under way, `deployment` while a deployment holds it. 409 refuses it when that does not hold. Without a reason, one of the first two must.",
+              "title": "Reason"
+            }
+          },
+          {
             "description": "Leave sandboxes that cannot move on the host; otherwise 409 refuses it.",
             "in": "query",
             "name": "allow_unmoved",
@@ -42776,6 +43825,184 @@
           }
         },
         "summary": "List Admin Runs"
+      }
+    },
+    "/admin/agent/runs/counts": {
+      "get": {
+        "description": "Count the turns of the list by when they were created, and how many of them failed.\n\nIt takes no state: what failed is told beside all that were created.",
+        "operationId": "count_admin_runs_admin_agent_runs_counts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          },
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Repo"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runtime",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Runtime"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "host",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Host"
+            }
+          },
+          {
+            "in": "query",
+            "name": "step_hours",
+            "required": false,
+            "schema": {
+              "default": 6,
+              "maximum": 168,
+              "minimum": 1,
+              "title": "Step Hours",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRunCounts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Count Admin Runs"
       }
     },
     "/admin/agent/runs/{job_id}": {
@@ -43565,6 +44792,91 @@
         "summary": "Delete Admin Sandbox"
       }
     },
+    "/admin/agent/sandboxes/{sandbox_id}/history": {
+      "get": {
+        "description": "Read one sandbox's newest-first lifecycle without private session content.",
+        "operationId": "get_admin_sandbox_history_admin_agent_sandboxes__sandbox_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sandbox_id",
+            "required": true,
+            "schema": {
+              "title": "Sandbox Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2048,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSandboxHistoryPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Admin Sandbox History"
+      }
+    },
     "/admin/agent/sandboxes/{sandbox_id}/restore": {
       "post": {
         "description": "Return a removed sandbox to inventory without changing its lifecycle.",
@@ -43761,91 +45073,6 @@
           }
         },
         "summary": "Stop Admin Sandbox"
-      }
-    },
-    "/admin/agent/sandboxes/{sandbox_id}/trajectory": {
-      "get": {
-        "description": "Read one sandbox's newest-first lifecycle without private session content.",
-        "operationId": "get_admin_sandbox_trajectory_admin_agent_sandboxes__sandbox_id__trajectory_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "sandbox_id",
-            "required": true,
-            "schema": {
-              "title": "Sandbox Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 2048,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Cursor"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 100,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminSandboxTrajectoryPage"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Admin Sandbox Trajectory"
       }
     },
     "/admin/agent/servers": {
@@ -44189,6 +45416,59 @@
           }
         },
         "summary": "Update Settings"
+      }
+    },
+    "/admin/agent/settings/test-alert": {
+      "post": {
+        "description": "Post one test message to the saved alert webhook and say what came back.",
+        "operationId": "post_test_alert_admin_agent_settings_test_alert_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertTestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "No alert webhook URL is saved."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many test alerts were sent in this ten-minute period or day."
+          }
+        },
+        "summary": "Post Test Alert"
       }
     },
     "/admin/agent/source-control/github-app/manifest": {
@@ -46500,13 +47780,13 @@
             }
           },
           {
-            "description": "Ask GitHub again if it just failed to list this user's repositories. Without it, that failure answers for half a minute, so that a read that waits for a listing sees it.",
+            "description": "Ask GitHub again if it just failed to list this user's repositories, or withheld some. Without it, a failure answers for half a minute, so that a read that waits for a listing sees it, and a list with some withheld for as long as a whole one.",
             "in": "query",
             "name": "retry",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Ask GitHub again if it just failed to list this user's repositories. Without it, that failure answers for half a minute, so that a read that waits for a listing sees it.",
+              "description": "Ask GitHub again if it just failed to list this user's repositories, or withheld some. Without it, a failure answers for half a minute, so that a read that waits for a listing sees it, and a list with some withheld for as long as a whole one.",
               "title": "Retry",
               "type": "boolean"
             }
@@ -51919,7 +53199,7 @@
     },
     "/v1/agent/jobs/{job_id}/thread/environment/retry": {
       "post": {
-        "description": "Retry failed preparation using the same workspace binding.",
+        "description": "Retry failed preparation using the same workspace binding.\n\nThe scripts run before the answer, which can take minutes.",
         "operationId": "retry_preparation_v1_agent_jobs__job_id__thread_environment_retry_post",
         "parameters": [
           {
@@ -51953,13 +53233,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Retry Preparation V1 Agent Jobs  Job Id  Thread Environment Retry Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EnvironmentPreparationReceipt"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "What the host answered. A client that accepts `text/event-stream` is sent, once the host is asked, a `progress` event `{\"state\": \"preparing\"}`, and then one `answer` event with the `status` and `body` of the answer."
           },
           "422": {
             "content": {
@@ -59877,6 +61160,62 @@
         "summary": "Resume Thread Queue"
       }
     },
+    "/v1/agent/threads/{thread_id}/side-chats": {
+      "get": {
+        "description": "List the side chats opened beside a conversation, archived ones too.\n\nThe task lists leave them out, and each takes a place in the conversation's sandbox until it\nis deleted.",
+        "operationId": "list_agent_side_chats_v1_agent_threads__thread_id__side_chats_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSideChatsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Agent Side Chats"
+      }
+    },
     "/v1/agent/uploads": {
       "post": {
         "description": "Stage one file for a task the owner has not submitted yet.",
@@ -61780,6 +63119,72 @@
           }
         },
         "summary": "Worker Admit Thread Sandbox Turn"
+      }
+    },
+    "/v1/agent/worker/jobs/{job_id}/sandbox/forget": {
+      "post": {
+        "description": "Forget a new chat's sandbox that was never made, so that another host may take the chat.",
+        "operationId": "worker_forget_unused_sandbox_v1_agent_worker_jobs__job_id__sandbox_forget_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerSandboxForgetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerSandboxForgetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Worker Forget Unused Sandbox"
       }
     },
     "/v1/agent/worker/jobs/{job_id}/sandbox/process": {

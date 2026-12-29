@@ -23,7 +23,7 @@ from test_shared_session_supervisor import (
 )
 
 from cloud_agent_host import resident_transport
-from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.member_setup import member_homes
 from cloud_agent_host.member_setup.member_homes import member_state_dir
@@ -277,7 +277,7 @@ def test_codex_rollout_rebase_rejects_symlink_escape_after_partial_update(
         lambda _spec, _operation_id, entry: journal_writes.append(dict(entry)),
     )
     monkeypatch.setattr(codex_member, "fork_children", lambda *_args, **_kwargs: set())
-    manager.normalize_member_files = lambda *_args, **_kwargs: None
+    manager.files.normalize_member_files = lambda *_args, **_kwargs: None
     lifecycle: list[str] = []
     fork_source = SimpleNamespace(
         native_session_id="native-source",

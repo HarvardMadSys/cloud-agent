@@ -27,7 +27,6 @@ from ..base import (
     RuntimeMCPConfig,
     SubscriptionBaseUrl,
     compat_launch,
-    first_party,
     metered_cli_url,
 )
 from ..events import (
@@ -118,6 +117,7 @@ class ClaudeCodeRuntime(AgentRuntime):
 
     name = CLAUDE_CODE.name
     binary = "claude"
+    vendor_host = "api.anthropic.com"
     definition = CLAUDE_CODE
 
     #: The ``system`` subtypes stored as milestones. An allowlist, so a counter a CLI
@@ -213,7 +213,7 @@ class ClaudeCodeRuntime(AgentRuntime):
             )
         anthropic_url = "" if subscription else self.inference_base_url(model_base_url)
         translated = isinstance(model_base_url, MessagesViaChatUrl)
-        vendor = subscription or first_party(CLAUDE_CODE.name, anthropic_url)
+        vendor = subscription or self.first_party(anthropic_url)
         # From 2.1.337 any process the session starts finds a socket and token in its
         # environment, and could put a message into the conversation that the model
         # takes for a teammate's request. An older CLI ignores the setting.

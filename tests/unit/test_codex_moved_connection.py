@@ -24,7 +24,7 @@ from tests.unit.test_shared_session_supervisor import (
     _spec,
 )
 
-from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.launch import inference
 from cloud_agent_host.member_setup.member_homes import member_state_dir
 from cloud_agent_host.member_setup.member_preparation import (
@@ -488,6 +488,7 @@ class _Sandbox(_LocalMemberShell):
         super().__init__(root)
         self.backend.base_env = dict
         self.commands = self
+        self.files.normalize_member_files = lambda *_args, **_kwargs: None  # type: ignore[method-assign]
         #: The steps in order, and each CLI as it starts.
         self.did: list[str] = []
         self.reap = "true"

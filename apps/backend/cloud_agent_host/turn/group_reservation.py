@@ -24,8 +24,8 @@ from cloud_agent_host.turn.startup_requests import (
     HandBack,
     ask_control_plane,
 )
-from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS, MIN_RESIDENT_SLOTS
+from cloud_agent_shared.log_context import bind_process
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.shared_protocol import FORK_HELPER, PLATFORM_MCP_SERVER_PREFIX
 
@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.sandbox import SandboxBackend
     from cloud_agent_host.control_plane_client import ControlPlane
     from cloud_agent_host.service.attempt_lease import Heartbeater
+    from cloud_agent_host.turn.startup_stages import StartupStages
 
 logger = get_logger("cloud_agent_host.runner")
 
@@ -226,7 +227,7 @@ def reserve_group(
     control: ControlPlane,
     heart: Heartbeater,
     host: str | None,
-    measurement: operation_profiling.Measurement | None,
+    startup: StartupStages,
 ) -> dict[str, Any]:
     """Reserve the group under this attempt's fence and check the limits it confirms."""
     requested = plan.seed_spec.reservation_fields()
@@ -240,7 +241,7 @@ def reserve_group(
             None if plan.existing else (plan.stamp.get("helper_versions") or {}).get(FORK_HELPER)
         ),
     }
-    operation_profiling.mark(measurement, "reserve")
+    startup.mark("reserve")
     try:
         reservation = ask_control_plane(
             "sandbox_reserve_retry",
@@ -255,6 +256,7 @@ def reserve_group(
         log_hidden_cause(exc, stage="reserve", job_id=plan.job.job_id, redactor=control.redactor)
         raise GroupRefused(with_reason(_NOT_RESERVED, control_plane_failure(exc))) from exc
 
+    _name_the_sandbox(plan.job, reservation, host=host)
     if any(reservation.get(key) != requested[key] for key in _CONFIRMED_LIMITS):
         raise GroupRefused(
             "Site misconfigured: the control plane did not confirm the reserved "
@@ -262,6 +264,23 @@ def reserve_group(
             "Update the control plane and host together."
         )
     return reservation
+
+
+def _name_the_sandbox(job: ClaimedJob, reservation: Mapping[str, Any], *, host: str | None) -> None:
+    """Give this process's log lines the sandbox too, and log once where the attempt runs."""
+    sandbox_id = reservation.get("sandbox_id")
+    bind_process(sandbox_id=sandbox_id)
+    logger.info(
+        "agent_attempt_placed",
+        extra={
+            "event": "agent_attempt_placed",
+            "job_id": job.job_id,
+            "attempt_id": job.attempt_id,
+            "thread_id": job.thread_id,
+            "sandbox_id": sandbox_id,
+            "host": host,
+        },
+    )
 
 
 def _sandbox_mcp_url() -> str:

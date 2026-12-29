@@ -6,9 +6,10 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { PencilIcon, TrashIcon } from '@/components/ui/icons';
 import { useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import type { AgentMemory } from '@/lib/api/agentMemory';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { SettingsGroup, SettingsLoading, SettingsRow } from './layout';
+import { SettingsGroup, SettingsLoading, SettingsRow } from '@/components/ui/SettingsRows';
 import { IconButton } from '@/components/ui/IconButton';
 
 const CONTENT_LIMIT = 240;
@@ -39,14 +40,9 @@ export function ScopeUnread({
           </ErrorText>
         }
       >
-        <button
-          type="button"
-          onClick={onRetry}
-          disabled={pending}
-          className="ui-button ui-button-secondary"
-        >
+        <Button onClick={onRetry} disabled={pending}>
           {t('settings.memory.retry')}
-        </button>
+        </Button>
       </SettingsRow>
     </SettingsGroup>
   );
@@ -97,14 +93,9 @@ export function AddMemoryForm({
         readOnly={pending}
         className="ui-focus-ring -mx-1.5 min-h-8 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-sm leading-5 text-foreground placeholder:text-muted [@media(pointer:coarse)]:min-h-11 max-md:[@media(pointer:coarse)]:text-base/5"
       />
-      <button
-        type="submit"
-        disabled={!draft.trim()}
-        aria-disabled={pending}
-        className="ui-button ui-button-secondary ui-button-held"
-      >
+      <Button type="submit" disabled={!draft.trim()} held={pending}>
         {t('settings.memory.add')}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -182,22 +173,12 @@ export function MemoryRow({
           />
         </FormField>
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <button
-            type="submit"
-            disabled={!editing.trim()}
-            aria-disabled={pending}
-            className="ui-button ui-button-secondary ui-button-held"
-          >
+          <Button type="submit" disabled={!editing.trim()} held={pending}>
             {t('settings.memory.save')}
-          </button>
-          <button
-            type="button"
-            onClick={() => onEdit(null)}
-            aria-disabled={pending}
-            className="ui-button ui-button-ghost ui-button-held"
-          >
+          </Button>
+          <Button look="ghost" onClick={() => onEdit(null)} held={pending}>
             {t('settings.memory.cancel')}
-          </button>
+          </Button>
           <span className="ml-auto text-[13px] tabular-nums text-muted">
             {t('settings.memory.limit', { count: editing.length })}
           </span>

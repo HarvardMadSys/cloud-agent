@@ -15,8 +15,9 @@ function status(
   alarm: string,
   queue: Record<string, number> = {},
   servers_to_update: string[] = [],
+  removed_servers: string[] = [],
 ): AdminQueueStatus {
-  return { alarm, queue, servers_to_update, checked_at: '2026-01-01T00:00:00Z' };
+  return { alarm, queue, servers_to_update, removed_servers, checked_at: '2026-01-01T00:00:00Z' };
 }
 afterEach(() => {
   cleanup();
@@ -80,11 +81,16 @@ describe('admin queue outage notice', () => {
       { queued: 3, unavailable: 0, storage_low: 2, running: 1 },
       '2 turns waiting for a new sandbox',
     ],
+    [
+      'queued_for_removed_host',
+      { queued: 0, unavailable: 0, host_removed: 1, running: 2 },
+      '1 turn waiting for a chat’s server that was removed',
+    ],
     ['queue_health_unavailable', {}, 'could not be read'],
   ])('says what %s means and links Servers', (alarm, queue, text) => {
     const notice = queueNoticeText(status(alarm, queue));
     expect(notice?.text).toContain(text);
-    expect(notice?.href).toBe('/admin/hosts');
+    expect(notice?.href).toBe('/admin/servers');
   });
 
   it('names the servers that turns wait for until their update', () => {
@@ -97,13 +103,25 @@ describe('admin queue outage notice', () => {
     expect(notice?.text).toBe(
       '3 turns waiting past the alert age for runner-a, runner-b. No turn starts there until the server is updated.',
     );
-    expect(notice?.href).toBe('/admin/hosts');
+    expect(notice?.href).toBe('/admin/servers');
   });
 
-  it('does not say that all turns wait while other servers run them', async () => {
-    vi.mocked(getAdminQueueStatus).mockResolvedValue(
-      status('queued_for_server_update', { queued: 1, update_outstanding: 1 }, ['runner-a']),
+  it('names the removed servers that turns wait for', () => {
+    const waiting = { queued: 0, host_removed: 3, running: 2 };
+    const text = (names: string[]) =>
+      queueNoticeText(status('queued_for_removed_host', waiting, [], names))?.text;
+    expect(text(['runner-a', 'runner-b'])).toContain(
+      '3 turns waiting for a chat’s server that was removed: runner-a, runner-b. Such a turn',
     );
+    // Their names could not be read.
+    expect(text([])).toContain('server that was removed. Such a turn');
+  });
+
+  it.each([
+    status('queued_for_server_update', { queued: 1, update_outstanding: 1 }, ['runner-a']),
+    status('queued_for_removed_host', { queued: 0, host_removed: 1 }),
+  ])('does not say that all turns wait while other servers run them', async (answer) => {
+    vi.mocked(getAdminQueueStatus).mockResolvedValue(answer);
     render(<AdminQueueNotice />);
     expect(await screen.findByText('Some turns are not starting.')).toBeVisible();
   });

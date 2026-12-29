@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 from tests.support.storage import AllCapabilities
 
 from cloud_agent.api import admin_hosts as admin_router
@@ -68,6 +69,7 @@ class FakeHostStore(AllCapabilities):
     def seed(self, host: str, *, active: bool = False, seen_minutes_ago: float = 0.0) -> None:
         seen = datetime.now(UTC) - timedelta(minutes=seen_minutes_ago)
         self.rows[host] = {
+            "settings_revision": 0,
             "host": host,
             "first_seen_at": seen,
             "last_seen_at": seen,
@@ -143,8 +145,8 @@ class FakeHostStore(AllCapabilities):
         self.recorded.append(("slots", actor_id, admin_ip))
         return "ok"
 
-    async def host_settings(self) -> dict[str, Any]:
-        return dict(self.global_settings)
+    async def host_settings(self) -> tuple[int, dict[str, Any]]:
+        return 7, dict(self.global_settings)
 
     async def set_host_settings(
         self, *, changes: dict[str, int | None], actor_id: str, admin_ip: str
@@ -214,7 +216,7 @@ def _changed(stored: dict[str, Any], changes: dict[str, int | None]) -> dict[str
 def _admin_app(store: FakeHostStore | None) -> FastAPI:
     """Mount the admin router over one store."""
     app = FastAPI()
-    app.state.storage = store
+    use_services(app, storage=store)
     app.include_router(admin_router.router)
     install_domain_errors(app)
     app.dependency_overrides[get_storage] = lambda: store
@@ -297,6 +299,7 @@ async def test_forgetting_the_active_host_is_refused(admin_client):
     response = await client.delete("/admin/agent/runner-hosts/runner-b", headers=ADMIN)
 
     assert response.status_code == 409
+    assert response.json()["detail"]["error"]["type"] == "placement_pinned"
     assert "runner-b" in store.rows
 
 
@@ -847,7 +850,7 @@ async def test_a_value_no_host_could_apply_is_not_shown_as_set(admin_client):
 
     body = (await client.get("/admin/agent/runner-hosts", headers=ADMIN)).json()
 
-    assert body["host_settings"] == {"agent_timeout_s": 900}
+    assert (body["host_settings_revision"], body["host_settings"]) == (7, {"agent_timeout_s": 900})
     assert body["hosts"][0]["settings_desired"] == {}
 
 
@@ -892,7 +895,9 @@ async def test_forgetting_resource_bound_host_returns_conflict_without_mutation(
     monkeypatch.setattr(store, "forget_runner_host", refuse)
     response = await client.delete("/admin/agent/runner-hosts/bound-host", headers=ADMIN)
     assert response.status_code == 409
-    assert "resource bound" in response.json()["detail"]
+    error = response.json()["detail"]["error"]
+    assert error["type"] == "resource_bound"
+    assert "resource bound" in error["message"]
     assert "bound-host" in store.rows
 
 

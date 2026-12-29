@@ -749,13 +749,9 @@ the downgrade changes nothing.
 The revision locks only the rows it deletes, which no request needs. It waits at
 most five seconds for each lock and fails without a change when it cannot get
 one; apply it again. The control plane being replaced serves on it until its
-replacement does, but still makes copies in that time. Once it is stopped, run
-the revision's statement again to delete those too; it can be run any number of
-times:
-
-```sql
-DELETE FROM agent_model_connection_scan_keys;
-```
+replacement does, but still makes copies in that time.
+[`0198_drop_unused_tables`](#two-unused-tables-and-four-unused-columns-are-dropped)
+deletes those with the table.
 
 Database backups made before the upgrade still hold the copies.
 
@@ -1072,6 +1068,55 @@ resource report of an updated host, so the turns that end in between keep no
 tool calls' times or resources and no processes. The turns themselves are not
 affected.
 
+### Server settings and compute defaults get a revision
+
+`0196_configuration_revisions` adds `host_settings_revision` and
+`compute_defaults_revision` on `agent_runner_policy` and `settings_revision` on
+`agent_runner_hosts`, 0 for every row. The revision changes only the catalog and
+waits at most five seconds for each table's lock. The control plane being replaced
+serves on it, and what it saves meanwhile raises none of the three. On each of its
+database connections, the first claim of an environment test or prebuild after the
+migration can fail once with `InvalidCachedStatementError`, and so can the step that
+binds a new compute server to its node. The server asks again, and the step is
+tried again from there. The downgrade drops the columns.
+
+### Sign-ups through the sign-in provider have their own limits
+
+New accounts made through the sign-in provider no longer count against the limits
+of email and phone sign-up, but against **Sign-ups through the sign-in provider per
+address**: 50 an hour and 100 a day. The defaults assume a provider that limits who
+gets an account there. If anyone can make one, lower both under
+**Admin → Settings**.
+
+### Two unused tables and four unused columns are dropped
+
+`0198_drop_unused_tables` drops what nothing reads:
+
+- `agent_native_session_edges`, one row for each Fork made by a control plane
+  built before commit `3318658e5`. `agent_session_forks` still says from which
+  native session each Fork came;
+- `agent_model_connection_scan_keys`, which held the
+  [copies of owners' model keys](#copies-of-owners-model-keys-are-deleted);
+- `goal_repair_round`, `goal_report_evidence` and `goal_report_digest` of
+  `agent_jobs`, and `slot_policy` of `agent_cloudlab_autoscaling_policy`.
+
+The rows and values are deleted for good. The downgrade puts the tables and the
+columns back, empty.
+
+A control plane built before commit `3318658e5` still writes to them, so it
+cannot serve on this revision. When replacing one, stop its writers before
+applying the revision, as
+[applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
+describes. A later one serves on it until its replacement does. Right after the
+revision, the first read of the autoscaling settings can fail, about once in each
+process, and works when repeated. An autoscaling pass reads them, and so do the
+Admin pages when they show the settings, save them, or list the saved setups.
+
+The revision changes only the catalog and locks one table in use at a time. It
+waits at most five seconds for each lock. When it cannot get one it fails, and
+what it dropped until then stays dropped; the running control plane serves in
+that state too. Apply it again to drop the rest.
+
 ### Servers keep 5 GiB free for new sandboxes
 
 The default of **Storage reserve for new sandboxes** rises from 1024 to 5120 MiB.
@@ -1099,6 +1144,40 @@ their events, so turns that wait during the upgrade, or after a rollback, are tr
 again as before. The revision changes only the catalog and waits at most five
 seconds for the table's lock. The control plane being replaced serves on it. The
 downgrade drops the column, and the events keep the reasons.
+
+### Tables for the trajectories of turns
+
+`0194_trajectory` adds `agent_records` and `agent_spans`, both empty. The revision
+waits at most five seconds for the lock of `agent_attempts`, and the control plane
+being replaced serves on it. The downgrade drops both tables.
+
+The control plane fills them as turns run, beside the events and the resource
+reports it stores as before. A worker fills them for the turns that have ended,
+those from before the update included, newest first: up to about 10,000 events every
+15 seconds, and one attempt per transaction. They take about as much space as the
+events of the same turns, so have that much free before the update. A turn that
+cannot be converted is logged as `agent_trajectory_conversion_failed` and left as it
+is until the control plane starts again. No page reads the tables yet.
+
+### Hosts report whether their loops work
+
+`0197_host_loops` adds the column `agent_runner_hosts.host_loops`, empty at first.
+It rewrites no row and waits at most five seconds for the table's lock. The control
+plane being replaced serves on it. The downgrade drops the column, and the next
+heartbeats fill it again after another upgrade.
+
+Update the control plane and the hosts in either order. An older control plane
+ignores the report, and an older host sends none, so its loops are missing from
+the [metrics](deployment-reliability.md#the-loops-of-a-host) until it is updated.
+
+Copy the two new sample alerts, `CloudAgentHostSilent` and
+`CloudAgentHostLoopFailing`, from `deploy/monitoring/prometheus-alerts.yml`. If a
+host goes back to a release without the report, its stored times stay and grow
+old, and the second alert fires. Clear them on the control plane's database:
+
+```sql
+UPDATE agent_runner_hosts SET host_loops = '{}' WHERE host = '<host>';
+```
 
 ### Records stored by earlier builds
 

@@ -23,12 +23,12 @@ import pytest
 from cloud_agent_host.container.chat_sandbox import (
     CHAT_STATE_DIR,
     CHAT_WORKDIR,
-    MEMBER_UID_BASE,
     ChatSandboxManager,
     ChatSandboxSpec,
 )
-from cloud_agent_host.container.chat_sandbox_workspace import SHARED_WORKSPACE_PERMISSIONS_SCRIPT
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import ContainerBackend
+from cloud_agent_host.container.sandbox_files import SHARED_WORKSPACE_PERMISSIONS_SCRIPT
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -69,7 +69,7 @@ def _member_pass(
         return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
 
     monkeypatch.setattr(manager.commands, "exec_capture", capture)
-    manager.normalize_member_files(
+    manager.files.normalize_member_files(
         spec, slot_id=0, user_uid=MEMBER_UID_BASE, user_gid=manager.backend.gid
     )
     ((*python, program, member, walks),) = commands

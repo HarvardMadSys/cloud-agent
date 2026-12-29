@@ -12,6 +12,7 @@ from tests.support.admin_observability import safe_title as _safe_title
 from tests.support.admin_sandboxes import member as _member, seed as _seed_sandbox
 from tests.support.agent_jobs import create_job as _create_job
 from tests.support.attempt_ledger import seed_attempt as _seed_attempt
+from tests.support.services import use_services
 from tests.support.usage import END, START, job_usage_inputs
 
 from cloud_agent.api import admin_runs
@@ -217,6 +218,7 @@ async def test_a_failed_turn_names_its_reason_and_never_its_message(
     assert (run["failure_reason"], run["failure_exit_code"]) == (reason, exit_code)
     monkeypatch.setenv("ADMIN_TOKEN", "db-admin-observation-test")
     app = FastAPI()
+    use_services(app)
     app.include_router(admin_runs.router)
     app.dependency_overrides[get_storage] = lambda: ledger_store
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -266,6 +268,7 @@ async def test_admin_metadata_routes_hide_prompt_fallback_titles(
             )
     monkeypatch.setenv("ADMIN_TOKEN", "db-admin-observation-test")
     app = FastAPI()
+    use_services(app)
     app.include_router(admin_runs.router)
     app.dependency_overrides[get_storage] = lambda: ledger_store
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -302,6 +305,7 @@ async def test_run_status_filters_exact_states_before_pagination(
             )
     monkeypatch.setenv("ADMIN_TOKEN", "db-admin-observation-test")
     app = FastAPI()
+    use_services(app)
     app.include_router(admin_runs.router)
     app.dependency_overrides[get_storage] = lambda: ledger_store
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -326,6 +330,65 @@ async def test_run_status_filters_exact_states_before_pagination(
             else:
                 pytest.fail("Run status pagination did not terminate")
             assert seen == sorted(((jobs[state], state) for state in expected), reverse=True)
+
+
+async def test_counts_are_of_the_turns_that_the_list_shows_by_when_they_were_created(
+    ledger_db, ledger_store
+):
+    created = [
+        (timedelta(0), "succeeded"),
+        (timedelta(hours=1), "failed"),
+        (timedelta(hours=1), "running"),
+        (timedelta(hours=30), "failed"),
+        (timedelta(days=2), "failed"),  # The window's end is not in it.
+    ]
+    for after, state in created:
+        job = await _create_job(ledger_store)
+        async with ledger_db.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_jobs SET state = $2, created_at = $3, "
+                "native_turn_no = CASE WHEN $2 = 'succeeded' THEN 1 END WHERE id = $1",
+                job["id"],
+                state,
+                START + after,
+            )
+    copied = await _create_job(ledger_store)
+    async with ledger_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_jobs SET created_at = $2, fork_source_job_id = $3, state = 'failed' "
+            "WHERE id = $1",
+            copied["id"],
+            START,
+            job["id"],
+        )
+    queries = ledger_store.admin_runs
+
+    async def count(step_hours, **filters):
+        window = {
+            "filters": RunFilters(**filters),
+            "since": START,
+            "until": START + timedelta(days=2),
+        }
+        found = await queries.count_runs(**window, step_hours=step_hours)
+        listed = await queries.list_runs(**window, cursor=None, limit=50)
+        assert sum(step.turns for step in found.counts) == len(listed.runs)
+        assert sum(step.failed for step in found.counts) == sum(
+            run.state == "failed" for run in listed.runs
+        )
+        return found.counts
+
+    # The window starts at 10:00, and the steps at midnight.
+    day = START.replace(hour=0)
+    for hours, expected in {
+        1: [(10, 1, 0), (11, 2, 1), (40, 1, 1)],
+        6: [(6, 3, 1), (36, 1, 1)],
+        24: [(0, 3, 1), (24, 1, 1)],
+    }.items():
+        counts = await count(hours)
+        assert [(step.since, step.turns, step.failed) for step in counts] == [
+            (day + timedelta(hours=after), turns, failed) for after, turns, failed in expected
+        ]
+    assert await count(6, user_id="nobody") == []
 
 
 async def test_run_cursor_keeps_tied_timestamps_and_the_original_filter_window(

@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.db import wait_for_lock_wait as _wait_for_lock_wait
 from tests.support.host_pool import archive_settings as _archive, enrol as _enrol
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.api import admin_compute, admin_hosts, admin_settings
@@ -44,13 +45,17 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         "/admin/agent/host-settings",
         {"settings": {"agent_timeout_s": 7200, "lease_ttl_s": None}},
         "agent.host_settings.set",
-        {"changes": {"agent_timeout_s": {"previous": 3600, "value": 7200}}},
+        {"revision": 1, "changes": {"agent_timeout_s": {"previous": 3600, "value": 7200}}},
     ),
     "settings for one server": (
         "/admin/agent/runner-hosts/runner-a/settings",
         {"settings": {"agent_timeout_s": None}},
         "agent.runner_host.set_settings",
-        {"host": "runner-a", "changes": {"agent_timeout_s": {"previous": 1800, "value": None}}},
+        {
+            "host": "runner-a",
+            "revision": 1,
+            "changes": {"agent_timeout_s": {"previous": 1800, "value": None}},
+        },
     ),
     "sandbox archive": (
         "/admin/agent/sandbox-archive-settings",
@@ -78,23 +83,27 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         {"project": "research", "duration": 12},
         "agent.compute.cloudlab_defaults.set",
         {
+            "revision": 1,
             "changes": {
                 "duration": {"previous": 4, "value": 12},
                 "project": {"previous": "", "value": "research"},
-            }
+            },
         },
     ),
     "Chameleon defaults": (
         "/admin/agent/compute-defaults/chameleon",
         {"ssh_username": "ubuntu"},
         "agent.compute.chameleon_defaults.set",
-        {"changes": {"ssh_username": {"previous": "cc", "value": "ubuntu"}}},
+        {"revision": 1, "changes": {"ssh_username": {"previous": "cc", "value": "ubuntu"}}},
     ),
     "SSH key": (
         "/admin/agent/compute-ssh-key",
         {"ssh_connection_id": "key-b"},
         "agent.compute.ssh_key.set",
-        {"changes": {"ssh_connection_id": {"previous": "key-a", "value": "key-b"}}},
+        {
+            "revision": 1,
+            "changes": {"ssh_connection_id": {"previous": "key-a", "value": "key-b"}},
+        },
     ),
     "autoscaling": (
         "/admin/agent/compute-autoscaling/cloudlab",
@@ -109,7 +118,11 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         "/admin/agent/runner-hosts/active",
         {"host": "runner-a"},
         "agent.runner_host.set_active",
-        {"old_host": None, "new_host": "runner-a"},
+        {
+            "new_host": "runner-a",
+            "revision": 1,
+            "changes": {"active_host": {"previous": None, "value": "runner-a"}},
+        },
     ),
     "agent version": (
         "/admin/agent/runtime-versions",
@@ -121,7 +134,12 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         "/admin/agent/runner-hosts/runner-a/slots",
         {"slots": 3},
         "agent.runner_host.set_slots",
-        {"host": "runner-a", "old_slots": None, "new_slots": 3, "reported": 2},
+        {
+            "host": "runner-a",
+            "revision": 1,
+            "changes": {"slots": {"previous": None, "value": 3}},
+            "reported": 2,
+        },
     ),
 }
 _EACH_CHANGE = pytest.mark.parametrize("change", _CHANGES.values(), ids=_CHANGES)
@@ -178,13 +196,13 @@ async def _admin(host_pool_db, host_pool_store, hosts, monkeypatch):
     app = FastAPI()
     for module in (admin_settings, admin_hosts, admin_compute):
         app.include_router(module.router)
-    app.state.storage = store
     secrets = ComputeSecretStore(store.compute_resources, key="compute-key-for-audit-tests" * 2)
-    app.state.compute_commands = ComputeCommands(
+    commands = ComputeCommands(
         repository=store.compute_resources,
         registry=build_registry(resolver=secrets, transport=SimpleNamespace()),
         secrets=secrets,
     )
+    use_services(app, storage=store, compute_commands=commands)
     app.dependency_overrides[verify_admin_access] = lambda: _ACTOR
     async with AsyncClient(
         transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
@@ -275,7 +293,7 @@ async def test_a_record_that_cannot_be_written_is_counted_and_the_change_kept(
             (
                 "server for new sandboxes",
                 "UPDATE agent_runner_policy SET active_host='runner-b'",
-                {"old_host": "runner-b"},
+                {"changes": {"active_host": {"previous": "runner-b", "value": "runner-a"}}},
             ),
             (
                 "agent version",
@@ -285,7 +303,7 @@ async def test_a_record_that_cannot_be_written_is_counted_and_the_change_kept(
             (
                 "turns at once",
                 "UPDATE agent_runner_hosts SET slots_desired=5, slots_total=5",
-                {"old_slots": 5, "reported": 5},
+                {"changes": {"slots": {"previous": 5, "value": 3}}, "reported": 5},
             ),
         )
     ],
@@ -316,20 +334,24 @@ async def test_the_recorded_previous_value_is_the_one_the_change_replaced(
         "CloudLab defaults",
         "Chameleon defaults",
         "SSH key",
+        "server for new sandboxes",
+        "turns at once",
     ],
 )
 async def test_saving_the_saved_values_again_records_nothing(admin, change) -> None:
     path, body, _action, _details = _CHANGES[change]
     assert (await admin.client.put(path, json=body)).status_code == 200
+    saved = await _saved(admin)
 
     again = await admin.client.put(path, json=body)
 
     assert again.status_code == 200, again.text
     assert len(await _records(admin)) == 1
+    assert await _saved(admin) == saved
 
 
 async def test_a_first_save_of_the_defaults_records_nothing(admin) -> None:
-    """The stored document changes, and no value an administrator sees does."""
+    """No value an administrator sees changes, so no revision is raised either."""
     await admin.db.execute("""UPDATE agent_settings SET "values" = "values" - 'max_attempts'""")
     await admin.db.execute("UPDATE agent_runner_policy SET compute_defaults = '{}'::jsonb")
     read = (await admin.client.get("/admin/agent/settings")).json()
@@ -346,10 +368,13 @@ async def test_a_first_save_of_the_defaults_records_nothing(admin) -> None:
     assert await admin.db.fetchval(
         "SELECT compute_defaults -> 'cloudlab' IS NOT NULL FROM agent_runner_policy"
     )
+    after = (await admin.client.get("/admin/agent/settings")).json()
+    assert after["revision"] == read["revision"]
+    assert (await admin.client.get("/admin/agent/compute-defaults/cloudlab")).json() == form
 
 
 async def test_a_secret_is_recorded_as_set_replaced_or_cleared(admin) -> None:
-    for value in ("second-password", None, "third-password"):
+    for value in ("second-password", "second-password", None, "third-password"):
         response = await admin.client.put(
             "/admin/agent/settings", json={"settings": {"serper_api_key": value}}
         )

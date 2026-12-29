@@ -29,7 +29,7 @@ from cloud_agent_shared.operation_profiling import profile_mode
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-    from cloud_agent.ports.profiling_control import ProfilingControl
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -120,11 +120,11 @@ class ProfilingControlService:
     def __init__(
         self,
         *,
-        control: ProfilingControl,
+        store: Storage,
         deployment: str,
     ) -> None:
         """Bind the service to one deployment's namespace, which never comes from a request."""
-        self._control = control
+        self._control = store.profiling_control
         self._deployment = deployment
 
     @property

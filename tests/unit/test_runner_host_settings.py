@@ -321,7 +321,7 @@ def _run_new_chat(
         "context_status": "new",
         "process_generation": 1,
     }
-    supervisor.settle_shared.return_value = {"native_session_id": "native-new"}
+    supervisor.send_step.return_value = {"native_session_id": "native-new"}
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
     stream = Mock(return_value=shared_live_attempt._TurnOutcome(0, "", [], None, None))
     monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
@@ -399,7 +399,7 @@ def test_recovered_initial_archive_imports_a_replacement_jobs_new_uploads(monkey
     assert run.supervisor.initial_archive_status.call_args.kwargs["preparation_id"] == (
         replacement.job_id
     )
-    [upload] = run.manager.import_archive.call_args_list
+    [upload] = run.manager.files.import_archive.call_args_list
     assert upload.args[1] == CHAT_UPLOADS_DIR
     assert run.finish.call_args.kwargs["base_sha"] == recovered_base
 
@@ -593,7 +593,7 @@ def test_an_existing_untrusted_sandbox_without_a_quota_is_not_warned_about(monke
             runtime=get_runtime("claude-code"),
             job=job,
             control=control,
-            heart=SimpleNamespace(),
+            heart=SimpleNamespace(cancel_requested=False),
             backend=backend,
             host="host-a",
             finish_attempt=finish,

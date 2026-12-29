@@ -5,12 +5,12 @@ locks, in order
   - agent_threads chat-1: no key update
   - agent_jobs turn-2: no key update
     agent_notification_changes turn-2 job: no key update
-  - agent_runner_hosts runner-a: no key update
   - agent_jobs turn-3: no key update
     agent_jobs turn-4: no key update
     agent_notification_changes turn-3 job: no key update
     agent_notification_changes turn-4 job: no key update
   - agent_environment_bindings #1: key share
+  - agent_runner_hosts runner-a: no key update
 
 rows
 agent_attempts turn-2-attempt-1: updated
@@ -47,8 +47,27 @@ agent_notification_changes turn-3 job: updated
 agent_notification_changes turn-4 job: updated
   terminal: false -> true
   renewed change_xid, changed_at
+agent_records turn-2-attempt-1 1: inserted
+  attempt_id: turn-2-attempt-1
+  seq: 1
+  no: 1
+  record: "open"
+  value: {"data": {"reason": "credential_unavailable"}, "kind": "event", "name": "attempt_aborted", "state": "done"}
+  now: at, stored_at
 agent_runner_hosts runner-a: updated
   slots_used: 1 -> 0
+agent_spans turn-2-attempt-1 1: inserted
+  attempt_id: turn-2-attempt-1
+  no: 1
+  kind: "event"
+  name: "attempt_aborted"
+  parent: 0
+  state: "done"
+  clock: "read"
+  facts: {}
+  opened: 1
+  ended: 1
+  now: started_at
 agent_threads chat-1: updated
   goal_state: "active" -> "paused"
   goal_pause_reason: null -> "context_lost"

@@ -15,8 +15,6 @@ from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import github_oauth, oauth
 from cloud_agent.mcp.models import AuthKind
-from cloud_agent.mcp.net_policy import EndpointRejected
-from cloud_agent.mcp.network_failure import network_failure
 from cloud_agent.mcp.registry import connection_from_row, oauth_cipher
 from cloud_agent.mcp.transports import (
     TransportError,
@@ -25,11 +23,13 @@ from cloud_agent.mcp.transports import (
     guard_target,
     named_resource_metadata,
 )
+from cloud_agent.outbound.addresses import EndpointRejected
+from cloud_agent.outbound.network_failure import network_failure
 from cloud_agent.settings import application_name
 
 if TYPE_CHECKING:
     from cloud_agent.mcp.models import McpConnection
-    from cloud_agent.mcp.net_policy import EgressPolicy
+    from cloud_agent.outbound.addresses import EgressPolicy
     from cloud_agent.ports import McpConnectionRepository
 
 logger = get_logger(__name__)
@@ -52,6 +52,10 @@ class ClientIdNeeded:
 
 class RegistrationRefused(Refused):
     """The authorization server registers no client for whoever asks."""
+
+
+class RegistrationInvalid(RegistrationRefused):
+    """It refuses something this registration asks for (RFC 7591 section 3.2.2)."""
 
 
 class SignInUnavailable(Exception):
@@ -340,28 +344,39 @@ async def _register_client(
     policy: EgressPolicy,
     base_url: str,
     connection_id: int,
-) -> oauth.ClientIdentity:
-    """Register dynamically."""
+    scopes: tuple[str, ...],
+    granted: tuple[str, ...],
+) -> tuple[oauth.ClientIdentity, tuple[str, ...]]:
+    """Register dynamically, for the scopes this sign-in asks for: an issuer may allow no other.
+
+    With the client, the scopes to ask for with it.
+    """
     if not metadata.registration_endpoint:
         raise _invalid("this authorization server has no registration endpoint")
     auth_method = oauth.choose_registration(metadata).auth_method
-    body = oauth.registration_request_body(
-        client_name=application_name(),
-        redirect_uris=[callback_url(base_url, connection_id)],
-        scopes=metadata.scopes_supported,
-        auth_method=auth_method,
-    )
-    try:
-        payload = await post_json(metadata.registration_endpoint, body, policy=policy)
-    except RegistrationRefused as exc:
-        if metadata.allows_public_clients():
-            raise
-        raise oauth.OAuthError(
-            "this server requires a registered client secret and does not allow "
-            "automatic registration. Provide a client id and secret for it.",
-            kind="client_registration_required",
-        ) from exc
-    return oauth.parse_registration_response(payload, asked_for=auth_method)
+    tries = oauth.registrable_scopes(metadata, scopes, granted)
+    for registered in tries:
+        body = oauth.registration_request_body(
+            client_name=application_name(),
+            redirect_uris=[callback_url(base_url, connection_id)],
+            scopes=registered,
+            auth_method=auth_method,
+        )
+        try:
+            payload = await post_json(metadata.registration_endpoint, body, policy=policy)
+            break
+        except RegistrationRefused as exc:
+            if isinstance(exc, RegistrationInvalid) and registered != tries[-1]:
+                continue
+            if metadata.allows_public_clients():
+                raise
+            raise oauth.OAuthError(
+                "this server requires a registered client secret and does not allow "
+                "automatic registration. Provide a client id and secret for it.",
+                kind="client_registration_required",
+            ) from exc
+    identity = oauth.parse_registration_response(payload, asked_for=auth_method)
+    return identity, registered or scopes
 
 
 def _automatic_client(row: Mapping[str, Any]) -> oauth.ClientIdentity | None:
@@ -390,15 +405,23 @@ async def _registered_client(
     policy: EgressPolicy,
     base_url: str,
     connection_id: int,
-) -> oauth.ClientIdentity:
+    scopes: tuple[str, ...],
+) -> tuple[oauth.ClientIdentity, tuple[str, ...]]:
     """A client registered for this sign-in, or the one registered before while that fails.
 
     An issuer may limit registrations, or be unable to make one now, and still know the client it
-    made before.
+    made before. With each, the scopes to ask for: the former client may be allowed no more than
+    it was granted.
     """
+    granted = tuple(row.get("scopes") or ())
     try:
         return await _register_client(
-            metadata, policy=policy, base_url=base_url, connection_id=connection_id
+            metadata,
+            policy=policy,
+            base_url=base_url,
+            connection_id=connection_id,
+            scopes=scopes,
+            granted=granted,
         )
     except (Refused, oauth.OAuthError) as exc:
         client = _automatic_client(row)
@@ -411,7 +434,7 @@ async def _registered_client(
         logger.warning(
             event, extra={"event": event, "connection_id": connection_id, "reason": str(exc)}
         )
-        return client
+        return client, oauth.scopes_granted_before(granted, scopes) or scopes
 
 
 def _resource(
@@ -440,13 +463,9 @@ def _flow(
     resource_metadata: oauth.ProtectedResourceMetadata | None,
     *,
     base_url: str,
+    scopes: tuple[str, ...],
 ) -> oauth.OAuthFlow:
     """The flow this start offers the browser."""
-    scopes = oauth.default_scopes(
-        resource_metadata,
-        chosen.metadata,
-        connection.auth.oauth.scopes if connection.auth.oauth else (),
-    )
     if chosen.managed:
         # Not every optional toolset scope in GitHub's metadata.
         scopes = ("repo", "read:org")
@@ -567,13 +586,17 @@ async def start_authorization(
             requested_client_id=client_id,
             github_client=github_client,
         )
+        scopes = oauth.scopes_to_ask_for(
+            resource_metadata, chosen.metadata, tuple(row.get("scopes") or ())
+        )
         if chosen.identity.registration == "dcr":
-            identity = await _registered_client(
+            identity, scopes = await _registered_client(
                 stored,
                 chosen.metadata,
                 policy=policy,
                 base_url=base_url,
                 connection_id=connection_id,
+                scopes=scopes,
             )
             chosen = replace(chosen, identity=identity)
     except oauth.OAuthError as exc:
@@ -582,13 +605,75 @@ async def start_authorization(
                 message=str(exc), redirect_uri=callback_url(base_url, connection_id)
             )
         raise _invalid(str(exc)) from exc
-    flow = _flow(connection, connection_id, chosen, resource_metadata, base_url=base_url)
+    flow = _flow(
+        connection, connection_id, chosen, resource_metadata, base_url=base_url, scopes=scopes
+    )
     try:
         authorization_url = flow.authorization_url()
     except oauth.OAuthError as exc:
         raise _invalid(str(exc)) from exc
     await _persist_flow(store, flow, connection, connection_id=connection_id, user_id=user_id)
     return AuthorizationStarted(authorization_url=authorization_url)
+
+
+async def ask_again_for_less(
+    store: McpConnectionRepository,
+    flow: Mapping[str, Any],
+    row: Mapping[str, Any],
+    *,
+    identity: oauth.ClientIdentity,
+    error: str,
+    policy: EgressPolicy,
+) -> str | None:
+    """Where to send the browser after the issuer refused ``flow`` for what it asked for.
+
+    ``None`` when there is nothing less to ask for, or the refusal was about something else. The
+    metadata is read again: a stored flow does not hold what the server and the issuer name.
+    """
+    connection = connection_from_row(row)
+    resource_metadata, metadata = await _discover(connection, policy=policy)
+    if not oauth.same_issuer(metadata.issuer, str(flow["issuer"])):
+        return None
+    granted = () if _moved(row, metadata.issuer) else tuple(row.get("scopes") or ())
+    asked = tuple(flow.get("scopes") or ())
+    scopes = oauth.fewer_scopes(
+        asked,
+        error=error,
+        named=oauth.scopes_to_ask_for(resource_metadata, metadata, granted),
+        granted=granted,
+        # A token with no scope would not pass at a server that names the ones it needs.
+        may_name_none=not (resource_metadata and resource_metadata.scopes_supported),
+    )
+    if scopes is None:
+        return None
+    again = oauth.OAuthFlow(
+        state=oauth.new_state(),
+        pkce=oauth.PkcePair.generate(),
+        client=identity,
+        metadata=metadata,
+        resource=str(flow["resource"]),
+        redirect_uri=str(flow["redirect_uri"]),
+        scopes=scopes,
+    )
+    authorization_url = again.authorization_url()
+    await _persist_flow(
+        store,
+        again,
+        connection,
+        connection_id=int(flow["connection_id"]),
+        user_id=str(flow["user_id"]),
+    )
+    event = "agent_mcp_scopes_refused"
+    logger.info(
+        event,
+        extra={
+            "event": event,
+            "connection_id": flow["connection_id"],
+            "error": error,
+            "left_out": " ".join(scope for scope in asked if scope not in scopes)[:500],
+        },
+    )
+    return authorization_url
 
 
 async def post_json(
@@ -611,8 +696,12 @@ async def post_json(
         reason = str(exc) if isinstance(exc, TransportError) else network_failure(exc)
         raise _invalid(f"the authorization server could not be reached: {reason}") from exc
     if reply.status >= 400:
-        refused = reply.status < 500 and reply.status != 429
-        raise (RegistrationRefused if refused else Refused)(
+        kind: type[Refused] = RegistrationRefused
+        if reply.status == 400:
+            kind = RegistrationInvalid
+        elif reply.status >= 500 or reply.status == 429:
+            kind = Refused
+        raise kind(
             "invalid",
             "invalid_request_error",
             f"the authorization server answered {reply.status} to registration",

@@ -20,9 +20,13 @@ import { loadDictionary } from '@/lib/i18n/translate';
 
 import { agentConfig, providedSource } from '@/test/connectionConfig';
 
-import { FirstRunProvider, NEW_TASK_PROMPT_ID, useFirstRun } from '../firstRun';
+import {
+  FirstRunProvider,
+  NEW_TASK_PROMPT_ID,
+  useFirstRun,
+} from '@/components/features/agents/composer/firstRun';
 import { GettingStarted } from './GettingStarted';
-import { UNDO_SKIP_MS } from '../GettingStartedSteps';
+import { UNDO_SKIP_MS } from '@/components/features/agents/composer/GettingStartedSteps';
 import { onGitHubAccessRequest } from '../githubReturn';
 
 const nav = vi.hoisted(() => ({ pathname: '/', push: vi.fn() }));

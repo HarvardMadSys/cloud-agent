@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import contextlib
 import itertools
-import random
 import threading
 import time
 from typing import TYPE_CHECKING, Any
@@ -18,8 +17,10 @@ import httpx
 from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.control_plane_client import (
     _HEARTBEAT_TIMEOUT_S,
+    EDGE_FAILURE_STATUSES,
     ControlPlane,
     _log_control_failure,
+    pause_unless,
     retry_with_backoff,
 )
 from cloud_agent_host.logging_utils import get_logger
@@ -27,6 +28,11 @@ from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from pydantic import BaseModel
+
+    from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
+    from cloud_agent_shared.contract.call import Call
 
 logger = get_logger("cloud_agent_host.runner")
 
@@ -36,11 +42,10 @@ HEARTBEAT_INTERVAL_S = 30.0
 # the remaining lease.
 _CONTROL_RETRY_INTERVAL_S = 5.0
 
-#: How often a pause between two tries looks for a Stop or a lost lease.
-_PAUSE_POLL_S = 0.1
-
 #: Answers a repeated receipt can change; anything else is the receipt refused.
-_RECEIPT_RETRY_STATUSES = frozenset({408, 502, 503, 504})
+_RECEIPT_RETRY_STATUSES = frozenset({408, 429, 502, 503, 504}) | EDGE_FAILURE_STATUSES
+#: The same of the sandbox manager, which no proxy stands in front of.
+_LIFECYCLE_RETRY_STATUSES = frozenset({408, 502, 503, 504})
 
 #: Heartbeat answers no retry can change: the worker token and its job are fixed.
 _HEARTBEAT_REFUSALS = frozenset({401, 403, 404})
@@ -50,30 +55,31 @@ _HEARTBEAT_REFUSALS = frozenset({401, 403, 404})
 _UNRENEWABLE_LEASE_S = HEARTBEAT_INTERVAL_S + _HEARTBEAT_TIMEOUT_S
 
 
-def pause_unless(seconds: float, stopped: Callable[[], bool]) -> bool:
-    """Sleep ``seconds``, or less if ``stopped`` turns true; whether it stayed false."""
-    deadline = time.monotonic() + seconds
-    while not stopped():
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return True
-        time.sleep(min(remaining, _PAUSE_POLL_S))
-    return False
-
-
-def _retry_lifecycle_receipt(
-    operation: str, job_id: str, call: Callable[[], Any], *, heart: Heartbeater
-) -> Any:
-    """Retry only idempotent lifecycle receipts, never prompt delivery.
+def _retry_lifecycle_receipt[Request: BaseModel](
+    operation: str,
+    job_id: str,
+    supervisor: SandboxManagerClient,
+    call: Call[Request, Any],
+    thread_id: str,
+    request: Request,
+    *,
+    heart: Heartbeater,
+) -> dict[str, Any]:
+    """Send ``call`` about ``thread_id``, a step that may be repeated, until it is answered.
 
     A sandbox manager that does not answer in time is busy and keeps the turn's session, so it is
     asked for one lease length. One that cannot be reached has stopped, and its session is gone:
     three tries.
+
+    Raises:
+        ValueError: ``call`` may not be repeated, as the delivery of a prompt may not.
     """
+    if not call.repeatable:
+        raise ValueError(f"{call.method} {call.path} may not be repeated")
     started = time.monotonic()
     for attempt in itertools.count(1):
         try:
-            return call()
+            return supervisor.send_step(call, thread_id, request)
         except (httpx.TransportError, httpx.HTTPStatusError, SandboxManagerError) as exc:
             status = (
                 exc.response.status_code
@@ -84,7 +90,7 @@ def _retry_lifecycle_receipt(
             )
             slow = isinstance(exc, SandboxManagerError) and exc.timed_out
             again = time.monotonic() - started < heart.ttl if slow else attempt < 3
-            if not again or (status is not None and status not in _RECEIPT_RETRY_STATUSES):
+            if not again or (status is not None and status not in _LIFECYCLE_RETRY_STATUSES):
                 raise
             if heart.lease_lost:
                 raise LeaseLost(f"lease lost while retrying {operation}") from exc
@@ -108,7 +114,7 @@ def _retry_control_receipt[Answer](
     admitted turn whose settlement it never saw is marked lost. A control plane
     that renews the lease but fails the receipt for a whole lease is given up on,
     and so, with ``ends_on_stop``, is a request whose turn the owner stops
-    meanwhile. Giving up raises the last failure. ``spread`` shortens each wait at
+    meanwhile. Giving up raises the last failure. ``spread`` varies each wait at
     random, for a request that many turns of a host repeat at once.
     """
 
@@ -118,8 +124,6 @@ def _retry_control_receipt[Answer](
         return False
 
     def pause(delay: float, exc: Exception) -> bool:
-        if spread:
-            delay *= random.uniform(0.5, 1.0)
         if not ends_on_stop:
             time.sleep(delay)
             return True
@@ -136,6 +140,7 @@ def _retry_control_receipt[Answer](
         give_up_at=lambda: time.monotonic() + heart.ttl,
         give_up=lease_lost,
         pause=pause,
+        spread=spread,
     )
 
 

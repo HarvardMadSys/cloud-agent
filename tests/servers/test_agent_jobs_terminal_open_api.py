@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -33,17 +33,17 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     store,
 )
 from tests.support.owners import account_record
+from tests.support.services import application
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import workspace as agent_workspace
-from cloud_agent.api.errors import typed_error
+from cloud_agent.application.chat_workspace import ChatWorkspace
+from cloud_agent.application.workspace_repositories import every_repository
+from cloud_agent.domain.errors import Unavailable
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.workspace import AgentTerminalSessionCreateRequest
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
-
-if TYPE_CHECKING:
-    from fastapi import HTTPException
 
 pytestmark = pytest.mark.asyncio
 
@@ -187,10 +187,10 @@ async def test_a_failed_attach_is_the_error_an_attach_answers_and_the_terminal_s
 async def test_a_failed_attach_keeps_its_own_headers_beside_the_terminals_id(
     store: FakeStorage, monkeypatch
 ):
-    def unavailable(exc: SandboxManagerError) -> HTTPException:
-        return typed_error(503, "workspace_unavailable", exc.message, **{"Retry-After": "5"})
+    def unavailable(exc: SandboxManagerError) -> Unavailable:
+        return Unavailable("workspace_unavailable", exc.message, retry_after_seconds=5)
 
-    monkeypatch.setattr(agent_workspace, "_terminal_sandbox_manager_http_error", unavailable)
+    monkeypatch.setattr(agent_workspace, "_terminal_failure", unavailable)
     _use(monkeypatch, _AttachFails())
     async with _client(store) as client:
         job_id = await _create_job(client)
@@ -346,14 +346,15 @@ async def test_an_opened_terminal_runs_with_the_chats_environment_as_a_created_o
         create_terminal=AsyncMock(return_value=_terminal_session_descriptor()),
         stream_terminal=AsyncMock(return_value=stream),
     )
-    broker.with_start_fence = lambda _count_start: broker
     bindings = SimpleNamespace(get_environment_binding=AsyncMock(return_value=bound))
     store = SimpleNamespace(
         local_accounts=SimpleNamespace(get_account=AsyncMock(return_value=account_record(_OWNER))),
         environments=bindings,
+        conversation_queries=object(),
     )
-    authorize = AsyncMock(return_value=(job, broker))
-    monkeypatch.setattr(agent_workspace, "_terminal_owner_workspace", authorize)
+    authorize = AsyncMock(return_value=ChatWorkspace("thread", broker, every_repository(job)))  # type: ignore[arg-type]
+    monkeypatch.setattr(agent_workspace, "_owned_job", AsyncMock(return_value=job))
+    monkeypatch.setattr(agent_workspace, "open_terminals", authorize)
 
     response = await agent_workspace.open_agent_job_terminal(
         "job",
@@ -477,7 +478,7 @@ async def test_a_terminals_stream_ends_once_its_owner_left_the_environments_team
     """The shell holds the team's values, so its output is a former member's no longer."""
     binding = "bound"
     job = {"environment_binding_id": binding, "thread_id": "athr_1"}
-    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+    request = SimpleNamespace(app=application())
     asked: list[Any] = []
     monkeypatch.setattr(agent_workspace, "require_terminal_repositories", AsyncMock())
     monkeypatch.setattr(

@@ -26,7 +26,7 @@ KEYS = "/admin/agent/compute-connections"
 
 def _with_ssh_keys(app) -> None:
     """Add the real SSH key entry beside the fixture's CloudLab one."""
-    commands = app.state.compute_commands
+    commands = app.state.services.compute_commands
     ssh = build_registry(resolver=AsyncMock(), transport=AsyncMock()).get("existing_ssh")
     commands.registry = ComputeProviderRegistry([*commands.registry.entries.values(), ssh])
 
@@ -57,7 +57,7 @@ async def test_a_made_key_shows_only_its_public_half_and_checks_without_host_key
     assert public_key.startswith("ssh-ed25519 ")
     assert made["configuration"]["known_hosts"] == ""
     stored = repo.connections[made["id"]]
-    private = app.state.compute_commands.secrets.decrypt(
+    private = app.state.services.compute_commands.secrets.decrypt(
         made["id"], "existing_ssh", stored["secret_ciphertext"]
     )
     loaded = serialization.load_ssh_private_key(private.encode(), password=None)

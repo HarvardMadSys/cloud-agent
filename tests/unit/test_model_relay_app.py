@@ -11,13 +11,17 @@ import pytest
 import yaml
 from httpx import ASGITransport, AsyncClient
 from tests.support.held_upstream import HeldUpstream
+from tests.support.services import started_kind, use_services
 
 from cloud_agent import app as app_module
 from cloud_agent.api import model_relay
 from cloud_agent.api._model_relay_charges import CANCEL_WAIT_S, CUT_REQUESTS_S, LAST_TRY_S
 from cloud_agent.api._model_relay_limits import ReadLane, RelayLimits
 from cloud_agent.bootstrap.lifespan import POOL_CLOSE_S
-from cloud_agent.mcp.net_policy import EgressPolicy, check_addresses
+from cloud_agent.outbound.addresses import (
+    EgressPolicy,
+    check_addresses,
+)
 from cloud_agent.tokens import mint_residency_model_token
 
 pytestmark = pytest.mark.asyncio
@@ -36,12 +40,13 @@ async def test_the_listener_owns_no_background_work_and_forwards_with_its_own_cl
     @contextlib.asynccontextmanager
     async def recording(app, **kwargs):
         seen.append(kwargs)
+        use_services(app, started_kind(**kwargs))
         yield
 
     monkeypatch.setattr(app_module, "lifespan", recording)
     relay = app_module.create_model_relay_app()
     async with relay.router.lifespan_context(relay):
-        client = relay.state.model_relay_http
+        client = relay.state.services.upstream
         # Pinned dials, no proxy from the environment, no redirects followed.
         assert client.follow_redirects is False and client.trust_env is False
         assert not client.is_closed
@@ -58,6 +63,7 @@ async def test_the_listener_ends_the_process_large_bodies_are_decoded_in(monkeyp
 
     @contextlib.asynccontextmanager
     async def nothing(app, **kwargs):
+        use_services(app, started_kind(**kwargs))
         yield
 
     monkeypatch.setattr(app_module, "lifespan", nothing)
@@ -91,12 +97,16 @@ async def test_a_request_reuses_its_connection_beside_many_held_answers():
 async def test_the_listener_contains_only_the_relay(monkeypatch):
     @contextlib.asynccontextmanager
     async def nothing(app, **kwargs):
+        use_services(app, started_kind(**kwargs))
         yield
 
     monkeypatch.setattr(app_module, "lifespan", nothing)
     relay = app_module.create_model_relay_app()
 
-    async with AsyncClient(transport=ASGITransport(app=relay), base_url="http://relay") as client:
+    async with (
+        relay.router.lifespan_context(relay),
+        AsyncClient(transport=ASGITransport(app=relay), base_url="http://relay") as client,
+    ):
         assert (await client.get("/healthz")).json() == {"status": "ok"}
         # Every other path is the relay's, and without a placeholder it answers nothing.
         for path in ("/docs", "/openapi.json", "/v1/agent/jobs", "/admin/agent/hosts", "/mcp"):
@@ -111,12 +121,16 @@ async def test_no_other_listener_serves_the_model_relay(factory, monkeypatch):
 
     @contextlib.asynccontextmanager
     async def nothing(app, **kwargs):
+        use_services(app, started_kind(**kwargs))
         yield
 
     monkeypatch.setattr(app_module, "lifespan", nothing)
     other = getattr(app_module, factory)()
     placeholder = mint_residency_model_token(thread_id="athr_1", residency_generation=1)
-    async with AsyncClient(transport=ASGITransport(app=other), base_url="http://other") as client:
+    async with (
+        other.router.lifespan_context(other),
+        AsyncClient(transport=ASGITransport(app=other), base_url="http://other") as client,
+    ):
         response = await client.post(
             "/v1/chat/completions",
             headers={"Authorization": f"Bearer {placeholder}"},

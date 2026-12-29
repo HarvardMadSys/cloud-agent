@@ -39,7 +39,19 @@ export interface ComposerDraftStore {
   subscribe: (onChange: () => void) => () => void;
 }
 
+/** Where one kind of draft is kept. */
+export interface DraftPlace {
+  key: (userId: string, threadId: string) => string;
+  storage: () => Storage;
+  /** The event that an account's drafts are forgotten, with the account as its detail. */
+  cleared: string;
+  /** The text of a draft that was saved in an older form, or null. */
+  older?: (saved: string) => string | null;
+}
+
 interface DraftEntry {
+  userId?: string;
+  place: DraftPlace;
   snapshot: ComposerDraftSnapshot;
   storageKey: string | null;
   persisted: boolean;
@@ -64,6 +76,12 @@ export function composerDraftStorageKey(userId: string, threadId: string): strin
 
 const DRAFTS_CLEARED = 'agents:composer-drafts-cleared';
 
+const TASK_DRAFTS: DraftPlace = {
+  key: composerDraftStorageKey,
+  storage: () => localStorage,
+  cleared: DRAFTS_CLEARED,
+};
+
 /**
  * Forget an account's unsent drafts as it signs out, so whoever uses this browser next does not
  * find them.
@@ -82,27 +100,36 @@ export function clearComposerDrafts(userId?: string): void {
   window.dispatchEvent(new CustomEvent(DRAFTS_CLEARED, { detail: userId }));
 }
 
-function readDraft(storageKey: string | null): {
+function isSavedDraft(draft: unknown): draft is { value: string; revision: number } {
+  return (
+    draft !== null &&
+    typeof draft === 'object' &&
+    'version' in draft &&
+    draft.version === 1 &&
+    'value' in draft &&
+    typeof draft.value === 'string' &&
+    'revision' in draft &&
+    typeof draft.revision === 'number' &&
+    Number.isSafeInteger(draft.revision) &&
+    draft.revision >= 0
+  );
+}
+
+function readDraft(
+  place: DraftPlace,
+  storageKey: string | null,
+): {
   value: string;
   revision: number;
   persisted: boolean;
 } {
   if (!storageKey) return { value: '', revision: 0, persisted: false };
   try {
-    const raw = localStorage.getItem(storageKey);
+    const raw = place.storage().getItem(storageKey);
+    const older = raw && place.older?.(raw);
+    if (older) return { value: older, revision: 0, persisted: true };
     const draft: unknown = raw ? JSON.parse(raw) : null;
-    if (
-      draft &&
-      typeof draft === 'object' &&
-      'version' in draft &&
-      draft.version === 1 &&
-      'value' in draft &&
-      typeof draft.value === 'string' &&
-      'revision' in draft &&
-      typeof draft.revision === 'number' &&
-      Number.isSafeInteger(draft.revision) &&
-      draft.revision >= 0
-    ) {
+    if (isSavedDraft(draft)) {
       return { value: draft.value, revision: draft.revision, persisted: true };
     }
     return { value: '', revision: 0, persisted: true };
@@ -112,9 +139,9 @@ function readDraft(storageKey: string | null): {
 }
 
 /** Whether a draft that was saved is no longer stored. */
-function draftCleared(storageKey: string): boolean {
+function draftCleared(place: DraftPlace, storageKey: string): boolean {
   try {
-    return localStorage.getItem(storageKey) === null;
+    return place.storage().getItem(storageKey) === null;
   } catch {
     return false;
   }
@@ -125,7 +152,7 @@ function persist(entry: DraftEntry): void {
   try {
     // Keep the revision even when empty: an older request must not clear a new
     // draft that happens to have the same text after this composer remounts.
-    localStorage.setItem(
+    entry.place.storage().setItem(
       entry.storageKey,
       JSON.stringify({
         version: 1,
@@ -148,8 +175,9 @@ export function updateStoredComposerDraft(
   update: (value: string) => string,
 ): void {
   const storageKey = composerDraftStorageKey(userId, threadId);
-  const stored = readDraft(storageKey);
+  const stored = readDraft(TASK_DRAFTS, storageKey);
   persist({
+    place: TASK_DRAFTS,
     storageKey,
     snapshot: { scope: storageKey, value: update(stored.value), revision: stored.revision + 1 },
     persisted: stored.persisted,
@@ -162,7 +190,7 @@ export function updateStoredComposerDraft(
  * send, stays as it is.
  */
 export function offerComposerDraft(userId: string, threadId: string, text: string): void {
-  if (draftCleared(composerDraftStorageKey(userId, threadId)))
+  if (draftCleared(TASK_DRAFTS, composerDraftStorageKey(userId, threadId)))
     updateStoredComposerDraft(userId, threadId, () => text);
 }
 
@@ -177,6 +205,8 @@ const mountedComposers = new Set<
 interface ComposerDraftOptions {
   userId?: string;
   threadId: string;
+  /** The drafts of tasks, unless it says otherwise. */
+  place?: DraftPlace;
   /**
    * The draft shown is gone: it went with a send made by a composer since left, or its account
    * signed out.
@@ -228,6 +258,7 @@ export function useDraftTextBox(
 export function useComposerDraftStore({
   userId,
   threadId,
+  place = TASK_DRAFTS,
   onSentElsewhere,
 }: ComposerDraftOptions): ComposerDraftStore {
   const entries = useRef(new Map<string, DraftEntry>());
@@ -241,7 +272,8 @@ export function useComposerDraftStore({
       listeners.current.delete(onChange);
     };
   }, []);
-  const storageKey = userId ? composerDraftStorageKey(userId, threadId) : null;
+  const storageKey = userId ? place.key(userId, threadId) : null;
+  const { cleared } = place;
   const scope = storageKey ?? `anonymous:${encodeURIComponent(threadId)}`;
   const activeScope = useRef(scope);
   activeScope.current = scope;
@@ -270,7 +302,7 @@ export function useComposerDraftStore({
     // then holds a newer one.
     const current = entries.current.get(activeScope.current);
     if (current?.storageKey) {
-      const saved = readDraft(current.storageKey);
+      const saved = readDraft(current.place, current.storageKey);
       if (saved.persisted && saved.revision > current.snapshot.revision) {
         const sentElsewhere = saved.value === '' && current.snapshot.value !== '';
         current.snapshot = {
@@ -292,10 +324,9 @@ export function useComposerDraftStore({
     const forget = (event: Event) => {
       const { detail } = event as CustomEvent<unknown>;
       if (typeof detail !== 'string') return;
-      const prefix = draftKeyPrefix(detail);
       let shown = false;
       for (const entry of entries.current.values()) {
-        if (!entry.storageKey?.startsWith(prefix)) continue;
+        if (entry.userId !== detail) continue;
         const { scope, revision } = entry.snapshot;
         entry.snapshot = { scope, value: '', revision: revision + 1 };
         entry.held = null;
@@ -305,13 +336,15 @@ export function useComposerDraftStore({
       rerender();
       onSentElsewhereRef.current?.();
     };
-    window.addEventListener(DRAFTS_CLEARED, forget);
-    return () => window.removeEventListener(DRAFTS_CLEARED, forget);
-  }, [rerender]);
+    window.addEventListener(cleared, forget);
+    return () => window.removeEventListener(cleared, forget);
+  }, [cleared, rerender]);
 
   if (!entries.current.has(scope)) {
-    const saved = readDraft(storageKey);
+    const saved = readDraft(place, storageKey);
     entries.current.set(scope, {
+      userId,
+      place,
       snapshot: { scope, value: saved.value, revision: saved.revision },
       storageKey,
       persisted: saved.persisted,
@@ -346,7 +379,7 @@ export function useComposerDraftStore({
       if (!current || !unchanged) return;
 
       if (current.persisted && current.storageKey) {
-        const saved = readDraft(current.storageKey);
+        const saved = readDraft(current.place, current.storageKey);
         // Another composer or browser tab may have edited this draft meanwhile. Its stored revision
         // wins.
         if (saved.persisted && (saved.revision !== sent.revision || saved.value !== sent.value)) {
@@ -385,7 +418,12 @@ export function useComposerDraftStore({
       if (current?.held !== sent) return;
       current.held = null;
       // Signed out since, by a page this composer was no longer on to hear it.
-      if (current.persisted && current.storageKey && draftCleared(current.storageKey)) return;
+      if (
+        current.persisted &&
+        current.storageKey &&
+        draftCleared(current.place, current.storageKey)
+      )
+        return;
       const typed = current.snapshot.value;
       current.snapshot = {
         scope: sent.scope,

@@ -40,12 +40,10 @@ from tests.support.sandbox_manager_stand_ins import (
 from cloud_agent.schemas.hosts import RetainedSandboxStop
 from cloud_agent.schemas.resources import WorkerResourcesRequest
 from cloud_agent_host import sandbox_manager as sandbox_manager_mod
-from cloud_agent_host.container.chat_sandbox import (
-    ACTIVATION_TMPFS,
-    ChatSandboxManager,
-)
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.chat_sandbox_members import _RetainedExecProcess
 from cloud_agent_host.container.chat_sandbox_models import (
+    ACTIVATION_TMPFS,
     ChatSandboxInspection,
     ChatSandboxStatus,
 )
@@ -60,7 +58,7 @@ from cloud_agent_host.drivers import TurnResult
 from cloud_agent_host.environment_tests import environment_run_spec
 from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.manager_api import archives as archives_mod, workspaces as workspaces_mod
-from cloud_agent_host.manager_api.models import SharedIdleStopRequest, SharedTurnRequest
+from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.manager_api.terminal_manager import (
     MAX_TERMINAL_SESSIONS_PER_WORKSPACE,
     _TerminalManager,
@@ -73,9 +71,7 @@ from cloud_agent_host.resident_transport import ResidentLaunch
 from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
-from cloud_agent_host.supervisor.group_archive_policy import (
-    ControllerArchivePolicy,
-)
+from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
 from cloud_agent_host.terminal_session import (
     MAX_TERMINAL_BUFFER_BYTES,
@@ -84,6 +80,7 @@ from cloud_agent_host.terminal_session import (
     _TerminalSession,
 )
 from cloud_agent_host.workspace_git import run_git
+from cloud_agent_shared.contract.manager_members import SharedIdleStopRequest
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 
 pytestmark = pytest.mark.usefixtures("no_docker_daemon")
@@ -1024,7 +1021,7 @@ def _runner_client(app) -> SandboxManagerClient:
                 )
             return httpx.Response(
                 answered.status_code,
-                headers={"content-type": answered.headers.get("content-type", "")},
+                headers=answered.headers,
                 content=answered.content,
             )
 
@@ -1059,7 +1056,7 @@ def test_runner_github_credential_survives_sandbox_manager_roundtrip_without_ent
     launches = []
 
     class RecordingSupervisor(SharedSupervisor):
-        def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
+        def ensure_resident(self, thread_id, token, launch, **_options):
             launches.append(launch)
             return session_descriptor(thread_id)
 
@@ -1092,7 +1089,7 @@ def test_a_runtime_refusal_reaches_the_runner_in_the_runtimes_own_words(refusal)
     """Regression: a refused resident launch read as an opaque platform failure."""
 
     class _RefusingSupervisor(SharedSupervisor):
-        def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
+        def ensure_resident(self, thread_id, token, launch, **_options):
             raise refusal
 
     client = _runner_client(manager_app(_RefusingSupervisor()))
@@ -1110,7 +1107,7 @@ def test_an_unexpected_sandbox_manager_failure_names_its_type_and_route_but_not_
     """A failure no route anticipated still answers a body the runner can read."""
 
     class _CrashingSupervisor(SharedSupervisor):
-        def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
+        def ensure_resident(self, thread_id, token, launch, **_options):
             raise OSError(24, "Too many open files", "/var/lib/agent/private-state")
 
     client = _runner_client(manager_app(_CrashingSupervisor()))
@@ -1158,7 +1155,7 @@ async def test_the_sandbox_manager_launches_tools_through_its_hosts_own_mcp_rela
     launches: list[ResidentLaunch] = []
 
     class _RecordingSupervisor(SharedSupervisor):
-        def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
+        def ensure_resident(self, thread_id, token, launch, **_options):
             launches.append(launch)
             return session_descriptor(thread_id)
 
@@ -1186,30 +1183,6 @@ async def test_the_sandbox_manager_launches_tools_through_its_hosts_own_mcp_rela
     assert tools.mcp_base_url == "http://agent-mcp:8000"
     assert tools.mcp_credential == "mcp-token"
     assert plain.mcp_base_url == ""
-
-
-def test_a_crash_an_older_sandbox_manager_answers_as_plain_text_still_names_the_call():
-    """A sandbox manager without the JSON answer, mid-rollout, still yields a findable error."""
-    client = SandboxManagerClient("http://sandbox_manager", "sandbox-manager-secret")
-    client._client.close()
-    client._client = httpx.Client(
-        transport=httpx.MockTransport(
-            lambda _request: httpx.Response(500, text="Internal Server Error")
-        )
-    )
-    try:
-        with pytest.raises(SandboxManagerError) as raised:
-            client.settle_shared(
-                "athr_source", token="lease", job_id="ajob_source", context_status="new"
-            )
-    finally:
-        client.close()
-
-    assert raised.value.status_code == 500
-    assert str(raised.value) == (
-        "shared Session Supervisor rejected the lifecycle transition (settle): "
-        "HTTP 500 Internal Server Error"
-    )
 
 
 @pytest.mark.asyncio

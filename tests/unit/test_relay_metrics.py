@@ -29,6 +29,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from prometheus_client.parser import text_string_to_metric_families
 from tests.servers.test_model_relay import _Store as ModelStore
+from tests.support.services import started_kind, use_services
 from tests.unit.test_metrics import _loops, _reading, _Source as DeploymentSource
 
 from cloud_agent import app as app_module, metrics
@@ -59,6 +60,7 @@ API_ONLY_METRICS = {
     "cloud_agent_turns_finished",
     "cloud_agent_host_slots_total",
     "cloud_agent_host_slots_used",
+    "cloud_agent_host_loop_last_success_timestamp_seconds",
     "cloud_agent_background_loop_up",
     "cloud_agent_background_loop_restarts",
     "cloud_agent_background_loop_last_success_timestamp_seconds",
@@ -107,8 +109,8 @@ class _Relay:
             install(app, **{**kwargs, "host": "127.0.0.1", "port": port})
 
         @asynccontextmanager
-        async def lifespan(app: Any, **_kwargs: Any):
-            app.state.storage = SimpleNamespace(metrics=self.source)
+        async def lifespan(app: Any, **kwargs: Any):
+            use_services(app, started_kind(**kwargs), storage=SimpleNamespace(metrics=self.source))
             yield
             self.closed_with_port_open.append(_answers(port))
 
@@ -184,9 +186,13 @@ async def test_only_the_api_serves_the_queue_the_hosts_and_the_loops(
     install = metrics.install_metrics
 
     @asynccontextmanager
-    async def lifespan(app: Any, **_kwargs: Any):
-        app.state.storage = SimpleNamespace(metrics=DeploymentSource(_reading()))
-        app.state.background_loops = _loops(LoopState("settings_task", True, 0))
+    async def lifespan(app: Any, **kwargs: Any):
+        use_services(
+            app,
+            started_kind(**kwargs),
+            storage=SimpleNamespace(metrics=DeploymentSource(_reading())),
+            background_loops=_loops(LoopState("settings_task", True, 0)),
+        )
         yield
 
     monkeypatch.setattr(
@@ -259,6 +265,7 @@ _SERVED = """
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
+from tests.support.services import started_kind, use_services
 from tests.unit.test_relay_metrics import _Source
 
 from cloud_agent import app as app_module, metrics
@@ -270,8 +277,8 @@ metrics.install_metrics = lambda app, **kwargs: install(
 
 
 @asynccontextmanager
-async def lifespan(app, **_kwargs):
-    app.state.storage = SimpleNamespace(metrics=_Source())
+async def lifespan(app, **kwargs):
+    use_services(app, started_kind(**kwargs), storage=SimpleNamespace(metrics=_Source()))
     yield
 
 

@@ -3,21 +3,21 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import Depends, HTTPException, Query
 
 from cloud_agent.api._admin_router import admin_router
-from cloud_agent.api.deps import get_storage, require_store
+from cloud_agent.api.deps import get_required_storage
 from cloud_agent.domain.audit import (
     PEOPLE,
     AuditCategory,
+    AuditKind,
     actions_in,
     actor_account_id,
     actor_token_id,
     audit_action,
 )
-from cloud_agent.ports import AuditLogQueries  # noqa: TC001 — FastAPI resolves this at runtime.
 from cloud_agent.schemas._datetimes import (
     UtcDatetime,  # noqa: TC001 — FastAPI resolves this at runtime.
 )
@@ -29,24 +29,14 @@ from cloud_agent.schemas.audit import (
 )
 from cloud_agent_shared.storable_fields import DbBigint
 
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
+
 MAX_PAGE = 100
 
 FAILURE_WINDOW = timedelta(days=7)
 
 MAX_TEXT = 200
-
-
-class _AdminAuditStorage(Protocol):
-    """The one capability this module reaches the storage layer for."""
-
-    audit_log: AuditLogQueries
-
-
-def get_audit_log_queries(
-    store: _AdminAuditStorage | None = Depends(get_storage),
-) -> AuditLogQueries:
-    """Expose only the audit trail's read to this route."""
-    return require_store(store).audit_log
 
 
 router = admin_router("/admin/agent/audit-log")
@@ -55,6 +45,13 @@ router = admin_router("/admin/agent/audit-log")
 def _text(value: str | None) -> str | None:
     """A text filter as typed, or ``None`` for one left blank."""
     return (value or "").strip() or None
+
+
+def _actions(category: AuditCategory | None, kind: AuditKind | None) -> tuple[str, ...]:
+    """The actions two filters leave; none narrows nothing, and no match is a name no row has."""
+    if category is None and kind is None:
+        return ()
+    return actions_in(category, kind) or ("",)
 
 
 def _actor_token(row: dict[str, Any]) -> AuditActorToken | None:
@@ -106,6 +103,13 @@ def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
 @router.get("", response_model=AdminAuditLogResponse)
 async def list_admin_audit_log(
     category: AuditCategory | None = None,
+    kind: AuditKind | None = Query(
+        None,
+        description=(
+            "Only actions of this kind: ``change`` leaves out those that only opened someone's "
+            "data, ``access``, and accounts changing themselves, ``self_service``."
+        ),
+    ),
     actors: Literal["people", "all"] = Query(
         "people",
         description=(
@@ -153,7 +157,7 @@ async def list_admin_audit_log(
     ),
     before: DbBigint | None = Query(None, ge=1, description="Return entries older than this id."),
     limit: int = Query(50, ge=1, le=MAX_PAGE),
-    queries: AuditLogQueries = Depends(get_audit_log_queries),
+    store: Storage = Depends(get_required_storage),
 ) -> AdminAuditLogResponse:
     """Return recorded actions, newest first, a page at a time."""
     if (target_type is None) != (target_id is None):
@@ -162,8 +166,8 @@ async def list_admin_audit_log(
         )
     if since is not None and until is not None and since >= until:
         raise HTTPException(status_code=422, detail="since must be before until.")
-    rows = await queries.list_admin_actions(
-        actions=actions_in(category) if category is not None else (),
+    rows = await store.audit_log.list_admin_actions(
+        actions=_actions(category, kind),
         actor_types=PEOPLE if actors == "people" else (),
         subject_user_id=user,
         target=(target_type, target_id) if target_type and target_id else None,
@@ -178,7 +182,9 @@ async def list_admin_audit_log(
         limit=limit + 1,
     )
     page = rows[:limit]
-    failures, latest = await queries.write_failures_since(datetime.now(UTC) - FAILURE_WINDOW)
+    failures, latest = await store.audit_log.write_failures_since(
+        datetime.now(UTC) - FAILURE_WINDOW
+    )
     return AdminAuditLogResponse(
         entries=[_entry(row) for row in page],
         next_before=page[-1]["id"] if len(rows) > limit else None,

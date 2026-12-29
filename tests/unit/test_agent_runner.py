@@ -27,7 +27,7 @@ from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.service import attempt_lease, host_capabilities, host_service
+from cloud_agent_host.service import host_capabilities, host_service
 from cloud_agent_host.turn import (
     group_reservation,
     run_failure,
@@ -321,6 +321,7 @@ def _run_shared_boundary_case(
     thread_sandbox=None,
     heart=None,
     job_changes=None,
+    startup=None,
 ):
     backend = ContainerBackend(image="img")
     monkeypatch.setattr(backend, "version_stamp", _stamp)
@@ -379,7 +380,7 @@ def _run_shared_boundary_case(
 
     supervisor.acquire_shared.side_effect = acquire_shared
     supervisor.ensure_shared_resident.side_effect = ensure_shared_resident
-    supervisor.settle_shared.return_value = {"native_session_id": observed_session_id}
+    supervisor.send_step.return_value = {"native_session_id": observed_session_id}
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
     monkeypatch.setattr(
         shared_live_attempt,
@@ -405,6 +406,7 @@ def _run_shared_boundary_case(
         host="host-a",
         finish_attempt=finish,
         measurement=measurement,
+        startup=startup,
     )
 
     return result, control, supervisor, finish
@@ -726,7 +728,7 @@ def test_settled_success_survives_a_failed_completion_event_upload(
     )
 
     assert result == expected_code
-    supervisor.settle_shared.assert_called_once()
+    supervisor.send_step.assert_called_once()
     control.settle_chat_sandbox.assert_called_once()
     assert control.record_chat_process.call_args.kwargs["residency_generation"] == 11
     assert control.admit_chat_turn.call_args.kwargs["residency_generation"] == 11
@@ -779,7 +781,7 @@ def test_a_settled_turn_is_never_reported_failed_because_its_finish_was(
     )
 
     assert result == expected_code
-    supervisor.settle_shared.assert_called_once()
+    supervisor.send_step.assert_called_once()
     control.settle_chat_sandbox.assert_called_once()
     supervisor.abandon_shared.assert_not_called()
     control.abandon_chat_sandbox.assert_not_called()
@@ -906,7 +908,7 @@ def test_lost_lifecycle_ack_recovers_without_repeating_the_agent_turn(monkeypatc
         if stage == "admission":
             control.admit_chat_turn.side_effect = [httpx.ReadTimeout("ack lost"), None]
         elif stage == "supervisor_settle":
-            supervisor.settle_shared.side_effect = [
+            supervisor.send_step.side_effect = [
                 sandbox_manager_client.SandboxManagerError(503, "ack lost"),
                 {"native_session_id": "native-existing"},
             ]
@@ -919,33 +921,12 @@ def test_lost_lifecycle_ack_recovers_without_repeating_the_agent_turn(monkeypatc
     assert result == 0
     stream.assert_called_once()
     assert control.admit_chat_turn.call_count == (2 if stage == "admission" else 1)
-    assert supervisor.settle_shared.call_count == (2 if stage == "supervisor_settle" else 1)
+    assert supervisor.send_step.call_count == (2 if stage == "supervisor_settle" else 1)
     assert control.settle_chat_sandbox.call_count == (2 if stage == "control_settle" else 1)
     supervisor.abandon_shared.assert_not_called()
     control.abandon_chat_sandbox.assert_not_called()
     finish.assert_called_once()
     assert finish.call_args.args[0] == "succeeded"
-
-
-@pytest.mark.parametrize("status", [409, 503])
-def test_receipt_retry_is_bounded_and_does_not_retry_rejected_fences(monkeypatch, status):
-
-    sleep = Mock()
-    monkeypatch.setattr(time, "sleep", sleep)
-    error = sandbox_manager_client.SandboxManagerError(status, "rejected")
-    request = Mock(side_effect=error)
-    with pytest.raises(sandbox_manager_client.SandboxManagerError):
-        attempt_lease._retry_lifecycle_receipt("settle", "ajob", request, heart=Mock(lease_lost=0))
-    assert request.call_count == (3 if status == 503 else 1)
-    assert sleep.call_count == (2 if status == 503 else 0)
-
-
-def test_control_lease_rejection_never_retries_settlement(monkeypatch):
-
-    request = Mock(side_effect=LeaseLost("superseded"))
-    with pytest.raises(LeaseLost):
-        attempt_lease._retry_lifecycle_receipt("settle", "ajob", request, heart=Mock(lease_lost=0))
-    request.assert_called_once()
 
 
 @pytest.mark.parametrize("stage", ["control_settle"])
@@ -972,7 +953,7 @@ def test_a_control_plane_restart_at_the_turn_boundary_does_not_fail_the_turn(mon
 
     assert result == 0
     assert [call.args[0] for call in finish.call_args_list] == ["succeeded"]
-    supervisor.settle_shared.assert_called_once()
+    supervisor.send_step.assert_called_once()
     supervisor.abandon_shared.assert_not_called()
     control.abandon_chat_sandbox.assert_not_called()
     assert len(tries) > 3 and tries[-1] >= 30
@@ -1012,7 +993,7 @@ def test_a_settlement_the_control_plane_never_records_keeps_the_sandboxs_session
         monkeypatch, 0, None, "claude-code", configure=configure, heart=Heart()
     )
 
-    supervisor.settle_shared.assert_called_once()
+    supervisor.send_step.assert_called_once()
     supervisor.abandon_shared.assert_not_called()
     assert max(clock.sleeps) == control_plane_client._RETRY_MAX_DELAY_S
     if lease_runs_out:
@@ -1048,7 +1029,7 @@ def test_native_failure_preserves_only_a_verified_turn_boundary(
     assert result == (0 if code == 130 else 1)
     assert finish.call_args.args[0] == ("cancelled" if code == 130 else "failed")
     if preserved:
-        supervisor.settle_shared.assert_called_once()
+        supervisor.send_step.assert_called_once()
         control.settle_chat_sandbox.assert_called_once()
         assert (
             control.settle_chat_sandbox.call_args.kwargs["native_session_id"] == "native-existing"
@@ -1056,7 +1037,7 @@ def test_native_failure_preserves_only_a_verified_turn_boundary(
         supervisor.abandon_shared.assert_not_called()
         control.abandon_chat_sandbox.assert_not_called()
     else:
-        supervisor.settle_shared.assert_not_called()
+        supervisor.send_step.assert_not_called()
         control.settle_chat_sandbox.assert_not_called()
         assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is True
 
@@ -1116,7 +1097,7 @@ def test_shared_runner_never_persists_a_different_session_returned_by_the_sandbo
     assert result == 2
     assert finish.call_args.args[0] == "failed"
     assert finish.call_args.args[1] == run_failure.UNEXPECTED
-    supervisor.settle_shared.assert_called_once()
+    supervisor.send_step.assert_called_once()
     control.settle_chat_sandbox.assert_not_called()
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is True
 
@@ -1550,6 +1531,7 @@ def test_startup_measurement_records_every_runner_stage(monkeypatch, caplog, tmp
         "sandbox_running",
         "terminal_suspend",
         "native_workspace_resume",
+        "uploads",
         "runtime_preflight",
         "agent_network",
         "terminal_resume",

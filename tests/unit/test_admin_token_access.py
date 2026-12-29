@@ -23,6 +23,7 @@ import pytest_asyncio
 from fastapi import Depends, FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import use_session_secret
+from tests.support.services import use_services
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.tokens import admin_token_hash, new_admin_token
@@ -126,8 +127,7 @@ def _env(monkeypatch):
 async def door():
     tokens = FakeTokens()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(admin_tokens=tokens)
-    app.state.owners = Owners()
+    use_services(app, storage=SimpleNamespace(admin_tokens=tokens), owners=Owners())
 
     @app.get("/admin/agent/runner-hosts")
     async def hosts(actor: str = Depends(verify_admin_access)) -> dict[str, str]:
@@ -244,7 +244,7 @@ async def test_a_revoked_token_is_refused(door) -> None:
 
 async def test_a_token_whose_owner_is_no_longer_an_administrator_is_refused(door) -> None:
     secret = door.tokens.add()
-    door.app.state.owners.permissions[OWNER] = ["agent.use"]
+    door.app.state.services.owners.permissions[OWNER] = ["agent.use"]
 
     response = await door.client.get("/admin/agent/runner-hosts", headers=_bearer(secret))
 
@@ -280,7 +280,7 @@ async def test_a_malformed_token_is_refused_without_a_lookup(door) -> None:
 
 async def test_without_a_store_a_token_cannot_be_checked(door) -> None:
     secret = door.tokens.add()
-    door.app.state.storage = SimpleNamespace()
+    use_services(door.app, storage=SimpleNamespace())
 
     response = await door.client.get("/admin/agent/runner-hosts", headers=_bearer(secret))
 
@@ -371,7 +371,7 @@ async def test_every_write_with_the_shared_token_is_alerted(door, caplog) -> Non
 async def test_a_server_setup_with_the_shared_token_is_recorded_once(door, caplog) -> None:
     """The edge asks first, and the route confirms its caller before the body and again after."""
     caplog.set_level(logging.WARNING, logger="cloud_agent.api.admin_token_access")
-    door.app.state.compute_commands = object()
+    use_services(door.app, compute_commands=object())
     door.app.include_router(admin_compute.router)
     path = "/admin/agent/compute-deployment-profiles"
 
@@ -481,7 +481,7 @@ async def test_an_address_no_client_owns_is_told_apart_by_user_agent(
 
 
 async def test_without_a_store_the_shared_token_still_works(door) -> None:
-    door.app.state.storage = None
+    use_services(door.app, storage=None)
 
     response = await door.client.get("/admin/agent/runner-hosts", headers=_bearer(SHARED))
 

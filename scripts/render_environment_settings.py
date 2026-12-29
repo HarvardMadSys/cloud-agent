@@ -2,7 +2,7 @@
 
 Two tables sit between markers and are generated:
 
-- the saved settings an environment variable imports, from ``cloud_agent/settings.py``: the
+- the saved settings an environment variable imports, from ``cloud_agent/settings_pages/``: the
   variable, the admin group and label, the default and the values accepted;
 - the host settings, from ``cloud_agent_shared/host_settings.py``: the variable, label, default,
   range and description.
@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cloud_agent.settings import GENERATED_ON_FIRST_START, SETTINGS
+from cloud_agent.settings_pages.tab_categories import TAB_CATEGORIES
 from cloud_agent_shared.host_settings import HOST_SETTINGS, HostSetting
 
 if TYPE_CHECKING:
@@ -91,7 +92,7 @@ def _saved_row(setting: Setting) -> str:
     return _table_row(
         (
             f"`{setting.env}`",
-            setting.category,
+            TAB_CATEGORIES[setting.key],
             setting.label,
             _saved_default(setting),
             _saved_accepts(setting),
@@ -102,7 +103,8 @@ def _saved_row(setting: Setting) -> str:
 def saved_settings_table() -> str:
     """The generated saved settings block, markers included."""
     imported = sorted(
-        (setting for setting in SETTINGS if setting.env), key=lambda s: (s.category, s.env or "")
+        (setting for setting in SETTINGS if setting.env),
+        key=lambda s: (TAB_CATEGORIES[s.key], s.env or ""),
     )
     rows = [
         SAVED_BEGIN,

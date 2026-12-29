@@ -49,6 +49,7 @@ from cloud_agent_host.runtimes import (
 from cloud_agent_host.runtimes.unreadable import unreadable_text
 from cloud_agent_host.stream_deltas import DeltaBatcher, StreamDelta
 from cloud_agent_shared.event_payloads import parsed_cli_line, subagent_owned
+from cloud_agent_shared.log_context import LogIds
 from cloud_agent_shared.secret_redaction import SecretRedactor
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
@@ -353,6 +354,9 @@ class LaunchContext:
     provided: bool = False
     #: Every value this launch brings into the sandbox, masked in quoted diagnostics.
     secrets: dict[str, str] = field(default_factory=dict, repr=False)
+    #: The conversation and the sandbox, for the log lines of threads that last as long as the
+    #: process. Never a turn's ids: the process serves many.
+    log_ids: LogIds = field(default_factory=LogIds)
 
 
 class CommandsLeft(Enum):

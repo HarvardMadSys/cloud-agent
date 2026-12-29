@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent.api import compute_registration
 from cloud_agent.application.compute_resources import ComputeCommands
@@ -36,15 +37,15 @@ class Registrations:
         return self.outcome
 
 
-def client_for(outcome: str | None) -> tuple[AsyncClient, Registrations]:
-    registrations = Registrations(outcome or "invalid")
+def client_for(outcome: str) -> tuple[AsyncClient, Registrations]:
+    registrations = Registrations(outcome)
     app = FastAPI()
-    if outcome is not None:
-        app.state.compute_commands = ComputeCommands(
-            repository=registrations,  # type: ignore[arg-type]
-            registry=SimpleNamespace(),  # type: ignore[arg-type]
-            secrets=SimpleNamespace(),  # type: ignore[arg-type]
-        )
+    commands = ComputeCommands(
+        repository=registrations,  # type: ignore[arg-type]
+        registry=SimpleNamespace(),  # type: ignore[arg-type]
+        secrets=SimpleNamespace(),  # type: ignore[arg-type]
+    )
+    use_services(app, compute_commands=commands)
     app.include_router(compute_registration.router)
     return AsyncClient(transport=ASGITransport(app=app), base_url="https://test"), registrations
 
@@ -93,11 +94,3 @@ async def test_malformed_requests_are_refused_without_echoing_the_token(body):
     assert response.status_code == 422
     assert TOKEN not in response.text
     assert registrations.calls == []
-
-
-@pytest.mark.asyncio
-async def test_without_compute_management_the_endpoint_is_unavailable():
-    client, _ = client_for(None)
-    async with client:
-        response = await client.post(PATH, json={"token": TOKEN, "host_keys": [KEY]})
-    assert response.status_code == 503

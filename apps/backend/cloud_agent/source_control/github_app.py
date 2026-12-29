@@ -23,14 +23,21 @@ import httpx
 import jwt
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
-from cloud_agent.domain.source_control import is_ref_name
+from cloud_agent.domain.source_control import github_api_url_is_usable, is_ref_name
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
 from cloud_agent.settings import SETTINGS_BY_KEY, number_setting
 from cloud_agent.source_control.github_cache import RepositoryCache
+from cloud_agent.source_control.github_refusals import (
+    Withheld,
+    lacks_permission,
+    organizations_left_out,
+    withheld_by,
+    withheld_message,
+)
 from cloud_agent.source_control.repository_listings import RepositoryListings
 from cloud_agent.source_control.source_control import (
     SourceControlCipher,
-    github_api_url_is_usable,
 )
 
 if TYPE_CHECKING:
@@ -125,11 +132,21 @@ class GitHubAppError(Exception):
     """App credentials cannot be obtained, or GitHub refused a call."""
 
     def __init__(
-        self, message: str, *, status: int | None = None, retry_after_s: float | None = None
+        self,
+        message: str,
+        *,
+        status: int | None = None,
+        retry_after_s: float | None = None,
+        withheld: Withheld | None = None,
+        lacks_permission: bool = False,
     ) -> None:
         super().__init__(message)
         self.status = status
         self.retry_after_s = retry_after_s
+        #: What GitHub withholds, for a refusal that says so.
+        self.withheld = withheld
+        #: GitHub said that the App's installation has not approved what was asked for.
+        self.lacks_permission = lacks_permission
 
 
 class GitHubApiUrlUnusable(GitHubAppError):
@@ -141,6 +158,27 @@ class UserAuthorizationRevoked(GitHubAppError):
 
     Settled: retrying cannot change it, and the stored token is forgotten.
     """
+
+
+class AccessWithheld(GitHubAppError):
+    """GitHub withholds what the user's token asked for until something changes there.
+
+    Settled, and no refusal of the user's access. ``repositories`` are those that a list did hold,
+    and ``organizations`` the ids of those it lacks, where GitHub gave them. ``None`` is a refusal
+    of everything asked for, not a list with something missing.
+    """
+
+    def __init__(
+        self,
+        withheld: Withheld,
+        *,
+        repositories: tuple[str, ...] = (),
+        organizations: frozenset[int] | None = None,
+    ) -> None:
+        super().__init__(f"GitHub withholds this: {withheld.reason}", withheld=withheld)
+        self.reason = withheld.reason
+        self.repositories = repositories
+        self.organizations = organizations
 
 
 class RepositoryCreationError(GitHubAppError):
@@ -184,6 +222,38 @@ class AppNotInstalled(GitHubAppError):
     A settled answer, unlike an outage: a caller may carry on without a
     credential, since a public repository clones anonymously.
     """
+
+
+@dataclass(frozen=True)
+class ReachedInstallations:
+    """The installations GitHub lists for a user."""
+
+    #: The id of the account of each, by the installation's.
+    accounts: dict[int, int]
+    #: The organizations the list lacks until their single sign-on; empty if GitHub gives no id,
+    #: ``None`` for a whole list.
+    left_out: frozenset[int] | None
+    #: The installations on the account of a person, which has no single sign-on.
+    personal: frozenset[int] = frozenset()
+
+
+class InstallationRefused(GitHubAppError):
+    """GitHub refuses the App a token for a repository it is installed on.
+
+    A settled answer, unlike an outage: somebody has to change it on GitHub. The message is
+    written for the owner of a chat.
+    """
+
+    def __init__(self, repo: str, refusal: GitHubAppError, *, on_github_com: bool = True) -> None:
+        owner = repo.partition("/")[0]
+        super().__init__(
+            withheld_message(repo, refusal.withheld, on_github_com=on_github_com)
+            if refusal.withheld is not None
+            else f"GitHub refuses the GitHub App access to {repo!r}. Whoever manages {owner!r} on "
+            "GitHub has to check the App's installation there, and approve the permissions it "
+            "asks for.",
+            status=refusal.status,
+        )
 
 
 class RepositoryMoved(AppNotInstalled):
@@ -330,9 +400,9 @@ class GitHubAppCredentials:
         #: The listings of users' repositories in flight.
         self.listings = RepositoryListings()
         #: Per user, per set of connected installations.
-        self._user_repositories = RepositoryCache[tuple[str, tuple[int, ...]], list[str]](
-            "user_repositories"
-        )
+        self._user_repositories = RepositoryCache[
+            tuple[str, tuple[int, ...]], tuple[list[str], tuple[Withheld, ...]]
+        ]("user_repositories")
         #: Successful bounded listings of one installation: positive witnesses, never denials.
         self._user_installation_repositories = RepositoryCache[tuple[str, int], list[str]](
             "user_installation_repositories"
@@ -373,11 +443,13 @@ class GitHubAppCredentials:
         # A call that began before an admin replaced this configuration finishes on a temporary
         # pool; the shared one closes with its last caller.
         if self._retired:
-            async with httpx.AsyncClient(timeout=effective_timeout_s) as client:
+            async with outbound_client(
+                AddressPolicy.CODE_NAMED, timeout=effective_timeout_s
+            ) as client:
                 yield client
             return
         if self._owned is None:
-            self._owned = httpx.AsyncClient(timeout=effective_timeout_s)
+            self._owned = outbound_client(AddressPolicy.CODE_NAMED, timeout=effective_timeout_s)
         else:
             self._owned.timeout = httpx.Timeout(effective_timeout_s)
         self._active_http += 1
@@ -486,6 +558,8 @@ class GitHubAppCredentials:
                 f"GitHub {method} {path} failed ({response.status_code}): {response.text[:200]}",
                 status=response.status_code,
                 retry_after_s=_rate_limit_wait(response),
+                withheld=withheld_by(response),
+                lacks_permission=lacks_permission(response),
             )
         if response.status_code >= 300:
             raise _Redirected(
@@ -569,7 +643,8 @@ class GitHubAppCredentials:
         ``permissions`` narrows it further: without them it carries every App permission.
 
         An installation that refuses to mint is looked up afresh once: the App may
-        have been installed again under a new id.
+        have been installed again under a new id. A refusal that waiting does not
+        end raises :class:`InstallationRefused`.
         """
 
         async def mint() -> tuple[int, str, bool]:
@@ -587,6 +662,8 @@ class GitHubAppCredentials:
             raise
         except GitHubAppError as exc:
             if exc.status not in _STALE_INSTALLATION_STATUSES:
+                if (settled := self._settled_refusal(repo, exc)) is not None:
+                    raise settled from exc
                 raise
             self.forget(repo)
             try:
@@ -596,6 +673,8 @@ class GitHubAppCredentials:
                     raise AppNotInstalled(
                         f"no App installation covers {repo}", status=404
                     ) from retry_exc
+                if (settled := self._settled_refusal(repo, retry_exc)) is not None:
+                    raise settled from retry_exc
                 raise
         if minted:
             logger.info(
@@ -608,6 +687,18 @@ class GitHubAppCredentials:
                 },
             )
         return token
+
+    def _settled_refusal(self, repo: str, refusal: GitHubAppError) -> InstallationRefused | None:
+        """``refusal`` of a token as one that waiting does not end, or ``None`` if it may.
+
+        Only for what GitHub names: a withheld repository, as of a suspended installation, and a
+        permission that was not approved. Any other 403 or 422 may be a passing one, such as abuse
+        detection or something on the way to GitHub.
+        """
+        named = refusal.withheld is not None or refusal.lacks_permission
+        if refusal.retry_after_s is not None or not named:
+            return None
+        return InstallationRefused(repo, refusal, on_github_com=self.serves_github_com)
 
     async def _token_in_scope(
         self,
@@ -729,21 +820,43 @@ class GitHubAppCredentials:
         self, user_id: str, installation_ids: tuple[int, ...]
     ) -> list[str] | None:
         """This user's repositories if read within the last minute, else ``None``."""
+        cached = self.cached_user_listing(user_id, installation_ids)
+        return cached[0] if cached is not None else None
+
+    def cached_user_listing(
+        self, user_id: str, installation_ids: tuple[int, ...]
+    ) -> tuple[list[str], tuple[Withheld, ...]] | None:
+        """The same, with what GitHub withheld from that answer."""
         cached = self._user_repositories.get(
             (user_id, installation_ids),
             ttl=number_setting("github_repository_cache_s"),
         )
-        return list(cached) if cached is not None else None
+        return (list(cached[0]), cached[1]) if cached is not None else None
 
     def remember_user_repositories(
-        self, user_id: str, installation_ids: tuple[int, ...], repositories: list[str]
+        self,
+        user_id: str,
+        installation_ids: tuple[int, ...],
+        repositories: list[str],
+        withheld: tuple[Withheld, ...] = (),
     ) -> None:
         """Keep one user's answer for the next minute's reads."""
         self._user_repositories.remember(
             (user_id, installation_ids),
-            list(repositories),
+            (list(repositories), withheld),
             ttl=number_setting("github_repository_cache_s"),
         )
+
+    def retry_listing(self, user_id: str) -> None:
+        """Let the next read ask GitHub again where the last one failed, or found some withheld.
+
+        A user who has signed in to an organization asks this way. A whole answer stays.
+        """
+        self.listings.retry(user_id)
+        for key in [key for key in self._user_repositories if key[0] == user_id]:
+            cached = self.cached_user_listing(*key)
+            if cached is not None and cached[1]:
+                self._user_repositories.pop(key)
 
     def cached_user_installation_repositories(
         self, user_id: str, installation_id: int
@@ -920,10 +1033,11 @@ class GitHubAppCredentials:
         Asked as the user: the installation's own token lists repositories this
         user was never given. An installation the user can no longer reach
         contributes nothing; a rate limit is an error, because an empty answer
-        would be remembered as the settled one.
+        would be remembered as the settled one. An installation whose repositories
+        GitHub withholds raises :class:`AccessWithheld`.
         """
         try:
-            entries = await self._user_entries(
+            entries, left_out = await self._user_entries(
                 user_token,
                 f"/user/installations/{installation_id}/repositories",
                 "repositories",
@@ -933,19 +1047,30 @@ class GitHubAppCredentials:
             if exc.status == 401:
                 raise UserAuthorizationRevoked("GitHub refused the user's token") from exc
             if exc.status in (403, 404) and exc.retry_after_s is None:
+                if exc.withheld is not None:
+                    raise AccessWithheld(exc.withheld) from exc
                 return []
             raise
-        return [
+        names = [
             entry["full_name"]
             for entry in entries
             if entry.get("full_name") and (entry.get("permissions") or {}).get("push")
         ]
+        if left_out is not None:
+            raise AccessWithheld(
+                Withheld("single_sign_on"), repositories=tuple(names), organizations=left_out
+            )
+        return names
 
     async def _user_entries(
         self, user_token: str, path: str, key: str, failure: str
-    ) -> list[dict[str, Any]]:
-        """Every entry of one list endpoint, asked as the user; bounded to 1000."""
+    ) -> tuple[list[dict[str, Any]], frozenset[int] | None]:
+        """Every entry of one list endpoint, asked as the user; bounded to 1000.
+
+        With them, what :func:`organizations_left_out` says of all its pages.
+        """
         entries: list[dict[str, Any]] = []
+        left_out: frozenset[int] | None = None
         async with self._http() as client:
             for page in range(1, 11):
                 response = await client.get(
@@ -958,18 +1083,22 @@ class GitHubAppCredentials:
                         f"{failure} ({response.status_code})",
                         status=response.status_code,
                         retry_after_s=_rate_limit_wait(response),
+                        withheld=withheld_by(response),
                     )
+                if (lacking := organizations_left_out(response)) is not None:
+                    left_out = lacking | (left_out or frozenset())
                 found = response.json().get(key, [])
                 entries.extend(found)
                 if len(found) < 100:
                     break
-        return entries
+        return entries, left_out
 
     async def user_can_push_repository(self, user_token: str, repo: str) -> bool:
         """Whether GitHub says this user can push to one exact repository.
 
         A plain 403 or 404 is a settled refusal; rate limits and malformed answers
-        are unavailable checks, never denials.
+        are unavailable checks, never denials. Where GitHub withholds the repository
+        until something changes there, :class:`AccessWithheld` says why.
         """
         return await self._pushable_repository(user_token, _repository_endpoint(repo)) is not None
 
@@ -985,6 +1114,8 @@ class GitHubAppCredentials:
             raise UserAuthorizationRevoked("GitHub refused the user's token", status=status)
         wait = _rate_limit_wait(response)
         if wait is None and status in (403, 404):
+            if (withheld := withheld_by(response)) is not None:
+                raise AccessWithheld(withheld)
             return None
         if status >= 400:
             raise GitHubAppError(
@@ -1039,12 +1170,7 @@ class GitHubAppCredentials:
 
         The connect flow makes a user's grants exactly this list.
         """
-        entries = await self._user_entries(
-            user_token,
-            "/user/installations",
-            "installations",
-            "could not read the user's installations",
-        )
+        entries, _left_out = await self._installation_entries(user_token)
         return [
             {
                 "installation_id": entry["id"],
@@ -1056,6 +1182,42 @@ class GitHubAppCredentials:
             for entry in entries
             if isinstance(entry.get("id"), int)
         ]
+
+    async def reached_installations(self, user_token: str) -> ReachedInstallations:
+        """The accounts of the user's installations, and what GitHub leaves out of their list."""
+        try:
+            entries, left_out = await self._installation_entries(user_token)
+        except GitHubAppError as exc:
+            if exc.status == 401:
+                raise UserAuthorizationRevoked("GitHub refused the user's token") from exc
+            if exc.status in (403, 404) and exc.retry_after_s is None:
+                # A refusal is settled here as it is for the repositories of one installation.
+                return ReachedInstallations({}, None)
+            raise
+        accounts = {entry.get("id"): entry.get("account") or {} for entry in entries}
+        return ReachedInstallations(
+            {
+                installation: account["id"]
+                for installation, account in accounts.items()
+                if isinstance(installation, int) and isinstance(account.get("id"), int)
+            },
+            left_out,
+            frozenset(
+                installation
+                for installation, account in accounts.items()
+                if isinstance(installation, int) and account.get("type") == "User"
+            ),
+        )
+
+    async def _installation_entries(
+        self, user_token: str
+    ) -> tuple[list[dict[str, Any]], frozenset[int] | None]:
+        return await self._user_entries(
+            user_token,
+            "/user/installations",
+            "installations",
+            "could not read the user's installations",
+        )
 
     async def branches_for_repo(self, repo: str) -> dict[str, Any]:
         """Return ``{"default": name, "branches": [...], "truncated": bool}`` for one repository.

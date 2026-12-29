@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+from itertools import pairwise
 from types import SimpleNamespace
 from typing import Any
 
@@ -355,7 +356,7 @@ def test_a_turn_whose_events_cannot_be_recorded_fails_instead_of_settling(monkey
     finish.assert_called_once()
     assert finish.call_args.args[0] == "failed"
     assert finish.call_args.args[1].endswith(": the control plane did not answer")
-    supervisor.settle_shared.assert_not_called()
+    supervisor.send_step.assert_not_called()
     control.settle_chat_sandbox.assert_not_called()
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is True
     assert clock.now <= control_plane_client._EVENT_RETRY_BUDGET_S + _LEASE_TTL_S
@@ -375,9 +376,11 @@ def test_event_upload_retries_only_what_a_replay_can_fix(monkeypatch, answers, o
     """Transient refusals back off and replay; a fence or a rejection does not."""
     clock = _virtual_clock(monkeypatch)
     pending = list(answers)
+    tries: list[float] = []
     bodies: list[dict[str, Any]] = []
 
     def endpoint(request):
+        tries.append(clock.now)
         bodies.extend(_uploaded_events(request))
         answer = pending.pop(0)
         if isinstance(answer, Exception):
@@ -399,7 +402,8 @@ def test_event_upload_retries_only_what_a_replay_can_fix(monkeypatch, answers, o
 
     assert len(bodies) == requests
     assert all(body["event_seq"] == 1 for body in bodies)
-    assert clock.sleeps == ([1.0, 2.0, 4.0, 8.0][: requests - 1] if outcome is None else [])
+    # When each try was sent: after 1, 2, 4 and 8 seconds more.
+    assert tries == pytest.approx([0.0, 1.0, 3.0, 7.0, 15.0][:requests])
 
 
 def test_event_upload_gives_up_inside_its_budget(monkeypatch):
@@ -420,7 +424,8 @@ def test_event_upload_gives_up_inside_its_budget(monkeypatch):
         control.close()
 
     assert len(tries) > 2
-    assert max(clock.sleeps) == control_plane_client._RETRY_MAX_DELAY_S
+    gaps = [later - earlier for earlier, later in pairwise(tries)]
+    assert max(gaps) == pytest.approx(control_plane_client._RETRY_MAX_DELAY_S)
     assert clock.now <= control_plane_client._EVENT_RETRY_BUDGET_S < _LEASE_TTL_S
 
 

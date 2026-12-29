@@ -77,6 +77,7 @@ from cloud_agent_shared.host_settings import (
     HostSetting,
     default_values,
 )
+from cloud_agent_shared.log_context import RequestLogContext
 from cloud_agent_shared.owner_requests import (
     MAX_OWNER_REQUESTS,
     MAX_OWNER_REQUESTS_PER_WORKSPACE,
@@ -385,6 +386,7 @@ def create_app(
     context = ManagerContext(
         supervisor=shared_supervisor,
         supervisor_start=SupervisorStart(shared_supervisor),
+        loops=loops,
         archive_controller=archive_controller,
         retained_manager=retained_manager,
         terminals=terminals,
@@ -459,6 +461,7 @@ def create_app(
         SubscriptionSignInRoutes(context),
     ):
         bind(app.router, routes)
+    app.add_middleware(RequestLogContext)
     return app
 
 
@@ -474,6 +477,7 @@ def main(argv: list[str] | None = None) -> int:
         app,
         host=args.host,
         port=args.port,
+        log_config=None,  # Its lines keep this process's handler.
         log_level="info",
         proxy_headers=False,
         timeout_graceful_shutdown=OPEN_REQUESTS_TIMEOUT_S,

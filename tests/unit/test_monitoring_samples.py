@@ -17,9 +17,11 @@ import yaml
 from cloud_agent.bootstrap.background_loops import LoopState
 from cloud_agent.bootstrap.loops import MAIN_LOOPS
 from cloud_agent.bootstrap.readiness import ESSENTIAL_LOOPS, LONGEST_WITHOUT_A_SUCCESSFUL_PASS_S
-from cloud_agent.domain.metrics import DeploymentReading, HostSlots, PoolUsage
+from cloud_agent.domain.execution import FAILED, TERMINAL_STATES
+from cloud_agent.domain.metrics import DeploymentReading, HostSlots, HostSuccesses, PoolUsage
 from cloud_agent.metrics.http import CLIENT_DISCONNECT, HTTP_DURATION, HTTP_REQUESTS
 from cloud_agent.metrics.listener import build_registry
+from cloud_agent_shared.host_loops import HOST_LOOPS
 
 _MONITORING = Path(__file__).resolve().parents[2] / "deploy/monitoring"
 _DASHBOARD = _MONITORING / "grafana-dashboard.json"
@@ -42,7 +44,12 @@ def _exposed() -> tuple[dict[str, set[str]], set[str]]:
     """
     now = datetime(2026, 1, 1, tzinfo=UTC)
     reading = DeploymentReading(
-        read_at=now, queued=0, oldest_wait_s=0.0, hosts=(HostSlots("host", 1, 0),), turns=()
+        read_at=now,
+        queued=0,
+        oldest_wait_s=0.0,
+        hosts=(HostSlots("host", 1, 0),),
+        turns=(),
+        successes=(HostSuccesses("host", 0.0, {"claims": 0.0}),),
     )
 
     async def read_deployment(**_asked: Any) -> DeploymentReading:
@@ -163,6 +170,56 @@ def test_the_failing_loop_alert_leaves_out_only_real_loops_and_no_essential_one(
     assert int(limit) > max(LONGEST_WITHOUT_A_SUCCESSFUL_PASS_S.values())
 
 
+def test_turns_by_host_leave_out_those_that_no_host_ran() -> None:
+    """Their ``host`` is empty, and they would look like one more host that fails."""
+    [alert] = [a for a in _alerts() if a["alert"] == "CloudAgentHostTurnsFailing"]
+    panels = [
+        target["expr"] for panel in _dashboard()["panels"] for target in panel.get("targets", [])
+    ]
+    queries = [
+        query
+        for query in (alert["expr"], *panels)
+        if "cloud_agent_turns_finished_total" in query and re.search(r"by \([^)]*\bhost\b", query)
+    ]
+    assert len(queries) == 3
+    for query in queries:
+        for series, matchers in _SELECTOR.findall(query):
+            assert series == "cloud_agent_turns_finished_total"
+            assert 'host!=""' in matchers, query
+        # The failures are a part of the same turns, over the same time.
+        assert set(re.findall(r'result="(\w+)"', query)) == {FAILED} < set(TERMINAL_STATES)
+        assert re.findall(r"\[(\w+)\]", query) == ["30m"] * query.count("increase(")
+
+
+def test_a_silent_host_is_reported_once_and_not_for_each_of_its_loops() -> None:
+    """Both alerts agree on when a host is silent, and one of them covers every loop."""
+    rules = {alert["alert"]: alert["expr"] for alert in _alerts()}
+    silent = " ".join(rules["CloudAgentHostSilent"].split())
+    failing = " ".join(rules["CloudAgentHostLoopFailing"].split())
+    series = "cloud_agent_host_loop_last_success_timestamp_seconds"
+    assert silent == f'time() - {series}{{loop="heartbeat"}} > 300'
+    assert failing == (
+        f'(time() - {series}{{loop!="heartbeat"}} > 900) unless on (job, instance, host) ({silent})'
+    )
+
+
+def _severities(alert: dict[str, Any]) -> list[str]:
+    """What a rule can set: one severity, or one for the loops its template names and another."""
+    severity = alert["labels"]["severity"]
+    chosen = re.fullmatch(r"\{\{ if .+ \}\}(\w+)\{\{ else \}\}(\w+)\{\{ end \}\}", severity)
+    return [severity] if chosen is None else list(chosen.groups())
+
+
+def test_a_loop_of_a_host_that_holds_up_no_turn_only_warns() -> None:
+    [alert] = [alert for alert in _alerts() if alert["alert"] == "CloudAgentHostLoopFailing"]
+    assert _severities(alert) == ["warning", "critical"]
+    severity = alert["labels"]["severity"]
+    assert severity.startswith("{{ if eq $labels.loop ")
+    named = set(re.findall(r'"(\w+)"', severity))
+    assert named == {"member_samples", "sign_in_reaper", "terminal_reaper"}
+    assert named < set(HOST_LOOPS)
+
+
 def test_an_abandoned_request_is_in_no_share_of_failed_requests() -> None:
     """It got no answer, so many of them must not make failures look rarer."""
     queries = [alert["expr"] for alert in _alerts()]
@@ -215,7 +272,7 @@ def test_every_alert_says_what_happened_and_how_urgent_it_is() -> None:
     names = [alert["alert"] for alert in alerts]
     assert len(names) == len(set(names))
     for alert in alerts:
-        assert alert["labels"]["severity"] in {"critical", "warning"}, alert["alert"]
+        assert set(_severities(alert)) <= {"critical", "warning"}, alert["alert"]
         assert {"summary", "description"} <= alert["annotations"].keys(), alert["alert"]
 
 

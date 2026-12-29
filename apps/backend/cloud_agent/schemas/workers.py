@@ -251,6 +251,9 @@ class WorkerClaimResponse(BaseModel):
     #: Whether this control plane shows its owner a turn that waits for their sign-in. A host
     #: fails the turn at once without it, as the control plane of an earlier release expects.
     waits_for_sign_in: bool = False
+    #: Whether this control plane reads the ``stage`` events of a turn's startup. A host sends none
+    #: without it, since they would be kept as events that nobody can place.
+    reads_stages: bool = False
     #: Uploads of the whole conversation, which a rebuilt sandbox restores; zero skips the fetch.
     thread_attachment_count: int = 0
     #: Uploads this turn added; a retained container already holds the earlier ones.
@@ -458,8 +461,27 @@ class WorkerSandboxAbandonRequest(BaseModel):
         None,
         description="Whether the stored checkpoint is what its record says, as far as a failed restore got.",
     )
+    unused_start_seq: DbBigint | None = Field(
+        None,
+        ge=1,
+        description="The reservation's start_seq when the sandbox manager was never asked to start anything under it.",
+    )
     detail: ReportedText | None = Field(None, max_length=ABANDON_DETAIL_MAX_CHARS)
     idle_timeout_seconds: float = Field(1800.0, gt=0, le=7 * 24 * 60 * 60)
+
+
+class WorkerSandboxForgetRequest(BaseModel):
+    """The sandbox of a new chat for which its host never made a container."""
+
+    sandbox_id: StorableName = Field(..., min_length=1, max_length=256)
+    sandbox_generation: DbBigint = Field(..., ge=1)
+    activation_generation: DbBigint = Field(..., ge=1)
+
+
+class WorkerSandboxForgetResponse(BaseModel):
+    """Whether the sandbox is off the record, so that any host may take the chat."""
+
+    forgotten: bool
 
 
 class WorkerReleaseRequest(BaseModel):

@@ -78,7 +78,6 @@ async def test_queueing_requeueing_and_ending_notify_and_claiming_does_not(job_s
             job_id=job["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            from_states=("running",),
             to_state="failed",
             detail="the agent exited",
         )

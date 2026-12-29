@@ -136,7 +136,7 @@ export function SectionSidebar({
         id="agents-sidebar"
         aria-label={label}
         style={{ width: pane.width }}
-        className="flex min-h-0 shrink-0 flex-col bg-surface-muted"
+        className="flex min-h-0 shrink-0 flex-col bg-surface-muted pb-safe-b"
       >
         <ActiveRowSlide on={current} list={sidebar} />
         <SidebarBrand action={headerAction} />

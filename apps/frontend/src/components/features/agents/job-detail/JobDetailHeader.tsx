@@ -35,6 +35,7 @@ import {
 import { ContextMeter } from './ContextMeter';
 import { RunStatusPill } from './RunStatusPill';
 import { useHeaderRows } from './useHeaderRows';
+import { useStopsBelow } from './useStopsBelow';
 
 function ForkedFrom({ source }: { source: AgentJob['forkedFrom'] }) {
   const t = useT();
@@ -108,6 +109,7 @@ export function JobDetailHeader({
   const t = useT();
   const isArchived = Boolean(job.archivedAt);
   const { tab, setTab, openWorkspace, workspaceOpen, toggleWorkspace, workspaceShortcut } = panels;
+  const stopsBelow = useStopsBelow(job, panels.subagent !== null);
   const { oneRow, headerRef, titleRef, probeRef } = useHeaderRows();
   return (
     <header
@@ -190,8 +192,12 @@ export function JobDetailHeader({
                 />
               )}
             </SubagentsSlot>
-            <StopSlot live={isLiveRunState(run)} stopping={stopping} onStop={onStop} />
-            {/* A header below 42rem draws the to-dos' toggle before Stop (`globals.css`). */}
+            <StopSlot
+              live={isLiveRunState(run) && !stopsBelow}
+              stopping={stopping}
+              onStop={onStop}
+            />
+            {/* A header below 42rem draws the to-dos' toggle before Stop (`task-header.css`). */}
             <TodosSlot
               shown={activity.todosShown}
               empty={!activity.hasTodos}

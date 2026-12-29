@@ -62,7 +62,8 @@ async function hold(page: Page, path: string) {
 
 const outline = (page: Page) => page.locator('[data-task-opening] header');
 const subagents = (page: Page) => taskHeader(page).locator('[data-activity-toggle="subagents"]');
-const stop = (page: Page) => taskHeader(page).getByRole('button', { name: /^(Stop|停止)$/ });
+const STOP = { name: /^(Stop|停止)$/ };
+const stop = (page: Page) => taskHeader(page).getByRole('button', STOP);
 const follow = (page: Page) => messageBox(page).locator('textarea');
 
 /** The header's height and the place of its second row, as laid out: a page can still slide in. */
@@ -121,16 +122,16 @@ test.afterEach(noUnknownCalls);
 test.describe('on a touch screen', () => {
   test.use({ isMobile: true, hasTouch: true });
 
-  // The three views, subagents, Stop, the activity control and the workspace. From 640px there are
-  // Changes and the header's own to-dos too.
+  // The three views, subagents, the activity control and the workspace; Stop is in the message box.
+  // From 640px the header has it, Changes and its own to-dos too.
   for (const { width, locale, controls } of [
-    { width: 320, locale: 'en', controls: 7 },
-    { width: 360, locale: 'en', controls: 7 },
-    { width: 400, locale: 'en', controls: 7 },
-    { width: 480, locale: 'en', controls: 7 },
+    { width: 320, locale: 'en', controls: 6 },
+    { width: 360, locale: 'en', controls: 6 },
+    { width: 400, locale: 'en', controls: 6 },
+    { width: 480, locale: 'en', controls: 6 },
     { width: 640, locale: 'en', controls: 9 },
-    { width: 320, locale: 'zh-CN', controls: 7 },
-    { width: 400, locale: 'zh-CN', controls: 7 },
+    { width: 320, locale: 'zh-CN', controls: 6 },
+    { width: 400, locale: 'zh-CN', controls: 6 },
   ]) {
     test(`at ${width}px in ${locale} the header of a task opened by its address keeps its height as its data arrives`, async ({
       page,
@@ -146,7 +147,9 @@ test.describe('on a touch screen', () => {
       const reserved = await rows(outline(page));
 
       answerTask();
-      await expect(stop(page)).toBeVisible();
+      await expect(
+        (width < 640 ? messageBox(page) : taskHeader(page)).getByRole('button', STOP),
+      ).toBeVisible();
       await expect(follow(page)).toBeVisible();
       expect(await rows(taskHeader(page))).toEqual(reserved);
 
@@ -183,7 +186,7 @@ test.describe('on a touch screen', () => {
       answerTask();
       await expect(subagents(page)).toHaveText('3');
       expect(await rows(taskHeader(page))).toEqual(finished);
-      await expectOneTouchRow(page, 7);
+      await expectOneTouchRow(page, 6);
     });
   }
 

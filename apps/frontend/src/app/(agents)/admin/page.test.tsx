@@ -1,27 +1,26 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
-    setup: { required: false, groups: [], bootstrap_missing: [] },
-  }),
-}));
-
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AdminAuditLogEntry, AgentRunnerHostPool } from '@/lib/api/admin';
-import type {
-  AdminOverview,
-  AdminOverviewTopUsers,
-  AdminSecurityChecks,
-} from '@/lib/api/adminOverview';
-import type { AdminUsageAggregate } from '@/lib/api/adminUsage';
-import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
+import type { AdminAuditLogEntry, AdminAuditLogResponse } from '@/lib/api/admin';
+import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import type { AdminOverview } from '@/lib/api/adminOverview';
+import type { AdminSandboxesPage } from '@/lib/api/adminSandboxes';
+import type { AdminUsage, AdminUsageAggregate, AdminUsageDay } from '@/lib/api/adminUsage';
+import type { ComputeServerSnapshot } from '@/lib/api/compute';
+import type { AdminQueueStatus } from '@/lib/api/queueStatus';
+import {
+  allocation,
+  auditEntry,
+  OVERVIEW_NOW as NOW,
+  quietOverview,
+  securityChecks,
+} from '@/test/adminOverview';
+import { renewalPolicy, serverHost } from '@/test/compute';
+import { runnerHost } from '@/test/runnerHost';
+import { runnerPool } from '@/test/runnerPool';
 import { APIError } from '@/lib/utils/errors';
 
 vi.mock('@/components/providers', () => ({
@@ -34,588 +33,591 @@ vi.mock('@/components/providers/AuthProvider', async (original) => ({
 }));
 vi.mock('@/lib/api/adminOverview', () => ({
   getAdminOverview: vi.fn(),
-  getAdminOverviewTopUsers: vi.fn(),
   getSecurityChecks: vi.fn(),
 }));
-vi.mock('@/lib/api/compute', () => ({ getComputeServers: vi.fn() }));
-vi.mock('@/lib/api/admin', () => ({ getAgentRunnerHosts: vi.fn() }));
+vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
+vi.mock('@/lib/api/adminUsage', () => ({ getAdminUsage: vi.fn() }));
+vi.mock('@/lib/api/adminSandboxes', () => ({ getAdminSandboxes: vi.fn() }));
+vi.mock('@/lib/api/queueStatus', () => ({ getAdminQueueStatus: vi.fn() }));
+vi.mock('@/lib/api/compute', () => ({ getComputeServers: vi.fn(), getComputeOperations: vi.fn() }));
+vi.mock('@/lib/api/admin', () => ({ getAgentRunnerHosts: vi.fn(), listAdminAuditLog: vi.fn() }));
 
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AccountEntry } from '@/lib/api/accounts';
-import { getAgentRunnerHosts } from '@/lib/api/admin';
-import {
-  getAdminOverview,
-  getAdminOverviewTopUsers,
-  getSecurityChecks,
-} from '@/lib/api/adminOverview';
-import { getComputeServers } from '@/lib/api/compute';
-import { allocationFields, hostFields, nodeAddress } from '@/test/compute';
+import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
+import { getAdminOverview, getSecurityChecks } from '@/lib/api/adminOverview';
+import { getAdminSandboxes } from '@/lib/api/adminSandboxes';
+import { getAgentAdminSettings } from '@/lib/api/adminSettings';
+import { getAdminUsage } from '@/lib/api/adminUsage';
+import { getComputeOperations, getComputeServers } from '@/lib/api/compute';
+import { getAdminQueueStatus } from '@/lib/api/queueStatus';
+import { appQueryClient } from '@/lib/query/appQueryClient';
 
+import { adminQueueQuery } from './adminReads';
 import AdminOverviewPage from './page';
 
-const NOW = Date.UTC(2026, 11, 21, 12);
-const iso = (time: number) => new Date(time).toISOString();
 const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const iso = (time: number) => new Date(time).toISOString();
 
-function sensitive(id: number, over: Partial<AdminAuditLogEntry> = {}): AdminAuditLogEntry {
-  return {
-    id,
-    action: 'agent.local_account.suspend',
-    category: 'accounts',
-    kind: 'change',
-    actor_id: 'admin:u-ada',
-    actor_type: 'admin',
-    actor_account_id: 'u-ada',
-    actor_label: 'Ada',
-    actor_deleted: false,
-    actor_erased: false,
-    actor_token: null,
-    admin_ip: '203.0.113.9',
-    target_user_id: 'acct-probe-1',
-    subject_label: 'probe@example.com',
-    subject_deleted: false,
-    subject_erased: false,
-    target_type: 'account',
-    target_id: 'acct-probe-1',
-    target_label: null,
-    details: null,
-    success: true,
-    outcome: 'applied',
-    result: null,
-    result_at: null,
-    progress_at: null,
-    reason: null,
-    created_at: iso(NOW - 2 * HOUR),
-    ...over,
-  };
-}
+const SETTINGS: AgentAdminSettings = {
+  revision: 1,
+  definitions: [],
+  values: {},
+  secret_configured: {},
+  setup: { required: false, groups: [], bootstrap_missing: [] },
+};
 
-function overview(over: Partial<AdminOverview> = {}): AdminOverview {
-  return {
-    generated_at: iso(NOW),
-    pending_applications: { count: 3, oldest_submitted_at: iso(NOW - 10 * 24 * HOUR) },
-    failed_turns: { count: 4, since: iso(NOW - 24 * HOUR), until: iso(NOW) },
-    sensitive_events: [
-      sensitive(9),
-      sensitive(8, {
-        action: 'agent.compute.allocation.policy',
-        category: 'servers',
-        target_user_id: null,
-        subject_label: null,
-        target_type: 'compute_server',
-        target_id: 'alloc-1',
-        actor_type: 'break_glass',
-        actor_id: 'admin-token',
-        actor_account_id: null,
-        actor_label: null,
-      }),
-    ],
-    ...over,
-  };
-}
+const QUEUE: AdminQueueStatus = {
+  alarm: '',
+  queue: {},
+  servers_to_update: [],
+  removed_servers: [],
+  checked_at: iso(NOW),
+};
 
-function securityChecks(): AdminSecurityChecks {
-  return {
-    generated_at: iso(NOW),
-    checks: [
-      {
-        id: 'signup',
-        status: 'warning',
-        signup_open: true,
-        approval: 'manual',
-        signup_domains: 0,
-        provider_approves: false,
-      },
-      {
-        id: 'captcha',
-        status: 'failed',
-        signup_open: true,
-        configured: false,
-        site_key_set: false,
-      },
-      { id: 'alert_webhook', status: 'passed', setting: 'alert_webhook_url', configured: true },
-      { id: 'status_page', status: 'passed', setting: 'site.status_url', configured: true },
-      {
-        id: 'admin_token_use',
-        status: 'passed',
-        token_set: true,
-        actions: 0,
-        latest_at: null,
-        since: iso(NOW - 7 * 24 * HOUR),
-      },
-      { id: 'weak_credentials', status: 'passed', credentials: [], minimum_bytes: 32 },
-    ],
-  };
-}
+const RENEWED = { management_mode: 'manage', policy: renewalPolicy({ enabled: true }) } as const;
 
-function allocation(over: Partial<ComputeAllocation>): ComputeAllocation {
-  return {
-    ...allocationFields,
-    id: 'alloc-1',
-    name: 'cloudlab-a',
-    provider_id: 'cloudlab',
-    state: 'ready',
-    external_id: 'exp-1',
-    expires_at: iso(NOW + 147 * HOUR + 12 * 60_000),
-    observed_at: iso(NOW),
-    created_at: iso(NOW - 48 * HOUR),
-    revision: 1,
-    allowed_actions: [],
-    blocked_reasons: [],
-    nodes: [{ ...nodeAddress, id: 'node-1', name: 'node-1', hosts: ['compute-a'] }],
-    policy: {} as ComputeAllocation['policy'],
-    ...over,
-  };
-}
-
+/** One server is online, one is paused and one was added by hand. Nothing is wrong with them. */
 function inventory(): ComputeServerSnapshot {
   return {
     allocations: [
-      allocation({}),
-      allocation({
-        id: 'alloc-2',
-        name: 'cloudlab-b',
-        expires_at: iso(NOW + 5 * HOUR),
-        nodes: [{ ...nodeAddress, id: 'node-2', name: 'node-2', hosts: ['compute-b'] }],
-      }),
-      allocation({ id: 'alloc-3', name: 'released-c', state: 'terminated', nodes: [] }),
+      allocation('elm', { ...RENEWED, expires_at: iso(NOW + 6 * DAY + HOUR) }),
+      allocation('oak', { ...RENEWED, expires_at: iso(NOW + 40 * HOUR) }),
+      allocation('gone', { state: 'terminated', expires_at: iso(NOW + HOUR) }),
     ],
     hosts: [
-      {
-        ...hostFields,
-        host: 'compute-a',
-        compute_node_id: 'node-1',
-        allocation_id: 'alloc-1',
-        retained_groups: 1,
-        status: 'online',
-      },
-      {
-        ...hostFields,
-        host: 'compute-b',
-        compute_node_id: 'node-2',
-        allocation_id: 'alloc-2',
-        retained_groups: 0,
-        status: 'offline',
-      },
-      {
-        ...hostFields,
-        host: 'lab-box',
-        compute_node_id: null,
-        allocation_id: null,
-        retained_groups: 2,
-        status: 'online',
-      },
+      serverHost('elm-host', 'online', { allocation_id: 'elm' }),
+      serverHost('oak-host', 'draining', { allocation_id: 'oak' }),
+      serverHost('lab-box', 'online'),
     ],
     active_host: null,
     observed_at: iso(NOW),
   };
 }
 
-function pool(): AgentRunnerHostPool {
+function aggregate(turns: number, tokens: number | null, over: Partial<AdminUsageAggregate> = {}) {
   return {
-    execution_profile: 'trusted-v1',
-    hosts: [],
-    active_host: null,
-    runtime_versions: {},
-    host_settings: {},
-    host_setting_definitions: [],
-    observed_at: iso(NOW),
-  } as unknown as AgentRunnerHostPool;
-}
-
-function aggregate(runs: number, tokens: number | null, over: Partial<AdminUsageAggregate> = {}) {
-  const reported = {
-    tokens_in: tokens,
-    tokens_out: 0,
-    cache_read: null,
-    cache_write: null,
-    reasoning: null,
-  };
-  return {
-    run_count: runs,
-    totals: tokens === null ? null : reported,
-    unknown_rows: null,
-    status_counts: { available: runs, partial: 0, pending: 0, unavailable: 0 },
+    run_count: turns,
+    totals: tokens === null ? null : { tokens_in: tokens, tokens_out: 0 },
+    status_counts: { available: turns, partial: 0, pending: 0, unavailable: 0 },
     active_runs: 0,
     ...over,
   } as AdminUsageAggregate;
 }
 
-const DAY = 24 * HOUR;
+/** The UTC days that a window touches, the first and last only in part. */
+function days(since: number, until: number): AdminUsageDay[] {
+  const start = Math.floor(since / DAY) * DAY;
+  return Array.from({ length: Math.ceil((until - start) / DAY) }, (_, index) => {
+    const day = start + index * DAY;
+    return {
+      date: iso(day).slice(0, 10),
+      since: iso(Math.max(day, since)),
+      until: iso(Math.min(day + DAY, until)),
+      usage: aggregate(index, index * 1000),
+    };
+  });
+}
 
-function topUsers(
-  over: Partial<AdminOverviewTopUsers> = {},
-  until: number = NOW,
-): AdminOverviewTopUsers {
+function week({ since, until }: { since?: string; until?: string }): AdminUsage {
   return {
-    generated_at: iso(until),
-    since: iso(until - 7 * DAY),
-    until: iso(until),
-    summary: aggregate(12, 1_200_000, {
+    summary: aggregate(1204, 24_900_000, {
       active_runs: 2,
-      status_counts: { available: 10, partial: 0, pending: 2, unavailable: 0 },
+      status_counts: { available: 1202, partial: 0, pending: 2, unavailable: 0 },
     }),
+    days: days(Date.parse(since ?? ''), Date.parse(until ?? '')),
+    by_model: { group_count: 0, groups: [], other: null },
     by_user: {
       group_count: 2,
       groups: [
         { key: 'acct-heavy', usage: aggregate(8, 1_000_000) },
-        { key: null, usage: aggregate(4, null) },
+        { key: null, usage: aggregate(1, null) },
       ],
       other: null,
     },
-    ...over,
+    provided_cost: {
+      first_day: '2026-12-14',
+      last_day: '2026-12-21',
+      requests: 9,
+      estimated_requests: 0,
+      cost_microusd: 61_400_000,
+      by_user: {},
+      by_model: {},
+      previous: { cost_microusd: 0, first_day: '2026-12-06', last_day: '2026-12-13', requests: 0 },
+    },
+    accounts: {},
   };
 }
 
+const log = (entries: AdminAuditLogEntry[]): AdminAuditLogResponse => ({
+  entries,
+  next_before: null,
+  write_failures: { count: 0, latest_at: null },
+});
+
+/** Answers from these rows, newest first, as the server's own filters do. */
+function trail(rows: AdminAuditLogEntry[]) {
+  vi.mocked(listAdminAuditLog).mockImplementation(async ({ kind, limit } = {}) =>
+    log(rows.filter((row) => !kind || row.kind === kind).slice(0, limit ?? 50)),
+  );
+}
+
+/** Running sandboxes, each by the turns and the operations at work in it. */
+const sandboxes = (...busy: [turns: number, operations: number][]) =>
+  ({
+    mode: 'snapshot',
+    observed_at: iso(NOW),
+    sandboxes: busy.map(([turns, operations], index) => ({
+      id: `s-${index}`,
+      state: 'running',
+      active_attempt_count: turns,
+      active_operation_count: operations,
+    })),
+    next_cursor: null,
+    change_cursor: null,
+  }) as unknown as AdminSandboxesPage;
+
 const usageLink = (since: number, until: number) =>
   `/admin/usage?since=${encodeURIComponent(iso(since))}&until=${encodeURIComponent(iso(until))}`;
+const WEEK_LINK = usageLink(NOW - 7 * DAY, NOW);
 
-const card = (name: string) => screen.getByRole('region', { name });
+const part = (name: string) => screen.findByRole('region', { name });
+const texts = (scope: HTMLElement) =>
+  within(scope)
+    .getAllByRole('listitem')
+    .map((item) => item.textContent);
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
-  vi.mocked(getAdminOverview).mockResolvedValue(overview());
-  vi.mocked(getComputeServers).mockResolvedValue(inventory());
-  vi.mocked(getAgentRunnerHosts).mockResolvedValue(pool());
-  vi.mocked(getAdminOverviewTopUsers).mockResolvedValue(topUsers());
+  vi.mocked(getAdminOverview).mockResolvedValue(
+    quietOverview({ turns: { running: 2, waiting: 1 } }),
+  );
   vi.mocked(getSecurityChecks).mockResolvedValue(securityChecks());
+  vi.mocked(getAgentAdminSettings).mockResolvedValue(SETTINGS);
+  vi.mocked(getAdminQueueStatus).mockResolvedValue(QUEUE);
+  vi.mocked(getComputeServers).mockResolvedValue(inventory());
+  vi.mocked(getComputeOperations).mockResolvedValue({ operations: [] });
+  vi.mocked(getAgentRunnerHosts).mockResolvedValue(
+    runnerPool({
+      execution_profile: 'trusted-v1',
+      hosts: ['elm-host', 'oak-host', 'lab-box'].map((host) => runnerHost({ host })),
+    }),
+  );
+  vi.mocked(listAdminAuditLog).mockResolvedValue(log([auditEntry(9)]));
+  vi.mocked(getAdminSandboxes).mockResolvedValue(sandboxes([1, 0], [0, 0], [0, 2]));
+  vi.mocked(getAdminUsage).mockImplementation(async (filters) => week(filters));
 });
 afterEach(() => {
   cleanup();
   account.signedIn = undefined;
+  appQueryClient.clear();
   vi.useRealTimers();
   vi.clearAllMocks();
 });
 
 describe('the admin Overview', () => {
-  it('names the tab', async () => {
+  it('names the tab, says when it was read and draws its headings before anything is', async () => {
+    vi.mocked(getComputeOperations).mockReturnValue(new Promise(() => {}));
     render(<AdminOverviewPage />);
-    await waitFor(() => expect(document.title).toMatch(/^Overview · Admin/));
+    expect(screen.getByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+    const outline = document.querySelector<HTMLElement>('[data-outline]');
+    for (const heading of [
+      'Needs attention',
+      'Turns per day',
+      'Most active users',
+      'Leases ending first',
+      'Recent changes',
+    ])
+      expect(within(outline!).getByText(heading)).toBeInTheDocument();
+    expect(within(outline!).getByText('Turns running')).toBeInTheDocument();
+    expect(await screen.findByText(/^Updated/)).toHaveTextContent('Updated just now');
+    expect(document.title).toMatch(/^Overview · Admin/);
   });
 
-  it("counts the waiting applications, says how long the oldest waited, and opens the Users page's Waiting view", async () => {
+  it('says in one line when nothing needs attention', async () => {
     render(<AdminOverviewPage />);
-    const pending = card('Waiting for approval');
-    expect(await within(pending).findByText('3')).toBeInTheDocument();
-    expect(pending).toHaveTextContent('The oldest has waited10 days');
-    expect(
-      within(pending).getByRole('link', { name: 'Review: Waiting for approval' }),
-    ).toHaveAttribute('href', '/admin/users?status=pending');
+    const attention = await part('Needs attention');
+    expect(attention).toHaveTextContent(/^Needs attentionNothing needs attention$/);
+    expect(within(attention).queryByRole('listitem')).toBeNull();
   });
 
-  it('counts failed turns and opens exactly those turns in Activity', async () => {
+  it('has a line for each thing that does, with a button that leads to it', async () => {
+    vi.mocked(getAdminOverview).mockResolvedValue(
+      quietOverview({
+        pending_applications: {
+          count: 1,
+          oldest_submitted_at: iso(NOW - 3 * DAY),
+          names: ['Cleo Ferris'],
+        },
+      }),
+    );
+    vi.mocked(getSecurityChecks).mockResolvedValue(
+      securityChecks({
+        id: 'weak_credentials',
+        status: 'failed',
+        credentials: ['ADMIN_TOKEN'],
+        minimum_bytes: 32,
+      }),
+    );
     render(<AdminOverviewPage />);
-    const failed = card('Failed turns');
-    expect(await within(failed).findByText('4')).toBeInTheDocument();
-    expect(failed).toHaveTextContent('Last 24 hours');
-    const href = within(failed)
-      .getByRole('link', { name: 'Open in Activity: Failed turns' })
-      .getAttribute('href');
-    const url = new URL(href ?? '', 'https://agent.example');
-    expect(url.pathname).toBe('/admin/activity');
-    expect(Object.fromEntries(url.searchParams)).toEqual({
-      level: 'turns',
-      since: iso(NOW - 24 * HOUR),
-      until: iso(NOW),
-      state: 'failed',
+    const attention = await part('Needs attention');
+    const review = within(attention).getByRole('link', {
+      name: 'Review: 1 person is waiting for approval',
     });
+    expect(review).toHaveAttribute('href', '/admin/users?status=pending');
+    expect(within(attention).getByText('Cleo Ferris · has waited 3 days')).toBeInTheDocument();
+    const guide = within(attention).getByRole('link', { name: /^Open: Security check failed/ });
+    expect(guide).toHaveAttribute('target', '_blank');
+    expect(texts(attention)).toHaveLength(2);
+    expect(within(attention).queryByText('Nothing needs attention')).toBeNull();
   });
 
-  it('shows which servers are not online and the leases that end first', async () => {
+  it('gives each button a name of its own, by the server or the sandbox it opens', async () => {
+    const servers = ['elm', 'maple', 'oak'];
+    vi.mocked(getComputeServers).mockResolvedValue({
+      ...inventory(),
+      allocations: servers.map((id) => allocation(id, { expires_at: iso(NOW + 2 * DAY + HOUR) })),
+      hosts: servers.map((id) =>
+        serverHost(`${id}-host`, 'online', { allocation_id: id, status: 'offline' }),
+      ),
+    });
+    vi.mocked(getAdminOverview).mockResolvedValue(
+      quietOverview({
+        unfinished_deletions: {
+          count: 3,
+          oldest: ['sbx_1', 'sbx_2', 'sbx_3'].map((sandbox_id) => ({
+            sandbox_id,
+            requested_at: iso(NOW - DAY),
+          })),
+        },
+      }),
+    );
     render(<AdminOverviewPage />);
-    const servers = card('Servers');
-    const headline = (await within(servers).findByText(/of 3 online/)).closest('dd');
-    expect(headline).toHaveTextContent('2 of 3 online');
-    const down = within(servers).getByRole('list', { name: 'Servers not online' });
-    expect(
-      within(down)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual(['cloudlab-bOffline']);
-    const leases = within(servers).getByRole('list', { name: 'Leases ending first' });
-    expect(
-      within(leases)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual(['cloudlab-b5h 0m left', 'cloudlab-a147h 12m left']);
-    expect(within(servers).getByRole('link', { name: 'Open Servers: Servers' })).toHaveAttribute(
+    const buttons = within(await part('Needs attention')).getAllByRole('link');
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+      ...servers.map((name) => `Open: Server ${name} is offline`),
+      ...servers.map((name) => `Open: Lease of ${name} ends in 2 days`),
+      ...[1, 2, 3].map((id) => `Open: A sandbox deletion has not finished: sbx_${id}`),
+    ]);
+  });
+
+  it('shows six figures, each opening the page behind it', async () => {
+    render(<AdminOverviewPage />);
+    const strip = await screen.findByLabelText('Headline figures');
+    const figure = (name: string) => within(strip).findByRole('link', { name });
+    expect(await figure('Turns running 2 of 9')).toHaveAttribute(
       'href',
-      '/admin/hosts',
+      '/admin/activity?level=turns&days=90&state=running',
+    );
+    expect(await figure('Sandboxes 3')).toHaveAttribute('href', '/admin/sandboxes');
+    expect(await figure('Servers online 2 of 3')).toHaveAttribute('href', '/admin/servers');
+    expect(await figure('Turns 1,204')).toHaveAttribute('href', WEEK_LINK);
+    const tokens = await figure('Tokens 24.9M');
+    expect(tokens).toHaveAttribute('title', '24,900,000 tokens');
+    const cost = await figure('Estimated cost $61.40');
+    expect(cost).toHaveAttribute('href', WEEK_LINK);
+    expect(cost.title).toMatch(/An estimate, not a bill/);
+    const notes = [...strip.querySelectorAll('dd:last-child')].map((note) => note.textContent);
+    expect(notes).toEqual(['1 waiting', '1 idle', '1 paused', ...Array(3).fill('Last 7 days')]);
+  });
+
+  it('draws one bar for each day, with its count, that opens those turns', async () => {
+    render(<AdminOverviewPage />);
+    const chart = await part('Turns per day');
+    const bars = await within(chart).findAllByRole('listitem');
+    // Seven days that end at noon touch eight.
+    expect(bars.map((bar) => bar.textContent)).toEqual([
+      '0Dec 14',
+      '1Dec 15',
+      '2Dec 16',
+      '3Dec 17',
+      '4Dec 18',
+      '5Dec 19',
+      '6Dec 20',
+      '7Dec 21',
+    ]);
+    const today = within(chart).getByRole('link', { name: 'Dec 21 (part of the day): 7 turns' });
+    const url = new URL(today.getAttribute('href') ?? '', 'https://agent.example');
+    expect(url.pathname).toBe('/admin/activity');
+    expect(url.searchParams.get('since')).toBe('2026-12-21T00:00:00.000Z');
+    // Activity opens at sessions, and the bar counts turns.
+    expect(url.searchParams.get('level')).toBe('turns');
+    expect(within(chart).getByRole('link', { name: 'Usage: Turns per day' })).toHaveAttribute(
+      'href',
+      WEEK_LINK,
     );
   });
 
-  it('ranks the top token users of the last 7 days, says what is not final, and opens Usage for that week', async () => {
+  it('ranks the most active users, and says behind the (i) what is not final', async () => {
     vi.mocked(lookupAccounts).mockResolvedValueOnce({
       accounts: [{ id: 'acct-heavy', email: 'heavy@example.edu' } as AccountEntry],
     });
     render(<AdminOverviewPage />);
-    const users = card('Top token users');
+    const users = await part('Most active users');
     const heavy = await within(users).findByRole('link', { name: 'heavy@example.edu' });
     expect(heavy).toHaveAttribute('href', '/admin/users/acct-heavy');
-    fireEvent.focus(heavy);
-    expect(within(users).getByRole('group', { name: 'About heavy@example.edu' })).toHaveTextContent(
-      'acct-heavy',
-    );
-    fireEvent.focusIn(document.body);
-    expect(within(users).getByRole('row', { name: /heavy@example.edu/ })).toHaveTextContent(
-      'heavy@example.edu81M',
-    );
-    const unknown = within(users).getByRole('row', { name: /Unknown user/ });
-    expect(within(unknown).queryByRole('link')).toBeNull();
-    expect(unknown).toHaveTextContent('Unknown user4—');
-    expect(users).toHaveTextContent(
-      'Not final: 2 turns queued or running · 2 turns not fully counted.',
-    );
-    expect(
-      within(users).getByRole('link', { name: 'Open Usage: Top token users' }),
-    ).toHaveAttribute('href', usageLink(NOW - 7 * DAY, NOW));
-    expect(within(users).getByText('Last 7 days')).toHaveAttribute(
-      'title',
-      expect.stringContaining('Turns created from '),
-    );
+    const [first, unknown] = within(users).getAllByRole('listitem');
+    expect(first).toHaveTextContent(/8 turns1M$/);
+    expect(unknown).toHaveTextContent('Unknown user1 turn—');
+    fireEvent.click(within(users).getByRole('button', { name: 'About Most active users' }));
+    expect(await screen.findByText(/Not final: 2 turns queued or running/)).toBeInTheDocument();
   });
 
-  it('counts the week up to each read, so Retry after hours open shows and links to the new week', async () => {
-    vi.mocked(getAdminOverviewTopUsers).mockRejectedValueOnce(
-      new Error('Usage could not be read right now. Please try again.'),
-    );
+  it('lists the leases that end first on one axis, each opening its server', async () => {
     render(<AdminOverviewPage />);
-    const users = card('Top token users');
-    expect(await within(users).findByRole('alert')).toHaveTextContent(
-      /^Usage could not be read right now\. Please try again\.Retry$/,
-    );
-    expect(
-      within(users).getByRole('link', { name: 'Open Usage: Top token users' }),
-    ).toHaveAttribute('href', '/admin/usage');
-
-    // The tab stays open for five hours; the server counts the week up to the retry.
-    const later = NOW + 5 * HOUR;
-    vi.setSystemTime(later);
-    vi.mocked(getAdminOverviewTopUsers).mockResolvedValueOnce(topUsers({}, later));
-    fireEvent.click(within(users).getByRole('button', { name: 'Retry' }));
-
-    expect(await within(users).findByText('acct-heavy')).toBeInTheDocument();
-    expect(getAdminOverviewTopUsers).toHaveBeenCalledTimes(2);
-    expect(
-      within(users).getByRole('link', { name: 'Open Usage: Top token users' }),
-    ).toHaveAttribute('href', usageLink(later - 7 * DAY, later));
-  });
-
-  it('lists recent sensitive actions, each opening its history in the audit log', async () => {
-    render(<AdminOverviewPage />);
-    const actions = card('Sensitive actions');
-    const suspended = await within(actions).findByRole('link', {
-      name: 'Suspended probe@example.com (…robe-1)',
-    });
-    expect(suspended).toHaveAttribute('href', '/admin/audit?user=acct-probe-1');
-    const policy = within(actions).getByRole('link', { name: /lease/i });
-    expect(policy).toHaveAttribute(
+    const leases = await part('Leases ending first');
+    await within(leases).findAllByText('Renews itself');
+    expect(texts(leases)).toEqual(['oak40 hours leftRenews itself', 'elm6 days leftRenews itself']);
+    expect(within(leases).getByRole('link', { name: 'oak' })).toHaveAttribute(
       'href',
-      '/admin/audit?target_type=compute_server&target_id=alloc-1',
+      '/admin/servers/oak/lease',
     );
-    // Access that belongs to no account is the shared ADMIN_TOKEN.
-    expect(actions).toHaveTextContent('Shared recovery token');
-    expect(
-      within(actions).getByRole('link', { name: 'Open audit log: Sensitive actions' }),
-    ).toHaveAttribute('href', '/admin/audit');
+    const bars = [...leases.querySelectorAll<HTMLElement>('[data-lease-bar]')];
+    expect(bars.map(({ style }) => Math.round(parseFloat(style.width)))).toEqual([12, 43]);
+    expect(within(leases).getByText('14 days')).toBeInTheDocument();
   });
 
-  it('lists every security check, failed or passed, from its own read', async () => {
-    render(<AdminOverviewPage />);
-    const checklist = card('Security checklist');
-    const rows = await within(checklist).findAllByRole('listitem');
-    expect(rows.map((row) => row.textContent?.split('.')[0])).toEqual([
-      'WarningPublic sign-upOn',
-      'FailedCaptchaNot set up while public sign-up is on',
-      'PassedAlert webhookSet',
-      'PassedStatus pageSet',
-      'PassedShared admin tokenADMIN_TOKEN is set and was not used in the last 7 days',
-      'PassedCredential lengthADMIN_TOKEN is at least 32 bytes, or not set',
-    ]);
-    expect(checklist).toHaveTextContent('1 failed · 1 warning · 4 passed');
-    expect(getSecurityChecks).toHaveBeenCalledTimes(1);
-  });
-
-  it('lists first what needs an administrator, each line opening where it is resolved', async () => {
-    render(<AdminOverviewPage />);
-    const attention = card('Needs attention');
-    await within(attention).findByText(/security check failed/);
-    await within(attention).findByText(/servers not online/);
-    expect(
-      within(attention)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual([
-      '3 applications waiting for review, the oldest for 10 daysReview',
-      '4 turns created in the last 24 hours failedOpen in Activity',
-      '1 of 3 servers not online: cloudlab-b (Offline)Open Servers',
-      '1 security check failed: CaptchaSee the checks',
-      '1 security check has a warning: Public sign-upSee the checks',
-    ]);
-    expect(
-      within(attention).getByRole('link', { name: 'Review: Waiting for approval' }),
-    ).toHaveAttribute('href', '/admin/users?status=pending');
-    // The lines about checks open the checklist on this page.
-    const checks = within(attention).getAllByRole('link', {
-      name: 'See the checks: Security checklist',
-    });
-    expect(checks[0]).toHaveAttribute('href', '#overview-security');
-    expect(
-      within(card('Security checklist')).getByRole('heading', { name: 'Security checklist' }),
-    ).toHaveAttribute('id', 'overview-security');
-  });
-
-  it('shows the headline figures in one strip, each opening the page of its area', async () => {
-    render(<AdminOverviewPage />);
-    const strip = screen.getByLabelText('Headline figures');
-    const figure = (name: string) => within(strip).findByRole('link', { name });
-    expect(await figure('Waiting for approval: 3')).toHaveAttribute(
-      'href',
-      '/admin/users?status=pending',
-    );
-    expect((await figure('Failed turns: 4')).getAttribute('href')).toContain('state=failed');
-    expect(await figure('Servers online: 2 of 3')).toHaveAttribute('href', '/admin/hosts');
-    expect(await figure('Turns: 12')).toHaveAttribute('href', usageLink(NOW - 7 * DAY, NOW));
-    expect(await figure('Tokens: 1.2M')).toHaveAttribute('title', '1,200,000 tokens');
-    expect(await figure('Security checks passed: 4 of 6')).toHaveAttribute(
-      'href',
-      '#overview-security',
-    );
-  });
-
-  it('says in one line when nothing needs attention', async () => {
-    vi.mocked(getAdminOverview).mockResolvedValue(
-      overview({
-        pending_applications: { count: 0, oldest_submitted_at: null },
-        failed_turns: { count: 0, since: iso(NOW - 24 * HOUR), until: iso(NOW) },
-      }),
-    );
+  it('calls out a lease that nothing renews, and claims no renewal until those are read', async () => {
+    let answer!: (read: { operations: [] }) => void;
+    vi.mocked(getComputeOperations).mockReturnValue(new Promise((resolve) => (answer = resolve)));
     vi.mocked(getComputeServers).mockResolvedValue({
-      allocations: [],
-      hosts: [],
-      active_host: null,
-      observed_at: iso(NOW),
+      ...inventory(),
+      allocations: [
+        allocation('elm', { ...RENEWED, expires_at: iso(NOW + 5 * DAY + HOUR) }),
+        allocation('oak', { expires_at: iso(NOW + 2 * DAY + HOUR) }),
+      ],
     });
-    const calm = securityChecks();
-    vi.mocked(getSecurityChecks).mockResolvedValue({
-      ...calm,
-      checks: calm.checks.map((check) => ({ ...check, status: 'passed' })),
-    } as AdminSecurityChecks);
     render(<AdminOverviewPage />);
-    const attention = card('Needs attention');
-    expect(await within(attention).findByText('Nothing needs attention.')).toBeInTheDocument();
-    expect(within(attention).queryByRole('listitem')).toBeNull();
+    const leases = await part('Leases ending first');
+    expect(texts(leases)).toEqual(['oak2 days leftDoes not renew', 'elm5 days left']);
+    await act(async () => answer({ operations: [] }));
+    expect(texts(leases)).toEqual(['oak2 days leftDoes not renew', 'elm5 days leftRenews itself']);
+    const said = (words: string) => within(leases).getByText(words).parentElement;
+    expect(said('2 days left')).toHaveClass('text-status-warning');
+    expect(said('5 days left')).not.toHaveClass('text-status-warning');
   });
 
-  it('says what it could not check when a read failed, and does not call the rest clear', async () => {
-    vi.mocked(getComputeServers).mockRejectedValue(new Error('Inventory unavailable'));
+  it('lists the newest five changes, however often something was only looked at since', async () => {
+    trail([
+      ...Array.from({ length: 60 }, (_, row) =>
+        auditEntry(90 - row, { kind: 'access', action: 'agent.database.query' }),
+      ),
+      ...[
+        auditEntry(19, {
+          action: 'agent.settings.update',
+          target_user_id: null,
+          subject_label: null,
+          target_type: 'setting',
+          target_id: 'application',
+          actor_type: 'break_glass',
+          actor_id: 'admin-token',
+          actor_account_id: null,
+          actor_label: null,
+          details: { changes: { 'accounts.signup_enabled': { previous: false, value: true } } },
+          created_at: iso(NOW - 2 * DAY),
+        }),
+        ...[18, 17, 16, 15, 14].map((id) => auditEntry(id, { outcome: 'refused' })),
+      ],
+    ]);
+    vi.mocked(getAgentAdminSettings).mockResolvedValue({
+      ...SETTINGS,
+      definitions: [
+        { key: 'accounts.signup_enabled', label: 'Public sign-up' },
+      ] as AgentAdminSettings['definitions'],
+    });
     render(<AdminOverviewPage />);
-    const attention = card('Needs attention');
-    expect(
-      await within(attention).findByText('Not checked, because the read failed: servers.'),
-    ).toBeInTheDocument();
-    expect(within(attention).queryByText('Nothing needs attention.')).toBeNull();
-    const strip = screen.getByLabelText('Headline figures');
-    expect(within(strip).getByText('Could not load')).toBeInTheDocument();
+    const changes = await part('Recent changes');
+    const rows = texts(changes);
+    expect(rows).toHaveLength(5);
+    // Access that belongs to no account is the shared ADMIN_TOKEN.
+    expect(rows[0]).toMatch(/^Changed Public sign-upOff → OnShared recovery tokenDec 19, \d\d:00$/);
+    expect(rows[1]).toMatch(/^RefusedSuspended probe@example\.com \(…robe-1\)Ada/);
+    expect(within(changes).getAllByText('Ada')[0]).toHaveAttribute('title', 'u-ada');
+    expect(within(changes).getByRole('link', { name: 'Changed Public sign-up' })).toHaveAttribute(
+      'href',
+      '/admin/audit?target_type=setting&target_id=application',
+    );
   });
 
   it('says so when there is nothing to show', async () => {
-    vi.mocked(getAdminOverview).mockResolvedValue(
-      overview({
-        pending_applications: { count: 0, oldest_submitted_at: null },
-        failed_turns: { count: 0, since: iso(NOW - 24 * HOUR), until: iso(NOW) },
-        sensitive_events: [],
-      }),
-    );
-    vi.mocked(getComputeServers).mockResolvedValue({
-      allocations: [],
-      hosts: [],
-      active_host: null,
-      observed_at: iso(NOW),
-    });
-    vi.mocked(getAdminOverviewTopUsers).mockResolvedValue(
-      topUsers({
-        summary: aggregate(0, null),
-        by_user: { group_count: 0, groups: [], other: null },
-      }),
-    );
+    vi.mocked(getComputeServers).mockResolvedValue({ ...inventory(), allocations: [], hosts: [] });
+    vi.mocked(listAdminAuditLog).mockResolvedValue(log([]));
+    vi.mocked(getAdminUsage).mockImplementation(async (filters) => ({
+      ...week(filters),
+      summary: aggregate(0, null),
+      by_user: { group_count: 0, groups: [], other: null },
+    }));
     render(<AdminOverviewPage />);
-    expect(await screen.findByText('No applications are waiting.')).toBeInTheDocument();
-    expect(
-      screen.getByText('No turn created in the last 24 hours has failed.'),
-    ).toBeInTheDocument();
-    expect(await screen.findByText('No servers yet.')).toBeInTheDocument();
-    expect(
-      await screen.findByText('No turns were created in the last 7 days.'),
-    ).toBeInTheDocument();
-    expect(screen.getByText('No sensitive actions recorded.')).toBeInTheDocument();
+    expect(await part('Leases ending first')).toHaveTextContent('No server has a lease that ends');
+    expect(await part('Recent changes')).toHaveTextContent('No changes recorded');
+    expect(await screen.findAllByText('No turns in the last 7 days')).toHaveLength(2);
+    expect(screen.getByText('None added')).toBeInTheDocument();
   });
+});
 
-  it('shows each card loading on its own', async () => {
-    vi.mocked(getAdminOverviewTopUsers).mockReturnValue(new Promise(() => {}));
-    render(<AdminOverviewPage />);
-    expect(await within(card('Failed turns')).findByText('4')).toBeInTheDocument();
-    expect(within(card('Top token users')).getByRole('status')).toHaveTextContent('Loading…');
-  });
+describe('the Overview while the service is updated', () => {
+  const QUERIED = [9, 8, 7, 6].map((id) =>
+    auditEntry(id, { action: 'agent.database.query', kind: 'access' }),
+  );
 
-  it('keeps the other cards when one read fails, and Retry reads that card again', async () => {
-    vi.mocked(getComputeServers).mockRejectedValueOnce(new Error('Inventory unavailable'));
+  it('stands an answer of the release before, and says what it leaves out', async () => {
+    const { turns: _turns, unfinished_deletions: _deletions, ...before } = quietOverview();
+    vi.mocked(getAdminOverview).mockResolvedValueOnce({
+      ...before,
+      pending_applications: { count: 2, oldest_submitted_at: iso(NOW - 3 * DAY) },
+      failed_turns: { count: 1, since: iso(NOW - DAY), until: iso(NOW) },
+    } as AdminOverview);
     render(<AdminOverviewPage />);
-    const servers = card('Servers');
-    expect(await within(servers).findByRole('alert')).toHaveTextContent(
-      /^Inventory unavailableRetry$/,
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not load running turns, the names of those who wait and sandbox deletions. The server did not send them.',
     );
-    expect(within(card('Waiting for approval')).getByText('3')).toBeInTheDocument();
-    expect(await within(card('Top token users')).findByText('acct-heavy')).toBeInTheDocument();
+    expect(screen.getByText('No reading').closest('div')).toHaveTextContent(
+      'Turns running—No reading',
+    );
+    expect(texts(await part('Needs attention'))).toEqual([
+      '2 people are waiting for approvalThe first has waited 3 daysReview',
+      '1 turn failed in the last 24 hoursOpen',
+    ]);
 
-    fireEvent.click(within(servers).getByRole('button', { name: 'Retry' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
-    expect(await within(servers).findByText(/of 3 online/)).toBeInTheDocument();
-    expect(within(servers).queryByRole('alert')).toBeNull();
-    expect(getAdminOverview).toHaveBeenCalledTimes(1);
-  });
-
-  const FROM_OVERVIEW = ['Waiting for approval', 'Failed turns', 'Sensitive actions'];
-
-  it('says once why the read three cards share failed, and Retry fills them all', async () => {
-    vi.mocked(getAdminOverview).mockRejectedValueOnce(new Error('Database unavailable'));
-    render(<AdminOverviewPage />);
-    expect(await screen.findByRole('alert')).toHaveTextContent(/^Database unavailableRetry$/);
-    for (const name of FROM_OVERVIEW)
-      expect(within(card(name)).getByText('Could not be read.')).toBeInTheDocument();
-    expect(await within(card('Servers')).findByText(/of 3 online/)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-
-    expect(await within(card('Failed turns')).findByText('4')).toBeInTheDocument();
-    expect(within(card('Waiting for approval')).getByText('3')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing needs attention')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('says once that what those cards show is from before a later read that failed', async () => {
+  it('leaves out what was only read, which the release before sends too', async () => {
+    vi.mocked(listAdminAuditLog).mockResolvedValue(log([...QUERIED, auditEntry(5)]));
+    render(<AdminOverviewPage />);
+    expect(texts(await part('Recent changes'))).toEqual([expect.not.stringContaining('Queried')]);
+  });
+
+  it('does not say that nothing was changed when it was sent only reads', async () => {
+    vi.mocked(listAdminAuditLog).mockResolvedValue(log(QUERIED));
+    render(<AdminOverviewPage />);
+    expect((await part('Recent changes')).textContent).toMatch(/No changes in the newest records$/);
+  });
+
+  it('does not say that nothing needs attention when it was not sent all of it', async () => {
+    const { unfinished_deletions: _deletions, ...before } = quietOverview();
+    vi.mocked(getAdminOverview).mockResolvedValue(before);
+    render(<AdminOverviewPage />);
+    expect(await part('Needs attention')).toHaveTextContent('Not everything could be checked');
+  });
+});
+
+describe('the Overview while something is slow or fails', () => {
+  it('keeps saying what could not be read while it is read again in the background', async () => {
+    vi.mocked(getAdminQueueStatus).mockRejectedValueOnce(new Error('Queue unavailable'));
+    render(<AdminOverviewPage />);
+    const notice = 'Could not load the queue. Queue unavailable.';
+    expect(await screen.findByRole('alert')).toHaveTextContent(notice);
+    let answer = (_status: AdminQueueStatus) => {};
+    vi.mocked(getAdminQueueStatus).mockReturnValueOnce(
+      new Promise((resolve) => (answer = resolve)),
+    );
+
+    act(
+      () => void appQueryClient.refetchQueries({ queryKey: adminQueueQuery(undefined).queryKey }),
+    );
+
+    await waitFor(() => expect(getAdminQueueStatus).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Refresh' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      ),
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(notice);
+    expect(await part('Needs attention')).toHaveTextContent('Not everything could be checked');
+    await act(async () => answer(QUEUE));
+    expect(await screen.findByText('Nothing needs attention')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('waits for neither the week’s usage nor the sandboxes', async () => {
+    vi.mocked(getAdminUsage).mockReturnValue(new Promise(() => {}));
+    vi.mocked(getAdminSandboxes).mockReturnValue(new Promise(() => {}));
+    render(<AdminOverviewPage />);
+    const strip = await screen.findByLabelText('Headline figures');
+    expect(within(strip).getByRole('link', { name: 'Servers online 2 of 3' })).toBeInTheDocument();
+    expect(within(strip).getByText('Tokens')).toBeInTheDocument();
+    expect(within(strip).queryByText('Last 7 days')).toBeNull();
+    expect(texts(await part('Leases ending first'))).toHaveLength(2);
+    expect(within(await part('Most active users')).queryByRole('listitem')).toBeNull();
+  });
+
+  it('says once what could not be read, claims nothing of it, and Try again reads only that', async () => {
+    vi.mocked(getComputeServers).mockRejectedValueOnce(new Error('Inventory unavailable'));
+    render(<AdminOverviewPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^Could not load servers\. Inventory unavailable\.Try again$/,
+    );
+    expect(await part('Needs attention')).toHaveTextContent('Not everything could be checked');
+    expect(await part('Leases ending first')).toHaveTextContent('Could not load.');
+    expect(screen.getByText('No reading').closest('div')).toHaveTextContent(
+      'Servers online—No reading',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('Nothing needs attention')).toBeInTheDocument();
+    expect(texts(await part('Leases ending first'))).toHaveLength(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(getAdminOverview).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps what an earlier visit read, and says from when it is once a later read fails', async () => {
     // Answers are kept between visits for an account that is signed in.
     account.signedIn = 'u-me';
     render(<AdminOverviewPage />);
-    expect(await within(card('Failed turns')).findByText('4')).toBeInTheDocument();
+    await part('Leases ending first');
+    await screen.findByRole('link', { name: 'Turns 1,204' });
     cleanup();
+    vi.setSystemTime(NOW + 2 * HOUR);
     vi.mocked(getAdminOverview).mockRejectedValueOnce(new Error('Database unavailable'));
     render(<AdminOverviewPage />);
+    const then = new Date(NOW).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Database unavailable. The applications, failed turns and sensitive actions below are from the previous read.',
+      `Could not refresh applications and turns. Showing ${then}.`,
     );
-    expect(within(card('Failed turns')).getByText('4')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Turns running 2 of 9' })).toBeInTheDocument();
+  });
+
+  it('counts the week up to each Refresh, and reads the rest again too', async () => {
+    render(<AdminOverviewPage />);
+    await screen.findByRole('link', { name: 'Turns 1,204' });
+    const refresh = screen.getByRole('button', { name: 'Refresh' });
+    await waitFor(() => expect(refresh).toHaveAttribute('aria-disabled', 'false'));
+    const later = NOW + 5 * HOUR;
+    vi.setSystemTime(later);
+    fireEvent.click(refresh);
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'Usage: Turns per day' })).toHaveAttribute(
+        'href',
+        usageLink(later - 7 * DAY, later),
+      ),
+    );
+    for (const read of [
+      getAdminOverview,
+      getSecurityChecks,
+      getAgentAdminSettings,
+      getAdminQueueStatus,
+      getComputeOperations,
+      getAdminSandboxes,
+      listAdminAuditLog,
+    ])
+      expect(read).toHaveBeenCalledTimes(2);
   });
 
   it('withholds everything once the session loses admin access', async () => {
-    vi.mocked(getAdminOverviewTopUsers).mockRejectedValue(
-      new APIError('forbidden', 'Forbidden', 403),
-    );
+    vi.mocked(getAdminUsage).mockRejectedValue(new APIError('forbidden', 'Forbidden', 403));
     render(<AdminOverviewPage />);
     expect(
       await screen.findByRole('heading', { name: 'Admin access required' }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Waiting for approval' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Needs attention' })).toBeNull();
   });
 });

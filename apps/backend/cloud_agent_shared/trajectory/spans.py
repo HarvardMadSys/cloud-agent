@@ -95,16 +95,16 @@ def _opened(record: Open, position: int) -> Span:
 
 
 def _noted(span: Span, record: Note) -> Span:
-    facts = {**span.facts, **record.facts}
-    if record.window is None or span.state == "open":
+    facts, window = {**span.facts, **record.facts}, record.window
+    if window is None or span.state == "open" or (span.clock == "exact" != window.clock):
         return replace(span, facts=facts)
-    if span.clock != "exact" and span.duration_ms is not None:
+    if window.clock == "exact" != span.clock and span.duration_ms is not None:
         facts[READ_MS] = span.duration_ms
     return replace(
         span,
-        started_at=record.window.started_at,
-        duration_ms=record.window.duration_ms,
-        clock="exact",
+        started_at=window.started_at,
+        duration_ms=window.duration_ms,
+        clock=window.clock,
         facts=facts,
     )
 
@@ -112,7 +112,7 @@ def _noted(span: Span, record: Note) -> Span:
 def _ended(span: Span, record: End, position: int) -> Span:
     length = None
     if span.started_at is not None and record.at is not None:
-        length = _milliseconds(record.at) - _milliseconds(span.started_at)
+        length = whole_ms(record.at) - whole_ms(span.started_at)
     return replace(
         span,
         state=record.state,
@@ -124,8 +124,11 @@ def _ended(span: Span, record: End, position: int) -> Span:
     )
 
 
-def _milliseconds(moment: datetime) -> int:
-    """``moment`` in whole milliseconds, all that a browser reads of a time."""
+def whole_ms(moment: datetime) -> int:
+    """``moment`` in whole milliseconds, all that a browser reads of a time.
+
+    The length of a span is counted in them.
+    """
     return (moment - _EPOCH) // _MILLISECOND
 
 

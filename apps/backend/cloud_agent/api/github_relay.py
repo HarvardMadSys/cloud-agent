@@ -27,8 +27,7 @@ import re
 import time
 import zlib
 from functools import partial
-from http.cookiejar import CookieJar, DefaultCookiePolicy
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from fastapi import APIRouter, Depends, Request
@@ -51,6 +50,7 @@ from cloud_agent.api._relay_pool import limit_idle_connections
 from cloud_agent.api._relay_response import RelayedAnswer
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.outbound.clients import AddressPolicy, no_cookies, outbound_client
 from cloud_agent.settings import application_name
 from cloud_agent.source_control.github_app import GitHubAppError
 from cloud_agent.source_control.github_relay_policy import (
@@ -82,7 +82,9 @@ from cloud_agent.source_control.github_user_token import (
 )
 from cloud_agent.source_control.source_control import SourceControlError
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_github_token
+from cloud_agent.workers.process_services import GitHubRelayServices, services_of
 from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
+from cloud_agent_shared import log_context
 from cloud_agent_shared.json_values import count_values
 from cloud_agent_shared.shared_protocol import is_residency_github_credential
 
@@ -91,8 +93,9 @@ if TYPE_CHECKING:
 
     from starlette.types import Receive, Scope, Send
 
-    from cloud_agent.ports import GitHubRelayRepository, SourceControlRepository
+    from cloud_agent.ports import SourceControlRepository
     from cloud_agent.source_control.github_user_token import LiveUserToken
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger("cloud_agent.github_relay")
 
@@ -170,14 +173,9 @@ _RENEWAL_FAILURES = (GitHubAppError, httpx.RequestError)
 _token_accepted: dict[str, float] = {}
 
 
-class _RelayStorage(Protocol):
-    github_relay: GitHubRelayRepository
-    source_control: SourceControlRepository
-
-
-def get_relay_client(request: Request) -> httpx.AsyncClient | None:
-    """Dependency: the listener's upstream client; ``None`` opens one for the request."""
-    return getattr(request.app.state, "github_relay_http", None)
+def get_relay_client(request: Request) -> httpx.AsyncClient:
+    """Dependency: the listener's upstream client."""
+    return services_of(request.app, GitHubRelayServices).upstream
 
 
 #: A test replaces it through :func:`get_limits`.
@@ -209,11 +207,12 @@ def relay_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.Asy
     It forwards every owner's requests with their tokens: a kept cookie would be sent with
     another owner's next request. ``transport`` replaces the network in a test.
     """
-    client = httpx.AsyncClient(
+    client = outbound_client(
+        AddressPolicy.CODE_NAMED,
         transport=transport,
         limits=_UPSTREAM_LIMITS,
         timeout=_UPSTREAM_TIMEOUT,
-        cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
+        cookies=no_cookies(),
     )
     return client if transport is not None else limit_idle_connections(client)
 
@@ -622,7 +621,7 @@ async def _token_refused(http: httpx.AsyncClient | None, token: str) -> bool:
 async def relay(
     path: str,
     request: Request,
-    store: _RelayStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any = Depends(get_agent_app_credentials),
     http: httpx.AsyncClient | None = Depends(get_relay_client),
     limits: RelayLimits = Depends(get_limits),
@@ -645,7 +644,7 @@ async def relay(
 
 async def _relayed(
     request: Request,
-    store: _RelayStorage | None,
+    store: Storage | None,
     app_credentials: Any,
     http: httpx.AsyncClient | None,
     limits: RelayLimits,
@@ -691,6 +690,11 @@ async def _relayed(
         return _refusal(
             host, 401, "This chat has no running turn, so it cannot reach GitHub as its owner."
         )
+    log_context.add(
+        job_id=caller.get("job_id"),
+        attempt_id=caller.get("attempt_id"),
+        thread_id=caller.get("thread_id"),
+    )
 
     decision = decide(
         host=host,
@@ -716,7 +720,7 @@ async def _relayed(
 
 
 async def _owner_token(
-    host: str, caller: dict[str, Any], store: _RelayStorage, app_credentials: Any
+    host: str, caller: dict[str, Any], store: Storage, app_credentials: Any
 ) -> LiveUserToken | Response:
     """The owner's GitHub token, or the refusal of a request that cannot have it."""
     if app_credentials is None:
@@ -792,7 +796,7 @@ def _log_refusal(caller: dict[str, Any], method: str, host: str) -> None:
 async def _forward_as_owner(
     request: Request,
     http: httpx.AsyncClient | None,
-    store: _RelayStorage,
+    store: Storage,
     caller: dict[str, Any],
     decision: Decision,
     host: str,
@@ -855,7 +859,7 @@ async def _forward_as_owner(
 
 
 async def _turn_ended(
-    store: _RelayStorage, caller: dict[str, Any], key: tuple[str, int], host: str
+    store: Storage, caller: dict[str, Any], key: tuple[str, int], host: str
 ) -> Response | None:
     """The refusal of a request whose turn is no longer ``caller``'s, or ``None``."""
     thread_id, residency_generation = key

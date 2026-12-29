@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   answerThreadQuestion,
   listThreadQuestions,
   type AgentQuestionRequestApi,
   type AgentQuestionsApi,
 } from '@/lib/api/questions';
+import { stubMedia } from '@/lib/mediaTestSupport';
+import { PHONE_QUERY } from '@/lib/phoneQuery';
 import { deferred } from '@/test/deferred';
 import { NativeQuestionPrompt } from './NativeQuestionPrompt';
 import { QUESTION_POLL_MS } from './useNativeQuestions';
@@ -373,4 +375,60 @@ it('does not revive a question from a poll begun before its accepted answer', as
   await act(async () => pending.resolve(snapshot()));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(list).toHaveBeenCalledTimes(3);
+});
+
+describe('on a phone', () => {
+  beforeEach(() => stubMedia((query) => query === PHONE_QUERY));
+  afterEach(() => vi.unstubAllGlobals());
+  const show = () => act(async () => void render(<NativeQuestionPrompt {...props} />));
+
+  it('is a card named by its question, which takes no focus and keeps the answer while folded', async () => {
+    await show();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const card = screen.getByRole('region', { name: 'Which direction should we take?' });
+    expect(document.body).toHaveFocus();
+    expect(within(card).getByRole('status')).toHaveTextContent('The agent has a question');
+
+    fireEvent.click(within(card).getByRole('radio', { name: 'South' }));
+    const title = within(card).getByRole('button', { name: 'Which direction should we take?' });
+    fireEvent.click(title);
+    expect(title).toHaveAttribute('aria-expanded', 'false');
+    expect(within(card).queryByRole('radio')).toBeNull();
+    fireEvent.click(title);
+    expect(within(card).getByRole('radio', { name: 'South' })).toBeChecked();
+
+    await act(async () => {
+      fireEvent.click(within(card).getByRole('button', { name: 'Send answer' }));
+    });
+    expect(answer).toHaveBeenCalledWith(
+      'thread-1',
+      expect.objectContaining({ answers: { direction: ['South'] } }),
+    );
+  });
+
+  it('folds for an Escape pressed in it, and stays open while the answer is sent', async () => {
+    await show();
+    const card = screen.getByRole('region', { name: 'Which direction should we take?' });
+    const title = within(card).getByRole('button', { name: 'Which direction should we take?' });
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
+    expect(title).toHaveAttribute('aria-expanded', 'true');
+    expect(fireEvent.keyDown(title, { key: 'Escape' })).toBe(false);
+    expect(title).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(title);
+    answer.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(within(card).getByRole('radio', { name: 'South' }));
+    await act(async () => {
+      fireEvent.click(within(card).getByRole('button', { name: 'Send answer' }));
+    });
+    fireEvent.click(title);
+    expect(title).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('says that there is a question over a plan or several questions, and shows each in full', async () => {
+    list.mockResolvedValue(snapshot([planRequest]));
+    await show();
+    const card = screen.getByRole('region', { name: 'The agent has a question' });
+    expect(within(card).getByRole('heading', { name: 'Plan' })).toBeInTheDocument();
+  });
 });

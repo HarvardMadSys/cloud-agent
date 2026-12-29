@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.member_setup.history_program import run_history
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition
@@ -30,6 +30,7 @@ from cloud_agent_host.supervisor.unresumed_writers import (
     wait_for_capture,
 )
 from cloud_agent_host.workspace_history.guest_files import HistoryError
+from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.shared_protocol import RUNS_NOT_ENDED
 
 if TYPE_CHECKING:
@@ -260,12 +261,12 @@ class WorkspaceHistory:
                 return
             most_points, history.most_points = history.most_points, 0
             history.running = True
-        worker = threading.Thread(
-            target=self._capture,
-            args=(group, container_id, most_points),
-            daemon=True,
-            name="workspace-history",
-        )
+
+        def capture() -> None:
+            with bind(thread_id=thread_id, sandbox_id=group.spec.sandbox_id):
+                self._capture(group, container_id, most_points)
+
+        worker = threading.Thread(target=capture, daemon=True, name="workspace-history")
         try:
             worker.start()
         except RuntimeError:

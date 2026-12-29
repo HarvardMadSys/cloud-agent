@@ -2,20 +2,25 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import SESSIONS, account_record
+from tests.support.services import use_services
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import environments
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
+from cloud_agent.application import chat_workspace
+from cloud_agent.application.chat_workspace import ChatWorkspace
+from cloud_agent.application.workspace_repositories import every_repository
 from cloud_agent.environments.environments import EnvironmentAccessRevoked, EnvironmentNotFound
 from cloud_agent.schemas.environments import EnvironmentTeamView, described
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentScripts
@@ -44,6 +49,7 @@ async def client():
         get_global_environment=AsyncMock(return_value={"id": None, "revision": 0, "variables": []}),
     )
     app = FastAPI()
+    use_services(app)
     app.include_router(environments.router)
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
         local_accounts=SESSIONS, environments=repository
@@ -195,6 +201,7 @@ async def test_withdrawn_test_owner_gets_no_credentials_or_container(monkeypatch
     )
     credentials = SimpleNamespace(token_for=AsyncMock())
     app = FastAPI()
+    use_services(app)
     app.include_router(environments.router)
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
         local_accounts=SESSIONS, environments=repository
@@ -227,6 +234,7 @@ async def test_only_environment_encryption_errors_use_the_environment_handler():
     from cloud_agent.source_control.source_control import SourceControlError
 
     app = create_app()
+    use_services(app)
 
     @app.get("/test/source-failure")
     async def source_failure():
@@ -304,7 +312,7 @@ async def test_actions_with_one_name_are_refused_on_save_but_still_load_and_run(
 
 
 async def test_completed_action_retry_never_dispatches_or_changes_the_result(monkeypatch):
-    from cloud_agent.api import _owner_auth, workspace
+    from cloud_agent.api import _owner_auth
 
     job = {"id": "job", "thread_id": "thread", "environment_binding_id": "bound"}
     complete = {"id": "run", "state": "succeeded", "exit_code": 0, "output": "deployed"}
@@ -315,7 +323,7 @@ async def test_completed_action_retry_never_dispatches_or_changes_the_result(mon
     store = SimpleNamespace(environments=repo, conversation_queries=object())
     monkeypatch.setattr(_owner_auth, "_owned_job", AsyncMock(return_value=job))
     dispatch = AsyncMock()
-    monkeypatch.setattr(workspace, "_terminal_owner_workspace", dispatch)
+    monkeypatch.setattr(environments, "open_terminals", dispatch)
     assert (
         await environments.start_action(
             "job",
@@ -334,7 +342,7 @@ async def test_completed_action_retry_never_dispatches_or_changes_the_result(mon
 @pytest.mark.parametrize("stopped", [False, True])
 async def test_an_action_stopped_while_preparing_does_not_run_untracked(monkeypatch, stopped):
     """A stop that finds no terminal yet must not leave the one created after it running."""
-    from cloud_agent.api import _owner_auth, workspace
+    from cloud_agent.api import _owner_auth
 
     job = {
         "id": "job",
@@ -358,12 +366,9 @@ async def test_an_action_stopped_while_preparing_does_not_run_untracked(monkeypa
         create_terminal=AsyncMock(return_value={"id": "term_run", "state": "running"}),
         delete_terminal=AsyncMock(),
     )
-    fences: list[Any] = []
-    broker.with_start_fence = lambda count_start: fences.append(count_start) or broker
+    opened = AsyncMock(return_value=ChatWorkspace("thread", broker, every_repository(job)))
     monkeypatch.setattr(_owner_auth, "_owned_job", AsyncMock(return_value=job))
-    monkeypatch.setattr(
-        workspace, "_terminal_owner_workspace", AsyncMock(return_value=(job, broker))
-    )
+    monkeypatch.setattr(environments, "open_terminals", opened)
 
     result = await environments.start_action(
         "job",
@@ -374,13 +379,11 @@ async def test_an_action_stopped_while_preparing_does_not_run_untracked(monkeypa
             environments=repo,
             conversation_queries=object(),
             local_accounts=_ALICE,
-            sandbox=_counting_starts(),
         ),
         credentials=None,
     )
 
-    (count_start,) = fences
-    assert await count_start() == _START, "the action's terminal may start the container"
+    assert opened.await_args.kwargs["require_ready"] is True
     if stopped:
         assert result["state"] == "stopped"
         broker.delete_terminal.assert_awaited_once_with("thread", "term_run")
@@ -443,6 +446,7 @@ async def test_a_preparation_retry_counts_its_start_once_the_host_answered(monke
     monkeypatch.setattr(environments, "_job_entitled", AsyncMock())
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: broker)
     app = FastAPI()
+    use_services(app)
     app.include_router(environments.router)
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
         environments=repo,
@@ -453,17 +457,65 @@ async def test_a_preparation_retry_counts_its_start_once_the_host_answered(monke
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "alice"}
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
-        response = await http.post("/v1/agent/jobs/job/thread/environment/retry")
+        path = "/v1/agent/jobs/job/thread/environment/retry"
+        response = await http.post(path)
+        streamed = await http.post(path, headers={"Accept": "text/event-stream"})
 
-    broker.register_shared_sandbox.assert_awaited_once()
+    assert broker.register_shared_sandbox.await_count == 2
     if answers:
         assert (response.status_code, response.json()) == (200, receipt)
-        sandbox.fence_workspace_start.assert_awaited_once_with(
-            thread_id="thread", host="runner-a", generation=3
+        # A client that reads a stream hears at once that the scripts run, which can take minutes.
+        assert streamed.headers["content-type"].startswith("text/event-stream")
+        progress, answer = (
+            json.loads(frame.partition("data: ")[2])
+            for frame in streamed.text.strip().split("\n\n")
+        )
+        assert progress == {"state": "preparing"}
+        assert answer == {"status": 200, "body": receipt}
+        assert (
+            sandbox.fence_workspace_start.await_args_list
+            == [call(thread_id="thread", host="runner-a", generation=3)] * 2
         )
     else:
-        assert response.status_code == 503
+        assert response.status_code == streamed.status_code == 503
         sandbox.fence_workspace_start.assert_not_awaited()
+
+
+async def test_a_host_that_refuses_a_preparation_retry_is_told_of_in_the_stream(monkeypatch):
+    """The stream has begun by then, so the refusal is its answer."""
+    from cloud_agent.api import _owner_auth
+    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+
+    job = {"id": "job", "thread_id": "thread", "environment_binding_id": "bound"}
+    host = SimpleNamespace(
+        prepare_environment=AsyncMock(side_effect=SandboxManagerError(503, "Host is restarting"))
+    )
+    repo = SimpleNamespace(
+        get_environment_binding=AsyncMock(return_value=object()),
+        record_environment_preparation=AsyncMock(),
+    )
+    monkeypatch.setattr(_owner_auth, "_owned_job", AsyncMock(return_value=job))
+    monkeypatch.setattr(environments, "_job_entitled", AsyncMock())
+    opened = AsyncMock(return_value=ChatWorkspace("thread", host, every_repository(job)))
+    monkeypatch.setattr(ChatWorkspace, "at_host", opened)
+    app = FastAPI()
+    use_services(app)
+    app.include_router(environments.router)
+    app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
+        environments=repo, conversation_queries=object()
+    )
+    app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "alice"}
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+        path = "/v1/agent/jobs/job/thread/environment/retry"
+        plain = await http.post(path)
+        streamed = await http.post(path, headers={"Accept": "text/event-stream"})
+
+    assert (plain.status_code, plain.json()) == (503, {"detail": "Host is restarting"})
+    assert streamed.status_code == 200
+    answer = json.loads(streamed.text.strip().split("\n\n")[-1].partition("data: ")[2])
+    assert answer == {"status": 503, "body": plain.json()}
+    repo.record_environment_preparation.assert_not_awaited()
 
 
 @pytest.mark.parametrize("operation", ["action_status", "stop_action"])
@@ -499,7 +551,7 @@ async def test_lost_terminal_becomes_an_explicit_unknown_result_not_an_endless_4
 
 async def test_a_member_who_left_the_team_can_still_stop_an_action(monkeypatch):
     """Stopping only ends a process, so it is allowed as closing a terminal is."""
-    from cloud_agent.api import workspace
+    from cloud_agent.api import _owner_auth
 
     run = {
         "id": "run",
@@ -523,9 +575,9 @@ async def test_a_member_who_left_the_team_can_still_stop_an_action(monkeypatch):
         terminal_output=AsyncMock(return_value={"state": "running", "output": "so far"}),
         delete_terminal=AsyncMock(),
     )
-    monkeypatch.setattr(workspace, "_owned_job", AsyncMock(return_value=job))
-    monkeypatch.setattr(workspace, "_require_workspace_started", lambda _job: None)
-    monkeypatch.setattr(workspace, "_registered_sandbox_manager", AsyncMock(return_value=broker))
+    broker.with_start_fence = lambda _count_start: broker
+    monkeypatch.setattr(_owner_auth, "_owned_job", AsyncMock(return_value=job))
+    monkeypatch.setattr(chat_workspace, "registered_host", AsyncMock(return_value=broker))
 
     result = await environments.stop_action(
         "run",
@@ -601,17 +653,16 @@ async def test_empty_binding_terminal_does_not_prepare_or_interrupt_a_running_tu
             }
         ),
     )
-    broker.with_start_fence = lambda _count_start: broker
     store = SimpleNamespace(
         local_accounts=_ALICE,
-        sandbox=_counting_starts(),
+        conversation_queries=object(),
         environments=SimpleNamespace(
             get_environment_binding=AsyncMock(return_value=BoundEnvironment(binding_id="empty"))
         ),
     )
-    monkeypatch.setattr(
-        workspace, "_terminal_owner_workspace", AsyncMock(return_value=(job, broker))
-    )
+    opened = AsyncMock(return_value=ChatWorkspace("thread", broker, every_repository(job)))
+    monkeypatch.setattr(workspace, "_owned_job", AsyncMock(return_value=job))
+    monkeypatch.setattr(workspace, "open_terminals", opened)
     response = await workspace.create_agent_job_terminal(
         "job",
         Request({"type": "http", "headers": []}),
@@ -634,6 +685,7 @@ async def test_test_retry_returns_original_before_github_or_latest_config(monkey
         find_environment_run=AsyncMock(return_value=original), get_environment=AsyncMock()
     )
     app = FastAPI()
+    use_services(app)
     app.include_router(environments.router)
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "alice"}
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
@@ -701,6 +753,7 @@ async def test_a_team_environment_is_created_for_its_team_and_refusals_say_why(m
         )
     )
     app = FastAPI()
+    use_services(app)
     app.include_router(environments.router)
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
         local_accounts=SESSIONS, environments=repository
@@ -729,6 +782,7 @@ async def test_a_described_answer_is_sent_exactly_as_the_dictionary_was():
     """The schema names the model; the body keeps the store's keys, order and time format."""
     built = {"name": "Platform", "at": datetime(2026, 1, 2, 3, 4, 5, 6, tzinfo=UTC), "id": "é"}
     app = FastAPI()
+    use_services(app)
 
     @app.get("/plain")
     async def plain() -> dict[str, Any]:

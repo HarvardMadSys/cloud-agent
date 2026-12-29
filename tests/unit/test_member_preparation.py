@@ -19,11 +19,7 @@ import pytest
 from tests.support.owners import launch_connection
 
 from cloud_agent_host import resident_transport
-from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_UID_BASE,
-    ChatSandboxManager,
-    ChatSandboxSpec,
-)
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_inspect import container_inspection
 from cloud_agent_host.container.chat_sandbox_members import (
     MEMBER_REAPER_TARGET,
@@ -33,6 +29,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     BROWSER_SERVICE_UID,
     MCP_RUNNER_UID_BASE,
     MCP_SERVICE_UID,
+    MEMBER_UID_BASE,
     SIGN_IN_ENV,
     RetainedChatLost,
     claude_member_config_dir,

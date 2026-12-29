@@ -8,6 +8,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import source_control
@@ -15,6 +16,7 @@ from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
 from cloud_agent.source_control.github_app import (
     AppNotInstalled,
+    ReachedInstallations,
     RepositoryCreationError,
     UserAuthorizationRevoked,
 )
@@ -114,8 +116,18 @@ class _App:
     ) -> list[str] | None:
         return self.cache.get(user_id)
 
+    def cached_user_listing(
+        self, user_id: str, installation_ids: tuple[int, ...]
+    ) -> tuple[list[str], tuple[()]] | None:
+        repos = self.cache.get(user_id)
+        return (repos, ()) if repos is not None else None
+
     def remember_user_repositories(
-        self, user_id: str, installation_ids: tuple[int, ...], repos: list[str]
+        self,
+        user_id: str,
+        installation_ids: tuple[int, ...],
+        repos: list[str],
+        withheld: tuple[()] = (),
     ) -> None:
         self.cache[user_id] = repos
 
@@ -151,6 +163,9 @@ class _App:
     async def writable_repositories_for_user(self, token: str, installation_id: int) -> list[str]:
         self.listed.append((token, installation_id))
         return ["octocat/new-repo"] if self.accessible and installation_id == 11 else []
+
+    async def reached_installations(self, token: str) -> ReachedInstallations:
+        return ReachedInstallations({}, None)
 
     async def user_can_push_repository(self, token: str, repo: str) -> bool:
         return repo in await self.writable_repositories_for_user(
@@ -323,9 +338,12 @@ async def test_provider_unavailable_and_unconfigured_are_actionable(
         # Exercise the real strict dependency: a configured App that could not
         # load must fail before reading this user's token or invoking the POST.
         app.dependency_overrides.pop(get_agent_app_credentials)
-        app.state.source_control = SourceControlRuntime(
-            github=GitHubAppProvider({"AGENT_GITHUB_APP_ID": "1"}),
-            gitlab=GitLabOAuthLoad({}),
+        use_services(
+            app,
+            source_control=SourceControlRuntime(
+                github=GitHubAppProvider({"AGENT_GITHUB_APP_ID": "1"}),
+                gitlab=GitLabOAuthLoad({}),
+            ),
         )
     else:
         app.dependency_overrides[get_agent_app_credentials] = lambda: None

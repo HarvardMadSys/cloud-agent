@@ -59,7 +59,7 @@ common changes, start with these files (backend paths are relative to
 | Compute-resource lifecycle | `cloud_agent/application/compute_resources.py`, `compute_reconcile.py`, `workers/compute_resources.py`, and `providers/compute/`. |
 | Host claims or worker HTTP calls | `cloud_agent_host/claimed_job.py`, `control_plane_client.py`, and the orchestration in `service/host_service.py` and `turn/turn_child.py`. |
 | Retained-container values or lifecycle | `cloud_agent_host/container/chat_sandbox_models.py` for value types; `container/chat_sandbox.py` for Docker lifecycle. |
-| CLI behavior or version compatibility | `cloud_agent_host/runtimes/` and `drivers.py`; discovery facts are in `cloud_agent_shared/runtime_catalog.py`, shared pins in `shared_protocol.py`, image pins in `deploy/sandbox/Dockerfile.agent-sandbox`. |
+| CLI behavior or version compatibility | `cloud_agent_host/runtimes/` and `drivers.py`; the facts about each CLI, its version in the image included, are in `cloud_agent_shared/runtime_catalog.py`, and `deploy/sandbox/Dockerfile.agent-sandbox` holds the same versions. |
 | Browser UI or a BFF route | `apps/frontend/src/`; browser API clients are in `src/lib/api/agents/`, job-page components and hooks in `components/features/agents/job-detail/`. |
 
 Keep a change in the module that owns the behavior. Extract a flow when it
@@ -249,13 +249,13 @@ npm run look -- /tmp/after
 npm run look:compare -- /tmp/before /tmp/after --allow 'type: added "button"'
 ```
 
-`npm run look` builds the app and opens the signed-in screens with the browser
-tests' fixtures, in light, in dark and, for the main ones, at a phone's width.
-It writes each screen, and each menu, dialog and form it can open there, as a
-picture and as HTML with the attributes and classes in order. The folder must
-be a new one. The run fails if a screen does not show its answers, or if a
-button that `look.screens.ts` names is gone or does nothing. What follows the
-folder goes to Playwright, such as `--grep settings`, and
+`npm run look` builds the app and opens its screens, before and after sign-in,
+with the browser tests' fixtures, in light, in dark and, for the main ones, at
+a phone's width. It writes each screen, and each menu, dialog and form it can
+open there, as a picture and as HTML with the attributes and classes in order.
+The folder must be a new one. The run fails if a screen does not show its
+answers, or if a button that `look.screens.ts` names is gone or does nothing.
+What follows the folder goes to Playwright, such as `--grep settings`, and
 `CLOUD_AGENT_E2E_SKIP_BUILD=1` keeps the last build unless the source is newer.
 
 `npm run look:compare` prints each difference once, with the number of places
@@ -267,8 +267,8 @@ attribute, `type: added` any value where there was none, and
 
 The comparison does not see:
 
-- signed-out pages, empty lists, pages that failed to load, and what opens only
-  from inside a dialog;
+- the waiting list and the `/setup` page, empty lists, pages that failed to
+  load, and what opens only from inside a dialog;
 - a change that is only in a stylesheet, where the pictures do not reach: below
   the window, which is 1800 pixels high, or out of view in a pane that scrolls.
   The HTML has the elements and classes there, but not their styles;

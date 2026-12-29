@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.container.chat_sandbox_markers import PREPARED_WORKSPACE_MARKER_MAX_BYTES
+from cloud_agent_host.container.sandbox_markers import PREPARED_WORKSPACE_MARKER_MAX_BYTES
 from cloud_agent_host.control_plane_client import _log_control_failure
 
 if TYPE_CHECKING:
@@ -59,10 +59,12 @@ def take_for(attempt: _SharedLiveAttempt) -> bool:
     ):
         return False
     container_id = str(attempt.lease["container_id"])
-    found = manager.read_prepared_workspace_marker(spec, expected_container_id=container_id)
+    found = manager.markers.read_prepared_workspace_marker(spec, expected_container_id=container_id)
     if found is None:
         return False
-    manager.delete_prepared_workspace_marker(spec, found, expected_container_id=container_id)
+    manager.markers.delete_prepared_workspace_marker(
+        spec, found, expected_container_id=container_id
+    )
     if found != prepared_workspace_payload(
         job,
         container_id=container_id,
@@ -70,7 +72,7 @@ def take_for(attempt: _SharedLiveAttempt) -> bool:
         snapshot_id=attempt.lease.get("environment_snapshot_id"),
     ):
         return False
-    manager.reset_unsettled_state(spec, keep_workspace=True)
+    manager.files.reset_unsettled_state(spec, keep_workspace=True)
     attempt.base_sha = job.base_sha
     attempt.reused_workspace = attempt.kept_prepared = True
     if attempt.source is not None:
@@ -97,7 +99,7 @@ def leave_from(attempt: _SharedLiveAttempt) -> None:
             snapshot_id=attempt.lease.get("environment_snapshot_id"),
         )
         if len(payload) <= PREPARED_WORKSPACE_MARKER_MAX_BYTES:
-            attempt.manager.write_prepared_workspace_marker(
+            attempt.manager.markers.write_prepared_workspace_marker(
                 attempt.spec, payload, expected_container_id=container_id
             )
     except Exception as exc:

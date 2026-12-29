@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import time
+from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_shared.contract import manager_members
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
+
+if TYPE_CHECKING:
+    from cloud_agent_shared.contract.call import Refusal
 
 DEFAULT_CHAT_IDLE_TIMEOUT_S = float(HOST_SETTINGS_BY_KEY["chat_idle_timeout_s"].default)
 DEFAULT_SWEEP_INTERVAL_S = 5.0
@@ -60,28 +65,18 @@ class StaleStartFence(SessionLeaseLost):
 MANAGER_NOT_READY = "sandbox archive policy has not been confirmed"
 MANAGER_STOPPING = "sandbox manager is shutting down"
 
-#: On a sandbox manager's 409: which refusal it is (:func:`conflict_kind`).
+#: On the 409 of a sandbox manager's route that answers no :class:`.Call` yet: the code of the
+#: refusal it is. A route that answers one sends ``REFUSAL_HEADER`` instead.
 CONFLICT_HEADER = "X-Sandbox-Conflict"
 
 #: On the 424 of a failed restore that got as far as reading the stored checkpoint: ``1`` when it is
 #: what its record says, ``0`` when it is not.
 CHECKPOINT_VALID_HEADER = "X-Checkpoint-Valid"
-CONFLICT_TRANSITION = "transition"
-CONFLICT_BUSY = "busy"
-CONFLICT_CHANGED = "changed"
-CONFLICT_LEASE_LOST = "lease_lost"
-CONFLICT_ACTIVATION_UNKNOWN = "activation_unknown"
-CONFLICT_DISK_FULL = "disk_full"
-CONFLICTS = frozenset(
-    {
-        CONFLICT_TRANSITION,
-        CONFLICT_BUSY,
-        CONFLICT_CHANGED,
-        CONFLICT_LEASE_LOST,
-        CONFLICT_ACTIVATION_UNKNOWN,
-        CONFLICT_DISK_FULL,
-    }
-)
+CONFLICT_TRANSITION = manager_members.TRANSITION.code
+CONFLICT_CHANGED = manager_members.CHANGED.code
+CONFLICT_ACTIVATION_UNKNOWN = manager_members.ACTIVATION_UNKNOWN.code
+CONFLICT_DISK_FULL = manager_members.DISK_FULL.code
+CONFLICTS = frozenset(refusal.code for refusal in manager_members.CONFLICTS)
 
 #: On a refused acquire's 409: what it had already done to the group's container
 #: (``SandboxActionFacts``' literals, or ``none``). A repeat of the request would
@@ -98,6 +93,10 @@ SIGN_IN_REQUIRED_HEADER = "X-Sandbox-Sign-In-Required"
 #: On a sandbox manager's error: ``1`` when its whole detail is written for the chat's owner. Any
 #: other detail may quote Docker, the host or the agent's CLI, and stays on this host.
 OWNER_READABLE_HEADER = "X-Sandbox-Owner-Readable"
+#: On an acquire or a resident start that failed: the stages it had by then
+#: (:meth:`.StageLog.told`), as JSON of at most this length.
+STAGES_HEADER = "X-Sandbox-Stages"
+MAX_STAGES_HEADER_CHARS = 8192
 #: Longest a request waits at any one conflict without its own ``conflict_wait_s``.
 CONFLICT_WAIT_S = 30.0
 
@@ -131,14 +130,14 @@ def conflict_deadline(shared: float | None) -> float:
     return shared if shared is not None else time.monotonic() + CONFLICT_WAIT_S
 
 
-def conflict_kind(exc: SessionBusy | SessionLeaseLost) -> str:
-    """The :data:`CONFLICT_HEADER` value that names ``exc``."""
+def conflict_refusal(exc: SessionBusy | SessionLeaseLost) -> Refusal:
+    """The refusal that ``exc`` is to the caller of the sandbox manager."""
     if isinstance(exc, SessionInTransition):
-        return CONFLICT_TRANSITION
+        return manager_members.TRANSITION
     if isinstance(exc, SessionBusy):
-        return CONFLICT_DISK_FULL if exc.disk_full else CONFLICT_BUSY
+        return manager_members.DISK_FULL if exc.disk_full else manager_members.BUSY
     if isinstance(exc, SessionChanged):
-        return CONFLICT_CHANGED
+        return manager_members.CHANGED
     if isinstance(exc, ActivationUnknown):
-        return CONFLICT_ACTIVATION_UNKNOWN
-    return CONFLICT_LEASE_LOST
+        return manager_members.ACTIVATION_UNKNOWN
+    return manager_members.LEASE_LOST

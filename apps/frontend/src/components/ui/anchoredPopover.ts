@@ -5,6 +5,7 @@ import { leaveGhost } from '@/lib/exitGhost';
 import { hiddenHeight } from '@/lib/geometry';
 import { UI_DURATION_ENTER_MS } from '@/lib/motion';
 import { keepRaised, raise } from '@/lib/topLayer';
+import { safeInset } from '@/lib/windowEdges';
 
 function sameStyle(a: CSSProperties, b: CSSProperties): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof CSSProperties>;
@@ -65,14 +66,18 @@ export interface AnchoredPopoverOptions {
   room?: RoomUnder;
 }
 
-/** The part of the page on screen, which a pinch zoom makes smaller than the window. */
+/**
+ * The part of the page on screen, which a pinch zoom makes smaller than the window, without what a
+ * phone's camera and home bar cover.
+ */
 function visibleArea() {
   const viewport = window.visualViewport;
+  const [top, right, bottom, left] = (['top', 'right', 'bottom', 'left'] as const).map(safeInset);
   return {
-    left0: viewport?.offsetLeft ?? 0,
-    top0: viewport?.offsetTop ?? 0,
-    viewportWidth: viewport?.width ?? window.innerWidth,
-    viewportHeight: viewport?.height ?? window.innerHeight,
+    left0: (viewport?.offsetLeft ?? 0) + left,
+    top0: (viewport?.offsetTop ?? 0) + top,
+    viewportWidth: (viewport?.width ?? window.innerWidth) - left - right,
+    viewportHeight: (viewport?.height ?? window.innerHeight) - top - bottom,
   };
 }
 

@@ -2,7 +2,7 @@
  * A soft nightcap in the blue of the night, pulled over its curl, which is hidden under it. Its
  * long end flops to the side away from what stands beside Nimbo (its snore, a question, its
  * sweat) and ends in a pale bobble, pale enough to tell from the moon behind it. Its eyes blink
- * slowly under it (`.ui-nimbo-nightcap` in globals.css).
+ * slowly under it (`.ui-nimbo-nightcap` in nimbo.css).
  */
 export function Nightcap() {
   return (

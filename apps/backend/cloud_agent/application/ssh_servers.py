@@ -15,7 +15,7 @@ import os
 import socket
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from cryptography.hazmat.primitives import serialization
@@ -28,11 +28,12 @@ from cloud_agent.crypto.credential_cipher import (
 )
 from cloud_agent.domain.ssh_servers import require_host_name
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.net_policy import look_up
+from cloud_agent.outbound.addresses import look_up
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 from cloud_agent.settings import setting_env
 from cloud_agent_shared.egress import SandboxNetworkError, protected_cidrs
+from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.ssh_access import (
     HOST_KEY_ALGORITHMS,
     HOST_KEY_TYPES,
@@ -47,7 +48,7 @@ from cloud_agent_shared.ssh_access import (
 
 if TYPE_CHECKING:
     from cloud_agent.domain.ssh_servers import CheckError
-    from cloud_agent.ports import HostPoolRepository, SshServerRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -69,13 +70,6 @@ class CheckFailed(Exception):
         """Carry the owner-facing reason; never the remote's own output."""
         super().__init__(error)
         self.error: CheckError = error
-
-
-class SshStorage(Protocol):
-    """What pushing SSH state reaches for."""
-
-    ssh_servers: SshServerRepository
-    host_pool: HostPoolRepository
 
 
 def ssh_key_cipher() -> CredentialCipher:
@@ -423,7 +417,7 @@ def prompt_with_ssh_servers(prompt: str, servers: list[dict[str, Any]]) -> str:
 
 
 async def push_ssh_access(
-    store: SshStorage,
+    store: Storage,
     *,
     thread_ids: list[str] | None = None,
     server_id: str | None = None,
@@ -445,7 +439,7 @@ async def push_ssh_access(
 
 
 async def _push_ssh_batches(
-    store: SshStorage,
+    store: Storage,
     cipher: CredentialCipher,
     *,
     thread_ids: list[str] | None,
@@ -490,42 +484,43 @@ async def _push_ssh_host(
     for group in groups:
         if host in unavailable:
             return
-        try:
-            origin = str(group["origin_thread_id"])
-            state = states.get(origin)
-            # Only the group's own state goes to it.
-            if state is None or state["sandbox_id"] != group["sandbox_id"]:
-                continue
-            access = build_ssh_access(state, cipher)
-            client = sandbox_manager_for_host(group)
-            if client is None:
-                continue
-            chats = [origin]
-            if group.get("resident_thread_id"):
-                chats.append(str(group["resident_thread_id"]))
-            async with semaphore, asyncio.timeout(_PUSH_GROUP_TIMEOUT_S):
-                for chat in chats:
-                    try:
-                        await client.sync_ssh_access(chat, access)
-                        break
-                    except SandboxManagerError as exc:
-                        # The origin may be absent from a post-restart manifest.
-                        if exc.status_code != 404 or chat == chats[-1]:
-                            raise
-        except (
-            SandboxManagerError,
-            CredentialCipherError,
-            httpx.HTTPError,
-            ValueError,
-            TimeoutError,
-        ) as exc:
-            if isinstance(exc, (httpx.HTTPError, TimeoutError)):
-                unavailable.add(host)
-            logger.warning(
-                "agent_ssh_push_failed",
-                extra={
-                    "event": "agent_ssh_push_failed",
-                    "sandbox_id": group.get("sandbox_id"),
-                    "detail": str(exc)[:200],
-                },
-            )
+        with bind(sandbox_id=group.get("sandbox_id")):
+            try:
+                origin = str(group["origin_thread_id"])
+                state = states.get(origin)
+                # Only the group's own state goes to it.
+                if state is None or state["sandbox_id"] != group["sandbox_id"]:
+                    continue
+                access = build_ssh_access(state, cipher)
+                client = sandbox_manager_for_host(group)
+                if client is None:
+                    continue
+                chats = [origin]
+                if group.get("resident_thread_id"):
+                    chats.append(str(group["resident_thread_id"]))
+                async with semaphore, asyncio.timeout(_PUSH_GROUP_TIMEOUT_S):
+                    for chat in chats:
+                        try:
+                            await client.sync_ssh_access(chat, access)
+                            break
+                        except SandboxManagerError as exc:
+                            # The origin may be absent from a post-restart manifest.
+                            if exc.status_code != 404 or chat == chats[-1]:
+                                raise
+            except (
+                SandboxManagerError,
+                CredentialCipherError,
+                httpx.HTTPError,
+                ValueError,
+                TimeoutError,
+            ) as exc:
+                if isinstance(exc, (httpx.HTTPError, TimeoutError)):
+                    unavailable.add(host)
+                logger.warning(
+                    "agent_ssh_push_failed",
+                    extra={
+                        "event": "agent_ssh_push_failed",
+                        "sandbox_id": group.get("sandbox_id"),
+                        "detail": str(exc)[:200],
+                    },
+                )

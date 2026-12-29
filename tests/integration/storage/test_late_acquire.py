@@ -178,7 +178,6 @@ async def _end(store: Storage, turn: _Turn, state: str) -> None:
         job_id=turn.job["id"],
         attempt_id=turn.claim["attempt_id"],
         lease_generation=turn.claim["lease_generation"],
-        from_states=("running",),
         to_state=state,
     )
 

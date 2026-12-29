@@ -9,9 +9,10 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_audit
-from cloud_agent.domain.audit import PEOPLE, actions_in
+from cloud_agent.domain.audit import ACTIONS, PEOPLE, actions_in
 
 ADMIN = {"Authorization": "Bearer test-audit-admin"}
 
@@ -67,7 +68,7 @@ async def audit_api(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "test-audit-admin")
     trail = FakeTrail()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(audit_log=trail)
+    use_services(app, storage=SimpleNamespace(audit_log=trail))
     app.include_router(admin_audit.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client, trail, app
@@ -132,6 +133,25 @@ async def test_a_filter_asks_only_for_its_own_actions(audit_api) -> None:
     assert "agent.compute.cloudlab_defaults.set" in settings["actions"]
     assert "agent.local_account.approve" in accounts["actions"]
     assert "agent.local_account.signup" in accounts["actions"]
+
+
+@pytest.mark.asyncio
+async def test_changes_can_be_asked_for_without_what_was_only_looked_at(audit_api) -> None:
+    """The Overview lists the newest changes, however many rows of data access came after them."""
+    client, trail, _ = audit_api
+
+    await client.get("/admin/agent/audit-log?kind=change&limit=5", headers=ADMIN)
+    await client.get("/admin/agent/audit-log?kind=change&category=servers", headers=ADMIN)
+    await client.get("/admin/agent/audit-log?kind=change&category=sensitive_access", headers=ADMIN)
+
+    changes, servers, none = (set(call["actions"]) for call in trail.calls)
+    assert changes == {name for name, action in ACTIONS.items() if action.kind == "change"}
+    assert "agent.database.query" not in changes
+    assert "agent.admin_token.shared_use" not in changes
+    assert servers == set(actions_in("servers"))
+    # Two filters that no action meets ask for none, and not for every action.
+    assert none
+    assert not none & set(ACTIONS)
 
 
 @pytest.mark.asyncio
@@ -242,6 +262,7 @@ async def test_a_bad_filter_or_page_size_is_refused(audit_api) -> None:
     for query in (
         "category=nope",
         "actors=robots",
+        "kind=nope",
         "limit=0",
         "limit=101",
         "before=0",
@@ -277,7 +298,7 @@ async def test_sensitive_access_has_its_own_filter(audit_api) -> None:
 @pytest.mark.asyncio
 async def test_without_a_database_the_route_says_so(audit_api) -> None:
     client, _, app = audit_api
-    app.state.storage = None
+    use_services(app, storage=None)
     response = await client.get("/admin/agent/audit-log", headers=ADMIN)
     assert response.status_code == 503
 

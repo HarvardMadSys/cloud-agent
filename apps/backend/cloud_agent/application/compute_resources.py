@@ -195,6 +195,7 @@ class ComputeCommands:
         """Return enabled implementations and public profile names only."""
         profiles = await self.deployment_profiles()
         return {
+            "revision": await self.repository.compute_defaults_revision(),
             "providers": [
                 entry.catalog(await self.provider_defaults(entry.id))
                 for entry in self.registry.entries.values()
@@ -216,8 +217,10 @@ class ComputeCommands:
 
     async def automatic_setup_status(self) -> dict[str, Any]:
         """Describe automatic setup without returning deployment credentials."""
+        revision = await self.repository.compute_defaults_revision()
         if self.automatic_setup is None:
             return {
+                "revision": revision,
                 "available": False,
                 "deployment_sha": None,
                 "blocked_reasons": [
@@ -227,9 +230,11 @@ class ComputeCommands:
                     }
                 ],
             }
-        return await self.automatic_setup.read_status()
+        return {"revision": revision, **await self.automatic_setup.read_status()}
 
-    async def create_automatic_setup(self, request: AutomaticDeploymentSetup) -> dict[str, Any]:
+    async def create_automatic_setup(
+        self, request: AutomaticDeploymentSetup, *, actor_id: str, admin_ip: str
+    ) -> dict[str, Any]:
         """Prepare reviewed release inputs and narrowly scoped infrastructure access."""
         if self.automatic_setup is None:
             raise ComputeRefusal(
@@ -237,7 +242,7 @@ class ComputeCommands:
                 "Automatic setup is unavailable in this deployment.",
                 status=503,
             )
-        return await self.automatic_setup.create(request)
+        return await self.automatic_setup.create(request, actor_id=actor_id, admin_ip=admin_ip)
 
     async def create_deployment_profile(self, request: AddDeploymentProfile) -> dict[str, Any]:
         """Validate, encrypt and persist one write-only Host setup."""
@@ -363,6 +368,13 @@ class ComputeCommands:
         stored = await self.repository.provider_defaults(provider_id)
         return model.model_validate(stored).model_dump(mode="json")
 
+    async def saved_provider_defaults(self, provider_id: str) -> dict[str, Any]:
+        """A provider's saved defaults and the revision of the compute defaults."""
+        return {
+            "revision": await self.repository.compute_defaults_revision(),
+            "defaults": await self.provider_defaults(provider_id),
+        }
+
     async def set_provider_defaults(
         self,
         provider_id: str,
@@ -373,16 +385,18 @@ class ComputeCommands:
     ) -> dict[str, Any]:
         """Replace the non-secret defaults new servers of this provider start from."""
         self.registry.get(provider_id)
-        return await self.repository.set_provider_defaults(
-            provider_id, defaults.model_dump(mode="json"), actor_id=actor_id, admin_ip=admin_ip
+        values = defaults.model_dump(mode="json")
+        revision = await self.repository.set_provider_defaults(
+            provider_id, values, actor_id=actor_id, admin_ip=admin_ip
         )
+        return {"revision": revision, "defaults": values}
 
     async def set_sign_in_key(
         self, request: SignInKey, *, actor_id: str, admin_ip: str
     ) -> dict[str, Any]:
         """Name the saved SSH key every server and Server setup's machine sign in with."""
         try:
-            key = await self.repository.set_sign_in_key(
+            revision = await self.repository.set_sign_in_key(
                 request.ssh_connection_id, actor_id=actor_id, admin_ip=admin_ip
             )
         except StorageConflict as exc:
@@ -398,7 +412,7 @@ class ComputeCommands:
             raise ComputeRefusal(
                 "ssh_connection_unavailable", "Choose a saved SSH key.", status=404
             ) from None
-        return {"ssh_connection_id": key}
+        return {"revision": revision, "ssh_connection_id": request.ssh_connection_id}
 
     async def _one_key(self) -> str:
         """The SSH key every server signs in with, or a refusal naming where to choose it."""

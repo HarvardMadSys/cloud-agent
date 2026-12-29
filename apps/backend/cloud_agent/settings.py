@@ -1,5 +1,7 @@
 """Validated, database-backed application settings shared by both listeners.
 
+``cloud_agent.settings_pages`` declares them; this module stores, checks and reads their values.
+
 The environment is imported once, when the settings row is first created, and the service keys it
 lacks are generated then (:data:`GENERATED_ON_FIRST_START`). After that the database is
 authoritative. Secrets are encrypted under a separate domain and never returned to the browser.
@@ -9,19 +11,14 @@ from __future__ import annotations
 
 import asyncio
 import os
-import re
 import secrets
 import threading
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.accounts.settings_registry import ACCOUNT_SETTINGS
 from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCipherError
 from cloud_agent.crypto.domain_cipher import settings_root_key
 from cloud_agent.domain.audited_changes import audited_changes
 from cloud_agent.domain.loop_passes import pass_recorder
-from cloud_agent.domain.model_sign_in import MODEL_SIGN_IN_SETTINGS
-from cloud_agent.domain.sign_in_provider import SIGN_IN_PROVIDER_SETTINGS
-from cloud_agent.domain.subscriptions import SUBSCRIPTION_SETTINGS
 from cloud_agent.logging_utils import apply_logging_settings, get_logger
 from cloud_agent.setting_definition import (
     MINIMUM_CREDENTIAL_BYTES as MINIMUM_CREDENTIAL_BYTES,
@@ -31,11 +28,9 @@ from cloud_agent.setting_definition import (
     SettingsRevisionConflict as SettingsRevisionConflict,
     SettingTooShort,
     SettingValue,
-    _github_api_url,
-    _github_install_url,
-    _gitlab_redirect_uri,
-    _package_registry_url,
 )
+from cloud_agent.settings_pages import SETTINGS_PAGES
+from cloud_agent.settings_pages.tab_categories import TAB_CATEGORIES
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
@@ -50,747 +45,15 @@ class SettingsEncryptionError(Exception):
 #: The operator's alert webhook, which the settings API checks before saving it.
 ALERT_WEBHOOK_SETTING = "alert_webhook_url"
 
-#: Extensions, publishers or ``*``, separated by commas.
-_VSCODE_EXTENSION = r"\s*(?:\*|[a-zA-Z0-9][\w-]*(?:\.[a-zA-Z0-9][\w-]*)?)\s*"
-_VSCODE_EXTENSIONS = re.compile(rf"\s*|{_VSCODE_EXTENSION}(?:,{_VSCODE_EXTENSION})*", re.ASCII)
-
-#: Each was tried in the browser. The web app's ``extensions.ts`` says which needs no install.
-DEFAULT_VSCODE_EXTENSIONS = (
-    "esbenp.prettier-vscode, redhat.vscode-yaml, vscodevim.vim, "
-    "dracula-theme.theme-dracula, PKief.material-icon-theme"
+SETTINGS: tuple[Setting, ...] = tuple(
+    setting
+    for page in SETTINGS_PAGES
+    for group in page.groups
+    for setting in group.settings
+    if isinstance(setting, Setting)
 )
-
-#: What the application is called when ``site.app_name`` is empty.
-DEFAULT_APPLICATION_NAME = "Cloud Agent"
-
-
-SETTINGS: tuple[Setting, ...] = (
-    Setting(
-        "log_level",
-        "Control-plane log level",
-        "Operations",
-        "INFO",
-        env="AGENT_LOG_LEVEL",
-        choices=("NOTSET", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
-        description="Applies to logging owned by the control plane after settings synchronize. Host process logs remain deployment configuration.",
-    ),
-    Setting(
-        "log_format",
-        "Control-plane log format",
-        "Operations",
-        "text",
-        env="AGENT_LOG_FORMAT",
-        choices=("text", "json"),
-        description="Text or structured JSON output. Applies to the control plane's own log handler without a restart.",
-    ),
-    # Also the Retry-After a caller refused in the meantime is given.
-    Setting(
-        "github_reload_interval_s",
-        "GitHub configuration retry interval (seconds)",
-        "Source control",
-        30.0,
-        1,
-        3600,
-    ),
-    # Bounds how long a revoked permission still reads as granted.
-    Setting(
-        "github_repository_cache_s",
-        "GitHub repository cache duration (seconds)",
-        "Source control",
-        60.0,
-        1,
-        3600,
-    ),
-    Setting(
-        "github_request_timeout_s",
-        "GitHub request timeout (seconds)",
-        "Source control",
-        30.0,
-        0.1,
-        300,
-    ),
-    Setting(
-        "gitlab_request_timeout_s",
-        "GitLab request timeout (seconds)",
-        "Source control",
-        20.0,
-        0.1,
-        300,
-    ),
-    Setting(
-        "mcp_registry_url",
-        "MCP registry URL",
-        "MCP",
-        "https://registry.modelcontextprotocol.io",
-        url=True,
-        https_only=True,
-    ),
-    Setting(
-        "mcp_catalog_sync_seconds",
-        "MCP catalog refresh interval (seconds)",
-        "MCP",
-        3600.0,
-        1,
-        86400,
-    ),
-    Setting(
-        "mcp_catalog_retry_seconds", "MCP catalog retry interval (seconds)", "MCP", 300.0, 1, 3600
-    ),
-    Setting(
-        "mcp_catalog_sync_timeout_s",
-        "MCP catalog refresh timeout (seconds)",
-        "MCP",
-        240.0,
-        0.1,
-        600,
-    ),
-    Setting(
-        "mcp_catalog_request_timeout_s",
-        "MCP catalog request timeout (seconds)",
-        "MCP",
-        15.0,
-        0.1,
-        300,
-    ),
-    Setting(
-        "mcp_catalog_storage_timeout_s",
-        "MCP catalog storage timeout (seconds)",
-        "MCP",
-        10.0,
-        0.1,
-        300,
-    ),
-    Setting("mcp_request_timeout_s", "MCP request timeout (seconds)", "MCP", 120.0, 0.1, 300),
-    Setting("mcp_connect_timeout_s", "MCP connection timeout (seconds)", "MCP", 10.0, 0.1, 300),
-    Setting("mcp_metadata_timeout_s", "MCP metadata timeout (seconds)", "MCP", 20.0, 0.1, 300),
-    Setting(
-        "web_search_provider",
-        "Web search provider",
-        "Web search",
-        "auto",
-        env="WEB_SEARCH_PROVIDER",
-        choices=("auto", "serper", "brave", "parallel"),
-        description=(
-            "The search service behind the built-in web search tool. Auto picks Serper, then "
-            "Brave, then Parallel, among those with a key."
-        ),
-        guide="configuration.md#web-search",
-    ),
-    Setting(
-        "serper_api_key",
-        "Serper API key",
-        "Web search",
-        "",
-        env="SERPER_API_KEY",
-        secret=True,
-        description=(
-            "Enables Serper.dev for web search. The key stays in the control plane and never "
-            "enters a sandbox."
-        ),
-        guide="configuration.md#web-search",
-    ),
-    Setting(
-        "brave_search_api_key",
-        "Brave Search API key",
-        "Web search",
-        "",
-        env="BRAVE_SEARCH_API_KEY",
-        secret=True,
-        description=(
-            "Enables Brave Search for web search. Review Brave's retention and end-user terms "
-            "before adding a key."
-        ),
-        guide="configuration.md#web-search",
-    ),
-    Setting(
-        "parallel_api_key",
-        "Parallel API key",
-        "Web search",
-        "",
-        env="PARALLEL_API_KEY",
-        secret=True,
-        description=(
-            "Enables Parallel Search for web search. Review Parallel's data-use, retention and "
-            "end-user terms before adding a key."
-        ),
-        guide="configuration.md#web-search",
-    ),
-    Setting(
-        "site.app_name",
-        "Application name",
-        "Appearance",
-        DEFAULT_APPLICATION_NAME,
-        env="AGENT_WEB_APP_NAME",
-    ),
-    Setting("site.org_name", "Organization name", "Appearance", "", env="AGENT_WEB_ORG_NAME"),
-    Setting(
-        "site.org_url", "Organization URL", "Appearance", "", env="AGENT_WEB_ORG_URL", url=True
-    ),
-    Setting(
-        "site.status_url", "Status page URL", "Appearance", "", env="AGENT_WEB_STATUS_URL", url=True
-    ),
-    Setting(
-        "site.docs_url",
-        "Documentation URL",
-        "Appearance",
-        "",
-        env="AGENT_WEB_DOCS_URL",
-        url=True,
-        description=(
-            "User documentation for this deployment, linked from the account menu's Help and "
-            "My settings. Empty hides the link."
-        ),
-    ),
-    Setting(
-        "site.contact_url",
-        "Contact URL",
-        "Appearance",
-        "",
-        env="AGENT_WEB_CONTACT_URL",
-        url=True,
-        mailto=True,
-        description=(
-            "A support page, or mailto: and one address, linked as Contact us under Help. "
-            "Empty hides the link."
-        ),
-    ),
-    Setting(
-        "weather_enabled",
-        "Local weather for the mascot",
-        "Appearance",
-        True,
-        description=(
-            "Sends the rounded place Cloudflare estimates for a user to Open-Meteo, whose free "
-            "service is for non-commercial use."
-        ),
-        guide="operations.md#local-weather",
-    ),
-    Setting(
-        "vscode_enabled",
-        "VS Code in the browser",
-        "Appearance",
-        False,
-        description=(
-            "Lets owners open a chat's workspace in VS Code, with its files, an editor that saves "
-            "to them and its terminals."
-        ),
-        guide="operations.md#vs-code-in-the-browser",
-    ),
-    Setting(
-        "vscode_extensions",
-        "VS Code extensions",
-        "Appearance",
-        DEFAULT_VSCODE_EXTENSIONS,
-        check=lambda value: bool(_VSCODE_EXTENSIONS.fullmatch(value)),
-        hint="Use publisher.name, publisher or *, separated by commas.",
-        description=(
-            "What owners may install from Open VSX: publisher.name, publisher, or * for any. "
-            "Comma-separated; empty allows none."
-        ),
-        guide="operations.md#extensions",
-    ),
-    Setting(
-        "compute.cloudlab_api_url",
-        "CloudLab API URL",
-        "Compute",
-        "",
-        env="AGENT_CLOUDLAB_API_URL",
-        url=True,
-        https_only=True,
-        description=(
-            "CloudLab's Portal API, https://boss.emulab.net:43794, not the portal's web address. "
-            "Empty turns CloudLab off."
-        ),
-        guide="operations-compute.md#the-cloudlab-api-endpoint",
-    ),
-    Setting(
-        "compute.registration_url",
-        "Compute node registration URL",
-        "Compute",
-        "",
-        env="AGENT_COMPUTE_REGISTRATION_URL",
-        url=True,
-        https_only=True,
-    ),
-    Setting("compute.poll_seconds", "Compute scheduling interval (seconds)", "Compute", 30, 5, 300),
-    Setting(
-        "compute.observation_seconds",
-        "Compute observation interval (seconds)",
-        "Compute",
-        120,
-        30,
-        300,
-    ),
-    Setting("web_base_url", "Web app URL", "Sign-in", "", env="AGENT_WEB_BASE_URL", url=True),
-    Setting(
-        "repo_allowlist",
-        "Repository allowlist",
-        "Source control",
-        "",
-        env="AGENT_REPO_ALLOWLIST",
-        description=(
-            "Repositories every admitted user may work on through this deployment's GitHub App. "
-            "Comma-separated owner/name or owner/*."
-        ),
-        guide="operations.md#who-may-run-a-job-against-which-repository",
-    ),
-    Setting("github_app_id", "GitHub App ID", "Source control", "", env="AGENT_GITHUB_APP_ID"),
-    Setting(
-        "github_app_client_id",
-        "GitHub OAuth client ID",
-        "Source control",
-        "",
-        env="AGENT_GITHUB_APP_CLIENT_ID",
-    ),
-    Setting(
-        "github_app_client_secret",
-        "GitHub OAuth client secret",
-        "Source control",
-        "",
-        env="AGENT_GITHUB_APP_CLIENT_SECRET",
-        secret=True,
-    ),
-    Setting(
-        "github_app_private_key",
-        "GitHub App private key",
-        "Source control",
-        "",
-        env="AGENT_GITHUB_APP_PRIVATE_KEY",
-        secret=True,
-        description="PEM private key. When empty, the deployment's mounted key file is used.",
-    ),
-    Setting(
-        "github_app_install_url",
-        "GitHub installation URL",
-        "Source control",
-        "",
-        env="AGENT_GITHUB_APP_INSTALL_URL",
-        url=True,
-        check=_github_install_url,
-        hint="Use an https://github.com address.",
-        description="An https://github.com URL, normally https://github.com/apps/<app-slug>/installations/new.",
-    ),
-    Setting(
-        "github_api_url",
-        "GitHub API URL",
-        "Source control",
-        "https://api.github.com",
-        env="AGENT_GITHUB_API",
-        url=True,
-        https_only=True,
-        check=_github_api_url,
-        hint="Use an https:// address without a user name, password, query or fragment.",
-        keep_refused_saved_value=True,
-        description=(
-            "Where GitHub requests go, with the App's credentials and owners' tokens. "
-            "https:// only."
-        ),
-        guide="configuration.md#source-control",
-    ),
-    Setting(
-        "gitlab_client_id",
-        "GitLab OAuth client ID",
-        "Source control",
-        "",
-        env="AGENT_GITLAB_OAUTH_CLIENT_ID",
-    ),
-    Setting(
-        "gitlab_client_secret",
-        "GitLab OAuth client secret",
-        "Source control",
-        "",
-        env="AGENT_GITLAB_OAUTH_CLIENT_SECRET",
-        secret=True,
-    ),
-    Setting(
-        "gitlab_redirect_uri",
-        "GitLab callback URL",
-        "Source control",
-        "",
-        env="AGENT_GITLAB_OAUTH_REDIRECT_URI",
-        url=True,
-        check=_gitlab_redirect_uri,
-        hint="Use an https:// address, or http://localhost for development.",
-        description="The exact callback registered with GitLab. HTTPS, except http://localhost for development.",
-    ),
-    Setting(
-        "github_coauthor",
-        "Agent commit co-author",
-        "Source control",
-        "",
-        env="AGENT_GITHUB_COAUTHOR",
-        description=(
-            "Named in agent commits as Name <email>, normally the App bot's noreply address. "
-            "Empty names the owner only."
-        ),
-        guide="configuration.md#source-control",
-    ),
-    Setting(
-        "mcp_public_base_url",
-        "MCP OAuth callback base URL",
-        "MCP",
-        "",
-        env="AGENT_MCP_PUBLIC_BASE_URL",
-        url=True,
-    ),
-    Setting(
-        "mcp_github_client_id",
-        "GitHub MCP sign-in client ID",
-        "MCP",
-        "",
-        env="AGENT_MCP_GITHUB_CLIENT_ID",
-        description="Service-managed GitHub OAuth App or GitHub App used for MCP browser sign-in.",
-    ),
-    Setting(
-        "mcp_github_client_secret",
-        "GitHub MCP sign-in client secret",
-        "MCP",
-        "",
-        env="AGENT_MCP_GITHUB_CLIENT_SECRET",
-        secret=True,
-        description="Register <public API base>/v1/agent/mcp/oauth/callback/github on this app.",
-    ),
-    Setting(
-        ALERT_WEBHOOK_SETTING,
-        "Alert webhook URL",
-        "Operations",
-        "",
-        env="AGENT_ALERT_WEBHOOK_URL",
-        secret=True,
-        url=True,
-        description=(
-            "Where queue and server alerts are posted as JSON. Its host must resolve to public "
-            "addresses only."
-        ),
-        guide="deployment-reliability.md#detection-after-deployment",
-    ),
-    # How long an idle resident process keeps running after its host goes quiet.
-    Setting(
-        "residency_ttl_s",
-        "Residency lease duration (seconds)",
-        "Operations",
-        1800.0,
-        120,
-        86400,
-        env="AGENT_RESIDENCY_TTL_S",
-    ),
-    Setting("queue_alert_after_s", "Queue alert age (seconds)", "Operations", 600.0, 60, 86400),
-    Setting(
-        "queue_monitor_interval_s", "Queue check interval (seconds)", "Operations", 60.0, 5, 3600
-    ),
-    Setting(
-        "queue_alert_cooldown_s",
-        "Alert reminder interval (seconds)",
-        "Operations",
-        1800.0,
-        60,
-        86400,
-    ),
-    Setting(
-        "turns.max_queued_per_user",
-        "Queued turns per user",
-        "Operations",
-        20,
-        0,
-        10_000,
-        description=(
-            "How many turns of one user may wait to start, administrators included; 0 means "
-            "no limit. A new turn over it is refused with 429."
-        ),
-        guide="operations.md#queued-turns-per-user",
-    ),
-    Setting("max_attempts", "Maximum job attempts", "Operations", 3, 1, 20),
-    Setting(
-        "turns.max_running_per_user",
-        "Running turns per user",
-        "Operations",
-        4,
-        0,
-        10_000,
-        description=(
-            "How many turns of one user, administrators included, may run at once. The rest "
-            "wait in the queue. 0 means no limit."
-        ),
-        guide="operations.md#running-turns-per-user",
-    ),
-    Setting(
-        # The capacity page serves at most 24 hours.
-        "capacity_history_retention_s",
-        "Capacity history retention (seconds)",
-        "Operations",
-        86400.0,
-        3600,
-        31536000,
-    ),
-    Setting(
-        "attachments.max_file_bytes",
-        "Maximum upload file size (bytes)",
-        "Attachments",
-        5242880,
-        1,
-        5242880,
-    ),
-    Setting(
-        "attachments.max_total_bytes",
-        "Maximum upload total size (bytes)",
-        "Attachments",
-        20971520,
-        1,
-        20971520,
-    ),
-    Setting("attachments.max_files", "Maximum upload file count", "Attachments", 50, 1, 50),
-    Setting(
-        "attachments.staged_retention_hours",
-        "Abandoned upload retention (hours)",
-        "Attachments",
-        24,
-        1,
-        8760,
-        description="Remove uploads this old only when no job or pending message holds them. Changes apply on the next maintenance pass.",
-    ),
-    # Attached bytes stay until the conversation is deleted, so per-turn bounds alone would not stop
-    # one account from growing the database without end.
-    Setting(
-        "attachments.max_user_bytes",
-        "Maximum stored upload bytes per user",
-        "Attachments",
-        1073741824,
-        1,
-        68719476736,
-        description=(
-            "Everything one user's uploads keep, staged or in conversations not yet "
-            "deleted. Applies to subsequent uploads after settings synchronize."
-        ),
-    ),
-    Setting("skills.max_skill_bytes", "Maximum skill size (bytes)", "Skills", 65536, 1, 65536),
-    Setting(
-        "skills.max_selection_bytes",
-        "Maximum selected skill size (bytes)",
-        "Skills",
-        131072,
-        1,
-        131072,
-    ),
-    Setting("skills.max_selected", "Maximum selected skills", "Skills", 16, 1, 16),
-    Setting("skills.max_library", "Maximum library skills", "Skills", 100, 1, 100),
-    # Covers a decision in flight, yet a goal nothing is working on is noticed.
-    Setting("goals.arm_after_seconds", "Goal activation delay (seconds)", "Goals", 60.0, 1, 3600),
-    # A backstop for a path that forgot to schedule; every ordinary stop pauses the goal itself.
-    Setting(
-        "goals.stalled_after_seconds", "Goal stall timeout (seconds)", "Goals", 900.0, 60, 86400
-    ),
-    Setting("goals.max_wakeup_attempts", "Maximum goal wakeup attempts", "Goals", 5, 1, 100),
-    # The first step; each retry doubles it up to goals.wakeup_backoff_max_seconds.
-    Setting(
-        "goals.wakeup_backoff_seconds", "Goal wakeup retry delay (seconds)", "Goals", 5.0, 0.1, 300
-    ),
-    Setting(
-        "goals.wakeup_backoff_max_seconds",
-        "Maximum goal retry delay (seconds)",
-        "Goals",
-        300.0,
-        1,
-        3600,
-    ),
-    Setting(
-        "public_api_url",
-        "Public API URL",
-        "Sign-in",
-        "",
-        env="AGENT_PUBLIC_API_URL",
-        url=True,
-        description=(
-            "This API's public address, with any proxy prefix, such as "
-            "https://agent.example.com/api."
-        ),
-        guide="configuration.md#public-addresses",
-    ),
-    Setting(
-        "pgadmin_url",
-        "Private pgAdmin URL",
-        "Database tools",
-        "",
-        env="AGENT_PGADMIN_URL",
-        url=True,
-        description=(
-            "Where the control plane reaches pgAdmin, http://pgadmin:5050 for the bundled "
-            "service. Empty turns pgAdmin off."
-        ),
-        guide="operations.md#pgadmin",
-    ),
-    Setting(
-        "pgadmin_public_url",
-        "Public pgAdmin proxy URL",
-        "Database tools",
-        "",
-        env="AGENT_PGADMIN_PUBLIC_URL",
-        url=True,
-        description=(
-            "Optional public URL ending in /admin/agent/pgadmin. Empty uses the web app URL "
-            "followed by /api/admin/agent/pgadmin."
-        ),
-        guide="operations.md#pgadmin",
-    ),
-    Setting(
-        "database_backup_download",
-        "Allow database backup download",
-        "Database tools",
-        False,
-        description=(
-            "Lets administrators download a full database backup from Admin → Database. "
-            "Each download is audited."
-        ),
-        guide="operations.md#database-backup-download",
-    ),
-    Setting(
-        "control_signing_secret",
-        "Host and worker signing key",
-        "Security",
-        "",
-        env="AGENT_CONTROL_TOKEN_SECRET",
-        secret=True,
-        minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
-        description=(
-            "A random key of at least 32 bytes. Replacing it ends running turns, and hosts "
-            "must be set up again. While it is empty, no turn can start."
-        ),
-        guide="configuration.md#own-secrets",
-    ),
-    Setting(
-        "source_control_encryption_key",
-        "User credential encryption key",
-        "Security",
-        "",
-        env="AGENT_SOURCE_CONTROL_ENCRYPTION_KEY",
-        secret=True,
-        minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
-        description=(
-            "A random key of at least 32 bytes that protects the credentials users save. "
-            "Changing it needs a separate re-encryption."
-        ),
-        guide="configuration.md#own-secrets",
-    ),
-    Setting(
-        "compute_encryption_key",
-        "Compute credential encryption key",
-        "Security",
-        "",
-        env="AGENT_COMPUTE_SECRET_KEY",
-        secret=True,
-        minimum_bytes=32,
-        description=(
-            "A random key of at least 32 bytes that protects the cloud accounts and SSH keys "
-            "under Compute. Changing it needs a separate re-encryption."
-        ),
-        guide="configuration.md#optional-compute-resource-management",
-    ),
-    Setting(
-        "sandbox_manager_url_allowed_hosts",
-        "Sandbox manager host allowlist",
-        "Execution",
-        "",
-        env="AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS",
-        description=(
-            "Hosts, or scheme://host:port origins, that a server may name as its sandbox "
-            "manager's address. Comma-separated; empty allows any host."
-        ),
-        guide="configuration.md#sandbox-manager-runtime-and-reporting",
-    ),
-    Setting(
-        "default_execution_profile",
-        "New session isolation policy",
-        "Execution",
-        "trusted-v1",
-        env="AGENT_DEFAULT_EXECUTION_PROFILE",
-        choices=("trusted-v1", "untrusted-kata-v1"),
-        description=(
-            "Isolation for new sessions; existing ones keep theirs. Public untrusted work needs "
-            "untrusted-kata-v1 and a qualified Kata host."
-        ),
-        guide="operations.md#scheduling-and-runtime-attestation",
-    ),
-    Setting(
-        "session_cookie_secure",
-        "Require HTTPS session cookies",
-        "Security",
-        True,
-        env="AGENT_SESSION_COOKIE_SECURE",
-        description="Keep enabled for HTTPS deployments. Disable only for local HTTP development.",
-    ),
-    Setting(
-        "trust_proxy_headers",
-        "Trust forwarded client addresses",
-        "Security",
-        False,
-        env="AGENT_TRUST_PROXY_HEADERS",
-        description=(
-            "Only for a reverse proxy of your own that is the only way to the control plane. "
-            "The shipped edge needs nothing."
-        ),
-        guide="operations.md#the-edge-and-request-logs",
-    ),
-    Setting(
-        "mcp_allow_private_targets",
-        "Allow private MCP targets",
-        "MCP",
-        False,
-        env="AGENT_MCP_ALLOW_PRIVATE_TARGETS",
-        description="Allow MCP servers on private addresses. Turning it off ends open sessions with them.",
-    ),
-    Setting(
-        "mcp_allow_plain_http",
-        "Allow HTTP MCP targets",
-        "MCP",
-        False,
-        env="AGENT_MCP_ALLOW_PLAIN_HTTP",
-        description="Allow unencrypted HTTP MCP connections. Turning it off ends the open ones.",
-    ),
-    Setting(
-        "streams.max_per_user",
-        "Live streams per account",
-        "Operations",
-        24,
-        1,
-        1_000_000,
-        env="AGENT_MAX_STREAMS_PER_USER",
-        description=(
-            "Live-update streams one account may hold open on one control-plane process. A "
-            "browser tab holds one, plus one per open conversation."
-        ),
-        guide="configuration.md#behaviour-switches-read-by-the-control-plane",
-    ),
-    Setting(
-        "runtime_registry_url",
-        "Agent package registry",
-        "Agent versions",
-        "",
-        env="AGENT_RUNTIME_REGISTRY_URL",
-        check=_package_registry_url,
-        hint="Use an https:// address, or http:// to this machine or a private service name.",
-        description=(
-            "The npm registry agent versions come from; empty uses the public one. Servers "
-            "download from it after their next heartbeat."
-        ),
-        guide="configuration.md#behaviour-switches-read-by-the-control-plane",
-    ),
-    Setting(
-        "api_docs",
-        "Serve API documentation",
-        "Operations",
-        False,
-        env="AGENT_API_DOCS",
-        description=(
-            "Serves /docs, /redoc and /openapi.json without sign-in. Keep off in production; "
-            "the pages load scripts from a CDN."
-        ),
-        guide="configuration.md#behaviour-switches-read-by-the-control-plane",
-    ),
-)
-SETTINGS += ACCOUNT_SETTINGS
-#: None of these three has an environment name, so none is imported.
-SETTINGS += MODEL_SIGN_IN_SETTINGS
-SETTINGS += SIGN_IN_PROVIDER_SETTINGS
-SETTINGS += SUBSCRIPTION_SETTINGS
+#: Pairs of settings whose first may not exceed the second.
+_ORDERED = tuple(pair for page in SETTINGS_PAGES for pair in page.ordered)
 SETTINGS_BY_KEY = {setting.key: setting for setting in SETTINGS}
 _SETTINGS_BY_ENV = {setting.env: setting for setting in SETTINGS if setting.env}
 
@@ -868,13 +131,8 @@ def _validate_relations(
     *,
     changed: Collection[str] = (),
 ) -> None:
-    for smaller, larger in (
-        ("goals.arm_after_seconds", "goals.stalled_after_seconds"),
-        ("attachments.max_file_bytes", "attachments.max_total_bytes"),
-        ("attachments.max_total_bytes", "attachments.max_user_bytes"),
-        ("skills.max_skill_bytes", "skills.max_selection_bytes"),
-        ("goals.wakeup_backoff_seconds", "goals.wakeup_backoff_max_seconds"),
-    ):
+    for pair in _ORDERED:
+        smaller, larger = pair.smaller, pair.larger
         if values[smaller] > values[larger]:
             message = (
                 f"{SETTINGS_BY_KEY[smaller].label} cannot exceed {SETTINGS_BY_KEY[larger].label}"
@@ -922,6 +180,24 @@ def validate_settings_update(previous: Mapping[str, Any], encoded: Mapping[str, 
             )
     for setting in SETTINGS:
         _refuse_moving_secret(setting, before, after, changed)
+
+
+def with_stored_secrets(previous: Mapping[str, Any], encoded: Mapping[str, Any]) -> dict[str, Any]:
+    """``encoded``, with a secret that was entered again unchanged as it is stored already.
+
+    Two encryptions of one text differ. Call it after :func:`validate_settings_update`, which has
+    to see that the secret was entered.
+    """
+    before, after = _decode(previous, []), _decode(encoded, [])
+    kept = {
+        setting.key: previous[setting.key]
+        for setting in SETTINGS
+        if setting.secret
+        and previous.get(setting.key)
+        and encoded.get(setting.key)
+        and before[setting.key] == after[setting.key]
+    }
+    return {**encoded, **kept}
 
 
 def recorded_changes(
@@ -1040,7 +316,12 @@ def settings_response(revision: int, encoded: Mapping[str, Any]) -> dict[str, An
     return {
         "revision": revision,
         "definitions": [
-            {**setting.definition(), "read_only": setting.key in locked} for setting in SETTINGS
+            {
+                **setting.definition(),
+                "category": TAB_CATEGORIES[setting.key],
+                "read_only": setting.key in locked,
+            }
+            for setting in SETTINGS
         ],
         "values": {
             setting.key: None if setting.secret else values[setting.key] for setting in SETTINGS
@@ -1171,7 +452,7 @@ def boolean_setting(key: str) -> bool:
 
 def application_name() -> str:
     """The deployment's application name, as the web app and every text users read show it."""
-    return text_setting("site.app_name").strip() or DEFAULT_APPLICATION_NAME
+    return text_setting("site.app_name").strip() or str(SETTINGS_BY_KEY["site.app_name"].default)
 
 
 def setting_env(name: str, default: str | None = None) -> str | None:

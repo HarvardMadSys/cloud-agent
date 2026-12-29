@@ -161,7 +161,8 @@ def verify(monkeypatch) -> Callable[..., _Saved]:
     def run(provider: _Provider, count: int) -> _Saved:
         monkeypatch.setattr(checks, "_system_resolve", resolve)
         monkeypatch.setattr(
-            checks, "pinned_transport", lambda **_: httpx.MockTransport(provider.answer)
+            "cloud_agent.outbound.clients.pinned_transport",
+            lambda **_: httpx.MockTransport(provider.answer),
         )
         states: list[dict[str, str]] = []
         usable: list[float] = []
@@ -257,7 +258,8 @@ def test_a_key_that_is_always_rate_limited_is_told_so_soon(verify):
     provider = _Provider(refuses=lambda _model: httpx.Response(429, json=_LIMITED))
     saved = verify(provider, 30)
     assert len(saved.limited) == 30 and provider.served == []
-    assert saved.seconds < 45
+    # Each wait is partly random: 400 of these saves took from 40 to 45.4 seconds.
+    assert saved.seconds < 50
     assert len(provider.refused) <= 30 * 3 + 30
 
 
@@ -366,7 +368,8 @@ def plain(monkeypatch) -> Callable[..., tuple[list[dict[str, Any]], float]]:
         monkeypatch.setattr(checks, "_system_resolve", resolve)
         monkeypatch.setattr(saving, "read_effort_facts", efforts)
         monkeypatch.setattr(
-            checks, "pinned_transport", lambda **_: httpx.MockTransport(provider.answer)
+            "cloud_agent.outbound.clients.pinned_transport",
+            lambda **_: httpx.MockTransport(provider.answer),
         )
         asked: dict[str, Any] = {
             "base_url": _BASE,

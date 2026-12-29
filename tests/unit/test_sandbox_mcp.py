@@ -557,7 +557,7 @@ def test_a_changed_server_list_restarts_the_member():
 def test_the_cli_is_told_of_the_gateway_only_with_servers_it_serves(servers, served):
     """Only a launch whose servers this host admitted, behind a started gateway, is told."""
     manager = SimpleNamespace(backend=SimpleNamespace(gid=10001, base_env=dict))
-    spec = SimpleNamespace(container_name="c", runtime_id="claude-code")
+    spec = SimpleNamespace(container_name="c", runtime_id="claude-code", sandbox_id="asbx_1")
     context = ResidentTransportFactory(manager)._launch_context(
         spec, _launch(sandbox_mcp_servers=servers), credential="grant", sandbox_served=served
     )

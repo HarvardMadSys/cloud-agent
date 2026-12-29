@@ -1,6 +1,6 @@
 'use client';
 import { AccountSecurity } from '@/components/features/auth/AccountSecurity';
-import { SettingsPage } from '@/components/features/settings/SettingsPage';
+import { SettingsPage } from '@/components/ui/SettingsPage';
 import { useAuth, useT } from '@/components/providers';
 
 export default function AccountSettingsPage() {

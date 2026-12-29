@@ -68,6 +68,41 @@ describe('the sandbox setup', () => {
     expect(setup).toMatchObject({ status: 'completed', detail: '6 stages' });
   });
 
+  describe('with the stages of the startup', () => {
+    const stage = (id: number, payload: Record<string, unknown>) => record(id, 'stage', payload);
+    const STARTUP = [
+      stage(20, { began: 'startup' }),
+      stage(21, { ended: 'reserve', began: 'supervisor_acquire' }),
+    ];
+    const LATER = stage(22, { ended: 'startup', facts: { startup_path: 'new_group' } });
+    // Stored before the attempt's first milestone, and the last before its first answer.
+    const events = [...STARTUP, ...SETUP, LATER, ANSWER].map((event, index) => ({
+      ...event,
+      id: index + 1,
+      seq: index + 1,
+    }));
+    const without = events.filter((event) => event.event_type !== 'stage');
+
+    it('is the same row, in the same place, with the same time', () => {
+      const [read, plain] = [events, without].map((one) =>
+        listedSteps(build(one)).map(({ sourceEvents: _records, ...step }) => step),
+      );
+      expect(read).toEqual(plain);
+    });
+
+    it('holds their records with its own, in the order of the log', () => {
+      const [setup] = listedSteps(build(events));
+      expect(setup.sourceEvents.map((event) => event.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      expect(setup.setup?.stages).toHaveLength(6);
+    });
+
+    it('is no row of an attempt that got no further than them', () => {
+      expect(rows(STARTUP, 'failed')).toEqual([]);
+      const error = record(23, 'error', { text: 'No room.' });
+      expect(rows([...STARTUP, error], 'failed')).toEqual(rows([error], 'failed'));
+    });
+  });
+
   it('gives a script no time when it did not run in this run', () => {
     const [setup] = build(SETUP);
     expect(setup.setup?.stages[3].scripts).toEqual([

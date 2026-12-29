@@ -11,6 +11,7 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import SESSION_SECRET, SESSIONS, FakeOwners, use_session_secret
+from tests.support.services import use_services
 
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
 from cloud_agent.accounts.tokens import (
@@ -19,7 +20,7 @@ from cloud_agent.accounts.tokens import (
     admin_token_key_fingerprint,
 )
 from cloud_agent.api import admin_tokens
-from cloud_agent.ports.admin_tokens import AdminTokenAuditFailed, AdminTokenNameTaken
+from cloud_agent.domain.admin_tokens import AdminTokenAuditFailed, AdminTokenNameTaken
 
 pytestmark = pytest.mark.asyncio
 
@@ -99,8 +100,9 @@ async def api():
     owners = FakeOwners()
     owners.grant(ADMIN, "agent.use", "agent.admin")
     app = FastAPI()
-    app.state.storage = SimpleNamespace(admin_tokens=tokens, local_accounts=SESSIONS)
-    app.state.owners = owners
+    use_services(
+        app, storage=SimpleNamespace(admin_tokens=tokens, local_accounts=SESSIONS), owners=owners
+    )
     app.include_router(admin_tokens.router)
     transport = ASGITransport(app=app, client=("203.0.113.9", 51234))
     async with AsyncClient(transport=transport, base_url="https://test") as client:
@@ -237,7 +239,7 @@ async def test_the_list_says_whether_each_token_works_now(api) -> None:
 async def test_a_state_that_cannot_be_read_is_left_unknown(api) -> None:
     _as_admin(api)
     await api.client.post("/admin/agent/admin-tokens", json=_BODY)
-    api.app.state.owners = SimpleNamespace(agent_access=_outage, user_email=None)
+    use_services(api.app, owners=SimpleNamespace(agent_access=_outage, user_email=None))
     headers = {"Authorization": f"Bearer {SHARED}"}
 
     listed = await api.client.get("/admin/agent/admin-tokens", headers=headers)

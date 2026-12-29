@@ -336,6 +336,7 @@ export function createFixture() {
         stalled: null,
         at_running_turn_cap: false,
         waits_for_server_update: false,
+        waits_for_removed_server: false,
         waits_for_disk_space: false,
         sandbox_restore_failed: false,
       });
@@ -345,6 +346,7 @@ export function createFixture() {
         alarm: '',
         queue: {},
         servers_to_update: [],
+        removed_servers: [],
         checked_at: new Date().toISOString(),
       });
     else if (api === '/v1/agent/skills') json(res, { skills: [] });
@@ -623,6 +625,8 @@ export function createFixture() {
       );
     else if (/^\/v1\/agent\/threads\/[^/]+\/questions$/.test(api) && req.method === 'GET')
       json(res, { questions: [] });
+    else if (/^\/v1\/agent\/threads\/[^/]+\/side-chats$/.test(api) && req.method === 'GET')
+      json(res, { side_chats: [] });
     else if (/\/stream$/.test(api)) stream(req, res);
     else if (READ_AHEAD.has(api) && req.method === 'GET')
       json(res, { detail: 'Not part of this fixture' }, 404);

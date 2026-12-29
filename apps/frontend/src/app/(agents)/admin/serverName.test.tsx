@@ -26,7 +26,7 @@ describe('server names', () => {
     expect(serverTitle(['runner-host-a'], ['runner-host-a'])).toBe('runner-host-a');
   });
 
-  it('shows one server by name, linking to the Servers page when asked', () => {
+  it('shows one server by name, linking to its page when asked', () => {
     render(
       <>
         <ServerName host="runner-host-a" reported="rack-a-03" />
@@ -39,7 +39,7 @@ describe('server names', () => {
     );
     expect(screen.getByText('rack-a-03').closest('a')).toBeNull();
     const link = screen.getByRole('link', { name: 'runner-host-b' });
-    expect(link).toHaveAttribute('href', '/admin/hosts');
+    expect(link).toHaveAttribute('href', '/admin/servers/runner-host-b');
     expect(link).toHaveAttribute('title', 'runner-host-b');
   });
 });

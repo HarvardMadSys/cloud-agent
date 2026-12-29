@@ -437,6 +437,43 @@ test.describe('a live run', () => {
     await configure(request, running, history(3, true));
   });
 
+  test('a step that comes in the frame of a scroll leaves the list where it was scrolled', async ({
+    page,
+    request,
+  }) => {
+    await openTrajectory(page);
+    await expect(row(page, 3, 11)).toBeInViewport();
+    await settled(view(page));
+    await wheel(page, -100);
+    await expect.poll(() => fromEnd(page)).toBe(100);
+    // The list scrolls as the new row is put in it, before the page has heard of the scroll.
+    await view(page).evaluate((scroller) => {
+      const insertBefore = Node.prototype.insertBefore;
+      const appendChild = Node.prototype.appendChild;
+      const NEW = '[data-step-key="tool:source:1:c3-20"]';
+      const scrollFor = (node: Node) => {
+        if (!(node instanceof Element) || !(node.matches(NEW) || node.querySelector(NEW))) return;
+        Node.prototype.insertBefore = insertBefore;
+        Node.prototype.appendChild = appendChild;
+        scroller.scrollTop -= 150;
+      };
+      Node.prototype.insertBefore = function <T extends Node>(node: T, next: Node | null) {
+        if (scroller.contains(this)) scrollFor(node);
+        return insertBefore.call(this, node, next) as T;
+      };
+      Node.prototype.appendChild = function <T extends Node>(node: T) {
+        if (scroller.contains(this)) scrollFor(node);
+        return appendChild.call(this, node) as T;
+      };
+    });
+    const before = await top(row(page, 3, 11));
+
+    await emit(request, command(3, 20));
+
+    await expect(newSteps(page)).toHaveText(/1 new step$/);
+    expect(await top(row(page, 3, 11))).toBeCloseTo(before + 150, 0);
+  });
+
   test('its section is open and followed, and a fold neither moves nor counts steps', async ({
     page,
     request,

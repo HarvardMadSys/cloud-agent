@@ -10,7 +10,12 @@ from tests.servers.test_worker_claim import _ATTEMPT, _JOB, _app, _ClaimStore
 
 from cloud_agent.api.deps import get_agent_app_credentials
 from cloud_agent.application.claim_credentials import mint_clone_token
-from cloud_agent.source_control.github_app import AppNotInstalled
+from cloud_agent.source_control.github_app import (
+    AppNotInstalled,
+    GitHubAppError,
+    InstallationRefused,
+)
+from cloud_agent.source_control.github_refusals import Withheld
 
 pytestmark = pytest.mark.asyncio
 
@@ -71,6 +76,25 @@ async def test_the_claim_mints_only_a_read_only_clone_token(answer):
     assert store.released == []
     assert response.json()["clone_token"] == ("ghs_clone" if answer == "ok" else None)
     assert "github_token" not in response.json(), "no GitHub token reaches a sandbox"
+
+
+async def test_a_refusal_that_waiting_does_not_end_ends_the_turn_and_says_why():
+    """The claim went back to the queue every 30 seconds for as long as the App was suspended."""
+
+    class Suspended:
+        async def token_for(self, repo: str, **_kwargs: Any) -> str:
+            withheld = Withheld("app_suspended")
+            raise InstallationRefused(repo, GitHubAppError("", status=403, withheld=withheld))
+
+    store = _ClaimStore()
+    response = await _claim(store, Suspended())
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["error"]["type"] == "repo_not_allowed"
+    assert store.released == []
+    assert store.failed == [_JOB]
+    said = response.json()["detail"]["error"]["message"]
+    assert "The GitHub App is suspended for 'owner'" in said
 
 
 async def test_a_workspace_without_a_repository_asks_github_nothing():

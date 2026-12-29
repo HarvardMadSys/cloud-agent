@@ -25,8 +25,8 @@ import pytest
 from fastapi import FastAPI
 from tests.support.owners import use_session_secret
 
-from cloud_agent.api._workspace_access import _registered_sandbox_manager
 from cloud_agent.app import lifespan
+from cloud_agent.application.chat_workspace import registered_host
 from cloud_agent.ports.sandbox import TerminalControlRoute
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.source_control.github_app import AppConfig, GitHubAppCredentials
@@ -64,7 +64,7 @@ async def test_the_lifespan_owns_its_pools(monkeypatch) -> None:
     url = "https://api.github.example/repos"
 
     async with lifespan(app, background=False):
-        shared = app.state.http
+        shared = app.state.services.http
         assert not shared.is_closed
         # What the client does with every answer it receives.
         shared.cookies.extract_cookies(
@@ -412,7 +412,7 @@ async def test_registrations_of_many_chats_leave_connections_for_every_other_cal
         host = _row("host-a", url)
         client = sandbox_manager_routing._client_for(host)
         requests = [
-            asyncio.create_task(_registered_sandbox_manager(*_chat(chat, host)))
+            asyncio.create_task(registered_host(*_chat(chat, host)))
             for chat in range(26)
             for _ in range(4)
         ]
@@ -423,7 +423,7 @@ async def test_registrations_of_many_chats_leave_connections_for_every_other_cal
             assert manager.open == 16, "one server's registrations took more than their places"
             # Another server has places of its own.
             elsewhere = _chat(26, _row("host-b", url))
-            requests.append(asyncio.create_task(_registered_sandbox_manager(*elsewhere)))
+            requests.append(asyncio.create_task(registered_host(*elsewhere)))
             await manager.opened(17)
             manager.answer.set()
             assert all(await asyncio.gather(*requests))
@@ -494,7 +494,8 @@ async def test_reaper_retires_completed_host_removals(monkeypatch) -> None:
         SimpleNamespace(
             reap_offline_hosts=AsyncMock(return_value=[]),
             finish_host_removals=AsyncMock(return_value=["gone"]),
-        )
+        ),
+        Mock(),
     )
     retirement.assert_called_once_with(["gone"])
     sweep.assert_called_once_with()

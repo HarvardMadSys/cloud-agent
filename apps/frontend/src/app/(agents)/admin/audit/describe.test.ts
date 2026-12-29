@@ -10,6 +10,7 @@ import {
   describeActor,
   describeAuditEntry,
   describeResult,
+  describeRow,
   describeStale,
   since,
 } from './describe';
@@ -200,17 +201,36 @@ describe('describeAuditEntry', () => {
     expect(said('agent.runner_host.remove', { host: 'gpu-2', force: true })).toBe(
       'Removed gpu-2 from the pool while it was running work',
     );
+    expect(said('agent.runner_host.remove', { host: 'gpu-2', force: true, reason: 'gone' })).toBe(
+      'Removed gpu-2 from the pool after it went silent',
+    );
     expect(
       said('agent.runner_host.set_slots', { host: 'gpu-2', old_slots: null, new_slots: 6 }),
     ).toBe('Set gpu-2 to 6 turns at once (was its own)');
     expect(said('agent.runner_host.set_slots', { host: 'gpu-2', old_slots: 6, new_slots: 1 })).toBe(
       'Set gpu-2 to 1 turn at once (was 6)',
     );
+    expect(
+      said('agent.runner_host.set_slots', {
+        host: 'gpu-2',
+        revision: 3,
+        changes: { slots: { previous: 6, value: 1 } },
+        reported: 6,
+      }),
+    ).toBe('Set gpu-2 to 1 turn at once (was 6)');
+    expect(
+      said('agent.runner_host.set_slots', {
+        host: 'gpu-2',
+        changes: { slots: { previous: 6, value: null } },
+      }),
+    ).toBe('Put gpu-2 back on its own number of turns at once');
+    expect(said('agent.compute.server_setup.set')).toBe('Changed the Server setup values');
     expect(said('agent.runner_host.set_active', { old_host: null, new_host: 'gpu-2' })).toBe(
       'Sent new sandboxes to gpu-2',
     );
     expect(said('agent.compute.allocation.policy')).toBe('Changed a server’s lease policy');
     expect(said('agent.compute.cloudlab_defaults.set')).toBe('Changed CloudLab defaults');
+    expect(said('agent.settings.test_alert')).toBe('Sent a test alert');
     expect(said('agent.compute.chameleon_defaults.set')).toBe('Changed Chameleon defaults');
   });
 
@@ -579,6 +599,110 @@ describe('describeStale', () => {
     expect(describeStale({ ...requested, result: 'failed' }, later)).toBeNull();
     expect(describeStale({ ...requested, result: 'unrecorded' }, later)).toBeNull();
     expect(describeStale(entry('agent.runner_host.drain'), later)).toBeNull();
+  });
+});
+
+describe('an entry in a list', () => {
+  const MEMORY = { ...TIMEOUT, key: 'sandbox_memory_mib', label: 'Memory', unit: 'MiB' as const };
+  const SERVERS = new Map([['compute-1', { name: 'hazel' }]]);
+  const row = (...args: Parameters<typeof entry>) =>
+    describeRow(entry(...args), [TIMEOUT, MEMORY], SERVERS);
+  const memory = (previous: number | null, value: number | null) => ({
+    sandbox_memory_mib: { previous, value },
+  });
+
+  it('names a changed setting, and has its values in their unit', () => {
+    expect(row('agent.host_settings.set', { changes: memory(4096, 8192) })).toEqual({
+      what: 'Changed Memory for all servers',
+      target: null,
+      values: ['4 GiB → 8 GiB'],
+    });
+    expect(
+      row('agent.settings.update', {
+        changes: { signup_enabled: { previous: false, value: true } },
+      }),
+    ).toEqual({ what: 'Changed signup enabled', target: null, values: ['Off → On'] });
+  });
+
+  it('names the server it was changed on, and says what a cleared value goes back to', () => {
+    const changes = memory(8192, null);
+    expect(row('agent.runner_host.set_settings', { host: 'compute-1', changes })).toEqual({
+      what: 'Changed Memory on hazel',
+      target: null,
+      values: ['8 GiB → Settings value'],
+    });
+    expect(row('agent.runner_host.set_settings', { host: 'compute-2', changes }).what).toBe(
+      'Changed Memory on compute-2',
+    );
+    expect(row('agent.host_settings.set', { changes }).values).toEqual(['8 GiB → Default']);
+    // In an export's sentence too.
+    for (const [action, details, said] of [
+      ['agent.runner_host.drain', { host: 'compute-1' }, 'Paused new work on hazel'],
+      ['agent.runner_host.set_active', { new_host: 'compute-1' }, 'Sent new sandboxes to hazel'],
+    ] as const) {
+      expect(row(action, details).what).toBe(said);
+      expect(describeAuditEntry(entry(action, details), [], SERVERS)).toBe(said);
+    }
+  });
+
+  it('counts several settings, and names each beside its values', () => {
+    const changes = {
+      ...memory(null, 8192),
+      agent_timeout_s: { previous: 3600, value: 7200 },
+      kata: { previous: false, value: true },
+    };
+    expect(row('agent.host_settings.set', { changes })).toEqual({
+      what: 'Changed 3 settings for all servers',
+      target: null,
+      values: ['Memory: Default → 8 GiB', 'Turn time limit: 1 h → 2 h', 'kata: Off → On'],
+    });
+  });
+
+  it('adds the values that a general sentence leaves out, but not its revision', () => {
+    expect(
+      row('agent.sandbox_archive_settings.set', {
+        old_revision: 1,
+        new_revision: 2,
+        old_settings: { enabled: true, region: 'a' },
+        new_settings: { enabled: true, region: 'b' },
+      }),
+    ).toEqual({
+      what: 'Changed sandbox archive settings',
+      target: null,
+      values: ['region: a → b'],
+    });
+  });
+
+  it('is one line where the sentence has the values, or nothing changed', () => {
+    expect(
+      row('agent.runner_host.set_slots', { host: 'gpu-node-a', old_slots: 2, new_slots: 4 }),
+    ).toEqual({ what: 'Set gpu-node-a to 4 turns at once (was 2)', target: null, values: [] });
+    expect(
+      row('agent.local_account.approve', {
+        from: { admission: 'pending' },
+        to: { admission: 'approved' },
+      }).values,
+    ).toEqual([]);
+    expect(row('agent.host_settings.set', { changes: {} })).toEqual({
+      what: 'Changed sandbox settings for all servers',
+      target: null,
+      values: [],
+    });
+  });
+
+  it('names the account it was about, where the sentence does not', () => {
+    expect(row('agent.compute.allocation.retire', {}, { target_label: 'elm' }).target).toBe('elm');
+    expect(
+      row(
+        'agent.local_account.approve',
+        {},
+        {
+          target_user_id: 'KIT01',
+          subject_label: 'Kit Rowan',
+          target_label: 'Kit Rowan',
+        },
+      ).target,
+    ).toBeNull();
   });
 });
 

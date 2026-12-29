@@ -4,15 +4,14 @@ locks, in order
   - agent_attempts turn-2-attempt-4: update
   - agent_threads chat-1: no key update
   - agent_jobs turn-2: no key update
-    agent_notification_changes turn-2 job: no key update
-  - agent_pending_messages #1: no key update
-  - agent_runner_hosts runner-c: no key update
   - agent_admin_sandbox_changes asbx_restore sandbox: no key update
     agent_sandboxes asbx_restore: no key update
-  - agent_jobs turn-1: key share
-    agent_jobs turn-3: no key update
+  - agent_notification_changes turn-2 job: no key update
+  - agent_goal_wakeups #1: no key update
+  - agent_jobs turn-3: no key update
     agent_notification_changes turn-3 job: no key update
   - agent_environment_bindings #1: key share
+  - agent_runner_hosts runner-c: no key update
 
 rows
 agent_admin_sandbox_changes asbx_restore sandbox: renewed change_xid, changed_at
@@ -20,6 +19,9 @@ agent_attempts turn-2-attempt-4: updated
   status: "running" -> "aborted"
   finished_at: null -> now
   release_reason: null -> "sandbox_checkpoint_invalid"
+agent_goal_wakeups #1: updated
+  waiting_job_id: "turn-2" -> null
+  renewed updated_at
 agent_job_events new: inserted
   job_id: "turn-2"
   attempt_id: turn-2-attempt-4
@@ -32,7 +34,6 @@ agent_jobs turn-2: updated
   state: "running" -> "failed"
   current_attempt_id: turn-2-attempt-4 -> null
   detail: null -> "not run because the sandbox could not be restored"
-  claim_retry_at: null -> in 45 s
   renewed updated_at, revision
 agent_jobs turn-3: updated
   state: "queued" -> "failed"
@@ -44,10 +45,13 @@ agent_notification_changes turn-2 job: updated
 agent_notification_changes turn-3 job: updated
   terminal: false -> true
   renewed change_xid, changed_at
-agent_pending_messages #1: updated
-  updated_at: earlier -> = send_now_requested_at
-  send_now_handed_off: true -> false
-  renewed revision
+agent_records turn-2-attempt-4 1: inserted
+  attempt_id: turn-2-attempt-4
+  seq: 1
+  no: 1
+  record: "open"
+  value: {"data": {"reason": "sandbox_checkpoint_invalid"}, "kind": "event", "name": "attempt_aborted", "state": "done"}
+  now: at, stored_at
 agent_runner_hosts runner-c: updated
   slots_used: 1 -> 0
 agent_sandbox_events new: inserted
@@ -65,6 +69,18 @@ agent_sandboxes asbx_restore: updated
   restore_attempt_id: turn-2-attempt-4 -> null
   checkpoint_invalid_reports: {"runner-c": {"last": earlier, "count": 3, "first": earlier}} -> {"runner-c": {"last": now, "count": 4, "first": = first}}
   renewed last_activity_at, updated_at
+agent_spans turn-2-attempt-4 1: inserted
+  attempt_id: turn-2-attempt-4
+  no: 1
+  kind: "event"
+  name: "attempt_aborted"
+  parent: 0
+  state: "done"
+  clock: "read"
+  facts: {}
+  opened: 1
+  ended: 1
+  now: started_at
 agent_threads chat-1: updated
   goal_state: "active" -> "paused"
   goal_pause_reason: null -> "context_lost"

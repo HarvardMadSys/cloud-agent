@@ -5,6 +5,7 @@ import { ErrorIcon, ErrorText } from '@/components/ui/ErrorText';
 import { useState, type FormEvent } from 'react';
 import { useT } from '@/components/providers';
 import { PasswordInput } from '@/components/features/auth/PasswordInput';
+import { Button } from '@/components/ui/Button';
 import {
   createModelConnection,
   updateModelConnection,
@@ -20,8 +21,8 @@ import {
 import { APIError } from '@/lib/utils/errors';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { ModelIdsField } from './ModelIdsField';
-import { SettingsGroup } from './layout';
-import type { Operate } from './connectionOps';
+import { SettingsGroup } from '@/components/ui/SettingsRows';
+import type { Operate } from '@/components/features/agents/models/connectionOps';
 import { useModelSuggestions } from './useModelSuggestions';
 import {
   connectionChanges,
@@ -347,23 +348,17 @@ export function ModelConnectionForm({
           </ErrorText>
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          <Button
             type="submit"
+            look="primary"
             disabled={!busy && incomplete(fields, connection, maxModels)}
-            aria-disabled={busy}
-            aria-busy={busy}
-            className="ui-button ui-button-primary ui-button-held"
+            busy={busy}
           >
             {actionLabel(busy, verify, t)}
-          </button>
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={busy}
-            className="ui-button ui-button-secondary"
-          >
+          </Button>
+          <Button onClick={onCancel} disabled={busy}>
             {t('connections.cancel')}
-          </button>
+          </Button>
         </div>
       </form>
     </SettingsGroup>

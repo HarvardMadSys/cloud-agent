@@ -119,6 +119,7 @@ class _Pi:
     ) -> None:
         self.process = PiProcess()
         self.process.before_reading = self._read
+        self.process.command = None
         self.entries = _entries(1, "user", "answer", 2, 3, "user", "answer")
         self.commands = [*commands, *_MESSAGES]
         #: What pi writes when it is to number a turn, given the request's id.

@@ -280,7 +280,6 @@ class _Scene:
             job_id=self.turn["id"],
             attempt_id=self.claim["attempt_id"],
             lease_generation=self.claim["lease_generation"],
-            from_states=("running",),
             to_state=state,
             detail=detail,
             **said,
@@ -405,7 +404,8 @@ class _Scene:
         assert await self.store.sandbox.record_sandbox_checkpoint(
             host=_HOST, thread_id=self.chat, checkpoint=receipt(group, self.turn)
         )
-        assert await self.store.host_pool.remove_host(host=_HOST) == "ok"
+        # The only host: nothing else could restore the chat until another enrolls.
+        assert await self.store.host_pool.remove_host(host=_HOST, allow_unmoved=True) == "ok"
         await enrol_host(self.store, _NEXT_HOST, ARCHIVE_HOST)
         self.host = _NEXT_HOST
 
@@ -941,6 +941,16 @@ async def reap_reserved(scene: _Scene) -> None:
     await scene.expire()
     async with scene.ending():
         await scene.reap("failed")
+
+
+@_ending
+async def reap_reserved_access_ended(scene: _Scene) -> None:
+    """The lease of a turn with a reserved sandbox expires after its owner's access ended."""
+    await scene.later_turn("reserved")
+    await scene.access_ends()
+    await scene.expire()
+    async with scene.ending():
+        await scene.reap("cancelled")
 
 
 @_ending
@@ -1575,14 +1585,16 @@ async def test_a_reason_to_hand_back_a_claim_changes_only_its_name(
     scene: _Scene, reason: str
 ) -> None:
     left = await _record(scene, "release_reserved", reason)
-    _compare("release_reserved", _reworded(left, reason, _BUSY, ["release_reason", "payload"]))
+    _compare(
+        "release_reserved", _reworded(left, reason, _BUSY, ["release_reason", "payload", "value"])
+    )
 
 
 @_unless_writing
 @pytest.mark.parametrize("reason", _REASONS[:-2])
 async def test_a_reason_to_stop_a_restore_changes_only_its_name(scene: _Scene, reason: str) -> None:
     left = await _record(scene, "release_restoring", reason)
-    columns = ["release_reason", "payload", "last_error"]
+    columns = ["release_reason", "payload", "value", "last_error"]
     _compare("release_restoring", _reworded(left, reason, _BUSY, columns))
 
 
