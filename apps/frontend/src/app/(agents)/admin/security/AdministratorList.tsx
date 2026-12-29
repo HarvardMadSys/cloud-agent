@@ -18,13 +18,16 @@ import { accountName, signInLabel } from '../users/naming';
 /** When each was made an administrator, by account; null while that is not read. */
 type Granted = Record<string, string> | null;
 
+/** The time that `listDay` compares with: a day of another year is written with its year. */
+const WITH_YEAR = 0;
+
 function Since({ account, granted }: { account: AccountEntry; granted: Granted }) {
   if (account.admin_by_setting) return <>Always an administrator</>;
   const at = granted?.[account.id];
   if (at) {
     return (
       <>
-        Granted <Time value={at}>{listDay(new Date(at))}</Time>
+        Granted <Time value={at}>{listDay(new Date(at), WITH_YEAR)}</Time>
       </>
     );
   }
@@ -35,7 +38,7 @@ function Row({ account, granted }: { account: AccountEntry; granted: Granted }) 
   const signIn = signInLabel(account);
   const name = accountName(account);
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-b border-border/60 py-2.5 text-sm leading-5 sm:grid-cols-[minmax(0,27fr)_minmax(0,40fr)_auto]">
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-b border-border/60 py-2.5 text-sm leading-5 sm:grid-cols-[minmax(0,27fr)_minmax(0,43fr)_11rem]">
       <span className="flex min-w-0 items-center gap-2">
         <ListedAccountName
           account={account}

@@ -185,10 +185,13 @@ function columnsOf(
       width: 'w-14',
       end: true,
       cell: (token) => (
-        <RowMenu
-          label={`Actions for ${token.name}`}
-          items={token.state === 'revoked' ? [audit(token)] : [audit(token), revoke(token)]}
-        />
+        // The button is taller than a line, and does not make the row so.
+        <span className="-my-1.5 inline-flex align-middle [@media(pointer:coarse)]:-my-3">
+          <RowMenu
+            label={`Actions for ${token.name}`}
+            items={token.state === 'revoked' ? [audit(token)] : [audit(token), revoke(token)]}
+          />
+        </span>
       ),
     },
   ];

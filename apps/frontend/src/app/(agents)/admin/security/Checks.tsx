@@ -19,31 +19,46 @@ const STATUS: Record<SecurityCheckStatus, { label: string; tone: StatusTone }> =
 
 const FIX_LINK = `w-fit whitespace-nowrap ${DETAIL_LINK}`;
 
-function FixLink({ fix }: { fix: CheckFix }) {
+/** Beside a row that names one place, the kind of place is enough. */
+function placeOf({ href, external }: CheckFix): string {
+  if (external) return 'Guide';
+  return href.startsWith('/admin/settings') ? 'Setting' : 'Audit log';
+}
+
+function FixLink({ fix, alone }: { fix: CheckFix; alone: boolean }) {
+  const place = alone
+    ? { 'aria-label': fix.label, children: placeOf(fix) }
+    : { children: fix.label };
   return fix.external ? (
-    <a href={fix.href} target="_blank" rel="noopener noreferrer" hrefLang="en" className={FIX_LINK}>
-      {fix.label}
-    </a>
+    <a
+      href={fix.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      hrefLang="en"
+      className={FIX_LINK}
+      {...place}
+    />
   ) : (
-    <Link href={fix.href} prefetch={false} className={FIX_LINK}>
-      {fix.label}
-    </Link>
+    <Link href={fix.href} prefetch={false} className={FIX_LINK} {...place} />
   );
 }
 
 function Check({ row }: { row: CheckRow }) {
   const status = STATUS[row.status];
+  const alone = row.fixes.length === 1;
   return (
-    <li className="grid grid-cols-[5.25rem_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1 border-b border-border/60 py-3 text-sm leading-5 sm:grid-cols-[5.25rem_minmax(0,1fr)_auto]">
+    <li className="grid grid-cols-[5.25rem_minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 border-b border-border/60 py-3 text-sm leading-5">
       <StatusText tone={status.tone}>{status.label}</StatusText>
-      <p className="min-w-0 text-secondary">
+      <p className={`min-w-0 text-secondary ${alone ? '' : 'max-sm:col-span-2'}`}>
         <span className="font-medium text-foreground">{row.title}</span>{' '}
         <span className="block sm:ml-1 sm:inline">{row.line}</span>
       </p>
       {/* One link for each reason that the row names. */}
-      <div className="col-start-2 flex flex-wrap gap-x-4 gap-y-1 sm:col-start-3 sm:flex-col sm:items-end">
+      <div
+        className={`flex flex-wrap gap-x-4 gap-y-1 sm:flex-col sm:items-end ${alone ? '' : 'max-sm:col-span-2 max-sm:col-start-2'}`}
+      >
         {row.fixes.map((fix) => (
-          <FixLink key={fix.href} fix={fix} />
+          <FixLink key={fix.href} fix={fix} alone={alone} />
         ))}
       </div>
     </li>

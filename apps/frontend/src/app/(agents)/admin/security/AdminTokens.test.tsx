@@ -152,7 +152,9 @@ describe('Admin tokens', () => {
     const live = details('deploy-bot');
     expect(live).toHaveTextContent('Holds the host fence during deploys.');
     expect(live).toHaveTextContent('Active');
-    expect(live).toHaveTextContent('Reads the same, and pauses and resumes new work on a server.');
+    expect(live).toHaveTextContent(
+      'settings and the audit log, and pauses and resumes new work on a server.',
+    );
     expect(live).toHaveTextContent('just now from 203.0.113.9');
     expect(live).toHaveTextContent('Dec 1, 2026');
     expect(live).toHaveTextContent('Mar 1, 2027');

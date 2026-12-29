@@ -17,6 +17,14 @@ vi.mock('next/navigation', async (importOriginal) => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 vi.mock('@/lib/api/admin', () => ({ listAdminAuditLog: vi.fn() }));
+vi.mock('@/lib/api/adminSettings', () => ({
+  getAgentAdminSettings: vi.fn(async () => ({
+    revision: 1,
+    definitions: [],
+    values: {},
+    secret_configured: {},
+  })),
+}));
 vi.mock('@/lib/api/adminOverview', () => ({
   getSecurityChecks: vi.fn(),
   getAdminOverview: vi.fn(),
@@ -109,8 +117,32 @@ describe('Admin → Security', () => {
       'href',
       '/admin/settings#application-setting-alerts.webhook_url',
     );
+    expect(within(webhook).getByRole('link')).toHaveTextContent('Setting');
     expect(status).toHaveTextContent('Passed');
     expect(screen.getByText('1 of 2 passed')).toBeInTheDocument();
+  });
+
+  it('names each place where a check that fails for two reasons is changed', async () => {
+    vi.mocked(getSecurityChecks).mockResolvedValue({
+      ...CHECKS,
+      checks: [
+        {
+          id: 'signup',
+          status: 'failed',
+          signup_open: true,
+          approval: 'domains',
+          signup_domains: 0,
+          provider_approves: true,
+        },
+      ],
+    });
+    render(<AdminSecurityPage />);
+    const checks = await screen.findByRole('list', { name: 'Security checks' });
+    expect(
+      within(checks)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Approval settings', 'Provider approval setting']);
   });
 
   it('names every administrator, and since when each is one', async () => {

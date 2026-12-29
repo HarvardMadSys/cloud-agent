@@ -72,7 +72,7 @@ function SecurityView({ onDenied }: { onDenied: () => void }) {
   useNamedSection(drawn);
 
   return (
-    <AdminPage>
+    <AdminPage section="security">
       <PageHeader
         title="Security"
         beside

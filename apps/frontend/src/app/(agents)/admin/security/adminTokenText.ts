@@ -4,21 +4,24 @@ import type { StatusTone } from '@/components/ui/StatusText';
 
 import { countOf } from '../shared';
 
+const READS = 'Reads servers, runs, sandboxes, usage, settings and the audit log';
+const THE_SAME = 'Reads the same';
+
 export const SCOPES: { value: AdminTokenScope; label: string; description: string }[] = [
   {
     value: 'read',
     label: 'Read',
-    description: 'Reads servers, runs, sandboxes, usage, settings and the audit log.',
+    description: `${READS}.`,
   },
   {
     value: 'deploy',
     label: 'Deploy',
-    description: 'Reads the same, and pauses and resumes new work on a server.',
+    description: `${THE_SAME}, and pauses and resumes new work on a server.`,
   },
   {
     value: 'servers',
     label: 'Servers',
-    description: 'Reads the same, and adds, pauses, renews, replaces and removes servers.',
+    description: `${THE_SAME}, and adds, pauses, renews, replaces and removes servers.`,
   },
 ];
 
@@ -40,6 +43,12 @@ export function expiryWords(token: AdminToken, now: number = Date.now()): string
 /** A revoked, expired or rotated-out token is refused for good. */
 export function isOver(token: AdminToken): boolean {
   return ['Revoked', 'Ended', 'Expired'].includes(expiryWords(token));
+}
+
+/** What a scope reaches, told without the others beside it. */
+export function scopeReach(scope: AdminTokenScope): string | undefined {
+  const description = SCOPES.find((item) => item.value === scope)?.description;
+  return description?.replace(THE_SAME, READS);
 }
 
 export function scopeLabel(scope: AdminTokenScope): string {

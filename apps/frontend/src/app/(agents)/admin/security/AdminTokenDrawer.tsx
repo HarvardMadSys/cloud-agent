@@ -11,7 +11,7 @@ import type { AdminToken } from '@/lib/api/adminTokens';
 import { adminUserHref } from '../adminLinks';
 import { auditHref } from '../audit/filters';
 import { ago, Time } from '../shared';
-import { day, SCOPES, stateBadge, stateNote } from './adminTokenText';
+import { day, scopeLabel, scopeReach, stateBadge, stateNote } from './adminTokenText';
 
 /** What the token did: the audit log names it by its id, which no other actor contains. */
 export const tokenAuditHref = (token: AdminToken) => auditHref({ actor: `token:${token.id}` });
@@ -51,7 +51,6 @@ export function AdminTokenDrawer({
 }) {
   const badge = stateBadge(token);
   const note = stateNote(token);
-  const scope = SCOPES.find((item) => item.value === token.scope);
   return (
     <Drawer
       lang="en"
@@ -64,7 +63,7 @@ export function AdminTokenDrawer({
             Show in audit log
           </Link>
           {token.state !== 'revoked' && (
-            <Button look="danger" onClick={onRevoke}>
+            <Button className="text-status-error" onClick={onRevoke}>
               Revoke
             </Button>
           )}
@@ -77,8 +76,8 @@ export function AdminTokenDrawer({
       {note && <p className="mt-1 text-sm leading-5 text-secondary">{note}</p>}
       <Facts label="About this token" className="mt-3">
         <Fact label="Can">
-          {scope?.label ?? token.scope}
-          {scope && <span className="block text-secondary">{scope.description}</span>}
+          {scopeLabel(token.scope)}
+          <span className="block text-secondary">{scopeReach(token.scope)}</span>
         </Fact>
         <Fact label="Owner">
           <Owner token={token} />
