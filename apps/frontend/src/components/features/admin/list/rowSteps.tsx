@@ -28,15 +28,14 @@ export function useRowSteps(total: number): number {
 }
 
 /**
- * The first cell of a row not drawn yet: a line of text and a smaller one, and `third` for another.
- * One cell, because a span over columns the table hides would add them back.
+ * The first cell of a row not drawn yet: a line of text and a `RowLine`. One cell, because a span
+ * over columns the table hides would add them back.
  */
-export function RowRoom({ third }: { third?: string }) {
+export function RowRoom() {
   return (
     <td className={DATA_TD}>
       <span className="block">&nbsp;</span>
-      <span className="block text-xs">&nbsp;</span>
-      {third && <span className={`block ${third}`}>&nbsp;</span>}
+      <span className="mt-0.5 block text-xs leading-4">&nbsp;</span>
     </td>
   );
 }
