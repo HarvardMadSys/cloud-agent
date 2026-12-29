@@ -24,7 +24,7 @@ const steadySeconds = (clock: string) => clock.replace(/m (?=\ds$)/, 'm 0');
  * part or a digit, as at 1m, 10m and 1h; once the run has ended, it is as wide as its words. Not a
  * live region: the transcript's status line announces what the agent does. In a header narrower
  * than 42rem it shows the time while the run is live, and the state once it has ended
- * (`agent-conversation-status` in `globals.css`).
+ * (`agent-conversation-status` in `task-header.css`).
  */
 export function RunStatusPill({
   job,
