@@ -603,6 +603,24 @@ class BroadcastPreviewResponse(BaseModel):
     text: str
     #: Why the selected mail transport would refuse it (sending is refused too).
     delivery_problem: str | None = None
+    #: The address it would come from now; ``None`` while none is configured.
+    sender: str | None = None
+    #: Whether a create takes ``request_key``. A server before this field refuses the key.
+    takes_request_key: Literal[True] = True
+
+
+class AudienceCount(BaseModel):
+    """How many accounts an announcement to this one state and access would reach now."""
+
+    status: AudienceState
+    admission: AdmissionState
+    count: int
+
+
+class AudienceResponse(BaseModel):
+    """The accounts with a verified address, by state and access; a pair without any is left out."""
+
+    counts: list[AudienceCount]
 
 
 class CreateBroadcastRequest(BroadcastPreviewRequest):
@@ -610,6 +628,23 @@ class CreateBroadcastRequest(BroadcastPreviewRequest):
 
     scheduled_at: UtcDatetime | None = Field(
         default=None, description="Omitted sends within the next pass. Without an offset, UTC."
+    )
+    request_key: str | None = Field(
+        default=None,
+        min_length=16,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9_-]+$",
+        description=(
+            "Chosen by the caller for one message and repeated when it tries again: a create "
+            "whose key is known answers with the message that exists and sends nothing."
+        ),
+    )
+    repeat_only: bool = Field(
+        default=False,
+        description=(
+            "Answer with the message that ``request_key`` stands for, or refuse with "
+            "``not_created`` where there is none; never create one."
+        ),
     )
 
 
@@ -627,6 +662,13 @@ class BroadcastEntry(BaseModel):
     template_key: str | None
     target_statuses: list[str]
     target_admissions: list[str]
+    #: How many of its messages the mail server accepted, how many it did not confirm (of which some
+    #: may have arrived), and how many were not sent since the address was no longer in use.
+    sent_count: int
+    failed_count: int
+    skipped_count: int
+    #: Recipients whose account was erased before their outcome was counted.
+    erased_count: int
 
 
 class BroadcastsResponse(BaseModel):
@@ -647,9 +689,11 @@ class BroadcastRecipientEntry(BaseModel):
 
 
 class BroadcastDetailResponse(BaseModel):
-    """One broadcast and a page of its recipients."""
+    """One broadcast, its text as every recipient reads it, and a page of its recipients."""
 
     broadcast: BroadcastEntry
+    html: str
+    text: str
     recipients: list[BroadcastRecipientEntry]
     total_recipients: int
 
