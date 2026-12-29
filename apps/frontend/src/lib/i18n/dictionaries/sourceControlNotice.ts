@@ -4,6 +4,8 @@ import { english } from '../english';
 export const sourceControlNoticeEn = english({
   'connect.titleTemporarilyUnavailable': 'GitHub is temporarily unavailable',
   'connect.titleUnreachable': 'GitHub cannot be reached',
+  'connect.titleWithheld': 'GitHub withholds your repositories',
+  'connect.actionWithheld': 'See why',
   'connect.titleRepositories': 'Give the GitHub App access to a repository',
   'connect.bodyRepositories':
     'Choose which repositories the agent may work on, your own or an organization’s.',

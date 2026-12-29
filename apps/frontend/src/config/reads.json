@@ -58,6 +58,7 @@
   "components/features/agents/environment/testCurrentVersion.ts",
   "components/features/agents/environment/useEnvironmentChoice.ts",
   "components/features/agents/environment/useEnvironmentTestRun.ts",
+  "components/features/agents/environment/useNewestVersion.ts",
   "components/features/agents/fork/useForkLineage.ts",
   "components/features/agents/githubAccess.ts",
   "components/features/agents/goal/goalApi.ts",
