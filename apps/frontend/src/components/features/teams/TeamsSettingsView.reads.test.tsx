@@ -272,3 +272,40 @@ it('gives focus to the heading when a change was made while Retry read', async (
   await after.answer([team('Platform'), team('Data')]);
   expect(screen.getByRole('heading', { name: 'Teams' })).toHaveFocus();
 });
+
+it('keeps the members on screen while a team is handed over, after a failure that Retry mended', async () => {
+  vi.mocked(listMembers).mockRejectedValueOnce(offline);
+  render(<TeamsSettingsView />);
+  await screen.findByRole('alert');
+  vi.mocked(listMembers).mockResolvedValue([alice, member('Bob')]);
+  press(retry());
+  await waitFor(() => expect(members()).toHaveTextContent('Bob'));
+
+  vi.mocked(transferOwnership).mockResolvedValue({} as never);
+  nextTeams();
+  fireEvent.click(screen.getByRole('button', { name: 'More actions for Bob' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Make owner' }));
+  const confirm = await screen.findByRole('alertdialog');
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Make owner' }));
+  await waitFor(() => expect(listTeams).toHaveBeenCalledTimes(2));
+  expect(members()).toHaveTextContent('Bob');
+});
+
+it('hides the members only when the read after a change fails, not one before it', async () => {
+  vi.mocked(listJoinRequests).mockResolvedValue([asks]);
+  (await opened()).unmount();
+  const before = nextMembers();
+  const approval = held<void>();
+  vi.mocked(decideJoinRequest).mockReturnValue(approval.promise as never);
+  render(<TeamsSettingsView />);
+  fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  await before.refuse(offline);
+  expect(screen.getByRole('alert')).toBeInTheDocument();
+
+  const after = nextMembers();
+  await approval.answer(undefined);
+  await waitFor(() => expect(listMembers).toHaveBeenCalledTimes(3));
+  expect(members()).toHaveTextContent('Alice');
+  await after.refuse(offline);
+  expect(members()).toBeNull();
+});
