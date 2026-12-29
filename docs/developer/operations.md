@@ -3239,7 +3239,7 @@ lost needs no record. For a chat whose last run was cut short, a checkpoint that
 the turn before that run is enough: the start fence shows that it was taken after the
 run, and the new host goes on from the session the control plane recorded. Other groups stay bound to the removed host and
 continue only if it is enrolled again; the admin sandbox page shows which is
-which. **Remove** asks first when no other host can restore the covered groups now,
+which. **Remove server** asks first when no other host can restore the covered groups now,
 and when groups that left another host would lose the last host that can.
 Add another host before you remove the last one, also when that one is dead: its
 chats then go on from their checkpoints. A host never takes back a group it left,
