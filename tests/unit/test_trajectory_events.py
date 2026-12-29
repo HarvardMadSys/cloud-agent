@@ -159,6 +159,13 @@ def test_other_lines_of_the_bridge_stay_as_they_came(text: str) -> None:
     assert bridge_event({"text": text}) is None
 
 
+def test_a_line_of_the_bridge_tells_of_a_compaction() -> None:
+    event = {"type": "session.compacted", "properties": {"sessionID": "s"}}
+    [compaction] = _read("kilo", ("raw", {"text": json.dumps({"bridge": "event", "event": event})}))
+    assert (compaction["kind"], compaction["name"]) == ("event", "compact_boundary")
+    assert compaction["state"] == "done"
+
+
 def test_a_request_of_codex_stays_as_it_came() -> None:
     notification = {"id": 1, "method": "item/started", "params": {"item": {"type": "webSearch"}}}
     assert codex_event({"protocol": "codex-app-server", "notification": notification}) is None
