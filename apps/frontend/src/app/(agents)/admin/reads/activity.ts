@@ -2,7 +2,9 @@ import { getAdminConversation, getAdminConversations } from '@/lib/api/adminConv
 import {
   getAdminAttemptResources,
   getAdminRun,
+  getAdminRunCounts,
   getAdminRuns,
+  type AdminRunCountFilters,
   type AdminRunFilters,
 } from '@/lib/api/adminRuns';
 
@@ -12,7 +14,7 @@ import { selectionKey } from './selectionKey';
 /** Activity's first rows. `days` is as `usage` takes it. */
 export const sessions = adminKept(
   'sessions',
-  async (signal, _days: number | null, filters: AdminRunFilters) => {
+  async (signal, _days: number | string | null, filters: AdminRunFilters) => {
     const page = await getAdminConversations(filters, signal);
     return { ...page, read_at: Date.now() };
   },
@@ -20,10 +22,16 @@ export const sessions = adminKept(
 );
 export const turns = adminKept(
   'turns',
-  async (signal, _days: number | null, filters: AdminRunFilters) => {
+  async (signal, _days: number | string | null, filters: AdminRunFilters) => {
     const page = await getAdminRuns(filters, signal);
     return { ...page, read_at: Date.now() };
   },
+  selectionKey,
+);
+export const turnCounts = adminKept(
+  'turn-counts',
+  (signal, _days: number | null, filters: AdminRunCountFilters) =>
+    getAdminRunCounts(filters, signal),
   selectionKey,
 );
 export const session = adminKept('session', (signal, id: string, filters: AdminRunFilters) =>

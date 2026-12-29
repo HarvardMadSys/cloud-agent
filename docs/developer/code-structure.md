@@ -57,6 +57,10 @@ longer needed, so the list only gets shorter. After a change to a layer, run
 In the picture, `container` stands for the modules of `container/` that no other
 layer names.
 
+Only `outbound/` builds an HTTP client or opens a connection to an outside
+address. The same file lists the modules that still open their own, and
+`tests/unit/test_outbound_connections.py` refuses a new one.
+
 <!-- layers:begin: generated, edit apps/backend/architecture.toml instead -->
 
 ```text
@@ -71,7 +75,7 @@ CONTROL PLANE  cloud_agent/
   ports         ports
   schemas       schemas
   domain        domain  settings_pages  task_titles
-  foundation    crypto  logging_utils  setting_definition  settings  tokens
+  foundation    crypto  logging_utils  outbound  setting_definition  settings  tokens
 
 HOST  cloud_agent_host/
   programs      archive_relay  candidate_check  claimed_job  control_plane_answers
@@ -114,7 +118,7 @@ HOST  cloud_agent_host/
 | Control plane | `ports` | Interfaces that a layer above implements |
 | Control plane | `schemas` | The wire models of the API, the hosts and the workers |
 | Control plane | `domain` | Rules and vocabulary, without I/O |
-| Control plane | `foundation` | Settings, encryption, tokens and logging |
+| Control plane | `foundation` | Requests to outside addresses, settings, encryption, tokens and logging |
 | Host | `programs` | The runner and the Sandbox Manager: their commands, routes, claims and turns |
 | Host | `supervisor` | The life of a sandbox group, with its archives and checkpoints |
 | Host | `sessions` | Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI |
@@ -190,6 +194,7 @@ call:
 | `insights/` | Work insights for the home page, from the owner's own requests |
 | `measurement/` | The operation measurements: taking in hosts' reports, finding each one's root operation, and storing them with the control plane's own |
 | `memory/` | Durable memories, the memory tools, and memories made from an agent's own notes |
+| `outbound/` | The HTTP clients for addresses outside the deployment, and the check and the pinned dial of an address that a person names |
 | `profile/` | An owner's display name, picture, avatar and model preference |
 | `profiling/` | Which deployment's operation-profiling settings this process controls |
 | `sandbox_archive/` | Sandbox deletion archives in S3, the encrypted access key, and signing hosts' archive requests |
@@ -355,6 +360,7 @@ each claim carries. Each claimed turn runs in a child process,
 
 - `turn/group_reservation.py` checks and reserves the turn's sandbox group;
 - `turn/shared_live_attempt.py` runs the attempt as a sequence of stages;
+- `turn/startup_stages.py` tells of the stages of its startup, in every turn;
 - `turn/startup_requests.py` repeats the requests made before the prompt, and
   decides when a turn goes back to the queue;
 - `turn/turn_stream.py` relays the admitted turn;
@@ -468,7 +474,7 @@ files that still name a CLI, and why.
 | `sandbox_archive_keys`, `sandbox_archive_settings`, `s3_bucket_name`, `sandbox_restore` | Archive object keys and policy, bucket names, and moving a stopped group to another host |
 | `sandbox_incidents`, `sandbox_resources`, `turn_resources`, `operation_profiling`, `profiling/` | Incidents, resource readings and operation profiling |
 | `event_payloads`, `secret_redaction`, `storable_text`, `storable_fields`, `json_values`, `text_tokens`, `native_memories`, `workspace_browser` | Bounded event previews, masking, storable text, counting a JSON text's values, token estimates, a CLI's own notes, and safe workspace paths |
-| `trajectory/` | The records a turn's log is made of, the spans they add up to, and the rules between the two |
+| `trajectory/` | The records a turn's log is made of, the spans they add up to, the rules between the two, and the stages of a startup with what times them |
 | `git/` | Branch names, the source-archive builders, and a temporary workspace's first commit |
 | `errors`, `logging_utils`, `log_context` | The error both sides raise, the one logging setup with its formats, and the ids of the work under way on each log line |
 

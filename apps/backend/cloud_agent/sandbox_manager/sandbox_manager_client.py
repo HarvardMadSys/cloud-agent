@@ -11,8 +11,11 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
-from cloud_agent.mcp.tls import shared_tls_context
+from cloud_agent.outbound.http_body import (
+    IDENTITY_ENCODING_HEADERS,
+    iter_response_bytes,
+)
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.sandbox_manager.manager_address import manager_transport
 from cloud_agent_shared import log_context
 from cloud_agent_shared.environment import environment_payload

@@ -11,8 +11,8 @@ import pytest
 from tests.support.mcp_connections import OWNER, URL, connect
 
 from cloud_agent.mcp import oauth, oauth_authorization
-from cloud_agent.mcp.net_policy import EgressPolicy
 from cloud_agent.mcp.registry import oauth_cipher
+from cloud_agent.outbound.addresses import EgressPolicy
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 

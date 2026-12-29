@@ -48,6 +48,9 @@ const CURRENT = 'bg-surface-raised text-foreground shadow-sm dark:bg-surface-hov
 const OTHER = 'text-secondary hover:text-foreground';
 const DISABLED = 'cursor-not-allowed opacity-50';
 
+/** `surface-hover` on a page, and as much darker on a sheet, whose ground is that colour. */
+const TRAY = 'bg-foreground/[0.065] dark:bg-surface-muted';
+
 type SegmentedControlProps<T extends string> = {
   /** What is chosen, for a screen reader. */
   label: string;
@@ -115,7 +118,7 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
       role={ROLES[props.kind]}
       aria-label={label}
       onKeyDown={props.kind === 'tab' ? moveBetweenTabs : undefined}
-      className={`${PILL_BAR} flex gap-0.5 rounded-lg bg-surface-hover p-0.5 dark:bg-surface-muted ${LAYOUTS[layout].bar} ${layout === 'fit' ? '' : className}`}
+      className={`${PILL_BAR} flex gap-0.5 rounded-lg ${TRAY} p-0.5 ${LAYOUTS[layout].bar} ${layout === 'fit' ? '' : className}`}
     >
       <TravellingPill pill={pill} />
       {items.map((item) => {

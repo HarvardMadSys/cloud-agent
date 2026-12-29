@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from cloud_agent.api.errors import typed_error
 from cloud_agent.mcp import github_oauth
 from cloud_agent.mcp.models import CapabilityKind
-from cloud_agent.mcp.net_policy import EgressPolicy, policy_from_environment
+from cloud_agent.mcp.net_policy import policy_from_environment
 from cloud_agent.settings import public_api_url, setting_env
 
 if TYPE_CHECKING:
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
     from fastapi import HTTPException
 
+    from cloud_agent.outbound.addresses import EgressPolicy
     from cloud_agent.ports import ConversationQueries, McpConnectionRepository
 
 #: Where this deployment is reachable from a browser, for the OAuth callback. Configured, not

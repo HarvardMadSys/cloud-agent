@@ -9,7 +9,10 @@ import { goalChip, mcpChips, skillsChip, sshChips } from '../composer/contextChi
 import { useOpenThreadContext } from '../context/threadContextData';
 import type { useThreadComposerMcp } from '../mcp/useThreadComposerMcp';
 import type { ComposerSsh } from '../ssh/useComposerSsh';
+import { usePhone } from '@/lib/phoneScreen';
 import { useLatestRequest } from './latestRequestContext';
+import { changedModelChips } from './MessageControls';
+import type { useJobComposerSettings } from './useJobComposerSettings';
 
 function sameSkills(a: readonly SelectedSkillApi[], b: readonly SelectedSkillApi[]): boolean {
   const ids = new Set(b.map((skill) => skill.id));
@@ -23,6 +26,7 @@ function sameSkills(a: readonly SelectedSkillApi[], b: readonly SelectedSkillApi
  */
 export function FollowUpContextBar({
   draft,
+  settings,
   skills,
   sentSkills,
   onOpenSkills,
@@ -34,6 +38,7 @@ export function FollowUpContextBar({
   returnFocus,
 }: {
   draft: string;
+  settings: ReturnType<typeof useJobComposerSettings>;
   skills: readonly SelectedSkillApi[];
   /** The skills of the turn the page shows. */
   sentSkills: readonly SelectedSkillApi[] | undefined;
@@ -47,12 +52,15 @@ export function FollowUpContextBar({
   returnFocus: RefObject<HTMLElement>;
 }) {
   const t = useT();
+  // No control in a phone's message box shows them.
+  const phone = usePhone();
   const tools = useLatestRequest()?.tools;
   const openContext = useOpenThreadContext();
   const goal = goalChip(draft, t);
   const added = [...(mcpBlocked ? [] : mcpChips(mcp, t)), ...(ssh ? sshChips(ssh) : [])];
   const changed = goal.length === 0 && (added.length > 0 || !sameSkills(skills, sentSkills ?? []));
   const chips: ContextChip[] = goal;
+  if (phone && goal.length === 0) chips.push(...changedModelChips(settings, t));
   if (changed) chips.push(...added, ...skillsChip(skills, onOpenSkills, t));
   if (changed && tools) {
     chips.push({

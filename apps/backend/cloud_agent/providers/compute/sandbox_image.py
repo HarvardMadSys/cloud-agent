@@ -15,6 +15,7 @@ from typing import Final
 
 import httpx
 
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
 from cloud_agent.providers.compute.sandbox_provenance import ProvenanceRefused, SandboxProvenance
 from cloud_agent_shared.sandbox_restore import pullable_image
 
@@ -85,7 +86,9 @@ async def _registry_digest(
     registry, name = matched.groups()
     url = f"https://{registry}/v2/{name}/manifests/{tag}"
     try:
-        async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
+        async with outbound_client(
+            AddressPolicy.CODE_NAMED, timeout=10.0, transport=transport
+        ) as client:
             response = await client.head(url, headers={"Accept": _ACCEPT})
             challenge = response.headers.get("www-authenticate", "")
             if response.status_code == 401 and challenge.lower().startswith("bearer "):

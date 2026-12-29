@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { playExit } from '@/lib/fade';
 import { translationOf } from '@/lib/geometry';
 import { motionAllowed } from '@/lib/motion';
+import { playSlideOut } from '@/lib/slide';
 import { raise } from '@/lib/topLayer';
 
 /** Marks the copy, so a second exit never copies a copy. */
@@ -179,6 +180,20 @@ function standing(element: HTMLElement, arrived: number | undefined) {
   return { opacity: String(eased), transform: `scale(${0.96 + 0.04 * eased})` };
 }
 
+/** Where a sheet at the window's foot leaves to; `''` for any other surface (`motion.css`). */
+const footOf = (panel: HTMLElement | null) =>
+  panel?.matches('.ui-sheet-panel')
+    ? getComputedStyle(panel).getPropertyValue('--ui-away').trim()
+    : '';
+
+/** Takes a sheet's copy back under the window's foot, from where it was, while its scrim fades. */
+function sink(ghost: HTMLElement, panel: HTMLElement, from: string, to: string) {
+  const scrim = ghost.querySelector('.ui-scrim');
+  if (scrim) playExit(scrim, { opacity: 1 });
+  const remove = () => ghost.remove();
+  playSlideOut(panel, from, to).finished.then(remove, remove);
+}
+
 /**
  * Fades a copy of `element` out from where it stands, in its parent. Call it
  * as the element is removed. The copy is shown only once the element has
@@ -208,6 +223,8 @@ export function leaveGhost(element: HTMLElement, options: GhostOptions = {}): vo
   // would draw the scrim's edges inside the window's, so the root only fades
   // and the panel in it is what gives way.
   const panel = ghost.querySelector<HTMLElement>('.ui-dialog-panel');
+  const shown = element.isConnected ? element.querySelector('.ui-dialog-panel') : null;
+  const stood = shown ? getComputedStyle(shown).transform : 'none';
   const when = options.when ?? (() => !element.isConnected);
 
   queueMicrotask(() => {
@@ -220,6 +237,11 @@ export function leaveGhost(element: HTMLElement, options: GhostOptions = {}): vo
       copy.scrollLeft = left;
     }
     try {
+      const foot = footOf(panel);
+      if (panel && foot) {
+        sink(ghost, panel, stood, foot);
+        return;
+      }
       const leaving = panel ? from.transform : `${from.transform} scale(0.98)`;
       exitCopy(ghost, from, { opacity: 0, transform: leaving });
       // A drawer goes back over the edge it came from.

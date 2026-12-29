@@ -9,24 +9,53 @@ import {
 } from '@/lib/announcementDraft';
 import { EMPTY_DRAFT, type Draft } from './message';
 
+/**
+ * What is known of attempts to send that did not end in success. Only one that succeeds settles it,
+ * whatever is changed in the message meanwhile.
+ * - `repeatable`: one may have gone, and all that may have carried the draft's key, so the server
+ *   does not send it a second time.
+ * - `unsure`: one may have gone without a key.
+ * - `gone`: one has, with other content than the draft has now.
+ */
+export type Doubt = 'repeatable' | 'unsure' | 'gone' | null;
+
 export interface Written {
   draft: Draft;
   atTime: boolean;
   when: string;
-  /**
-   * An attempt to send ended without a clear answer, so it may have gone. Only a send that succeeds
-   * settles it, whatever is changed in the message meanwhile.
-   */
-  doubt: boolean;
+  doubt: Doubt;
+  /** Stands for this message at the server, from the first attempt that sent it one. */
+  key: string | null;
+  /** What becomes of `doubt` if the attempt under way is never answered. */
+  pending: Doubt;
 }
 
-const NOTHING: Written = { draft: EMPTY_DRAFT, atTime: false, when: '', doubt: false };
+const NOTHING: Written = {
+  draft: EMPTY_DRAFT,
+  atTime: false,
+  when: '',
+  doubt: null,
+  key: null,
+  pending: null,
+};
 const isNothing = (written: Written) => JSON.stringify(written) === JSON.stringify(NOTHING);
+
+/** `randomUUID` is offered only on a secure origin. */
+const newKey = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
 
 const isText = (value: unknown): value is string => typeof value === 'string';
 const isTexts = (value: unknown) => Array.isArray(value) && value.every(isText);
 
-/** What was kept, unless an earlier release wrote it in another shape. */
+/** A doubt as it was kept. The release before kept a yes or a no, and sent no keys. */
+function doubtOf(value: unknown): Doubt {
+  if (value === true) return 'unsure';
+  return value === 'repeatable' || value === 'unsure' || value === 'gone' ? value : null;
+}
+
+/** What was kept, unless another release wrote it in another shape. */
 function keptOf(accountId: string | undefined): Written | null {
   const kept = readAnnouncementDraft(accountId) as Partial<Written> | null;
   const draft = kept?.draft;
@@ -41,13 +70,11 @@ function keptOf(accountId: string | undefined): Written | null {
     draft,
     atTime: kept.atTime === true,
     when: kept.when ?? '',
-    doubt: kept.doubt === true,
+    // An attempt whose answer nobody waited for.
+    doubt: doubtOf(kept.pending) ?? doubtOf(kept.doubt),
+    key: isText(kept.key) ? kept.key : null,
+    pending: null,
   };
-}
-
-function markKept(accountId: string | undefined, doubt: boolean) {
-  const kept = keptOf(accountId);
-  if (kept) keepAnnouncementDraft(accountId, { ...kept, doubt });
 }
 
 /**
@@ -65,7 +92,8 @@ export function useDraft() {
     setRestored(true);
   }, [account]);
   useEffect(() => {
-    if (!restored) return;
+    // An attempt keeps itself, and may have succeeded, which forgets the draft, by now.
+    if (!restored || written.pending) return;
     if (isNothing(written)) clearAnnouncementDraft(account);
     else keepAnnouncementDraft(account, written);
   }, [account, restored, written]);
@@ -79,17 +107,25 @@ export function useDraft() {
         setWritten((previous) => ({ ...previous, ...change(previous) })),
       [],
     ),
-    /** As a request to send goes out: the page may be left, or closed, before its answer. */
-    attempted: useCallback(() => markKept(account, true), [account]),
-    /** Whether the message may have gone, once that request has ended without success. */
-    setDoubt: useCallback(
-      (doubt: boolean) => {
-        setWritten((previous) => ({ ...previous, doubt }));
-        // Also for a form that has been left meanwhile.
-        markKept(account, doubt);
-      },
-      [account],
-    ),
+    /**
+     * As a request to send goes out, for the page may be left, or closed, before its answer. The
+     * key to send with, or null where the server takes none.
+     */
+    attempt: (takesKey: boolean): { key: string | null; ifUnanswered: Doubt } => {
+      const key = takesKey ? (written.key ?? newKey()) : null;
+      const ifUnanswered = key === null || written.doubt === 'unsure' ? 'unsure' : 'repeatable';
+      const next = { ...written, key: key ?? written.key, pending: ifUnanswered } as const;
+      setWritten(next);
+      keepAnnouncementDraft(account, next);
+      return { key, ifUnanswered };
+    },
+    /** Once that request has ended without success. */
+    settle: (outcome: { doubt: Doubt; key?: null }) => {
+      setWritten((previous) => ({ ...previous, ...outcome, pending: null }));
+      // Also for a form that has been left meanwhile.
+      const kept = keptOf(account);
+      if (kept) keepAnnouncementDraft(account, { ...kept, ...outcome });
+    },
     /** Once it is sent. The form still shows it, unchanged, until its page has gone. */
     forget: useCallback(() => clearAnnouncementDraft(account), [account]),
     startOver: useCallback(() => setWritten(NOTHING), []),

@@ -18,7 +18,10 @@ from cloud_agent.api import model_relay
 from cloud_agent.api._model_relay_charges import CANCEL_WAIT_S, CUT_REQUESTS_S, LAST_TRY_S
 from cloud_agent.api._model_relay_limits import ReadLane, RelayLimits
 from cloud_agent.bootstrap.lifespan import POOL_CLOSE_S
-from cloud_agent.mcp.net_policy import EgressPolicy, check_addresses
+from cloud_agent.outbound.addresses import (
+    EgressPolicy,
+    check_addresses,
+)
 from cloud_agent.tokens import mint_residency_model_token
 
 pytestmark = pytest.mark.asyncio

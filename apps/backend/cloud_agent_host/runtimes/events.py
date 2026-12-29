@@ -21,7 +21,8 @@ if TYPE_CHECKING:
 
 #: Normalized event kinds, in lockstep with ``agent_job_events.event_type`` and the
 #: frontend's ``types.ts``; anything else is reported as ``raw``. The request meter adds
-#: ``cloud_agent_shared.model_request.MODEL_REQUEST``, which no CLI reports.
+#: ``cloud_agent_shared.model_request.MODEL_REQUEST``, and the runner
+#: ``cloud_agent_shared.trajectory.stages.STAGE``, neither of which a CLI reports.
 THINKING = "thinking"
 MESSAGE = "message"
 TOOL_USE = "tool_use"
