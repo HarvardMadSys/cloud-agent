@@ -9,7 +9,6 @@ export type FileActivitySort = 'active' | 'lines' | 'latest' | 'path' | 'name';
 export type FileActivityFilter = 'all' | 'read' | 'written' | 'searched' | 'images';
 export type FileOperationKind = ApiSchemas['FileOperation']['kind'];
 export type FileOperationStatus = ApiSchemas['FileOperation']['status'];
-export type FilePathBasis = NonNullable<ApiSchemas['FileOperation']['path_basis']>;
 export type FileKind = ApiSchemas['FileActivityRow']['file_kind'];
 
 export const FILE_ACTIVITY_SORTS: readonly FileActivitySort[] = [
@@ -32,7 +31,6 @@ export type FileActivityRowApi = Sent<ApiSchemas['FileActivityRow']>;
 
 export type FileActivityTotalsApi = Sent<ApiSchemas['FileActivityTotals']>;
 
-/** `events_capped`: the scan stopped at its bound, so older operations are not in this view. */
 export type FileActivityCoverageApi = Sent<ApiSchemas['FileActivityCoverage']>;
 
 export type FileActivityApi = Sent<ApiSchemas['FileActivityView']>;

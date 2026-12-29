@@ -8,7 +8,6 @@ import type { Sent } from '../sent';
 export type CommandStatus = ApiSchemas['CommandExecution']['status'];
 export type CommandFilter = keyof ApiSchemas['CommandCounts'];
 export type CommandSort = 'latest' | 'slowest';
-export type CommandDurationBasis = NonNullable<ApiSchemas['CommandExecution']['duration_basis']>;
 
 export type CommandExecutionApi = Sent<ApiSchemas['CommandExecution']>;
 
@@ -18,16 +17,11 @@ export type CommandSummaryApi = Sent<ApiSchemas['CommandSummary']>;
 
 export type CommandCoverageApi = Sent<ApiSchemas['CommandCoverage']>;
 
-/** The schema leaves `repeats` an open object; the server sends the command and its count. */
-export type CommandAttentionApi = Sent<Omit<ApiSchemas['CommandAttention'], 'repeats'>> & {
-  repeats: { command: string; count: number } | null;
-};
+export type CommandAttentionApi = Sent<ApiSchemas['CommandAttention']>;
 
 export type CommandPageApi = Sent<ApiSchemas['CommandPage']>;
 
-export type ThreadCommandsApi = Sent<Omit<ApiSchemas['CommandExecutions'], 'attention'>> & {
-  attention: CommandAttentionApi;
-};
+export type ThreadCommandsApi = Sent<ApiSchemas['CommandExecutions']>;
 
 export interface CommandQuery {
   filter?: CommandFilter;

@@ -21,7 +21,8 @@ export const commandExecutionsEn = english({
     'Cumulative totals over the executions this read covered, independent of the filters.',
   'executions.rail.settled': 'settled executions',
   'executions.rail.failed': 'failed',
-  'executions.rail.failedTip': 'failed ÷ settled; running and unknown are not in the denominator.',
+  'executions.rail.failedTip':
+    'failed ÷ settled; a command that was cancelled, left running or lost is in neither.',
   'executions.rail.cumulative': 'cumulative duration',
   'executions.rail.cumulativeTip':
     'The sum of the durations actually available, not the task’s wall time.',
@@ -42,6 +43,8 @@ export const commandExecutionsEn = english({
   'executions.status.running': 'Running',
   'executions.status.completed': 'Completed',
   'executions.status.failed': 'Failed',
+  'executions.status.cancelled': 'Cancelled',
+  'executions.status.leftRunning': 'Left running',
   'executions.status.unknown': 'Unknown',
   'executions.exit': 'exit {code}',
   'executions.toolError': 'tool error',
@@ -64,7 +67,6 @@ export const commandExecutionsEn = english({
   'executions.details.noOutput': 'The result carried no text output.',
   'executions.details.truncated': 'The stored text is clipped.',
   'executions.details.loadFull': 'Load the full result',
-  'executions.details.loadMore': 'Load more',
   'executions.details.loading': 'Loading…',
   'executions.details.loadFailed': 'The full result could not be loaded.',
   'executions.details.characters': '{count} characters',
@@ -76,10 +78,7 @@ export const commandExecutionsEn = english({
   'executions.loadError': 'Command executions could not be read.',
   'executions.coverage': 'Covering the newest {covered} of {total} recorded executions.',
   'executions.coverageAll': '{total} recorded executions.',
-  'executions.coveragePartial':
-    'Some results were not read within the bound, so a late outcome may be missing.',
   'executions.coverageCopied': 'Runs copied from the original task are not counted: {count}.',
-  'executions.unsupported': 'Not shown, as their command format is not recognized: {runtimes}.',
   'executions.page.showMore': 'Show more',
   'executions.page.range': 'Showing {from}–{to} of {total}.',
   'executions.page.more': '{count} more match.',

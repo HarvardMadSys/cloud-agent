@@ -18,11 +18,16 @@ import {
   getThreadContextDna,
   getThreadContextTiming,
   type ContextPointApi,
-  type FileActivityApi,
-  type FileOperationsPageApi,
-  type ThreadCommandsApi,
   type ThreadContextApi,
 } from '@/lib/api/agents';
+import {
+  command,
+  commandsPage,
+  fileOperation,
+  fileRow,
+  filesPage,
+  operationsPage,
+} from '@/test/contextCalls';
 import { ContextView } from './ContextView';
 import { ThreadContextProvider } from './threadContextData';
 
@@ -101,164 +106,12 @@ function view(): ThreadContextApi {
   };
 }
 
-function commandsPage(): ThreadCommandsApi {
-  const base = {
-    job_id: 'j1',
-    turn_no: 1,
-    attempt_id: 1,
-    attempt_no: 1,
-    runtime: 'claude-code',
-    tool: 'Bash',
-    command_truncated: false,
-    cwd: '/work',
-    tool_error: false,
-    background: false,
-    superseded: false,
-    duration_ms: 1_200,
-    duration_basis: 'recorded',
-    at: '2026-10-31T09:00:00Z',
-    output_preview: 'ok',
-    output_chars: 2,
-    output_truncated: false,
-  } as const;
-  return {
-    generated_at: '2026-10-30T09:00:00Z',
-    slow_cutoff_ms: 10_000,
-    summary: {
-      total: 2,
-      settled: 2,
-      failed: 1,
-      failure_rate: 0.5,
-      cumulative_ms: 3_000,
-      durations_known: 2,
-      durations_missing: 0,
-      running: 0,
-      unknown: 0,
-      duration_basis: 'recorded',
-      background: 0,
-    },
-    coverage: {
-      executions_total: 2,
-      executions_covered: 2,
-      truncated: false,
-      copied_jobs_excluded: 0,
-      unsupported_runtimes: [],
-      results_partial: false,
-    },
-    counts: { all: 2, failed: 1, slow: 0, background: 0 },
-    attention: { slowest: null, failing: null, repeats: null, background: 0 },
-    programs: [],
-    executions: [
-      {
-        ...base,
-        id: '1:c1',
-        command: 'pytest -q',
-        status: 'completed',
-        exit_code: 0,
-        event_id: 601,
-        result_event_id: 602,
-        program: 'pytest',
-      },
-      {
-        ...base,
-        id: '1:c2',
-        job_id: 'j2',
-        turn_no: 2,
-        command: 'make build',
-        status: 'failed',
-        exit_code: 2,
-        tool_error: true,
-        duration_ms: 1_800,
-        at: '2026-10-31T09:05:00Z',
-        output_preview: 'boom',
-        output_chars: 4,
-        event_id: 603,
-        result_event_id: 604,
-        program: 'make',
-      },
-    ],
-    page: { total: 2, next_cursor: null },
-    program: null,
-  };
-}
-
-function filesPage(): FileActivityApi {
-  return {
-    generated_at: '2026-10-31T09:00:00Z',
-    totals: {
-      files: 1,
-      added: 4,
-      removed: 1,
-      added_unknown_files: 0,
-      removed_unknown_files: 0,
-      unknown_path_operations: 0,
-      incomplete_changes: 0,
-      search_unknown_scope: 0,
-    },
-    filter_counts: { all: 1, read: 0, written: 1, searched: 0, images: 0 },
-    coverage: {
-      turns: 2,
-      attempts: 2,
-      events_scanned: 12,
-      events_capped: false,
-    },
-    files: [
-      {
-        path: '/workspace/a.ts',
-        name: 'a.ts',
-        type_label: 'TS',
-        file_kind: 'code',
-        reads: 0,
-        writes: 1,
-        searches: 0,
-        images: 0,
-        failed: 0,
-        pending: 0,
-        not_recorded: 0,
-        added: 4,
-        removed: 1,
-        added_unknown_ops: 0,
-        removed_unknown_ops: 0,
-        operations: 1,
-        last_at: '2026-10-31T09:00:00Z',
-      },
-    ],
-    next_cursor: null,
-  };
-}
-
-function operationsPage(): FileOperationsPageApi {
-  return {
-    total: 1,
-    operations: [
-      {
-        call_id: 'call-1',
-        event_id: 9,
-        result_event_id: 10,
-        attempt_id: 2,
-        attempt_no: 1,
-        job_id: 'j2',
-        turn_no: 2,
-        at: '2026-10-31T09:00:00Z',
-        tool: 'Write',
-        action: 'write',
-        kind: 'write',
-        status: 'succeeded',
-        path: '/workspace/a.ts',
-        path_basis: 'cwd_relative',
-        added: 4,
-        removed: 1,
-        patch_index: null,
-        patch_files: null,
-        renamed_to: null,
-        subagent: false,
-        superseded: false,
-        clipped: false,
-      },
-    ],
-    next_cursor: null,
-  };
-}
+const COMMANDS = commandsPage([
+  command({ span_id: '1:4' }),
+  command({ span_id: '2:7', job_id: 'j2', turn_no: 2, command: 'make build', status: 'failed' }),
+]);
+const FILES = filesPage([fileRow({ path: '/workspace/a.ts' })]);
+const OPERATIONS = operationsPage([fileOperation({ span_id: '2:9', path: '/workspace/a.ts' })]);
 
 /** The fields of the page's job that the view reads. */
 type ContextJob = ComponentProps<typeof ContextView>['job'];
@@ -293,9 +146,9 @@ beforeEach(() => {
   vi.mocked(getRequestComposition).mockResolvedValue(null);
   vi.mocked(getThreadContextTiming).mockResolvedValue(null);
   vi.mocked(getThreadContextDna).mockResolvedValue(null);
-  vi.mocked(getThreadContextCommands).mockResolvedValue(commandsPage());
-  vi.mocked(getAgentFileActivity).mockResolvedValue(filesPage());
-  vi.mocked(getAgentFileOperations).mockResolvedValue(operationsPage());
+  vi.mocked(getThreadContextCommands).mockResolvedValue(COMMANDS);
+  vi.mocked(getAgentFileActivity).mockResolvedValue(FILES);
+  vi.mocked(getAgentFileOperations).mockResolvedValue(OPERATIONS);
 });
 
 afterEach(() => {
@@ -322,14 +175,14 @@ describe('Command executions and File activity in the one-flow layout', () => {
     fireEvent.click(within(first).getByRole('button', { expanded: false }));
     const details = within(first).getByLabelText('Execution details');
     fireEvent.click(within(details).getByRole('button', { name: 'Open step' }));
-    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, eventId: 601 });
+    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, spanId: '1:4' });
     fireEvent.click(within(details).getByRole('button', { name: 'Open run' }));
     expect(onOpenTurn).toHaveBeenLastCalledWith('j1', 1);
 
     fireEvent.click(await within(files).findByLabelText('Show operations on a.ts'));
     expect(await within(files).findByText(/of 1 recorded operations shown/)).toBeInTheDocument();
     fireEvent.click(within(files).getAllByRole('button', { name: 'Step' })[0]);
-    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: 10 });
+    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, spanId: '2:9' });
     fireEvent.click(within(files).getAllByRole('button', { name: 'Run' })[0]);
     expect(onOpenTurn).toHaveBeenLastCalledWith('j2', 2);
   });

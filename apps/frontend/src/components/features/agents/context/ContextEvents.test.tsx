@@ -169,11 +169,11 @@ it('marks estimates, retried attempts, and changes, and opens the step or turn',
 
   // What the platform added at claim is no trajectory step: it opens the turn.
   fireEvent.click(within(injection).getByRole('button', { name: 'Open run' }));
-  expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, eventId: null });
+  expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, spanId: null });
   fireEvent.click(within(mode).getByRole('button', { name: 'Open step' }));
-  expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: 23 });
+  expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, spanId: null });
   fireEvent.click(within(modelSwitch).getByRole('button', { name: 'Open run' }));
-  expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: null });
+  expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, spanId: null });
 });
 
 it('says why a runtime cannot show a kind of event', () => {
@@ -339,9 +339,9 @@ describe('compactions in the events', () => {
     fireEvent.click(within(manual).getByRole('button', { name: 'Show in trend' }));
     expect(onSelect).toHaveBeenLastCalledWith(3);
     fireEvent.click(within(manual).getByRole('button', { name: 'Open step' }));
-    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, eventId: 16 });
+    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, spanId: null });
     fireEvent.click(within(unknown).getByRole('button', { name: 'Open run' }));
-    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, eventId: null });
+    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, spanId: null });
   });
 
   it('names compactions in Chinese', () => {

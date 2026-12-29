@@ -16,6 +16,8 @@ import {
 } from '@/lib/api/agents';
 
 import { FileActivity } from './FileActivity';
+import { fileOperation, fileRow, filesPage, operationsPage } from '@/test/contextCalls';
+import { deferred } from '@/test/deferred';
 import { expectReady } from '@/test/heldRequest';
 import { loadDictionary } from '@/lib/i18n/translate';
 
@@ -28,127 +30,27 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
 const mockedActivity = vi.mocked(getAgentFileActivity);
 const mockedOperations = vi.mocked(getAgentFileOperations);
 
-function view(overrides: Partial<FileActivityApi> = {}): FileActivityApi {
-  return {
-    generated_at: '2026-10-31T10:00:00Z',
-    totals: {
-      files: 2,
-      added: 14,
-      removed: 5,
-      added_unknown_files: 0,
-      removed_unknown_files: 1,
-      unknown_path_operations: 0,
-      incomplete_changes: 0,
-      search_unknown_scope: 1,
-    },
-    filter_counts: { all: 2, read: 1, written: 2, searched: 1, images: 0 },
-    coverage: {
-      turns: 2,
-      attempts: 2,
-      events_scanned: 40,
-      events_capped: false,
-    },
-    files: [
-      {
-        path: '/workspace/src/app.ts',
-        name: 'app.ts',
-        type_label: 'TS',
-        file_kind: 'code',
-        reads: 2,
-        writes: 1,
-        searches: 0,
-        images: 0,
-        failed: 0,
-        pending: 0,
-        not_recorded: 0,
-        added: 12,
-        removed: 5,
-        added_unknown_ops: 0,
-        removed_unknown_ops: 0,
-        operations: 3,
-        last_at: '2026-10-31T09:59:00Z',
-      },
-      {
-        path: '/workspace/docs/notes 深い.md',
-        name: 'notes 深い.md',
-        type_label: 'MD',
-        file_kind: 'markup',
-        reads: 0,
-        writes: 1,
-        searches: 0,
-        images: 0,
-        failed: 0,
-        pending: 0,
-        not_recorded: 0,
-        added: 2,
-        removed: 0,
-        added_unknown_ops: 0,
-        removed_unknown_ops: 1,
-        operations: 1,
-        last_at: '2026-10-31T08:30:00Z',
-      },
-    ],
-    next_cursor: null,
-    ...overrides,
-  };
-}
+const APP = fileRow({ reads: 2, added: 12, removed: 5, operations: 3 });
+const NOTES = fileRow({
+  path: '/workspace/docs/notes 深い.md',
+  type_label: 'MD',
+  file_kind: 'markup',
+  added: 2,
+  removed_unknown_ops: 1,
+});
+const VIEW = filesPage([APP, NOTES], { totals: { added: 14, removed: 5, unattributed: 1 } });
+const WRITTEN = fileOperation({ span_id: '2:10', added: 12, removed: null });
+const UNANSWERED = fileOperation({
+  span_id: '2:3',
+  at: null,
+  tool: 'Read',
+  kind: 'read',
+  status: 'not_recorded',
+  added: null,
+  removed: null,
+});
 
-function page(): FileOperationsPageApi {
-  return {
-    total: 2,
-    operations: [
-      {
-        call_id: 'call-2',
-        event_id: 9,
-        result_event_id: 10,
-        attempt_id: 2,
-        attempt_no: 2,
-        job_id: 'job-2',
-        turn_no: 2,
-        at: '2026-10-31T09:59:00Z',
-        tool: 'Write',
-        action: 'write',
-        kind: 'write',
-        status: 'succeeded',
-        path: '/workspace/src/app.ts',
-        path_basis: 'cwd_relative',
-        added: 12,
-        removed: null,
-        patch_index: null,
-        patch_files: null,
-        renamed_to: null,
-        subagent: false,
-        superseded: false,
-        clipped: false,
-      },
-      {
-        call_id: 'call-1',
-        event_id: 3,
-        result_event_id: null,
-        attempt_id: 2,
-        attempt_no: 2,
-        job_id: 'job-2',
-        turn_no: 2,
-        at: null,
-        tool: 'Read',
-        action: 'read',
-        kind: 'read',
-        status: 'not_recorded',
-        path: '/workspace/src/app.ts',
-        path_basis: 'cwd_relative',
-        added: null,
-        removed: null,
-        patch_index: null,
-        patch_files: null,
-        renamed_to: null,
-        subagent: false,
-        superseded: false,
-        clipped: false,
-      },
-    ],
-    next_cursor: null,
-  };
-}
+const PAGE = operationsPage([WRITTEN, UNANSWERED]);
 
 function renderSection(onOpenPoint = vi.fn(), onOpenTurn = vi.fn()) {
   render(
@@ -168,8 +70,8 @@ function renderSection(onOpenPoint = vi.fn(), onOpenTurn = vi.fn()) {
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
-  mockedActivity.mockResolvedValue(view());
-  mockedOperations.mockResolvedValue(page());
+  mockedActivity.mockResolvedValue(VIEW);
+  mockedOperations.mockResolvedValue(PAGE);
 });
 
 afterEach(cleanup);
@@ -177,7 +79,7 @@ afterEach(cleanup);
 describe('FileActivity', () => {
   it('says that the list is incomplete when a change could not be recorded in full', async () => {
     mockedActivity.mockResolvedValue(
-      view({ totals: { ...view().totals, files: 549, incomplete_changes: 1 } }),
+      filesPage([APP], { totals: { files: 549, incomplete_changes: 1 } }),
     );
     renderSection();
     expect(await screen.findByText('549 files')).toBeInTheDocument();
@@ -203,9 +105,9 @@ describe('FileActivity', () => {
       expect.anything(),
     );
 
-    expect(screen.getByText('Events scanned: 40')).toBeInTheDocument();
+    expect(screen.getByText('File calls read: 40')).toBeInTheDocument();
     const detail = screen.getByTitle(
-      /Recorded events scanned: 40\. Runs: 2\. Attempts: 2\. Net Git diff is not read here\./,
+      /File calls read: 40\. Runs: 2\. Attempts: 2\. Net Git diff is not read here\./,
     );
     expect(detail).toBeInTheDocument();
     expect(screen.queryByText(/Net Git diff is not read here/)).not.toBeInTheDocument();
@@ -253,9 +155,9 @@ describe('FileActivity', () => {
     expect(screen.getByText(/no result recorded/)).toBeInTheDocument();
     const steps = screen.getAllByRole('button', { name: 'Step' });
     fireEvent.click(steps[0]);
-    expect(onOpenPoint).toHaveBeenCalledWith({ jobId: 'job-2', turnNo: 2, eventId: 10 });
+    expect(onOpenPoint).toHaveBeenCalledWith({ jobId: 'j2', turnNo: 2, spanId: '2:10' });
     fireEvent.click(screen.getAllByRole('button', { name: 'Run' })[0]);
-    expect(onOpenTurn).toHaveBeenCalledWith('job-2', 2);
+    expect(onOpenTurn).toHaveBeenCalledWith('j2', 2);
   });
 
   it('says that a file has no recorded operations when the read finds none', async () => {
@@ -269,14 +171,7 @@ describe('FileActivity', () => {
 
   it('discloses a capped scan instead of calling it the whole history', async () => {
     mockedActivity.mockResolvedValue(
-      view({
-        coverage: {
-          turns: 2,
-          attempts: 2,
-          events_scanned: 20_000,
-          events_capped: true,
-        },
-      }),
+      filesPage([APP], { coverage: { turns: 2, attempts: 2, calls: 20_000, capped: true } }),
     );
     renderSection();
     await screen.findByText('app.ts');
@@ -284,12 +179,7 @@ describe('FileActivity', () => {
   });
 
   it('explains an empty conversation without inventing files', async () => {
-    mockedActivity.mockResolvedValue(
-      view({
-        files: [],
-        filter_counts: { all: 0, read: 0, written: 0, searched: 0, images: 0 },
-      }),
-    );
+    mockedActivity.mockResolvedValue(filesPage([]));
     renderSection();
     expect(
       await screen.findByText('No recorded file operations in this task yet.'),
@@ -298,13 +188,8 @@ describe('FileActivity', () => {
   });
 
   it('distinguishes no match from an empty conversation', async () => {
-    mockedActivity.mockResolvedValueOnce(view());
-    mockedActivity.mockResolvedValue(
-      view({
-        files: [],
-        filter_counts: { all: 0, read: 0, written: 0, searched: 0, images: 0 },
-      }),
-    );
+    mockedActivity.mockResolvedValueOnce(VIEW);
+    mockedActivity.mockResolvedValue(filesPage([]));
     renderSection();
     await screen.findByText('app.ts');
     const input = screen.getByPlaceholderText('Filter by path…');
@@ -326,10 +211,7 @@ describe('FileActivity', () => {
   });
 
   it('marks a delegated operation rather than folding it into the conversation', async () => {
-    mockedOperations.mockResolvedValue({
-      ...page(),
-      operations: [{ ...page().operations[0], subagent: true }],
-    });
+    mockedOperations.mockResolvedValue(operationsPage([fileOperation({ subagent: true })]));
     renderSection();
     await screen.findByText('app.ts');
     fireEvent.click(screen.getByLabelText('Show operations on app.ts'));
@@ -341,10 +223,7 @@ describe('FileActivity', () => {
   // A superseded operation is marked with ↻ and says why in its title; fading it would take its
   // words under AA contrast.
   it('marks a superseded operation without fading it', async () => {
-    mockedOperations.mockResolvedValue({
-      ...page(),
-      operations: [{ ...page().operations[0], superseded: true }],
-    });
+    mockedOperations.mockResolvedValue(operationsPage([fileOperation({ superseded: true })]));
     renderSection();
     await screen.findByText('app.ts');
     fireEvent.click(screen.getByLabelText('Show operations on app.ts'));
@@ -354,16 +233,12 @@ describe('FileActivity', () => {
   });
 
   it('shows a skipped or cancelled edit in grey and a failed one in the warning amber', async () => {
-    const edit = { ...page().operations[0], tool: 'Edit', action: 'edit', kind: 'edit' as const };
-    mockedOperations.mockResolvedValue({
-      ...page(),
-      total: 3,
-      operations: [
-        { ...edit, call_id: 'e1', event_id: 11, status: 'skipped' as const, added: null },
-        { ...edit, call_id: 'e2', event_id: 12, status: 'cancelled' as const, added: null },
-        { ...edit, call_id: 'e3', event_id: 13, status: 'failed' as const, added: null },
-      ],
-    });
+    const statuses = ['skipped', 'cancelled', 'failed'] as const;
+    mockedOperations.mockResolvedValue(
+      operationsPage(
+        statuses.map((status, no) => fileOperation({ span_id: `2:${no}`, status, added: null })),
+      ),
+    );
     renderSection();
     await screen.findByText('app.ts');
     fireEvent.click(screen.getByLabelText('Show operations on app.ts'));
@@ -374,18 +249,9 @@ describe('FileActivity', () => {
   });
 
   it('groups one multi-file patch by its section inside the file', async () => {
-    mockedOperations.mockResolvedValue({
-      ...page(),
-      operations: [
-        {
-          ...page().operations[0],
-          tool: 'apply_patch',
-          action: 'apply_patch',
-          patch_index: 2,
-          patch_files: 3,
-        },
-      ],
-    });
+    mockedOperations.mockResolvedValue(
+      operationsPage([fileOperation({ patch_index: 2, patch_files: 3 })]),
+    );
     renderSection();
     await screen.findByText('app.ts');
     fireEvent.click(screen.getByLabelText('Show operations on app.ts'));
@@ -399,19 +265,12 @@ describe('FileActivity', () => {
 
 describe('pagination and refresh', () => {
   function threePages() {
-    return [0, 1, 2].map((index) => ({
-      ...page(),
-      operations: [
-        {
-          ...page().operations[0],
-          call_id: `c${index}`,
-          event_id: 100 + index,
-          at: `2026-10-31T09:0${index}:00Z`,
-        },
-      ],
-      total: 3,
-      next_cursor: index < 2 ? `cursor-${index}` : null,
-    }));
+    return [0, 1, 2].map((no) =>
+      operationsPage([fileOperation({ span_id: `2:${no}` })], {
+        total: 3,
+        next_cursor: no < 2 ? `cursor-${no}` : null,
+      }),
+    );
   }
 
   it('reaches a third page without repeating or losing an operation', async () => {
@@ -450,16 +309,9 @@ describe('pagination and refresh', () => {
 
   it('drops a file page that resolves after the search changed', async () => {
     // The first read (the empty search) is held until the new search's read has been drawn.
-    let releaseStale: (value: FileActivityApi | null) => void = () => {};
-    const stale = new Promise<FileActivityApi | null>((resolve) => {
-      releaseStale = resolve;
-    });
-    mockedActivity.mockReturnValueOnce(stale);
-    mockedActivity.mockResolvedValueOnce(
-      view({
-        files: [{ ...view().files[0], path: '/workspace/src/fresh.ts', name: 'fresh.ts' }],
-      }),
-    );
+    const stale = deferred<FileActivityApi | null>();
+    mockedActivity.mockReturnValueOnce(stale.promise);
+    mockedActivity.mockResolvedValueOnce(filesPage([fileRow({ path: '/workspace/src/fresh.ts' })]));
     renderSection();
     fireEvent.change(screen.getByPlaceholderText('Filter by path…'), {
       target: { value: 'fresh' },
@@ -468,10 +320,7 @@ describe('pagination and refresh', () => {
     expect(mockedActivity).toHaveBeenCalledTimes(2);
     expect(mockedActivity.mock.calls[1][1]).toMatchObject({ q: 'fresh' });
 
-    await act(async () => {
-      releaseStale(view());
-      await stale;
-    });
+    await act(async () => stale.resolve(VIEW));
     expect(screen.queryByText('app.ts')).not.toBeInTheDocument();
     expect(screen.queryByText('notes 深い.md')).not.toBeInTheDocument();
     expect(screen.getByText('fresh.ts')).toBeInTheDocument();
@@ -479,7 +328,7 @@ describe('pagination and refresh', () => {
 
   it('re-reads when the conversation view asks it to refresh', async () => {
     mockedActivity.mockReset();
-    mockedActivity.mockResolvedValue(view());
+    mockedActivity.mockResolvedValue(VIEW);
     const { rerender } = render(
       <LocaleProvider>
         <FileActivity
@@ -538,10 +387,7 @@ describe('pagination and refresh', () => {
 
   it('reads again every page shown when it refreshes, keeping them until all are read', async () => {
     const file = (name: string, next_cursor: string | null) =>
-      view({
-        files: [{ ...view().files[0], path: `/workspace/src/${name}`, name }],
-        next_cursor,
-      });
+      filesPage([fileRow({ path: `/workspace/src/${name}` })], { next_cursor });
     const section = (revision: string) => (
       <LocaleProvider>
         <FileActivity
@@ -577,7 +423,7 @@ describe('pagination and refresh', () => {
 
   it('offers a retry when the first page fails', async () => {
     mockedActivity.mockRejectedValueOnce(new Error('offline'));
-    mockedActivity.mockResolvedValueOnce(view());
+    mockedActivity.mockResolvedValueOnce(VIEW);
     renderSection();
     expect(await screen.findByText('File activity could not be read.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -586,23 +432,10 @@ describe('pagination and refresh', () => {
 });
 
 describe('fencing across queries and settlement', () => {
-  function pageWith(path: string, extra = {}) {
-    return {
-      ...page(),
-      operations: [{ ...page().operations[0], path, call_id: `call-${path}` }],
-      ...extra,
-    };
-  }
-
   it('drops a delayed page 2 of query A that resolves after query B started', async () => {
-    let releasePage2: (value: FileOperationsPageApi | null) => void = () => {};
-    const delayed = new Promise<FileOperationsPageApi | null>((resolve) => {
-      releasePage2 = resolve;
-    });
-    mockedOperations.mockResolvedValueOnce(
-      pageWith('/workspace/src/app.ts', { next_cursor: 'a-2' }),
-    );
-    mockedOperations.mockReturnValueOnce(delayed);
+    const delayed = deferred<FileOperationsPageApi | null>();
+    mockedOperations.mockResolvedValueOnce(operationsPage([WRITTEN], { next_cursor: 'a-2' }));
+    mockedOperations.mockReturnValueOnce(delayed.promise);
     renderSection();
     await screen.findByText('app.ts');
     fireEvent.click(screen.getByLabelText('Show operations on app.ts'));
@@ -610,7 +443,7 @@ describe('fencing across queries and settlement', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show earlier operations' }));
     await waitFor(() => expect(mockedOperations).toHaveBeenCalledTimes(2));
 
-    mockedActivity.mockResolvedValue(view({ files: [] }));
+    mockedActivity.mockResolvedValue(filesPage([]));
     fireEvent.change(screen.getByPlaceholderText('Filter by path…'), {
       target: { value: 'zzz' },
     });
@@ -622,38 +455,17 @@ describe('fencing across queries and settlement', () => {
       ),
     );
     // The old page 2 now resolves: it must not appear under the new list.
-    releasePage2(pageWith('/workspace/src/app.ts'));
+    delayed.resolve(PAGE);
     await waitFor(() =>
       expect(screen.queryByText(/of 2 recorded operations/)).not.toBeInTheDocument(),
     );
   });
 
   it('follows a settlement that keeps the same turn count', async () => {
-    const running = {
-      ...page(),
-      operations: [
-        {
-          ...page().operations[0],
-          call_id: 'pending-write',
-          status: 'not_recorded' as const,
-          result_event_id: null,
-        },
-      ],
-    };
-    const settled = {
-      ...page(),
-      operations: [
-        {
-          ...page().operations[0],
-          call_id: 'pending-write',
-          status: 'succeeded' as const,
-          result_event_id: 42,
-          added: 4,
-        },
-      ],
-    };
-    mockedOperations.mockResolvedValueOnce(running);
-    mockedOperations.mockResolvedValueOnce(settled);
+    mockedOperations.mockResolvedValueOnce(operationsPage([UNANSWERED]));
+    mockedOperations.mockResolvedValueOnce(
+      operationsPage([{ ...UNANSWERED, status: 'succeeded' }]),
+    );
     const { rerender } = render(
       <LocaleProvider>
         <FileActivity
@@ -687,21 +499,12 @@ describe('fencing across queries and settlement', () => {
 
 describe('Operations ownership and terminal settlement', () => {
   it('keeps page 2 usable when a revision arrives while it is loading', async () => {
-    let releasePage2: (value: FileOperationsPageApi | null) => void = () => {};
-    const delayed = new Promise<FileOperationsPageApi | null>((resolve) => {
-      releasePage2 = resolve;
-    });
-    const first = page();
-    const second = {
-      ...page(),
-      operations: [{ ...page().operations[0], call_id: 'c2', event_id: 500 }],
-    };
-    const third = {
-      ...page(),
-      operations: [{ ...page().operations[0], call_id: 'c3', event_id: 501 }],
-    };
+    const delayed = deferred<FileOperationsPageApi | null>();
+    const [first, second, third] = [1, 2, 3].map((no) =>
+      operationsPage([fileOperation({ span_id: `2:${no}` })]),
+    );
     mockedOperations.mockResolvedValueOnce({ ...first, next_cursor: 'p2' });
-    mockedOperations.mockReturnValueOnce(delayed);
+    mockedOperations.mockReturnValueOnce(delayed.promise);
     const onOpenPoint = vi.fn();
     const onOpenTurn = vi.fn();
     const { rerender } = render(
@@ -735,7 +538,7 @@ describe('Operations ownership and terminal settlement', () => {
     );
     await waitFor(() => expect(mockedOperations).toHaveBeenCalledTimes(3));
     // The stale page resolves now: it must not append, and loading must clear.
-    releasePage2(second);
+    delayed.resolve(second);
     await waitFor(() =>
       expectReady(screen.getByRole('button', { name: 'Show earlier operations' })),
     );
@@ -745,12 +548,9 @@ describe('Operations ownership and terminal settlement', () => {
   });
 
   it('cancels an in-flight page when the row collapses', async () => {
-    let release: (value: FileOperationsPageApi | null) => void = () => {};
-    const delayed = new Promise<FileOperationsPageApi | null>((resolve) => {
-      release = resolve;
-    });
-    mockedOperations.mockResolvedValueOnce({ ...page(), next_cursor: 'p2' });
-    mockedOperations.mockReturnValueOnce(delayed);
+    const delayed = deferred<FileOperationsPageApi | null>();
+    mockedOperations.mockResolvedValueOnce({ ...PAGE, next_cursor: 'p2' });
+    mockedOperations.mockReturnValueOnce(delayed.promise);
     renderSection();
     await screen.findByText('app.ts');
     fireEvent.click(screen.getByLabelText('Show operations on app.ts'));
@@ -760,23 +560,17 @@ describe('Operations ownership and terminal settlement', () => {
     expect(signal).toBeInstanceOf(AbortSignal);
     fireEvent.click(screen.getByLabelText('Hide operations on app.ts'));
     await waitFor(() => expect(signal?.aborted).toBe(true));
-    release(page());
+    delayed.resolve(PAGE);
   });
 });
 
 describe('compact bounded panel', () => {
   function manyFiles(count: number) {
-    const base = view().files[0];
-    return view({
-      files: Array.from({ length: count }, (_, index) => ({
-        ...base,
-        path: `/workspace/src/module_${String(index).padStart(2, '0')}.ts`,
-        name: `module_${String(index).padStart(2, '0')}.ts`,
-        last_at: '2026-10-31T08:00:00Z',
-      })),
-      totals: { ...view().totals, files: count },
-      next_cursor: 'next-page',
-    });
+    const names = Array.from({ length: count }, (_, no) => String(no).padStart(2, '0'));
+    return filesPage(
+      names.map((name) => fileRow({ path: `/workspace/src/module_${name}.ts` })),
+      { next_cursor: 'next-page' },
+    );
   }
 
   it('keeps the list in one bounded scroll area with every row inside it', async () => {
@@ -793,12 +587,9 @@ describe('compact bounded panel', () => {
 
   it('loads a later page from inside the same scroller', async () => {
     mockedActivity.mockResolvedValue(manyFiles(2));
-    const second = manyFiles(2);
-    mockedActivity.mockResolvedValueOnce(manyFiles(2)).mockResolvedValueOnce({
-      ...second,
-      files: [{ ...second.files[0], path: '/workspace/src/later.ts', name: 'later.ts' }],
-      next_cursor: null,
-    });
+    mockedActivity
+      .mockResolvedValueOnce(manyFiles(2))
+      .mockResolvedValueOnce(filesPage([fileRow({ path: '/workspace/src/later.ts' })]));
     renderSection();
     await screen.findByText('module_00.ts');
     fireEvent.click(screen.getByRole('button', { name: 'Show more files' }));
@@ -827,32 +618,13 @@ describe('compact bounded panel', () => {
 });
 
 describe('a failed later page stays retryable', () => {
-  function paged(count: number, cursor: string | null) {
-    const base = view().files[0];
-    return view({
-      files: Array.from({ length: count }, (_, index) => ({
-        ...base,
-        path: `/workspace/src/page_${String(index).padStart(2, '0')}.ts`,
-        name: `page_${String(index).padStart(2, '0')}.ts`,
-      })),
-      next_cursor: cursor,
-    });
-  }
-
   it('re-enables loading after page 2 fails, then loads it', async () => {
     mockedActivity
-      .mockResolvedValueOnce(paged(25, 'page-2'))
+      .mockResolvedValueOnce(filesPage([APP], { next_cursor: 'page-2' }))
       .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce(
-        view({
-          files: [
-            { ...view().files[0], path: '/workspace/src/recovered.ts', name: 'recovered.ts' },
-          ],
-          next_cursor: null,
-        }),
-      );
+      .mockResolvedValueOnce(filesPage([fileRow({ path: '/workspace/src/recovered.ts' })]));
     renderSection();
-    await screen.findByText('page_00.ts');
+    await screen.findByText('app.ts');
     fireEvent.click(screen.getByRole('button', { name: 'Show more files' }));
 
     const retry = await screen.findByRole('button', { name: 'Retry' });
