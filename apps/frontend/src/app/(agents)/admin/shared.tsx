@@ -29,6 +29,7 @@ export function AdminRequired({
 const DATE_FORMS = {
   // The long time style names the zone.
   exact: { dateStyle: 'medium', timeStyle: 'long' },
+  minute: { dateStyle: 'medium', timeStyle: 'short' },
   short: {
     month: 'short',
     day: 'numeric',

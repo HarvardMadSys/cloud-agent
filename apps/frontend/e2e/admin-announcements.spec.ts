@@ -1,0 +1,122 @@
+import type { Page } from '@playwright/test';
+import { routeAdmin } from './adminTabFixtures';
+import { expect, test } from './network-change';
+
+// Announcements against made-up answers: nothing here reaches a mail server.
+const entry = (id: string, subject: string, change = {}) => ({
+  id,
+  subject,
+  status: 'sent',
+  recipient_count: 121,
+  scheduled_at: null,
+  sent_at: '2026-11-27T14:00:00Z',
+  created_by: 'admin:01LEAD',
+  created_at: '2026-11-26T09:12:00Z',
+  template_key: null,
+  target_statuses: ['active'],
+  target_admissions: ['approved'],
+  ...change,
+});
+const planned = entry('mail-1', 'Planned maintenance on Thursday, 3 December', {
+  status: 'scheduled',
+  sent_at: null,
+  scheduled_at: '2026-12-03T09:00:00Z',
+});
+const LIST = [
+  planned,
+  entry('mail-2', 'Goals: tasks that work toward a result', {
+    target_admissions: ['approved', 'pending'],
+    recipient_count: 134,
+  }),
+  entry('mail-3', 'Survey on the first month', { status: 'failed', recipient_count: 96 }),
+  entry('mail-4', 'Sign-in page down for ten minutes', { status: 'cancelled', sent_at: null }),
+];
+const PEOPLE = ['sent', 'failed', 'skipped', 'pending'].map((status, at) => ({
+  account_id: `01PERSON${at}`,
+  email: `person${at}@example.test`,
+  status,
+  error:
+    status === 'failed' ? 'Mailbox full. The server answered 552 and will not try again.' : null,
+  sent_at: null,
+}));
+
+async function announcements(page: Page) {
+  await routeAdmin(page);
+  const sent: { message: unknown; scheduled_at: string | null }[] = [];
+  await page.route(/\/api\/v1\/admin\/account-mail/, async (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname.endsWith('/preview'))
+      return route.fulfill({
+        json: {
+          recipient_count: 121,
+          subject: 'Planned maintenance',
+          html: '<p style="font:15px sans-serif">The service is down from … for ….</p>',
+          text: '',
+          delivery_problem: null,
+        },
+      });
+    if (route.request().method() === 'POST') {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ status: 201, json: planned });
+    }
+    if (pathname.endsWith('/mail-1') || pathname.endsWith('/mail-2'))
+      return route.fulfill({
+        json: {
+          broadcast: LIST.find(({ id }) => pathname.endsWith(id)),
+          recipients: PEOPLE,
+          total_recipients: PEOPLE.length,
+        },
+      });
+    return route.fulfill({ json: { broadcasts: LIST, total: LIST.length } });
+  });
+  return sent;
+}
+
+test('the old address leads to the announcements and keeps its query', async ({ page }) => {
+  await announcements(page);
+  await page.goto('/admin/users/mail?offset=50');
+  await expect(page).toHaveURL(/\/admin\/users\/announcements\?offset=50$/);
+  await expect(page.getByRole('link', { name: 'New announcement' })).toBeVisible();
+});
+
+test('an announcement is written, agreed to, and sent once', async ({ page }) => {
+  const sent = await announcements(page);
+  await page.goto('/admin/users/announcements');
+  await page.getByRole('link', { name: 'New announcement' }).click();
+  await page.getByLabel('Starts').fill('Thursday at 09:00');
+  await page.getByLabel('Lasts').fill('two hours');
+  await page.getByRole('button', { name: 'Send to 121 people' }).click();
+  const question = page.getByRole('dialog');
+  await expect(question.getByRole('button', { name: 'Back' })).toBeFocused();
+  expect(sent).toHaveLength(0);
+  await question.getByRole('button', { name: 'Send to 121 people' }).dblclick();
+  await expect(page).toHaveURL(/\/admin\/users\/announcements$/);
+  expect(sent).toHaveLength(1);
+});
+
+test.describe('on a phone', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test('every page fits, and every button is large enough for a finger', async ({ page }) => {
+    await announcements(page);
+    for (const [path, ready] of [
+      ['/admin/users/announcements', 'Survey on the first month'],
+      ['/admin/users/announcements/new', 'Send me a test'],
+      ['/admin/users/announcements/mail-1', 'person1@example.test'],
+      ['/admin/users', 'Sign-up rules'],
+    ]) {
+      await page.goto(path);
+      await expect(page.getByText(ready).first()).toBeVisible();
+      const main = page.locator('#agents-workspace');
+      expect(await main.evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0);
+      const low = await main
+        .locator('.ui-button:visible')
+        .evaluateAll((buttons) =>
+          buttons
+            .filter((button) => button.getBoundingClientRect().height < 44)
+            .map((button) => button.textContent),
+        );
+      expect(low, path).toEqual([]);
+    }
+  });
+});

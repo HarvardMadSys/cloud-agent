@@ -1,0 +1,301 @@
+'use client';
+// Admin → Users → Announcements → one message: when it went or goes, to whom, and what became of it
+// at each address. One that has not gone yet can be cancelled, which is asked once.
+import { useParams } from 'next/navigation';
+import { useCallback, useState } from 'react';
+import toast from 'react-hot-toast';
+import { ListArea } from '@/components/features/admin/list/ListHead';
+import { ListTable, RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
+import { ListWordsProvider } from '@/components/features/admin/list/listWords';
+import { useLocale } from '@/components/providers/LocaleProvider';
+import { BackLink } from '@/components/ui/BackLink';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Fact, Facts } from '@/components/ui/Facts';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { RefreshButton } from '@/components/ui/RefreshButton';
+import { Section } from '@/components/ui/Section';
+import { useConfirm } from '@/components/ui/useConfirm';
+import {
+  RECIPIENT_PAGE,
+  cancelMail,
+  type MailEntry,
+  type MailRecipient,
+} from '@/lib/api/accountAdmin';
+import { useAction } from '@/lib/useAction';
+import { AccountName, useAccountNames } from '../../../accountNames';
+import { AdminPage } from '../../../AdminPage';
+import { useAdminView } from '../../../adminKept';
+import { DETAIL_COLUMN, DetailLines, Notice } from '../../../console';
+import { ReadNotice } from '../../../ReadNotice';
+import { mailMessage } from '../../../reads/users';
+import { GroupOutline, Outlined } from '../../../outlines';
+import { AdminRequired, Time } from '../../../shared';
+import { useAdminRead } from '../../../useAdminRead';
+import { useUsersListWords } from '../../listWords';
+import { OffsetPager } from '../../OffsetPager';
+import { audience, MailState, RecipientState } from '../describe';
+
+/** The time it goes out, went out or was to go out. */
+function TimeFact({ entry }: { entry: MailEntry }) {
+  const { locale, t } = useLocale();
+  if (entry.sent_at)
+    return (
+      <Fact label={t('adminAccounts.mail.sentAt')}>
+        <Time value={entry.sent_at} locale={locale} />
+      </Fact>
+    );
+  if (!entry.scheduled_at)
+    return (
+      <Fact label={t('adminAccounts.mail.sentAt')} tone="muted">
+        {t(entry.status === 'cancelled' ? 'adminAccounts.mail.never' : 'adminAccounts.mail.notYet')}
+      </Fact>
+    );
+  return (
+    <Fact
+      label={t(
+        entry.status === 'cancelled' ? 'adminAccounts.mail.wasDue' : 'adminAccounts.mail.goesOut',
+      )}
+    >
+      <Time value={entry.scheduled_at} locale={locale} />
+    </Fact>
+  );
+}
+
+function MessageFacts({ entry }: { entry: MailEntry }) {
+  const { locale, t } = useLocale();
+  return (
+    <Facts look="columns" label={t('adminAccounts.mail.message')}>
+      <TimeFact entry={entry} />
+      <Fact label={t('adminAccounts.mail.to')}>
+        {t('adminAccounts.mail.toCount', {
+          who: audience(entry, t, locale),
+          count: entry.recipient_count,
+        })}
+      </Fact>
+      <Fact label={t('adminAccounts.mail.by')}>
+        {entry.created_by.startsWith('admin:') ? (
+          <AccountName id={entry.created_by} localized />
+        ) : (
+          entry.created_by
+        )}
+      </Fact>
+      <Fact label={t('adminAccounts.mail.written')}>
+        <Time value={entry.created_at} locale={locale} />
+      </Fact>
+    </Facts>
+  );
+}
+
+const keyOf = (row: MailRecipient) => row.account_id;
+
+function People({
+  rows,
+  cancelled,
+  total,
+  offset,
+  onMove,
+  loading,
+  error,
+  onRetry,
+}: {
+  rows: MailRecipient[] | null;
+  cancelled: boolean;
+  total: number;
+  offset: number;
+  onMove: (offset: number) => void;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}) {
+  const { t } = useLocale();
+  const nameOf = useAccountNames((rows ?? []).map(keyOf));
+  const columns: ListColumn<MailRecipient>[] = [
+    {
+      key: 'person',
+      label: t('adminAccounts.mail.person'),
+      cell: (row) => (
+        <>
+          <AccountName
+            id={row.account_id}
+            recorded={row.email}
+            label={nameOf(row.account_id) ?? undefined}
+            localized
+          />
+          {/* The address it went to, which the account may have changed since. */}
+          {nameOf(row.account_id) !== null && nameOf(row.account_id) !== row.email && (
+            <RowLine className="pl-[26px]">{row.email}</RowLine>
+          )}
+        </>
+      ),
+      bones: ['w-28', 'w-36'],
+    },
+    {
+      key: 'state',
+      label: t('adminAccounts.mail.state'),
+      end: true,
+      width: 'w-[44%]',
+      cell: (row) => (
+        <>
+          <RecipientState row={row} cancelled={cancelled} />
+          {row.error && <RowLine className="text-status-error">{row.error}</RowLine>}
+        </>
+      ),
+    },
+  ];
+  return (
+    <Section id="mail-people" title={t('adminAccounts.mail.people')}>
+      <ListArea>
+        <ListTable
+          name="admin:announcement-people"
+          label={t('adminAccounts.mail.people')}
+          what={t('adminAccounts.mail.whatPeople')}
+          columns={columns}
+          rowKey={keyOf}
+          rows={rows}
+          loading={loading}
+          error={error}
+          onRetry={onRetry}
+          empty={<p>{t('adminAccounts.mail.noPeople')}</p>}
+        />
+        <OffsetPager
+          offset={offset}
+          size={RECIPIENT_PAGE}
+          total={total}
+          busy={loading && rows === null}
+          label="adminAccounts.mail.page"
+          onMove={onMove}
+        />
+      </ListArea>
+    </Section>
+  );
+}
+
+/** The message, while another page of its people is another read of it. */
+function useMessage(id: string, offset: number, reload: number, onDenied: () => void) {
+  const read = useAdminRead(useAdminView(mailMessage, id, offset), reload, onDenied);
+  const { data } = read;
+  const [latest, setLatest] = useState(data);
+  if (data && data !== latest) setLatest(data);
+  return { ...read, detail: (data ?? latest)?.detail };
+}
+
+/** Cancelling, asked once. The message is read again either way: it may have gone meanwhile. */
+function useCancel(entry: MailEntry | undefined, onOver: () => void) {
+  const { t } = useLocale();
+  const { busy, error, run, clear } = useAction();
+  const { confirm, confirmation } = useConfirm({ cancelLabel: t('adminAccounts.mail.keep') });
+  const cancel = async () => {
+    if (!entry || busy) return;
+    const { id, subject, recipient_count: count } = entry;
+    const yes = await confirm({
+      title: t('adminAccounts.mail.cancelTitle'),
+      children: (
+        <>
+          <span className="block font-medium text-foreground [overflow-wrap:anywhere]">
+            {subject}
+          </span>
+          {t(count === 1 ? 'adminAccounts.mail.cancelTextOne' : 'adminAccounts.mail.cancelText', {
+            count,
+          })}
+        </>
+      ),
+      confirmLabel: t('adminAccounts.mail.cancel'),
+      danger: true,
+    });
+    if (!yes) return;
+    if (await run(() => cancelMail(id))) toast.success(t('adminAccounts.mail.cancelDone'));
+    onOver();
+  };
+  return { busy: busy !== false, error, clear, cancel, confirmation };
+}
+
+function Announcement({ id }: { id: string }) {
+  const { t } = useLocale();
+  const words = useUsersListWords();
+  const [offset, setOffset] = useState(0);
+  const [reload, setReload] = useState(0);
+  const [denied, setDenied] = useState(false);
+  const { data, detail, error, loading, retry } = useMessage(
+    id,
+    offset,
+    reload,
+    useCallback(() => setDenied(true), []),
+  );
+  const entry = detail?.broadcast;
+  const again = () => setReload((value) => value + 1);
+  const { busy, error: refusal, clear, cancel, confirmation } = useCancel(entry, again);
+  if (denied) return <AdminRequired />;
+  return (
+    <AdminPage section="users" translated>
+      <PageHeader
+        back={
+          <BackLink href="/admin/users/announcements">{t('adminAccounts.mail.title')}</BackLink>
+        }
+        title={entry?.subject ?? t('adminAccounts.mail.one')}
+        actions={
+          <>
+            {entry?.status === 'scheduled' && (
+              <button
+                type="button"
+                className="ui-button ui-button-secondary ui-button-held"
+                aria-disabled={busy}
+                onClick={() => void cancel()}
+              >
+                {t('adminAccounts.mail.cancel')}
+              </button>
+            )}
+            <RefreshButton
+              label={t('adminAccounts.refresh')}
+              busy={loading}
+              onClick={() => {
+                clear();
+                again();
+              }}
+            />
+          </>
+        }
+      >
+        {entry && <DetailLines states={<MailState entry={entry} />} />}
+      </PageHeader>
+      {refusal && <Notice error>{refusal}</Notice>}
+      {/* A page of its people that cannot be read is said in their list. */}
+      <ReadNotice
+        translated
+        error={entry && !data ? null : error}
+        stale={entry !== undefined}
+        onRetry={retry}
+      />
+      {detail === null && <EmptyState>{t('adminAccounts.mail.missing')}</EmptyState>}
+      <Outlined
+        name="admin:announcement"
+        loading={loading && detail === undefined}
+        label={t('adminAccounts.list.loading', { what: t('adminAccounts.mail.whatOne') })}
+        outline={<GroupOutline rows={6} />}
+      >
+        {detail && (
+          <div className={DETAIL_COLUMN}>
+            <MessageFacts entry={detail.broadcast} />
+            <ListWordsProvider value={words}>
+              <People
+                rows={data?.detail?.recipients ?? null}
+                cancelled={detail.broadcast.status === 'cancelled'}
+                total={detail.total_recipients}
+                offset={offset}
+                onMove={setOffset}
+                loading={loading}
+                error={data ? null : error}
+                onRetry={retry}
+              />
+            </ListWordsProvider>
+          </div>
+        )}
+      </Outlined>
+      {confirmation}
+    </AdminPage>
+  );
+}
+
+export default function AnnouncementPage() {
+  const { announcementId } = useParams<{ announcementId: string }>();
+  return <Announcement key={announcementId} id={announcementId} />;
+}
