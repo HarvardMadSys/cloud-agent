@@ -41,7 +41,6 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.execution import JobRow
     from cloud_agent.ports import (
-        ModelConnectionRepository,
         SourceControlRepository as SourceControlPort,
     )
     from cloud_agent.schemas.jobs import AgentJobCreate
@@ -75,7 +74,7 @@ def model_connection_unusable(exc: ModelConnectionUnusable) -> Refused:
 
 
 async def require_connection_source(
-    connections: ModelConnectionRepository,
+    store: Storage,
     *,
     user_id: str,
     connection_id: str,
@@ -88,7 +87,7 @@ async def require_connection_source(
         if not model_connections_enabled():
             raise ModelConnectionUnusable("feature_disabled")
         await resolve_turn_connection(
-            connections,
+            store,
             user_id=user_id,
             connection_id=connection_id,
             runtime=runtime,
@@ -100,7 +99,7 @@ async def require_connection_source(
 
 
 async def _admit_effort(
-    body: AgentJobCreate, user: dict[str, Any], *, connections: ModelConnectionRepository
+    body: AgentJobCreate, user: dict[str, Any], *, store: Storage
 ) -> str | None:
     """The effort a new job runs with (``None`` is Auto), once its connection admits the job."""
     if body.model_connection_id is None:
@@ -109,7 +108,7 @@ async def _admit_effort(
         None if body.reasoning_effort in (None, RESET_REASONING_EFFORT) else body.reasoning_effort
     )
     await require_connection_source(
-        connections,
+        store,
         user_id=user["user_id"],
         connection_id=body.model_connection_id,
         runtime=body.runtime,
@@ -327,7 +326,7 @@ async def _admit_and_create_job(
             "invalid_plugin_selection",
             str(exc),
         ) from exc
-    reasoning_effort = await _admit_effort(body, user, connections=job_store.model_connections)
+    reasoning_effort = await _admit_effort(body, user, store=job_store)
     thread_repositories: list[dict[str, Any]] | None = None
     if body.project_id is not None:
         thread_repositories = await _admit_project(

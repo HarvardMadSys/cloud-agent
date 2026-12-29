@@ -64,7 +64,7 @@ async def _prepare_model(
     if not connection_id:
         raise model_connection_required()
     await require_connection_source(
-        store.model_connections,
+        store,
         user_id=user["user_id"],
         connection_id=str(connection_id),
         runtime=parent["runtime"],

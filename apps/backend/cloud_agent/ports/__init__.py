@@ -22,7 +22,6 @@ from cloud_agent.ports.execution_queries import ExecutionQueries
 from cloud_agent.ports.file_activity import FileActivityQueries
 from cloud_agent.ports.goal_wakeups import GoalWakeupRepository
 from cloud_agent.ports.host_pool import HostPoolRepository
-from cloud_agent.ports.model_connections import ModelConnectionRepository
 from cloud_agent.ports.pending_messages import PendingMessageRepository
 from cloud_agent.ports.settings import SettingsRepository
 from cloud_agent.ports.source_control import SourceControlRepository
@@ -40,7 +39,6 @@ __all__ = [
     "GoalWakeupRepository",
     "HostPoolRepository",
     "LocalAccountRepository",
-    "ModelConnectionRepository",
     "PendingMessageRepository",
     "SettingsRepository",
     "SourceControlRepository",

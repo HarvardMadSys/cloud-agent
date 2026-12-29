@@ -60,7 +60,6 @@ PORTS_TO_FOLD = {
     "host_pool",
     "local_accounts",
     "metrics",
-    "model_connections",
     "pending_messages",
     "settings",
     "source_control",

@@ -98,7 +98,6 @@ if TYPE_CHECKING:
         GoalWakeupRepository,
         HostPoolRepository,
         LocalAccountRepository,
-        ModelConnectionRepository,
         PendingMessageRepository,
         SettingsRepository,
         SourceControlRepository,
@@ -159,7 +158,7 @@ class Storage:
         self.attachments = PostgresAttachmentRepository(pool)
         self.source_control: SourceControlRepository = PostgresSourceControlRepository(pool)
         self.ssh_servers = PostgresSshServerRepository(pool)
-        self.model_connections: ModelConnectionRepository = PostgresModelConnectionRepository(pool)
+        self.model_connections = PostgresModelConnectionRepository(pool)
         self._subscriptions(pool)
         self.operator_models = PostgresOperatorModelRepository(pool)
         self.work_insights = PostgresWorkInsightsRepository(pool)

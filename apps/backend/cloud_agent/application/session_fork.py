@@ -137,7 +137,7 @@ async def _fork_source_job(job_store: Storage, operation: dict[str, Any]) -> dic
     """The anchor turn, refused if it runs on a connection that can no longer serve it."""
     source_job: dict[str, Any] = operation.get("source_job") or {}
     try:
-        await access_for_job(job_store.model_connections, source_job)
+        await access_for_job(job_store, source_job)
     except (ModelConnectionUnusable, CredentialCipherError) as exc:
         raise _credential_refused(exc) from None
     return source_job
