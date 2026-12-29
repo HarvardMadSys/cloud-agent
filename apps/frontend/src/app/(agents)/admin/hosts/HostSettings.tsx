@@ -266,7 +266,7 @@ const NOTE_LINK_CLASS = `${SETTINGS_LINK_CLASS} [@media(pointer:coarse)]:inline-
 /** Points from the Servers page to the settings every server shares. */
 export function ServerDefaultsNote() {
   return (
-    <p className="mt-1 max-w-3xl text-[13px] leading-5 text-secondary max-sm:mt-3 [@media(pointer:coarse)]:-my-2 [@media(pointer:coarse)]:leading-[44px]">
+    <p className="mt-1 max-w-3xl text-[13px] leading-5 text-secondary max-sm:mt-3 [@media(pointer:coarse)]:-mb-2 [@media(pointer:coarse)]:mt-0 [@media(pointer:coarse)]:leading-[44px]">
       Settings for every server:{' '}
       <Link href="/admin/settings?tab=sandbox" className={NOTE_LINK_CLASS}>
         sandbox defaults
