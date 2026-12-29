@@ -509,7 +509,9 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
     def _read_shared(self) -> SharedOutput:
         if self._output is None:
             assert self._lines is not None
-            self._lines = self._output = SharedOutput(self._lines, self._between_turns)
+            self._lines = self._output = SharedOutput(
+                self._lines, self._between_turns, log_ids=self._context.log_ids
+            )
         return self._output
 
     def _between_turns(self, line: str) -> None:

@@ -51,6 +51,7 @@ from cloud_agent_host.supervisor.shared_session_state import (
 from cloud_agent_host.supervisor.workspace_copy import WorkspaceCopies
 from cloud_agent_host.supervisor.workspace_history import WorkspaceHistory
 from cloud_agent_host.supervisor.workspace_references import WorkspaceReferences
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -420,10 +421,11 @@ class SharedChatSessionSupervisor:
 
     def _finish_final(self, final: StoppedFinal) -> None:
         """Upload one final a stop handed on, on the archive worker's thread."""
-        try:
-            self._lifecycle.finish_stopped_final(final)
-        except Exception as exc:
-            _log_idle_stop_failure(final.requested.thread_id, final.check.spec.generation, exc)
+        with bind(sandbox_id=final.check.spec.sandbox_id):
+            try:
+                self._lifecycle.finish_stopped_final(final)
+            except Exception as exc:
+                _log_idle_stop_failure(final.requested.thread_id, final.check.spec.generation, exc)
 
     def _sample_loop(self) -> None:
         """Census every open window once a second until the supervisor stops."""

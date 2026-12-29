@@ -1111,6 +1111,15 @@ msgstr ""
 "而被拒绝的请求，不会带上这个 id；之后因其他原因被拒绝的请求则有。访问日志的行里有调用方自己写的地址，其中可以出现任何 "
 "id：请看状态码之后的字段，JSON 格式则看对象自己的字段。"
 
+#: ../developer/operations.md:378
+msgid ""
+"The services on the servers name the work too. [From a turn to its logs"
+"](runner-lease-troubleshooting.md#from-a-turn-to-its-logs) finds the "
+"lines of one turn in every service."
+msgstr ""
+"服务器上的服务也会指明工作。[从一个轮次找到它的日志](runner-lease-troubleshooting.md#from-a-turn-"
+"to-its-logs)说明怎样在每个服务里找到一个轮次的日志。"
+
 #: ../developer/operations.md:383
 msgid ""
 "Docker keeps each service's log in json-file files of at most 100 MB, "

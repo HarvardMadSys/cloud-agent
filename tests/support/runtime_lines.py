@@ -81,8 +81,8 @@ class _ScriptedPi(ScriptedProcess):
 class _InlinePump:
     """pi's output read on the caller's thread, where an empty feed is its end."""
 
-    def __init__(self, _process: Any, lines: Iterator[str], *, name: str) -> None:
-        del name
+    def __init__(self, _process: Any, lines: Iterator[str], *, name: str, log_ids: Any) -> None:
+        del name, log_ids
         self._lines = lines
 
     def get(self, timeout: float | None) -> str | None:

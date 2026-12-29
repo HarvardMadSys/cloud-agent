@@ -51,6 +51,7 @@ from cloud_agent_host.session_lifecycle import (
 from cloud_agent_host.supervisor.workspace_copy import CopyRequest
 from cloud_agent_shared.interrupted_runs import NumberedTurns
 from cloud_agent_shared.kept_logins import encode_login
+from cloud_agent_shared.log_context import carry
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.secret_redaction import merged_secrets
 
@@ -555,7 +556,7 @@ class SharedSessionRoutes:
             row["checkpoint"] = None if receipt is None else receipt.as_dict()
         aside = (
             await asyncio.get_running_loop().run_in_executor(
-                pool, self._context.deletion_backup.aside.rows
+                pool, carry(self._context.deletion_backup.aside.rows)
             )
             if thread_id is None
             else []

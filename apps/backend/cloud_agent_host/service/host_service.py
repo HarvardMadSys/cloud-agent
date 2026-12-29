@@ -89,6 +89,7 @@ from cloud_agent_host.service.runner_stop import (
 from cloud_agent_host.service.runtime_settings import RuntimeSettings, SandboxArchiveRuntimeSettings
 from cloud_agent_host.service.turn_launch import TurnSpare, spawn_turn
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.sandbox_manager_wire import heartbeat_members
 from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
@@ -822,15 +823,20 @@ class _ClaimLoop:
 
     def _report_finished_turns(self) -> None:
         for finished in self.turns.reap():
-            logger.info(
-                "agent_turn_finished",
-                extra={
-                    "event": "agent_turn_finished",
-                    "job_id": finished.job_id,
-                    "attempt_id": finished.attempt_id,
-                    "exit_code": finished.exit_code,
-                },
-            )
+            with bind(
+                job_id=finished.job_id,
+                attempt_id=finished.attempt_id,
+                thread_id=finished.thread_id,
+            ):
+                logger.info(
+                    "agent_turn_finished",
+                    extra={
+                        "event": "agent_turn_finished",
+                        "job_id": finished.job_id,
+                        "attempt_id": finished.attempt_id,
+                        "exit_code": finished.exit_code,
+                    },
+                )
 
     def _must_stop(self) -> bool:
         if _STOPPING.is_set():
@@ -970,15 +976,20 @@ class _ClaimLoop:
             self.work.wait(self.pool.credential)
             return
 
-        _hand_over_turn(
-            payload,
-            turns=self.turns,
-            base_url=self.config.base_url,
-            worker_id=turn_worker_id,
-            measurement=_bound_measurement(measurement, payload),
-            host_settings=self.runtime_settings.turn_settings(),
-            client=self.client,
-        )
+        with bind(
+            job_id=payload.get("job_id"),
+            attempt_id=payload.get("attempt_id"),
+            thread_id=payload.get("thread_id"),
+        ):
+            _hand_over_turn(
+                payload,
+                turns=self.turns,
+                base_url=self.config.base_url,
+                worker_id=turn_worker_id,
+                measurement=_bound_measurement(measurement, payload),
+                host_settings=self.runtime_settings.turn_settings(),
+                client=self.client,
+            )
 
     def _claim(
         self, turn_worker_id: str, measurement: operation_profiling.Measurement | None

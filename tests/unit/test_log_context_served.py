@@ -2,21 +2,15 @@
 
 from __future__ import annotations
 
-import contextlib
-import io
 import json
 import logging
 import re
-import socket
-import sys
-import threading
-import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
-import uvicorn
 from fastapi import FastAPI
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
+from tests.support.served_logs import ask, ids_of, process_logs
 
 from cloud_agent import app as control_plane, logging_utils as control_plane_logging
 from cloud_agent.api._cross_site import CrossSiteWriteGuard
@@ -25,33 +19,11 @@ from cloud_agent.metrics.http import HttpMetrics
 from cloud_agent_host import archive_relay, sandbox_manager
 from cloud_agent_shared import log_context
 from cloud_agent_shared.log_context import RequestLogContext
-from cloud_agent_shared.logging_utils import UVICORN_LOGGERS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
 
-_WAIT_S = 10.0
 logger = logging.getLogger("test_log_context_served")
-
-
-@contextlib.contextmanager
-def _process_logs(monkeypatch: pytest.MonkeyPatch) -> Iterator[io.StringIO]:
-    """A process that has not set up its logging yet, and what it writes to standard error."""
-    written = io.StringIO()
-    monkeypatch.setattr(sys, "stderr", written)
-    monkeypatch.setattr(control_plane_logging, "_process_handler", None)
-    monkeypatch.setattr(log_context, "_process", {})
-    root = logging.getLogger()
-    loggers = [root, *(logging.getLogger(name) for name in UVICORN_LOGGERS)]
-    states = [(each, each.handlers[:], each.propagate, each.level) for each in loggers]
-    root.handlers.clear()
-    try:
-        yield written
-    finally:
-        for each, handlers, propagate, level in states:
-            each.handlers[:] = handlers
-            each.propagate = propagate
-            each.setLevel(level)
 
 
 def _application() -> FastAPI:
@@ -80,58 +52,22 @@ def _application() -> FastAPI:
     return app
 
 
-def _ask(create: Callable[[], Any], *paths: str, http: Any = "auto", **config: Any) -> list[int]:
-    """Serve ``create``'s application, send ``paths`` at once on one connection, and stop it."""
-    config |= {"factory": True, "host": "127.0.0.1", "port": 0, "http": http}
-    server = uvicorn.Server(uvicorn.Config(create, **config))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + _WAIT_S
-    while not server.started:
-        assert time.monotonic() < deadline, "uvicorn did not start"
-        time.sleep(0.01)
-    try:
-        address = server.servers[0].sockets[0].getsockname()
-        with socket.create_connection(address, timeout=_WAIT_S) as connection:
-            requests = [f"GET {path} HTTP/1.1\r\nHost: api\r\n" for path in paths]
-            requests[-1] += "Connection: close\r\n"
-            connection.sendall("".join(f"{request}\r\n" for request in requests).encode())
-            answered = b"".join(iter(lambda: connection.recv(65536), b""))
-    finally:
-        # It waits for the requests' tasks, which log after their answers.
-        server.should_exit = True
-        thread.join(_WAIT_S)
-    return [int(status) for status in re.findall(rb"HTTP/1\.1 (\d{3})", answered)]
-
-
-def _ids(written: io.StringIO, *messages: str) -> list[dict[str, Any]]:
-    """The ids on the one JSON line whose message contains each of ``messages``."""
-    lines = [json.loads(line) for line in written.getvalue().splitlines()]
-    found = []
-    for message in messages:
-        [line] = [line for line in lines if message in line["message"]]
-        found.append(
-            {name: line[name] for name in log_context.LogIds.__annotations__ if name in line}
-        )
-    return found
-
-
 @pytest.mark.parametrize("http", ["h11", "httptools"])
 def test_pipelined_requests_do_not_share_ids(monkeypatch, http: str) -> None:
     monkeypatch.setenv("AGENT_LOG_FORMAT", "json")
-    with _process_logs(monkeypatch) as written:
-        assert _ask(_application, "/jobs/ajob_1", "/plain", http=http) == [200, 200]
-    assert _ids(
+    with process_logs(monkeypatch) as written:
+        assert ask(_application, "/jobs/ajob_1", "/plain", http=http) == [200, 200]
+    assert ids_of(
         written, "in the route of a job", "GET /jobs/ajob_1 ", "in the plain route", "GET /plain "
     ) == [{"job_id": "ajob_1", "attempt_id": 3}, {"job_id": "ajob_1", "attempt_id": 3}, {}, {}]
 
 
 def test_an_unhandled_error_has_its_requests_ids_in_json(monkeypatch) -> None:
     monkeypatch.setenv("AGENT_LOG_FORMAT", "json")
-    with _process_logs(monkeypatch) as written:
-        assert _ask(_application, "/broken/ajob_1") == [500]
+    with process_logs(monkeypatch) as written:
+        assert ask(_application, "/broken/ajob_1") == [500]
     assert (
-        _ids(written, "Exception in ASGI application", "GET /broken/ajob_1 ")
+        ids_of(written, "Exception in ASGI application", "GET /broken/ajob_1 ")
         == [{"job_id": "ajob_1"}] * 2
     )
     [error] = [json.loads(line) for line in written.getvalue().splitlines() if '"exc"' in line]
@@ -141,8 +77,8 @@ def test_an_unhandled_error_has_its_requests_ids_in_json(monkeypatch) -> None:
 def test_an_unhandled_error_has_its_requests_ids_in_text(monkeypatch) -> None:
     """On the error's own line, after its time, and not on the traceback's first."""
     monkeypatch.delenv("AGENT_LOG_FORMAT", raising=False)
-    with _process_logs(monkeypatch) as written:
-        assert _ask(_application, "/broken/ajob_1") == [500]
+    with process_logs(monkeypatch) as written:
+        assert ask(_application, "/broken/ajob_1") == [500]
     lines = written.getvalue().splitlines()
     [at] = [number for number, line in enumerate(lines) if "Exception in ASGI" in line]
     assert re.fullmatch(
@@ -165,8 +101,8 @@ def test_a_saved_level_leaves_uvicorns_lines(monkeypatch, level: str, log_format
         assert control_plane_logging.apply_logging_settings(level, log_format)
         return app
 
-    with _process_logs(monkeypatch) as written:
-        assert _ask(create, "/jobs/ajob_1", "/broken/ajob_2") == [200, 500]
+    with process_logs(monkeypatch) as written:
+        assert ask(create, "/jobs/ajob_1", "/broken/ajob_2") == [200, 500]
     lines = written.getvalue()
     assert "in the route of a job" not in lines
     for kept in (
@@ -183,10 +119,10 @@ def test_an_id_in_the_query_string_is_not_the_lines(monkeypatch, log_format: str
     """The caller writes the query string, and the access line's message contains it."""
     monkeypatch.setenv("AGENT_LOG_FORMAT", log_format)
     forged = "job_id=ajob_forged&attempt_id=9&thread_id=athr_forged"
-    with _process_logs(monkeypatch) as written:
-        assert _ask(_application, f"/jobs/ajob_1?{forged}", f"/plain?{forged}") == [200, 200]
+    with process_logs(monkeypatch) as written:
+        assert ask(_application, f"/jobs/ajob_1?{forged}", f"/plain?{forged}") == [200, 200]
     if log_format == "json":
-        assert _ids(written, "GET /jobs/ajob_1?", "GET /plain?") == [
+        assert ids_of(written, "GET /jobs/ajob_1?", "GET /plain?") == [
             {"job_id": "ajob_1", "attempt_id": 3},
             {},
         ]
@@ -212,17 +148,17 @@ def test_the_hosts_servers_log_uvicorns_lines_their_own_way(
     asked: list[int] = []
 
     def run(app: FastAPI, **config: Any) -> None:
-        asked.extend(_ask(lambda: app, "/broken/ajob_1", **config))
+        asked.extend(ask(lambda: app, "/broken/ajob_1", **config))
 
     monkeypatch.setattr(module.uvicorn, "run", run)
-    with _process_logs(monkeypatch) as written:
+    with process_logs(monkeypatch) as written:
         assert module.main([]) == 0
         assert logging.getLogger().level == logging.getLevelName(level)
         for name in ("uvicorn.error", "uvicorn.access"):
             assert logging.getLogger(name).level == logging.INFO
     assert asked == [500]
     assert (
-        _ids(written, "Exception in ASGI application", "GET /broken/ajob_1 ")
+        ids_of(written, "Exception in ASGI application", "GET /broken/ajob_1 ")
         == [{"job_id": "ajob_1"}] * 2
     )
 

@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.sandbox import SandboxBackend, TerminalProcess
     from cloud_agent_host.manager_api.models import TerminalSignIn
     from cloud_agent_shared.environment import BoundEnvironment, EnvironmentAction
+    from cloud_agent_shared.log_context import LogIds
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
 
@@ -197,12 +198,14 @@ class _TerminalManager:
         run_id: str | None = None,
         sign_in: TerminalSignIn | None = None,
         on_sign_in_end: Callable[[dict[str, Any]], None] | None = None,
+        log_ids: LogIds | None = None,
     ) -> dict[str, Any]:
         """Create one PTY while atomically enforcing the per-workspace cap.
 
         ``sign_in`` runs a member's own agent CLI login instead of a shell, and
-        ``on_sign_in_end`` is given its result. The Docker calls run under this workspace's
-        own lock; ``_lock`` covers only admission and listing.
+        ``on_sign_in_end`` is given its result. ``log_ids`` are for the log lines of the
+        terminal's own thread. The Docker calls run under this workspace's own lock; ``_lock``
+        covers only admission and listing.
         """
         self.reap(workspace_id)
         terminal_id = "term_" + (run_id or secrets.token_urlsafe(18))
@@ -293,6 +296,7 @@ class _TerminalManager:
                             )
                             if action
                             else on_sign_in_end,
+                            log_ids=log_ids,
                         )
                         session.operation_uid = (
                             int(spec.env["AGENT_ACTION_UID"]) if action else None

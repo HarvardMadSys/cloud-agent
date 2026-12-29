@@ -55,6 +55,7 @@ from cloud_agent_host.runtimes.claude.usage import SessionUsage
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, unreadable, unreadable_text
 from cloud_agent_host.shortened_record import SHORTENED
 from cloud_agent_host.subscription_sign_in import refused_sign_in
+from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
     INPUT_TURN_ENDED,
@@ -1142,7 +1143,9 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         if self._stdout is None:
             if timeout is None:
                 return next(self._lines, None)
-            self._stdout = OutputPump(self._lines, name="claude-resident-output")
+            self._stdout = OutputPump(
+                self._lines, name="claude-resident-output", log_ids=self._context.log_ids
+            )
         line = self._stdout.get(timeout=timeout)
         if line is None:
             self._stdout_ended = True
@@ -1195,6 +1198,10 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             except queue.Empty:
                 if left <= 0:
                     raise
+
+    def _run_idle(self, over: threading.Event) -> None:
+        with bind(**self._context.log_ids):
+            self._read_idle(over)
 
     def _read_idle(self, over: threading.Event) -> None:
         """Stop each turn Claude opens by itself between two of the platform's.
@@ -1412,7 +1419,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             self._idle_over = threading.Event()
             self._reserved = False
             reader = threading.Thread(
-                target=self._read_idle, args=(self._idle_over,), name="claude-idle", daemon=True
+                target=self._run_idle, args=(self._idle_over,), name="claude-idle", daemon=True
             )
             # Without a thread to spare, a turn Claude opens is left to the next turn's stream.
             with contextlib.suppress(RuntimeError):

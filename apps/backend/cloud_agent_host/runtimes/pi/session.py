@@ -81,7 +81,12 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
 
     def _initialize_protocol(self) -> None:
         assert self._process is not None and self._lines is not None
-        self._stdout = pump_process(self._process, self._lines, name="pi-resident-output")
+        self._stdout = pump_process(
+            self._process,
+            self._lines,
+            name="pi-resident-output",
+            log_ids=self._context.log_ids,
+        )
         self._lines = self._pumped_lines(self._stdout)
         try:
             response, state = self._command("state", {"type": "get_state"})

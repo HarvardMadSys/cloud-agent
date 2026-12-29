@@ -14,6 +14,7 @@ import httpx
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.sandbox_manager.manager_address import manager_transport
+from cloud_agent_shared import log_context
 from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 from cloud_agent_shared.operation_profiling import (
@@ -344,7 +345,7 @@ class SandboxManagerClient:
             async with client.stream(
                 method,
                 f"{self._base_url}{path}",
-                headers={**self._headers, **(headers or {})},
+                headers={**self._headers, **(headers or {}), **log_context.request_headers()},
                 timeout=timeout,
                 **request,
             ) as response:
@@ -825,7 +826,10 @@ class SandboxManagerClient:
         opened = False
         try:
             request = client.build_request(
-                "GET", f"{self._base_url}{path}", headers=headers, params=params
+                "GET",
+                f"{self._base_url}{path}",
+                headers={**headers, **log_context.request_headers()},
+                params=params,
             )
             response = await client.send(request, stream=True)
             if response.is_error:

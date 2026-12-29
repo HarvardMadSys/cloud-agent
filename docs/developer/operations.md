@@ -390,6 +390,10 @@ id. One that is refused later, for another reason, has it. An access line
 contains the address that the caller wrote, which can hold any id: read the
 fields after the status, or in JSON the object's own fields.
 
+The services on the servers name the work too. [From a turn to its
+logs](runner-lease-troubleshooting.md#from-a-turn-to-its-logs) finds the lines
+of one turn in every service.
+
 Docker keeps each service's log in json-file files of at most 100 MB, five per
 service, and deletes the oldest. `docker compose logs` shows only what is still
 kept, so ship the logs elsewhere to keep them longer. A service's own `logging`

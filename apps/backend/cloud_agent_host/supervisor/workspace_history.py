@@ -27,6 +27,7 @@ from cloud_agent_host.supervisor.unresumed_writers import (
     thaw_writers,
 )
 from cloud_agent_host.workspace_history.guest_files import HistoryError
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
@@ -256,12 +257,12 @@ class WorkspaceHistory:
                 return
             most_points, history.most_points = history.most_points, 0
             history.running = True
-        worker = threading.Thread(
-            target=self._capture,
-            args=(group, container_id, most_points),
-            daemon=True,
-            name="workspace-history",
-        )
+
+        def capture() -> None:
+            with bind(thread_id=thread_id, sandbox_id=group.spec.sandbox_id):
+                self._capture(group, container_id, most_points)
+
+        worker = threading.Thread(target=capture, daemon=True, name="workspace-history")
         try:
             worker.start()
         except RuntimeError:

@@ -35,6 +35,7 @@ from cloud_agent_host.archive.sandbox_archive_ranges import (
     planned_ranges,
 )
 from cloud_agent_shared.environment_snapshots import snapshot_object_key
+from cloud_agent_shared.log_context import carry
 from cloud_agent_shared.sandbox_archive_keys import (
     IMMUTABLE_PHASES,
     checkpoint_object_key,
@@ -810,7 +811,7 @@ class SandboxArchiveS3Uploader:
                     self._check_deadline(deadline)
                     in_flight.add(
                         pool.submit(
-                            self._send_part,
+                            carry(self._send_part),
                             client,
                             key=key,
                             upload_id=upload_id,

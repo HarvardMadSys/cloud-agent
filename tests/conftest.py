@@ -27,6 +27,7 @@ import pytest
 from tests.support.ports import held_ports
 
 from cloud_agent.workers.stop_notice import STOP_NOTICE, StopNotice
+from cloud_agent_shared import log_context
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -68,6 +69,12 @@ def _an_unused_stop_notice() -> None:
     """
     vars(STOP_NOTICE).clear()
     vars(STOP_NOTICE).update(vars(StopNotice()))
+
+
+@pytest.fixture(autouse=True)
+def _a_process_that_serves_no_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start each test without the log ids that a turn's process gives itself for good."""
+    monkeypatch.setattr(log_context, "_process", {})
 
 
 @pytest.fixture
