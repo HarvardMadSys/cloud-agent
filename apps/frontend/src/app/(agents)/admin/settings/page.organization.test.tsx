@@ -30,10 +30,6 @@ vi.mock('@/lib/api/adminArchiveSettings', async (original) => ({
   ...(await original<typeof import('@/lib/api/adminArchiveSettings')>()),
   getSandboxArchiveSettings: vi.fn(async () => null),
 }));
-vi.mock('@/lib/api/adminRuntimeUpgrades', async (original) => ({
-  ...(await original<typeof import('@/lib/api/adminRuntimeUpgrades')>()),
-  getRuntimeUpgrades: vi.fn(async () => ({ runtimes: [] })),
-}));
 vi.mock('@/lib/api/compute', async () => (await import('./settingsTestFixtures')).computeApiMock());
 
 type Field = [key: string, category: string, label: string, kind?: 'boolean' | 'integer'];
@@ -136,7 +132,6 @@ describe('settings categories', () => {
       'Integrations',
       'Compute',
       'Sandbox',
-      'Agent versions',
       'Operations',
       'Admin tokens',
     ]);
@@ -148,9 +143,13 @@ describe('settings categories', () => {
     expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
     expect(within(panel('General')).getByLabelText('Service name')).toBeVisible();
     expect(within(panel('General')).getByLabelText('Web address')).toBeVisible();
-    for (const tab of ['General', 'Agent versions']) {
-      expect(within(panel(tab)).queryByText('Advanced')).not.toBeInTheDocument();
-    }
+    expect(within(panel('General')).queryByText('Advanced')).not.toBeInTheDocument();
+  });
+
+  it('keeps the registry that agents come from with the servers that download them', async () => {
+    open();
+    await settingsRead();
+    expect(within(panel('Compute')).getByLabelText('Package registry')).toBeInTheDocument();
   });
 
   it('puts source control, MCP and web search in Integrations, and security in Operations with its keys under Advanced', async () => {

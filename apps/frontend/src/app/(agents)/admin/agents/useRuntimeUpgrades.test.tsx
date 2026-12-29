@@ -24,9 +24,7 @@ function upgrades(state: string): RuntimeUpgrades {
 }
 
 function show() {
-  return renderHook(() =>
-    useRuntimeUpgrades({ enabled: true, onAccessDenied: vi.fn(), onUpdated: vi.fn() }),
-  );
+  return renderHook(() => useRuntimeUpgrades({ onAccessDenied: vi.fn(), onUpdated: vi.fn() }));
 }
 
 const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
@@ -82,4 +80,20 @@ it('drops a poll sent before an update, and polls again after it', async () => {
   expect(result.current.items?.[0].upgrade?.state).toBe('downloading');
   await pass(3_000);
   expect(getRuntimeUpgrades).toHaveBeenCalledTimes(3);
+});
+
+it('reads again after an update that was refused', async () => {
+  const poll = deferred<RuntimeUpgrades>();
+  vi.mocked(getRuntimeUpgrades)
+    .mockResolvedValueOnce(upgrades('downloading'))
+    .mockReturnValueOnce(poll.promise)
+    .mockResolvedValue(upgrades('failed'));
+  vi.mocked(requestRuntimeUpgrade).mockRejectedValue(new Error('No such release'));
+  const { result } = show();
+  await pass(0);
+  await pass(3_000);
+  await act(async () => {
+    await expect(result.current.update('codex', '1.0.0')).rejects.toThrow('No such release');
+  });
+  expect(result.current.items?.[0].upgrade?.state).toBe('failed');
 });

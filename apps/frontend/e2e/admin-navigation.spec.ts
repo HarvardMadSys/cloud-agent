@@ -155,7 +155,7 @@ test('the sections are in named groups, and Servers keeps what its old address s
   await expect(servers).toHaveAttribute('aria-current', 'page');
   await expect(
     sections(page).getByRole('group', { name: 'Infrastructure' }).getByRole('link'),
-  ).toHaveText(['Servers', 'Sandboxes', 'Models']);
+  ).toHaveText(['Servers', 'Sandboxes', 'Agents', 'Models']);
   await expect(
     sections(page).getByRole('group', { name: 'Diagnostics' }).getByRole('link'),
   ).toHaveText(['Activity', 'Measurements', 'Database']);

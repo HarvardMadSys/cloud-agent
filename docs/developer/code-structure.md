@@ -280,7 +280,7 @@ Import each model from the module that owns it, such as
 | `weather` | The weather the mascot shows |
 | `configuration` | The admin Settings pages: every setting's place, rules and words |
 | `archive_settings`, `archive_requests`, `audit`, `config` | Archive settings, the archive requests the control plane signs for hosts, admin audit, and advertised configuration |
-| `runtime_upgrades` | Agent CLI updates started from the admin Settings page |
+| `runtime_upgrades` | Agent CLI updates started from Admin → Agents |
 | `integrations`, `mcp`, `session` | Source control, MCP selection, identity, and user preferences |
 | `teams` | Teams, members, invitations, and join requests |
 | `_host_reports`, `_prompts`, `_datetimes` | Private helpers: bounds for host and worker reports, the prompt text rule, and `UtcDatetime`, the type for a time in a request body |
