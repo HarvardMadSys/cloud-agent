@@ -25,6 +25,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerError,
 )
 from cloud_agent_host.manager_api.models import RestoreRequest
+from cloud_agent_shared.shared_protocol import LOST_RUN_CLEANUP_CAPABILITY, RUNS_NOT_ENDED
 
 pytestmark = pytest.mark.asyncio
 
@@ -383,10 +384,23 @@ async def test_a_restore_waits_for_a_run_of_any_chat_of_the_files(page: _Page) -
 async def test_a_chat_that_lost_its_session_is_told_when_its_run_has_not_ended_yet(
     page: _Page,
 ) -> None:
+    page.store.advertised_capabilities.add(LOST_RUN_CLEANUP_CAPABILITY)
     page.job["thread_sandbox"]["context_status"] = "lost"
-    page.host.answer = SandboxManagerError(409, "this waits for the workspace's runs to end")
-    refused = await page.restore()
-    assert (refused.status_code, _type(refused)) == (409, "files_in_use")
-    assert page.restores.rows == {}
+    for said, type in (
+        (RUNS_NOT_ENDED, "files_in_use"),
+        ("the sandbox has just stopped", "workspace_unavailable"),
+    ):
+        page.host.answer = SandboxManagerError(409, said)
+        refused = await page.restore()
+        assert (refused.status_code, _type(refused)) == (409, type)
+        assert page.restores.rows == {}
     page.host.answer = _DONE
+    assert (await page.restore()).status_code == 200
+
+
+async def test_a_host_that_would_leave_a_lost_run_going_restores_nothing(page: _Page) -> None:
+    page.job["thread_sandbox"]["context_status"] = "lost"
+    assert _type(await page.restore()) == "workspace_not_ready"
+    assert page.host.calls == []
+    page.job["thread_sandbox"]["context_status"] = "live"
     assert (await page.restore()).status_code == 200

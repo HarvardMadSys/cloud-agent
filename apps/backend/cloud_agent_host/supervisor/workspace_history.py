@@ -18,6 +18,7 @@ from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.member_setup.history_program import run_history
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition
+from cloud_agent_host.subscription_sign_in import member_login_dir
 from cloud_agent_host.supervisor.group_history import ToldRestores
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
@@ -28,6 +29,7 @@ from cloud_agent_host.supervisor.unresumed_writers import (
     thaw_writers,
 )
 from cloud_agent_host.workspace_history.guest_files import HistoryError
+from cloud_agent_shared.shared_protocol import RUNS_NOT_ENDED
 
 if TYPE_CHECKING:
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
@@ -340,7 +342,7 @@ class WorkspaceHistory:
         with held_still(self._state, self._lifecycle, thread_id, start_seq=start_seq) as held:
             group, container_id = held
             try:
-                self._end_commands_of_lost_runs(group)
+                self._end_lost_runs(group)
                 answer = self._program(
                     self._state.manager,
                     group.spec,
@@ -369,25 +371,29 @@ class WorkspaceHistory:
                         group.history.saved(answer["now"], group.history.uses, container_id)
         return answer
 
-    def _end_commands_of_lost_runs(self, group: _Group) -> None:
-        """End what the lost runs of the group left running, or raise.
+    def _end_lost_runs(self, group: _Group) -> None:
+        """End what the lost runs of the group left running, their CLI included, or raise.
 
-        The next start of a member's CLI ends such commands, and a lost member has none. They
-        would go on writing into the restored files. What the host runs there stays.
+        The next start of a member's CLI ends such processes, and a lost member has none. They
+        would go on writing into the restored files. The owner's open sign-ins stay.
         """
         with self._state.lock:
-            slots = [
-                member.resident_slot_id
-                for member in group.members.values()
-                if member.context_status == "lost"
+            members = [(m, m.context_status == "lost") for m in group.members.values()]
+            # A freed slot may be another chat's by now.
+            in_use = {member.resident_slot_id for member, lost in members if not lost}
+            ended = [
+                (member.resident_slot_id, member.thread_id)
+                for member, lost in members
+                if lost and member.resident_slot_id not in in_use
             ]
         manager = self._state.manager
-        for slot in slots:
-            manager.reap_after_member_cli(
+        for slot, thread_id in ended:
+            manager.reap_lost_member(
                 group.spec,
                 slot_id=slot,
                 user_uid=MEMBER_UID_BASE + slot,
                 user_gid=manager.backend.gid,
+                login_dir=member_login_dir(slot, thread_id),
             )
 
 
@@ -419,10 +425,10 @@ def held_still(
         if any(
             member.lease_token is not None
             or member.current_turn is not None
-            or member.lost_run_closes
+            or member.lost_run_closes > 0
             for member in group.members.values()
         ):
-            raise SessionBusy("this waits for the workspace's runs to end")
+            raise SessionBusy(RUNS_NOT_ENDED)
         state.join_run_locked(group, start_seq)
         hold = group.life.begin_exclusive_locked(ExclusiveHolder.HISTORY)
         group.idle_deadline = None

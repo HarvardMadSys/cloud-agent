@@ -256,7 +256,7 @@ it('names another task’s restore, and offers no change while a run goes on', a
 it('restores the files of a chat that lost its session, once its run has ended', async () => {
   const unended = 'a run on these files has not ended on the server yet';
   vi.mocked(restoreFiles)
-    .mockRejectedValueOnce(new APIError('files_in_use', `Nothing was restored: ${unended}.`, 409))
+    .mockRejectedValueOnce(new APIError('files_in_use', 'What the server says.', 409))
     .mockResolvedValueOnce(fileRestore());
   render(page({ ...SAVED, state: 'failed' }, { state: 'failed', nativeState: 'lost' }));
   fireEvent.click(action());

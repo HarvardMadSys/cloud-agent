@@ -401,6 +401,8 @@ class GroupRegistration:
             else:
                 if member.resident_slot_id != resident_slot_id:
                     raise SandboxError("member resident slot changed in place")
+                if manifest.context_status == "lost":
+                    self._release_unused_lease_locked(group, member)
                 if member.lease_token is None and member.current_turn is None:
                     self._refresh_idle_member_locked(member, manifest)
         # A stale manifest never tears down an active process.
@@ -431,6 +433,28 @@ class GroupRegistration:
             resident_slot_id=resident_slot_id,
             last_settled_job_id=manifest.last_settled_job_id,
         )
+
+    def _release_unused_lease_locked(self, group: _Group, member: _Member) -> None:
+        """Release the lease of a run that the control plane gave up before its CLI had started.
+
+        No residency names such a run, so nothing else tells this host of its end, and the lease
+        would keep the group busy while another chat uses it. A lost chat gets no later run. What
+        is still at work under the lease keeps it, as in ``_end_superseded_lease_locked``.
+        """
+        residency = member.lease_residency
+        if (
+            member.lease_token is None
+            or (residency is not None and residency[0] == member.lease_token)
+            or member.current_turn is not None
+            or member.turn_lock.locked()
+            or member.thread_id in group.operation_tokens.values()
+            or group.life.exclusive is not None
+            or group.life.start is not None
+        ):
+            return
+        member.lease_token = None
+        member.lease_owner = None
+        self._state.arm_idle_if_quiescent(group)
 
     @staticmethod
     def _refresh_idle_member_locked(member: _Member, manifest: SharedMemberManifest) -> None:

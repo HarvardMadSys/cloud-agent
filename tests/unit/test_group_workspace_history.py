@@ -14,6 +14,8 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.archive_policy import hooked_supervisor
+from tests.support.supervisor_stand_ins import StandInManager, StandInTransportFactory
 from tests.unit.test_shared_session_supervisor import _launch, _members, _question_activation, _spec
 
 from cloud_agent.schemas.file_restores import EndedFileRestore
@@ -22,6 +24,7 @@ from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
 from cloud_agent_host.drivers import CommandsLeft
 from cloud_agent_host.member_setup import history_program
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition, SessionLeaseLost
+from cloud_agent_host.subscription_sign_in import member_login_dir
 from cloud_agent_host.supervisor import group_history, workspace_history
 from cloud_agent_host.supervisor.group_history import GroupHistory
 from cloud_agent_host.supervisor.group_stop import detach_members_locked
@@ -626,13 +629,14 @@ def test_a_restore_waits_until_a_lost_run_and_its_commands_have_ended(
         restore("r1")
     chat.supervisor.abandon(_SOURCE, token, lost=True)
 
-    def reap(_spec: Any, *, slot_id: int, **_user: Any) -> None:
+    def reap(_spec: Any, *, slot_id: int, login_dir: str, **_user: Any) -> None:
         assert chat.group.life.exclusive is not None
+        assert login_dir == member_login_dir(slot_id, _SOURCE)
         order.append(f"reaped {slot_id}")
         if stuck:
             raise SandboxError("a command survived")
 
-    monkeypatch.setattr(chat.manager, "reap_after_member_cli", reap, raising=False)
+    monkeypatch.setattr(chat.manager, "reap_lost_member", reap, raising=False)
     stuck, calls = True, len(chat.program.calls)
     with pytest.raises(HistoryError) as failed:
         restore("r2")
@@ -641,6 +645,70 @@ def test_a_restore_waits_until_a_lost_run_and_its_commands_have_ended(
     stuck = False
     assert restore("r2")["now"]
     assert order == ["closed", "reaped 0", "reaped 0"]
+    # The peer has the slot by now, and what runs there is its own.
+    chat.group.members[_PEER].resident_slot_id = 0
+    assert restore("r3")["now"]
+    assert len(order) == 3
+
+
+def test_a_restore_is_refused_until_the_last_close_of_the_process_is_done(
+    chat: _Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    point = _settled(chat)
+    member = chat.group.members[_SOURCE]
+    closes = member.transport.close
+    refused: list[int] = []
+
+    def close() -> None:
+        # Another call that was closing it ends first.
+        with chat.supervisor.state.lock:
+            member.lost_run_closes += 1
+        chat.supervisor._sessions._lost_run_closed(member)
+        with pytest.raises(SessionBusy, match="runs"):
+            chat.history.restore_point(_SOURCE, point, request_id="r1", asked_at=1)
+        refused.append(member.lost_run_closes)
+        closes()
+
+    monkeypatch.setattr(member.transport, "close", close)
+    chat.supervisor.residency_lost(_SOURCE, generation=member.residency_generation)
+    assert refused == [1]
+    assert chat.history.restore_point(_SOURCE, point, request_id="r2", asked_at=2)["now"]
+
+
+def test_a_lease_taken_before_the_cli_started_ends_once_the_chat_is_known_to_be_lost() -> None:
+    supervisor = hooked_supervisor(StandInManager(), transport_factory=StandInTransportFactory())
+    lost = [replace(_members()[0], context_status="lost"), _members()[1]]
+    lease = supervisor.acquire(
+        _spec(),
+        thread_id=_SOURCE,
+        owner="attempt:1",
+        activation_generation=1,
+        has_settled_context=True,
+        manifest=_members(),
+    )
+    member = supervisor.state.members[_SOURCE].members[_SOURCE]
+    supervisor.register_manifest(_spec(), _members())
+    assert member.lease_token == lease.token
+    # Its process or its turn is being started: the attempt is still at work.
+    with member.turn_lock:
+        supervisor.register_manifest(_spec(), lost)
+        assert member.lease_token == lease.token
+    supervisor.register_manifest(_spec(), lost)
+    assert (member.lease_token, member.context_status) == (None, "lost")
+
+    # A run whose process started is ended by its residency.
+    token = supervisor.acquire(
+        _spec(),
+        thread_id=_PEER,
+        owner="attempt:2",
+        activation_generation=2,
+        has_settled_context=True,
+        manifest=lost,
+    ).token
+    launch = _launch(_PEER, native_session_id="native-peer", slot=1)
+    supervisor.ensure_resident(_PEER, token, launch)
+    supervisor.register_manifest(_spec(), [lost[0], replace(lost[1], context_status="lost")])
+    assert supervisor.state.members[_PEER].members[_PEER].lease_token == token
 
 
 @pytest.mark.parametrize("step", ["freeze", "program", "thaw"])

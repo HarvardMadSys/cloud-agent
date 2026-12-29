@@ -122,6 +122,11 @@ def _left_commands_step(user_uid: int, request: dict[str, object]) -> member_pre
     )
 
 
+def _all_but_sign_in(login_dir: str) -> dict[str, object]:
+    """The request that leaves a member only a sign-in for ``login_dir`` in the Terminal."""
+    return {"cli_closed": False, "cli_starts": True, "sign_in": f"{SIGN_IN_ENV}={login_dir}"}
+
+
 class MemberExecMixin(GuestRootExec):
     """Run bounded execs as a chat's members and fence their processes."""
 
@@ -408,7 +413,7 @@ class MemberExecMixin(GuestRootExec):
             spec,
             _left_commands_step(
                 user_uid,
-                {"cli_closed": False, "cli_starts": True, "sign_in": f"{SIGN_IN_ENV}={login_dir}"},
+                _all_but_sign_in(login_dir),
             )
             if sign_in_open
             else _reap_step(user_uid),
@@ -542,6 +547,19 @@ class MemberExecMixin(GuestRootExec):
         """
         self._validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
         step = _left_commands_step(user_uid, {"cli_closed": True})
+        member_preparation.run_member_steps(self, spec, step, user_uid=user_uid, user_gid=user_gid)
+
+    def reap_lost_member(
+        self, spec: ChatSandboxSpec, *, slot_id: int, user_uid: int, user_gid: int, login_dir: str
+    ) -> None:
+        """End every process of a member whose session is lost, but a sign-in for ``login_dir``.
+
+        That includes a CLI that outlived its close or its sandbox manager. It looks like any other
+        exec of the host's, so :meth:`reap_after_member_cli` would leave it. The caller makes sure
+        that no chat still runs in the slot.
+        """
+        self._validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
+        step = _left_commands_step(user_uid, _all_but_sign_in(login_dir))
         member_preparation.run_member_steps(self, spec, step, user_uid=user_uid, user_gid=user_gid)
 
     @staticmethod

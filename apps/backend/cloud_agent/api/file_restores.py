@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from cloud_agent.api._owner_auth import _owned_job, require_agent_owner
-from cloud_agent.api._workspace_access import _workspace_id
+from cloud_agent.api._workspace_access import _workspace_id, _workspace_not_ready
 from cloud_agent.api._workspace_repositories import require_every_repository
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require_store
 from cloud_agent.api.errors import typed_error
@@ -33,6 +33,7 @@ from cloud_agent.schemas.file_restores import (
     FileRestoreList,
     FileRestoreRequest,
 )
+from cloud_agent_shared.shared_protocol import LOST_RUN_CLEANUP_CAPABILITY, RUNS_NOT_ENDED
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import JobRow
@@ -124,10 +125,22 @@ def _outdated() -> HTTPException:
     )
 
 
+def _session_lost(job: JobRow) -> bool:
+    return (job.get("thread_sandbox") or {}).get("context_status") == "lost"
+
+
+async def _require_restorable(job: JobRow, store: SandboxRepository) -> None:
+    """Refuse a restore while the files are not ready, or that the chat's host would do unsafely."""
+    await _require_files_ready(job=job, store=store)
+    if _session_lost(job) and not await store.host_advertises(
+        host=str(job["thread_sandbox"]["host"]), capability=LOST_RUN_CLEANUP_CAPABILITY
+    ):
+        raise _workspace_not_ready()
+
+
 def _restore_error(job: JobRow, exc: SandboxManagerError) -> HTTPException:
     """A server's failure to restore, as the owner reads it."""
-    sandbox = job.get("thread_sandbox") or {}
-    if exc.status_code != 409 or sandbox.get("context_status") != "lost":
+    if exc.status_code != 409 or exc.message != RUNS_NOT_ENDED or not _session_lost(job):
         return _workspace_read_error(exc)
     # The page shows no run, and the server may not have heard yet that the lost one was given up.
     return typed_error(
@@ -212,7 +225,7 @@ async def restore_files(
         # Whatever uses the files now, and whether their server answers, does not matter to a repeat.
         return _repeated(done)
     sandbox_manager = await _owning_sandbox_manager(job_store, job)
-    await _require_files_ready(job=job, store=job_store.sandbox)
+    await _require_restorable(job, job_store.sandbox)
     sandbox_id = str(_sandbox_id(job))
     restores = job_store.file_restores
     begun = await restores.begin(

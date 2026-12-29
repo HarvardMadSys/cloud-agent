@@ -16,6 +16,7 @@ A sign-in that the owner has open in the Terminal stays too, whenever it was ope
 it on a terminal, and starts nothing else as a member that way (:func:`open_sign_ins`).
 
 Before a new CLI starts the program can end all that runs in its slot but a sign-in for its chat.
+A restore of the files does the same to a chat whose session is lost.
 
 A command outlives a CLI that is killed. Once the CLI has closed, the same program ends whatever it
 left: every process of the member that is not under an exec of the host's.

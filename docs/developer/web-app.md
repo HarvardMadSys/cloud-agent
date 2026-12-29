@@ -1649,6 +1649,12 @@ another run or restore came after it, **Retry** compares the files and sends the
 same request again, which the server does not do twice. One that changed nothing
 has no line.
 
+A task whose agent session is lost can still restore its files. The host first
+ends everything that the task's agent left running, commands in the background
+of its earlier runs included, such as a development server. A sign-in that is
+open in the Terminal stays. Until the lost run has ended on the server, the
+restore is refused (`files_in_use`) and can be tried again.
+
 After a restore, the page reads its count of changes, Changes and Files again.
 
 Sources: [`useFileRestores.ts`](../../apps/frontend/src/components/features/agents/restore/useFileRestores.ts),
@@ -1911,6 +1917,7 @@ and through later turns, until it exits or one of these ends it:
   ends the commands it left, which the end of its process alone does not. After a
   crash of the sandbox manager they can go on, also in an archived task, until
   the chat's next message or until the sandbox stops.
+- The session is lost and the task's [files are restored](#restoring-files).
 
 A process that a command detached (`&`, `nohup` or `setsid` in a call that has
 returned) ends with the turn, and so does a `Monitor`. When a command ends
