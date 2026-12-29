@@ -17,8 +17,8 @@ from cloud_agent.domain.audited_changes import (
 )
 from cloud_agent.domain.compute_forms import as_text
 from cloud_agent.domain.configuration import (
-    ChangedDestination,
     ConfigurationChanged,
+    RelatedChange,
     SavedDocument,
     SettingConflict,
     SettingRefusal,
@@ -89,6 +89,8 @@ class Document:
     #: The settings whose value is never recorded or answered, each with those that say where it
     #: is sent.
     secrets: ClassVar[Mapping[str, Collection[str]]] = {}
+    #: Whether a setting that was changed and is again what it was counts as unchanged.
+    forgives_changes_put_back: ClassVar[bool] = True
     #: What a setting that is not saved reads as in a record; without it, ``None``.
     unset: ClassVar[Mapping[str, Any]] = {}
     #: What its records are filed under, and the actions they have.
@@ -153,6 +155,10 @@ class Document:
     def seen(self, key: str, stored: Any) -> Any:
         """What an administrator sees of a stored value, ``None`` where there is none."""
         return self.unset.get(key) if stored is None else stored
+
+    def goes_with(self, key: str) -> Collection[str]:
+        """The settings that the new value of ``key`` was reviewed with: where a secret is sent."""
+        return self.secrets.get(key, ()) if key in self.after else ()
 
     def current(self, key: str) -> Any:
         """What a setting is now, saved or not."""
@@ -375,30 +381,28 @@ class _Trail:
 async def _conflicts(conn: Any, document: Document) -> list[SettingConflict]:
     """The settings of the save that somebody else changed since they were reviewed.
 
-    A setting that already is what the save makes it, or that is again what it was then, is none.
-    A secret is one as well when somebody changed where it is sent: it was entered for the place that
-    was reviewed. Without the record of every revision in between nobody can tell whether a setting
-    changed, so it counts.
+    A setting that already is what the save makes it is none, nor in most documents one that is again
+    what it was then. It is one as well when somebody changed what it was reviewed with: a secret was
+    entered for the place that it was sent to. Without the record of every revision in between nobody
+    can tell whether a setting changed, so it counts.
     """
     edit = document.edit
     if document.missing or edit.reviewed_revision is None:
         return []
-    changes = document.changes
-    # Also what a preparation filled in, which the document was reviewed without.
-    reviewed = {
-        key: edit.reviewed.get(key, edit.reviewed_revision) for key in {**edit.changes, **changes}
-    }
+    reviewed = {key: edit.reviewed.get(key, edit.reviewed_revision) for key in edit.changes}
     # The database was put back to an earlier state: these are not the values that were reviewed.
-    ahead = max((reviewed[key] for key in edit.changes), default=0) > document.revision
-    compared = list(edit.changes if ahead else changes)
+    ahead = max(reviewed.values(), default=0) > document.revision
+    changes = document.changes
+    # Not what a preparation filled in: that was no setting of the pool before.
+    compared = [key for key in edit.changes if ahead or key in changes]
     oldest = min((reviewed[key] for key in compared), default=document.revision)
     trail = await _Trail.read(conn, document, document.revision if ahead else oldest)
     conflicts = []
     for key in compared:
         told = not ahead and reviewed[key] >= trail.known_after
         change = _changed(document, key, trail, reviewed[key]) if told else None
-        destinations = _destinations(document, key, trail, reviewed[key]) if told else []
-        if not told or change or destinations:
+        related = _related(document, key, trail, reviewed[key]) if told else []
+        if not told or change or related:
             conflicts.append(
                 SettingConflict(
                     edit.document,
@@ -408,30 +412,26 @@ async def _conflicts(conn: Any, document: Document) -> list[SettingConflict]:
                     document.revision,
                     None if change is None else change.by,
                     None if change is None else change.at,
-                    destinations,
+                    **{"destinations" if key in document.secrets else "also_changed": related},
                 )
             )
     return conflicts
 
 
 def _changed(document: Document, key: str, trail: _Trail, after: int) -> _Changed | None:
-    """Who changed ``key``, unless it is as it was."""
+    """Who changed ``key``, unless it is as it was and the document takes that for unchanged."""
     change = trail.changed(key, after)
-    if change is None or key in document.secrets:
+    if change is None or key in document.secrets or not document.forgives_changes_put_back:
         return change
     was = document.seen(key, change.previous)
     return None if was == recorded_value(document.current(key)) else change
 
 
-def _destinations(
-    document: Document, key: str, trail: _Trail, after: int
-) -> list[ChangedDestination]:
-    """What somebody changed of where the secret ``key`` is sent, apart from what the save sets."""
-    if key not in document.after:
-        return []
+def _related(document: Document, key: str, trail: _Trail, after: int) -> list[RelatedChange]:
+    """What somebody changed of what ``key`` was reviewed with, apart from what the save sets."""
     found = []
-    for place in document.secrets.get(key, ()):
-        change = None if place in document.edit.changes else _changed(document, place, trail, after)
+    for other in document.goes_with(key):
+        change = None if other in document.edit.changes else _changed(document, other, trail, after)
         if change is not None:
-            found.append(ChangedDestination(place, document.now(place), change.by, change.at))
+            found.append(RelatedChange(other, document.now(other), change.by, change.at))
     return found

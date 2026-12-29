@@ -14282,51 +14282,6 @@
         "title": "ChangePasswordRequest",
         "type": "object"
       },
-      "ChangedDestination": {
-        "description": "A setting that says where a secret is sent, and that somebody else changed.",
-        "properties": {
-          "at": {
-            "format": "date-time",
-            "title": "At",
-            "type": "string"
-          },
-          "by": {
-            "title": "By",
-            "type": "string"
-          },
-          "key": {
-            "description": "In the document of the secret.",
-            "title": "Key",
-            "type": "string"
-          },
-          "value": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "boolean"
-              }
-            ],
-            "description": "What it is now: of a secret whether it is set.",
-            "title": "Value"
-          }
-        },
-        "required": [
-          "key",
-          "value",
-          "by",
-          "at"
-        ],
-        "title": "ChangedDestination",
-        "type": "object"
-      },
       "ChangedFiles": {
         "description": "Some files, by path from ``/workspace``. The count covers those not listed too.",
         "properties": {
@@ -14349,8 +14304,23 @@
         "type": "object"
       },
       "ChangedSetting": {
-        "description": "A setting of the save that somebody else changed since the review.\n\nA secret is one as well when somebody changed where it is sent.",
+        "description": "A setting of the save that somebody else changed since the review.\n\nA secret is one as well when somebody changed where it is sent, and auto-scaling that is turned\non when somebody changed any other setting of it.",
         "properties": {
+          "also_changed": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RelatedChange"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of auto-scaling that is turned on, its other settings that were changed: it is turned on with all of them. Those that the save sets itself are not among them.",
+            "title": "Also Changed"
+          },
           "at": {
             "anyOf": [
               {
@@ -14372,14 +14342,14 @@
                 "type": "null"
               }
             ],
-            "description": "Who changed it. Absent when no record says so, and for a secret that nobody changed itself.",
+            "description": "Who changed it. Absent when no record says so, and when only the settings under destinations or also_changed were changed.",
             "title": "By"
           },
           "destinations": {
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/ChangedDestination"
+                  "$ref": "#/components/schemas/RelatedChange"
                 },
                 "type": "array"
               },
@@ -14551,6 +14521,7 @@
               {
                 "maxLength": 128,
                 "minLength": 1,
+                "pattern": "^[^\\x00]*$",
                 "type": "string"
               },
               {
@@ -30656,6 +30627,51 @@
         "title": "RefusedSetting",
         "type": "object"
       },
+      "RelatedChange": {
+        "description": "A setting that somebody else changed, and that a setting of the save was reviewed with.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "key": {
+            "description": "In the same document.",
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ],
+            "description": "What it is now: of a secret whether it is set.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "value",
+          "by",
+          "at"
+        ],
+        "title": "RelatedChange",
+        "type": "object"
+      },
       "ReleaseHostDrainFenceRequest": {
         "description": "Release only the automated drain owned by this opaque token.",
         "properties": {
@@ -30792,6 +30808,7 @@
           "reason": {
             "default": "",
             "maxLength": 2000,
+            "pattern": "^[^\\x00]*$",
             "title": "Reason",
             "type": "string"
           },
@@ -33783,7 +33800,21 @@
                 "type": "boolean"
               }
             ],
+            "description": "What it is now, where default_from has a value.",
             "title": "Default"
+          },
+          "default_from": {
+            "anyOf": [
+              {
+                "const": "compute",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The document whose setting of the same key the default is. A save that changes both takes the new value. The default is stored when a save uses it, and stays then.",
+            "title": "Default From"
           },
           "description": {
             "anyOf": [
@@ -42769,6 +42800,55 @@
           }
         },
         "summary": "Set Cloudlab Autoscaling"
+      }
+    },
+    "/admin/agent/compute-autoscaling/retry": {
+      "post": {
+        "description": "Let the pool add servers again after it stopped, or waits, because servers failed.\n\n409 ``autoscaling_nothing_to_retry`` when none did, and ``autoscaling_disabled`` when the pool is\noff.",
+        "operationId": "retry_autoscaling_admin_agent_compute_autoscaling_retry_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Retry Autoscaling Admin Agent Compute Autoscaling Retry Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Autoscaling"
       }
     },
     "/admin/agent/compute-availability/cloudlab": {

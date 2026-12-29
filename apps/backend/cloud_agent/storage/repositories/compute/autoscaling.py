@@ -18,7 +18,7 @@ from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.storage._sql.admin_audit import insert_audit_row
-from cloud_agent.storage._sql.autoscaling_document import ResavedPolicy
+from cloud_agent.storage._sql.autoscaling_document import START_ANEW_SQL, ResavedPolicy
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
 from cloud_agent.storage._sql.configuration import save_documents
@@ -489,6 +489,33 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 raise StorageConflict(ConflictCode.REVISION_CONFLICT) from None
             except SettingsRefused as exc:
                 raise StorageConflict(_CONFLICTS[exc.refusals[0].reason]) from exc
+            return await self._cloudlab_autoscaling_snapshot(conn)
+
+    @override
+    async def retry_autoscaling(self, *, actor_id: str, admin_ip: str) -> dict[str, Any]:
+        async with self._pool.acquire() as conn, conn.transaction():
+            enabled = await conn.fetchval(
+                "SELECT enabled FROM agent_cloudlab_autoscaling_policy WHERE id FOR SHARE"
+            )
+            if not enabled:
+                raise StorageConflict(ConflictCode.AUTOSCALING_DISABLED)
+            decision = load_json(
+                await conn.fetchval(
+                    "SELECT last_decision FROM agent_cloudlab_autoscaling_runtime "
+                    "WHERE id FOR UPDATE"
+                )
+            )
+            failures = (decision or {}).get("failed_servers") or {}
+            if not failures.get("count") and not failures.get("failed_at"):
+                raise StorageConflict(ConflictCode.AUTOSCALING_NOTHING_TO_RETRY)
+            await conn.execute(START_ANEW_SQL)
+            await insert_audit_row(
+                conn,
+                action="agent.compute.autoscaling.retry",
+                actor_id=actor_id,
+                admin_ip=admin_ip,
+                details={"failed_servers": failures.get("count") or 0},
+            )
             return await self._cloudlab_autoscaling_snapshot(conn)
 
     async def _advance_autoscaling_runtime(

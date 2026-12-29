@@ -81,6 +81,8 @@ class Setting:
     #: description leaves out.
     search_words: str = ""
     default: SettingValue
+    #: The document whose setting of the same key is the default instead, as it is at the time.
+    default_from: Literal["compute"] | None = None
     minimum: float | None = None
     maximum: float | None = None
     #: The environment variable a first start imports the value from.
@@ -134,7 +136,9 @@ class Setting:
     @property
     def full_name(self) -> str:
         """The name with the key, for messages read away from the page: labels repeat."""
-        return f"{self.label} ({self.key})"
+        # The document that the default is from has the same key.
+        whose = " of auto-scaling" if self.default_from else ""
+        return f"{self.label}{whose} ({self.key})"
 
     @property
     def kind(self) -> SettingKind:

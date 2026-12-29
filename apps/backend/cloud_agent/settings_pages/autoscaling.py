@@ -2,12 +2,30 @@
 
 from __future__ import annotations
 
-from cloud_agent.domain.compute_forms import CHAMELEON, CLOUDLAB, POOL, POOL_PARAMETERS
+from dataclasses import replace
+
+from cloud_agent.domain.compute_forms import POOL, POOL_GROUP, POOL_PARAMETERS
 from cloud_agent.setting_definition import Setting, SettingGroup, SettingsPage
+from cloud_agent.settings_pages.servers import PAGE as SERVERS
 from cloud_agent_shared.host_settings import Consequence
 
 _CLOUDLAB = ({"provider_id": "cloudlab"},)
 _CHAMELEON = ({"provider_id": "chameleon"},)
+
+
+def _as_new_servers(provider: str, *paths: str) -> tuple[Setting, ...]:
+    """What the pool asks the provider for. The default is what new servers of that one start from."""
+    declared = {
+        setting.key: setting
+        for group in SERVERS.groups
+        for setting in group.settings
+        if isinstance(setting, Setting)
+    }
+    return tuple(
+        replace(declared[f"{provider}.{path}"], document="autoscaling", default_from="compute")
+        for path in paths
+    )
+
 
 PAGE = SettingsPage(
     key="auto-scaling",
@@ -68,7 +86,15 @@ PAGE = SettingsPage(
         SettingGroup(
             "Lease renewal",
             (
-                POOL.setting("renewal_policy.enabled", "Renew automatically", applies_to=None),
+                POOL.setting(
+                    "renewal_policy.enabled",
+                    "Renew automatically",
+                    applies_to=None,
+                    description=(
+                        "A server the pool added is not moved to a new node when its renewal is "
+                        "refused."
+                    ),
+                ),
                 POOL.setting("renewal_policy.reason", "Reason given", applies_to=None),
                 POOL.setting(
                     "renewal_policy.renew_before_seconds",
@@ -106,36 +132,9 @@ PAGE = SettingsPage(
         SettingGroup(
             "Hardware",
             (
-                CLOUDLAB.setting(
-                    "node_types",
-                    "Node types, in order",
-                    key="configuration.node_types",
-                    document="autoscaling",
-                    description="Order matters: the first type with a free node is taken.",
-                ),
-                CLOUDLAB.setting(
-                    "duration",
-                    "Lease length",
-                    key="configuration.duration",
-                    document="autoscaling",
-                    unit="hours",
-                ),
-                CLOUDLAB.setting(
-                    "ssh_username",
-                    "SSH user",
-                    key="configuration.ssh_username",
-                    document="autoscaling",
-                ),
-            ),
-        ),
-        SettingGroup(
-            "Hardware",
-            (
-                CLOUDLAB.setting(
-                    "project", "Project", key="configuration.project", document="autoscaling"
-                ),
+                *_as_new_servers("cloudlab", "node_types", "duration", "ssh_username", "project"),
                 Setting(
-                    "configuration.group",
+                    POOL_GROUP,
                     "Project group",
                     document="autoscaling",
                     default="",
@@ -147,37 +146,23 @@ PAGE = SettingsPage(
         ),
         SettingGroup(
             "Hardware",
-            tuple(
-                CHAMELEON.setting(path, label, key=f"configuration.{path}", document="autoscaling")
-                for path, label in (
-                    ("image", "Image"),
-                    ("flavor", "Flavor"),
-                    ("network", "Network"),
-                    ("public_network", "Floating IP network"),
-                )
+            _as_new_servers(
+                "chameleon",
+                "node_types",
+                "duration",
+                "ssh_username",
+                "image",
+                "flavor",
+                "network",
+                "public_network",
             ),
             when=_CHAMELEON,
         ),
         SettingGroup(
             "Template",
             (
-                CLOUDLAB.setting(
-                    "profile_project",
-                    "Template project",
-                    key="configuration.profile_project",
-                    document="autoscaling",
-                ),
-                CLOUDLAB.setting(
-                    "profile_name",
-                    "Template name",
-                    key="configuration.profile_name",
-                    document="autoscaling",
-                ),
-                CLOUDLAB.setting(
-                    "node_type_binding",
-                    "Node type parameter",
-                    key="configuration.node_type_binding",
-                    document="autoscaling",
+                *_as_new_servers(
+                    "cloudlab", "profile_project", "profile_name", "node_type_binding"
                 ),
                 Setting(
                     POOL_PARAMETERS,

@@ -229,8 +229,7 @@ server for new sandboxes), `sandbox-archive`, `compute` (the SSH key, the
 defaults of new CloudLab and Chameleon servers and the values of Server setup),
 `autoscaling` and `server` (one server's own settings and its turns at once,
 with `host`). Saving the values of Server setup starts nothing: they are what
-its next run starts from. A change of `autoscaling` is checked with its account
-and server setups first. Each names in `reviewed_revision` the revision its
+its next run starts from. Each names in `reviewed_revision` the revision its
 changes were reviewed against, and in `reviewed` that of each setting that was
 reviewed at another one, such as `{"slots": 9}`. `note` is recorded as the
 reason:
@@ -245,7 +244,8 @@ Two administrators who changed different settings both succeed. A setting that
 somebody else changed since the review is answered with
 `409 configuration_changed`, its value, who changed it and when. A secret is
 answered the same way when somebody changed where it is sent, with those
-settings under `destinations`. The audit
+settings under `destinations`, and so is auto-scaling that is turned on when any
+other setting of it was changed, with those under `also_changed`. The audit
 records of the revisions in between say so; where one is missing, every setting
 that was reviewed before it is a conflict. `422 settings_refused` names every
 setting that cannot be saved. Nothing is saved in either case. A save that
@@ -253,6 +253,14 @@ succeeds answers the settings it changed, each with its `previous` value, which
 is `null` for one that had not been saved.
 `503 settings_saved_not_loaded` means that the changes are saved, and that the
 process that answered cannot decrypt a saved secret.
+
+What auto-scaling asks its provider for is named by the provider, such as
+`cloudlab.duration`, and only the provider in use can have a value. The default
+is what a new server starts from, which `compute` has under the same name; a save
+that changes both takes the new one. Auto-scaling that is turned on stores these
+defaults and keeps them when `compute` changes later. While it is off, its
+account is checked only when that or what it is asked for changes, and a server
+setup only when it is newly chosen.
 
 `GET /admin/agent/configuration` returns the Settings pages and, for every
 document but `server`, its revision and the value of each setting, saved or

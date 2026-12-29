@@ -15,11 +15,13 @@ from annotated_types import Ge, Le, MaxLen
 from pydantic import BaseModel, ValidationError
 
 from cloud_agent.domain.compute_values import (
+    PROVIDER_DEFAULTS,
     AutomaticDeploymentSetup,
     ChameleonDefaults,
     CloudLabAutoscalingPolicy,
     CloudLabDefaults,
     UnfitValues,
+    is_kept_by_jsonb,
 )
 from cloud_agent.setting_definition import Setting
 
@@ -83,7 +85,7 @@ class SettingsForm:
             path: field for path, field in _leaves(self.model).items() if path not in self.left_out
         }
 
-    def setting(self, path: str, label: str, *, key: str = "", **words: Any) -> Setting:
+    def setting(self, path: str, label: str, **words: Any) -> Setting:
         """The declaration of one field, with the limits and the default of the model."""
         field = self.fields[path]
         limits = {type(rule): rule for rule in field.metadata}
@@ -92,7 +94,7 @@ class SettingsForm:
         lowest, highest = limits.get(Ge), limits.get(Le)
         longest = None if listed else limits.get(MaxLen)
         return Setting(
-            key or (f"{self.name}.{path}" if self.name else path),
+            f"{self.name}.{path}" if self.name else path,
             label,
             default="" if default is None else as_text(default),
             minimum=None if lowest is None else lowest.ge,
@@ -125,6 +127,13 @@ class SettingsForm:
             return dict(values), {path: refused[path] for path in refused if path in values}
         written = flattened(form.model_dump(mode="json"))
         return {path: written[path] for path in values}, {}
+
+    def in_use(self, values: Mapping[str, Any]) -> dict[str, Any]:
+        """Every value of the form by path: its default where none is saved, or it cannot be used."""
+        given = {path: values[path] for path in self.fields if values.get(path) is not None}
+        written, refused = self.check(given)
+        defaults = {path: default_of(f"{self.name}.{path}") for path in self.fields}
+        return {**defaults, **{path: written[path] for path in given if path not in refused}}
 
     def refused(self, exc: ValidationError) -> dict[str, str]:
         """Why the model refuses a value, by path: a sentence, or what is wrong with it.
@@ -168,10 +177,14 @@ POOL = SettingsForm(
             "renewal_policy.node_type_binding",
         }
     ),
+    # Servers take the setups in this order.
+    ordered=frozenset({"deployment_profiles"}),
     document="autoscaling",
 )
-#: Free values of the provider's template, which can hold a credential.
-POOL_PARAMETERS = "configuration.bindings"
+#: The settings of the pool that its provider's form of new servers does not have: free values for
+#: CloudLab's template, which can hold a credential, and a group of the project.
+POOL_PARAMETERS = "cloudlab.bindings"
+POOL_GROUP = "cloudlab.group"
 COMPUTE_FORMS = {form.name: form for form in (CLOUDLAB, CHAMELEON, SERVER_SETUP)}
 
 
@@ -210,30 +223,59 @@ def stored_value(key: str, value: Any) -> Any:
     return None if stored in ("", []) and default_of(key) in (None, "") else stored
 
 
+def provider_of(key: str) -> str | None:
+    """The provider a setting of ``autoscaling`` is for, or ``None``: the pool uses one at a time."""
+    name = key.partition(".")[0]
+    return name if name in PROVIDER_DEFAULTS else None
+
+
 def flattened_pool(policy: Mapping[str, Any]) -> dict[str, Any]:
-    """The values of an auto-scaling policy by path; a template's parameters are one value."""
-    configuration = dict(policy.get("configuration") or {})
-    parameters = configuration.pop("bindings", None)
-    flat = flattened({**policy, "configuration": configuration})
-    if parameters:
-        flat[POOL_PARAMETERS] = parameters
-    return {key: value for key, value in flat.items() if value is not None}
+    """The settings of an auto-scaling policy; what it asks its provider for is named by that one.
+
+    A template's parameters are one value.
+    """
+    provider = policy.get("provider_id") or "cloudlab"
+    flat = flattened({key: value for key, value in policy.items() if key != "configuration"})
+    flat |= {f"{provider}.{path}": of for path, of in (policy.get("configuration") or {}).items()}
+    return {key: value for key, value in flat.items() if value not in (None, {})}
+
+
+def nested_pool(values: Mapping[str, Any]) -> dict[str, Any]:
+    """The policy that :func:`flattened_pool` was made from; other providers' values are left out."""
+    provider = values.get("provider_id") or "cloudlab"
+    policy = nested({key: value for key, value in values.items() if provider_of(key) is None})
+    policy["configuration"] = {
+        key.partition(".")[2]: value
+        for key, value in values.items()
+        if provider_of(key) == provider
+    }
+    return policy
 
 
 def stored_pool_value(key: str, value: Any) -> Any:
     """A checked setting of ``autoscaling`` as it is stored; ``None`` where the text is empty."""
     if key == POOL_PARAMETERS:
-        try:
-            parameters = json.loads(value or "{}")
-        except ValueError:
-            parameters = None
-        if not isinstance(parameters, dict):
-            raise ValueError("Enter the template's parameters as a JSON object.")
-        return parameters or None
-    if key == "configuration.node_types":
-        return CLOUDLAB.stored("node_types", value) or None
+        return _parameters(value) or None
+    provider = provider_of(key)
+    if provider is not None and key != POOL_GROUP:
+        # Empty is a value of its own here: what a new server starts from may have one.
+        return COMPUTE_FORMS[provider].stored(key.partition(".")[2], value)
     if key in POOL.fields:
         value = POOL.stored(key, value)
     elif isinstance(value, str):
         value = value.strip()
     return None if value in ("", []) else value
+
+
+def _parameters(text: str) -> dict[str, Any]:
+    try:
+        parameters = json.loads(text or "{}")
+    except (ValueError, RecursionError):
+        parameters = None
+    if not isinstance(parameters, dict):
+        raise ValueError("Enter the template's parameters as a JSON object.")
+    if not is_kept_by_jsonb(parameters):
+        raise ValueError(
+            "The template's parameters have a character or a number that cannot be saved."
+        )
+    return parameters

@@ -7,16 +7,24 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
-from cloud_agent.domain.compute import ComputeRefusal
-from cloud_agent.domain.compute_forms import POOL, POOL_PARAMETERS, SSH_KEY, flattened_pool, nested
-from cloud_agent.domain.compute_values import CloudLabAutoscalingPolicy
-from cloud_agent.domain.configuration import PoolMoved, SettingRefusal
+from cloud_agent.application.compute_resources import pool_configuration
+from cloud_agent.domain.compute import ComputeRefusal, pool_checks
+from cloud_agent.domain.compute_forms import (
+    COMPUTE_FORMS,
+    POOL,
+    flattened_pool,
+    nested_pool,
+    provider_of,
+    refusal_of,
+)
+from cloud_agent.domain.compute_values import CloudLabAutoscalingPolicy, unfit_pool
+from cloud_agent.domain.configuration import PoolMoved, PreparedPool, SettingRefusal
 from cloud_agent.domain.errors import Unavailable
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.settings_pages import settings_of
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from cloud_agent.application.compute_resources import ComputeCommands
     from cloud_agent.domain.configuration import Edit, SavedDocument
@@ -24,42 +32,9 @@ if TYPE_CHECKING:
 
 #: How often a save prepares the auto-scaling policy, which others may save in between.
 _PREPARATIONS = 3
-#: Where a rule of the policy's model between several values is reported, by its words there.
-_RULES = {
-    "minimum hosts cannot exceed maximum hosts": (
-        "min_hosts",
-        "Fewest servers must not be more than Most servers.",
-    ),
-    "maximum hosts exceeds reserved deployment profiles": (
-        "deployment_profiles",
-        "Each server of the pool needs a server setup of its own.",
-    ),
-    "deployment profiles must be distinct": ("deployment_profiles", "Name each setup once."),
-    "enabled autoscaling requires capacity and a provider account": (
-        "enabled",
-        "Auto-scaling needs an account and room for one server or more.",
-    ),
-    "require horizon > renew_before > stop_new_groups >= stop_claims": (
-        "renewal_policy.renew_before_seconds",
-        "Extend by must be longer than Ask before the end, that longer than Refuse sandboxes "
-        "before the end, and that not shorter than Refuse turns before the end.",
-    ),
-    "an actual reason is required to enable automatic renewal": (
-        "renewal_policy.reason",
-        "Enter the reason given to the provider.",
-    ),
-}
-#: Where what the account or the provider's form refuses is reported.
-_REFUSED_AT = {
-    "autoscaling_connections_required": "connection_id",
-    "autoscaling_connection_unverified": "connection_id",
-    "connection_rejected": "connection_id",
-    "connection_not_found": "connection_id",
-    "connection_provider_mismatch": "connection_id",
-    "provider_unavailable": "provider_id",
-    "ssh_connection_required": "connection_id",
-    "autoscaling_profile_unavailable": "deployment_profiles",
-}
+_SETTINGS = settings_of("autoscaling")
+_EMPTY = CloudLabAutoscalingPolicy().model_dump(mode="json")
+_UNSET = flattened_pool(_EMPTY)
 
 
 async def save_with_pool(
@@ -84,85 +59,143 @@ async def with_prepared_pool(
 ) -> tuple[list[Edit], list[SettingRefusal]]:
     """The edits with the policy that a change of auto-scaling would store, and its refusals.
 
-    What was refused already is reported alone: the rest of the policy cannot be checked with it.
+    The transaction checks what the database says of it: the account, the SSH key and the setups.
+    A value that was refused already is left out, and all that is missing is told at once.
     """
-    changed = [edit for edit in edits if edit.document == "autoscaling"]
-    if not changed or any(one.document == "autoscaling" for one in refused):
-        return list(edits), []
-    [edit] = changed
-    saved = (await commands.cloudlab_autoscaling())["policy"]
-    key = next((one.changes.get(SSH_KEY) for one in edits if one.document == "compute"), None)
-    try:
-        values = _merged(saved, edit.changes, commands)
-        policy = CloudLabAutoscalingPolicy.model_validate(_policy(values, saved))
-    except ComputeRefusal as exc:
-        return list(edits), [_refusal("provider_id", str(exc))]
-    except ValidationError as exc:
-        return list(edits), [_told(path, words) for path, words in POOL.refused(exc).items()]
-    try:
-        pool = await commands.prepared_pool(policy, ssh_key=key)
-    except (ComputeRefusal, ProviderError) as exc:
-        return list(edits), [_refusal(_REFUSED_AT.get(exc.code, "enabled"), str(exc))]
-    except ValidationError as exc:
-        paths = {f"configuration.{error['loc'][0]}" for error in exc.errors() if error["loc"]}
-        return list(edits), [_told(path, "") for path in sorted(paths)]
-    return [replace(one, pool=pool) if one is edit else one for one in edits], []
-
-
-def _merged(
-    saved: Mapping[str, Any], changes: Mapping[str, Any], commands: ComputeCommands
-) -> dict[str, Any]:
-    values = {**flattened_pool(saved), **changes}
-    if values.get("provider_id") != saved["provider_id"]:
-        # The other provider's form has other fields.
-        entry = commands.registry.get(values.get("provider_id") or "cloudlab")
-        fields = {f"configuration.{field['key']}" for field in entry.fields}
-        values = {
+    changed = {
+        edit.document: {
             key: value
-            for key, value in values.items()
-            if not key.startswith("configuration.") or key in fields
+            for key, value in edit.changes.items()
+            if (edit.document, key) not in {(one.document, one.key) for one in refused}
         }
+        for edit in edits
+        if edit.document in ("autoscaling", "compute")
+    }
+    if not changed.get("autoscaling"):
+        return list(edits), []
+    [edit] = [edit for edit in edits if edit.document == "autoscaling"]
+    pool, unfit = await _prepared(changed["autoscaling"], changed.get("compute", {}), commands)
+    left_out = edit.changes.keys() - changed["autoscaling"].keys()
+    refusals = [_refusal(key, words) for key, words in unfit.items() if key not in left_out]
+    return [replace(one, pool=pool) if one is edit else one for one in edits], refusals
+
+
+async def _prepared(
+    changes: Mapping[str, Any], compute: Mapping[str, Any], commands: ComputeCommands
+) -> tuple[PreparedPool, dict[str, str]]:
+    """The policy after ``changes``, and why a setting of it cannot be saved.
+
+    ``compute`` is what the same save changes of the compute defaults.
+    """
+    saved = (await commands.cloudlab_autoscaling())["policy"]
+    # Before the values themselves, so that a save in between is noticed.
+    compute_revision = await commands.repository.compute_defaults_revision()
+    present = flattened_pool({key: saved[key] for key in _EMPTY})
+    values = {**_UNSET, **_given({**present, **changes})}
+    provider, enabled = values["provider_id"], values["enabled"]
+    if enabled:
+        defaults = await _defaults(provider, compute, commands)
+        values = {**defaults, **values}
+    policy = {**_EMPTY, **nested_pool(values)}
+    unfit = _of_another_provider(provider, changes)
+    # What a pool that is off was given before may be what it was turned off for.
+    unfit |= _unfit_hardware(provider, policy, values if enabled else changes)
+    try:
+        policy = CloudLabAutoscalingPolicy.model_validate(policy).model_dump(mode="json")
+    except ValidationError as exc:
+        unfit |= {**unfit_pool(policy), **POOL.refused(exc)}
+    if enabled or provider != saved["provider_id"]:
+        unfit |= _unfit_for_the_provider(policy, commands, complete=enabled and not unfit)
+    _, needed = pool_checks(saved, policy)
+    ready = await commands.deployment_profiles() if needed else {}
+    setups = {name: ready[name].model_dump(mode="json") for name in needed & ready.keys()}
+    return PreparedPool(saved["revision"], policy, setups, compute_revision), unfit
+
+
+def _given(values: Mapping[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in values.items() if value is not None}
 
 
-def _policy(values: Mapping[str, Any], saved: Mapping[str, Any]) -> dict[str, Any]:
-    """The policy's own form of the values; what is no setting stays as it is."""
-    parameters = values.get(POOL_PARAMETERS)
-    policy = nested(
-        {key: value for key, value in values.items() if key in _KEYS or key.startswith("conf")}
-    )
-    configuration = policy.setdefault("configuration", {})
-    if parameters:
-        configuration["bindings"] = parameters
-    if values.get("provider_id") == saved["provider_id"]:
-        # A save that only pauses the pool is told by everything else being as it was.
-        for name, value in saved["configuration"].items():
-            if value in (None, {}):
-                configuration.setdefault(name, value)
-    kept = {
-        name: saved["renewal_policy"][name]
-        for name in saved["renewal_policy"]
-        if f"renewal_policy.{name}" not in _KEYS
+async def _defaults(
+    provider: str, compute: Mapping[str, Any], commands: ComputeCommands
+) -> dict[str, Any]:
+    """What new servers of the provider start from after the save, by setting."""
+    stored = await commands.repository.provider_defaults(provider)
+    changed = {
+        key.partition(".")[2]: value
+        for key, value in compute.items()
+        if provider_of(key) == provider
     }
-    policy["renewal_policy"] = {**kept, **policy.get("renewal_policy", {})}
-    return policy
+    in_use = COMPUTE_FORMS[provider].in_use({**stored, **changed})
+    return {f"{provider}.{path}": value for path, value in in_use.items() if value != ""}
 
 
-_KEYS = settings_of("autoscaling").keys()
+def _of_another_provider(provider: str, changes: Mapping[str, Any]) -> dict[str, str]:
+    names = _SETTINGS["provider_id"].choices
+    return {
+        key: f"Only a pool of {names[other]} servers has this setting."
+        for key in _given(changes)
+        if (other := provider_of(key)) not in (None, provider)
+    }
 
 
-def _told(path: str, words: str) -> SettingRefusal:
-    """A refusal of the model at the setting that needs a change."""
-    if words in _RULES:
-        return _refusal(*_RULES[words])
-    setting = settings_of("autoscaling").get(path)
-    if setting is None:
-        return _refusal("enabled", words or "These values do not go together.")
-    return _refusal(
-        path,
-        f"{setting.full_name}: {words}." if words else f"Invalid value for {setting.full_name}.",
+def _unfit_hardware(
+    provider: str, policy: Mapping[str, Any], asked: Collection[str]
+) -> dict[str, str]:
+    """What the provider's form of new servers refuses of the settings ``asked``."""
+    form = COMPUTE_FORMS[provider]
+    configuration = policy["configuration"]
+    _, refused = form.check(
+        {path: configuration[path] for path in form.fields & configuration.keys()}
     )
+    return {
+        key: message for path, message in refused.items() if (key := f"{provider}.{path}") in asked
+    }
+
+
+def _unfit_for_the_provider(
+    policy: dict[str, Any], commands: ComputeCommands, *, complete: bool
+) -> dict[str, str]:
+    """Why the provider cannot be asked for servers; what is missing for it, all at once.
+
+    A policy that is ``complete`` otherwise gets the configuration as the provider's adapter has it.
+    """
+    provider, configuration = policy["provider_id"], policy["configuration"]
+    try:
+        entry = commands.registry.get(provider)
+        if not policy["enabled"]:
+            return {}
+        missing = {
+            (key := f"{provider}.{field['key']}"): (
+                f"{_SETTINGS[key].label}: auto-scaling needs a value."
+            )
+            for field in entry.fields
+            if field.get("required")
+            and "provision" in field.get("modes", ("provision",))
+            and not configuration.get(field["key"])
+        }
+        if missing or not complete:
+            return missing
+        if not commands.secrets.configured:
+            return {"enabled": "Save the server credential key first."}
+        # The credentials are no part of what is stored, so any name does for them.
+        config = entry.configuration(configuration, "account", "key", mode="provision")
+        validated = entry.provider.validate_config("provision", config)
+        policy["configuration"] = pool_configuration(entry, configuration, validated)
+    except ComputeRefusal as exc:
+        at = "provider_id" if exc.code == "provider_unavailable" else "enabled"
+        return {at: str(exc)}
+    except ProviderError as exc:
+        return {"enabled": f"{exc}."}
+    except ValidationError as exc:
+        refused = {f"{provider}.{error['loc'][0]}": "" for error in exc.errors() if error["loc"]}
+        return refused or {"enabled": f"{entry.label} does not take these values together."}
+    return {}
 
 
 def _refusal(key: str, message: str) -> SettingRefusal:
-    return SettingRefusal("autoscaling", None, key, message)
+    setting = _SETTINGS.get(key)
+    if setting is None:
+        # Of a value that only the pool's own form has.
+        return SettingRefusal("autoscaling", None, "enabled", message or f"{key} does not fit.")
+    return SettingRefusal("autoscaling", None, key, refusal_of(setting, message))

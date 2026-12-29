@@ -90,7 +90,7 @@ def _autoscale_gate(
         return None, None, {"action": "disabled"}, in_flight
     if active_host is not None:
         code = "placement_pinned"
-        message = "Set server placement to Automatic before enabling autoscaling."
+        message = "Set the server for new sandboxes to Any server. Until then no server is added."
     elif (failed := acquire(_NEEDS_RESOLUTION)) is not None:
         code = f"acquire_{failed['latest_acquire_state']}"
         message = (
@@ -168,8 +168,7 @@ def _without_growth(plan: _Plan, failures: Mapping[str, Any]) -> tuple[str, str,
         f"{failed_servers(failures)} servers in a row failed before they were ready, and the pool "
         "adds no more. "
         + (f"Why the last one failed: {reason}. " if reason else "")
-        + "Check its account, node types and profile at the provider. To let it try again, save "
-        "a change to its settings, or turn auto-scaling off and on."
+        + "Check its account, node types and profile at the provider, then let it try again."
     )
     if plan.action == "grow" or plan.release is not None:
         plan = _Plan({"action": "blocked", "reason": FAILED_SERVERS})

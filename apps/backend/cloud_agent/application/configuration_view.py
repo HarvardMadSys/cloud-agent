@@ -22,12 +22,13 @@ from cloud_agent.schemas.configuration import (
     SettingChange,
     SettingState,
     SetupState,
+    default_now,
 )
 from cloud_agent.setting_definition import Setting
 from cloud_agent_shared.host_settings import HostSetting
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from cloud_agent.domain.configuration import (
         CurrentDocument,
@@ -44,7 +45,11 @@ def document_states(
 
     A stored value that cannot be used says so at its setting, and the others are answered.
     """
-    return {one.document: _state(one, servers) for one in documents}
+    states: dict[DocumentName, DocumentState] = {}
+    for one in documents:
+        # A document whose values are the defaults of another one is read before it.
+        states[one.document] = _state(one, servers, states)
+    return states
 
 
 def setup_state(documents: Sequence[CurrentDocument]) -> SetupState:
@@ -54,7 +59,11 @@ def setup_state(documents: Sequence[CurrentDocument]) -> SetupState:
     return SetupState.model_validate(settings.setup_status(values))
 
 
-def _state(current: CurrentDocument, servers: Sequence[ServerReport]) -> DocumentState:
+def _state(
+    current: CurrentDocument,
+    servers: Sequence[ServerReport],
+    before: Mapping[DocumentName, DocumentState],
+) -> DocumentState:
     problems = current.problems
     values = {key: value for key, value in current.values.items() if key not in problems}
     if current.document == "application":
@@ -72,7 +81,7 @@ def _state(current: CurrentDocument, servers: Sequence[ServerReport]) -> Documen
                 problem=problems.get(key),
             )
             continue
-        value = as_text(values.get(key, setting.default))
+        value = as_text(values.get(key, default_now(setting, before)))
         using = _using(key, value, servers) if isinstance(setting, HostSetting) else None
         states[key] = SettingState(
             value=value, read_only=reason, problem=problems.get(key), servers=using
@@ -106,7 +115,7 @@ def value_now(current: CurrentDocument, key: str) -> Any:
     if key == POOL_PARAMETERS:
         # They can hold a credential, so they are recorded like one.
         return bool(current.values.get(key))
-    state = _state(current, ()).settings[key]
+    state = _state(current, (), {}).settings[key]
     return state.value if state.configured is None else state.configured
 
 

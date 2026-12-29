@@ -65,7 +65,7 @@ async def read_configuration(
     for key, value in terms_from_site_files().items():
         states["application"].settings[key] = SettingState(value=value, read_only=_SITE_FILES)
     return ConfigurationResponse(
-        pages=settings_pages(), documents=states, setup=setup_state(documents)
+        pages=settings_pages(states), documents=states, setup=setup_state(documents)
     )
 
 

@@ -22,17 +22,17 @@ from cloud_agent.domain.audit import PEOPLE
 from cloud_agent.domain.audited_changes import RecordedChange, recorded_value
 from cloud_agent.domain.compute_values import CloudLabAutoscalingPolicy
 from cloud_agent.domain.configuration import (
-    ChangedDestination,
     ConfigurationChanged,
     CurrentDocument,
     Edit,
-    PreparedPool,
     RecordedSave,
+    RelatedChange,
     SavedDocument,
     ServerReport,
     SettingConflict,
     SettingsRefused,
 )
+from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.schemas.configuration import ConfigurationChangedAnswer, SettingsRefusedAnswer
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 
@@ -127,7 +127,8 @@ def test_a_setting_says_the_revision_it_was_reviewed_at(client, repository) -> N
     assert (edit.reviewed_revision, edit.reviewed) == (4, {"max_attempts": 6})
 
 
-def test_every_published_setting_is_saved_in_its_document(client, repository) -> None:
+@pytest.mark.parametrize("provider", ["cloudlab", "chameleon"])
+def test_every_published_setting_is_saved_in_its_document(client, repository, provider) -> None:
     """One that only the older route of the application settings takes would be refused here."""
     pages = client.get(URL).json()["pages"]
     defaults: dict[str, dict[str, Any]] = {}
@@ -138,10 +139,16 @@ def test_every_published_setting_is_saved_in_its_document(client, repository) ->
     limits = {"accounts.provider_signup_per_hour": 5, "accounts.provider_signup_per_day": 20}
     assert limits.keys() < defaults["application"].keys()
     defaults["application"] |= limits
-    policy = {"policy": CloudLabAutoscalingPolicy().model_dump(mode="json")}
+    # Auto-scaling has values for the provider it uses.
+    of_another = {"cloudlab": "chameleon.", "chameleon": "cloudlab."}[provider]
+    defaults["autoscaling"] = {
+        key: value for key, value in defaults["autoscaling"].items() if of_another not in key
+    } | {"provider_id": provider}
+    policy = CloudLabAutoscalingPolicy().model_dump(mode="json")
     commands = SimpleNamespace(
-        cloudlab_autoscaling=AsyncMock(return_value=policy),
-        prepared_pool=AsyncMock(return_value=PreparedPool(0, {}, {})),
+        cloudlab_autoscaling=AsyncMock(return_value={"policy": {**policy, "revision": 1}}),
+        repository=SimpleNamespace(compute_defaults_revision=AsyncMock(return_value=1)),
+        registry=build_registry(resolver=SimpleNamespace(), transport=SimpleNamespace()),
     )
     use_services(client.app, compute_commands=commands)
 
@@ -263,7 +270,7 @@ def test_a_conflict_says_the_value_who_and_when(client, repository) -> None:
                 False,
                 12,
                 destinations=[
-                    ChangedDestination("accounts.smtp_host", "other.example.org", "Ben Holt", at)
+                    RelatedChange("accounts.smtp_host", "other.example.org", "Ben Holt", at)
                 ],
             ),
         ]

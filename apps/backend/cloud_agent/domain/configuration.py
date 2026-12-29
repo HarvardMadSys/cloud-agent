@@ -41,21 +41,23 @@ RefusalReason = Literal[
 
 @dataclass(frozen=True)
 class PreparedPool:
-    """The auto-scaling policy a save would store, checked before its transaction.
+    """The auto-scaling policy a save would store, made before its transaction.
 
-    The check reads accounts and server setups, whose credentials it may have to open, so it does
-    not run with the locks of the save in hand.
+    It reads the server setups, whose credentials it has to open, so it is not made with the locks
+    of the save in hand.
     """
 
     #: The revision of the policy it was made from.
     revision: int
     policy: Mapping[str, Any] = field(repr=False)
-    #: The server setups the policy names, as each is now.
+    #: The server setups the policy names, as each is now; without those that are not ready.
     setups: Mapping[str, Mapping[str, Any]] = field(repr=False)
+    #: The revision of the compute defaults it was filled in from, if it was.
+    compute_revision: int | None = None
 
 
 class PoolMoved(Exception):
-    """The auto-scaling policy was saved since it was prepared. Nothing was saved."""
+    """What the auto-scaling policy was made from was saved since. Nothing was saved."""
 
 
 @dataclass(frozen=True)
@@ -149,8 +151,8 @@ class SettingRefusal:
 
 
 @dataclass(frozen=True)
-class ChangedDestination:
-    """A setting that says where a secret is sent, and that somebody else changed."""
+class RelatedChange:
+    """A setting that somebody else changed, and that a setting of the save was reviewed with."""
 
     key: str
     #: What it is now; of a secret only whether it is set.
@@ -161,7 +163,7 @@ class ChangedDestination:
 
 @dataclass(frozen=True)
 class SettingConflict:
-    """A reviewed setting that somebody else changed since, or a secret that is sent elsewhere."""
+    """A reviewed setting that somebody else changed since, or what it was reviewed with."""
 
     document: DocumentName
     host: str | None
@@ -171,12 +173,14 @@ class SettingConflict:
     value: Any
     #: The revision of the document that has this value.
     revision: int
-    #: Who changed it last, and when. ``None`` where no record says so, and for a secret of which
-    #: only the destination was changed.
+    #: Who changed it last, and when. ``None`` where no record says so, and where only what it was
+    #: reviewed with was changed.
     by: str | None = None
     at: datetime | None = None
     #: Of a secret, the settings that say where it is sent and that were changed.
-    destinations: Sequence[ChangedDestination] = ()
+    destinations: Sequence[RelatedChange] = ()
+    #: Of another setting, those of the document that it goes with and that were changed.
+    also_changed: Sequence[RelatedChange] = ()
 
 
 class SettingsRefused(Refused):

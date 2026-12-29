@@ -2391,15 +2391,6 @@ export interface ApiSchemas {
     old_password?: string | null;
     phone_code?: string | null;
   };
-  /** A setting that says where a secret is sent, and that somebody else changed. */
-  ChangedDestination: {
-    at: string;
-    by: string;
-    /** In the document of the secret. */
-    key: string;
-    /** What it is now: of a secret whether it is set. */
-    value: string | number | boolean;
-  };
   /** Some files, by path from ``/workspace``. The count covers those not listed too. */
   ChangedFiles: {
     count?: number;
@@ -2408,14 +2399,17 @@ export interface ApiSchemas {
   /**
    * A setting of the save that somebody else changed since the review.
    *
-   * A secret is one as well when somebody changed where it is sent.
+   * A secret is one as well when somebody changed where it is sent, and auto-scaling that is turned
+   * on when somebody changed any other setting of it.
    */
   ChangedSetting: {
+    /** Of auto-scaling that is turned on, its other settings that were changed: it is turned on with all of them. Those that the save sets itself are not among them. */
+    also_changed?: ApiSchemas['RelatedChange'][] | null;
     at?: string | null;
-    /** Who changed it. Absent when no record says so, and for a secret that nobody changed itself. */
+    /** Who changed it. Absent when no record says so, and when only the settings under destinations or also_changed were changed. */
     by?: string | null;
     /** Of a secret, the settings that say where it is sent and that were changed. Those that the save sets itself are not among them. */
-    destinations?: ApiSchemas['ChangedDestination'][] | null;
+    destinations?: ApiSchemas['RelatedChange'][] | null;
     document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
     /** The server, for the document server. */
     host?: string | null;
@@ -5400,6 +5394,15 @@ export interface ApiSchemas {
     key: string;
     message: string;
   };
+  /** A setting that somebody else changed, and that a setting of the save was reviewed with. */
+  RelatedChange: {
+    at: string;
+    by: string;
+    /** In the same document. */
+    key: string;
+    /** What it is now: of a secret whether it is set. */
+    value: string | number | boolean;
+  };
   /** Release only the automated drain owned by this opaque token. */
   ReleaseHostDrainFenceRequest: {
     fence_token: string;
@@ -5945,7 +5948,10 @@ export interface ApiSchemas {
     /** A text of entries separated by commas. */
     comma_separated?: boolean;
     consequence?: ApiSchemas['SettingConsequence'] | null;
+    /** What it is now, where default_from has a value. */
     default: string | number | boolean;
+    /** The document whose setting of the same key the default is. A save that changes both takes the new value. The default is stored when a save uses it, and stays then. */
+    default_from?: 'compute' | null;
     description?: string | null;
     /** The settings that are stored and saved together with it. */
     document: 'application' | 'servers' | 'sandbox-archive' | 'compute' | 'autoscaling';

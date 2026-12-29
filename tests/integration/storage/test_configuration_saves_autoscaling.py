@@ -26,16 +26,31 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _URL = "/admin/agent/configuration"
 _FORM = "/admin/agent/compute-autoscaling/cloudlab"
+_PARAMETERS = "cloudlab.bindings"
 _POOL = {
     "enabled": True,
     "connection_id": "lab",
     "max_hosts": 1,
     "deployment_profiles": "route-a",
-    "configuration.project": "research",
-    "configuration.profile_project": "research",
-    "configuration.profile_name": "one-node",
-    "configuration.ssh_username": "deploy",
-    "configuration.node_types": "c6525-25g, r650",
+    "cloudlab.project": "research",
+    "cloudlab.profile_project": "research",
+    "cloudlab.profile_name": "one-node",
+    "cloudlab.ssh_username": "deploy",
+    "cloudlab.node_types": "c6525-25g, r650",
+}
+#: The same pool with its hardware and template from the defaults of new CloudLab servers.
+_FROM_THE_DEFAULTS = {
+    "enabled": True,
+    "connection_id": "lab",
+    "max_hosts": 1,
+    "deployment_profiles": "route-a",
+}
+_CLOUDLAB_DEFAULTS = {
+    "cloudlab.project": "newproj",
+    "cloudlab.duration": 8,
+    "cloudlab.profile_project": "newproj",
+    "cloudlab.profile_name": "one-node",
+    "cloudlab.ssh_username": "deploy",
 }
 
 
@@ -141,9 +156,11 @@ async def test_start_on_is_cleared_and_auto_scaling_turned_on_in_one_review(admi
     shown = await admin.shown()
     assert {key: shown[key] for key in _POOL} == _POOL
     # From the defaults of new servers, which the pool keeps from now on.
-    assert (shown["revision"], shown["configuration.duration"]) == (1, 4)
+    assert (shown["revision"], shown["cloudlab.duration"]) == (1, 4)
     form = (await admin.client.get(_FORM)).json()["policy"]
     assert form["configuration"]["node_types"] == ["c6525-25g", "r650"]
+    # What is no setting: a server of the pool registers its own host keys.
+    assert form["configuration"]["host_key_source"] == "registration"
     reserved = await admin.store.compute_resources.list_reserved_deployment_profiles()
     assert reserved == ["route-a"]
     details = json.loads(
@@ -152,7 +169,7 @@ async def test_start_on_is_cleared_and_auto_scaling_turned_on_in_one_review(admi
             "agent.compute.cloudlab_autoscaling.set",
         )
     )
-    assert details["changes"]["configuration.project"] == {"previous": None, "value": "research"}
+    assert details["changes"]["cloudlab.project"] == {"previous": None, "value": "research"}
 
 
 async def test_the_server_for_new_sandboxes_and_auto_scaling_exclude_each_other(admin):
@@ -164,7 +181,7 @@ async def test_the_server_for_new_sandboxes_and_auto_scaling_exclude_each_other(
 async def test_a_key_of_the_same_review_is_the_one_that_must_be_checked(admin):
     compute = (0, {"ssh_connection_id": "key-b"})
     refused = await admin.refused(compute=compute, autoscaling=(0, _POOL))
-    assert set(refused) == {"connection_id", "ssh_connection_id"}
+    assert set(refused) == {"ssh_connection_id"}
     await admin.db.execute("UPDATE agent_runner_policy SET compute_defaults='{}'")
     compute = (0, {"ssh_connection_id": "key-a"})
     assert (await admin.save(compute=compute, autoscaling=(0, _POOL))).status_code == 200
@@ -176,7 +193,7 @@ async def test_a_key_of_the_same_review_is_the_one_that_must_be_checked(admin):
         ({"min_hosts": 2}, "min_hosts"),
         ({"max_hosts": 2}, "deployment_profiles"),
         ({"max_hosts": 9}, "max_hosts"),
-        ({"connection_id": None}, "enabled"),
+        ({"connection_id": None}, "connection_id"),
         ({"connection_id": "chi"}, "connection_id"),
         ({"deployment_profiles": "route-a, gone"}, "deployment_profiles"),
         ({"deployment_profiles": "route-a, route-a"}, "deployment_profiles"),
@@ -185,8 +202,11 @@ async def test_a_key_of_the_same_review_is_the_one_that_must_be_checked(admin):
             {"renewal_policy.renew_before_seconds": 60},
             "renewal_policy.renew_before_seconds",
         ),
-        ({"configuration.node_types": "r650, a b"}, "configuration.node_types"),
-        ({"configuration.bindings": "[1]"}, "configuration.bindings"),
+        ({"cloudlab.node_types": "r650, a b"}, "cloudlab.node_types"),
+        ({"cloudlab.node_types": "r650, r650"}, "cloudlab.node_types"),
+        ({"cloudlab.ssh_username": "a b"}, "cloudlab.ssh_username"),
+        ({"cloudlab.node_type_binding": "1st"}, "cloudlab.node_type_binding"),
+        ({"cloudlab.bindings": "[1]"}, "cloudlab.bindings"),
         ({"sandbox_storage_path": "relative"}, "sandbox_storage_path"),
         ({"provider_id": "aws"}, "provider_id"),
     ],
@@ -223,31 +243,54 @@ async def test_only_a_change_of_the_same_setting_is_a_conflict(admin):
     assert stale.status_code == 409
 
 
-async def test_a_policy_saved_during_the_preparation_is_prepared_again(admin):
-    await admin.save(autoscaling=(0, _POOL))
-    prepared = admin.commands.prepared_pool
+def _during_the_preparation(admin, act):
+    """Do ``act`` once while a save is prepared; how often it was prepared."""
+    setups = admin.commands.deployment_profiles.return_value
     calls = 0
 
-    async def slow(policy, **more):
+    async def slow():
         nonlocal calls
         calls += 1
-        pool = await prepared(policy, **more)
         if calls == 1:
-            other = {**pool.policy, "min_hosts": 1, "cooldown_seconds": 600}
-            await admin.store.compute_resources.update_cloudlab_autoscaling(
-                expected_revision=1,
-                policy=other,
-                profile_snapshots=pool.setups,
-                actor_id="admin:ben",
-                admin_ip="192.0.2.7",
-            )
-        return pool
+            await act(setups)
+        return setups
 
-    admin.commands.prepared_pool = slow
+    admin.commands.deployment_profiles = slow
+    return lambda: calls
+
+
+async def test_a_policy_saved_during_the_preparation_is_prepared_again(admin):
+    await admin.save(autoscaling=(0, _POOL))
+    policy = (await admin.client.get(_FORM)).json()["policy"]
+    policy.pop("revision")
+
+    async def somebody_saves(setups):
+        await admin.store.compute_resources.update_cloudlab_autoscaling(
+            expected_revision=1,
+            policy={**policy, "min_hosts": 1},
+            profile_snapshots={"route-a": setups["route-a"].model_dump(mode="json")},
+            actor_id="admin:ben",
+            admin_ip="192.0.2.7",
+        )
+
+    calls = _during_the_preparation(admin, somebody_saves)
     answer = await admin.save(autoscaling=(1, {"cooldown_seconds": 60}))
     assert answer.status_code == 200, answer.text
     shown = await admin.shown()
-    assert (calls, shown["min_hosts"], shown["cooldown_seconds"]) == (2, 1, 60)
+    assert (calls(), shown["min_hosts"], shown["cooldown_seconds"]) == (2, 1, 60)
+
+
+async def test_defaults_saved_during_the_preparation_are_taken_as_well(admin):
+    assert (await admin.save(compute=(0, _CLOUDLAB_DEFAULTS))).status_code == 200
+
+    async def somebody_saves(_setups):
+        answer = await admin.save(compute=(1, {"cloudlab.project": "theirs"}))
+        assert answer.status_code == 200, answer.text
+
+    calls = _during_the_preparation(admin, somebody_saves)
+    answer = await admin.save(autoscaling=(0, _FROM_THE_DEFAULTS))
+    assert answer.status_code == 200, answer.text
+    assert (calls(), (await _configuration(admin))["project"]) == (2, "theirs")
 
 
 async def test_pausing_asks_nothing_of_the_account(admin):
@@ -320,7 +363,7 @@ async def test_the_key_and_the_account_stay_while_the_pool_is_on(admin):
     assert "ssh_connection_id" in refused
     await admin.save(autoscaling=(0, _POOL))
     assert set(await admin.refused(compute=compute)) == {"ssh_connection_id"}
-    assert set(await admin.refused(autoscaling=(1, {"connection_id": None}))) == {"enabled"}
+    assert set(await admin.refused(autoscaling=(1, {"connection_id": None}))) == {"connection_id"}
     refused = await admin.refused(autoscaling=(1, {"deployment_profiles": None}))
     assert set(refused) == {"deployment_profiles"}
     for path in (
@@ -339,8 +382,8 @@ async def test_another_provider_starts_with_its_own_fields(admin):
     changes = {
         "provider_id": "chameleon",
         "connection_id": "chi",
-        "configuration.node_types": None,
-        "configuration.ssh_username": None,
+        "cloudlab.node_types": None,
+        "cloudlab.ssh_username": None,
     }
     answer = await admin.save(autoscaling=(1, changes))
     assert answer.status_code == 200, answer.text
@@ -356,12 +399,345 @@ async def test_a_provider_this_deployment_does_not_have_is_refused(admin):
 
 
 async def test_the_parameters_of_a_template_are_not_recorded(admin):
-    await admin.save(autoscaling=(0, {**_POOL, "configuration.bindings": '{"token": "hidden"}'}))
-    assert json.loads((await admin.shown())["configuration.bindings"]) == {"token": "hidden"}
+    await admin.save(autoscaling=(0, {**_POOL, "cloudlab.bindings": '{"token": "hidden"}'}))
+    assert json.loads((await admin.shown())["cloudlab.bindings"]) == {"token": "hidden"}
     everything = (await admin.client.get(f"{_URL}/history?document=autoscaling")).json()
-    of_it = f"{_URL}/history?document=autoscaling&key=configuration.bindings"
+    of_it = f"{_URL}/history?document=autoscaling&key=cloudlab.bindings"
     [change] = (await admin.client.get(of_it)).json()["changes"]
     assert (change["secret"], change["previous"], change["value"]) == (True, False, True)
     assert (change["origin"], change["in_use"]) == ("save", True)
     assert {**change, "in_use": None} in everything["changes"]
     assert "hidden" not in json.dumps([change, everything])
+
+
+async def _configuration(admin) -> dict[str, Any]:
+    return (await admin.client.get(_FORM)).json()["policy"]["configuration"]
+
+
+async def test_the_pool_starts_from_the_defaults_of_the_same_save(admin):
+    old = {**_CLOUDLAB_DEFAULTS, "cloudlab.project": "oldproj", "cloudlab.duration": 4}
+    assert (await admin.save(compute=(0, old))).status_code == 200
+
+    changed = {"cloudlab.project": "newproj", "cloudlab.duration": 8}
+    answer = await admin.save(compute=(1, changed), autoscaling=(0, _FROM_THE_DEFAULTS))
+
+    assert answer.status_code == 200, answer.text
+    configuration = await _configuration(admin)
+    assert (configuration["project"], configuration["duration"]) == ("newproj", 8)
+
+
+async def test_the_pool_starts_from_defaults_that_the_same_save_sets_first(admin):
+    answer = await admin.save(compute=(0, _CLOUDLAB_DEFAULTS), autoscaling=(0, _FROM_THE_DEFAULTS))
+    assert answer.status_code == 200, answer.text
+    assert (await _configuration(admin))["project"] == "newproj"
+
+
+async def test_turning_on_again_after_somebody_turned_it_off_is_a_conflict(admin):
+    """The answer to the first request was lost, and the client sends it again."""
+    assert (await admin.save(autoscaling=(0, _POOL))).status_code == 200
+    # The value is as asked, so nothing is wrong.
+    assert (await admin.save(autoscaling=(0, _POOL))).status_code == 200
+    assert (await admin.save(autoscaling=(1, {"enabled": False}))).status_code == 200
+
+    answer = await admin.save(autoscaling=(0, _POOL))
+
+    assert answer.status_code == 409, answer.text
+    assert "enabled" in {one["key"] for one in answer.json()["detail"]["error"]["settings"]}
+    assert (await admin.shown())["enabled"] is False
+
+
+async def test_turning_on_is_compared_with_every_setting_of_the_pool(admin):
+    await admin.save(autoscaling=(0, {**_POOL, "enabled": False}))
+    await admin.save(autoscaling=(1, {"max_hosts": 2, "deployment_profiles": "route-a, route-b"}))
+
+    answer = await admin.save(autoscaling=(1, {"enabled": True}))
+
+    assert answer.status_code == 409, answer.text
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert (conflict["key"], conflict["value"], conflict["revision"]) == ("enabled", False, 2)
+    assert [(one["key"], one["value"], one["by"]) for one in conflict["also_changed"]] == [
+        ("max_hosts", 2, "admin:ada"),
+        ("deployment_profiles", "route-a, route-b", "admin:ada"),
+    ]
+    # Reviewed with those, and the rest stays independent.
+    body = {"document": "autoscaling", "reviewed_revision": 1, "reviewed": {"enabled": 2}}
+    changes = {"enabled": True, "cooldown_seconds": 60}
+    answer = await admin.client.put(_URL, json={"documents": [{**body, "changes": changes}]})
+    assert answer.status_code == 200, answer.text
+
+
+async def test_turning_on_with_what_somebody_else_changed_is_about_that_setting(admin):
+    await admin.save(autoscaling=(0, {**_POOL, "enabled": False}))
+    await admin.save(autoscaling=(1, {"cooldown_seconds": 900}))
+    answer = await admin.save(autoscaling=(1, {"enabled": True, "cooldown_seconds": 60}))
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert (answer.status_code, conflict["key"]) == (409, "cooldown_seconds")
+    # Off is never held up by the others.
+    await admin.save(autoscaling=(2, {"enabled": True}))
+    await admin.save(autoscaling=(3, {"cooldown_seconds": 60}))
+    assert (await admin.save(autoscaling=(3, {"enabled": False}))).status_code == 200
+
+
+_UNSTORABLE = [
+    {"token": "a\x00b"},
+    {"a\x00b": 1},
+    {"list": [{"deep": "\x00"}]},
+    {"token": "\ud800"},
+    {"number": float("nan")},
+]
+
+
+@pytest.mark.parametrize("parameters", _UNSTORABLE)
+async def test_parameters_that_cannot_be_stored_are_refused(admin, parameters):
+    assert (await admin.save(autoscaling=(0, _POOL))).status_code == 200
+    refused = await admin.refused(autoscaling=(1, {_PARAMETERS: json.dumps(parameters)}))
+    assert set(refused) == {_PARAMETERS}
+
+    policy = (await admin.client.get(_FORM)).json()["policy"]
+    policy["configuration"]["bindings"] = parameters
+    body = {"expected_revision": policy.pop("revision"), "policy": policy}
+    # As a client writes it: httpx refuses to encode some of these.
+    answer = await admin.client.put(
+        _FORM, content=json.dumps(body), headers={"content-type": "application/json"}
+    )
+    assert answer.status_code == 422, answer.text
+
+
+async def test_a_save_keeps_what_is_no_setting_and_the_parameters(admin):
+    await admin.save(autoscaling=(0, {**_POOL, _PARAMETERS: '{"nodes": 1}'}))
+    policy = (await admin.client.get(_FORM)).json()["policy"]
+    policy["renewal_policy"]["max_node_age_seconds"] = 7200
+    body = {"expected_revision": policy.pop("revision"), "policy": policy}
+    assert (await admin.client.put(_FORM, json=body)).status_code == 200
+
+    answer = await admin.save(autoscaling=(2, {"cooldown_seconds": 60}))
+
+    assert answer.status_code == 200, answer.text
+    policy = (await admin.client.get(_FORM)).json()["policy"]
+    assert policy["configuration"]["bindings"] == {"nodes": 1}
+    assert policy["renewal_policy"]["max_node_age_seconds"] == 7200
+
+
+async def _server(admin, name: str, setup: str) -> str:
+    """A server that has the setup, added by hand."""
+    return await admin.db.fetchval(
+        """INSERT INTO agent_compute_allocations
+           (id,name,provider_id,mode,management_mode,configuration,policy,observed_state,
+            deployment_profile)
+           VALUES ($1,$1,'cloudlab','provision','manage','{}','{}','ready',
+                   jsonb_build_object('id',$2::text))
+           RETURNING id""",
+        name,
+        setup,
+    )
+
+
+async def test_a_setup_of_a_server_added_by_hand_is_not_the_pools(admin):
+    await _server(admin, "alloc-hand", "route-a")
+    refused = await admin.refused(autoscaling=(0, _POOL))
+    assert refused == {"deployment_profiles": "A server you added uses the setup route-a."}
+
+
+async def test_the_setup_of_a_running_server_keeps_its_reservation(admin):
+    """Its server is described by the setup as it was when the server was added."""
+    await admin.save(autoscaling=(0, {**_POOL, "deployment_profiles": "route-a, route-b"}))
+    allocation = await _server(admin, "alloc-pool", "route-a")
+    await admin.db.execute(
+        "INSERT INTO agent_cloudlab_autoscaling_members (allocation_id,deployment_profile) "
+        "VALUES ($1,'route-a')",
+        allocation,
+    )
+    await admin.db.execute(
+        """UPDATE agent_cloudlab_autoscaling_profile_reservations
+           SET allocation_id=$1, profile_snapshot='{"id": "as it was"}'
+           WHERE deployment_profile='route-a'""",
+        allocation,
+    )
+
+    async def reservations() -> dict[str, str]:
+        rows = await admin.db.fetch(
+            "SELECT deployment_profile, profile_snapshot ->> 'id' AS snapshot "
+            "FROM agent_cloudlab_autoscaling_profile_reservations"
+        )
+        return {row["deployment_profile"]: row["snapshot"] for row in rows}
+
+    await admin.save(autoscaling=(1, {"cooldown_seconds": 60}))
+    assert await reservations() == {"route-a": "as it was", "route-b": "route-b"}
+    await admin.save(autoscaling=(2, {"deployment_profiles": "route-b"}))
+    assert await reservations() == {"route-a": "as it was", "route-b": "route-b"}
+    await admin.save(autoscaling=(3, {"deployment_profiles": "route-a"}))
+    assert await reservations() == {"route-a": "as it was"}
+
+
+async def test_all_that_is_missing_is_told_at_once_each_at_its_setting(admin):
+    await admin.db.execute("UPDATE agent_runner_policy SET compute_defaults='{}'")
+
+    refused = await admin.refused(autoscaling=(0, {"enabled": True}))
+
+    assert set(refused) == {
+        "connection_id",
+        "max_hosts",
+        "deployment_profiles",
+        "ssh_connection_id",
+        "cloudlab.project",
+        "cloudlab.profile_project",
+        "cloudlab.profile_name",
+        "cloudlab.ssh_username",
+    }
+    assert refused["connection_id"] == "Choose the account that auto-scaling uses."
+    assert refused["cloudlab.project"] == "Project: auto-scaling needs a value."
+    assert refused["ssh_connection_id"] == (
+        "Choose the SSH key of new servers. Auto-scaling signs in with it."
+    )
+    # A value that does not fit is told beside what is missing.
+    refused = await admin.refused(autoscaling=(0, {"enabled": True, "cloudlab.duration": 999}))
+    assert {"cloudlab.duration", "connection_id", "ssh_connection_id"} <= set(refused)
+
+
+async def test_an_ssh_key_that_is_not_checked_is_told_at_the_key(admin):
+    await admin.db.execute(
+        """UPDATE agent_runner_policy SET compute_defaults='{"ssh_connection_id": "key-b"}'"""
+    )
+    answer = await admin.save(autoscaling=(0, _POOL))
+    [refusal] = answer.json()["detail"]["error"]["settings"]
+    assert (refusal["document"], refusal["key"]) == ("compute", "ssh_connection_id")
+
+
+@pytest.mark.parametrize("provider", ["cloudlab", "chameleon"])
+async def test_the_default_that_is_shown_is_the_one_that_is_used(admin, provider):
+    """Also for a provider that is only chosen in the save, so for both at any time."""
+    defaults = {
+        "cloudlab": {**_CLOUDLAB_DEFAULTS, "cloudlab.duration": 168},
+        "chameleon": {"chameleon.duration": 30, "chameleon.ssh_username": "cc-user"},
+    }
+    saved = {**defaults["cloudlab"], **defaults["chameleon"]}
+    assert (await admin.save(compute=(0, saved))).status_code == 200
+    answer = (await admin.client.get(_URL)).json()
+    declared = {
+        setting["key"]: setting
+        for page in answer["pages"]
+        for group in page["groups"]
+        for setting in group["settings"]
+        if setting["document"] == "autoscaling" and setting["key"].startswith(f"{provider}.")
+    }
+    values = answer["documents"]["autoscaling"]["settings"]
+    shown = {key: one["default"] for key, one in declared.items() if one.get("default_from")}
+    assert defaults[provider].items() <= shown.items()
+    assert {key: values[key]["value"] for key in shown} == shown
+
+    account = {"cloudlab": "lab", "chameleon": "chi"}[provider]
+    pool = {**_FROM_THE_DEFAULTS, "provider_id": provider, "connection_id": account}
+    answer = await admin.save(autoscaling=(0, pool))
+
+    assert answer.status_code == 200, answer.text
+    used = await admin.shown()
+    assert {key: used[key] for key in shown} == shown
+
+    # What was reviewed stays, and null takes the default of the time.
+    changes = {f"{provider}.duration": 24, f"{provider}.ssh_username": "other"}
+    assert (await admin.save(compute=(1, changes))).status_code == 200
+    assert (await admin.shown())[f"{provider}.duration"] == shown[f"{provider}.duration"]
+    answer = await admin.save(autoscaling=(1, {f"{provider}.duration": None}))
+    assert answer.status_code == 200, answer.text
+    used = await admin.shown()
+    assert used[f"{provider}.duration"] == 24
+    assert used[f"{provider}.ssh_username"] == shown[f"{provider}.ssh_username"]
+
+
+async def test_the_other_provider_takes_nothing_from_the_one_before(admin):
+    ours = {**_POOL, "cloudlab.duration": 100, "cloudlab.node_types": "c6525-25g"}
+    assert (await admin.save(autoscaling=(0, ours))).status_code == 200
+    shown = await admin.shown()
+
+    answer = await admin.save(autoscaling=(1, {"provider_id": "chameleon", "connection_id": "chi"}))
+
+    assert answer.status_code == 200, answer.text
+    configuration = await _configuration(admin)
+    assert configuration["duration"] == shown["chameleon.duration"] != 100
+    assert configuration["node_types"] == shown["chameleon.node_types"].split(", ")
+    assert configuration["ssh_username"] == shown["chameleon.ssh_username"] != "deploy"
+    # And back: nothing is left of what CloudLab was asked for before.
+    answer = await admin.save(
+        autoscaling=(
+            2,
+            {"provider_id": "cloudlab", "connection_id": "lab", "cloudlab.duration": 5},
+        )
+    )
+    assert {one["key"] for one in answer.json()["detail"]["error"]["settings"]} == {
+        "cloudlab.project",
+        "cloudlab.profile_project",
+        "cloudlab.profile_name",
+        "cloudlab.ssh_username",
+    }
+
+
+async def test_a_value_for_the_provider_that_is_not_used_is_refused(admin):
+    refused = await admin.refused(autoscaling=(0, {**_POOL, "chameleon.duration": 5}))
+    assert refused == {"chameleon.duration": "Only a pool of Chameleon servers has this setting."}
+    answer = await admin.save(autoscaling=(0, {**_POOL, "chameleon.duration": None}))
+    assert answer.status_code == 200, answer.text
+
+
+async def test_turned_on_with_an_empty_list_of_node_types(admin):
+    """Empty lets the template choose. The default is a list."""
+    answer = await admin.save(autoscaling=(0, {**_POOL, "cloudlab.node_types": ""}))
+    assert answer.status_code == 200, answer.text
+    assert (await _configuration(admin))["node_types"] == []
+
+
+_RETRY = "/admin/agent/compute-autoscaling/retry"
+
+
+async def _failed(admin, **more: Any) -> None:
+    failures = {"count": 3, "unplaced": 0, "reason": "It did not boot.", "failed_at": None, **more}
+    await admin.db.execute(
+        """UPDATE agent_cloudlab_autoscaling_runtime
+           SET last_decision=$1::jsonb,blocker_code='failed_servers',blocker_message='Stopped.',
+               cooldown_until=NOW()+INTERVAL '1 hour'""",
+        json.dumps({"action": "blocked", "failed_servers": failures}),
+    )
+
+
+async def test_the_pool_tries_again_what_it_gave_up_on(admin):
+    await admin.save(autoscaling=(0, _POOL))
+    before = (await admin.client.get(_FORM)).json()
+    await _failed(admin)
+
+    answer = await admin.client.post(_RETRY)
+
+    assert answer.status_code == 200, answer.text
+    runtime = answer.json()["runtime"]
+    assert runtime["generation"] == before["runtime"]["generation"] + 1
+    assert (runtime["blocker_code"], runtime["cooldown_until"]) == (None, None)
+    assert runtime["last_decision"]["failed_servers"]["count"] == 0
+    # The settings are as they were.
+    assert answer.json()["policy"] == before["policy"]
+    row = await admin.db.fetchrow(
+        "SELECT actor_id, details::text AS details FROM agent_admin_audit_log WHERE action=$1",
+        "agent.compute.autoscaling.retry",
+    )
+    assert (row["actor_id"], json.loads(row["details"])) == ("admin:ada", {"failed_servers": 3})
+
+    again = await admin.client.post(_RETRY)
+    assert again.status_code == 409
+    assert again.json()["detail"]["code"] == "autoscaling_nothing_to_retry"
+
+
+async def test_a_change_of_the_settings_lets_the_pool_try_again(admin):
+    await admin.save(autoscaling=(0, _POOL))
+    await _failed(admin)
+    assert (await admin.save(autoscaling=(1, {"cooldown_seconds": 60}))).status_code == 200
+    runtime = (await admin.client.get(_FORM)).json()["runtime"]
+    assert (runtime["blocker_code"], runtime["cooldown_until"]) == (None, None)
+    assert runtime["last_decision"]["failed_servers"]["count"] == 0
+
+
+async def test_the_wait_after_a_failure_ends_too(admin):
+    await admin.save(autoscaling=(0, _POOL))
+    await _failed(admin, count=0, unplaced=4, failed_at="2026-12-29T10:00:00+00:00")
+    assert (await admin.client.post(_RETRY)).status_code == 200
+
+
+async def test_a_pool_that_is_off_tries_nothing_again(admin):
+    answer = await admin.client.post(_RETRY)
+    assert (answer.status_code, answer.json()["detail"]["code"]) == (409, "autoscaling_disabled")

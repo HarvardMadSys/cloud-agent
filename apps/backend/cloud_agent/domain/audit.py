@@ -198,6 +198,10 @@ _DECLARED: tuple[AuditAction, ...] = (
     _compute("allocation.extend", "compute_server", "allocation_id", correlated=True),
     _compute("allocation.rotate", "compute_server", "allocation_id", correlated=True),
     _compute("allocation.retire", "compute_server", "allocation_id", correlated=True),
+    # The pool has no record of its own to name.
+    AuditAction(
+        "agent.compute.autoscaling.retry", "servers", "setting", fixed_target="cloudlab_autoscaling"
+    ),
     _compute("operation.retry", "compute_operation", "operation_id", correlated=True),
     _compute("operation.cancel", "compute_operation", "operation_id", correlated=True),
     _compute("operation.resolve", "compute_operation", "operation_id", correlated=True),
@@ -327,6 +331,7 @@ ROUTINE_ACTIONS: tuple[str, ...] = (
     "agent.compute.profile.remove",
     "agent.compute.server.preflight",
     "agent.compute.operation.retry",
+    "agent.compute.autoscaling.retry",
     "agent.compute.operation.cancel",
     "agent.compute.operation.resolve",
     "agent.compute.operation.confirm_absent",

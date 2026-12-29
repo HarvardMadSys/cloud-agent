@@ -982,15 +982,20 @@ def validate_sandbox_storage_path(value: str) -> str:
 def pool_checks(
     current: Mapping[str, Any], policy: Mapping[str, Any]
 ) -> tuple[bool, frozenset[str]]:
-    """What a save of the auto-scaling policy asks for: a usable account and SSH key, and which setups.
+    """What a save of the auto-scaling policy asks for: a usable account, and which setups.
 
     A pool that is on needs all of them. One that is off adds no server, so only what the save newly
     chooses is checked: what cannot be used any more may be why the pool is turned off.
     """
     if policy["enabled"]:
         return True, frozenset(policy["deployment_profiles"])
-    chosen = any(
-        current[key] != policy[key] for key in ("provider_id", "connection_id", "configuration")
+    # A field that is empty is the same as none.
+    asked, before = (
+        {key: value for key, value in one["configuration"].items() if value not in (None, {})}
+        for one in (policy, current)
+    )
+    chosen = asked != before or any(
+        current[key] != policy[key] for key in ("provider_id", "connection_id")
     )
     return chosen, frozenset(policy["deployment_profiles"]) - frozenset(
         current["deployment_profiles"]
