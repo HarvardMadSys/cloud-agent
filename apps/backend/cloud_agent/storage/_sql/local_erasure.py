@@ -386,11 +386,27 @@ async def erase_owner_rows(conn: Any, account_id: str) -> dict[str, int]:
         "SELECT id FROM agent_projects WHERE user_id = $1 ORDER BY id FOR NO KEY UPDATE",
         account_id,
     )
+    # The Forks before their conversations, as their reaper takes them: closing the account leaves
+    # one that its host never answered in progress.
+    await conn.execute(
+        "SELECT id FROM agent_session_forks WHERE user_id = $1 ORDER BY id FOR NO KEY UPDATE",
+        account_id,
+    )
     # Deleting a turn writes its conversation's activity time, and the walk
     # reaches the turns before the conversations: take the conversations
     # first, in id order, as every writer of a turn does.
     await conn.execute(
         "SELECT id FROM agent_threads WHERE user_id = $1 ORDER BY id FOR UPDATE", account_id
+    )
+    # Then the memberships and the groups. The walk would lock both in the order of its plans, and
+    # some groups before their memberships.
+    await conn.execute(
+        "SELECT thread_id FROM agent_thread_sandbox_memberships WHERE user_id = $1 "
+        "ORDER BY thread_id FOR UPDATE",
+        account_id,
+    )
+    await conn.execute(
+        "SELECT id FROM agent_sandboxes WHERE user_id = $1 ORDER BY id FOR UPDATE", account_id
     )
     for table in THREAD_KEYED_TABLES:
         await _delete(

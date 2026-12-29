@@ -138,12 +138,6 @@ waits for the group, so both take the queued turns ``NOWAIT`` after the group,
 and give way to the claim when they cannot have them
 (``try_lock_queued_turns``).
 
-Three writes of several groups do not take them in id order yet, because one
-statement locks them in whatever order its plan scans them: handing on the
-stopped groups of a machine that its provider ended
-(``release_terminated_groups``), handing on those of hosts that were already
-revoked (``release_late_covered_sandboxes``), and the erasure of an account.
-
 A cycle is fixed by fixing the order. An event append, whose loss its runner
 takes for a lost turn, is also run again when Postgres aborts it as a
 deadlock's victim; see :mod:`cloud_agent.storage.deadlocks`.
