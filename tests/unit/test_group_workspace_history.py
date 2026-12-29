@@ -675,6 +675,26 @@ def test_a_restore_is_refused_until_the_last_close_of_the_process_is_done(
     assert chat.history.restore_point(_SOURCE, point, request_id="r2", asked_at=2)["now"]
 
 
+def test_what_a_run_wrote_before_it_was_given_up_is_in_the_next_point(chat: _Chat) -> None:
+    chat.point()
+    chat.settle()
+    chat.until_saved()
+    chat.turns += 1
+    # The peer's workspace is prepared, and its run ends before it asks for a point.
+    chat.supervisor.acquire(
+        _spec(),
+        thread_id=_PEER,
+        owner=f"attempt:{chat.turns}",
+        activation_generation=chat.turns,
+        has_settled_context=True,
+        manifest=_members(),
+    )
+    lost = [_members()[0], replace(_members()[1], context_status="lost")]
+    chat.supervisor.register_manifest(_spec(), lost)
+    assert chat.group.members[_PEER].lease_token is None
+    assert chat.point(token=chat.acquire())["point"] == "point-3"
+
+
 def test_a_lease_taken_before_the_cli_started_ends_once_the_chat_is_known_to_be_lost() -> None:
     supervisor = hooked_supervisor(StandInManager(), transport_factory=StandInTransportFactory())
     lost = [replace(_members()[0], context_status="lost"), _members()[1]]

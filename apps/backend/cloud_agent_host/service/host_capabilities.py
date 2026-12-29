@@ -144,8 +144,8 @@ def claim_attestation(
 ) -> dict[str, Any]:
     """Build the exact-replica proof required for every claim.
 
-    ``host_settings`` are what a turn claimed now would be handed. With ``storage_low`` the
-    claim asks only for turns of sandboxes this host already holds.
+    ``host_settings`` are what a turn claimed now would be handed. With ``storage_low``, which
+    also stands for low memory, the claim asks only for turns of sandboxes this host already holds.
     """
     stamp = backend.version_stamp()
     stamp["runner_capabilities"] = _environment_host_capabilities(backend, stamp)

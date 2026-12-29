@@ -170,21 +170,22 @@ class MemberSessions:
         """
         facts = SandboxActionFacts()
         try:
-            return self._acquire(
-                spec,
-                thread_id=thread_id,
-                owner=owner,
-                activation_generation=activation_generation,
-                has_settled_context=has_settled_context,
-                manifest=manifest,
-                facts=facts,
-                expected_container_id=expected_container_id,
-                profiling=profiling,
-                start_seq=start_seq,
-                restore=restore,
-                environment_snapshot=environment_snapshot,
-                wait_until=wait_until,
-            )
+            with self._state.admitting(spec.sandbox_id):
+                return self._acquire(
+                    spec,
+                    thread_id=thread_id,
+                    owner=owner,
+                    activation_generation=activation_generation,
+                    has_settled_context=has_settled_context,
+                    manifest=manifest,
+                    facts=facts,
+                    expected_container_id=expected_container_id,
+                    profiling=profiling,
+                    start_seq=start_seq,
+                    restore=restore,
+                    environment_snapshot=environment_snapshot,
+                    wait_until=wait_until,
+                )
         except (SessionBusy, SessionLeaseLost) as exc:
             exc.container_action = (
                 CONTAINER_ACTION_NONE

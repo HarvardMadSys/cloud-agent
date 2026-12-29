@@ -6,9 +6,11 @@ their results are revalidated under it.
 
 from __future__ import annotations
 
+import contextlib
 import secrets
 import threading
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Final
@@ -34,7 +36,7 @@ from cloud_agent_host.supervisor.group_lifecycle_state import GroupLifecycleStat
 
 if TYPE_CHECKING:
     import builtins
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from cloud_agent_host.drivers import DialectRuntime, HarnessTurn, PendingInput
     from cloud_agent_host.observe.guest_observer import GuestObserverCursor
@@ -259,6 +261,8 @@ class _Group:
     #: The lifecycle generation of the last admission proof, and when it began.
     network_proof: tuple[int, float] | None = None
     idle_deadline: float | None = None
+    #: The last activity ``idle_deadline`` was armed from.
+    idle_since: float = 0.0
     #: What a freeze stopped and nothing has resumed yet; settled before anything else runs here.
     unresumed_writers: UnresumedWriters | None = None
     fork_mutex: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -331,6 +335,8 @@ class SharedSessionState:
         self.members: dict[str, _Group] = {}
         #: Sandboxes a registration is creating outside the lock: their admission barrier.
         self.creating: set[str] = set()
+        #: How many requests are being admitted to each sandbox (:meth:`admitting`).
+        self._admissions: Counter[str] = Counter()
         self.held_inputs: dict[str, list[_HeldInput]] = {}
         self.lock = threading.RLock()
         self.condition = threading.Condition(self.lock)
@@ -344,6 +350,27 @@ class SharedSessionState:
     def new_lifecycle(self, *, sealed_seq: int | None) -> GroupLifecycleState:
         """The lifecycle of a group this supervisor starts tracking, sealed at ``sealed_seq``."""
         return GroupLifecycleState(self.condition, run=RunLabel(sealed_seq=sealed_seq))
+
+    @contextlib.contextmanager
+    def admitting(self, sandbox_id: str) -> Iterator[None]:
+        """Keep a sandbox from being stopped as idle while a request is admitted to it.
+
+        The request starts and proves the sandbox without the lock, and only then takes what
+        holds the group: its lease, its token or the exclusive workspace.
+        """
+        with self.lock:
+            self._admissions[sandbox_id] += 1
+        try:
+            yield
+        finally:
+            with self.lock:
+                self._admissions[sandbox_id] -= 1
+                if not self._admissions[sandbox_id]:
+                    del self._admissions[sandbox_id]
+
+    def is_admitting_locked(self, group: _Group) -> bool:
+        """Whether a request is being admitted to ``group``."""
+        return group.spec.sandbox_id in self._admissions
 
     def holds_locked(self, group: _Group, member: _Member) -> bool:
         """Whether ``member`` is still exactly the one its thread has in ``group``."""
@@ -545,6 +572,7 @@ class SharedSessionState:
             and not group.life.start_completion_pending
         ):
             idle_from = self.clock() if last_activity is None else last_activity
+            group.idle_since = idle_from
             group.idle_deadline = idle_from + self.idle_timeout_s
         else:
             group.idle_deadline = None

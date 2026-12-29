@@ -1339,13 +1339,20 @@ class PostgresSessionForkRepository(SessionForkRepository):
             # From the native settlement, not the job's final state: a lease may expire between the
             # two, and later turns must still resolve to the provider's ordinal.
             result["source_native_turn_no"] = int(source["native_turn_no"] or 0)
-            # Whether a run was cut short, whose prompt the history may lack.
-            result["interrupted_run"] = await conn.fetchval(
-                "SELECT EXISTS (SELECT 1 FROM agent_jobs "
-                "WHERE thread_id = $1 AND POSITION($2 IN detail) > 0)",
+            # The runs that were cut short, up to this turn and after it: the history may lack
+            # their prompts. One without a number is in neither count, and no less a reason to count.
+            interrupted = await conn.fetchrow(
+                """
+                SELECT COUNT(*) > 0 AS interrupted_run,
+                       COUNT(*) FILTER (WHERE native_turn_no <= $3) AS interrupted_to,
+                       COUNT(*) FILTER (WHERE native_turn_no > $3) AS interrupted_after
+                FROM agent_jobs WHERE thread_id = $1 AND POSITION($2 IN detail) > 0
+                """,
                 operation["source_thread_id"],
                 RUN_INTERRUPTED,
+                result["source_native_turn_no"],
             )
+            result.update(interrupted)
             # The CLI's history has to hold as many prompts, or the number finds another turn.
             result["latest_native_turn_no"] = await conn.fetchval(
                 "SELECT COALESCE(MAX(native_turn_no), 0) FROM agent_jobs WHERE thread_id = $1",

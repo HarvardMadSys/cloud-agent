@@ -453,6 +453,8 @@ class GroupRegistration:
         ):
             return
         member.lease_token = None
+        # The run may have changed the workspace while it was prepared.
+        group.history.use()
         member.lease_owner = None
         self._state.arm_idle_if_quiescent(group)
 
