@@ -1252,9 +1252,29 @@ input `prompt_tokens`, which was `normalized_input_tokens`. `GET
 /v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the
 cache hit ratio and the output rate.
 
+### The control plane decides whether a turn is tried again
+
+A host that could not start a turn now asks the control plane whether the turn
+[goes back to the queue](runner-lease-troubleshooting.md#whether-a-turn-that-could-not-start-is-tried-again),
+with `POST /v1/agent/worker/jobs/<job>/start-failed`. Before, the host decided. How
+often a turn is tried and how long it waits stay the same, and there is no
+migration.
+
+Hosts and the control plane can be updated in either order. A host of the release
+before does not ask. It decides by `attempt_no`, `unserved_attempts` and
+`unserved_seconds` of its claim, and its release names the wait in
+`retry_after_seconds`, which the control plane still follows. A control plane of
+the release before answers the question with 404, and the host then decides by the
+same rules (`turn/earlier_retry_rules.py`).
+
+The release after this one can drop that module, `unserved_attempts`,
+`unserved_seconds` and `retry_after_seconds`. Before it is deployed, every host has
+to run this release. An older one would return a turn to the queue for as long as
+its sandbox manager is away, without an end.
+
 ### Startups are read through indexes
 
-`0203_startup_indexes` adds an index on `agent_attempts` and two partial ones on
+`0204_startup_indexes` adds an index on `agent_attempts` and two partial ones on
 `agent_spans`, by which the admin routes find the startups of a period and their
 stages. It changes no row. Every index is built `CONCURRENTLY`: writes go on, and
 each build waits for the transactions already running to finish. The two on

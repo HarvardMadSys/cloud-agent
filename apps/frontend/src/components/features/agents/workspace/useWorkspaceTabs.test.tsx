@@ -41,6 +41,16 @@ it('opens with no side chat, numbers the tabs the + button creates and pins each
   expect(result.current.chats.at(-1)?.anchor).toEqual({ jobId: 'main-2', sandboxId: 'group' });
 });
 
+it('keeps a side chat that is added and then selected before the page is drawn again', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('owner', source, [row]));
+  act(() => {
+    const { add, select } = result.current;
+    select(add());
+  });
+  expect(result.current.chats).toHaveLength(1);
+  expect(result.current.selected).toBe(result.current.chats[0].id);
+});
+
 it('opens a side chat that is known already once, and then only shows it', () => {
   const { result } = renderHook(() => useWorkspaceTabs('owner', source, [row]));
   const known = {

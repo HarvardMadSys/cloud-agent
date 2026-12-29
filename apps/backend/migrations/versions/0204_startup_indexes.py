@@ -20,16 +20,16 @@ the migration again drops it and builds it again. That control plane serves on t
 
 The downgrade drops the three, and refuses nothing.
 
-Revision ID: 0203_startup_indexes
-Revises: 0202_attempt_totals
+Revision ID: 0204_startup_indexes
+Revises: 0203_linked_model_accounts
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0203_startup_indexes"
-down_revision = "0202_attempt_totals"
+revision = "0204_startup_indexes"
+down_revision = "0203_linked_model_accounts"
 branch_labels = None
 depends_on = None
 

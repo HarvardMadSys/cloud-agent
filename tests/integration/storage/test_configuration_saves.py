@@ -531,6 +531,197 @@ async def test_null_returns_each_document_to_its_default(saves):
     assert await saves.db.fetchval("SELECT active_host FROM agent_runner_policy") is None
 
 
+async def test_the_history_of_a_setting_is_read_from_the_records(saves):
+    await saves.save(_application(1, apps=7, name="Example"), note="Course week")
+    await saves.save(_servers(0, active_host="birch", sandbox_memory_mib=1024))
+    await saves.save(_application(2, name="Theirs", serper_api_key="hidden"), by=_BEN)
+    await saves.hosts.set_active_runner_host(host="cedar", **BY_ADMIN)
+    await saves.hosts.set_host_slots_desired(host="cedar", slots=8, **BY_ADMIN)
+    read = saves.store.configuration.history
+
+    names = await read(place=("application", None), key="site.app_name", limit=10)
+    assert [(one.revision, one.by, one.note) for one in names] == [
+        (3, "admin:ben", None),
+        (2, "admin:ada", "Course week"),
+    ]
+    assert [
+        (change.previous, change.value)
+        for save in names
+        for change in save.changes
+        if change.key == "site.app_name"
+    ] == [("Example", "Theirs"), (settings.SETTINGS_BY_KEY["site.app_name"].default, "Example")]
+    [hidden] = [one for one in names[0].changes if one.key == "serper_api_key"]
+    assert (hidden.secret, hidden.previous, hidden.value) == (True, False, True)
+
+    chosen = await read(place=("servers", None), key="active_host", limit=10)
+    assert [one.revision for one in chosen] == [2, 1]
+    every = await read(limit=10)
+    assert [(one.document, one.host) for one in every] == [
+        ("server", "cedar"),
+        ("servers", None),
+        ("application", None),
+        ("servers", None),
+        ("application", None),
+    ]
+    assert await read(before_id=every[1].id, limit=2) == every[2:4]
+
+
+async def test_the_history_of_a_server_added_again_starts_anew(saves):
+    await saves.hosts.set_host_slots_desired(host="cedar", slots=8, **BY_ADMIN)
+    await _remove_and_add(saves, "cedar")
+    await saves.hosts.set_host_slots_desired(host="cedar", slots=6, **BY_ADMIN)
+    [save] = await saves.store.configuration.history(place=("server", "cedar"), limit=10)
+    assert [change.value for change in save.changes] == [6]
+
+
+async def _live_record(saves, action: str, details: dict, target=("setting", "x")) -> None:
+    """As the release before the audited saves wrote it."""
+    await saves.db.execute(
+        """INSERT INTO agent_admin_audit_log
+               (action, actor_id, admin_ip, target_type, target_id, details, success, outcome)
+           VALUES ($1, 'admin:ada', '192.0.2.1', $2, $3, $4::jsonb, TRUE, 'applied')""",
+        action,
+        *target,
+        json.dumps(details),
+    )
+
+
+async def test_the_records_of_the_live_release_keep_their_values(saves):
+    policy = {
+        "enabled": True,
+        "s3_uri": "s3://first-archives/cloud-agent/sandbox",
+        "region": "us-east-1",
+        "aws_secret_access_key_configured": True,
+    }
+    moved = {**policy, "s3_uri": "s3://second-archives/cloud-agent/sandbox"}
+    archive = "agent.sandbox_archive_settings.set"
+    for number, (old, new) in enumerate([(policy, moved), (moved, moved)]):
+        await _live_record(
+            saves,
+            archive,
+            {
+                "old_revision": number,
+                "new_revision": number + 1,
+                "old_settings": old,
+                "new_settings": new,
+            },
+            ("setting", "sandbox_archive"),
+        )
+    limits, cedar = ("setting", "host_defaults"), ("host", "cedar")
+    values = {"agent_timeout_s": 7200, "lease_ttl_s": None}
+    old = {"agent_timeout_s": 1800, "lease_ttl_s": None}
+    await _live_record(
+        saves, "agent.host_settings.set", {"changes": values, "old_values": old}, limits
+    )
+    await _live_record(
+        saves, "agent.host_settings.set", {"changes": values, "old_values": values}, limits
+    )
+    await _live_record(
+        saves, "agent.runner_host.set_active", {"old_host": "birch", "new_host": "cedar"}, cedar
+    )
+    slots = {"host": "cedar", "old_slots": None, "new_slots": 8, "reported": 4}
+    await _live_record(saves, "agent.runner_host.set_slots", slots, cedar)
+
+    async def changed(document, key, host=None) -> list[tuple[Any, ...]]:
+        found = await saves.store.configuration.history(place=(document, host), key=key, limit=10)
+        return [
+            (one.revision, change.previous, change.value)
+            for one in found
+            for change in one.changes
+            if change.key == key and change.has_previous
+        ]
+
+    assert await changed("sandbox-archive", "bucket") == [(1, "first-archives", "second-archives")]
+    assert await changed("sandbox-archive", "region") == []
+    # Nothing else can have changed in a save that was recorded.
+    assert await changed("sandbox-archive", "aws_secret_access_key") == [(2, True, True)]
+    assert await changed("servers", "agent_timeout_s") == [(None, 1800, 7200)]
+    assert await changed("servers", "lease_ttl_s") == []
+    assert await changed("servers", "active_host") == [(None, "birch", "cedar")]
+    assert await changed("server", "slots", "cedar") == [(None, None, 8)]
+    every = await saves.store.configuration.history(limit=10)
+    assert [len(one.changes) for one in every] == [1, 1, 1, 1, 1]
+
+
+async def test_a_secret_that_no_longer_decrypts_is_replaced_but_not_an_encryption_key(saves):
+    await saves.save(_application(1, serper_api_key="first", compute_encryption_key="k" * 40))
+    broken = '"broken"'
+    await saves.db.execute(
+        f"""UPDATE agent_settings SET "values" =
+            jsonb_set("values", '{{serper_api_key,ciphertext}}', '{broken}')"""
+    )
+    # Another setting is not saved with it: no process would take the settings over.
+    assert await saves.refused(_application(2, apps=7)) == {
+        (
+            "application",
+            "serper_api_key",
+        ): "Stored secret for Serper API key (serper_api_key) could "
+        "not be decrypted. Enter it again, or clear it."
+    }
+    assert await saves.save(_application(2, apps=7, serper_api_key="second")) == {"application": 3}
+    await saves.db.execute(
+        f"""UPDATE agent_settings SET "values" =
+            jsonb_set("values", '{{compute_encryption_key,ciphertext}}', '{broken}')"""
+    )
+    refused = await saves.refused(_application(3, compute_encryption_key="n" * 40))
+    assert set(refused) == {("application", "compute_encryption_key")}
+    with pytest.raises(settings.SettingsEncryptionError):
+        await saves.save(_application(3, apps=8))
+
+
+async def test_a_saved_value_outside_the_limits_is_a_problem(saves):
+    await saves.db.execute(
+        """UPDATE agent_runner_policy SET host_settings = '{"sandbox_memory_mib": -5}'"""
+    )
+    documents, _ = await saves.store.configuration.read()
+    assert set(documents[1].problems) == {"sandbox_memory_mib"}
+
+
+async def test_a_draining_server_that_went_silent_is_not_connected(saves):
+    await saves.db.execute("UPDATE agent_runner_hosts SET status = 'draining'")
+    await saves.db.execute(
+        "UPDATE agent_runner_hosts SET last_heartbeat_at = NOW() - INTERVAL '2 minutes' "
+        "WHERE host = 'cedar'"
+    )
+    _, servers = await saves.store.configuration.read()
+    assert [one.host for one in servers] == ["birch"]
+
+
+async def test_what_is_saved_is_read_with_what_each_server_uses(saves):
+    await saves.hosts.record_host_heartbeat(
+        host="birch",
+        settings_applied={"sandbox_memory_mib": 1024},
+        sandbox_archive_settings_applied_revision=0,
+    )
+    await saves.save(
+        _application(1, apps=7),
+        _servers(0, sandbox_memory_mib=1024, active_host="birch"),
+        _server("cedar", await saves.revision("cedar"), sandbox_memory_mib=2048),
+    )
+    await saves.db.execute("UPDATE agent_runner_hosts SET status = 'offline' WHERE host = 'cedar'")
+
+    documents, servers = await saves.store.configuration.read()
+
+    assert [(one.document, one.revision) for one in documents] == [
+        ("application", 2),
+        ("servers", 1),
+        ("sandbox-archive", 0),
+    ]
+    assert documents[0].values["accounts.signup_per_hour"] == 7
+    assert documents[1].values == {"sandbox_memory_mib": 1024, "active_host": "birch"}
+    assert [(one.host, one.own, one.applied, one.archive_revision) for one in servers] == [
+        ("birch", {}, {"sandbox_memory_mib": 1024}, 0)
+    ]
+
+
+async def test_an_encryption_key_that_is_in_use_is_said_to_stay(saves):
+    documents, _ = await saves.store.configuration.read()
+    assert "compute_encryption_key" not in documents[0].fixed
+    await saves.save(_application(1, compute_encryption_key="k" * 40))
+    documents, _ = await saves.store.configuration.read()
+    assert "compute_encryption_key" in documents[0].fixed
+
+
 async def test_a_stored_default_is_forgotten_without_a_change(saves):
     """A first start stores every setting, and the next release may have another default."""
     apps, name = "accounts.signup_per_hour", "site.app_name"
