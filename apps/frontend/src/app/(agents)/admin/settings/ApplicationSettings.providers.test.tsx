@@ -201,6 +201,33 @@ describe('provider-aware application settings', () => {
     expect(write.mock.calls[0][0]).toEqual({ 'accounts.email_provider': 'tencent_ses' });
   });
 
+  it('shows a mistyped SMTP security saved earlier, with the choices that replace it', async () => {
+    const snapshot = accountProviderSnapshot({ 'accounts.smtp_security': 'startls' });
+    snapshot.definitions.push({
+      key: 'accounts.smtp_security',
+      label: 'SMTP security',
+      description: '',
+      category: 'Accounts',
+      kind: 'string',
+      default: 'starttls',
+      secret: false,
+      choices: ['starttls', 'tls', 'none'],
+    });
+    read.mockResolvedValue(snapshot);
+    render(<ApplicationSettings />);
+    await screen.findByRole('heading', { name: 'Account email' });
+    expect(field('accounts.smtp_security')).toHaveTextContent(/^startls$/);
+
+    edit('Account email');
+    const security = screen.getByRole('combobox', { name: 'SMTP security' });
+    expect(optionNames(security)).toEqual(['startls', 'starttls', 'tls', 'none']);
+    chooseOption(security, 'starttls');
+    fireEvent.click(screen.getByRole('button', { name: 'Review Account email changes' }));
+    const dialog = screen.getByRole('dialog', { name: 'Review changes' });
+    expect(within(dialog).getByText('startls')).toBeInTheDocument();
+    expect(within(dialog).getByText('starttls')).toBeInTheDocument();
+  });
+
   it('brings back a hidden draft when switching back and drops the provider draft on cancel', async () => {
     await renderWith({ 'accounts.smtp_host': 'smtp.example.org' });
     edit('Account email');
