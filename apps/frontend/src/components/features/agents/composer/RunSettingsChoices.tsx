@@ -52,7 +52,6 @@ export function ModelChoices({
         optionLabels={optionLabels}
         {...sections}
         onChoose={onChange}
-        focusNow={false}
       >
         {options.length ? null : (
           <p className="px-2.5 py-2 text-[13px] text-secondary">{t('composer.noModels')}</p>

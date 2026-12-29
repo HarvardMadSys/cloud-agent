@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createAgentJob, getAgentConfig, listRepoBranches } from '@/lib/api/agents';
 import type { AgentConfigApi, AgentJobApi } from '@/lib/api/agents';
@@ -20,6 +20,7 @@ import { chooseIn } from '@/test/runSettings';
 import { TaskComposer } from './TaskComposer';
 import { environmentList, globalEnvironment, savedEnvironment } from '@/test/environments';
 import '@/test/composerParts';
+import { loadPopupParts } from '@/test/popupParts';
 
 // The exact create request, byte for byte, for each kind of choice the composer holds, so that a
 // change in a value, a key or the keys' order fails.
@@ -28,6 +29,7 @@ const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: { id: 'alice' } } }),
+  useSignedInAccount: () => 'alice',
 }));
 vi.mock('@/lib/api/agents', () => ({
   createAgentJob: vi.fn(),
@@ -120,6 +122,8 @@ interface Choices {
   effort?: boolean;
   goal?: boolean;
 }
+
+beforeAll(loadPopupParts);
 
 beforeEach(() => {
   localStorage.clear();
