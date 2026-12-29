@@ -60,9 +60,29 @@ def files(*paths: str) -> dict[str, Any]:
 _OF_EACH_RUN = {"finished_restore": None, "interrupted_restore": None, "restarted": False}
 
 
+#: What the receipt of a preparation has besides.
+_DONE = {"update_pending": False, "setup_done": True, "update_done": True, "start_done": True}
+
+
+def prepared(binding: str) -> dict[str, Any]:
+    """What the preparation of an environment did, whose installation came from a snapshot."""
+    installed = {"phase": "setup", "state": "succeeded", "output": "", "duration_seconds": 0}
+    started = {"phase": "start", "state": "succeeded", "output": "ü\n", "duration_seconds": 1.5}
+    return {
+        "binding_id": binding,
+        "container_id": "container-1",
+        "boot_id": "2026-01-02T03:04:05Z",
+        "steps": [
+            {**installed, "ran": False, "detail": "Installed from a snapshot", "snapshot_id": "s"},
+            {**started, "exit_code": 0, "ran": True, "detail": "ran in 1.5s"},
+        ],
+    }
+
+
 def signs_in_as(runtime_id: str) -> dict[str, Any]:
-    """The sign-in of the chat's one member, to its own CLI."""
-    return {"runtime_id": runtime_id, "slot_id": 0, "thread_id": CHAT}
+    """The sign-in of the chat's one member to its own CLI, as the control plane names it."""
+    member = {"runtime_id": runtime_id, "runtime_version": None, "slot_id": 0, "thread_id": CHAT}
+    return {**member, "keep": False}
 
 
 def asks(call: Call[Any, Any], request: BaseModel | None = None, **options: Any) -> Send:
@@ -132,7 +152,7 @@ class WorkspaceSupervisor(SharedSupervisor):
     ) -> dict[str, Any]:
         self._may()
         self.calls.append(("prepare_environment", thread_id, environment.binding_id, asked))
-        return {"binding_id": environment.binding_id, "ready": True, "steps": []}
+        return prepared(environment.binding_id)
 
 
 class WorkspaceManager:
@@ -162,7 +182,7 @@ class WorkspaceManager:
         self.supervisor.workspace_backend = self.backend
         self.app = manager_app(self.supervisor)
         self.context.environment_preparation = SimpleNamespace(  # type: ignore[assignment]
-            status=lambda _backend, binding: {"binding_id": binding, "ready": True}
+            status=lambda _backend, binding: {**prepared(binding), **_DONE, "ready": True}
         )
         self.wire = ControlPlaneWire(self.app, monkeypatch)
 
@@ -214,11 +234,12 @@ class WorkspaceManager:
         text.write_text("two\n")
         return self.git("rev-parse", "HEAD", folder=folder)
 
-    async def shell_ends(self) -> None:
+    async def shell_ends(self, terminal_id: str = SHELL) -> None:
         """End the program of the first terminal, and wait until the terminal says so."""
         self.shells[0].kill()
+        terminal = self.context.terminals.get(CHAT, terminal_id)
         async with asyncio.timeout(10):
-            while self.context.terminals.get(CHAT, SHELL).descriptor()["state"] == "running":
+            while terminal.descriptor()["state"] == "running":
                 await asyncio.sleep(0.01)
 
     def _spawn_terminal(self, _spec: Any, *, rows: int, cols: int) -> RunningTerminalProcess:

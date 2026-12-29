@@ -94,10 +94,16 @@ MEASURED = {
     "run_id": "run-1",
     "interaction_id": "msm_interaction",
     "measurement_id": "msm_1",
-    "operations": ["files.list", "files.open"],
+    "operations": ["files.list", "files.open", "terminal.open"],
     "call_id": "c1",
     "expires_at": 2**31,
 }
+ATTACHED = {
+    "profiling_call_id": "c1",
+    "profiling_recorded": True,
+    "stages": [{"name": "stream_attach", "duration_us": 1, "outcome": "ok"}],
+}
+SENT_MEASURED = {PROFILING_CONTEXT_HEADER.lower(): json.dumps(MEASURED, separators=(",", ":"))}
 
 
 @dataclass(frozen=True)
@@ -149,6 +155,28 @@ async def _action_folder(manager: WorkspaceManager) -> None:
         "_action_workdir",
         staticmethod(lambda _backend, action: f"/workspace/{action.cwd}"),
     )
+
+
+async def _ended_action(manager: WorkspaceManager) -> None:
+    """One whose terminal is gone, so that only the host's record of it is left."""
+    await _action_folder(manager)
+    client = manager.wire.client
+    await client.create_terminal(
+        CHAT, rows=30, cols=100, environment=ENVIRONMENT, action_id="tests", run_id=RUN
+    )
+    await manager.shell_ends(f"term_{RUN}")
+    await client.delete_terminal(CHAT, f"term_{RUN}")
+
+
+async def _lost_action(manager: WorkspaceManager) -> None:
+    """One that was about to begin when the host's Sandbox Manager ended."""
+    receipts = manager.context.terminals._action_receipts
+    assert receipts.reserve(CHAT, f"term_{RUN}", "bind", "tests") is None
+
+
+async def _measured_shell(manager: WorkspaceManager) -> None:
+    await _ended_shell(manager)
+    await _a_measurement(manager)
 
 
 async def _a_repository_in_a_folder(manager: WorkspaceManager) -> None:
@@ -237,6 +265,13 @@ WEB_VIEW = (
 )
 NO_FILES = '{"count":0,"paths":[]}'
 ONE_FILE = '{"count":1,"paths":["Über.txt"]}'
+PREPARED = (
+    '{"binding_id":"bind","container_id":"container-1","boot_id":"2026-01-02T03:04:05Z","steps":['
+    '{"phase":"setup","state":"succeeded","output":"","duration_seconds":0,"ran":false,'
+    '"detail":"Installed from a snapshot","snapshot_id":"s"},'
+    '{"phase":"start","state":"succeeded","output":"ü\\n","duration_seconds":1.5,"exit_code":0,'
+    '"ran":true,"detail":"ran in 1.5s"}]'
+)
 EACH_RUN = '"finished_restore":null,"interrupted_restore":null,"restarted":false'
 
 #: Every request about a workspace, to a Sandbox Manager that does each.
@@ -299,7 +334,7 @@ ASKED = {
         '"profiling_operation":"files.list","stages":['
         '{"name":"admission","duration_us":1,"outcome":"ok","operation":"files.list"},'
         '{"name":"exec","duration_us":1,"outcome":"ok","operation":"files.list"}]}',
-        sent_with={PROFILING_CONTEXT_HEADER.lower(): json.dumps(MEASURED, separators=(",", ":"))},
+        sent_with=SENT_MEASURED,
         arranged=_a_measurement,
         most_mib=32,
     ),
@@ -467,7 +502,7 @@ ASKED = {
         lambda host: host.prepare_environment(CHAT, ENVIRONMENT),
         "POST",
         f"{W}/environment/prepare",
-        '{"binding_id":"bind","ready":true,"steps":[]}',
+        f"{PREPARED}}}",
         body=f'{{"environment":{ENVIRONMENT.model_dump_json()}}}',
         timeout_s=1050.0,
         asked_first=("/health",),
@@ -476,7 +511,8 @@ ASKED = {
         lambda host: host.environment_status(CHAT, "bind"),
         "GET",
         f"{W}/environment/status?binding_id=bind",
-        '{"binding_id":"bind","ready":true}',
+        f'{PREPARED},"update_pending":false,"setup_done":true,"update_done":true,'
+        '"start_done":true,"ready":true}',
         timeout_s=5,
         fenced=False,
     ),
@@ -497,6 +533,22 @@ ASKED = {
         body='{"rows":30,"cols":100}',
         sent_with={PROFILING_CONTEXT_HEADER.lower(): '{"unknown":1}'},
     ),
+    "open a terminal, measured": Asked(
+        lambda host: host.create_terminal(CHAT, rows=30, cols=100, profiling=MEASURED),
+        "POST",
+        f"{W}/terminals",
+        _shell(
+            profiling_call_id="c1",
+            profiling_recorded=True,
+            stages=[
+                {"name": "admission", "duration_us": 1, "outcome": "ok"},
+                {"name": "pty_spawn", "duration_us": 1, "outcome": "ok"},
+            ],
+        ),
+        body='{"rows":30,"cols":100}',
+        sent_with=SENT_MEASURED,
+        arranged=_a_measurement,
+    ),
     "run an action": Asked(
         lambda host: host.create_terminal(
             CHAT, rows=30, cols=100, environment=ENVIRONMENT, action_id="tests", run_id=RUN
@@ -512,6 +564,21 @@ ASKED = {
         arranged=_action_folder,
         asked_first=("/health",),
     ),
+    "run an action that was run": Asked(
+        lambda host: host.create_terminal(
+            CHAT, rows=30, cols=100, environment=ENVIRONMENT, action_id="tests", run_id=RUN
+        ),
+        "POST",
+        f"{W}/terminals",
+        _shell(id=f"term_{RUN}", state="exited", last_seq=1, output="", exit_code=0),
+        body=(
+            f'{{"rows":30,"cols":100,"environment":{ENVIRONMENT.model_dump_json()},'
+            f'"action_id":"tests","run_id":"{RUN}"}}'
+        ),
+        timeout_s=1050.0,
+        arranged=_ended_action,
+        asked_first=("/health",),
+    ),
     "sign in": Asked(
         lambda host: host.create_terminal(
             CHAT, rows=30, cols=100, sign_in=signs_in_as("claude-code")
@@ -520,8 +587,8 @@ ASKED = {
         f"{W}/terminals",
         _shell(),
         body=(
-            '{"rows":30,"cols":100,"sign_in":{"runtime_id":"claude-code","slot_id":0,'
-            f'"thread_id":"{CHAT}"}}}}'
+            '{"rows":30,"cols":100,"sign_in":{"runtime_id":"claude-code","runtime_version":null,'
+            f'"slot_id":0,"thread_id":"{CHAT}","keep":false}}}}'
         ),
     ),
     "list the terminals": Asked(
@@ -532,6 +599,16 @@ ASKED = {
         fenced=False,
         sent_with={PROFILING_CONTEXT_HEADER.lower(): '{"unknown":1}'},
         arranged=_open_shell,
+    ),
+    "list the terminals, measured": Asked(
+        lambda host: host.list_terminals(CHAT, profiling=MEASURED),
+        "GET",
+        f"{W}/terminals",
+        '{"terminals":[],"max_sessions":4,"max_input_bytes":65536,"profiling_call_id":"c1",'
+        '"profiling_recorded":true,"stages":[{"name":"list","duration_us":1,"outcome":"ok"}]}',
+        fenced=False,
+        sent_with=SENT_MEASURED,
+        arranged=_a_measurement,
     ),
     "suspend the terminals": Asked(
         lambda host: host.suspend_terminals(CHAT, job_id="ajob_1"),
@@ -588,6 +665,31 @@ ASKED = {
         fenced=False,
         arranged=_open_shell,
     ),
+    "what an action wrote": Asked(
+        lambda host: host.terminal_output(CHAT, f"term_{RUN}"),
+        "GET",
+        f"{W}/terminals/term_{RUN}/output",
+        _shell(id=f"term_{RUN}", state="exited", last_seq=1, output="", exit_code=0),
+        fenced=False,
+        arranged=_ended_action,
+    ),
+    "what an action wrote whose end was not seen": Asked(
+        lambda host: host.terminal_output(CHAT, f"term_{RUN}"),
+        "GET",
+        f"{W}/terminals/term_{RUN}/output",
+        f'{{"id":"term_{RUN}","state":"unknown",'
+        '"output":"Execution result is unavailable. This run will not be replayed.",'
+        '"exit_code":null,"shell":"sh","cwd":"/workspace","rows":24,"cols":100,"last_seq":0}',
+        fenced=False,
+        arranged=_lost_action,
+    ),
+    "close a terminal that is gone": Asked(
+        lambda host: host.delete_terminal(CHAT, SHELL),
+        "DELETE",
+        f"{W}/terminals/{SHELL}",
+        _shell(state="closed", rows=24, cols=80),
+        fenced=False,
+    ),
     "close a terminal": Asked(
         lambda host: host.delete_terminal(CHAT, SHELL),
         "DELETE",
@@ -623,6 +725,24 @@ STREAMED = {
         },
         arranged=_ended_shell,
     ),
+    "follow a terminal, measured": Asked(
+        lambda host: host.stream_terminal(CHAT, SHELL, after=0, profiling=MEASURED),
+        "GET",
+        f"{W}/terminals/{SHELL}/stream?after=0",
+        'event: attached\ndata: {"seq":1}\n\nid: 1\nevent: exit\ndata: {"seq":1,"exit_code":0}\n\n',
+        timeout_s=None,
+        fenced=False,
+        sent_with=SENT_MEASURED,
+        answered_as={
+            "content-type": "text/event-stream; charset=utf-8",
+            "cache-control": "no-cache",
+            "x-accel-buffering": "no",
+            "x-agent-profiling-call-id": "c1",
+            "x-agent-profiling-recorded": "1",
+            "x-agent-profiling-stages": json.dumps(ATTACHED["stages"], separators=(",", ":")),
+        },
+        arranged=_measured_shell,
+    ),
 }
 
 
@@ -645,6 +765,10 @@ async def _sent(manager: WorkspaceManager, send: Send) -> Any:
 
     returned = await send(manager.wire.client.with_start_fence(seventh))
     return returned.model_dump(exclude_unset=True) if isinstance(returned, BaseModel) else returned
+
+
+def _untimed(measured: str) -> str:
+    return re.sub(r'(?<="duration_us":)\d+', "1", measured)
 
 
 def _assert_asked(exchange: Exchange, asked: Asked) -> None:
@@ -690,7 +814,7 @@ async def test_a_request_and_its_answer(manager, asked):
     assert tuple(asked_first.path for asked_first in first) == asked.asked_first
     _assert_asked(exchange, asked)
     answer = re.sub(r'(?<="revision":")[0-9a-f]{64}', REVISION, exchange.answer.decode())
-    assert re.sub(r'(?<="duration_us":)\d+', "1", answer) == asked.answer
+    assert _untimed(answer) == asked.answer
     assert returned == json.loads(exchange.answer)
 
 
@@ -777,8 +901,11 @@ async def test_a_download_and_its_answer(manager):
 
 
 @pytest.mark.asyncio
-async def test_a_terminal_that_is_followed_and_what_it_says(manager):
-    asked = STREAMED["follow a terminal"]
+@pytest.mark.parametrize(
+    ("name", "measured"), [("follow a terminal", None), ("follow a terminal, measured", ATTACHED)]
+)
+async def test_a_terminal_that_is_followed_and_what_it_says(manager, name, measured):
+    asked = STREAMED[name]
     assert asked.arranged is not None
     await asked.arranged(manager)
 
@@ -787,10 +914,13 @@ async def test_a_terminal_that_is_followed_and_what_it_says(manager):
     await returned.aclose()
 
     exchange = manager.wire.last()
-    _assert_asked(exchange, asked)
+    headers = {name: _untimed(value) for name, value in exchange.answered_as.items()}
+    _assert_asked(exchange._replace(answered_as=headers), asked)
     assert received == exchange.answer
     assert received.decode() == asked.answer
-    assert (returned.content_length, returned.profiling_answer) == (None, None)
+    assert returned.content_length is None
+    told = returned.profiling_answer
+    assert (told and json.loads(_untimed(json.dumps(told, separators=(",", ":"))))) == measured
 
 
 @pytest.mark.asyncio
