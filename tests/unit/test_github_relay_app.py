@@ -14,6 +14,7 @@ import pytest
 import uvicorn
 import yaml
 from tests.support.held_upstream import HeldUpstream
+from tests.support.services import started_kind, use_services
 
 from cloud_agent import app as app_module
 from cloud_agent.api import github_relay
@@ -35,6 +36,7 @@ async def test_the_listener_loads_source_control_without_owning_background_work(
     @contextlib.asynccontextmanager
     async def recording(app, **kwargs):
         seen.append(kwargs)
+        use_services(app, started_kind(**kwargs))
         yield
 
     monkeypatch.setattr(app_module, "lifespan", recording)
@@ -68,6 +70,7 @@ async def test_the_listener_forwards_with_its_own_client_and_closes_it(monkeypat
 
     @contextlib.asynccontextmanager
     async def nothing(app, **kwargs):
+        use_services(app, started_kind(**kwargs))
         yield
 
     build = github_relay.relay_client
@@ -78,8 +81,8 @@ async def test_the_listener_forwards_with_its_own_client_and_closes_it(monkeypat
         relay.router.lifespan_context(relay),
         httpx.AsyncClient(transport=httpx.MockTransport(shared)) as pool,
     ):
-        relay.state.http = pool
-        own = relay.state.github_relay_http
+        use_services(relay, http=pool)
+        own = relay.state.services.upstream
         transport = httpx.ASGITransport(app=relay)
         async with httpx.AsyncClient(transport=transport, base_url="https://api.github.com") as git:
             assert (await git.get("/repos/owner/repo")).status_code == 200
@@ -108,6 +111,7 @@ def holding(monkeypatch):
 
     @contextlib.asynccontextmanager
     async def database(app, **kwargs):
+        use_services(app, started_kind(**kwargs))
         yield
         done.append("database closed")
 

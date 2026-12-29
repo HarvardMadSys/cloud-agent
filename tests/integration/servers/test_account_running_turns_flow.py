@@ -13,9 +13,9 @@ from tests.support.local_accounts import (
     PASSWORD,
     make_account,
 )
+from tests.support.services import use_services
 
 from cloud_agent.accounts import config
-from cloud_agent.accounts.directory import LocalOwnerDirectory
 from cloud_agent.application import running_turn_exceptions
 from cloud_agent.storage.assembly import Storage
 
@@ -34,8 +34,10 @@ async def env(pool, monkeypatch):
     from cloud_agent.app import create_app
 
     app = create_app()
-    app.state.storage = Storage(pool)
-    app.state.owners = LocalOwnerDirectory(app.state.storage.local_accounts)
+    use_services(
+        app,
+        storage=Storage(pool),
+    )
     yield app
     running_turn_exceptions.forget_running_turn_exceptions()
 
@@ -47,8 +49,10 @@ def _client(app: Any) -> AsyncClient:
 
 
 async def test_default_no_limit_and_a_number_are_told_apart(env):
-    accounts = env.state.storage.local_accounts
-    account = await make_account(env.state.storage, "owner@example.edu", admission="approved")
+    accounts = env.state.services.storage.local_accounts
+    account = await make_account(
+        env.state.services.storage, "owner@example.edu", admission="approved"
+    )
     await running_turn_exceptions.refresh_running_turn_exceptions(accounts)
     assert running_turn_exceptions.running_turn_exceptions_may_exist() is False
     path = f"/v1/admin/accounts/{account}"
@@ -101,7 +105,9 @@ async def test_default_no_limit_and_a_number_are_told_apart(env):
     ids=json.dumps,
 )
 async def test_an_ambiguous_cap_is_refused(env, body):
-    account = await make_account(env.state.storage, "owner@example.edu", admission="approved")
+    account = await make_account(
+        env.state.services.storage, "owner@example.edu", admission="approved"
+    )
     async with _client(env) as http:
         answer = await http.patch(
             f"/v1/admin/accounts/{account}/running-turns",
@@ -112,7 +118,7 @@ async def test_an_ambiguous_cap_is_refused(env, body):
 
 
 async def test_only_an_administrator_sets_a_cap(env, pool):
-    storage = env.state.storage
+    storage = env.state.services.storage
     owner = await make_account(storage, "owner@example.edu", admission="approved")
     admin = await make_account(storage, "admin@example.edu", admission="approved", admin=True)
     path = f"/v1/admin/accounts/{owner}/running-turns"

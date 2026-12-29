@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from fastapi import Depends, HTTPException, Query, Request
+from fastapi import Depends, Query, Request
 
 from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
@@ -67,6 +67,7 @@ from cloud_agent.schemas.compute_views import (
     ComputeServerSnapshot,
     ComputeSignInKey,
 )
+from cloud_agent.workers.process_services import MainServices, services_of
 
 if TYPE_CHECKING:
     from pydantic import BaseModel
@@ -100,12 +101,7 @@ class _DeploymentProfileRoute(ComputeSensitiveRoute, AdmittedBodyRoute):
 
 def get_compute_commands(request: Request) -> ComputeCommands:
     """The stable control plane owns adapters, encrypted credentials and workers."""
-    commands = getattr(request.app.state, "compute_commands", None)
-    if commands is None:
-        raise HTTPException(
-            status_code=503, detail="Compute resource management is not configured."
-        )
-    return commands
+    return services_of(request.app, MainServices).compute_commands
 
 
 async def _audit(request: Request, actor: str, action: str, **identifiers: str) -> None:

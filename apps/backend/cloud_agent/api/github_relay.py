@@ -82,6 +82,7 @@ from cloud_agent.source_control.github_user_token import (
 )
 from cloud_agent.source_control.source_control import SourceControlError
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_github_token
+from cloud_agent.workers.process_services import GitHubRelayServices, services_of
 from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 from cloud_agent_shared import log_context
 from cloud_agent_shared.json_values import count_values
@@ -176,9 +177,9 @@ class _RelayStorage(Protocol):
     source_control: SourceControlRepository
 
 
-def get_relay_client(request: Request) -> httpx.AsyncClient | None:
-    """Dependency: the listener's upstream client; ``None`` opens one for the request."""
-    return getattr(request.app.state, "github_relay_http", None)
+def get_relay_client(request: Request) -> httpx.AsyncClient:
+    """Dependency: the listener's upstream client."""
+    return services_of(request.app, GitHubRelayServices).upstream
 
 
 #: A test replaces it through :func:`get_limits`.

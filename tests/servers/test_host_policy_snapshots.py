@@ -16,6 +16,7 @@ from tests.servers.test_profiling_control_api import (  # noqa: F401
     _FakeControl,
     _FakeStorage,
 )
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_profiling_control, host_profiling
 from cloud_agent.application.profiling_control import (
@@ -76,8 +77,7 @@ def _app(storage: _FakeStorage, clock: _Clock) -> FastAPI:
     app = FastAPI()
     app.include_router(host_profiling.router)
     app.include_router(admin_profiling_control.router)
-    app.state.storage = storage
-    app.state.host_policy_snapshots = PolicySnapshots(clock=clock)
+    use_services(app, storage=storage, host_policy_snapshots=PolicySnapshots(clock=clock))
 
     async def _authenticate() -> dict[str, Any]:
         return {"host": HOST, "status": "online"}
@@ -199,12 +199,8 @@ async def test_a_read_is_shared_within_its_own_deployment_only() -> None:
     assert control.reads == 2
 
 
-def test_without_a_shared_read_every_ask_reads() -> None:
-    """A process that keeps none (the relay, a test app) reads for each ask, as before."""
+async def test_without_a_shared_read_every_ask_reads() -> None:
     storage = _storage()
-    app = _app(storage, _Clock())
-    app.state.host_policy_snapshots = None
-    with TestClient(app) as client:
-        for _ in range(3):
-            client.post(POLICY, json={})
+    for _ in range(3):
+        await host_profiling.build_policy_for_host(storage)
     assert _reads(storage) == 3

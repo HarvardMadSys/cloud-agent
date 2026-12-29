@@ -11,7 +11,6 @@ import importlib.util
 import re
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -149,22 +148,16 @@ async def test_an_unreadable_store_is_no_verdict():
         await LocalOwnerDirectory(_Accounts()).agent_access("anyone")
 
 
-async def test_owner_directory_is_built_over_the_store_when_the_lifespan_did_not():
-    from cloud_agent.api.deps import get_owner_directory
+async def test_an_owner_check_answers_503_while_the_store_is_unreadable():
+    from cloud_agent.api.deps import require_agent_access
 
-    request = SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(storage=SimpleNamespace(local_accounts=object())))
-    )
-    owners = await get_owner_directory(request)
-    assert isinstance(owners, LocalOwnerDirectory)
-    assert await get_owner_directory(request) is owners
+    class _Accounts:
+        async def get_account(self, user_id):
+            raise ConnectionError("database down")
 
+        get_accounts = get_account
 
-async def test_owner_directory_without_a_store_refuses():
-    from cloud_agent.api.deps import get_owner_directory, require_agent_access
-
-    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
-    owners = await get_owner_directory(request)
+    owners = LocalOwnerDirectory(_Accounts())
     with pytest.raises(HTTPException) as refused:
         await require_agent_access(owners, "anyone")
     assert refused.value.status_code == 503

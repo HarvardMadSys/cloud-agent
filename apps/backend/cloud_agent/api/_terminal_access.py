@@ -15,9 +15,11 @@ from fastapi import HTTPException, Request
 
 from cloud_agent.api._workspace_access import _registered_sandbox_manager, _workspace_id
 from cloud_agent.api._workspace_repositories import require_every_repository
+from cloud_agent.api.services import ApiServices
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.source_control.entitlement import GitHubReconnectRequired, RepoAccessUnavailable
+from cloud_agent.workers.process_services import services_of
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -131,10 +133,7 @@ class TerminalAccess:
 
 def terminal_access(request: Request) -> TerminalAccess:
     """What this server remembers of the access behind its open terminals."""
-    state = request.app.state
-    if not hasattr(state, "terminal_access"):
-        state.terminal_access = TerminalAccess()
-    return state.terminal_access
+    return services_of(request.app, ApiServices).terminal_access
 
 
 async def require_terminal_repositories(
