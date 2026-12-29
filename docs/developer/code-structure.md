@@ -99,9 +99,9 @@ HOST  cloud_agent_host/
                 storage_admission  storage_attestation
   foundation    atomic_file  bounded_output  driver_errors  error_pages  github_relay_env
                 guest_json  harness_event  line_guard  logging_utils  loops
-                measurement_delivery  operation_call  project_repositories  request_meter
-                session_lifecycle  shared_client  shortened_record  stream_deltas
-                stream_redaction
+                measurement_delivery  operation_call  project_repositories  refused_call
+                request_meter  session_lifecycle  shared_client  shortened_record
+                stream_deltas  stream_redaction
 ```
 
 | Program | Layer | What it holds |
@@ -294,7 +294,7 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 | `drivers`, `driver_errors`, `harness_event`, `line_guard`, `native_process_input` | The Driver, Session and Turn contract, its errors and stream items, and a CLI's stdin |
 | `resident_transport`, `resident_launch_config`, `resident_probe`, `session_lifecycle` | Live CLI processes in retained containers, and how each is launched and reused |
 | `claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals` | A turn's claim, its worker HTTP calls and its event uploads |
-| `sandbox_manager_client`, `sandbox_manager_profiling_policy`, `operation_call`, `measurement_delivery` | The runner's client for the Sandbox Manager, the manager's copy of the profiling policy, and call measurements and their delivery |
+| `sandbox_manager_client`, `refused_call`, `sandbox_manager_profiling_policy`, `operation_call`, `measurement_delivery` | The runner's client for the Sandbox Manager, the manager's answer when it declines a call, its copy of the profiling policy, and call measurements and their delivery |
 | `runtime_downloads`, `runtime_images`, `runtime_probe`, `runtime_probe_model`, `runtime_qualification` | Agent CLI versions downloaded on demand and their checks, and the Kata proof |
 | `model_passthrough`, `protocol_translator`, `model_request_log`, `request_meter` | The loopback services beside a member's CLI: the request meter and the protocol translator |
 | `subscription_sign_in`, `kept_logins`, `github_relay_env`, `github_relay_trust`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
@@ -319,8 +319,9 @@ A route that the runner calls is declared once, as a `Call` in
 types, its refusals, how long the caller waits, and whether the request may be
 sent again. The route's handler names that `Call` with `serves`, and
 `SandboxManagerClient` sends it, so the two sides cannot differ in any of them.
-The routes for installation snapshots and for a member's steps in a turn are
-declared this way. The others still name their path on each side, with `route`.
+The routes for installation snapshots, for a member's steps in a turn, and for
+the host's settings, policies and inventory are declared this way. The others
+still name their path on each side, with `route`.
 
 The programs in a sandbox decide how long a call into it takes. An owner's file
 and terminal requests therefore go through `ManagerContext.owner_request`: they

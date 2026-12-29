@@ -5,15 +5,12 @@
 // same button goes back to the first columns. The button sits in a strip of its own past the table,
 // so no column passes under it, and it stays in view down a long table. A trackpad, a mouse and the
 // keyboard all reach every column. Edges and scrolling follow the writing direction.
-//
-// A long table read across as much as down can have a scrollbar over it in the button's place.
 
-import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { translate } from '@/lib/i18n/translate';
 import { motionAllowed } from '@/lib/motion';
 import { ForwardIcon } from './icons';
-import { TableScrollbar } from './TableScrollbar';
 import { Tooltip } from './Tooltip';
 
 /** How the table sits in its box. */
@@ -24,12 +21,9 @@ interface Overflow {
   /** Where its header row begins, under any caption, and how tall it is. */
   headTop: number;
   head: number;
-  /** Where it is scrolled to and how far it can go, for its scrollbar only. */
-  at: number;
-  max: number;
 }
 
-const FITS: Overflow = { wider: false, left: 'none', headTop: 0, head: 0, at: 0, max: 0 };
+const FITS: Overflow = { wider: false, left: 'none', headTop: 0, head: 0 };
 
 const LABELS = {
   none: 'common.firstColumns',
@@ -62,7 +56,7 @@ function stepOf(scroller: HTMLElement): number {
   return Math.min(cut ? cut.near - start : room * 0.75, room);
 }
 
-function overflowOf(frame: HTMLElement, scroller: HTMLElement, tracked: boolean): Overflow {
+function overflowOf(frame: HTMLElement, scroller: HTMLElement): Overflow {
   // A pixel of slack: a zoomed page can leave a fraction of one to scroll. The width compared is
   // the one the table would have without the button's strip, so a table that fits never keeps it.
   if (scroller.scrollWidth - frame.clientWidth <= 1) return FITS;
@@ -73,8 +67,6 @@ function overflowOf(frame: HTMLElement, scroller: HTMLElement, tracked: boolean)
     left: left <= 1 ? 'none' : left <= stepOf(scroller) ? 'last' : 'more',
     headTop: head ? head.top - scroller.getBoundingClientRect().top : 0,
     head: head?.height ?? 0,
-    at: tracked ? scroller.scrollLeft : 0,
-    max: tracked ? scroller.scrollWidth - scroller.clientWidth : 0,
   };
 }
 
@@ -82,7 +74,6 @@ export function TableScroll({
   label,
   localized = false,
   container = false,
-  scrollbar,
   className = '',
   children,
 }: {
@@ -92,8 +83,6 @@ export function TableScroll({
   localized?: boolean;
   /** Lets what is inside size itself to the box, not the table: `100cqw` and container queries. */
   container?: boolean;
-  /** Names a scrollbar that stays over a long table while it is read, in the button's place. */
-  scrollbar?: string;
   /** The table's place on the page. */
   className?: string;
   /** The table, alone. */
@@ -102,14 +91,12 @@ export function TableScroll({
   const { t } = useLocale();
   const frame = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  /** The button's strip or the scrollbar, there only while the table is wider. */
+  /** The button's strip, there only while the table is wider. */
   const control = useRef<HTMLDivElement>(null);
-  const id = useId();
-  const tracked = scrollbar !== undefined;
   const [overflow, setOverflow] = useState(FITS);
   const measure = useCallback(() => {
     if (!frame.current || !scroller.current) return;
-    const next = overflowOf(frame.current, scroller.current, tracked);
+    const next = overflowOf(frame.current, scroller.current);
     // The control goes once the table fits; its focus stays with the table.
     if (!next.wider && control.current?.contains(document.activeElement)) {
       scroller.current.focus({ preventScroll: true });
@@ -119,8 +106,8 @@ export function TableScroll({
         ? current
         : next,
     );
-  }, [tracked]);
-  // Before the first paint, so that neither control moves a table already on screen.
+  }, []);
+  // Before the first paint, so that the button does not move a table already on screen.
   useLayoutEffect(() => {
     const element = scroller.current;
     if (!element || !frame.current) return undefined;
@@ -149,23 +136,12 @@ export function TableScroll({
   const words = localized ? t(LABELS[overflow.left]) : translate('en', LABELS[overflow.left]);
   return (
     <div ref={frame} className={className}>
-      {tracked && overflow.wider && (
-        <TableScrollbar
-          track={control}
-          label={scrollbar}
-          controls={id}
-          scroller={scroller}
-          at={overflow.at}
-          max={overflow.max}
-        />
-      )}
       <div className="flex">
         <div className="relative min-w-0 flex-1">
           {/* Positioned, so that a label for screen readers in a column out of view is cut with
               that column. Its focus ring is inside it: some boxes cut what is outside a table. */}
           <div
             ref={scroller}
-            id={id}
             role="region"
             aria-label={label}
             // Still focusable once it fits: a resize then takes no focus away.
@@ -185,7 +161,7 @@ export function TableScroll({
             />
           )}
         </div>
-        {!tracked && overflow.wider && (
+        {overflow.wider && (
           <div ref={control} className="relative w-9 shrink-0">
             {/* The header row's hairline carries on past the table. */}
             <div
