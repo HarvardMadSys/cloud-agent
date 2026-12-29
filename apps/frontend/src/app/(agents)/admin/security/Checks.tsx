@@ -60,8 +60,9 @@ function ChecksToCome() {
             <Bone className="h-2.5 w-14" />
             <div className="min-w-0 sm:flex sm:items-center sm:gap-3">
               <span className="font-medium text-foreground">{title}</span>
-              <span className="flex h-10 flex-col justify-around sm:h-auto sm:flex-1">
+              <span className="flex h-[60px] flex-col justify-around sm:h-auto sm:flex-1">
                 <Bone className="h-2.5 w-full max-w-72" />
+                <Bone className="h-2.5 w-full sm:hidden" />
                 <Bone className="h-2.5 w-2/3 sm:hidden" />
               </span>
             </div>
