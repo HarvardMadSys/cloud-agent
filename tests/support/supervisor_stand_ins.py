@@ -62,6 +62,8 @@ class StandInManager:
         self.process_baseline: tuple[tuple[int, int], ...] = ((41, 400),)
         #: The CLI's own processes, as each reap that leaves no command was told of them.
         self.reaped_beside: list[tuple[tuple[int, int], ...] | None] = []
+        #: What ran in a member slot before a CLI had it: the reap, and each command with its UID.
+        self.member_steps: list[tuple[Any, ...]] = []
         self.initial_archive_marker: bytes | None = None
         self.exact = self  # The stand-in is its own identity gate.
 
@@ -269,6 +271,15 @@ class StandInManager:
     def capture_member_processes(self, spec: ChatSandboxSpec, **kwargs):
         self.events.append(("census", kwargs["slot_id"]))
         return self.process_baseline
+
+    def exec_capture(
+        self, spec: ChatSandboxSpec, argv: list[str], *, user_uid: int | None = None, **_kwargs
+    ) -> subprocess.CompletedProcess[bytes]:
+        self.member_steps.append((user_uid, *argv))
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+    def reap_member_processes(self, spec: ChatSandboxSpec, *, slot_id: int, **_kwargs) -> None:
+        self.member_steps.append(("reap", slot_id))
 
     def reap_member_processes_except(self, spec: ChatSandboxSpec, **kwargs) -> None:
         self.reaped_beside.append(kwargs["resident"])
