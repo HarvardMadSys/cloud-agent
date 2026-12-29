@@ -7,7 +7,7 @@ import { expect, test } from './network-change';
 // Application settings are edited where they stand, reviewed together and saved once.
 
 const DEFINITIONS = [
-  { key: 'site.app_name', category: 'Appearance', label: 'Application name', kind: 'string' },
+  { key: 'site.app_name', category: 'Appearance', label: 'Service name', kind: 'string' },
   { key: 'weather_enabled', category: 'Appearance', label: 'Weather', kind: 'boolean' },
   { key: 'log_level', category: 'Operations', label: 'Log level', kind: 'string' },
 ].map((definition) => ({
@@ -80,7 +80,7 @@ test.beforeEach(async ({ page }) => {
 
 test.afterEach(noUnknownCalls);
 
-const nameField = (page: Page) => page.getByRole('textbox', { name: 'Application name' });
+const nameField = (page: Page) => page.getByRole('textbox', { name: 'Service name' });
 const row = (page: Page, key: string) => page.locator(`[data-setting$="/${key}"]`);
 const bar = (page: Page) => page.getByRole('region', { name: 'Unsaved changes' });
 const review = (page: Page) => bar(page).getByRole('button', { name: 'Review' });
@@ -148,7 +148,7 @@ test('the row keeps its height while a value is entered, refused and taken back'
   expect(await height()).toBe(57);
   expect(await name()).toBe(beside);
 
-  await page.getByRole('button', { name: 'Undo Application name' }).click();
+  await page.getByRole('button', { name: 'Undo Service name' }).click();
   await expect(nameField(page)).toHaveValue('Cloud Agent');
   expect(await height()).toBe(57);
   expect(await next()).toBe(below);
@@ -183,7 +183,7 @@ test('leaving with unsaved changes asks first, by a link and by Back', async ({ 
   await nameField(page).fill('Lab Agent');
   const question = page.getByRole('dialog', { name: 'Leave without saving?' });
   const stay = async () => {
-    await expect(question).toContainText('1 change is not saved: Application name.');
+    await expect(question).toContainText('1 change is not saved: Service name.');
     await question.getByRole('button', { name: 'Stay' }).click();
     await expect(question).toBeHidden();
     await expect(page).toHaveURL(/\/admin\/settings/);

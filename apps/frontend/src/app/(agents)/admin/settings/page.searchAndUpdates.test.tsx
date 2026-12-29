@@ -213,7 +213,7 @@ describe('settings search', () => {
     'ignores $key with $signal while composing a search',
     async ({ key, isComposing, keyCode }) => {
       renderSettings('Sandbox');
-      await screen.findByLabelText('Turn time limit');
+      await screen.findByLabelText('Longest turn');
       const input = screen.getByRole('searchbox', { name: 'Search settings' });
       act(() => input.focus());
       fireEvent.compositionStart(input);
@@ -248,7 +248,7 @@ describe('settings search', () => {
   it('selects an unfamiliar server-defined category with Enter without losing an application draft', async () => {
     vi.mocked(getAgentAdminSettings).mockResolvedValue(applicationSnapshot());
     renderSettings();
-    const applicationName = await loadedField('Application name');
+    const applicationName = await loadedField('Service name');
     fireEvent.change(applicationName, { target: { value: 'Unsaved application name' } });
 
     const results = searchFor('future.maximum');
@@ -267,11 +267,11 @@ describe('settings search', () => {
 
     fireEvent.click(
       within(searchFor('application name')).getByRole('button', {
-        name: 'Open Application name in General',
+        name: 'Open Service name in General · Branding',
       }),
     );
     await waitFor(() => expect(applicationName).toHaveFocus());
-    expect(screen.getByRole('textbox', { name: 'Application name' })).toBe(applicationName);
+    expect(screen.getByRole('textbox', { name: 'Service name' })).toBe(applicationName);
     expect(saveBar()).toHaveTextContent('1 unsaved change');
     expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
   });
@@ -381,7 +381,7 @@ describe('settings search', () => {
 
   it('keeps the current section for no matches and clears search with Escape or the clear button', async () => {
     renderSettings('Sandbox');
-    await screen.findByLabelText('Turn time limit');
+    await screen.findByLabelText('Longest turn');
     const input = screen.getByRole('searchbox', { name: 'Search settings' });
     const results = searchFor('no-such-setting-ever');
     expect(within(results).getByRole('status')).toHaveTextContent('No settings found.');
@@ -415,15 +415,15 @@ describe('polling and account boundaries', () => {
     await vi.waitFor(() => expect(screen.getByLabelText('Claude Code')).toBeInTheDocument());
     chooseOption(screen.getByLabelText('Claude Code'), '2.1.235');
     selectSettingsTab('Sandbox');
-    fireEvent.change(editField('Turn time limit for all servers'), {
+    fireEvent.change(editField('Longest turn for all servers'), {
       target: { value: '2' },
     });
     await vi.advanceTimersByTimeAsync(30_000);
     expect(screen.getByLabelText('Claude Code')).toHaveTextContent('2.1.235');
-    expect(screen.getByLabelText('Turn time limit for all servers')).toHaveValue(2);
+    expect(screen.getByLabelText('Longest turn for all servers')).toHaveValue(2);
 
     setLimit.mockResolvedValue(pool({ host_settings: { agent_timeout_s: 7200 } }));
-    submit(screen.getByLabelText('Turn time limit for all servers'));
+    submit(screen.getByLabelText('Longest turn for all servers'));
     await vi.waitFor(() =>
       expect(screen.getByText('Applied on 0 of 1 server')).toBeInTheDocument(),
     );

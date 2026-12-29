@@ -177,8 +177,8 @@ export default function SavedConnections({
       </div>
       {!catalog.secret_store_configured && (
         <p className={WARNING_TEXT}>
-          Set the compute credential encryption key, under Settings → Operations → Advanced, to add
-          accounts and SSH keys.
+          Set the server credential key, under Settings → Operations → Advanced, to add accounts and
+          SSH keys.
         </p>
       )}
       <ConnectionList

@@ -269,8 +269,8 @@ function NotEnabled({ restoreUrl }: { restoreUrl?: string | null }) {
   }
   return (
     <p role="status" className="text-sm text-status-warning">
-      pgAdmin was set up for this deployment, but its <strong>Private pgAdmin URL</strong> is empty.
-      Set it to <code>{restoreUrl}</code> under Database tools in{' '}
+      pgAdmin was set up for this deployment, but <strong>pgAdmin, private address</strong> is
+      empty. Set it to <code>{restoreUrl}</code> under Database tools in{' '}
       <Link href={settingHref('pgadmin_url')} className="text-accent underline">
         Settings
       </Link>{' '}

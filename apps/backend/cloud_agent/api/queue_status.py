@@ -129,7 +129,7 @@ class AdminQueueStatus(BaseModel):
             "with a waiting turn that several restores have failed), `host_removed` (turns that "
             "can only run on a server that was removed, in none of the counts before), "
             "`running`, and when the "
-            "host and worker signing key is empty `control_signing_key_missing` and "
+            "server signing key is empty `control_signing_key_missing` and "
             "`control_signing_key_in_environment`."
         )
     )
