@@ -16,6 +16,7 @@ import {
   type Ref,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { raise } from '@/lib/topLayer';
 import { pageLanguage, popoverContainer } from './anchoredPopover';
 import { pushLayer } from './escapeLayers';
 import { assignRef } from './menuParts';
@@ -213,11 +214,13 @@ export function Tooltip({
 
   useLayoutEffect(() => {
     if (!visible) return undefined;
+    const lower = tip.current ? raise(tip.current) : null;
     const follow = () => place(trigger.current, tip.current, side);
     follow();
     window.addEventListener('resize', follow);
     window.addEventListener('scroll', follow, true);
     return () => {
+      lower?.();
       window.removeEventListener('resize', follow);
       window.removeEventListener('scroll', follow, true);
     };

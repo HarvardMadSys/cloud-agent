@@ -11,8 +11,11 @@ import '@/lib/i18n/dictionaries/restoreDialog';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
-import { APIError } from '@/lib/utils/errors';
+import { APIError, worded } from '@/lib/utils/errors';
 import { changesFiles, type RestoreRequest } from './restoredFiles';
+
+/** Those whose words load with the dialog. */
+const REFUSALS = { files_in_use: 'restore.inUse' } as const;
 
 export interface Restore {
   /** What it would change now, or null until that is known. */
@@ -69,7 +72,7 @@ export function useRestore({
           const known = await listFileRestores(jobId);
           if (known.some((row) => row.id === id.current && row.finished_at)) renew();
         }
-        await restoreFiles(jobId, id.current, reverses);
+        await restoreFiles(jobId, id.current, reverses).catch(worded(REFUSALS));
       } catch (cause) {
         const refused = cause instanceof APIError && (cause.statusCode ?? 500) < 500;
         if (!refused) unanswered.current = true;

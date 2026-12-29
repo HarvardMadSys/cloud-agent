@@ -162,7 +162,8 @@ async def control_chain(monkeypatch, tmp_path, db) -> AsyncIterator[_ControlChai
             HOST,
         )
 
-    from cloud_agent_host.container.sandbox import ProcessBackend
+    from tests.support.process_backend import ProcessBackend
+
     from cloud_agent_host.sandbox_manager import create_app as create_sandbox_manager_app
 
     forget_applied_profiling_policy()

@@ -24,10 +24,10 @@ class McpRuntimeStorage(Protocol):
 
 
 def get_host() -> McpHost:
-    """The process-wide protocol host, built once against the deployment policy."""
+    """The process-wide protocol host, which asks for the deployment policy at every request."""
     global _HOST_INSTANCE
     if _HOST_INSTANCE is None:
-        _HOST_INSTANCE = McpHost(policy=policy_from_environment())
+        _HOST_INSTANCE = McpHost(policy=policy_from_environment)
     return _HOST_INSTANCE
 
 
@@ -36,7 +36,7 @@ _HOST_MAINTENANCE_INTERVAL_S = 30.0
 
 
 async def reap_host_sessions(store: McpRuntimeStorage) -> None:
-    """Reclaim sockets whose job or selected connection is no longer live.
+    """Reclaim sockets whose job or connection is no longer live, or whose server is refused now.
 
     One fenced read answers for every attempt holding a session. Once a read fails,
     the pass makes no other: the sessions it would have decided are kept, and the

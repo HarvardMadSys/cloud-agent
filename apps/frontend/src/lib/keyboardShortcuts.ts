@@ -170,7 +170,8 @@ export function isComposingText(event: Pick<KeyboardEvent, 'isComposing' | 'keyC
 /** Keys some layouts type with Shift, and the capital that is one on every layout. */
 const SHIFTED_KEYS = new Set(['?', '/', 'O', '1', '2', '3']);
 
-function isBareKey(event: KeyboardEvent): boolean {
+/** A key pressed alone, which no earlier handler took. */
+export function isBareKey(event: KeyboardEvent): boolean {
   if (event.defaultPrevented || isComposingText(event)) return false;
   if (event.metaKey || event.ctrlKey || event.altKey) return false;
   return !event.shiftKey || SHIFTED_KEYS.has(event.key);

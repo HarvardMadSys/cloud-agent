@@ -164,7 +164,6 @@ async def refresh_credential(
     *,
     row: Mapping[str, Any],
     policy: EgressPolicy | None = None,
-    cipher: CredentialCipher | None = None,
     refused: bool = False,
 ) -> RefreshOutcome:
     """Refresh one connection's credential if it is close to expiring, or its server ``refused`` it.
@@ -177,7 +176,7 @@ async def refresh_credential(
         return RefreshOutcome(refreshed=False)
 
     try:
-        credential_cipher = cipher or mcp_cipher()
+        credential_cipher = mcp_cipher()
     except CredentialCipherError as exc:
         raise RefreshRefused(
             "this deployment has no MCP encryption key, so a credential cannot be read"
