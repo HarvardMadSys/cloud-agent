@@ -6,6 +6,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useModalDialog } from './useModalDialog';
+import { useTopLayerEscape } from './useTopLayerEscape';
 import { press } from '@/test/heldRequest';
 
 function Modal({
@@ -92,6 +93,26 @@ describe('shared modal ownership', () => {
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape', isComposing: true });
     window.removeEventListener('keydown', page);
     expect(page).not.toHaveBeenCalled();
+  });
+
+  it('closes a popup before its dialog, also when both open at once', () => {
+    const close = vi.fn();
+    function Popup() {
+      const [open, setOpen] = useState(true);
+      const trigger = useRef<HTMLButtonElement>(null);
+      useTopLayerEscape(open, () => setOpen(false), trigger);
+      return <button ref={trigger}>{open ? 'Open' : 'Closed'}</button>;
+    }
+    render(
+      <Modal title="Name" onClose={close}>
+        <Popup />
+      </Modal>,
+    );
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Closed' })).toHaveFocus();
+    expect(close).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it('leaves an outer dialog open when a popup in the inner one has the Escape', () => {
