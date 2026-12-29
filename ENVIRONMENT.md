@@ -448,8 +448,9 @@ servers nor grant access to them. Credentials live per user in
 [`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`](#own-secrets). The public base URL,
 GitHub sign-in and both `ALLOW` switches below are *initial imports* into
 Admin → Settings → Integrations: GitHub sign-in in its MCP group, the rest under
-Advanced. The switches apply to new MCP transports after the MCP listener
-restarts. The MCP tunnel is a host setting
+Advanced. A switch applies from the next request on, and turning one off ends
+the open MCP sessions it refuses, with the calls running in them, within a
+minute. The MCP tunnel is a host setting
 ([Tunnels and relays](#tunnels-and-relays)).
 
 | Variable | Value / who provisions |

@@ -734,7 +734,7 @@ SETTINGS: tuple[Setting, ...] = (
         "MCP",
         False,
         env="AGENT_MCP_ALLOW_PRIVATE_TARGETS",
-        description="Allow MCP servers on private addresses. Takes effect for new MCP transports after restarting the MCP listener.",
+        description="Allow MCP servers on private addresses. Turning it off ends open sessions with them.",
     ),
     Setting(
         "mcp_allow_plain_http",
@@ -742,7 +742,7 @@ SETTINGS: tuple[Setting, ...] = (
         "MCP",
         False,
         env="AGENT_MCP_ALLOW_PLAIN_HTTP",
-        description="Allow unencrypted HTTP MCP connections. Takes effect for new MCP transports after restarting the MCP listener.",
+        description="Allow unencrypted HTTP MCP connections. Turning it off ends the open ones.",
     ),
     Setting(
         "streams.max_per_user",
