@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
     from datetime import datetime
     from uuid import UUID
 
@@ -529,6 +529,15 @@ class HostPoolRepository(Protocol):
         predecessor by that token, and the status change rotates the epoch.
 
         Returns the hosts it changed.
+        """
+        ...
+
+    async def offline_hosts(self, *, hosts: Collection[str]) -> dict[str, bool]:
+        """Those of ``hosts`` that are ``offline`` now, and whether each is silent by plan.
+
+        It is while a move has stopped it to start it on another server, once the provider has
+        ended a server that is being released, and once the lease of a server of the auto-scaling
+        pool has ended.
         """
         ...
 

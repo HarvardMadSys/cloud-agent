@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from cloud_agent.api._owner_auth import require_agent_owner
@@ -53,7 +52,6 @@ from cloud_agent.application.model_sign_in import sign_in_offer
 from cloud_agent.application.model_sign_in_secret import keeps_key_from_sandbox
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.model_connections import (
-    ModelConnectionAccessEnded,
     ModelConnectionConflict,
     ModelConnectionInvalid,
     ModelConnectionModelTaken,
@@ -71,6 +69,8 @@ from cloud_agent_shared.model_connections import (
 )
 
 if TYPE_CHECKING:
+    from fastapi.responses import JSONResponse
+
     from cloud_agent.application.model_connection_check import ReportProgress
     from cloud_agent.application.model_connection_efforts import EffortRead
     from cloud_agent.ports import HostPoolRepository, ModelConnectionRepository, ResidencyRepository
@@ -78,19 +78,6 @@ if TYPE_CHECKING:
 
 class _ConnectionRoute(SensitiveRoute):
     """Answer which field was invalid and why, never the value that was sent."""
-
-    def domain_response(self, exc: Exception) -> JSONResponse | None:
-        if not isinstance(exc, ModelConnectionAccessEnded):
-            return None
-        return JSONResponse(
-            status_code=403,
-            content={
-                "detail": error_detail(
-                    "model_connection_access_ended",
-                    "Agent access ended while the connection was being saved. Nothing was saved.",
-                )
-            },
-        )
 
     def validation_response(self, exc: Exception) -> JSONResponse:
         errors = exc.errors() if isinstance(exc, RequestValidationError) else []
@@ -409,12 +396,6 @@ def _require_enabled() -> None:
         )
 
 
-def _taken(name: str) -> HTTPException:
-    return typed_error(
-        409, "model_connection_name_taken", f"You already have a connection named {name}."
-    )
-
-
 async def _model_taken(
     store: _Storage, user_id: str, models: list[str], *, other_than: str = ""
 ) -> None:
@@ -557,7 +538,7 @@ async def _created(
 ) -> ModelConnectionView:
     cipher = _cipher()
     if await _name_taken(store, user["user_id"], body.name):
-        raise _taken(body.name)
+        raise ModelConnectionConflict(body.name)
     await _model_taken(store, user["user_id"], body.models)
     checks = await _verified(
         store,
@@ -579,8 +560,6 @@ async def _created(
                 "model_checks": checks,
             },
         )
-    except ModelConnectionConflict:
-        raise _taken(body.name) from None
     except ModelConnectionModelTaken as taken:
         raise _listed_elsewhere(taken.model, taken.name) from None
     return _view(row)
@@ -655,7 +634,7 @@ async def _commit_verified(
     """Verify what ``plan`` adds at the endpoint it would use, then commit it guarded by ``row``."""
     name = plan.changes.get("name")
     if name is not None and await _name_taken(store, user_id, name, other_than=row["id"]):
-        raise _taken(name)
+        raise ModelConnectionConflict(name)
     fresh = await _verified(
         store,
         user_id,
@@ -675,8 +654,6 @@ async def _commit_verified(
             changes=changes,
             model_checks=edited_checks(row, plan, fresh),
         )
-    except ModelConnectionConflict:
-        raise _taken(str(name)) from None
     except ModelConnectionModelTaken as taken:
         raise _listed_elsewhere(taken.model, taken.name) from None
     if updated is None:
@@ -689,12 +666,9 @@ async def _commit_unverified(
     store: _Storage, user_id: str, connection_id: str, changes: dict[str, Any]
 ) -> dict[str, Any]:
     """A rename, removed models, enabling or disabling: no provider call."""
-    try:
-        updated = await store.model_connections.update_model_connection(
-            user_id=user_id, connection_id=connection_id, changes=changes
-        )
-    except ModelConnectionConflict:
-        raise _taken(str(changes.get("name"))) from None
+    updated = await store.model_connections.update_model_connection(
+        user_id=user_id, connection_id=connection_id, changes=changes
+    )
     if updated is None:
         await _live(store, user_id, connection_id)
         raise _changed()

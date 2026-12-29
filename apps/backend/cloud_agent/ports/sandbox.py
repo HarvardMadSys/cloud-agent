@@ -710,6 +710,7 @@ class SandboxRepository(Protocol):
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
+        unused_start_seq: int | None = None,
         checkpoint_valid: bool | None = None,
         interrupted: bool = False,
         native_session_id: str | None = None,
@@ -728,6 +729,29 @@ class SandboxRepository(Protocol):
 
         ``checkpoint_valid`` is what a failed restore found out about the stored checkpoint:
         whether it is what its record says, or ``None`` when it did not get that far.
+
+        ``unused_start_seq`` is the reservation's ``start_seq`` when its host's sandbox manager
+        was never asked to start anything under it. The count is taken back, unless another request
+        counted a start since: otherwise no checkpoint would ever name it, and the chat could not
+        leave its host.
+        """
+        ...
+
+    async def forget_unused_sandbox(
+        self,
+        *,
+        thread_id: str,
+        attempt_id: int,
+        lease_generation: int,
+        sandbox_id: str,
+        sandbox_generation: int,
+        activation_generation: int,
+    ) -> bool | None:
+        """Remove the group of a chat that never got its sandbox, so any host may take the chat.
+
+        The running attempt has released its activation, and its host says that it has no container
+        of the sandbox and makes none. ``True`` once the chat has no group, so asking again is safe. ``False`` leaves
+        a group that has anything on record as it is. ``None``: the attempt's lease is over.
         """
         ...
 

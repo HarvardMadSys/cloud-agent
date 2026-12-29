@@ -23,7 +23,6 @@ import { listThreadQuestions } from '@/lib/api/questions';
 import { toDisplayJob } from '@/components/features/agents/adapt/jobAdapter';
 import { installSideChatLocks } from '@/components/features/agents/conversation/sideChatTestSupport';
 import type { SideChatTab } from '@/components/features/agents/workspace/useWorkspaceTabs';
-import receiptContract from '../../../../tests/fixtures/side_chat_job_receipt.json';
 import { jobRow, threadFields } from './agentJobs';
 import { agentConfig, offering, TEST_CONNECTION } from './connectionConfig';
 import { stopAnswer } from './stopAnswer';
@@ -81,8 +80,9 @@ export const anchor = jobRow({
 });
 export const copied: AgentJobApi = {
   ...anchor,
-  ...receiptContract,
   id: 'side-copy',
+  thread_id: 'side',
+  fork_anchor_job_id: 'main-2',
   forked_from_job_id: 'main-2',
 };
 export const next: AgentJobApi = {
