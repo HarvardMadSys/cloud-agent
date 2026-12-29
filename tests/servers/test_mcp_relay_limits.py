@@ -290,6 +290,35 @@ async def test_a_web_search_whose_answer_does_not_fit_is_told_to_have_run(
     assert len(searched) == 1 and (limits.in_flight, limits.held) == (0, 0)
 
 
+@pytest.mark.parametrize("bound", ["residency_body_bytes", "body_bytes"])
+async def test_a_body_counts_while_the_rest_of_it_arrives(
+    client: AsyncClient,  # noqa: F811
+    host: StubHost,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    bound: str,
+) -> None:
+    body = json.dumps(_CALL).encode()
+    limits = _limits(monkeypatch, **{bound: len(body) + 8 * 200})
+    begun, go_on = asyncio.Event(), asyncio.Event()
+
+    async def slowly() -> AsyncIterator[bytes]:
+        yield body[:-1]
+        begun.set()
+        await go_on.wait()
+        yield body[-1:]
+
+    async with asyncio.timeout(10):
+        first = asyncio.ensure_future(client.post(_HOST_URL, content=slowly(), headers=_auth()))
+        await begun.wait()
+        assert limits.held == len(body) - 1
+        refused = await client.post(_HOST_URL, content=b" " * 2_000, headers=_auth())
+        assert refused.status_code == 429 and refused.headers["retry-after"] == "5"
+        assert host.called == []
+        go_on.set()
+        assert (await first).status_code == 200
+    assert (limits.in_flight, limits.held) == (0, 0)
+
+
 async def test_a_body_that_does_not_arrive_in_time_is_answered_408(
     client: AsyncClient,  # noqa: F811
     host: StubHost,  # noqa: F811
