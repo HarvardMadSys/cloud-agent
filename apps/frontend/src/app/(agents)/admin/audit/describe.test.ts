@@ -654,7 +654,7 @@ describe('an entry in a list', () => {
     expect(row('agent.host_settings.set', { changes })).toEqual({
       what: 'Changed 3 settings for all servers',
       target: null,
-      values: ['Memory: Default → 8 GiB', 'Turn time limit: 1 h → 2 h', 'kata: Off → On'],
+      values: ['Memory: Default → 8 GiB', 'Longest turn: 1 h → 2 h', 'kata: Off → On'],
     });
   });
 

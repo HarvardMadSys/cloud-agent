@@ -226,9 +226,9 @@ A host that has sent no heartbeat for 90 seconds is marked `offline` and logged
 as `agent_hosts_offline`. If the next check, 30 seconds later, still finds it
 offline, the alert webhook receives the event `host_offline` with the host's
 name in `details`. Each time a host goes offline is reported once, and a host at
-most once per alert reminder interval: one that goes offline again sooner is
-reported when the interval ends, if it is offline then. A failed delivery is
-tried again at the next check. If the control plane restarts between the two
+most once in the time that **Remind every** sets: one that goes offline again
+sooner is reported when that time ends, if it is offline then. A failed delivery
+is tried again at the next check. If the control plane restarts between the two
 checks, the event is not sent.
 
 These hosts send no event:
@@ -301,8 +301,9 @@ five minutes before it crashed starts again at 1 second. Each crash is logged as
 `agent_background_task_failed` with its traceback and each restart as
 `agent_background_task_restarted`. The alert webhook described above receives
 the event `background_loop_failed` with the loop's name in `details`, and never
-the error. Each process sends it for a loop at most once per alert reminder
-interval. A loop that keeps crashing needs its cause fixed: read the traceback.
+the error. Each process sends it for a loop at most once in the time that
+**Remind every** sets. A loop that keeps crashing needs its cause fixed: read the
+traceback.
 
 ### Loops that run and fail
 

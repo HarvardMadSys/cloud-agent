@@ -45215,7 +45215,7 @@
             "description": "Successful Response"
           },
           "409": {
-            "description": "No alert webhook URL is saved."
+            "description": "No alert webhook is saved."
           },
           "422": {
             "content": {

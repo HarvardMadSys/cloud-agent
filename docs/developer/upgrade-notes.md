@@ -1091,10 +1091,10 @@ tried again from there. The downgrade drops the columns.
 ### Sign-ups through the sign-in provider have their own limits
 
 New accounts made through the sign-in provider no longer count against the limits
-of email and phone sign-up, but against **Sign-ups through the sign-in provider per
-address**: 50 an hour and 100 a day. The defaults assume a provider that limits who
-gets an account there. If anyone can make one, lower both under
-**Admin → Settings**.
+of email and phone sign-up, but against **Provider sign-ups per address** (50 an
+hour) and **Provider sign-ups per address, daily** (100). The defaults assume a
+provider that limits who gets an account there. If anyone can make one, lower both
+under **Admin → Settings**.
 
 ### Two unused tables and four unused columns are dropped
 

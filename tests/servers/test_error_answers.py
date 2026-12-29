@@ -1214,7 +1214,7 @@ async def test_a_repository_token_that_cannot_be_had_keeps_its_answer(
     _assert_answer(
         await _ask(app, _store(), "POST", path, body),
         503,
-        "Repository metadata is unavailable; check the GitHub API URL",
+        "Repository metadata is unavailable; check the GitHub API address",
     )
 
 

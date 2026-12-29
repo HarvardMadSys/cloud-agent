@@ -149,7 +149,7 @@ function Load({ node: { host }, facts }: { node: ServerNode; facts: HostGroupCap
         {host.untrusted_without_disk_quota && (
           <span
             role="status"
-            title="This server runs untrusted sandboxes with no container disk quota, so one sandbox can fill the disk the others write to. Set Container disk above 0 (needs Docker overlay2 on XFS with project quotas)."
+            title="This server runs untrusted sandboxes with no container disk quota, so one sandbox can fill the disk the others write to. Set Disk above 0 (needs Docker overlay2 on XFS with project quotas)."
             className="mt-1 block text-xs font-medium text-status-warning"
           >
             No container disk quota

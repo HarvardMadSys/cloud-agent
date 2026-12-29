@@ -308,7 +308,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.provider_signup_per_hour",
-                    "Sign-ups through the sign-in provider per address (hour)",
+                    "Provider sign-ups per address",
+                    former_label="Sign-ups through the sign-in provider per address (hour)",
                     default=50,
                     minimum=1,
                     maximum=10_000,
@@ -318,7 +319,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.provider_signup_per_day",
-                    "Sign-ups through the sign-in provider per address (day)",
+                    "Provider sign-ups per address, daily",
+                    former_label="Sign-ups through the sign-in provider per address (day)",
                     default=100,
                     minimum=1,
                     maximum=10_000,

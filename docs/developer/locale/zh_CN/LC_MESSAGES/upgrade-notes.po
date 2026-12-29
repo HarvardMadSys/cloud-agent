@@ -2114,11 +2114,11 @@ msgstr "通过登录提供方注册有单独的限制"
 #: ../developer/upgrade-notes.md:1067
 msgid ""
 "New accounts made through the sign-in provider no longer count against "
-"the limits of email and phone sign-up, but against **Sign-ups through the"
-" sign-in provider per address**: 50 an hour and 100 a day. The defaults "
-"assume a provider that limits who gets an account there. If anyone can "
-"make one, lower both under **Admin → Settings**."
-msgstr "通过登录提供方新建的账号不再计入邮箱和手机号注册的限制，而是计入**Sign-ups through the sign-in provider per address**：每小时 50 个，每天 100 个。这两个默认值假定提供方会限制谁能获得那里的账号。如果任何人都能在那里创建账号，请在**Admin → Settings**中调低这两个值。"
+"the limits of email and phone sign-up, but against **Provider sign-ups per"
+" address** (50 an hour) and **Provider sign-ups per address, daily** "
+"(100). The defaults assume a provider that limits who gets an account "
+"there. If anyone can make one, lower both under **Admin → Settings**."
+msgstr "通过登录提供方新建的账号不再计入邮箱和手机号注册的限制，而是计入**Provider sign-ups per address**（每小时 50 个）和**Provider sign-ups per address, daily**（每天 100 个）。这两个默认值假定提供方会限制谁能获得那里的账号。如果任何人都能在那里创建账号，请在**Admin → Settings**中调低这两个值。"
 
 #: ../developer/upgrade-notes.md:1063
 msgid "Two unused tables and four unused columns are dropped"

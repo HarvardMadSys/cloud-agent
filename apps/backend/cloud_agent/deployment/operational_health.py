@@ -272,7 +272,7 @@ async def send_test_alert() -> AlertAnswer:
         status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
         return AlertAnswer(False, f"Not delivered: {delivery_failure(exc)}.", status)
     if response is None:
-        return AlertAnswer(False, "Nothing was sent: no alert webhook URL is saved.")
+        return AlertAnswer(False, "Nothing was sent: no alert webhook is saved.")
     return AlertAnswer(
         True,
         f"Delivered: the receiver answered {_status_words(response.status_code)}.",

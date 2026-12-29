@@ -60,7 +60,12 @@ const FIELDS: Field[] = [
   ['trust_proxy_headers', 'Security', 'Trust client addresses from the proxy', 'boolean'],
   ['runtime_registry_url', 'Agent versions', 'Package registry'],
   ['model_sign_in.name', 'Model sign-in', 'Provider name'],
-  ['subscription.codex.enabled', 'Bring your own subscription', 'Codex with a ChatGPT plan', 'boolean'],
+  [
+    'subscription.codex.enabled',
+    'Bring your own subscription',
+    'Codex with a ChatGPT plan',
+    'boolean',
+  ],
   ['accounts.signup_enabled', 'Accounts', 'Public sign-up', 'boolean'],
   ['accounts.login_per_15min', 'Accounts', 'Sign-ins per account and address', 'integer'],
 ];

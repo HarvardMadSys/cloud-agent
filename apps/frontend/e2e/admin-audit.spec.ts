@@ -319,7 +319,7 @@ test.describe('at the width an administrator reads it', () => {
     );
     await expect(page.getByRole('button', { name: 'Remove the filter By' })).toBeVisible();
     await expect(page).toHaveURL(/\?category=settings&actor=lead$/);
-    await expect(page.getByRole('button', { name: 'Changed Turn time limit' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Changed Longest turn' })).toBeFocused();
   });
 
   test('Clear filters ends the hold on one account too, and Back returns to it', async ({

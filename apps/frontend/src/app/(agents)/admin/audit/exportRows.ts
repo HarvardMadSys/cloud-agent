@@ -34,11 +34,7 @@ export async function collectAuditRows(
 }
 
 /** The sentence names a server as the page does; its id is in `target_id` and `details`. */
-function exported(
-  entry: AdminAuditLogEntry,
-  definitions: NamedSetting[],
-  servers: ServerNames,
-) {
+function exported(entry: AdminAuditLogEntry, definitions: NamedSetting[], servers: ServerNames) {
   const { id, created_at, action, ...rest } = entry;
   const description = describeAuditEntry(entry, definitions, servers);
   return { id, created_at, action, description, ...rest };
