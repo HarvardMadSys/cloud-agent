@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.support.log_ids import ids_now
+from tests.support.process_backend import ProcessBackend
 from tests.support.served_logs import ids_in, process_logs
 from tests.unit.test_agent_runner import _JOB, _run_shared_boundary_case
 from tests.unit.test_runner_host_handover import _serve_child, _verified_rules
@@ -20,7 +21,7 @@ from tests.unit.test_runner_host_service import (
     service,  # noqa: F401 -- the fixture
 )
 
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.logging_utils import configure_process_logging
 from cloud_agent_host.network.network_guard import VERIFICATION_KEY
 from cloud_agent_host.service import host_service
