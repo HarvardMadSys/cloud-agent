@@ -14,6 +14,7 @@ import {
 import { emptyEnvironment } from './emptyEnvironment';
 import { TeamBadge, TestBadge, variableCount } from './EnvironmentStatus';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import { useLoadWhen } from '@/lib/onDemand';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
@@ -200,46 +201,38 @@ export function EnvironmentPicker({
         footer={
           <>
             {temporary ? (
-              <button
-                type="button"
-                className="ui-button ui-button-ghost"
+              <Button
+                look="ghost"
                 disabled={!globals}
                 onClick={() => globals && setEditing({ config: globals, globals })}
               >
                 {t('environment.editGlobals')}
-              </button>
+              </Button>
             ) : (
               <>
-                <button
-                  type="button"
-                  className="ui-button ui-button-ghost"
+                <Button
+                  look="ghost"
                   disabled={!globals}
                   onClick={() => globals && setEditing({ config: emptyEnvironment(repo), globals })}
                 >
                   <span aria-hidden="true">+</span>
                   {t('environment.new')}
-                </button>
+                </Button>
                 {env ? (
-                  <button
-                    type="button"
-                    className="ui-button ui-button-ghost"
+                  <Button
+                    look="ghost"
                     onClick={() => globals && setEditing({ config: env, globals })}
                   >
                     {t(env.can_edit === false ? 'environment.viewItem' : 'environment.editItem', {
                       name: env.name,
                     })}
-                  </button>
+                  </Button>
                 ) : null}
               </>
             )}
-            <button
-              type="button"
-              data-environment-done
-              onClick={onClose}
-              className="ui-button ui-button-primary ml-auto"
-            >
+            <Button look="primary" data-environment-done onClick={onClose} className="ml-auto">
               {t('environment.done')}
-            </button>
+            </Button>
           </>
         }
       >

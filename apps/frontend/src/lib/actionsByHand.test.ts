@@ -27,7 +27,6 @@ const ALLOWED: Record<string, string[]> = {
   'the answer counts only for the task, workspace, link or account it was asked for': [
     'components/features/agents/composer/usePromptRewrite.ts',
     'components/features/agents/conversation/useSideChatSend.ts',
-    'components/features/agents/job-detail/useFollowUpSend.ts',
     'components/features/agents/mcp/useThreadComposerMcp.ts',
     'components/features/agents/ssh/useComposerSsh.ts',
     'components/features/agents/workspace/TerminalWorkspace.tsx',

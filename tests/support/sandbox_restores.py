@@ -25,6 +25,8 @@ from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
 if TYPE_CHECKING:
+    import asyncpg
+
     from cloud_agent.storage.assembly import Storage
 
 
@@ -69,6 +71,18 @@ async def enrol_host(store: Storage, host: str, capabilities: list[str]) -> None
         sandbox_image_digest=BASE,
         sandbox_archive_settings_applied_revision=1,
     )
+
+
+async def register_again(pool: asyncpg.Pool, store: Storage, host: str) -> None:
+    """A Host known for a day registers anew, and has sent no heartbeat since."""
+    await pool.execute(
+        "UPDATE agent_runner_hosts SET first_seen_at = NOW() - INTERVAL '1 day' WHERE host = $1",
+        host,
+    )
+    row = await store.host_pool.register_host(
+        host=host, credential_hash=f"{host}-hash", slots_total=8
+    )
+    assert row["last_heartbeat_at"] is None
 
 
 async def claim_on_host(

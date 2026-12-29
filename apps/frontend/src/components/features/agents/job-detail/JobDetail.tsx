@@ -36,7 +36,6 @@ import { useOpenSubagent } from './useOpenSubagent';
 import { useSelectedAttempt } from './useSelectedAttempt';
 import { questionTurnOf } from './questionTurn';
 import { useT } from '@/components/providers';
-import { useMountedRef } from '@/lib/useMountedRef';
 
 import type { AgentJobApi } from '@/lib/api/agents';
 import { ScrollArea } from '@/components/ui/ScrollArea';
@@ -106,7 +105,6 @@ export function JobDetail({
   useEffect(() => setTitle(job.title), [job.title]);
   // Only the composer reads the text, so a keystroke does not draw this page again.
   const draft = useComposerDraftStore({ userId, threadId });
-  const composerMounted = useMountedRef();
   const [presentation, setPresentation] = useTranscriptPresentation(userId, threadId);
   const recordedOutputsSelector = useMemo(() => createRecordedOutputsSelector(), []);
   const recordedOutputs = useMemo(
@@ -116,10 +114,9 @@ export function JobDetail({
   const followUp = useFollowUpState({ job, threadJobs, t });
   const { parentTurn, settings, attachments, mcp, ssh, followUpBox, goalHint, setGoalHint } =
     followUp;
-  const { selectedSkills, setChosenSkills, submitting } = followUp;
-  const { actionError, setActionError, setActionAcceptedJobId } = followUp;
+  const { selectedSkills, setChosenSkills, submitting, action } = followUp;
   const { config } = settings;
-  const runActions = useJobRunActions({ job, userId, onReload, onError: setActionError });
+  const runActions = useJobRunActions({ job, userId, onReload, onError: action.fail });
   const { stopping, forking, stop, forkFrom, canReview } = runActions;
   const asking = useSessionReview(job);
   const run = runState(job, { latest: parentTurn === undefined, stopping, asking });
@@ -138,8 +135,6 @@ export function JobDetail({
   const questionTurn = questionTurnOf(job, threadJobs, contextLost);
   const terminalWorkspaceReady = useTerminalWorkspaceReady(job);
 
-  useEffect(() => setActionAcceptedJobId(null), [job.id, setActionAcceptedJobId]);
-
   const openReview = useCodeReview({
     job,
     threadJobs,
@@ -148,7 +143,7 @@ export function JobDetail({
       showWorkspace();
       return true;
     },
-    onError: setActionError,
+    onError: action.fail,
   });
   const selectedAttemptIsCurrent = attemptNo === 0 || attemptNo === liveAttempt;
 
@@ -200,7 +195,6 @@ export function JobDetail({
     onReload,
     t,
     draft,
-    composerMounted,
     followUp,
     contextLost,
     isArchived,
@@ -208,7 +202,7 @@ export function JobDetail({
   });
   const { queue, outgoing, canWatchPr, watchPr } = send;
   const { applyGoalObjective, submitFollowUp, steerNow } = send;
-  const signInAgain = useSignInAgain({ job, config, queue, panels, onError: setActionError });
+  const signInAgain = useSignInAgain({ job, config, queue, panels, onError: action.fail });
   // A stopped or failed run's card: Resume, Retry, and a fork from an earlier run.
   const recovery = runRecovery({
     job,
@@ -355,8 +349,8 @@ export function JobDetail({
                 setChosenSkills={setChosenSkills}
                 mcpBlockedReason={mcpBlockedReason(config, job.runtime, t)}
                 submitting={submitting}
-                actionError={actionError}
-                setActionError={setActionError}
+                error={action.error}
+                onError={action.fail}
                 submitFollowUp={submitFollowUp}
                 steerNow={steerNow}
                 onReload={onReload}
