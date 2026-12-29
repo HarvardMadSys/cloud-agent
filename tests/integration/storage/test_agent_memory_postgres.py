@@ -15,6 +15,7 @@ from cloud_agent.memory.agent_memory import (
     AgentMemoryDisabled,
     AgentMemoryExists,
     AgentMemoryFull,
+    AgentMemoryInvalid,
     AgentMemoryNotFound,
     AgentMemoryTaskEnded,
 )
@@ -78,7 +79,7 @@ async def test_owner_changes_are_versioned_scoped_and_owner_only(job_store, job_
     added = await memories.add_memory("alice", None, "  Reply in Chinese ")
     assert added["content"] == "Reply in Chinese" and added["origin"] == "manual"
     assert (await memories.add_memory("alice", None, "reply in chinese."))["id"] == added["id"]
-    with pytest.raises(ValueError):
+    with pytest.raises(AgentMemoryInvalid):
         await memories.add_memory("alice", None, "Use token=privatevalue")
 
     moved = await memories.update_memory(
@@ -441,7 +442,7 @@ async def test_agents_save_to_the_tasks_repository_or_every_project(job_store, j
     bobs_task = MemoryTask("bob", task.job_id, task.attempt_id, task.lease_generation)
     with pytest.raises(AgentMemoryTaskEnded):
         await memories.save_agent_memory(bobs_task, "Use tabs.", all_projects=True)
-    with pytest.raises(ValueError):
+    with pytest.raises(AgentMemoryInvalid):
         await memories.save_agent_memory(task, "token=secretvalue", all_projects=True)
 
 

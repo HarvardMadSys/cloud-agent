@@ -35,6 +35,7 @@ from cloud_agent.source_control.entitlement import (
     require_repositories,
 )
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -93,9 +94,10 @@ async def run_goal_wakeups(
             return consumed
         # One armed or put back from here on is for the next pass.
         began = began or claimed[0]["updated_at"]
-        await _consume_or_retry(
-            store=store, wakeup=claimed[0], app_credentials=app_credentials, owners=owners
-        )
+        with bind(thread_id=claimed[0].get("thread_id")):
+            await _consume_or_retry(
+                store=store, wakeup=claimed[0], app_credentials=app_credentials, owners=owners
+            )
     return WAKEUPS_PER_PASS
 
 

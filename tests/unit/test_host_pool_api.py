@@ -20,7 +20,7 @@ from tests.support.sandbox_checkpoints import checkpoint as host_receipt
 from tests.support.services import use_services
 from tests.support.storage import AllCapabilities
 
-from cloud_agent.api import admin_hosts, hosts
+from cloud_agent.api import admin_hosts, errors, hosts
 from cloud_agent.api.deps import get_storage, get_work_signal, verify_admin_access
 from cloud_agent.domain.host_pool import (
     HOST_DISABLED,
@@ -590,9 +590,9 @@ def _build_app(store: FakeHostPoolStore) -> FastAPI:
     app = FastAPI()
     app.include_router(hosts.router)
     app.include_router(admin_hosts.router)
+    errors.install_domain_errors(app)
     app.dependency_overrides[get_storage] = lambda: store
-    # Supplied rather than left real because the subject here is the pool, not
-    # the admin gate; ``test_api_auth_deps.py`` is where the gate is pinned.
+    # Supplied: ``test_api_auth_deps.py`` is where the admin gate is pinned.
     app.dependency_overrides[verify_admin_access] = lambda: "admin@test"
     return app
 

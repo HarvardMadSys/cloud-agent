@@ -24,7 +24,6 @@ from cloud_agent.sandbox_archive.archive_requests import (
 from cloud_agent.sandbox_archive.archive_signer import (
     ArchiveSigner,
     ArchiveStorageUnavailable,
-    ArchiveVersioningDisabled,
 )
 from cloud_agent.schemas.archive_requests import (
     ArchiveRequestsRequest,
@@ -127,12 +126,6 @@ async def sign_archive_requests(
         signed = await asyncio.to_thread(
             lambda: [signer.sign(policy, operation.signing) for operation in planned]
         )
-    except ArchiveVersioningDisabled:
-        raise typed_error(
-            409,
-            "archive_versioning_disabled",
-            "The archive bucket must keep object versions before archives are written.",
-        ) from None
     except ArchiveStorageUnavailable as exc:
         logger.warning(
             "archive_request_signing_failed",
