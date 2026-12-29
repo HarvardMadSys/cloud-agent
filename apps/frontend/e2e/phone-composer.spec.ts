@@ -14,7 +14,6 @@ const RUNNING = {
   telemetry_attempt_id: 1,
   finished_at: null,
 };
-const WORKING = { ...ATTEMPT, status: 'running', duration_ms: null };
 
 test.use({ viewport: PHONE, isMobile: true, hasTouch: true });
 test.beforeEach(async ({ page }) => {
@@ -29,7 +28,7 @@ const sheetOf = (page: Page, name: string | RegExp = 'Add to message') =>
   page.getByRole('dialog', { name, exact: true });
 const finished = (request: APIRequestContext) => configure(request, { attempts: [ATTEMPT] });
 const running = (request: APIRequestContext) =>
-  configure(request, { jobs: { source: RUNNING }, attempts: [WORKING] });
+  configure(request, { jobs: { source: RUNNING }, attempts: [ATTEMPT] });
 
 /** Where an element ends up once what brings it has ended. */
 async function atRest(element: Locator) {
