@@ -1,7 +1,7 @@
-"""What a chat's host runs in the sandbox for the control plane: scripts, and terminals.
+"""The requests to a host that take more than their one call.
 
-These requests take more than their one call. A host that has to run an environment's scripts is
-asked first whether it answers, because it is sent the environment's Secrets and may take minutes.
+A host that has to run an environment's scripts is asked first whether it answers, because it is
+sent the environment's Secrets and may take minutes.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from cloud_agent_shared.contract.manager_environment import (
     EnvironmentPrepareRequest,
     PreparedEnvironment,
 )
+from cloud_agent_shared.contract.manager_host import READ_INVENTORY, HeldSandboxes, InventoryRequest
 from cloud_agent_shared.contract.manager_terminals import (
     OPEN_TERMINAL,
     OPEN_WITHOUT_PREPARATION_S,
@@ -113,3 +114,25 @@ async def terminal_output(
     )
     summary: dict[str, Any] = storable_json(output.model_dump(exclude_unset=True))
     return summary
+
+
+async def held_sandboxes(
+    host: SandboxManagerClient, *, thread_id: str | None = None, timeout: float | None = None
+) -> list[dict[str, Any]]:
+    """The sandboxes that the host holds, or only that of the chat ``thread_id``.
+
+    A container whose files a move could only set aside counts as a stopped one: deleting it
+    deletes those files.
+
+    Raises:
+        SandboxManagerError: Also while the host holds a container that Docker cannot read. The rows
+            are then not all of what it holds, and releasing a server asks for them to learn that it
+            holds nothing.
+    """
+    asked = InventoryRequest.model_construct(thread_id=thread_id)
+    held = await host.send(READ_INVENTORY, asked, reading=HeldSandboxes, timeout=timeout)
+    if held.unreadable:
+        raise SandboxManagerError(
+            503, "The server holds a sandbox container that Docker cannot read."
+        )
+    return [row.model_dump() for row in (*held.sandboxes, *held.aside)]

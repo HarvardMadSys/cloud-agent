@@ -13,17 +13,34 @@ from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.manager_api.context import shared_spec
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
+    SharedInitialArchiveRequest,
+    SharedInitialArchiveStatusRequest,
+)
+from cloud_agent_host.manager_api.routing import route, serves
+from cloud_agent_host.refused_call import Refused
+from cloud_agent_host.supervisor.sandbox_deletion_backup import ArchiveIdentity
+from cloud_agent_host.workspace_git import COMMIT_SHA
+from cloud_agent_shared.contract.manager_deletion import (
+    ABORT_DELETION,
+    DELETE_ARCHIVED,
+    DISCARD_ABSENT,
+    DISCARD_SANDBOX,
+    PREPARE_ARCHIVE,
+    SEND_ARCHIVE,
+    AbortedDeletion,
+    AbsentSandbox,
+    ArchivedDeletion,
+    DiscardedSandbox,
+    PreparedArchive,
     SandboxAbsentDiscardRequest,
     SandboxArchiveCommitRequest,
     SandboxArchiveDiscardRequest,
     SandboxArchivePrepareRequest,
     SandboxArchiveUploadRequest,
-    SharedInitialArchiveRequest,
-    SharedInitialArchiveStatusRequest,
+    SentParts,
+    StoredPart,
 )
-from cloud_agent_host.manager_api.routing import route
-from cloud_agent_host.supervisor.sandbox_deletion_backup import ArchiveIdentity
-from cloud_agent_host.workspace_git import COMMIT_SHA
+from cloud_agent_shared.contract.manager_workspaces import NO_ROOM, TOO_LARGE
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -123,10 +140,10 @@ class ArchiveRoutes:
             executor=self._context.archive_pool,
         )
 
-    @route("POST", "/shared-sandboxes/{thread_id}/admin-delete/prepare")
+    @serves(PREPARE_ARCHIVE)
     async def prepare_sandbox_archive(
         self, thread_id: str, body: SandboxArchivePrepareRequest
-    ) -> dict[str, Any]:
+    ) -> PreparedArchive:
         """Prepare one admin deletion's archive of the exact stopped group."""
         identity = _sandbox_archive_identity(thread_id, body)
 
@@ -134,25 +151,23 @@ class ArchiveRoutes:
             try:
                 return self._context.deletion_backup.prepare(identity)
             except ArchiveExportTooLarge as exc:
-                raise HTTPException(status_code=413, detail=str(exc)) from exc
+                raise Refused(TOO_LARGE, str(exc)) from exc
             except ArchiveNoSpace as exc:
-                raise HTTPException(status_code=507, detail=str(exc)) from exc
+                raise Refused(NO_ROOM, str(exc)) from exc
             except (SandboxError, OSError) as exc:
                 # Other programs can fill the disk between two checks of the free space.
                 if not disk_was_full(exc):
                     raise
-                raise HTTPException(
-                    status_code=507, detail="the disk was full before the archive was packed"
-                ) from exc
+                raise Refused(NO_ROOM, "the disk was full before the archive was packed") from exc
 
-        return await self._deletion_step(prepare)
+        return PreparedArchive.model_construct(**await self._deletion_step(prepare))
 
-    @route("POST", "/shared-sandboxes/{thread_id}/admin-delete/upload")
+    @serves(SEND_ARCHIVE)
     async def upload_sandbox_archive(
         self, thread_id: str, body: SandboxArchiveUploadRequest
-    ) -> dict[str, Any]:
+    ) -> SentParts:
         """Send some of the prepared archive's parts with requests the control plane signed."""
-        return await self._deletion_step(
+        sent = await self._deletion_step(
             self._context.deletion_backup.upload,
             _sandbox_archive_identity(thread_id, body),
             sha256=body.sha256,
@@ -168,25 +183,28 @@ class ArchiveRoutes:
                 for part in body.parts
             },
         )
+        parts = [StoredPart.model_construct(**part) for part in sent.pop("parts")]
+        return SentParts.model_construct(**sent, parts=parts)
 
-    @route("POST", "/shared-sandboxes/{thread_id}/admin-delete/commit")
+    @serves(DELETE_ARCHIVED)
     async def commit_sandbox_archive_deletion(
         self, thread_id: str, body: SandboxArchiveCommitRequest
-    ) -> dict[str, Any]:
+    ) -> ArchivedDeletion:
         """Commit an admin deletion whose stored archive the control plane verified."""
-        return await self._deletion_step(
+        deleted = await self._deletion_step(
             self._context.deletion_backup.commit,
             _sandbox_archive_identity(thread_id, body),
             sha256=body.sha256,
             size_bytes=body.size_bytes,
         )
+        return ArchivedDeletion.model_construct(**deleted)
 
-    @route("POST", "/shared-sandboxes/{thread_id}/admin-delete/discard")
+    @serves(DISCARD_SANDBOX)
     async def discard_sandbox_without_archive(
         self, thread_id: str, body: SandboxArchiveDiscardRequest
-    ) -> dict[str, Any]:
+    ) -> DiscardedSandbox:
         """Run an admin deletion that uploads no archive."""
-        return await self._deletion_step(
+        discarded = await self._deletion_step(
             self._context.deletion_backup.discard,
             ArchiveIdentity(
                 thread_id=thread_id,
@@ -197,26 +215,29 @@ class ArchiveRoutes:
             ),
             sandbox_id=body.sandbox_id,
         )
+        return DiscardedSandbox.model_construct(**discarded)
 
-    @route("POST", "/shared-sandboxes/{thread_id}/admin-delete/discard-absent")
+    @serves(DISCARD_ABSENT)
     async def discard_absent_sandbox(
         self, thread_id: str, body: SandboxAbsentDiscardRequest
-    ) -> dict[str, Any]:
+    ) -> AbsentSandbox:
         """Run an admin deletion of a sandbox that never recorded a container."""
-        return await self._deletion_step(
+        absent = await self._deletion_step(
             self._context.deletion_backup.discard_absent,
             body.request_id,
             thread_id=thread_id,
             sandbox_id=body.sandbox_id,
             generation=body.generation,
         )
+        return AbsentSandbox.model_construct(**absent)
 
-    @route("POST", "/shared-sandboxes/{thread_id}/admin-delete/abort")
+    @serves(ABORT_DELETION)
     async def abort_sandbox_archive(
         self, thread_id: str, body: SandboxArchivePrepareRequest
-    ) -> dict[str, Any]:
+    ) -> AbortedDeletion:
         """Abort one prepared admin deletion."""
-        return await self._deletion_step(
+        aborted = await self._deletion_step(
             self._context.deletion_backup.abort,
             _sandbox_archive_identity(thread_id, body),
         )
+        return AbortedDeletion.model_construct(**aborted)

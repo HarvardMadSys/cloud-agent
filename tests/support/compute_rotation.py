@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+from tests.support.deletions import OwningHost
 from tests.support.saved_settings import adopt_settings
 from tests.support.storage import partial_storage
 
@@ -348,9 +349,7 @@ async def rig(store, hosts, monkeypatch):
         return_value={name: deployment_profile(name) for name in ("slot-a", "slot-b")}
     )
     nodes = FakeNodes(hosts)
-    sandbox_manager = SimpleNamespace(
-        health=AsyncMock(return_value={}), list_sandboxes=AsyncMock(return_value=[])
-    )
+    sandbox_manager = OwningHost()
     for module in (
         "compute_reconcile",
         "compute_retirement",

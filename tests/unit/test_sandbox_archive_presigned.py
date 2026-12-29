@@ -49,6 +49,7 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
     lifecycle_object_key,
 )
 from cloud_agent_host.logging_utils import configure_process_logging
+from cloud_agent_shared import sandbox_archive_settings
 from cloud_agent_shared.environment_snapshots import owner_hash, snapshot_object_key
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key, object_format
 
@@ -162,8 +163,8 @@ def chain(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_the_hosts_bounds_mirror_the_control_planes() -> None:
-    assert presigned.MAX_SIGNED_OPERATIONS == MAX_ARCHIVE_OPERATIONS
-    assert presigned.MAX_SIGNED_EXPIRES_S == ARCHIVE_REQUEST_EXPIRES_S
+    assert sandbox_archive_settings.MAX_SIGNED_OPERATIONS == MAX_ARCHIVE_OPERATIONS
+    assert sandbox_archive_settings.MAX_SIGNED_EXPIRES_S == ARCHIVE_REQUEST_EXPIRES_S
     assert presigned.SIGNING_WINDOW <= MAX_ARCHIVE_OPERATIONS
     assert FRESH_MARGIN_S < ARCHIVE_REQUEST_EXPIRES_S
     assert archive_relay.UPSTREAM_PATH in {

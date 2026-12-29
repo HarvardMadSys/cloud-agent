@@ -4,9 +4,27 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock
+
+from tests.support.host_calls import AnswersCalls
+
+from cloud_agent_shared.contract.manager_deletion import (
+    ABORT_DELETION,
+    DELETE_ARCHIVED,
+    DISCARD_ABSENT,
+    DISCARD_SANDBOX,
+    PREPARE_ARCHIVE,
+    READ_SANDBOX,
+    SEND_ARCHIVE,
+)
+from cloud_agent_shared.contract.manager_host import READ_INVENTORY
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from tests.support.host_calls import Asked
+
+    from cloud_agent_shared.contract.call import Call
 
 KEY = "archives/ü.tar"
 _NAMED = {"request_id": "delete-1", "generation": 3, "expected_container_id": "container-shared"}
@@ -89,3 +107,50 @@ class DeletionSteps:
 
     def discard_absent(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         return self._step("discard_absent", *args, **kwargs)
+
+
+def discarded(asked: Asked) -> dict[str, Any]:
+    """What a host answers that removed the container it was asked to."""
+    return {
+        "request_id": asked.request.request_id,
+        "container_id": asked.request.expected_container_id,
+        "deleted": True,
+    }
+
+
+#: The mock of :class:`OwningHost` that answers each call.
+_ANSWERS = {
+    READ_INVENTORY: "listing",
+    READ_SANDBOX: "state",
+    PREPARE_ARCHIVE: "prepare",
+    SEND_ARCHIVE: "send_archive",
+    DELETE_ARCHIVED: "delete",
+    ABORT_DELETION: "abort",
+    DISCARD_SANDBOX: "discard",
+    DISCARD_ABSENT: "discard_absent",
+}
+
+
+class OwningHost(AnswersCalls):
+    """A client for the host that holds a sandbox, with one mock for each of its answers.
+
+    A mock is given the :class:`~tests.support.host_calls.Asked` of the request. Without
+    another answer the host is healthy and holds no sandbox.
+    """
+
+    def __init__(self, **answers: AsyncMock) -> None:
+        assert answers.keys() <= set(_ANSWERS.values())
+        self.health = AsyncMock(return_value={})
+        self.listing = AsyncMock(return_value={"sandboxes": []})
+        self.state = AsyncMock()
+        self.prepare = AsyncMock()
+        self.send_archive = AsyncMock()
+        self.delete = AsyncMock()
+        self.abort = AsyncMock()
+        self.discard = AsyncMock()
+        self.discard_absent = AsyncMock()
+        vars(self).update(answers)
+
+    def _method(self, call: Call[Any, Any]) -> Callable[..., Any]:
+        method: Callable[..., Any] = getattr(self, _ANSWERS[call])
+        return method

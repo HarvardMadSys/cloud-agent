@@ -6,13 +6,21 @@ import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
+from pydantic import ValidationError
+from tests.support.control_plane_calls import SENT
 from tests.support.control_plane_wire import ControlPlaneWire
-from tests.support.deletions import ABSENT, DELETION, DISCARD, PACKED, PART, DeletionSteps
+from tests.support.deletions import ABSENT, DISCARD, PACKED, PART, RECEIPT, DeletionSteps
 from tests.support.manager_members import MemberSupervisor
 from tests.support.sandbox_manager_stand_ins import manager_app, session_descriptor
+from tests.support.workspace_manager import asks
 
-from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent.sandbox_manager.sandbox_commands import held_sandboxes
+from cloud_agent.sandbox_manager.sandbox_manager_client import (
+    SandboxManagerClient,
+    SandboxManagerError,
+)
 from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace
 from cloud_agent_host.container.chat_sandbox_listing import UnreadableSandbox
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge, RetainedChatLost
@@ -22,6 +30,23 @@ from cloud_agent_host.session_lifecycle import (
     SessionInTransition,
     SessionLeaseLost,
 )
+from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.manager_deletion import (
+    ABORT_DELETION,
+    DELETE_ARCHIVED,
+    DISCARD_ABSENT,
+    DISCARD_SANDBOX,
+    PREPARE_ARCHIVE,
+    READ_SANDBOX,
+    SEND_ARCHIVE,
+    AbortedDeletion,
+    AbsentSandbox,
+    ArchivedDeletion,
+    DiscardedSandbox,
+    ProvedState,
+    SandboxAbsentDiscardRequest,
+)
+from cloud_agent_shared.contract.manager_host import HeldSandbox
 from cloud_agent_shared.host_loops import SANDBOX_MANAGER_LOOPS
 
 if TYPE_CHECKING:
@@ -130,7 +155,7 @@ def _uploads(manager: DeletionManager) -> None:
 
 ASKED = {
     "prepare": Asked(
-        lambda host: host.prepare_sandbox_deletion(CHAT, DELETION),
+        SENT[PREPARE_ARCHIVE],
         "POST",
         f"{ONE}/admin-delete/prepare",
         f"{{{SENT_RECEIPT},"
@@ -139,9 +164,7 @@ ASKED = {
         timeout_s=7200,
     ),
     "upload": Asked(
-        lambda host: host.upload_sandbox_deletion_archive(
-            CHAT, {**DELETION, **PACKED, "upload_id": "upload-1", "parts": [PART]}
-        ),
+        SENT[SEND_ARCHIVE],
         "POST",
         f"{ONE}/admin-delete/upload",
         f'{{{SENT_RECEIPT},"parts":[{{"number":1,"etag":"\\"e1\\""}}]}}',
@@ -149,14 +172,14 @@ ASKED = {
         timeout_s=1800,
     ),
     "commit": Asked(
-        lambda host: host.commit_sandbox_deletion(CHAT, {**DELETION, **PACKED}),
+        SENT[DELETE_ARCHIVED],
         "POST",
         f"{ONE}/admin-delete/commit",
         f'{{{SENT_RECEIPT},"deleted":true}}',
         body=f"{{{SENT_DELETION},{SENT_PACKED}}}",
     ),
     "abort": Asked(
-        lambda host: host.abort_sandbox_deletion(CHAT, DELETION),
+        SENT[ABORT_DELETION],
         "POST",
         f"{ONE}/admin-delete/abort",
         '{"request_id":"delete-1","container_id":"container-shared",'
@@ -164,14 +187,14 @@ ASKED = {
         body=f"{{{SENT_DELETION}}}",
     ),
     "discard": Asked(
-        lambda host: host.discard_sandbox_deletion(CHAT, DISCARD),
+        SENT[DISCARD_SANDBOX],
         "POST",
         f"{ONE}/admin-delete/discard",
         f"{{{DISCARDED}}}",
         body=_json(DISCARD),
     ),
     "discard one whose archive was begun": Asked(
-        lambda host: host.discard_sandbox_deletion(CHAT, DISCARD),
+        SENT[DISCARD_SANDBOX],
         "POST",
         f"{ONE}/admin-delete/discard",
         f'{{{DISCARDED},"upload_ids":["upload-0"]}}',
@@ -179,35 +202,35 @@ ASKED = {
         arranged=_uploads,
     ),
     "discard one that has no container": Asked(
-        lambda host: host.discard_absent_sandbox(CHAT, ABSENT),
+        SENT[DISCARD_ABSENT],
         "POST",
         f"{ONE}/admin-delete/discard-absent",
         _json({**ABSENT, "absent": True}),
         body=_json(ABSENT),
     ),
     "the state of one, before a deletion": Asked(
-        lambda host: host.shared_chat_sandbox_status(CHAT, timeout=10),
+        SENT[READ_SANDBOX],
         "GET",
         ONE,
         f"{{{STATE}}}",
         timeout_s=10,
     ),
     "the state of one, asked by a page": Asked(
-        lambda host: host.shared_chat_sandbox_status(CHAT, timeout=5),
+        asks(READ_SANDBOX, thread_id=CHAT, timeout=5),
         "GET",
         ONE,
         f"{{{STATE}}}",
         timeout_s=5,
     ),
     "the sandbox of one chat": Asked(
-        lambda host: host.list_sandboxes(thread_id=CHAT, timeout=5),
+        lambda host: held_sandboxes(host, thread_id=CHAT, timeout=5),
         "GET",
         f"/sandboxes?thread_id={CHAT}",
         f'{{"sandboxes":[{LISTED}],"unreadable":[],"aside":[],"loops":{LOOPS}}}',
         timeout_s=5,
     ),
     "all sandboxes": Asked(
-        lambda host: host.list_sandboxes(),
+        held_sandboxes,
         "GET",
         "/sandboxes",
         f'{{"sandboxes":[{LISTED}],"unreadable":[],"aside":[{_json(ASIDE)}],"loops":{LOOPS}}}',
@@ -239,8 +262,14 @@ async def test_a_request_and_its_answer(manager, asked):
     assert (exchange.status, exchange.answered_as) == (200, {"content-type": "application/json"})
     assert exchange.answer.decode() == asked.answer
     said = json.loads(exchange.answer)
-    # What a move set aside counts as a sandbox that is stopped.
-    assert returned == (said["sandboxes"] + said["aside"] if "sandboxes" in said else said)
+    if "sandboxes" in said:
+        # What a move set aside counts as a sandbox that is stopped.
+        rows = said["sandboxes"] + said["aside"]
+        assert returned == [
+            {name: row.get(name) for name in HeldSandbox.model_fields} for row in rows
+        ]
+    else:
+        assert returned.model_dump(exclude_unset=True) == said
 
 
 @pytest.mark.asyncio
@@ -293,11 +322,11 @@ class Declined:
 
 
 NO_SPACE = "the disk has too little free space to build a sandbox archive"
-READABLE = {"x-sandbox-owner-readable": "1"}
 
 
-def _conflict(kind: str) -> dict[str, str]:
-    return {"x-sandbox-conflict": kind, **READABLE}
+def _named(code: str) -> dict[str, str]:
+    """The headers of a refusal whose sentence an owner may read."""
+    return {"x-refusal": code, "x-sandbox-owner-readable": "1"}
 
 
 def _failing(failure: Exception) -> Arranged:
@@ -307,79 +336,90 @@ def _failing(failure: Exception) -> Arranged:
     return arrange
 
 
-def _prepare(host: Any) -> Any:
-    return host.prepare_sandbox_deletion(CHAT, DELETION)
-
-
-def _discard(host: Any) -> Any:
-    return host.discard_sandbox_deletion(CHAT, DISCARD)
-
-
-def _all(host: Any) -> Any:
-    return host.list_sandboxes()
-
-
 REFUSED = (503, "The sandbox manager refused the inventory request.")
 DECLINED = {
     "an archive that is too large": Declined(
-        _prepare,
+        SENT[PREPARE_ARCHIVE],
         413,
         "too large to archive",
         _failing(ArchiveExportTooLarge("too large to archive")),
+        named={"x-refusal": "too_large"},
     ),
     "a host without room for it": Declined(
-        _prepare, 507, NO_SPACE, _failing(ArchiveNoSpace(1, free_bytes=1))
+        SENT[PREPARE_ARCHIVE],
+        507,
+        NO_SPACE,
+        _failing(ArchiveNoSpace(1, free_bytes=1)),
+        named={"x-refusal": "no_room"},
     ),
     "a disk that filled up meanwhile": Declined(
-        _prepare,
+        SENT[PREPARE_ARCHIVE],
         507,
         "the disk was full before the archive was packed",
         _failing(OSError(28, "No space left on device")),
+        named={"x-refusal": "no_room"},
     ),
     "one that is busy": Declined(
-        _prepare, 409, "it is busy", _failing(SessionBusy("it is busy")), named=_conflict("busy")
+        SENT[PREPARE_ARCHIVE],
+        409,
+        "it is busy",
+        _failing(SessionBusy("it is busy")),
+        named=_named("busy"),
     ),
     "one that is not prepared": Declined(
-        lambda host: host.commit_sandbox_deletion(CHAT, {**DELETION, **PACKED}),
+        SENT[DELETE_ARCHIVED],
         409,
         "sandbox archive has not been uploaded",
         _failing(SessionLeaseLost("sandbox archive has not been uploaded")),
-        named=_conflict("lease_lost"),
+        named=_named("lease_lost"),
     ),
     "a container that is another": Declined(
-        _discard, 422, "another container", _failing(ValueError("another container"))
+        SENT[DISCARD_SANDBOX],
+        422,
+        "another container",
+        _failing(ValueError("another container")),
+        named={"x-refusal": "invalid"},
     ),
     "a container that is not removed": Declined(
-        _discard, 503, "docker no", _failing(SandboxError("docker no"))
+        SENT[DISCARD_SANDBOX],
+        503,
+        "docker no",
+        _failing(SandboxError("docker no")),
+        named={"x-refusal": "unavailable"},
     ),
     "a request that breaks its type": Declined(
-        lambda host: host.discard_absent_sandbox(CHAT, {**ABSENT, "generation": 0}),
+        asks(
+            DISCARD_ABSENT,
+            SandboxAbsentDiscardRequest.model_construct(**{**ABSENT, "generation": 0}),
+            thread_id=CHAT,
+        ),
         422,
         "",
         told=(422, "The live workspace request failed."),
     ),
     "the state of one that is lost": Declined(
-        lambda host: host.shared_chat_sandbox_status(CHAT),
+        SENT[READ_SANDBOX],
         410,
         "it is lost",
         _failing(RetainedChatLost("it is lost")),
-        named=READABLE,
+        named=_named("gone"),
     ),
     "the state of one that is unknown": Declined(
-        lambda host: host.shared_chat_sandbox_status("athr_other"),
+        asks(READ_SANDBOX, thread_id="athr_other"),
         503,
         "unknown member",
+        named={"x-refusal": "unavailable"},
     ),
     "a list while one changes": Declined(
-        _all,
+        held_sandboxes,
         409,
         "it is stopping",
         _failing(SessionInTransition("it is stopping")),
         told=REFUSED,
-        named={**READABLE, "x-refusal": "transition"},
+        named=_named("transition"),
     ),
     "a list that Docker does not give": Declined(
-        _all,
+        held_sandboxes,
         503,
         "docker no",
         _failing(SandboxError("docker no")),
@@ -413,10 +453,72 @@ async def test_a_list_that_leaves_a_container_out_is_no_answer(manager):
     manager.unreadable = (UNREADABLE,)
 
     with pytest.raises(SandboxManagerError) as refused:
-        await _all(manager.wire.client)
+        await held_sandboxes(manager.wire.client)
 
     assert (refused.value.status_code, refused.value.message) == (
         503,
         "The server holds a sandbox container that Docker cannot read.",
     )
     assert manager.wire.last().status == 200
+
+
+async def _read(state: dict[str, Any]) -> Any:
+    """What the control plane reads of a host that says ``state`` of a sandbox."""
+    transport = httpx.MockTransport(lambda _request: httpx.Response(200, json=state))
+    async with httpx.AsyncClient(transport=transport) as http:
+        return await SandboxManagerClient("http://manager", "token", client=http).send(
+            READ_SANDBOX, NoFields(), reading=ProvedState, thread_id=CHAT
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [None, False, True, "0"])
+@pytest.mark.parametrize("counted", ["terminal_count", "operation_count"])
+async def test_a_count_that_is_no_number_proves_nothing(counted, count):
+    """A deletion takes a zero for the proof that nothing runs in the sandbox."""
+    state = await _read({**json.loads(f"{{{STATE}}}"), counted: count})
+
+    assert getattr(state, counted) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flag", [None, 0, 1, "no", "false"])
+@pytest.mark.parametrize("flagged", ["running", "busy", "group_busy", "snapshotting"])
+async def test_a_flag_that_is_no_boolean_proves_nothing(flagged, flag):
+    state = await _read({**json.loads(f"{{{STATE}}}"), flagged: flag})
+
+    assert getattr(state, flagged) is None
+
+
+@pytest.mark.parametrize("flag", [None, 1, "yes", "true"])
+@pytest.mark.parametrize(
+    ("receipt", "flagged"),
+    [
+        (ArchivedDeletion, "deleted"),
+        (DiscardedSandbox, "deleted"),
+        (AbortedDeletion, "aborted"),
+        (AbsentSandbox, "absent"),
+    ],
+)
+def test_a_receipt_whose_flag_is_no_boolean_confirms_nothing(receipt, flagged, flag):
+    said = {**RECEIPT, **ABSENT}
+    receipt.model_validate_json(json.dumps({**said, flagged: True}))
+    with pytest.raises(ValidationError, match=flagged):
+        receipt.model_validate_json(json.dumps({**said, flagged: flag}))
+
+
+@pytest.mark.parametrize("running", [None, 0, "no"])
+def test_a_container_is_stopped_only_if_its_host_says_so(running):
+    """It is held all the same."""
+    names = {"sandbox_id": "s", "origin_thread_id": "t", "generation": 1, "container_id": "c"}
+    held = HeldSandbox.model_validate_json(json.dumps({**names, "running": running}))
+    assert held.running is None
+
+
+@pytest.mark.asyncio
+async def test_a_host_that_does_not_say_which_deletion_holds_the_sandbox_is_understood():
+    """It is not updated yet: the field is of 23 December 2026."""
+    state = json.loads(f"{{{STATE}}}")
+    del state["archive_request_id"]
+
+    assert (await _read(state)).archive_request_id is None
