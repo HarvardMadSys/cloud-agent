@@ -1,0 +1,145 @@
+"""An attempt's trajectory: the records of its log, and the spans they add up to.
+
+The log is the source. The spans are written with it, in the caller's transaction, by the rules of
+:mod:`cloud_agent_shared.trajectory.spans`, so the stored ones always equal what
+:func:`~cloud_agent_shared.trajectory.spans.fold` makes of the whole log. No statement here knows
+those rules.
+
+Nothing here notifies anyone: the caller wakes the turn's readers once its transaction has
+committed (``cloud_agent.ports.change_wakes``).
+"""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING, Any, Final
+
+from cloud_agent.storage._sql.rows import load_json
+from cloud_agent_shared.trajectory.records import Grow, read_record, write_record
+from cloud_agent_shared.trajectory.spans import Span, apply, fold
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from datetime import datetime
+
+    from cloud_agent_shared.trajectory.records import Record
+
+#: The fields of a span, each a column of its name.
+_SPAN_COLUMNS: Final = {
+    "no": "integer",
+    "kind": "text",
+    "name": "text",
+    "parent": "integer",
+    "agent": "integer",
+    "state": "text",
+    "started_at": "timestamptz",
+    "duration_ms": "bigint",
+    "clock": "text",
+    "facts": "jsonb",
+    "opened": "integer",
+    "ended": "integer",
+}
+
+#: Adds the records ``$2`` to ``$5`` (numbers, names, times, values, in order) after the newest one,
+#: and answers with that one's place and the spans ``$6`` as they were: always one row, without a
+#: span when there is none.
+_APPEND_SQL = """
+    WITH newest AS MATERIALIZED (
+        SELECT COALESCE(MAX(seq), 0) AS seq FROM agent_records WHERE attempt_id = $1
+    ), added AS (
+        INSERT INTO agent_records (attempt_id, seq, no, record, at, value)
+        SELECT $1, newest.seq + r.place, r.no, r.record, r.at, r.value
+        FROM newest, unnest($2::integer[], $3::text[], $4::timestamptz[], $5::jsonb[])
+                 WITH ORDINALITY AS r(no, record, at, value, place)
+    )
+    SELECT newest.seq, s.*
+    FROM newest LEFT JOIN agent_spans s ON s.attempt_id = $1 AND s.no = ANY($6::integer[])
+"""
+
+_KEEP_SPANS_SQL = f"""
+    INSERT INTO agent_spans (attempt_id, {", ".join(_SPAN_COLUMNS)})
+    SELECT $1, span.*
+    FROM unnest({", ".join(f"${n}::{kind}[]" for n, kind in enumerate(_SPAN_COLUMNS.values(), 2))})
+         AS span
+    ON CONFLICT (attempt_id, no) DO UPDATE
+    SET {", ".join(f"{name} = EXCLUDED.{name}" for name in _SPAN_COLUMNS if name != "no")}
+"""
+
+_RECORDS_SQL = """
+    SELECT seq, no, record, at, value FROM agent_records
+    WHERE attempt_id = $1 AND seq > $2
+    ORDER BY seq
+    LIMIT $3
+"""
+
+_SPANS_SQL = f"""
+    SELECT {", ".join(_SPAN_COLUMNS)} FROM agent_spans WHERE attempt_id = $1 ORDER BY opened, no
+"""
+
+
+async def append_records(conn: Any, attempt_id: int, records: Sequence[Record]) -> None:
+    """Add ``records`` to the attempt's log, in order, and to its spans.
+
+    The caller holds the attempt's row lock, as every writer of its log must. Records that only
+    grow texts, which most are, cost one statement and touch no span.
+    """
+    if not records:
+        return
+    named = sorted({record.no for record in records if not isinstance(record, Grow)})
+    rows = await conn.fetch(
+        _APPEND_SQL, attempt_id, *zip(*map(_columns, records), strict=True), named
+    )
+    if not named:
+        return
+    held = {row["no"]: _span(row) for row in rows if row["no"] is not None}
+    spans = dict(held)
+    for position, record in enumerate(records, rows[0]["seq"] + 1):
+        if not isinstance(record, Grow):
+            spans[record.no] = apply(spans.get(record.no), record, position)
+    changed = [span for no, span in spans.items() if span != held.get(no)]
+    if changed:
+        await conn.execute(
+            _KEEP_SPANS_SQL,
+            attempt_id,
+            *([_stored(span, name) for span in changed] for name in _SPAN_COLUMNS),
+        )
+
+
+async def read_records(
+    conn: Any, attempt_id: int, *, after: int = 0, limit: int | None = None
+) -> list[tuple[int, Record]]:
+    """The records past ``after`` in the attempt's log, oldest first, each with its place."""
+    return [
+        (
+            row["seq"],
+            read_record(
+                load_json(row["value"])
+                | {"record": row["record"], "no": row["no"]}
+                | ({} if row["at"] is None else {"at": row["at"].isoformat()})
+            ),
+        )
+        for row in await conn.fetch(_RECORDS_SQL, attempt_id, after, limit)
+    ]
+
+
+async def read_spans(conn: Any, attempt_id: int) -> dict[int, Span]:
+    """The attempt's spans by number, in the order they were opened."""
+    rows = await conn.fetch(_SPANS_SQL, attempt_id)
+    # A log without records has the attempt's own span too.
+    return fold(()) | {row["no"]: _span(row) for row in rows}
+
+
+def _columns(record: Record) -> tuple[int, str, datetime | None, str]:
+    """A record's number, name, time and the JSON text of the rest."""
+    value = write_record(record)
+    value.pop("at", None)
+    return value.pop("no"), value.pop("record"), record.at, json.dumps(value)
+
+
+def _span(row: Any) -> Span:
+    return Span(**{name: row[name] for name in _SPAN_COLUMNS} | {"facts": load_json(row["facts"])})
+
+
+def _stored(span: Span, name: str) -> Any:
+    value = getattr(span, name)
+    return json.dumps(value) if name == "facts" else value

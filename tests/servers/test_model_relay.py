@@ -14,9 +14,11 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.model_connections import ALL_SUPPORTED
+from tests.support.services import use_services
 
 from cloud_agent.api import model_relay
 from cloud_agent.api.deps import get_storage
+from cloud_agent.api.services import ModelRelayServices
 from cloud_agent.application import model_sign_in_secret
 from cloud_agent.application.model_connection_stream import CheckStop
 from cloud_agent.application.model_connections import (
@@ -190,6 +192,7 @@ def _app(
     guard: Any = None,
 ) -> FastAPI:
     app = FastAPI()
+    use_services(app, ModelRelayServices)
     app.include_router(model_relay.router)
     app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[model_relay.get_relay_client] = lambda: upstream

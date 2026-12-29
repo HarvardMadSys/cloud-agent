@@ -21,6 +21,8 @@ from fastapi.routing import APIRoute
 from cloud_agent.api._body_limits import payload_too_large, read_bounded_body
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api.errors import error_response, typed_error
+from cloud_agent.api.services import ApiServices
+from cloud_agent.workers.process_services import services_of
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Coroutine
@@ -72,14 +74,6 @@ class LargeBodies:
             yield
         finally:
             places.release()
-
-
-def _large_bodies(request: Request) -> LargeBodies:
-    state = request.app.state
-    if not hasattr(state, "large_bodies"):
-        state.large_bodies = LargeBodies()
-    places: LargeBodies = state.large_bodies
-    return places
 
 
 def _may_be_large(request: Request) -> bool:
@@ -153,7 +147,7 @@ class AdmittedBodyRoute(APIRoute):
             )
             if solved.errors:
                 raise RequestValidationError(solved.errors)
-            places = _large_bodies(request)
+            places = services_of(request.app, ApiServices).large_bodies
             async with (
                 places.place(self.places, self.place_wait_s)
                 if _may_be_large(request)

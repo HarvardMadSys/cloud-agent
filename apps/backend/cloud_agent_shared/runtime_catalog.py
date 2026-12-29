@@ -96,8 +96,8 @@ class RuntimeDefinition:
     #: Whether its final message is attributable enough to read a goal's report from, verified
     #: for each pinned version. On any other CLI a goal pauses.
     reports_goals: bool = False
-    #: Whether it keeps notes of its own in the sandbox by default, imported as memory. The host
-    #: must know their directory (``cloud_agent_host.native_memories``), or it imports none.
+    #: Whether it keeps notes of its own in the sandbox by default, imported as memory. Its
+    #: ``AgentCli`` on the host must then say where (``notes_dir``), or none is imported.
     keeps_notes: bool = False
     #: The lower-cased names under which it records a command. With none, the platform
     #: recognizes no command of it.
