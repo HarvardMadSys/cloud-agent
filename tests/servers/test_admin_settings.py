@@ -12,6 +12,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_settings
 from cloud_agent.app import install_admin_no_store
@@ -106,7 +107,7 @@ async def settings_api(monkeypatch):
     )
     repository, audit = FakeSettings(), FakeAudit()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -147,7 +148,7 @@ async def test_recovery_access_can_read_missing_setup_before_any_sign_in(monkeyp
     repository = FakeSettings()
     repository.values = {}
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=FakeAudit())
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=FakeAudit()))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     try:
@@ -234,7 +235,7 @@ async def test_a_refused_value_names_its_setting_and_what_it_takes(monkeypatch) 
     monkeypatch.setenv("ADMIN_TOKEN", "test-settings-admin")
     repository, audit = FakeSettings(), FakeAudit()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -273,7 +274,7 @@ async def test_a_github_api_url_its_credentials_could_leak_through_is_refused(
     monkeypatch.setenv("ADMIN_TOKEN", "test-settings-admin")
     repository, audit = FakeSettings(), FakeAudit()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -324,7 +325,7 @@ async def test_secret_encryption_failure_is_safe_and_does_not_write(
 
 async def test_settings_require_database(settings_api) -> None:
     client, _, _, app, _ = settings_api
-    app.state.storage = None
+    use_services(app, storage=None)
     response = await client.get("/admin/agent/settings", headers=ADMIN)
     assert response.status_code == 503
     assert response.headers["cache-control"] == "no-store"
@@ -357,7 +358,7 @@ async def test_real_registry_encrypts_secrets_and_exposes_only_configured_status
     repository, audit = FakeSettings(), FakeAudit()
     repository.values = {"max_attempts": 3}
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -535,7 +536,7 @@ async def _save_alert_webhook(
     repository, audit = FakeSettings(), FakeAudit()
     repository.values = {}
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -595,7 +596,7 @@ async def test_a_saved_smtp_password_goes_to_a_new_host_only_when_entered_again(
     )
     stored = deepcopy(repository.values)
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     moved = {"accounts.smtp_host": "smtp.elsewhere.example"}
@@ -630,7 +631,7 @@ async def test_a_cleared_credential_is_no_longer_stored_or_answered(monkeypatch,
     repository.values = settings.encode_changes({"serper_api_key": "previous-" + SECRET})
     previous_ciphertext = repository.values["serper_api_key"]["ciphertext"]
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.put(

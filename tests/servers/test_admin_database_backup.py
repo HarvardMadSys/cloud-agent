@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.api import admin_database_backup
@@ -44,7 +45,7 @@ async def backup_api(monkeypatch, tmp_path):
     monkeypatch.setattr(admin_database_backup, "pg_dump_path", lambda: dump["path"])
     app = FastAPI()
     audit = AsyncMock()
-    app.state.storage = SimpleNamespace(audit=audit)
+    use_services(app, storage=SimpleNamespace(audit=audit))
     app.include_router(admin_database_backup.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:

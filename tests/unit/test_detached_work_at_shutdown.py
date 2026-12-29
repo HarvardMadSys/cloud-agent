@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from starlette.requests import Request
@@ -49,9 +48,7 @@ class _Shutdown:
         asyncio.get_running_loop().call_later(0.02, self.go_on.set)
         return await asyncio.wait_for(
             lifespan_module._shutdown_lifespan(
-                FastAPI(),
-                pool=SimpleNamespace(close=self._closes("pool")),
-                http=None,
+                lifespan_module._Opened(SimpleNamespace(close=self._closes("pool"))),
                 writer=None,
                 log_stopped=False,
                 close_host=self._closes("host"),

@@ -120,7 +120,7 @@ def test_a_failure_after_the_prompt_quotes_nothing(monkeypatch, caplog, error):
     """The response may have finished, so the reason does not say that it did not start."""
     done = {"kind": "result", "status": "completed", "native_turn_settled": True}
 
-    detail, control = _failed_run(monkeypatch, "settle_shared", error, frame=done)
+    detail, control = _failed_run(monkeypatch, "send_step", error, frame=done)
 
     assert detail == UNEXPECTED
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is True

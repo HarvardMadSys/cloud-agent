@@ -10,7 +10,6 @@ from __future__ import annotations
 import contextlib
 import os
 import random
-import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -271,10 +270,13 @@ def _retained_sandbox_heartbeat_rows(
             )
         return observations
     except (KeyError, TypeError, ValueError, SandboxError, SandboxManagerError) as exc:
-        print(
-            f"agent runner: retained sandbox observation unavailable: {exc}",
-            file=sys.stderr,
-            flush=True,
+        logger.warning(
+            "retained sandbox observation unavailable: %s",
+            exc,
+            extra={
+                "event": "agent_sandbox_observation_failed",
+                "error_type": type(exc).__name__,
+            },
         )
         return None
 
@@ -295,16 +297,22 @@ def _stop_retained_sandboxes(commands: list[dict[str, Any]]) -> None:
                 )
             except (KeyError, TypeError, ValueError, SandboxManagerError) as exc:
                 # A racing acquire makes a command stale; the next heartbeat decides again.
-                print(
-                    f"agent runner: retained idle stop was not applied: {exc}",
-                    file=sys.stderr,
-                    flush=True,
+                logger.warning(
+                    "retained idle stop was not applied: %s",
+                    exc,
+                    extra={
+                        "event": "agent_idle_stop_not_applied",
+                        "thread_id": command.get("thread_id"),
+                        "generation": command.get("generation"),
+                        "activation_generation": command.get("activation_generation"),
+                        "error_type": type(exc).__name__,
+                    },
                 )
     except (SandboxError, SandboxManagerError) as exc:
-        print(
-            f"agent runner: retained idle stop unavailable: {exc}",
-            file=sys.stderr,
-            flush=True,
+        logger.warning(
+            "retained idle stop unavailable: %s",
+            exc,
+            extra={"event": "agent_idle_stops_failed", "error_type": type(exc).__name__},
         )
     finally:
         if client is not None:
@@ -338,10 +346,10 @@ def _handle_host_residencies_lost(
                 with contextlib.suppress(SandboxManagerError):
                     client.shared_residency_lost(thread_id, generation=generation)
     except (SandboxError, SandboxManagerError) as exc:
-        print(
-            f"agent runner: shared residency cleanup unavailable: {exc}",
-            file=sys.stderr,
-            flush=True,
+        logger.warning(
+            "shared residency cleanup unavailable: %s",
+            exc,
+            extra={"event": "agent_residency_cleanup_failed", "error_type": type(exc).__name__},
         )
 
 
@@ -756,11 +764,15 @@ def _start_services(
     pool.start()
     _drain_on_sigterm()
 
-    print(
-        f"agent runner {config.worker_id} serving host {identity.host} (enrolled; "
-        f"sandbox backend: {config.backend.name}; up to {status.limit} turn(s) at once until the "
-        "control plane says otherwise)",
-        flush=True,
+    logger.info(
+        "serving this host until the control plane says otherwise",
+        extra={
+            "event": "agent_runner_serving",
+            "worker_id": config.worker_id,
+            "host": identity.host,
+            "sandbox_backend": config.backend.name,
+            "turns_at_once": status.limit,
+        },
     )
 
     # One keep-alive client; credentials go per request, so a rotated one is used
@@ -834,17 +846,15 @@ class _ClaimLoop:
 
     def _must_stop(self) -> bool:
         if _STOPPING.is_set():
-            print(
-                "agent runner: stopping; turns already running finish first",
-                file=sys.stderr,
-                flush=True,
+            logger.info(
+                "stopping; turns already running finish first",
+                extra={"event": "agent_runner_stopping", "running": self.turns.running()},
             )
             return True
         if self.pool.removed.is_set():
-            print(
-                "agent runner: this host's credential was rejected; not claiming further work",
-                file=sys.stderr,
-                flush=True,
+            logger.warning(
+                "this host's credential was rejected; not claiming further work",
+                extra={"event": "agent_claims_ended", "host": self.identity.host},
             )
             self.rejected = True
             return True
@@ -957,7 +967,7 @@ class _ClaimLoop:
 
         recovered = self.refusals.answered()
         if recovered is not None:
-            print(f"agent runner: {recovered}", file=sys.stderr, flush=True)
+            logger.info("%s", recovered, extra={"event": "agent_claims_accepted_again"})
         if payload is None:
             operation_profiling.discard(measurement)
             if self.environment_tests is not None:
@@ -1004,10 +1014,10 @@ class _ClaimLoop:
                 )
         except ClaimUnreachable as exc:
             operation_profiling.discard(measurement)
-            print(
-                f"agent runner: control plane unreachable, retrying: {exc}",
-                file=sys.stderr,
-                flush=True,
+            logger.warning(
+                "control plane unreachable, retrying: %s",
+                exc,
+                extra={"event": "agent_claim_unreachable", "worker_id": turn_worker_id},
             )
             time.sleep(tick_s)
             return None
@@ -1016,16 +1026,28 @@ class _ClaimLoop:
             operation_profiling.discard(measurement)
             delay, report = self.refusals.refused(exc.response)
             if report is not None:
-                print(
-                    f"agent runner: claim refused: {report}; retrying with backoff",
-                    file=sys.stderr,
-                    flush=True,
+                logger.warning(
+                    "claim refused: %s; retrying with backoff",
+                    report,
+                    extra={
+                        "event": "agent_claim_refused",
+                        "worker_id": turn_worker_id,
+                        "status_code": exc.response.status_code,
+                    },
                 )
             time.sleep(delay)
             return None
         except Exception as exc:
             operation_profiling.discard(measurement)
-            print(f"agent runner: claim failed unexpectedly: {exc}", file=sys.stderr, flush=True)
+            logger.warning(
+                "claim failed unexpectedly: %s",
+                exc,
+                extra={
+                    "event": "agent_claim_failed",
+                    "worker_id": turn_worker_id,
+                    "error_type": type(exc).__name__,
+                },
+            )
             time.sleep(tick_s)
             return None
         return attestation, payload

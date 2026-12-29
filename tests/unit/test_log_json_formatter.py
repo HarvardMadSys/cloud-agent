@@ -1,12 +1,11 @@
 """The JSON log format, and that both packages emit it the same way.
 
-The formatter and the uvicorn hand-over live once, in
-``cloud_agent_shared.logging_utils``, which both images ship. Each package
-still configures its own process logging, and those two functions have
-already diverged: the control plane keeps its handler for admin settings, and
-the host configures once from its entrypoint. So every configuration case
-here runs against both packages' ``logging_utils``. That parametrisation keeps
-the two entrypoints from producing different logs without anyone noticing.
+The formatter and the setup live once, in ``cloud_agent_shared.logging_utils``,
+which both images ship. Each package has a wrapper around the setup: it passes
+its own filter for URLs, and the control plane keeps the handler for the admin
+settings. Every configuration case here runs against both packages'
+``logging_utils``, so neither wrapper can change the logs without anyone
+noticing.
 The formatter cases run once against the shared class both packages re-export.
 
 The format exists so that the ``extra={"event": ..., "job_id": ...}`` fields
@@ -169,9 +168,14 @@ def test_an_unrecognised_format_serves_text_instead_of_refusing(module, monkeypa
         assert not isinstance(root.handlers[0].formatter, module.JsonLogFormatter)
 
 
-def test_uvicorn_is_handed_to_the_json_handler(module, monkeypatch) -> None:
-    """Otherwise the stream is half JSON and `jq` fails on uvicorn's first line."""
-    monkeypatch.setenv(module.ENV_LOG_FORMAT, "JSON")
+@pytest.mark.parametrize(
+    ("log_format", "formatter"),
+    [("JSON", shared.JsonLogFormatter), ("", shared.TextLogFormatter)],
+    ids=["json", "text"],
+)
+def test_uvicorn_is_handed_to_our_handler(module, log_format, formatter, monkeypatch) -> None:
+    """Otherwise its lines have no time and no ids, and a JSON stream is only half JSON."""
+    monkeypatch.setenv(module.ENV_LOG_FORMAT, log_format)
     with _pristine_root() as root:
         access = logging.getLogger("uvicorn.access")
         saved_handlers, saved_propagate = list(access.handlers), access.propagate
@@ -182,7 +186,7 @@ def test_uvicorn_is_handed_to_the_json_handler(module, monkeypatch) -> None:
 
             assert access.handlers == []
             assert access.propagate is True
-            assert isinstance(root.handlers[0].formatter, module.JsonLogFormatter)
+            assert type(root.handlers[0].formatter) is formatter
         finally:
             access.handlers = saved_handlers
             access.propagate = saved_propagate
@@ -204,24 +208,6 @@ def test_uvicorn_is_left_alone_when_this_call_configured_nothing(module, monkeyp
             module.configure_process_logging()
             assert root.handlers == [installed]
             assert root.level == logging.ERROR
-            assert access.handlers == [sentinel]
-            assert access.propagate is False
-        finally:
-            access.handlers = saved_handlers
-            access.propagate = saved_propagate
-
-
-def test_text_leaves_uvicorn_as_uvicorn_configured_it(module, monkeypatch) -> None:
-    """The default must not quietly reshape another library's logging."""
-    monkeypatch.delenv(module.ENV_LOG_FORMAT, raising=False)
-    with _pristine_root():
-        access = logging.getLogger("uvicorn.access")
-        sentinel = logging.NullHandler()
-        saved_handlers, saved_propagate = list(access.handlers), access.propagate
-        access.handlers = [sentinel]
-        access.propagate = False
-        try:
-            module.configure_process_logging()
             assert access.handlers == [sentinel]
             assert access.propagate is False
         finally:
