@@ -1,16 +1,23 @@
 {
-  "why": "Records that do not fit: a second opening, a second end, an end without an opening, an end before its start, and facts no span of that kind has. None is an error, and the first opening and end count.",
+  "why": "Records that do not fit: a second opening, an end before its start, a second end, a piece after the end, one of no span, an end without an opening, and a measured window of a span that has not ended. None is an error, and the first opening and end count.",
   "records": [
-    {"record": "open", "no": 1, "kind": "tool", "name": "Bash", "at": "2026-12-29T10:00:01.000000+00:00", "input": 1, "facts": {"exit_code": "zero", "colour": "red"}},
-    {"record": "open", "no": 1, "kind": "text", "name": "other"},
+    {"record": "open", "no": 1, "kind": "tool", "name": "Bash", "at": "2026-12-29T10:00:01.000000+00:00", "input": 1},
+    {"record": "grow", "no": 1, "text": "so far"},
+    {"record": "open", "no": 1, "kind": "text", "name": "other", "state": "done", "output": "another opening"},
     {"record": "end", "no": 1, "at": "2026-12-29T10:00:00.000000+00:00", "output": "first"},
     {"record": "end", "no": 1, "at": "2026-12-29T10:00:09.000000+00:00", "state": "failed", "output": "second"},
-    {"record": "end", "no": 7, "at": "2026-12-29T10:00:02.000000+00:00", "output": "whose?"}
+    {"record": "grow", "no": 1, "text": "after the end"},
+    {"record": "grow", "no": 6, "text": "of no span"},
+    {"record": "end", "no": 7, "at": "2026-12-29T10:00:02.000000+00:00", "output": "whose?"},
+    {"record": "open", "no": 7, "kind": "text", "state": "done", "output": "opened after its end"},
+    {"record": "open", "no": 8, "kind": "tool", "name": "Read", "at": "2026-12-29T10:00:03.000000+00:00"},
+    {"record": "note", "no": 8, "window": {"started_at": "2026-12-29T10:00:03.100000+00:00", "duration_ms": 50}, "facts": {"status": "running"}}
   ],
   "spans": [
     {"no": 0, "kind": "attempt", "name": null, "parent": 0, "agent": null, "state": "open", "started_at": null, "duration_ms": null, "clock": "read", "facts": {}, "opened": 0, "ended": null},
-    {"no": 1, "kind": "tool", "name": "Bash", "parent": 0, "agent": null, "state": "done", "started_at": "2026-12-29T10:00:01.000000+00:00", "duration_ms": null, "clock": "read", "facts": {}, "opened": 1, "ended": 3},
-    {"no": 7, "kind": "event", "name": "unopened", "parent": 0, "agent": null, "state": "done", "started_at": null, "duration_ms": null, "clock": "read", "facts": {}, "opened": 5, "ended": 5}
+    {"no": 1, "kind": "tool", "name": "Bash", "parent": 0, "agent": null, "state": "done", "started_at": "2026-12-29T10:00:01.000000+00:00", "duration_ms": null, "clock": "read", "facts": {}, "opened": 1, "ended": 4},
+    {"no": 7, "kind": "event", "name": "unopened", "parent": 0, "agent": null, "state": "done", "started_at": null, "duration_ms": null, "clock": "read", "facts": {}, "opened": 8, "ended": 8},
+    {"no": 8, "kind": "tool", "name": "Read", "parent": 0, "agent": null, "state": "open", "started_at": "2026-12-29T10:00:03.000000+00:00", "duration_ms": null, "clock": "read", "facts": {"status": "running"}, "opened": 10, "ended": null}
   ],
   "outputs": {"1": "first", "7": "whose?"}
 }

@@ -71,7 +71,7 @@ class Span:
 | `process` | One process in the sandbox | |
 | `event` | Anything else: setup, a sign-in, a compaction, a retry, a Stop | Output |
 
-**`parent` means cause, not containment.** A tool starts while its answer is still being written, and a subagent works on after the call that started it has returned. Times say what overlapped. The parent is known when the span opens and never changes. It is an older span with a lower number, so a cycle is impossible.
+**`parent` means cause, not containment.** A tool starts while its answer is still being written, and a subagent works on after the call that started it has returned. Times say what overlapped. The parent is known when the span opens and never changes. It is an older span with a lower number, so a cycle is impossible. The control plane's own spans have no cause in the turn.
 
 **Some relations are not a parent.** A process can have run during several calls: its facts list them. A request and its answer are joined by the provider's id, which is known only when the request ends. A join that cannot be made is left empty and never guessed from times.
 
@@ -79,13 +79,13 @@ class Span:
 
 **Four states are stored.** A span still open in an attempt that is no longer running did not end: `left` if the attempt finished, such as a background command, and `lost` if it was cut off. Both follow from the attempt, so neither is stored, and nothing has to visit the open spans of a crashed turn.
 
-**A span holds only facts that are declared for its kind and have the right type.** The log keeps the others. A reader can rely on a span's types, though the values may come from the sandbox.
+**Facts are a closed list, each with its type.** They are checked once, as a record is read, and what is not on the list is left out. Everything after that, the web app included, can rely on their types, though the values may come from the sandbox.
 
 **Which tool call a result belongs to is decided once,** by the recorder on the host, which sees the runtime's own messages in order. If two open calls have one id, neither gets the result.
 
 ### Time
 
-A record is an event, so it has `at`. A span has a length, so it has `started_at` and `duration_ms`. A note can replace the window with one measured in the sandbox, which sets `clock` to `exact` and keeps the first duration in the facts, since the web app shows both. Spans are in the order of `opened`, their place in the log. Times order nothing, because the clocks of two machines can disagree.
+A record is an event, so it has `at`. A span has a length, so it has `started_at` and `duration_ms`. A note can replace the window of a span that ended with one measured in the sandbox. That sets `clock` to `exact` and keeps the first duration in the facts, since the web app shows both. Lengths are whole milliseconds, between the milliseconds the two times lie in, so that a browser and the server agree. Spans are in the order of `opened`, their place in the log. Times order nothing, because the clocks of two machines can disagree.
 
 `exact` is measured in the sandbox, `read` is when the host read it from the agent's output, and `stored` is when the database stored it, which is all that older turns have.
 
@@ -170,7 +170,7 @@ Three tables take the place of six.
 - **`seq` counts the records of one attempt**, without gaps, on the attempt's own row, which every writer locks first. Only one attempt of a turn can write at a time, so `(attempt, seq)` is a complete cursor.
 - **An upload has a number, and the attempt's row holds the last one stored.** A repeated upload is one comparison. A repeated upload is sent unchanged.
 - **An upload that only grows texts touches no span**, and it is most of them. Any other upload reads the spans it names, applies its records in Python and writes the spans back. The rules therefore exist once on the server, and not a second time in SQL.
-- **The control plane numbers its own spans downwards from -1**, so it never waits for the host's numbers. Spans are shown in the order of `opened`, which both share.
+- **The control plane numbers its own spans downwards from -1**, so it never waits for the host's numbers. A number below 0 from a host is refused. Spans are shown in the order of `opened`, which both share.
 - **The totals are final when written**, because a closed attempt refuses every upload. They need no version, no saved state and no worker. A running turn is summed as it is read.
 - **Both tables refer to the attempt and not to the turn.** A reference to the turn would lock it before its conversation, against the order every writer keeps.
 - **The pieces stay in the log after the span ends.** They say when each word was written. If their size matters later, those of a span whose `end` has the whole text can go, which is 22% of a large turn. For some of Codex's commands only the pieces have the whole output.

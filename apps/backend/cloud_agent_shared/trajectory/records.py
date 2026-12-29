@@ -1,16 +1,19 @@
 """The records a turn's log is made of: a span opened, grew, was noted on, or ended.
 
 A record is written once, as the thing happens, and never changed. One writer numbers the spans it
-opens, and every later record names its span by that number.
+opens, and every later record names its span by that number. The host's writer counts up from 1, and
+the control plane's down from -1, so that neither waits for the other. What a host sends with a
+number below 0 is therefore refused by whoever stores it.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
-from cloud_agent_shared.trajectory.facts import FACTS, Kind, is_count, is_name
+from cloud_agent_shared.storable_text import finite_json, storable_json
+from cloud_agent_shared.trajectory.facts import Kind, is_count, is_name, known_facts
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -73,7 +76,10 @@ class Grow:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Note:
-    """Something was learned about a span, while it ran or after it. A later value counts."""
+    """Something was learned about a span, while it ran or after it.
+
+    A later value counts. A window is for a span that ended.
+    """
 
     no: int
     at: datetime | None = None
@@ -103,7 +109,7 @@ _TYPES: Final[dict[str, type[Open | Grow | Note | End]]] = {
 }
 _NAMES: Final = {cls: name for name, cls in _TYPES.items()}
 _REQUIRED: Final = {"no", "kind", "text"}
-_ENDINGS: Final = get_args(Ending.__value__)
+_KINDS: Final = get_args(Kind.__value__)
 _STATES: Final = get_args(State.__value__)
 _CLOCKS: Final = get_args(Clock.__value__)
 
@@ -127,14 +133,19 @@ def write_record(record: Record) -> dict[str, Any]:
 def read_record(value: Any) -> Record:
     """The record that ``value``, parsed from JSON, stands for.
 
+    Text and numbers Postgres cannot store are replaced, and values that are no facts left out.
+
     Raises:
-        InvalidRecordError: it is none. Facts are not checked here: the span leaves out those it
-            cannot hold, and the log keeps them.
+        InvalidRecordError: it is no record.
     """
     if not isinstance(value, dict):
         raise InvalidRecordError("a record is a JSON object")
-    given = dict(value)
-    cls = _TYPES.get(str(given.pop("record", None)))
+    try:
+        given = storable_json(finite_json(value))
+    except RecursionError:
+        raise InvalidRecordError("a record nests too deep") from None
+    name = given.pop("record", None)
+    cls = _TYPES.get(name) if isinstance(name, str) else None
     if cls is None:
         raise InvalidRecordError("a record is an open, a grow, a note or an end")
     known = {each.name for each in fields(cls)}
@@ -150,15 +161,18 @@ def read_record(value: Any) -> Record:
         _check_open(record)
     elif isinstance(record, End) and record.state == "open":
         raise InvalidRecordError("a span cannot end open")
+    if record.no == ATTEMPT and not isinstance(record, Note):
+        raise InvalidRecordError("the attempt itself is only noted on")
     return record
 
 
 def _check_open(record: Open) -> None:
-    if record.no == ATTEMPT or record.kind == "attempt":
+    if record.kind == "attempt":
         raise InvalidRecordError("the attempt is open from the start")
-    for older in (record.parent, record.agent):
-        if older is not None and not ATTEMPT <= older < abs(record.no):
-            raise InvalidRecordError("a span is caused by an older one")
+    if record.no < ATTEMPT and (record.parent, record.agent) != (ATTEMPT, None):
+        raise InvalidRecordError("a span of the control plane is caused by nothing in the turn")
+    if record.no > ATTEMPT and max(record.parent, record.agent or ATTEMPT) >= record.no:
+        raise InvalidRecordError("a span is caused by an older one")
     if record.state == "open" and (record.duration_ms, record.output) != (None, None):
         raise InvalidRecordError("an open span has no length and no output")
 
@@ -176,7 +190,7 @@ def _moment(held: Any) -> datetime:
     moment = datetime.fromisoformat(held)
     if moment.tzinfo is None:
         raise ValueError
-    return moment
+    return moment.astimezone(UTC)
 
 
 def _window(held: Any) -> Window:
@@ -187,6 +201,12 @@ def _window(held: Any) -> Window:
     return Window(_moment(held["started_at"]), held["duration_ms"])
 
 
+def _facts(held: Any) -> dict[str, Any]:
+    if not isinstance(held, dict):
+        raise ValueError
+    return known_facts(held)
+
+
 def _number(held: Any) -> bool:
     return isinstance(held, int) and is_count(abs(held)) and not isinstance(held, bool)
 
@@ -194,16 +214,16 @@ def _number(held: Any) -> bool:
 #: ``input`` and ``output`` are any JSON.
 _READERS: Final[dict[str, Callable[[Any], Any]]] = {
     "no": _checked(_number),
-    "kind": _checked(lambda held: isinstance(held, str) and held in FACTS),
+    "kind": _checked(lambda held: held in _KINDS),
     "at": _moment,
     "clock": _checked(lambda held: held in _CLOCKS),
     "parent": _checked(is_count),
-    "agent": _checked(is_count),
+    "agent": _checked(lambda held: is_count(held) and held > ATTEMPT),
     "name": _checked(is_name),
     "state": _checked(lambda held: held in _STATES),
     "duration_ms": _checked(is_count),
     "text": _checked(lambda held: isinstance(held, str)),
     "reset": _checked(lambda held: isinstance(held, bool)),
     "window": _window,
-    "facts": _checked(lambda held: isinstance(held, dict)),
+    "facts": _facts,
 }
