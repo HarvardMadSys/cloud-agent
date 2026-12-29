@@ -381,7 +381,9 @@ test.describe('the map of the running sandboxes', () => {
     test('a whole block is there to press', async ({ page }) => {
       await serve(page, fleet());
       await page.goto('/admin/sandboxes');
-      await map(page).getByRole('button', { name: /^Show all/ }).tap();
+      await map(page)
+        .getByRole('button', { name: /^Show all/ })
+        .tap();
       const oak = map(page).getByRole('button', { name: 'oak', exact: true });
       const block = (await oak.locator('xpath=../..').boundingBox())!;
       expect(block.height).toBeGreaterThanOrEqual(44);
