@@ -2,7 +2,6 @@
 import { answerQueue, conversationOf, settledTurn } from '@/test/jobDetailPage';
 import { agentQuestion, jobUsage } from '@/test/responses';
 import { call, happened, text, thinking, turnLog, type Told } from '@/test/trajectories';
-import { TEST_CONNECTION } from '@/test/connectionConfig';
 import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 
