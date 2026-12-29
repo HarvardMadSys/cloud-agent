@@ -196,7 +196,9 @@ test('Return breaks the line, and Send or Ctrl with it sends', async ({ page, re
     .toEqual([expect.objectContaining({ prompt: 'First line\nand a second' })]);
 });
 
-test('Return on New task breaks the line, and Run has no key on it', async ({ page }) => {
+test('Return on New task breaks the line, and Run is a round button with no key on it', async ({
+  page,
+}) => {
   await page.goto('/');
   const field = page.getByRole('textbox', { name: 'What shall we build?' });
   await field.tap();
@@ -205,5 +207,7 @@ test('Return on New task breaks the line, and Run has no key on it', async ({ pa
   await page.keyboard.type('lines');
   await expect(field).toHaveValue('Two\nlines');
   await expect(page).toHaveURL('/');
-  await expect(page.getByRole('button', { name: 'Run', exact: true }).locator('svg')).toBeHidden();
+  const run = page.getByRole('button', { name: 'Run', exact: true });
+  await expect(run.locator('svg').filter({ visible: true })).toHaveCount(1);
+  expect(await box(run)).toMatchObject({ width: 44, height: 44 });
 });

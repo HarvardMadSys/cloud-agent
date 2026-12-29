@@ -5,9 +5,9 @@ import {
   UI_SPRING_SNAPPY,
 } from '@/lib/motion';
 
-// The one way a script slides something into its place. Both are for an element that may move
-// (`motionAllowed`). The caller knows what is moving and what ends it: the reader's scrolling,
-// another change, a new size.
+// The one way a script slides something into its place, or out of it. All are for an element that
+// may move (`motionAllowed`). The caller knows what is moving and what ends it: the reader's
+// scrolling, another change, a new size.
 
 /** Where a slide starts, off the element's own place. It ends in that place. */
 interface SlideFrom {
@@ -66,5 +66,14 @@ export function playSlideAcross(element: Element, x: number): Animation {
   return element.animate([{ translate: `${x}px` }, { translate: '0px' }], {
     duration: UI_DURATION_SMOOTH_MS,
     easing: UI_SPRING_SMOOTH,
+  });
+}
+
+/** Slides `element` from the transform it stands at out to `to`, where it stays. */
+export function playSlideOut(element: Element, from: string, to: string): Animation {
+  return element.animate([{ transform: from }, { transform: to }], {
+    duration: UI_DURATION_SMOOTH_MS,
+    easing: UI_SPRING_SMOOTH,
+    fill: 'forwards',
   });
 }
