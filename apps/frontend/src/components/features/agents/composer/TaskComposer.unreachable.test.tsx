@@ -105,6 +105,35 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+describe('New task while an organization withholds repositories', () => {
+  it('sends the user to the reason instead of calling it an outage', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({ repos: [], repos_incomplete: true, repos_withheld: true }),
+    );
+    render(<TaskComposer />);
+    const heading = 'GitHub withholds your repositories';
+    expect(await screen.findByRole('heading', { name: heading })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'See why' })).toHaveAttribute(
+      'href',
+      '/settings/integrations',
+    );
+    expect(notice()).toBeNull();
+  });
+
+  it('says it in the list of the repositories there are', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({ repos_incomplete: true, repos_withheld: true }),
+    );
+    render(<TaskComposer />);
+    await box();
+    fireEvent.click(project());
+    const menu = await screen.findByRole('dialog', { name: 'Project' });
+    expect(menu.querySelectorAll('[data-repository-option]')).toHaveLength(3);
+    expect(menu).toHaveTextContent('Some of your repositories are withheld on GitHub.');
+    expect(screen.queryByRole('heading', { name: /GitHub/ })).toBeNull();
+  });
+});
+
 describe('New task while GitHub cannot be reached', () => {
   it('says so, and asks for a project instead of taking the temporary workspace', async () => {
     render(<TaskComposer />);

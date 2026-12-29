@@ -15,13 +15,15 @@ access, which every task and credential checks for itself.
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from cloud_agent.source_control.github_cache import RepositoryCache
 from cloud_agent.source_control.source_control import SourceControlError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
+
+    from cloud_agent.source_control.github_refusals import Withheld
 
 #: The longest one listing may take. The installations that answered by then are remembered.
 LISTING_BOUND_S = 120.0
@@ -32,8 +34,17 @@ FAILED_KEPT_S = 30.0
 #: that the connection changed, and may show it until then.
 LAST_KEPT_S = 300.0
 
-#: The repositories, whether the user has to reconnect, and whether GitHub answered for them all.
-type Listing = tuple[set[str], bool, bool]
+
+class Listing(NamedTuple):
+    """What GitHub said of one user's repositories."""
+
+    repositories: set[str]
+    #: The user has to connect GitHub again.
+    reconnect: bool
+    #: GitHub answered for them all.
+    complete: bool
+    #: The organizations that keep their repositories back, each with the reason.
+    withheld: tuple[Withheld, ...] = ()
 
 
 class RepositoryListings:
@@ -116,7 +127,7 @@ class RepositoryListings:
                 return
             error = done.exception()  # Retrieved here too: every caller may have gone.
             # A connection that cannot be read is not GitHub's failure, and is found at once.
-            failed = not done.result()[2] if error is None else True
+            failed = not done.result().complete if error is None else True
             if current and failed and not isinstance(error, SourceControlError):
                 self._failed.remember(user_id, done, ttl=FAILED_KEPT_S)
 

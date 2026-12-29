@@ -187,6 +187,7 @@ async def get_agent_config(
         repos=listed_repos.names,
         repos_incomplete=github_connected and not listed_repos.complete,
         repos_reading=github_connected and listed_repos.reading,
+        repos_withheld=github_connected and bool(listed_repos.withheld),
         named_projects=named_projects,
         runtimes=runtimes,
         sign_in_only_runtimes=[runtime for runtime in runtimes if not runtime_protocol(runtime)],

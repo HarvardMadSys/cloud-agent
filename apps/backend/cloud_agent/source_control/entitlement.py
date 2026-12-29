@@ -24,11 +24,14 @@ from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import setting_env
 from cloud_agent.source_control.github_app import (
+    AccessWithheld,
     AppNotInstalled,
     RepositoryMoved,
     UserAuthorizationRevoked,
 )
+from cloud_agent.source_control.github_refusals import Withheld, withheld_message
 from cloud_agent.source_control.github_user_token import forget_revoked_token, user_access_token
+from cloud_agent.source_control.repository_listings import Listing
 from cloud_agent.source_control.source_control import SourceControlError
 
 if TYPE_CHECKING:
@@ -88,6 +91,14 @@ class RepoRenamed(RepoNotAllowed):
         )
 
 
+class RepoWithheld(RepoNotAllowed):
+    """GitHub keeps the repository from the user until something changes there.
+
+    The message says what: the organization's single sign-on, its IP allow list, or an App
+    that it suspended.
+    """
+
+
 def allowed_repos(env: dict[str, str] | None = None) -> list[str]:
     """The configured allowlist, lowercased: ``owner/name`` entries, or ``owner/*``."""
     raw = (env.get(_ALLOWLIST_VAR) if env is not None else setting_env(_ALLOWLIST_VAR)) or ""
@@ -105,8 +116,8 @@ def repo_is_allowed(repo: str, env: dict[str, str] | None = None) -> bool:
 
 async def _connected_repos(
     user_id: str, *, store: SourceControlRepository, app_credentials: GitHubAppCredentials
-) -> tuple[set[str], bool, bool]:
-    """Return verified repositories, reconnection need and lookup completeness.
+) -> Listing:
+    """List the user's verified repositories, asking GitHub where no recent answer is kept.
 
     GitHub is asked *as the user*: an installation's own token lists every
     repository it covers, which would offer an outside collaborator on one
@@ -115,15 +126,15 @@ async def _connected_repos(
     grants = await store.list_repo_grants(user_id=user_id)
     if not grants:
         app_credentials.listings.forget(user_id)
-        return set(), False, True
+        return Listing(set(), reconnect=False, complete=True)
     installation_ids = tuple(sorted(int(grant["installation_id"]) for grant in grants))
     cached = app_credentials.cached_user_repositories(user_id, installation_ids)
     if cached is not None:
-        return set(cached), False, True
+        return Listing(set(cached), reconnect=False, complete=True)
     token = await user_access_token(user_id, store=store, app_credentials=app_credentials)
     if token is None:
         app_credentials.listings.forget(user_id)
-        return set(), True, True
+        return Listing(set(), reconnect=True, complete=True)
     semaphore = asyncio.Semaphore(_INSTALLATION_LOOKUP_CONCURRENCY)
 
     async def repositories(installation_id: int) -> list[str]:
@@ -144,10 +155,19 @@ async def _connected_repos(
     if any(isinstance(result, UserAuthorizationRevoked) for result in results):
         await forget_revoked_token(user_id, token, store=store)
         app_credentials.forget_user(user_id)
-        return set(), True, True
+        return Listing(set(), reconnect=True, complete=True)
+    logins = {int(grant["installation_id"]): grant.get("account_login") for grant in grants}
     repos: set[str] = set()
+    withheld: list[Withheld] = []
     complete = True
-    for result in results:
+    for installation_id, result in zip(installation_ids, results, strict=True):
+        if isinstance(result, AccessWithheld):
+            # Asked again by a later read: the user can end this at any time.
+            complete = False
+            repos.update(name for name in result.repositories if _REPO_RE.fullmatch(name))
+            organization = logins[installation_id] or f"Installation {installation_id}"
+            withheld.append(Withheld(result.reason, organization))
+            continue
         if isinstance(result, BaseException):
             if isinstance(result, asyncio.CancelledError):
                 raise result
@@ -163,7 +183,7 @@ async def _connected_repos(
     if complete:
         app_credentials.remember_user_repositories(user_id, installation_ids, sorted(repos))
         app_credentials.listings.remember(user_id, sorted(repos))
-    return repos, False, complete
+    return Listing(repos, reconnect=False, complete=complete, withheld=tuple(withheld))
 
 
 async def _connected_repo(
@@ -246,6 +266,8 @@ async def _ask_for_repo(
         return bool(cached_permission), False, True
     try:
         allowed = await app_credentials.user_can_push_repository(token.value, repo)
+    except AccessWithheld as exc:
+        raise _withheld(repo, exc, app_credentials) from exc
     except UserAuthorizationRevoked:
         await forget_revoked_token(user_id, token, store=store)
         app_credentials.forget_user(user_id)
@@ -254,6 +276,15 @@ async def _ask_for_repo(
         return False, False, False
     app_credentials.remember_user_repository_permission(user_id, installation_id, repo, allowed)
     return allowed, False, True
+
+
+def _withheld(
+    repo: str, exc: AccessWithheld, app_credentials: GitHubAppCredentials
+) -> RepoWithheld:
+    assert exc.withheld is not None
+    return RepoWithheld(
+        withheld_message(repo, exc.withheld, on_github_com=app_credentials.serves_github_com)
+    )
 
 
 async def _moved_repo(
@@ -276,6 +307,8 @@ async def _moved_repo(
         name = await app_credentials.moved_repository_name(
             token.value, repository_id, installation_ids
         )
+    except AccessWithheld as exc:
+        raise _withheld(repo, exc, app_credentials) from exc
     except UserAuthorizationRevoked:
         await forget_revoked_token(user_id, token, store=store)
         app_credentials.forget_user(user_id)
@@ -302,6 +335,9 @@ class ListedRepositories:
     #: The user's connection no longer works, and waiting does not mend it: they have to connect
     #: GitHub again.
     reconnect: bool = False
+    #: Not complete because these organizations keep their repositories back, each with the reason.
+    #: Waiting does not mend it.
+    withheld: tuple[Withheld, ...] = ()
 
 
 async def list_repositories(
@@ -331,7 +367,7 @@ async def list_repositories(
         wait_s = min(wait_s, _WAIT_WITH_LAST_S)
     try:
         async with asyncio.timeout(wait_s):
-            connected, reconnect, complete = await app_credentials.listings.read(
+            listing = await app_credentials.listings.read(
                 user_id,
                 lambda: _connected_repos(user_id, store=store, app_credentials=app_credentials),
             )
@@ -342,7 +378,7 @@ async def list_repositories(
         )
         return ListedRepositories(sorted(repos.values()), reconnect=True)
     except Exception as exc:
-        connected, reconnect, complete = set(), False, False
+        listing = Listing(set(), reconnect=False, complete=False)
         reading = isinstance(exc, TimeoutError) and app_credentials.listings.running(user_id)
         if not reading:
             # The token could not be renewed, or GitHub took too long.
@@ -353,10 +389,14 @@ async def list_repositories(
                     "reason": type(exc).__name__,
                 },
             )
-    names = (last or ()) if reading else connected
+    names = (last or ()) if reading else listing.repositories
     repos.update((name.casefold(), name) for name in names)
     return ListedRepositories(
-        sorted(repos.values()), complete=complete, reading=reading, reconnect=reconnect
+        sorted(repos.values()),
+        complete=listing.complete,
+        reading=reading,
+        reconnect=listing.reconnect,
+        withheld=listing.withheld,
     )
 
 
@@ -383,7 +423,8 @@ async def require_entitled_repo(
     """Verify access, distinguishing a definitive refusal from temporary unavailability.
 
     Raises :class:`RepoRenamed`, a refusal too, for the old name of a repository that the user
-    may push to under its present one.
+    may push to under its present one, and :class:`RepoWithheld` for one that GitHub keeps from
+    them until something changes there.
     """
     if not _REPO_RE.fullmatch(repo or ""):
         raise RepoNotAllowed(f"repo must be 'owner/name', got {repo!r}")
@@ -397,7 +438,7 @@ async def require_entitled_repo(
             authorized, reconnect, complete = await _connected_repo(
                 repo, user_id, store=store, app_credentials=app_credentials
             )
-        except RepoRenamed:
+        except RepoNotAllowed:
             raise
         except SourceControlError:
             reconnect = True  # The stored token cannot be read.
@@ -473,7 +514,8 @@ def project_refusal(exc: RepoNotAllowed, project: str | None) -> RepoNotAllowed:
         return exc
     if isinstance(exc, RepoRenamed):
         return RepoRenamed(exc.repo, exc.name, project=project)
-    return RepoNotAllowed(
+    kind = RepoWithheld if isinstance(exc, RepoWithheld) else RepoNotAllowed
+    return kind(
         f"{exc} To go on without it, remove it from the project {project!r} and start a new chat "
         "there."
     )

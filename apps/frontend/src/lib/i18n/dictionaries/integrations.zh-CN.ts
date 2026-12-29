@@ -15,6 +15,13 @@ export const integrationsZhCN: Record<keyof typeof integrationsEn, string> = {
   'integrations.repositories.other': '{count} 个仓库',
   'integrations.gitlabDiscoveryOnly': '仅用于发现项目；暂不支持任务和合并请求。',
   'integrations.unreachable': '无法连接 {name}，部分仓库可能没有列出',
+  'integrations.withheld.singleSignOn':
+    '{organization} 要求先通过其单点登录才能访问仓库。请先登录，再重新授权 GitHub。',
+  'integrations.withheld.ipAllowList':
+    '{organization} 只允许其 IP 允许列表中的地址访问仓库。需要由其所有者在 GitHub 上添加本服务的地址。',
+  'integrations.withheld.appSuspended':
+    'GitHub App 在 {organization} 中已被暂停。{organization} 在 GitHub 上的管理者可以解除暂停。',
+  'integrations.withheld.signIn': '登录 {organization}',
   'integrations.reading': '仍在读取你的仓库…',
   'integrations.accessEnded': '{name} 的授权已失效。',
   'integrations.comingSoon': '即将推出',

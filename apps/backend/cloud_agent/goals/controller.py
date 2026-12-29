@@ -29,6 +29,7 @@ from cloud_agent.source_control.entitlement import (
     RepoAccessUnavailable,
     RepoNotAllowed,
     RepoRenamed,
+    RepoWithheld,
     require_entitled_repo,
     require_repositories,
 )
@@ -375,7 +376,7 @@ async def _check_access(
             reason="access_denied",
             message=(
                 str(exc)
-                if isinstance(exc, RepoRenamed)
+                if isinstance(exc, RepoRenamed | RepoWithheld)
                 else "this conversation no longer has access to its repository"
             ),
         )

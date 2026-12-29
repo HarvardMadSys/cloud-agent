@@ -56,6 +56,7 @@ from cloud_agent.source_control.entitlement import (
     RepoAccessUnavailable,
     RepoNotAllowed,
     RepoRenamed,
+    RepoWithheld,
     require_entitled_repo,
     require_repositories,
 )
@@ -224,7 +225,7 @@ async def _all_entitled(
             ),
             project=project,
         )
-    except RepoRenamed as exc:
+    except (RepoRenamed, RepoWithheld) as exc:
         raise HTTPException(403, str(exc)) from None
     except RepoNotAllowed:
         raise HTTPException(403, "Repository is not available to this owner") from None

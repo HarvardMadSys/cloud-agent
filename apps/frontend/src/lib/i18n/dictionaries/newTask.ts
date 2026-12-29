@@ -40,6 +40,8 @@ export const newTaskEn = {
   'composer.startFailed': 'could not start the task',
 
   'connect.bodyUnreachable': 'Some of your repositories may be missing.',
+  'connect.bodyWithheld':
+    'Some of your repositories are withheld on GitHub. Settings, under Integrations, says why.',
   'connect.stillReading': 'Still reading your repositories…',
   'connect.leaving': 'Opening GitHub…',
 };

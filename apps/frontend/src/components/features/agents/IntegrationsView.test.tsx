@@ -149,6 +149,7 @@ const integrations: AgentIntegrationsApi = {
       error: null,
       error_code: null,
       repositories_reading: false,
+      withheld: [],
       load_status: 'ready',
     },
     {
@@ -163,6 +164,7 @@ const integrations: AgentIntegrationsApi = {
       error: null,
       error_code: null,
       repositories_reading: false,
+      withheld: [],
       load_status: 'ready',
     },
   ],
@@ -183,6 +185,7 @@ function unloadedGithub(
     error: null,
     error_code: null,
     repositories_reading: false,
+    withheld: [],
     load_status: 'unavailable',
     ...overrides,
   };
@@ -819,6 +822,39 @@ describe('IntegrationsView', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('names the organizations that withhold repositories, and what to do', async () => {
+    mockedGetIntegrations.mockResolvedValue({
+      providers: [
+        {
+          ...integrations.providers[0],
+          withheld: [
+            {
+              organization: 'acme',
+              reason: 'single_sign_on',
+              sign_on_url: 'https://github.com/orgs/acme/sso',
+            },
+            { organization: 'globex', reason: 'ip_allow_list', sign_on_url: null },
+            { organization: 'initech', reason: 'app_suspended', sign_on_url: null },
+          ],
+        },
+        integrations.providers[1],
+      ],
+    });
+    render(<IntegrationsView />);
+    expect(await screen.findByText(/^acme opens its repositories only after/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Sign in to acme' })).toHaveAttribute(
+      'href',
+      'https://github.com/orgs/acme/sso',
+    );
+    expect(screen.getByRole('link', { name: 'Reauthorize GitHub' })).toHaveAttribute(
+      'href',
+      'https://github.com/apps/example/installations/new?state=signed',
+    );
+    expect(screen.getByText(/^globex opens its repositories only to addresses/)).toBeVisible();
+    expect(screen.getByText(/^The GitHub App is suspended for initech/)).toBeVisible();
+    expect(screen.queryByText(/cannot be reached/)).toBeNull();
   });
 
   it('says that the repositories are still being read, and looks again soon', async () => {

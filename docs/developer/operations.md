@@ -786,6 +786,18 @@ credentials and `AGENT_GITHUB_APP_INSTALL_URL` are configured, the composer stil
 requires a connection before any repository can be chosen; until then a task
 runs in a [temporary workspace](#temporary-workspaces).
 
+**Withheld repositories.** GitHub can refuse a user who has access, until
+something changes there: the organization requires its single sign-on or admits
+only the addresses on its IP allow list, or the App's installation is suspended.
+None of these is treated as an outage. A new message, a claim and a goal are
+refused with the reason, and **Settings → Integrations** names each such
+organization. After signing in to the organization, the user also has to
+reauthorize GitHub there. A claim ends its turn in the same way when GitHub
+refuses the App itself the clone token for one of these reasons, or for a
+permission that the installation has not approved. While GitHub does not answer
+or limits the rate, the claim goes back to the queue. An organization with an IP
+allow list has to add the control plane's public address and those of its hosts.
+
 **Renamed or moved repositories.** A chat keeps the `owner/name` it started
 with. When GitHub redirects that name, the check follows the one redirect, on the
 configured API only, and asks the same two questions of the repository behind it:

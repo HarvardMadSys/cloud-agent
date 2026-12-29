@@ -41,6 +41,7 @@ export const newTaskZhCN: Record<keyof typeof newTaskEn, string> = {
   'composer.startFailed': '无法启动任务',
 
   'connect.bodyUnreachable': '你的部分仓库可能没有列出。',
+  'connect.bodyWithheld': 'GitHub 限制了对你部分仓库的访问，原因见“设置”中的“集成”。',
   'connect.stillReading': '仍在读取你的仓库…',
   'connect.leaving': '正在打开 GitHub…',
 };

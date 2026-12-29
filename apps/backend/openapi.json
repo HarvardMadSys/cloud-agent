@@ -5097,6 +5097,12 @@
             "title": "Repos Reading",
             "type": "boolean"
           },
+          "repos_withheld": {
+            "default": false,
+            "description": "Whether `repos` is incomplete because an organization keeps its repositories back, by its single sign-on, its IP allow list or a suspended App. Waiting does not mend it; the integrations say which one and why.",
+            "title": "Repos Withheld",
+            "type": "boolean"
+          },
           "runtime_reasoning_efforts": {
             "additionalProperties": {
               "items": {
@@ -31623,6 +31629,13 @@
             "default": false,
             "title": "Repositories Reading",
             "type": "boolean"
+          },
+          "withheld": {
+            "items": {
+              "$ref": "#/components/schemas/WithheldRepositories"
+            },
+            "title": "Withheld",
+            "type": "array"
           }
         },
         "required": [
@@ -34674,6 +34687,41 @@
           "weather"
         ],
         "title": "WeatherResponse",
+        "type": "object"
+      },
+      "WithheldRepositories": {
+        "description": "An organization that keeps its repositories from the user until something changes there.",
+        "properties": {
+          "organization": {
+            "title": "Organization",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "single_sign_on",
+              "ip_allow_list",
+              "app_suspended"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "sign_on_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sign On Url"
+          }
+        },
+        "required": [
+          "organization",
+          "reason"
+        ],
+        "title": "WithheldRepositories",
         "type": "object"
       },
       "WorkInsights": {

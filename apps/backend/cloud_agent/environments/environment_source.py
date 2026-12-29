@@ -11,7 +11,11 @@ import httpx
 from fastapi import HTTPException
 
 from cloud_agent.mcp.tls import shared_tls_context
-from cloud_agent.source_control.github_app import AppNotInstalled, GitHubAppError
+from cloud_agent.source_control.github_app import (
+    AppNotInstalled,
+    GitHubAppError,
+    InstallationRefused,
+)
 
 _COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
 #: GitHub's answers for a ref that names no commit, 409 being an empty repository's.
@@ -26,6 +30,8 @@ async def read_repository_token(repo: str, credentials: Any) -> str | None:
         return await credentials.token_for(repo, permissions={"contents": "read"})
     except AppNotInstalled:
         return None
+    except InstallationRefused as exc:
+        raise HTTPException(403, str(exc)) from None
     except GitHubAppError:
         raise HTTPException(503, "Repository credentials are temporarily unavailable") from None
 

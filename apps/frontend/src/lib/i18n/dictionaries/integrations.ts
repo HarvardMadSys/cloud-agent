@@ -16,6 +16,13 @@ export const integrationsEn = english({
   'integrations.gitlabDiscoveryOnly':
     'Project discovery only; tasks and merge requests are not supported yet.',
   'integrations.unreachable': '{name} cannot be reached, some repositories may be missing',
+  'integrations.withheld.singleSignOn':
+    '{organization} opens its repositories only after its single sign-on. Sign in there, then reauthorize GitHub.',
+  'integrations.withheld.ipAllowList':
+    '{organization} opens its repositories only to addresses on its IP allow list. One of its owners has to add the address of this service on GitHub.',
+  'integrations.withheld.appSuspended':
+    'The GitHub App is suspended for {organization}. Whoever manages {organization} on GitHub can end the suspension.',
+  'integrations.withheld.signIn': 'Sign in to {organization}',
   'integrations.reading': 'still reading your repositories…',
   'integrations.accessEnded': 'Access to {name} has ended.',
   'integrations.comingSoon': 'Coming soon',
