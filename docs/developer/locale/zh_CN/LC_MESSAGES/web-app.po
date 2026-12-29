@@ -6660,3 +6660,18 @@ msgstr ""
 "Watch PR and merge 以所有者的身份通过 GitHub 中继工作，使用 git 和 `gh api` REST "
 "调用，所以所有者需要一个有权推送到该仓库的 GitHub 账号。中继拒绝 GraphQL，因此 agent "
 "会请所有者把草稿标记为就绪，并且从不合并草稿。"
+
+msgid ""
+"A task whose agent session is lost can still restore its files. The host "
+"first ends everything that the task's agent left running, commands in the"
+" background of its earlier runs included, such as a development server. A"
+" sign-in that is open in the Terminal stays. Until the lost run has ended"
+" on the server, the restore is refused (`files_in_use`) and can be tried "
+"again."
+msgstr ""
+"Agent 会话已丢失的任务仍可以恢复文件。主机会先结束该任务的 Agent 留下的所有进程，包括此前运行留在后台的命令，例如开发服务器。在 "
+"Terminal 中打开的登录会保留。丢失的运行在服务器上结束之前，恢复会被拒绝（`files_in_use`），可以稍后再试。"
+
+msgid "The session is lost and the task's [files are restored](#restoring-files)."
+msgstr "会话已丢失，并且[恢复了该任务的文件](#restoring-files)。"
+

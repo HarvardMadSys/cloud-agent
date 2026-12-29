@@ -2373,7 +2373,7 @@ sharding.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. `process` (no isolation) refuses to start unless `AGENT_SANDBOX_ALLOW_UNISOLATED=1` |
+| `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. |
 | `AGENT_SANDBOX_IMAGE` | required | Image built from `Dockerfile.agent-sandbox`, or an equivalent deployment-owned image |
 | `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off and `/bin/false` as its script shell, or, for a vendor's release such as Muse Code, `curl`, which fetches only the HTTPS file pinned by digest: under the sandboxes' runtime on `bridge`, and on Docker's default runtime on any other network, which a Kata guest may not be able to use; the scripts and the check run with no network, under the sandboxes' runtime |
 | `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Agent package registry** in Admin → Settings → Agent versions. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
@@ -3510,9 +3510,9 @@ Admission checks free space only through the
 
 Downstream deployment automation runs the host and control-plane scripts; this
 repository publishes neutral artifacts (see
-[the release contract](../../deploy/release/README.md)). Until the first
-release, hosts and the control plane are deployed together, and neither
-supports the other's previous release
+[the release contract](../../deploy/release/README.md)). Deploy hosts and the
+control plane from one commit. Each works with the other's previous release
+while a host finishes its turns
 ([AGENTS.md §4](../../AGENTS.md#4-workflow)). The two tracks can run in
 parallel behind an exact-SHA readiness fence.
 

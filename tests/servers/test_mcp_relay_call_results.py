@@ -76,7 +76,7 @@ async def upstream(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Upstream]:
 
     monkeypatch.setattr(host_module, "connect_streamable", connect)
     built = McpHost(
-        policy=EgressPolicy(allow_private=True, allow_plain_http=True),
+        policy=lambda: EgressPolicy(allow_private=True, allow_plain_http=True),
         limits=HostLimits(max_content_bytes=1024),
     )
     monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", built)
