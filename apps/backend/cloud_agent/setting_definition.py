@@ -64,6 +64,8 @@ class Setting:
     secret: bool = False
     url: bool = False
     minimum_bytes: int = 0
+    #: The most characters of a text; ``None`` is the usual limit, larger for a secret.
+    maximum_length: int | None = None
     #: A URL the code that uses it requires to be HTTPS, with no query.
     https_only: bool = False
     #: Also takes ``mailto:`` and one address, without header fields, which could prefill a message.
@@ -115,13 +117,15 @@ class Setting:
             valid = (
                 isinstance(value, str)
                 and "\x00" not in value
-                and len(value) <= (131072 if self.secret else 4096)
+                and len(value) <= self.length_limit
                 and (not self.choices or value in self.choices)
                 and (not self.url or not value or self._accepts_link(value, saved=saved))
                 and (self.check is None or self.check(value))
             )
         if not valid:
             hint = f". {self.refusal_hint}" if self.refusal_hint else ""
+            if self.kind == "string" and isinstance(value, str) and len(value) > self.length_limit:
+                hint = f": use at most {self.length_limit:,} characters"
             refusal = (
                 RefusedSettingKept if saved and self.keep_refused_saved_value else InvalidSetting
             )
@@ -135,6 +139,11 @@ class Setting:
                 f"use at least {self.minimum_bytes} bytes",
             )
         return value
+
+    @property
+    def length_limit(self) -> int:
+        """The most characters the setting's text may have."""
+        return self.maximum_length or (131072 if self.secret else 4096)
 
     @property
     def refusal_hint(self) -> str:

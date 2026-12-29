@@ -84,6 +84,7 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         CATEGORY,
         "",
         env="AGENT_LOCAL_TERMS_TEXT",
+        maximum_length=50_000,
         description="Shown on the /terms page and in the sign-up consent step, when no Terms URL is "
         "set. Plain text; blank lines separate paragraphs.",
     ),
