@@ -199,7 +199,8 @@ When only the control plane's database is lost, the hosts still hold the current
 sandboxes and chat files, and the restored dump is older than they are. Chats,
 turns and hosts added after the dump are missing from the database. Heartbeats
 remove nothing the database does not know, so the containers of missing chats stay
-on their hosts.
+on their hosts. Chats and accounts deleted or erased after the dump come back, and have
+to be deleted again.
 
 The rest of the dump does not fit the hosts either:
 
@@ -210,7 +211,8 @@ The rest of the dump does not fit the hosts either:
   generation than the database names. Its own host refuses the chat, or the server it
   left goes on with older files. If the dump names it as `restoring`, its container can
   even be removed as superseded.
-- Work that was queued or running in the dump starts again.
+- Work that was queued or running in the dump starts again, and administrator mail that
+  was waiting or being sent goes out again.
 
 Restore in this order, with ingress closed. Steps 4 to 6 run once, after the dump is
 restored and before the API starts.
@@ -232,7 +234,7 @@ restored and before the API starts.
 3. Restore only the database from the dump, with the matching root keys: steps 1 and 2
    of [the full restore](#restore-and-verify-before-reopening). Do not restore any
    host's storage, and start no listener.
-4. Look at the work in the dump:
+4. Look at the work and the mail in the dump:
 
    ```sql
    SELECT state, turn_source, user_id, thread_id, id, created_at
@@ -240,12 +242,14 @@ restored and before the API starts.
    SELECT user_id, id, goal_updated_at FROM agent_threads WHERE goal_state = 'active';
    SELECT state, purpose, user_id, id FROM agent_environment_runs
    WHERE state IN ('queued', 'running');
+   SELECT id, status, scheduled_at, subject FROM agent_local_broadcasts
+   WHERE status IN ('scheduled', 'sending');
    ```
 
    Much of it probably ran after the dump, and running it again repeats its effects
-   outside the sandbox. To let none of it start, end the turns and environment runs,
-   and pause the goals and waiting messages. Their owners can send them again or resume
-   them:
+   outside the sandbox. The next step ends the running turns. To let nothing else start,
+   cancel the queued turns, the environment runs and the mail, and pause the goals and
+   waiting messages. Owners can send their messages again or resume them:
 
    ```sql
    BEGIN;
@@ -258,36 +262,42 @@ restored and before the API starts.
        goal_revision = goal_revision + 1, goal_updated_at = NOW()
    WHERE goal_state = 'active';
    UPDATE agent_jobs
-   SET cancel_requested = TRUE, updated_at = NOW(),
-       terminal_resume_pending = terminal_resume_pending OR state = 'queued',
-       state = CASE state WHEN 'queued' THEN 'cancelled' ELSE state END
-   WHERE state IN ('queued', 'running');
+   SET state = 'cancelled', cancel_requested = TRUE, terminal_resume_pending = TRUE,
+       updated_at = NOW()
+   WHERE state = 'queued';
    UPDATE agent_environment_runs
    SET cancel_requested = TRUE, cleanup_complete = (host IS NULL), state = 'cancelled',
        finished_at = NOW(), updated_at = NOW()
    WHERE state IN ('queued', 'running');
+   UPDATE agent_local_broadcasts SET status = 'cancelled'
+   WHERE status IN ('scheduled', 'sending');
    COMMIT;
    ```
-5. Release the chats from the turns that were running in the dump. Those turns are over
-   on the hosts. Without this, each of these chats is marked lost when its turn's lease
-   is found expired. A chat whose first turn was running keeps its files, but its agent
-   does not remember that turn:
+5. Always end the turns that were running in the dump, and release their chats. Those
+   turns are over on the hosts. Without this, each turn runs again, or its chat is marked
+   lost, when the turn's lease is found expired. A chat whose first turn was running
+   keeps its files, but its agent does not remember that turn:
 
    ```sql
+   BEGIN;
+   UPDATE agent_jobs SET cancel_requested = TRUE, updated_at = NOW()
+   WHERE state = 'running';
    UPDATE agent_thread_sandbox_memberships
    SET active_attempt_id = NULL, admitted_job_id = NULL, admitted_at = NULL
    WHERE active_attempt_id IS NOT NULL OR admitted_job_id IS NOT NULL;
+   COMMIT;
    ```
 6. In one interactive `psql` session, load the list, bind each sandbox to the newest
    container a host holds, and raise the start counts. A host keeps the start count of
    each sandbox's last [checkpoint](operations.md#restoring-a-removed-hosts-sandboxes) on
-   disk, so stopping the stack does not clear it. Name the hosts enrolled after the dump
-   in `new_hosts`:
+   disk, so stopping the stack does not clear it. Name every intact host in `intact`,
+   also one that holds no container, and say `TRUE` for a host enrolled after the dump:
 
    ```sql
+   \set ON_ERROR_ROLLBACK off
    BEGIN;
-   CREATE TEMP TABLE new_hosts (host text NOT NULL);
-   -- INSERT INTO new_hosts VALUES ('host-c');
+   CREATE TEMP TABLE intact (host text PRIMARY KEY, enrolled_after_dump boolean NOT NULL);
+   INSERT INTO intact VALUES ('host-a', FALSE), ('host-b', FALSE);
    CREATE TEMP TABLE held (
        host text NOT NULL,
        sandbox_id text NOT NULL,
@@ -303,8 +313,13 @@ restored and before the API starts.
            RAISE EXCEPTION 'the list is empty';
        END IF;
        SELECT string_agg(DISTINCT h.host, ', ') INTO wrong FROM held h
-       WHERE NOT EXISTS (SELECT 1 FROM agent_runner_hosts r WHERE r.host = h.host)
-         AND NOT EXISTS (SELECT 1 FROM new_hosts n WHERE n.host = h.host);
+       WHERE NOT EXISTS (SELECT 1 FROM intact i WHERE i.host = h.host);
+       IF wrong IS NOT NULL THEN
+           RAISE EXCEPTION 'hosts not named in intact: %', wrong;
+       END IF;
+       SELECT string_agg(i.host, ', ') INTO wrong FROM intact i
+       WHERE NOT i.enrolled_after_dump
+         AND NOT EXISTS (SELECT 1 FROM agent_runner_hosts r WHERE r.host = i.host);
        IF wrong IS NOT NULL THEN
            RAISE EXCEPTION 'hosts the database does not know: %', wrong;
        END IF;
@@ -340,25 +355,63 @@ restored and before the API starts.
      AND changed.generation = held.generation
    LEFT JOIN agent_sandboxes g ON g.id = held.sandbox_id
    GROUP BY held.host ORDER BY held.host;
-   SELECT host, count(*) AS not_listed FROM agent_sandboxes g
-   WHERE deletion_state <> 'deleted' AND host NOT IN (SELECT host FROM held)
+   CREATE TEMP VIEW unheld AS
+   SELECT g.id, g.host, g.state, g.deletion_state, g.container_id FROM agent_sandboxes g
+   WHERE g.deletion_state <> 'deleted' AND g.state NOT IN ('cold', 'restoring')
+     AND g.container_id IS NOT NULL AND g.host IN (SELECT host FROM intact)
+     AND NOT EXISTS (SELECT 1 FROM held
+                     WHERE held.sandbox_id = g.id AND held.host = g.host
+                       AND held.generation = g.generation
+                       AND held.container_id = g.container_id);
+   UPDATE agent_sandboxes g
+   SET state = 'cold', container_id = NULL, restore_attempts = 0,
+       restore_attempt_id = NULL, checkpoint_invalid_reports = '{}',
+       idle_deadline = NULL, updated_at = NOW()
+   FROM agent_sandbox_checkpoints c
+   WHERE g.id IN (SELECT id FROM unheld) AND g.state = 'stopped'
+     AND g.deletion_state IN ('none', 'failed') AND g.stop_requested_at IS NULL
+     AND c.id = g.restore_checkpoint_id AND c.sandbox_id = g.id
+     AND c.state IN ('reported', 'verified') AND c.host = g.host
+     AND c.generation = g.generation AND c.container_id = g.container_id
+     AND c.start_seq = g.start_seq AND c.base_image = g.sandbox_image_digest
+     AND c.base_image LIKE '%.%/%@sha256:%'
+     AND NOT EXISTS (
+         SELECT 1 FROM agent_thread_sandbox_memberships m
+         WHERE m.sandbox_id = g.id
+           AND (m.fork_operation_id IS NOT NULL
+                OR (m.native_session_id IS NOT NULL AND m.resident_slot_id IS NOT NULL
+                    AND m.context_status <> 'lost'
+                    AND NOT c.members @> jsonb_build_array(jsonb_build_object(
+                        'thread_id', m.thread_id,
+                        'last_settled_job_id', m.last_settled_job_id))))
+     )
+   RETURNING g.host, g.id AS set_to_cold;
+   SELECT * FROM unheld ORDER BY host, id;
+   SELECT host, count(*) AS not_intact FROM agent_sandboxes
+   WHERE deletion_state <> 'deleted' AND host NOT IN (SELECT host FROM intact)
    GROUP BY host ORDER BY host;
    ```
 
    After an error, enter `ROLLBACK`, correct the list and start this step again. A
    sandbox and generation can be listed only once, so remove the line of a copy that is
-   not in use. Otherwise compare the counts before you commit:
+   not in use. Otherwise look at the four results before you commit:
 
-   - `listed` is the number of lines `docker ps` printed on that host.
-   - `changed` and `not_in_database` add up to `listed`, except for older copies of a
-     moved sandbox and sandboxes the dump was deleting.
-   - The second table names hosts that are missing from the list. Only a host that is
-     gone, or holds no container, may appear there.
+   - `listed` is the number of lines `docker ps` printed on that host. `changed` and
+     `not_in_database` add up to it, except for older copies of a moved sandbox and
+     sandboxes the dump was deleting.
+   - `set_to_cold` names sandboxes that no intact host holds, for example because they
+     moved after the dump to a host that is gone. Their next message restores them from
+     their checkpoint. Check that their hosts really do not hold them: a container
+     missing from the list by mistake would be removed, with its newer files.
+   - The third result names sandboxes that no intact host holds and no checkpoint covers.
+     Do not commit until you can explain each one: a line missing from the list, a
+     deletion after the dump, or a lost disk. The next message marks such a chat lost.
+   - `not_intact` counts the sandboxes of other hosts. Only hosts that are gone may
+     appear.
 
-   Then enter `COMMIT`, or `ROLLBACK` if a count is wrong. A sandbox that no intact host
-   holds keeps its row, so it can still be restored from its checkpoint where the dump
-   allows that.
-7. In the same session, list the containers of chats made after the dump:
+   Then enter `COMMIT`, or `ROLLBACK` if a result is wrong.
+7. In the same session, list the containers that no sandbox in the database matches,
+   mostly of chats made after the dump:
 
    ```sql
    SELECT host, sandbox_id, container_id FROM held
@@ -366,10 +419,16 @@ restored and before the API starts.
    ORDER BY host, sandbox_id;
    ```
 
-   Their messages, answers and owners are not in the database, and no chat can use them
-   again. They take only disk space, so they can stay. To keep the files of one, or to
-   remove it, work on its host while the host stack is stopped, one container at a time.
-   Look at it first, and keep the saved files private. `docker rm` deletes its files:
+   Their work is not in the database, and no chat can use them again. The list also has
+   the container of a chat whose first turn was still queued in the dump: if that turn
+   runs again, it gets a new sandbox. Ids that begin with `aenv_`, `asgn_` or
+   `asbx_preflight_` are environment runs, sign-ins and host checks, not chats.
+
+   These containers take only disk space, so they can stay. To keep the files of one, or
+   to remove it, work on its host while the host stack is stopped, one container at a
+   time. Look at it first, and keep the saved files private. This saves only
+   `/workspace`, not the agent's session or anything installed elsewhere. `docker rm`
+   deletes all of it:
 
    ```bash
    CONTAINER=container-id-from-the-list

@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 03:34+0000\n"
+"POT-Creation-Date: 2026-12-29 03:42+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -435,21 +435,22 @@ msgid ""
 "current sandboxes and chat files, and the restored dump is older than they "
 "are. Chats, turns and hosts added after the dump are missing from the "
 "database. Heartbeats remove nothing the database does not know, so the "
-"containers of missing chats stay on their hosts."
-msgstr "如果只丢失了控制平面的数据库，主机上仍有当前的沙箱和对话文件，而恢复的转储比它们旧。转储之后新增的对话、轮次和主机不在数据库里。心跳不会删除数据库不认识的内容，所以这些对话的容器会留在各自的主机上。"
+"containers of missing chats stay on their hosts. Chats and accounts deleted "
+"or erased after the dump come back, and have to be deleted again."
+msgstr "如果只丢失了控制平面的数据库，主机上仍有当前的沙箱和对话文件，而恢复的转储比它们旧。转储之后新增的对话、轮次和主机不在数据库里。心跳不会删除数据库不认识的内容，所以这些对话的容器会留在各自的主机上。转储之后删除或擦除的对话和账户会重新出现，必须再次删除。"
 
-#: ../developer/disaster-recovery.md:204
+#: ../developer/disaster-recovery.md:205
 msgid "The rest of the dump does not fit the hosts either:"
 msgstr "转储的其余内容也与主机不一致："
 
-#: ../developer/disaster-recovery.md:206
+#: ../developer/disaster-recovery.md:207
 msgid ""
 "A host remembers a count of the activations and starts of every chat, and "
 "refuses a request with an earlier count, which an older database sends. The "
 "chat's messages then fail."
 msgstr "主机记着每个对话的激活次数和启动次数，并拒绝计数更早的请求，而较旧的数据库发出的正是这样的请求，对话的消息就会失败。"
 
-#: ../developer/disaster-recovery.md:209
+#: ../developer/disaster-recovery.md:210
 msgid ""
 "A sandbox that was restored or moved after the dump has a container of a "
 "later generation than the database names. Its own host refuses the chat, or "
@@ -459,17 +460,19 @@ msgstr ""
 "在转储之后恢复或迁移过的沙箱，其容器的代次比数据库记录的更新。持有它的主机会拒绝该对话，或者它离开的那台服务器会用较旧的文件继续。如果转储把它记为 "
 "`restoring`，它的容器甚至可能被当作已被取代的容器删除。"
 
-#: ../developer/disaster-recovery.md:213
-msgid "Work that was queued or running in the dump starts again."
-msgstr "转储中排队或正在运行的工作会再次开始。"
+#: ../developer/disaster-recovery.md:214
+msgid ""
+"Work that was queued or running in the dump starts again, and administrator "
+"mail that was waiting or being sent goes out again."
+msgstr "转储中排队或正在运行的工作会再次开始，当时等待发送或正在发送的管理员邮件也会再次发出。"
 
-#: ../developer/disaster-recovery.md:215
+#: ../developer/disaster-recovery.md:217
 msgid ""
 "Restore in this order, with ingress closed. Steps 4 to 6 run once, after the"
 " dump is restored and before the API starts."
 msgstr "请在入口关闭时按以下顺序恢复。第 4 至 6 步只执行一次，在恢复转储之后、启动 API 之前进行。"
 
-#: ../developer/disaster-recovery.md:218
+#: ../developer/disaster-recovery.md:220
 msgid ""
 "Keep the API and the relays stopped, and stop every host stack with "
 "`deploy/host/sandbox_host.sh down`, which waits for running turns. This "
@@ -480,17 +483,17 @@ msgstr ""
 "停止每台主机的服务，它会等待正在运行的轮次。这会清除 sandbox manager 内存中的计数和归档策略；sandbox manager "
 "不会用较旧的修订版替换已有的归档策略。"
 
-#: ../developer/disaster-recovery.md:222
+#: ../developer/disaster-recovery.md:224
 msgid ""
 "On every intact host, list the sandbox containers of its Compose project. "
 "Replace `host-a` with the host's name in the database:"
 msgstr "在每台完好的主机上，列出其 Compose 项目的沙箱容器。把 `host-a` 换成该主机在数据库中的名称："
 
-#: ../developer/disaster-recovery.md:231
+#: ../developer/disaster-recovery.md:233
 msgid "Join the lists of all hosts into one `held.csv`, where `psql` can read it."
 msgstr "把所有主机的列表合并成一个 `held.csv`，放在 `psql` 能读取的位置。"
 
-#: ../developer/disaster-recovery.md:232
+#: ../developer/disaster-recovery.md:234
 msgid ""
 "Restore only the database from the dump, with the matching root keys: steps "
 "1 and 2 of [the full restore](#restore-and-verify-before-reopening). Do not "
@@ -499,89 +502,119 @@ msgstr ""
 "用匹配的根密钥，只从转储恢复数据库：执行[完整恢复](#restore-and-verify-before-reopening)的第 1 步和第 2 "
 "步。不要恢复任何主机的存储，也不要启动任何监听服务。"
 
-#: ../developer/disaster-recovery.md:235
-msgid "Look at the work in the dump:"
-msgstr "查看转储中的工作："
+#: ../developer/disaster-recovery.md:237
+msgid "Look at the work and the mail in the dump:"
+msgstr "查看转储中的工作和邮件："
 
-#: ../developer/disaster-recovery.md:245
+#: ../developer/disaster-recovery.md:249
 msgid ""
 "Much of it probably ran after the dump, and running it again repeats its "
-"effects outside the sandbox. To let none of it start, end the turns and "
-"environment runs, and pause the goals and waiting messages. Their owners can"
-" send them again or resume them:"
-msgstr "其中很多可能在转储之后已经运行过，再次运行会重复它们在沙箱之外产生的影响。如果不想让其中任何工作开始，请结束这些轮次和环境运行，并暂停目标和等待中的消息。它们的所有者可以重新发送或恢复："
+"effects outside the sandbox. The next step ends the running turns. To let "
+"nothing else start, cancel the queued turns, the environment runs and the "
+"mail, and pause the goals and waiting messages. Owners can send their "
+"messages again or resume them:"
+msgstr "其中很多可能在转储之后已经运行过，再次运行会重复它们在沙箱之外产生的影响。下一步会结束正在运行的轮次。如果也不想让其他工作开始，请取消排队的轮次、环境运行和邮件，并暂停目标和等待中的消息。所有者可以重新发送消息或恢复它们："
 
-#: ../developer/disaster-recovery.md:271
+#: ../developer/disaster-recovery.md:276
 msgid ""
-"Release the chats from the turns that were running in the dump. Those turns "
-"are over on the hosts. Without this, each of these chats is marked lost when"
-" its turn's lease is found expired. A chat whose first turn was running "
-"keeps its files, but its agent does not remember that turn:"
-msgstr "让对话脱离转储时正在运行的轮次。这些轮次在主机上已经结束。如果不这样做，一旦发现轮次的租约过期，对应的对话就会被标记为丢失。首个轮次当时正在运行的对话会保留文件，但其智能体不记得那个轮次："
+"Always end the turns that were running in the dump, and release their chats."
+" Those turns are over on the hosts. Without this, each turn runs again, or "
+"its chat is marked lost, when the turn's lease is found expired. A chat "
+"whose first turn was running keeps its files, but its agent does not "
+"remember that turn:"
+msgstr "务必结束转储时正在运行的轮次，并让它们的对话脱离这些轮次。这些轮次在主机上已经结束。如果不这样做，一旦发现轮次的租约过期，该轮次就会再次运行，或者其对话会被标记为丢失。首个轮次当时正在运行的对话会保留文件，但其智能体不记得那个轮次："
 
-#: ../developer/disaster-recovery.md:281
+#: ../developer/disaster-recovery.md:290
 msgid ""
 "In one interactive `psql` session, load the list, bind each sandbox to the "
 "newest container a host holds, and raise the start counts. A host keeps the "
 "start count of each sandbox's last [checkpoint](operations.md#restoring-a"
 "-removed-hosts-sandboxes) on disk, so stopping the stack does not clear it. "
-"Name the hosts enrolled after the dump in `new_hosts`:"
+"Name every intact host in `intact`, also one that holds no container, and "
+"say `TRUE` for a host enrolled after the dump:"
 msgstr ""
 "在同一个交互式 `psql` "
 "会话中载入列表，把每个沙箱绑定到主机所持有的最新容器，并提高启动计数。主机把每个沙箱最近一次[检查点](operations.md#restoring-a"
-"-removed-hosts-sandboxes)的启动计数保存在磁盘上，因此停止服务栈不会清除它。把转储之后注册的主机写入 `new_hosts`："
+"-removed-hosts-sandboxes)的启动计数保存在磁盘上，因此停止服务栈不会清除它。在 `intact` "
+"中写入每台完好的主机，包括没有任何容器的主机；对转储之后注册的主机填写 `TRUE`："
 
-#: ../developer/disaster-recovery.md:348
+#: ../developer/disaster-recovery.md:394
 msgid ""
 "After an error, enter `ROLLBACK`, correct the list and start this step "
 "again. A sandbox and generation can be listed only once, so remove the line "
-"of a copy that is not in use. Otherwise compare the counts before you "
+"of a copy that is not in use. Otherwise look at the four results before you "
 "commit:"
 msgstr ""
 "出错后，输入 "
-"`ROLLBACK`，更正列表，然后重新执行这一步。同一沙箱的同一代次只能列出一次，因此请删去未使用的副本所在的那一行。没有出错时，请在提交之前核对数量："
+"`ROLLBACK`，更正列表，然后重新执行这一步。同一沙箱的同一代次只能列出一次，因此请删去未使用的副本所在的那一行。没有出错时，请在提交之前查看四个结果："
 
-#: ../developer/disaster-recovery.md:352
-msgid "`listed` is the number of lines `docker ps` printed on that host."
-msgstr "`listed` 是 `docker ps` 在该主机上输出的行数。"
-
-#: ../developer/disaster-recovery.md:353
+#: ../developer/disaster-recovery.md:398
 msgid ""
-"`changed` and `not_in_database` add up to `listed`, except for older copies "
-"of a moved sandbox and sandboxes the dump was deleting."
-msgstr "`changed` 与 `not_in_database` 之和等于 `listed`，但已迁移沙箱的旧副本以及转储中正在删除的沙箱除外。"
-
-#: ../developer/disaster-recovery.md:355
-msgid ""
-"The second table names hosts that are missing from the list. Only a host "
-"that is gone, or holds no container, may appear there."
-msgstr "第二张表列出未出现在列表中的主机。只有已经不存在的主机，或没有任何容器的主机，才可以出现在其中。"
-
-#: ../developer/disaster-recovery.md:358
-msgid ""
-"Then enter `COMMIT`, or `ROLLBACK` if a count is wrong. A sandbox that no "
-"intact host holds keeps its row, so it can still be restored from its "
-"checkpoint where the dump allows that."
+"`listed` is the number of lines `docker ps` printed on that host. `changed` "
+"and `not_in_database` add up to it, except for older copies of a moved "
+"sandbox and sandboxes the dump was deleting."
 msgstr ""
-"然后输入 `COMMIT`；如果数量不对，则输入 "
-"`ROLLBACK`。没有任何完好主机持有的沙箱，其记录保持不变，因此在转储允许的情况下，仍可从检查点恢复。"
+"`listed` 是 `docker ps` 在该主机上输出的行数。`changed` 与 `not_in_database` "
+"之和等于它，但已迁移沙箱的旧副本以及转储中正在删除的沙箱除外。"
 
-#: ../developer/disaster-recovery.md:361
-msgid "In the same session, list the containers of chats made after the dump:"
-msgstr "在同一个会话中，列出转储之后创建的对话的容器："
-
-#: ../developer/disaster-recovery.md:369
+#: ../developer/disaster-recovery.md:401
 msgid ""
-"Their messages, answers and owners are not in the database, and no chat can "
-"use them again. They take only disk space, so they can stay. To keep the "
-"files of one, or to remove it, work on its host while the host stack is "
-"stopped, one container at a time. Look at it first, and keep the saved files"
-" private. `docker rm` deletes its files:"
+"`set_to_cold` names sandboxes that no intact host holds, for example because"
+" they moved after the dump to a host that is gone. Their next message "
+"restores them from their checkpoint. Check that their hosts really do not "
+"hold them: a container missing from the list by mistake would be removed, "
+"with its newer files."
 msgstr ""
-"它们的消息、回答和所有者都不在数据库中，也没有对话能再使用它们。它们只占用磁盘空间，因此可以保留。要保存某个容器的文件或删除该容器，请在主机服务栈停止时在其主机上操作，每次只处理一个容器。请先查看该容器，并对保存的文件保密。`docker"
-" rm` 会删除它的文件："
+"`set_to_cold` "
+"列出没有任何完好主机持有的沙箱，例如在转储之后迁移到了一台已不存在的主机。它们的下一条消息会从检查点恢复它们。请确认其主机确实没有持有它们：因疏漏而未列出的容器会连同其中较新的文件一起被删除。"
 
-#: ../developer/disaster-recovery.md:383
+#: ../developer/disaster-recovery.md:405
+msgid ""
+"The third result names sandboxes that no intact host holds and no checkpoint"
+" covers. Do not commit until you can explain each one: a line missing from "
+"the list, a deletion after the dump, or a lost disk. The next message marks "
+"such a chat lost."
+msgstr "第三个结果列出没有任何完好主机持有、也没有检查点覆盖的沙箱。在能够解释每一个之前不要提交：列表中缺少一行、转储之后被删除，或磁盘丢失。下一条消息会把这样的对话标记为丢失。"
+
+#: ../developer/disaster-recovery.md:408
+msgid ""
+"`not_intact` counts the sandboxes of other hosts. Only hosts that are gone "
+"may appear."
+msgstr "`not_intact` 统计其他主机的沙箱。只有已经不存在的主机才可以出现在其中。"
+
+#: ../developer/disaster-recovery.md:411
+msgid "Then enter `COMMIT`, or `ROLLBACK` if a result is wrong."
+msgstr "然后输入 `COMMIT`；如果某个结果不对，则输入 `ROLLBACK`。"
+
+#: ../developer/disaster-recovery.md:412
+msgid ""
+"In the same session, list the containers that no sandbox in the database "
+"matches, mostly of chats made after the dump:"
+msgstr "在同一个会话中，列出与数据库中任何沙箱都不对应的容器，其中大多属于转储之后创建的对话："
+
+#: ../developer/disaster-recovery.md:421
+msgid ""
+"Their work is not in the database, and no chat can use them again. The list "
+"also has the container of a chat whose first turn was still queued in the "
+"dump: if that turn runs again, it gets a new sandbox. Ids that begin with "
+"`aenv_`, `asgn_` or `asbx_preflight_` are environment runs, sign-ins and "
+"host checks, not chats."
+msgstr ""
+"它们的工作不在数据库中，也没有对话能再使用它们。列表中还包括首个轮次在转储时仍在排队的对话的容器：如果该轮次再次运行，它会得到一个新的沙箱。以 "
+"`aenv_`、`asgn_` 或 `asbx_preflight_` 开头的 ID 属于环境运行、登录和主机检查，而不是对话。"
+
+#: ../developer/disaster-recovery.md:426
+msgid ""
+"These containers take only disk space, so they can stay. To keep the files "
+"of one, or to remove it, work on its host while the host stack is stopped, "
+"one container at a time. Look at it first, and keep the saved files private."
+" This saves only `/workspace`, not the agent's session or anything installed"
+" elsewhere. `docker rm` deletes all of it:"
+msgstr ""
+"这些容器只占用磁盘空间，因此可以保留。要保存某个容器的文件或删除该容器，请在主机服务栈停止时在其主机上操作，每次只处理一个容器。请先查看该容器，并对保存的文件保密。这样只会保存"
+" `/workspace`，不包括智能体的会话，也不包括安装在其他位置的内容。`docker rm` 会删除全部内容："
+
+#: ../developer/disaster-recovery.md:441
 msgid ""
 "Start the API and the relays, then each host stack with "
 "`deploy/host/sandbox_host.sh activate`. Enroll a host again, under the same "
@@ -590,11 +623,11 @@ msgstr ""
 "启动 API 和各中继，再用 `deploy/host/sandbox_host.sh activate` "
 "启动每台主机的服务。如果某台主机是在转储之后注册的，或在那之后换了新凭据，请用同一名称重新注册它。"
 
-#: ../developer/disaster-recovery.md:386
+#: ../developer/disaster-recovery.md:444
 msgid "Continue a chat on each host before you reopen ingress."
 msgstr "重新开放入口之前，在每台主机上继续一个对话。"
 
-#: ../developer/disaster-recovery.md:388
+#: ../developer/disaster-recovery.md:446
 msgid ""
 "The checkpoints in the dump no longer count as current for the sandboxes in "
 "the list, because a host may hold newer files. This includes a sandbox that "
@@ -607,11 +640,11 @@ msgid ""
 "only after it is enrolled again."
 msgstr "对于列表中的沙箱，转储里的检查点不再算作最新，因为主机可能持有更新的文件。转储之后没有变化的沙箱也是如此。在这样的沙箱再启动并停止一次之前，其他主机不能接管它，移除其服务器也会因为它无法迁移而被拒绝。对话的所有者发送一条消息，或打开其文件或终端，就会启动沙箱；管理员不能替他人的对话这样做。因此，请保留每台服务器，直到其上的对话都被使用过，且沙箱都已停止。如果仍然移除了服务器，留在其上的对话只有在该服务器重新注册之后才能继续。"
 
-#: ../developer/disaster-recovery.md:397
+#: ../developer/disaster-recovery.md:455
 msgid "Recover a previous artifact release"
 msgstr "恢复到上一个产物发布"
 
-#: ../developer/disaster-recovery.md:399
+#: ../developer/disaster-recovery.md:457
 msgid ""
 "The host deployer is handed one release and does not restore an older "
 "manifest by itself. Keep each previous verified release in its own immutable"
@@ -621,7 +654,7 @@ msgstr ""
 "主机部署程序每次只拿到一个版本，不会自己恢复旧的清单。把之前每个经过验证的版本连同审查过的锁文件，各自放在 `DEPLOY_ROOT` "
 "之外一个不可变的目录中，绝不要用失败的候选版本覆盖它。"
 
-#: ../developer/disaster-recovery.md:404
+#: ../developer/disaster-recovery.md:462
 msgid ""
 "Before rolling back, verify the previous manifest's pinned hash, the recipe "
 "hash, registry digests, platforms and labels, and the deployment protocol. "
@@ -640,13 +673,13 @@ msgstr ""
 " `upgrade head`，而 Alembic 会拒绝未知的更新版本，所以要先在隔离环境中对照当前 schema 验证。如果被拒绝，不要删除或 "
 "stamp 迁移历史；请使用经过明确测试的兼容配方，或做一次停止所有写入方的完整恢复。"
 
-#: ../developer/disaster-recovery.md:415
+#: ../developer/disaster-recovery.md:473
 msgid ""
 "For a compatible rollback, on **each** machine select its previously "
 "verified directory and stable deployment root:"
 msgstr "确认兼容、准备回滚时，在**每台**机器上指定它之前验证过的发布目录和固定的部署根目录："
 
-#: ../developer/disaster-recovery.md:426
+#: ../developer/disaster-recovery.md:484
 #, python-brace-format
 msgid ""
 "Then run the [phased deployment sequence](releases.md#rolling-out-both-"
@@ -727,4 +760,25 @@ msgstr ""
 #~ "first. `docker rm` deletes the only "
 #~ "copy of its files:"
 #~ msgstr ""
+
+#~ msgid "`listed` is the number of lines `docker ps` printed on that host."
+#~ msgstr "`listed` 是 `docker ps` 在该主机上输出的行数。"
+
+#~ msgid ""
+#~ "The second table names hosts that are"
+#~ " missing from the list. Only a "
+#~ "host that is gone, or holds no "
+#~ "container, may appear there."
+#~ msgstr "第二张表列出未出现在列表中的主机。只有已经不存在的主机，或没有任何容器的主机，才可以出现在其中。"
+
+#~ msgid ""
+#~ "Then enter `COMMIT`, or `ROLLBACK` if "
+#~ "a count is wrong. A sandbox that "
+#~ "no intact host holds keeps its row,"
+#~ " so it can still be restored from"
+#~ " its checkpoint where the dump allows"
+#~ " that."
+#~ msgstr ""
+#~ "然后输入 `COMMIT`；如果数量不对，则输入 "
+#~ "`ROLLBACK`。没有任何完好主机持有的沙箱，其记录保持不变，因此在转储允许的情况下，仍可从检查点恢复。"
 
