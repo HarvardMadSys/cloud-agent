@@ -15,7 +15,7 @@ import pytest
 import yaml
 
 from cloud_agent.bootstrap.background_loops import LoopState
-from cloud_agent.bootstrap.lifespan import _SHUTDOWN_TASK_ATTRS
+from cloud_agent.bootstrap.loops import MAIN_LOOPS
 from cloud_agent.bootstrap.readiness import ESSENTIAL_LOOPS, LONGEST_WITHOUT_A_SUCCESSFUL_PASS_S
 from cloud_agent.domain.execution import FAILED, TERMINAL_STATES
 from cloud_agent.domain.metrics import DeploymentReading, HostSlots, PoolUsage
@@ -158,7 +158,7 @@ def test_the_failing_loop_alert_leaves_out_only_real_loops_and_no_essential_one(
     [alert] = [a for a in _alerts() if a["alert"] == "CloudAgentBackgroundLoopFailing"]
     [left_out] = re.findall(r'loop!~"([^"]*)"', alert["expr"])
     names = set(left_out.split("|"))
-    assert names < set(_SHUTDOWN_TASK_ATTRS)
+    assert names < {loop.name for loop in MAIN_LOOPS}
     assert not names & ESSENTIAL_LOOPS
     [limit] = re.findall(r"> (\d+)$", alert["expr"].strip())
     assert int(limit) > max(LONGEST_WITHOUT_A_SUCCESSFUL_PASS_S.values())

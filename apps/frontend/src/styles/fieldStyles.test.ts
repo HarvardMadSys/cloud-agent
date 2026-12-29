@@ -2,9 +2,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
+import { GLOBAL_CSS } from './colorTestSupport';
 
 /**
- * A text field takes its look from `ui-input` (globals.css), and its label, hint and error from
+ * A text field takes its look from `ui-input` (fields.css), and its label, hint and error from
  * `FormField`, so every form looks and behaves the same.
  */
 
@@ -143,11 +144,10 @@ describe('text fields', () => {
   });
 
   it('keep the error colour on their border while focused', () => {
-    const rules = readFileSync(join(__dirname, 'globals.css'), 'utf8');
-    const focus = rules.indexOf('\n  .ui-input:focus-visible {');
+    const focus = GLOBAL_CSS.indexOf('\n  .ui-input:focus-visible {');
     expect(focus).toBeGreaterThan(0);
     // The two selectors weigh the same, so the later one wins.
-    expect(rules.indexOf("\n  .ui-input[aria-invalid='true'] {")).toBeGreaterThan(focus);
+    expect(GLOBAL_CSS.indexOf("\n  .ui-input[aria-invalid='true'] {")).toBeGreaterThan(focus);
   });
 
   it('finds a field that makes a phone zoom', () => {
