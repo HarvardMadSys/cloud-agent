@@ -112,20 +112,6 @@ class RuntimeConnectionUnsupportedError(RuntimeError):
 COMPAT_LAUNCHER = ("/usr/bin/python3", "-I", "/usr/local/libexec/model-protocol-translator.pyz")
 
 
-def first_party(runtime_id: str, base_url: str) -> bool:
-    """Whether ``base_url`` is on the host ``runtime_id``'s CLI treats as its vendor's own.
-
-    Claude Code decides features from that host name, so it must see it unmetered.
-    """
-    host = (urlsplit(base_url).hostname or "").lower()
-    return runtime_id == "claude-code" and host == "api.anthropic.com"
-
-
-def meters_direct_plan(runtime_id: str, base_url: str) -> bool:
-    """Whether a direct plan's CLI runs behind its member's request meter."""
-    return not first_party(runtime_id, base_url)
-
-
 def connection_base_url(
     base_url: str,
     protocol: str,
@@ -271,6 +257,15 @@ class AgentRuntime:
     binary: str
     #: The CLI's entry in the shared catalog: its MCP support and reasoning efforts.
     definition: ClassVar[RuntimeDefinition]
+    #: The host the CLI treats as its vendor's own, for a CLI that decides features from the
+    #: name of the host it calls. It must see that one unmetered.
+    vendor_host: ClassVar[str] = ""
+
+    @classmethod
+    def first_party(cls, base_url: str) -> bool:
+        """Whether ``base_url`` is on the CLI's ``vendor_host``."""
+        host = (urlsplit(base_url).hostname or "").lower()
+        return bool(host) and host == cls.vendor_host.lower()
 
     def _check_effort(self, effort: str | None) -> str | None:
         """Return ``effort`` (``None`` is Auto), refusing a level this runtime never declared."""
