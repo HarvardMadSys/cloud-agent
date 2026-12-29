@@ -8,11 +8,10 @@ transaction.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from cloud_agent.domain.cursors import encode_cursor
-from cloud_agent.ports.admin_queries import AdminSandboxInventory
 from cloud_agent.schemas.admin_sandbox_inventory import (
     AdminSandboxHostObservation,
     AdminSandboxInventoryPage,
@@ -27,13 +26,15 @@ if TYPE_CHECKING:
     import asyncpg
 
 
-class PostgresAdminSandboxInventory(AdminSandboxInventory):
-    """Store short-lived projected pages; read only changed identities thereafter."""
+class PostgresAdminSandboxInventory:
+    """Consistent pages of every sandbox group, then only the groups that changed.
+
+    Store short-lived projected pages; read only changed identities thereafter.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         self._pool = pool
 
-    @override
     async def read(
         self,
         *,
@@ -42,6 +43,7 @@ class PostgresAdminSandboxInventory(AdminSandboxInventory):
         include_archived: bool,
         limit: int,
     ) -> AdminSandboxInventoryPage:
+        """Return one projected snapshot page or one bounded change page."""
         scope = inventory_scope(state, include_archived, limit)
         async with self._pool.acquire() as conn:
             if cursor is None:

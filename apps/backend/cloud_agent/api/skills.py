@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -38,20 +38,13 @@ from cloud_agent.source_control.source_control import SourceControlError
 from cloud_agent_shared.storable_fields import DbInteger
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.skills import SkillRepository
     from cloud_agent.ports.source_control import SourceControlRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 router = APIRouter(
     prefix="/v1/agent/skills", tags=["agent-skills"], dependencies=[Depends(never_cached)]
 )
-
-
-class _SkillsStorage(Protocol):
-    """Only the owner's library and source-control entitlements are needed."""
-
-    skills: SkillRepository
-    source_control: SourceControlRepository
 
 
 class SkillList(BaseModel):
@@ -143,7 +136,7 @@ async def _public_read_token(
 
 
 async def _github_preview(
-    url: str, *, user_id: str, store: _SkillsStorage, credentials: Any
+    url: str, *, user_id: str, store: Storage, credentials: Any
 ) -> dict[str, str]:
     """Prefer entitled, repository-scoped reads; public imports need no connection."""
     location = github_skill_location(url)
@@ -173,7 +166,7 @@ async def _github_preview(
 @router.get("", response_model=SkillList)
 async def list_skills(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SkillsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SkillList:
     """List only the authenticated owner's library."""
     rows = await require_store(store).skills.list_skills(user_id=user["user_id"])
@@ -184,7 +177,7 @@ async def list_skills(
 async def create_skill(
     body: CreateSkill,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SkillsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SkillView:
     """Save custom or uploaded instructions after explicit confirmation."""
     row = await require_store(store).skills.create_skill(
@@ -197,7 +190,7 @@ async def create_skill(
 async def preview_import(
     body: SkillImportPreviewRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SkillsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),
 ) -> SkillImportPreview:
     """Validate and display instructions without installing anything."""
@@ -218,7 +211,7 @@ async def preview_import(
 async def import_github_skill(
     body: ImportGitHubSkill,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SkillsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),
 ) -> SkillView:
     """Refetch and compare the approved content before storing its source."""
@@ -243,7 +236,7 @@ async def import_github_skill(
 async def get_skill(
     skill_id: int,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SkillsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SkillView:
     """Read the current content, never another owner's skill."""
     row = await require_store(store).skills.get_skill(user_id=user["user_id"], skill_id=skill_id)
@@ -257,7 +250,7 @@ async def update_skill(
     skill_id: int,
     body: UpdateSkill,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SkillsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SkillView:
     """Edit local content or change a default without mutating existing turns."""
     storage = require_store(store)
@@ -289,7 +282,7 @@ async def delete_skill(
     skill_id: int,
     revision: Annotated[DbInteger, Query(ge=1)],
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SkillsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Remove a library entry; conversation snapshots remain available."""
     removed = await require_store(store).skills.delete_skill(

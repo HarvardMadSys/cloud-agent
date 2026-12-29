@@ -37,7 +37,7 @@ from cloud_agent_shared.sandbox_mcp import MAX_SECRET_BYTES
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from cloud_agent.ports import McpConnectionRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 def _invalid(message: str) -> Refused:
@@ -493,7 +493,7 @@ def prepare_import_draft(
 
 
 async def store_static_secret(
-    store: McpConnectionRepository,
+    store: Storage,
     *,
     row: Mapping[str, Any],
     secret: str,
@@ -510,7 +510,7 @@ async def store_static_secret(
         fallback_header=header_of(row),
     )
     epoch = int(row["authorization_epoch"]) if expected_epoch is None else expected_epoch
-    return await store.set_mcp_credential(
+    return await store.mcp.set_mcp_credential(
         connection_id=int(row["id"]),
         expected_authorization_epoch=epoch,
         access_token_ciphertext=ciphertext,

@@ -1076,15 +1076,3 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         one succeeds: both take the setup lock and re-check it is pending.
         """
         ...
-
-
-class OwnerWorkTermination(Protocol):
-    """Stopping an owner's work once their Agent access has ended."""
-
-    async def end_owner_work(self, user_id: str) -> dict[str, Any]:
-        """Cancel queued turns, ask running ones to stop and release residencies.
-
-        Returns ``cancelled`` and ``stopping`` job counts and the
-        ``released_residencies`` whose processes the caller closes.
-        """
-        ...

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 from cloud_agent.application.mcp_binding_selection import prepare_bindings
 from cloud_agent.application.model_connections import (
@@ -44,32 +44,16 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.execution import JobRow
     from cloud_agent.ports import (
-        AttachmentRepository,
-        ConversationCommands,
-        McpConnectionRepository,
         ModelConnectionRepository,
-        ProjectRepository,
-        SkillRepository,
         SourceControlRepository as SourceControlPort,
     )
     from cloud_agent.schemas.jobs import AgentJobCreate
     from cloud_agent.schemas.mcp import McpBindingInput
+    from cloud_agent.storage.assembly import Storage
 
 
 #: The routes' logger name, which the deployment's log pipeline selects on.
 logger = get_logger("cloud_agent.api.routes")
-
-
-class _JobCreationStorage(Protocol):
-    """What creating a job reaches for: the write surface, and MCP resolution."""
-
-    conversation_commands: ConversationCommands
-    mcp: McpConnectionRepository
-    model_connections: ModelConnectionRepository
-    projects: ProjectRepository
-    attachments: AttachmentRepository
-    skills: SkillRepository
-    source_control: SourceControlPort
 
 
 def _invalid(message: str) -> Refused:
@@ -142,7 +126,7 @@ async def _resolve_mcp_bindings(
     requested: list[McpBindingInput] | None,
     *,
     runtime: str,
-    store: McpConnectionRepository,
+    store: Storage,
     user_id: str,
 ) -> list[dict[str, Any]]:
     """Settle which MCP connections a new session may use, or refuse to create it.
@@ -172,11 +156,11 @@ def require_registered_runtime(runtime: str) -> None:
 
 
 async def resolve_skill_selection(
-    store: SkillRepository, *, user_id: str, skill_ids: list[int] | None
+    store: Storage, *, user_id: str, skill_ids: list[int] | None
 ) -> list[dict[str, Any]] | None:
     """Resolve owned instruction snapshots before persisting a submission."""
     try:
-        return await resolve_skills(store, user_id=user_id, skill_ids=skill_ids)
+        return await resolve_skills(store.skills, user_id=user_id, skill_ids=skill_ids)
     except SkillError as exc:
         raise Refused("invalid", "invalid_skill_selection", str(exc)) from exc
 
@@ -187,11 +171,13 @@ def _attachment_selection_error(exc: AttachmentError) -> Refused:
 
 
 async def resolve_attachment_selection(
-    store: AttachmentRepository, *, user_id: str, attachment_ids: list[int] | None
+    store: Storage, *, user_id: str, attachment_ids: list[int] | None
 ) -> list[dict[str, Any]] | None:
     """Resolve staged uploads into the manifest a submission retains."""
     try:
-        return await resolve_attachments(store, user_id=user_id, attachment_ids=attachment_ids)
+        return await resolve_attachments(
+            store.attachments, user_id=user_id, attachment_ids=attachment_ids
+        )
     except AttachmentError as exc:
         raise _attachment_selection_error(exc) from exc
 
@@ -250,12 +236,14 @@ async def _admit_project(
     project_id: str,
     user: dict[str, Any],
     *,
-    projects: ProjectRepository,
+    job_store: Storage,
     source_control: SourceControlPort,
     app_credentials: Any | None,
 ) -> list[dict[str, Any]]:
     """Verify the owner's named project and current access to every bound repository."""
-    project = await projects.get_named_project(user_id=user["user_id"], project_id=project_id)
+    project = await job_store.projects.get_named_project(
+        user_id=user["user_id"], project_id=project_id
+    )
     if project is None:
         raise ProjectNotFound
     repos = list(project.get("repositories") or [])
@@ -278,7 +266,7 @@ async def create_job_as(
     body: AgentJobCreate,
     user: dict[str, Any],
     *,
-    job_store: _JobCreationStorage,
+    job_store: Storage,
     app_credentials: Any | None,
     client_request_id: str | None = None,
 ) -> JobRow:
@@ -325,7 +313,7 @@ async def _admit_and_create_job(
     body: AgentJobCreate,
     user: dict[str, Any],
     *,
-    job_store: _JobCreationStorage,
+    job_store: Storage,
     app_credentials: Any | None,
     client_request_id: str | None = None,
     fingerprint: str | None = None,
@@ -347,7 +335,7 @@ async def _admit_and_create_job(
         thread_repositories = await _admit_project(
             body.project_id,
             user,
-            projects=job_store.projects,
+            job_store=job_store,
             source_control=job_store.source_control,
             app_credentials=app_credentials,
         )
@@ -373,17 +361,17 @@ async def _admit_and_create_job(
     if body.base_ref:
         metadata[BASE_REF_METADATA_KEY] = body.base_ref
     mcp_bindings = await _resolve_mcp_bindings(
-        body.mcp_bindings, runtime=body.runtime, store=job_store.mcp, user_id=user["user_id"]
+        body.mcp_bindings, runtime=body.runtime, store=job_store, user_id=user["user_id"]
     )
     try:
         execution_profile = default_execution_profile().value
     except ValueError as exc:
         raise Unavailable("invalid_configuration", str(exc)) from exc
     skills = await resolve_skill_selection(
-        job_store.skills, user_id=user["user_id"], skill_ids=body.skill_ids
+        job_store, user_id=user["user_id"], skill_ids=body.skill_ids
     )
     attachments = await resolve_attachment_selection(
-        job_store.attachments, user_id=user["user_id"], attachment_ids=body.attachment_ids
+        job_store, user_id=user["user_id"], attachment_ids=body.attachment_ids
     )
     try:
         job = await job_store.conversation_commands.create_job(
