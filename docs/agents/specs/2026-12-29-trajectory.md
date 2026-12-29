@@ -62,6 +62,7 @@ class Span:
 
 | Kind | One of these is | Text |
 |---|---|---|
+| `stage` | One step of the attempt's start, such as making the container | |
 | `answer` | One response of the model, with its usage and the provider's id of it | |
 | `thinking` | One block of reasoning | Output |
 | `text` | One block of the agent's reply | Output |
@@ -69,7 +70,7 @@ class Span:
 | `message` | A message the owner sent into the running turn | Input |
 | `request` | One request to a model provider | |
 | `process` | One process in the sandbox | |
-| `event` | Anything else: setup, a sign-in, a compaction, a retry, a Stop | Output |
+| `event` | Anything else: a sign-in, a compaction, a retry, a Stop | Output |
 
 **`parent` means cause, not containment.** A tool starts while its answer is still being written, and a subagent works on after the call that started it has returned. Times say what overlapped. The parent is known when the span opens and never changes. It is an older span with a lower number, so a cycle is impossible. The control plane's own spans have no cause in the turn.
 
