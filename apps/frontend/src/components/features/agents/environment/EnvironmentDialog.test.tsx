@@ -6,6 +6,7 @@ import { EnvironmentDialog } from './EnvironmentDialog';
 import {
   getEnvironmentHistory,
   getEnvironmentRun,
+  getGlobalEnvironment,
   importEnvironmentVariables,
   previewEnvironmentImport,
   restoreEnvironment,
@@ -24,6 +25,7 @@ import {
   savedEnvironment,
   savedVariable,
 } from '@/test/environments';
+import { APIError } from '@/lib/utils/errors';
 import { expectReady, held } from '@/test/heldRequest';
 vi.mock('@/components/providers', () => ({
   useT: () => (key: string) => key,
@@ -33,6 +35,7 @@ vi.mock('@/lib/api/environments', () => ({
   cancelEnvironmentRun: vi.fn(),
   getEnvironmentHistory: vi.fn(),
   getEnvironmentRun: vi.fn(),
+  getGlobalEnvironment: vi.fn(),
   importEnvironmentVariables: vi.fn(),
   previewEnvironmentImport: vi.fn(),
   restoreEnvironment: vi.fn(),
@@ -212,6 +215,36 @@ it('saves pending edits, then tests that version and shows its progress', async 
   expect(screen.getAllByText('environment.state.running').length).toBeGreaterThan(0);
   expect(screen.getByText('environment.phase.setup')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'environment.cancelTest' })).toBeInTheDocument();
+});
+
+describe('a test refused because something was saved elsewhere', () => {
+  const refused = new APIError('environment_changed', 'Environment version changed', 409);
+
+  it('runs with the global variables of now', async () => {
+    vi.mocked(testEnvironment)
+      .mockRejectedValueOnce(refused)
+      .mockResolvedValue(environmentRun({ state: 'succeeded' }));
+    vi.mocked(getGlobalEnvironment).mockResolvedValue({ ...globals, revision: 1 });
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'environment.runTest' }));
+    await waitFor(() => expect(testEnvironment).toHaveBeenLastCalledWith('env', 1, 1));
+    expect(await screen.findAllByText('environment.state.succeeded')).not.toHaveLength(0);
+    expect(screen.queryByRole('alert')).toBeNull();
+    // It is not marked as the test of an older version, and the next one needs no second attempt.
+    expect(screen.queryByText('environment.olderTest')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'environment.runTest' }));
+    await waitFor(() => expect(testEnvironment).toHaveBeenCalledTimes(3));
+    expect(testEnvironment).toHaveBeenLastCalledWith('env', 1, 1);
+  });
+
+  it('asks to open the environment again when that is what changed', async () => {
+    vi.mocked(testEnvironment).mockRejectedValueOnce(refused);
+    vi.mocked(getGlobalEnvironment).mockResolvedValue(globals);
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'environment.runTest' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('environment.changedElsewhere');
+    expect(testEnvironment).toHaveBeenCalledOnce();
+  });
 });
 
 const running = environmentRun({ state: 'running', base_sha: 'abc' });

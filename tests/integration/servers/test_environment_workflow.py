@@ -285,3 +285,45 @@ async def test_environment_answers_are_what_their_published_models_describe(api,
     _sent(RuntimeRefreshed, refreshed)
     after = _sent(WorkspaceEnvironmentView, await http.get(path))
     assert after["runtime_variables"] is not None
+
+
+async def test_a_version_that_is_not_current_is_refused_with_a_code_of_its_own(api, monkeypatch):
+    """New task and the environment dialog read again after the code, not after the words."""
+    api.app.include_router(environments.router)
+    monkeypatch.setattr(
+        "cloud_agent.environments.environment_source.resolve_test_commit",
+        AsyncMock(return_value="a" * 40),
+    )
+    http = api.client
+    body = {"name": "Development", "repo": "owner/name", "revision": 0, "setup_script": "npm ci"}
+    env = _sent(EnvironmentView, await http.post("/v1/agent/environments", json=body), 201)
+    current = {"environment_id": env["id"], "environment_revision": 1, "global_revision": 0}
+    task = {
+        "repo": "owner/name",
+        "task_prompt": "fix it",
+        "model": "glm-5.1",
+        "model_connection_id": api.connection.get("id"),
+        "base_sha": "a" * 40,
+    }
+
+    async def refusal(path: str, request: dict[str, Any]) -> tuple[int, str]:
+        response = await http.post(path, json=request, headers={"Idempotency-Key": "one-click"})
+        return response.status_code, response.json()["detail"]["error"]["type"]
+
+    changed = {"variables": [{"name": "REGION", "value": "east", "secret": False}], "revision": 0}
+    assert (await http.patch("/v1/agent/environment-globals", json=changed)).status_code == 200
+    assert await refusal("/v1/agent/jobs", task | current) == (409, "environment_changed")
+    assert await refusal("/v1/agent/environment-runs", current) == (409, "environment_changed")
+
+    # The same click goes through once it names what is current.
+    current["global_revision"] = 1
+    response = await http.post(
+        "/v1/agent/jobs", json=task | current, headers={"Idempotency-Key": "one-click"}
+    )
+    assert response.status_code == 201, response.text
+
+    gone = await http.delete(f"/v1/agent/environments/{env['id']}?revision=1")
+    assert gone.status_code == 204
+    response = await http.post("/v1/agent/jobs", json=task | current)
+    assert response.status_code == 404
+    assert response.json()["detail"]["error"]["type"] == "environment_not_found"

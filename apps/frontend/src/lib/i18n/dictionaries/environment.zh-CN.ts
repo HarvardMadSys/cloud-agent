@@ -52,6 +52,7 @@ export const environmentZhCN: Record<keyof typeof environmentEn, string> = {
   'environment.snapshot.building': '预构建中',
   'environment.snapshot.failed': '预构建失败',
   'environment.choose': '选择环境',
+  'environment.gone': '你已无法使用 {name}。',
   'environment.temporaryHint': '空白项目不能使用仓库环境，会使用基础镜像和你的个人全局变量。',
   'environment.none': '不使用环境',
   'environment.details': '这个任务将使用的配置',

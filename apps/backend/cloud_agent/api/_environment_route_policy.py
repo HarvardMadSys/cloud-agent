@@ -14,10 +14,12 @@ from cloud_agent.api._sensitive_routes import (
     encodable_422,
     input_free_errors,
 )
+from cloud_agent.api.errors import error_detail
 from cloud_agent.api.workspace_errors import sandbox_manager_status
 from cloud_agent.environments.environments import (
     EnvironmentAccessRevoked,
     EnvironmentBusy,
+    EnvironmentChanged,
     EnvironmentConflict,
     EnvironmentEncryptionError,
     EnvironmentForbidden,
@@ -72,9 +74,8 @@ class EnvironmentSensitiveRoute(SensitiveRoute):
 
     def domain_response(self, exc: Exception) -> JSONResponse | None:
         if isinstance(exc, EnvironmentNotFound):
-            return JSONResponse(
-                status_code=404, content={"detail": "Environment or run not found."}
-            )
+            detail = error_detail("environment_not_found", "Environment or run not found.")
+            return JSONResponse(status_code=404, content={"detail": detail})
         if isinstance(exc, EnvironmentForbidden):
             return JSONResponse(status_code=403, content={"detail": str(exc)})
         if isinstance(exc, EnvironmentAccessRevoked):
@@ -88,6 +89,9 @@ class EnvironmentSensitiveRoute(SensitiveRoute):
                 status_code=409,
                 content={"detail": "Configuration conflicts with an existing object."},
             )
+        if isinstance(exc, EnvironmentChanged):
+            detail = error_detail("environment_changed", str(exc))
+            return JSONResponse(status_code=409, content={"detail": detail})
         if isinstance(exc, (EnvironmentConflict, EnvironmentBusy)):
             return JSONResponse(
                 status_code=409,
