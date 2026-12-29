@@ -34,6 +34,7 @@ import { isChatPath, isSettingsPath } from '@/lib/appPaths';
 import { matchesShortcut } from '@/lib/keyboardShortcuts';
 import { useLoadWhen } from '@/lib/onDemand';
 import { quietPointerFocus } from '@/lib/pointerFocus';
+import { useBackCloses } from '@/lib/backCloses';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { PencilIcon } from '@/components/ui/icons';
@@ -405,10 +406,12 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
       ?.querySelector<HTMLElement>('a[href], button:not([disabled]), input:not([disabled])')
       ?.focus();
   }, [mobileSidebarOpen]);
-  useEscape(mobileSidebarOpen, 'pane', () => {
+  const leaveMobileSidebar = () => {
     setMobileSidebarOpen(false);
     document.getElementById('agents-sidebar-toggle')?.focus();
-  });
+  };
+  useEscape(mobileSidebarOpen, 'pane', leaveMobileSidebar);
+  useBackCloses(mobileSidebarOpen, leaveMobileSidebar);
 
   // Read after mount so the server-rendered shell and the first client render agree.
   useEffect(() => {
