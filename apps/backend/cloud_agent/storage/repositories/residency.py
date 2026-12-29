@@ -19,6 +19,8 @@ from cloud_agent.storage._sql.residency_ends import (
 from cloud_agent.storage._sql.sandbox import lock_memberships
 from cloud_agent.storage._sql.sandbox_transitions import (
     CLEAR_MARKS_MEMBERS_SQL,
+    DELETED_MEMBER_CLOSED_SQL,
+    DELETED_MEMBERS_SQL,
     ESTABLISH_RESIDENCY_MEMBERS_SQL,
     EXTEND_MEMBERS_SQL,
     PROCESSES_TO_CLOSE_SQL,
@@ -275,6 +277,16 @@ class PostgresResidencyRepository(ResidencyRepository):
         async with self._pool.acquire() as conn:
             await release_due_residencies(conn, thread_id)
             return [dict(row) for row in await conn.fetch(PROCESSES_TO_CLOSE_SQL, thread_id)]
+
+    @override
+    async def deleted_members(self, *, job_id: str) -> list[dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            return [dict(row) for row in await conn.fetch(DELETED_MEMBERS_SQL, job_id)]
+
+    @override
+    async def deleted_member_closed(self, *, thread_id: str, generation: int) -> None:
+        async with self._pool.acquire() as conn:
+            await conn.execute(DELETED_MEMBER_CLOSED_SQL, thread_id, generation)
 
     @override
     async def residencies_closed(self, released: Sequence[dict[str, Any]]) -> None:

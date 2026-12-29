@@ -22,6 +22,7 @@ import '@/lib/i18n/dictionaries/providerSignIn';
 const REFUSALS: Readonly<Record<string, TranslationKey>> = {
   provider_sign_in_expired: 'providerSignIn.expired',
   provider_sign_in_refused: 'providerSignIn.refused',
+  provider_account_unavailable: 'providerSignIn.accountUnavailable',
   provider_sign_in_unavailable: 'providerSignIn.unavailable',
   sign_in_provider_unavailable: 'providerSignIn.notOffered',
   sign_in_provider_unconfigured: 'providerSignIn.notOffered',

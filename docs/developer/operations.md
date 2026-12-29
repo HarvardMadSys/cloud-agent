@@ -2371,7 +2371,7 @@ sharding.
 | `AGENT_HOST_SLOTS` | `3` | Turns at once until an admin sets a number on the Servers page; 2 to 128 |
 | `AGENT_RETAINED_DOCKER_DATA_ROOT` | `/var/lib/docker` | Expected daemon `DockerRootDir`. Keep the default; see [Retained Docker storage](#retained-docker-storage-on-a-host) |
 | `AGENT_HOST_STORAGE_PROBE` | `overlay_root` | Probe behind the Servers page's Storage column; `off` turns it off. See [How full is the sandbox storage?](#how-full-is-the-sandbox-storage) |
-| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | `1024` | Bootstrap value for **Storage reserve for new sandboxes**, replaced by the admin setting after the first settings heartbeat. Below it, the host claims only turns of sandboxes it already holds; new chats and restores wait or go to another host. It is an admission guard, not a disk quota |
+| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | `5120` | Bootstrap value for **Storage reserve for new sandboxes**, replaced by the admin setting after the first settings heartbeat. Below it, the host claims only turns of sandboxes it already holds; new chats and restores wait or go to another host. It is an admission guard, not a disk quota |
 | `AGENT_SANDBOX_MCP_URL` | derived | Host only: the MCP-only relay URL as this host's sandboxes see it, derived from the MCP tunnel alias. Never point it at the full control API |
 | `AGENT_MCP_TUNNEL_*` | none | MCP-only listener destination and its own restricted SSH key and known-hosts; see `ENVIRONMENT.md` |
 
@@ -3789,7 +3789,7 @@ The Servers table's **Storage** column shows how much of the filesystem holding
 the sandbox writable layers is in use, in `df` terms. It covers the filesystem,
 not one chat; a stopped container still holds its repository, dependencies,
 changes and native session there. The same reading feeds
-**Storage reserve for new sandboxes** (default 1024 MiB): below it, the runner
+**Storage reserve for new sandboxes** (default 5120 MiB): below it, the runner
 claims only turns of sandboxes the host already holds. New chats and restores
 from a checkpoint stay queued for another host. The Servers page gives the reason
 on the host's row until the host reports enough room again, and the host logs
@@ -4597,10 +4597,10 @@ accepted risks.
   [reasoning levels](local-accounts.md#reasoning-levels).
 - **The context size** of each model is read at the same times, from the same
   `GET <Base URL>/models` answer: `context_length`, `context_window`,
-  `max_model_len` or `max_context_length`. Codex and Pi compact a long chat by it. A new size takes
+  `max_model_len` or `max_context_length`. Codex, Pi and Claude Code compact a long chat by it. A new size takes
   effect at the chat's next message, which starts the agent's process again and
   resumes the conversation. When the provider lists none, as OpenAI's own listing
-  does, Codex assumes 272,000 tokens for a model it does not know. OpenCode and Kilo
+  does, Codex assumes 272,000 tokens for a model it does not know, and Claude Code 200,000. OpenCode and Kilo
   ask for answers of at most 32,000 tokens from a model of 200,000 tokens or more,
   and otherwise of at most 16,384 tokens or a quarter of the size, whichever is less.
 - **Where requests go.** The OpenAI CLIs append `/chat/completions` or
@@ -4695,10 +4695,11 @@ conversation. No CLI reports their size and the platform stores neither, so the
 member's loopback service measures each request as it passes and writes the
 sizes, never the text, on the CLI's stderr. The conversation's **Context** tab
 shows them as estimates in Token stats, the window card and the Context browser,
-and as not recorded until one of the conversation's turns is measured. A CLI or a sibling
-member can forge a record, so records are only shown to the owner and nothing
-acts on them; the request meter entry in [AGENTS.md](../../AGENTS.md) §7
-describes the boundary.
+and as not recorded until one of the conversation's turns is measured. As each
+request ends, the service also writes how it went. That is stored with the turn, is
+in its downloaded log and is not shown in the web app. A CLI or a sibling member can
+forge a record, so nothing acts on them; the request meter entry in
+[AGENTS.md](../../AGENTS.md) §7 describes the boundary.
 
 - **Where it runs.** On a translated turn, the translator measures. Every other
   turn, on an owner's connection or a provided one, starts its CLI behind the
@@ -4728,6 +4729,26 @@ describes the boundary.
   in an attempt (a title or summary request offers none, and a subagent's comes
   later): Token stats shows the latest measured turn's, and the Context browser
   shows each request's attempt's, with its tools by size.
+- **How each request went.** A second record, starting with
+  `\x1emodel-request-end`, becomes an event of the type `model_request`. Its
+  `occurred_at` is when the request ended, so it began `duration_ms` earlier. Every
+  request sent is one event, each try of a repeated one included. Sending again at
+  once because a kept connection had closed is the same try:
+
+  | Field | Meaning |
+  |---|---|
+  | `seq` | The request's number, in the order they ended, from 1 for each CLI process. A gap is a record that was lost. A request that was still running when the CLI process ended leaves neither a record nor a gap |
+  | `outcome` | `completed` (the whole answer arrived), `failed` (no answer, an error status, an error in the answer, or one that broke off) or `cancelled` (the CLI hung up) |
+  | `status_code` | The provider's HTTP status |
+  | `duration_ms`, `first_byte_ms` | From the send to the end, and to the first byte of the answer's body |
+  | `mode`, `protocol`, `model` | `passthrough` or `translated`, the API spoken with the provider, and the model named |
+  | `request_bytes`, `response_bytes` | The sizes of the two bodies, as sent |
+  | `response_id`, `provider_request_id` | The provider's id of its answer, and of the request (from its response header) |
+
+  An empty field is not known. A turn keeps 2,000 of them, and then one `lifecycle`
+  event with `phase: "model_requests_cut"`. Requests that are not metered have none:
+  those of Claude Code on `api.anthropic.com`, and any over a WebSocket. Tokens and
+  cost stay with the `usage` events.
 
 ### Signing in at a provider for a key
 
@@ -5341,7 +5362,11 @@ its listing is read again, by **Read models again** or by saving a new key or
 Base URL. Pi and Codex are told this size and compact by it: Pi from 40,000
 tokens up, and Codex from 16,000 up to the 272,000 it assumes for a model it does
 not know. A larger size changes nothing in Codex, which keeps the windows it has
-for its own models. Without a size, Pi assumes 128,000 tokens. OpenCode and Kilo
+for its own models. Without a size, Pi assumes 128,000 tokens. Claude Code
+is told a size from 100,000 up to the 200,000 it assumes, and compacts about 33,000
+tokens before it is full. On a smaller model it compacts when the provider refuses a
+request, and the chat still shows the listed size from 32,000 tokens up. A larger size
+changes nothing in Claude Code. OpenCode and Kilo
 are told it too: it sets how long an answer they ask for, and Kilo plans the
 summary of a full chat by it from 32,768 tokens up. They take a size under 16,000
 for none. A model ID can come from at most one provided connection, and an owner's

@@ -91,6 +91,7 @@ export const accountParityZhCN: Record<keyof typeof accountParityEn, string> = {
   'security.noProof': '该账号没有可用于确认的密码或已验证手机号，请联系管理员。',
   'security.changePassword': '修改密码',
   'security.setPassword': '设置密码',
+  'security.emailBeforePassword': '请先添加邮箱。',
   'security.savePassword': '保存密码',
   'security.passwordChanged': '密码已保存，其他设备已退出登录。',
   'security.emailUnavailable': '无法修改邮箱：本部署不能发送邮件。',

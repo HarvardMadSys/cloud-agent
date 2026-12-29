@@ -2958,14 +2958,18 @@ msgid "Storage reserve for new sandboxes"
 msgstr "为新沙箱保留的存储"
 
 #: ../developer/configuration.md:1
+msgid "5,120 MiB"
+msgstr "5,120 MiB"
+
+#: ../developer/configuration.md:1
 msgid "1 to 1,048,576 MiB"
 msgstr "1 至 1,048,576 MiB"
 
 #: ../developer/configuration.md:1
 msgid ""
-"New sandboxes are declined while the server's sandbox storage has less "
-"free space than this. Existing sessions can resume."
-msgstr "服务器的沙箱存储空闲空间少于这个值时，拒绝创建新沙箱。已有会话仍可恢复。"
+"New sandboxes are declined below this much free sandbox storage. Existing"
+" sessions can resume. Raise it with the repository size limit."
+msgstr "沙箱存储的空闲空间少于这个值时，拒绝创建新沙箱。已有会话仍可恢复。调高仓库大小上限时，也要调高这个值。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_SHARED_RESIDENT_CAPACITY`"

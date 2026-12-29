@@ -34,6 +34,7 @@ import { carryIntoNewTask } from './newTaskDraft';
 import { TaskComposer } from './TaskComposer';
 import { composerDraftStorageKey } from './useComposerDraft';
 import { environmentList, globalEnvironment } from '@/test/environments';
+import '@/test/composerParts';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),

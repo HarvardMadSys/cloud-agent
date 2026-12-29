@@ -717,6 +717,10 @@ class SandboxRepository(Protocol):
         names the one a first turn saved its prompt in. The turn counts as settled, so nothing
         ever sends its prompt again. Otherwise the chat is lost.
 
+        ``interrupted`` without ``lost`` is for a runner that sent no prompt, because it never heard
+        whether the turn was admitted. An admitted turn ends as above, and the chat of any other is
+        released as it was.
+
         ``checkpoint_valid`` is what a failed restore found out about the stored checkpoint:
         whether it is what its record says, or ``None`` when it did not get that far.
         """

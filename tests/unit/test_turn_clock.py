@@ -57,8 +57,8 @@ def test_nothing_recorded_is_still_to_come(monkeypatch):
 def test_an_event_and_the_call_it_opens_have_one_time():
     """The two tables of one turn can be joined on time without a tolerance."""
     recorder = TurnRecorder("athr_1", clock=MIDNIGHT)
-    opened = recorder.observe(HarnessEvent("tool_use", {"id": "t", "name": "Bash"}), mono=1.5)
-    recorder.observe(HarnessEvent("tool_result", {"tool_use_id": "t"}), mono=2.0)
+    opened = recorder.observe(HarnessEvent("tool_use", {"id": "t", "name": "Bash"}, mono=1.5))
+    recorder.observe(HarnessEvent("tool_result", {"tool_use_id": "t"}, mono=2.0))
 
     (call,) = recorder.report(None)["tool_calls"]
 

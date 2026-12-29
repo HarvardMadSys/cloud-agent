@@ -294,7 +294,11 @@ class SharedSessionRoutes:
     async def shared_residency_lost(
         self, thread_id: str, body: SharedResidencyLostRequest
     ) -> dict[str, Any]:
-        """Close the exact member process whose renewable grant was rejected."""
+        """Close the exact member process whose renewable grant was rejected.
+
+        404 for a chat this manager has no member of.
+        """
+        self._context.retained_owner(thread_id)
         descriptor = await self._context.supervisor_call(
             lambda owner: owner.residency_lost(thread_id, generation=body.generation),
             SandboxError,

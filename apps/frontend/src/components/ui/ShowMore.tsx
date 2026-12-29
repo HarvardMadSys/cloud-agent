@@ -2,11 +2,13 @@
 
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 
+import { buttonClass } from './Button';
+
 const LOOK = {
   /** Words alone, after a text or inside a line. */
   text: 'ui-press-wide inline-flex min-h-7 items-center rounded font-sans text-[12px] font-medium text-secondary hover:text-foreground [@media(pointer:coarse)]:min-h-11',
   /** A bordered button, which ends a list. */
-  button: 'ui-button ui-button-secondary',
+  button: buttonClass('secondary'),
   /** The list's last row, all of it the button. `className` gives its height, inset and text. */
   row: '-outline-offset-2 flex w-full items-center text-left font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11',
 };

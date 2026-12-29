@@ -334,7 +334,10 @@ async def resolve_live_binding(
 async def secret_in_force(
     authorized: Authorized, identity: dict[str, Any], store: McpRelayStorage
 ) -> str | None:
-    """The credential for the rest of a running call, refused once the right to its server ended."""
+    """The credential for the rest of a running call, refused once the right to its server ended.
+
+    It is always one of the sign-in that the call began with.
+    """
     try:
         current = await resolve_live_binding(
             identity,
@@ -359,6 +362,9 @@ async def secret_in_force(
         or now.authorization_epoch != before.authorization_epoch
     ):
         raise TransportError("this connection was changed during the call")
+    if now.oauth_generation != before.oauth_generation:
+        # Another sign-in, perhaps to another account, while the call runs in the former's session.
+        return authorized.secret
     return current.secret
 
 
