@@ -1,6 +1,6 @@
 'use client';
 
-// The step in the inspector, in the page's address: `#run-2/step-tool:1:toolu_x`. An address that
+// The step in the inspector, in the page's address: `#run-2/step-12:3`. An address that
 // names a step opens the Trajectory tab and selects it once the page has read its run. A run number
 // names the same run on every turn's address, so a link keeps working after more runs.
 

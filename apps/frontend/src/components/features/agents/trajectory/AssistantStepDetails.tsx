@@ -83,6 +83,7 @@ export function AssistantStepDetails({
   const blocks = step.blocks ?? [];
   const usage = step.usage;
   const hasContent = blocks.some((block) => block.text.trim().length > 0);
+  const texts = blocks.filter((block) => block.type === 'text');
   const thinkingBlocks = blocks.filter((block) => block.type === 'thinking').length;
 
   if (tab === 'preview') {
@@ -154,11 +155,13 @@ export function AssistantStepDetails({
       </Facts>
 
       <DetailSection title={t('stepDetails.preview')} onOpen={() => onSelectTab('preview')}>
-        {hasContent ? (
+        {texts.length > 0 ? (
           <div className="max-h-40 overflow-hidden text-[12px] leading-relaxed text-gray-700 dark:text-gray-300">
-            <Markdown text={blocks.find((block) => block.type === 'text')?.text ?? ''} />
+            {texts.map(({ text }, index) => (
+              <Markdown key={index} text={text} />
+            ))}
           </div>
-        ) : !tools.length ? (
+        ) : !hasContent && !tools.length ? (
           <EmptyNote>{t('stepDetails.noContent')}</EmptyNote>
         ) : null}
         {thinkingBlocks > 0 ? (

@@ -37,11 +37,10 @@ export function withHead(
   turn: { job_id: string; turn_no: number },
   head: AttemptHead,
 ): Trajectory {
-  return withAttempt(held, { ...head, ...turn }, (known) => ({
-    ...(known ?? { seq: 0, spans: [] }),
-    ...head,
-    ...turn,
-  }));
+  return withAttempt(held, { ...head, ...turn }, (known) => {
+    const next = { ...(known ?? { seq: 0, spans: [] }), ...head, ...turn };
+    return known && sameValue(known, next) ? known : next;
+  });
 }
 
 /** `held` with what an attempt's log gained. Records that it holds already change nothing. */
@@ -67,14 +66,20 @@ export function ofTurns(held: Trajectory, jobIds: ReadonlySet<string>): Trajecto
 }
 
 /**
- * The attempt after which the next read of the conversation begins. All up to it are over. The
- * newest is read again even so: what a sandbox measured of it can come after its end.
+ * The attempt after which the next read of the conversation begins. All up to it are over and are
+ * here whole. The newest with records is read again even so: a stream can have broken off within
+ * them, and what a sandbox measured can come after the attempt's end.
  */
 export function readThrough(trajectory: Trajectory): number {
   const attempts = [...trajectory.values()].flat().sort((a, b) => a.attempt_id - b.attempt_id);
-  const running = attempts.findIndex((attempt) => !isOver(attempt));
-  const from = running < 0 ? attempts.length - 1 : running;
-  return attempts[from - 1]?.attempt_id ?? 0;
+  let whole = 0;
+  let before = 0;
+  for (const attempt of attempts) {
+    if (attempt.seq > 0) whole = before;
+    if (!isOver(attempt)) break;
+    before = attempt.attempt_id;
+  }
+  return whole;
 }
 
 /** The place in a turn's log after which its stream goes on, as the stream is asked for it. */
