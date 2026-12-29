@@ -26,9 +26,13 @@ from cloud_agent.mcp import (
 )
 from cloud_agent.mcp.jsonrpc import decode
 from cloud_agent.mcp.models import AuthKind, AuthProfile, HeaderAuth
-from cloud_agent.mcp.net_policy import EgressPolicy, EndpointRejected, normalize_url
 from cloud_agent.mcp.registry import resolve_connection
 from cloud_agent.mcp.transports import RemoteTransportConfig, TransportError
+from cloud_agent.outbound.addresses import (
+    EgressPolicy,
+    EndpointRejected,
+    normalize_url,
+)
 
 
 def _config(**overrides: Any) -> RemoteTransportConfig:

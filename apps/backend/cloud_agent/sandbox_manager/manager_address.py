@@ -8,8 +8,11 @@ from typing import TYPE_CHECKING, Any
 
 import httpcore
 
-from cloud_agent.mcp.tls import shared_tls_context
-from cloud_agent.mcp.transports import DelegatingNetworkBackend, transport_dialling_with
+from cloud_agent.outbound.pinned_dial import (
+    DelegatingNetworkBackend,
+    transport_dialling_with,
+)
+from cloud_agent.outbound.tls import shared_tls_context
 
 if TYPE_CHECKING:
     import httpx

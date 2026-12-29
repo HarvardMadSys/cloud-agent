@@ -22,7 +22,8 @@ import httpx
 
 from cloud_agent.domain.host_pool import HOST_ONLINE
 from cloud_agent.domain.runtimes import KIND_SELECTION, KIND_UPDATE
-from cloud_agent.mcp.tls import shared_tls_context
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent_shared.runtime_catalog import (
     RuntimeDefinition,
     downloadable_runtimes,
@@ -169,7 +170,8 @@ class RegistryClient:
         return self._base_url or registry_url()
 
     def _client(self, registry: str) -> httpx.AsyncClient:
-        return httpx.AsyncClient(
+        return outbound_client(
+            AddressPolicy.CODE_NAMED,
             base_url=registry,
             timeout=_REGISTRY_TIMEOUT_S,
             transport=self._transport,

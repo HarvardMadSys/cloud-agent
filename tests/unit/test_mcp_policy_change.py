@@ -16,8 +16,9 @@ import pytest
 from tests.unit.test_mcp_upstream_sessions import _CONNECTION, SessionServer
 
 from cloud_agent import settings
-from cloud_agent.mcp import net_policy, runtime, transports
+from cloud_agent.mcp import runtime, transports
 from cloud_agent.mcp.host import HostError, Session, SessionKey
+from cloud_agent.outbound import addresses
 
 pytestmark = pytest.mark.asyncio
 
@@ -146,7 +147,7 @@ async def test_a_pass_looks_names_up_only_after_a_save_and_keeps_one_it_cannot(
     listener, server, save, monkeypatch
 ):
     lookup = AsyncMock(return_value=[(2, 1, 6, "", ("93.184.216.34", 443))])
-    monkeypatch.setattr("cloud_agent.mcp.net_policy.look_up", lookup)
+    monkeypatch.setattr("cloud_agent.outbound.addresses.look_up", lookup)
     session = await _open("https://mcp.example/mcp")
     lookup.reset_mock()
     await _reap()
@@ -168,7 +169,7 @@ async def test_a_session_is_refused_for_an_address_its_name_has_left(
 ):
     """The client may still hold a connection to it, which no lookup of the name shows."""
     lookup = AsyncMock(return_value=[(2, 1, 6, "", ("10.0.0.5", 443))])
-    monkeypatch.setattr("cloud_agent.mcp.net_policy.look_up", lookup)
+    monkeypatch.setattr("cloud_agent.outbound.addresses.look_up", lookup)
     session = await _open("https://mcp.example/mcp")
     lookup.return_value = [(2, 1, 6, "", ("93.184.216.34", 443))]
     assert await listener.call_tool(session, name="t")
@@ -188,7 +189,7 @@ async def test_an_address_dialled_for_a_replaced_session_is_checked_too(
     """The two sessions share the client, and so the connections it holds."""
     public, private = ([(2, 1, 6, "", (ip, 443))] for ip in ("93.184.216.34", "10.0.0.5"))
     lookup = AsyncMock(return_value=public)
-    monkeypatch.setattr("cloud_agent.mcp.net_policy.look_up", lookup)
+    monkeypatch.setattr("cloud_agent.outbound.addresses.look_up", lookup)
     session = await _open("https://mcp.example/mcp")
     server.live.clear()
     lookup.reset_mock()
@@ -212,14 +213,14 @@ async def test_a_save_during_the_name_lookup_refuses_that_request(
 ):
     session = await _open(url)
     server.got.clear()
-    look_up = net_policy.look_up
+    look_up = addresses.look_up
 
     async def saved_meanwhile(host: str, port: int) -> Any:
         found = await look_up(host, port)
         save(False)
         return found
 
-    monkeypatch.setattr(net_policy, "look_up", saved_meanwhile)
+    monkeypatch.setattr(addresses, "look_up", saved_meanwhile)
     with pytest.raises(HostError) as refused:
         await listener.call_tool(session, name="t")
 

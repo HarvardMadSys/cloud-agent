@@ -1221,6 +1221,30 @@ can override who controls it. The page uses
   unavailable** means profiling is disabled on the control plane
   (`AGENT_OPERATION_PROFILING_MODE=disabled`, or an invalid value).
 
+### The stages of every startup
+
+Every turn records the stages of its startup, whether or not measurement is on.
+The page above does not read them. A runner reports them as events of the type
+`stage`, if the claim says that the control plane reads them:
+
+| Field | Meaning |
+|---|---|
+| `ended`, `began` | The stage that ended and the one that began, at the event's `occurred_at` |
+| `state` | `failed` or `stopped` for a stage that did not end well |
+| `facts` | On the end of `startup`: the path of the start (`startup_path`), and what it did to the container, the agent's process and the workspace (`container_action`, `resident_action`, `workspace_action`) |
+| `within`, `stages` | The stages that ran inside the one named, each with its `name`, `started_at` and `duration_ms`. Its own `within` is the place in the list of the one it ran inside |
+
+`startup` lasts from the claim until the prompt has reached the agent. The
+runner's stages follow one another inside it, and a new chat's `clone` runs
+beside them. The stages inside `supervisor_acquire` and `resident_start` are the
+sandbox manager's, also those of a call that failed. A stage holds no output, no
+error text and no container id. One that began and never ended is where the
+turn's process died.
+
+These events bring no upload before the prompt, and nothing waits for them: they
+go with the turn's next event, or by themselves after five seconds. The names
+are in `cloud_agent_shared/trajectory/stages.py`.
+
 ## Reading a task's recorded events
 
 The admin console shows tool-call measurements and reported token usage, but has
@@ -2719,13 +2743,13 @@ the chat is terminal.
 
 Open the server's page under **Admin → Servers** and choose **Remove server** in the menu beside its
 name. The dialog lists what is on the server and asks for its name. While a host of it is at work,
-this [takes the server out of use](operations-compute.md#recovery-and-release-boundaries) and keeps its records:
-those of a server added by hand are then under **Unavailable servers and removed Host records** on
-the Servers page, with **Forget**. Once no host is at work, the same dialog removes the records,
-which cannot be recovered: the server's allocation, nodes, hosts, host settings, capacity history,
-registration tokens, admission holds and compute activity; shared connections, deployment profiles,
-conversations, runs and deleted-sandbox audit records stay. A refusal says in the dialog what holds
-the records and leads to it. First:
+this [takes the server out of use](operations-compute.md#recovery-and-release-boundaries) and keeps
+its records: those of a server added by hand are then under **Removed** on the Servers page, with
+**Forget**. Once no host is at work, the same dialog removes the records, which cannot be recovered:
+the server's allocation, nodes, hosts, host settings, capacity history, registration tokens,
+admission holds and compute activity; shared connections, deployment profiles, conversations, runs
+and deleted-sandbox audit records stay. A refusal says in the dialog what holds the records and
+leads to it. First:
 
 1. Release its cloud resources (an attached server without release support can
    be removed once its hosts are disabled).

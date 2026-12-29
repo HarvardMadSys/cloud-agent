@@ -181,6 +181,15 @@ msgid ""
 msgstr "模块只能导入自己所在的层和更低的层，同一层的包之间不能循环导入。函数内的导入和只为类型的导入也算在内。[`apps/backend/architecture.toml`](../../apps/backend/architecture.toml) 列出各层，以及目前仍违反这些规则的导入。`tests/unit/test_layers.py` 会拒绝新的违规导入，也会拒绝已经不再需要的例外，所以这份清单只会变短。改动分层之后，运行 `uv run python scripts/render_layers.py`，它会重新写出下面的图和表。图中的 `container` 指 `container/` 里没有被其他层列出的模块。"
 
 #: ../developer/code-structure.md
+msgid ""
+"Only `outbound/` builds an HTTP client or opens a connection to an "
+"outside address. The same file lists the modules that still open their "
+"own, and `tests/unit/test_outbound_connections.py` refuses a new one."
+msgstr ""
+"只有 `outbound/` 构建 HTTP 客户端或打开到外部地址的连接。同一个文件列出目前仍自行打开连接的模块，"
+"`tests/unit/test_outbound_connections.py` 会拒绝新增的模块。"
+
+#: ../developer/code-structure.md
 msgid "Program"
 msgstr "程序"
 
@@ -265,8 +274,8 @@ msgid "`foundation`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "Settings, encryption, tokens and logging"
-msgstr "设置、加密、令牌和日志"
+msgid "Requests to outside addresses, settings, encryption, tokens and logging"
+msgstr "对外部地址的请求、设置、加密、令牌和日志"
 
 #: ../developer/code-structure.md
 msgid "Host"
@@ -627,6 +636,16 @@ msgid ""
 "Durable memories, the memory tools, and memories made from an agent's own"
 " notes"
 msgstr "持久记忆、记忆工具，以及由 agent 自己的笔记生成的记忆"
+
+#: ../developer/code-structure.md
+msgid "`outbound/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"The HTTP clients for addresses outside the deployment, and the check and "
+"the pinned dial of an address that a person names"
+msgstr "访问部署之外地址的 HTTP 客户端，以及对由人填写的地址的检查和固定连接"
 
 #: ../developer/code-structure.md
 msgid "`profile/`"
@@ -1317,6 +1336,12 @@ msgstr "`turn/group_reservation.py` 检查并预留该轮次的沙箱组；"
 msgid "`turn/shared_live_attempt.py` runs the attempt as a sequence of stages;"
 msgstr "`turn/shared_live_attempt.py` 把 attempt 作为一系列阶段来运行；"
 
+#: ../developer/code-structure.md:172
+msgid ""
+"`turn/startup_stages.py` tells of the stages of its startup, in every "
+"turn;"
+msgstr "`turn/startup_stages.py` 在每一轮中上报其启动的各个阶段；"
+
 #: ../developer/code-structure.md:173
 msgid ""
 "`turn/startup_requests.py` repeats the requests made before the prompt, "
@@ -1738,9 +1763,9 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"The records a turn's log is made of, the spans they add up to, and the "
-"rules between the two"
-msgstr "构成一轮日志的记录、由这些记录汇成的 span，以及两者之间的规则"
+"The records a turn's log is made of, the spans they add up to, the rules "
+"between the two, and the stages of a startup with what times them"
+msgstr "构成一轮日志的记录、由这些记录汇成的 span、两者之间的规则，以及启动的各个阶段和给它们计时的代码"
 
 #: ../developer/code-structure.md
 msgid "`git/`"

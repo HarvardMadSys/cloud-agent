@@ -28,7 +28,7 @@ from cloud_agent.crypto.credential_cipher import (
 )
 from cloud_agent.domain.ssh_servers import require_host_name
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.net_policy import look_up
+from cloud_agent.outbound.addresses import look_up
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 from cloud_agent.settings import setting_env

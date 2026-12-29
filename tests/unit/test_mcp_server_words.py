@@ -14,8 +14,8 @@ from tests.unit.test_mcp_upstream_sessions import _CONNECTION, _KEY, SessionServ
 from cloud_agent.mcp import host as host_module, server_words
 from cloud_agent.mcp.host import HostError, McpHost, Session
 from cloud_agent.mcp.models import AuthKind, AuthProfile, HeaderAuth
-from cloud_agent.mcp.net_policy import EgressPolicy
 from cloud_agent.mcp.transports import connect_streamable
+from cloud_agent.outbound.addresses import EgressPolicy
 
 pytestmark = pytest.mark.asyncio
 

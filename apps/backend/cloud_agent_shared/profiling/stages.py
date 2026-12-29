@@ -6,6 +6,8 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
+from cloud_agent_shared.trajectory.stages import StageLog
+
 from .clock import clock
 from .measurement import _clamp_to_deadline, _recording
 from .models import _NULL_SPAN, Measurement
@@ -14,18 +16,23 @@ from .schema import DEFAULT_PRODUCER
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from cloud_agent_shared.trajectory.stages import TimedStage
+
 
 class StageObserver(Protocol):
     """Times named sub-stages for a caller that cannot report its own timings."""
 
-    def stage(self, name: str) -> AbstractContextManager[None]:
+    def stage(self, name: str) -> AbstractContextManager[Any]:
         """Time one sub-stage."""
         ...
 
 
 @dataclass
 class StageRecorder:
-    """Collects sub-stage durations to report across a process boundary; no offsets cross it."""
+    """Reports the sub-stage durations that a :class:`StageLog` times across a process boundary.
+
+    No offsets cross it. It adds the experiment to the log: a deadline, and an operation.
+    """
 
     deadline_mono: float = float("inf")
     #: The operation this call belongs to; see :meth:`set_operation`.
@@ -37,6 +44,8 @@ class StageRecorder:
     truncated: int = 0
     #: Sub-stages that never started because the deadline had passed.
     skipped: int = 0
+    #: What times them, and goes on past the deadline: see :func:`timed_by`.
+    log: StageLog = field(default_factory=lambda: StageLog(clock()))
 
     def expired(self) -> bool:
         """Return whether the inherited experiment has lapsed."""
@@ -46,12 +55,33 @@ class StageRecorder:
         """Return whether the deadline cut this collection short."""
         return self.skipped > 0 or self.truncated > 0
 
-    def stage(self, name: str) -> AbstractContextManager[None]:
-        """Time one sub-stage onto this recorder."""
-        if self.expired():
-            self.skipped += 1
-            return _NULL_SPAN
-        return _recorded_stage(self, name)
+    @contextmanager
+    def stage(self, name: str) -> Iterator[None]:
+        """Time one sub-stage onto this recorder, on success and failure alike."""
+        skipped = self.expired()
+        self.skipped += skipped
+        timed: TimedStage | None = None
+        try:
+            with self.log.stage(name) as timed:
+                yield
+        finally:
+            if timed is not None and not skipped:
+                self._report(timed)
+
+    def _report(self, timed: TimedStage) -> None:
+        end = timed.ended_ns if timed.ended_ns is not None else timed.began_ns
+        truncate = self.expired()
+        if truncate:
+            end = min(end, int(self.deadline_mono * 1_000_000_000))
+            self.truncated += 1
+        self.stages.append(
+            {
+                "name": timed.name,
+                "duration_us": max(0, (end - timed.began_ns) // 1000),
+                "outcome": "error" if timed.failed else "ok",
+                **({"truncated": True} if truncate else {}),
+            }
+        )
 
     def set_operation(self, operation: str) -> bool:
         """File this call and the stages already timed for it under ``operation``.
@@ -68,31 +98,12 @@ class StageRecorder:
         return True
 
 
-@contextmanager
-def _recorded_stage(recorder: StageRecorder, name: str) -> Iterator[None]:
-    """Record one sub-stage duration, closing it on success and failure alike."""
-    started = clock().monotonic_ns()
-    outcome = "ok"
-    truncate = False
-    try:
-        yield
-    except BaseException:
-        outcome = "error"
-        raise
-    finally:
-        end = clock().monotonic_ns()
-        if recorder.expired():
-            end = min(end, int(recorder.deadline_mono * 1_000_000_000))
-            truncate = True
-            recorder.truncated += 1
-        entry: dict[str, Any] = {
-            "name": name,
-            "duration_us": max(0, (end - started) // 1000),
-            "outcome": outcome,
-        }
-        if truncate:
-            entry["truncated"] = True
-        recorder.stages.append(entry)
+def timed_by(log: StageLog, recorder: StageRecorder | None) -> StageObserver:
+    """What times the sub-stages of one call on ``log``, and reports them to ``recorder`` if any."""
+    if recorder is None:
+        return log
+    recorder.log = log
+    return recorder
 
 
 @dataclass

@@ -23,8 +23,11 @@ import httpx
 from pydantic import Field, field_validator, model_validator
 
 from cloud_agent.domain.cloudlab import MAX_CLOUDLAB_NODE_TYPES
-from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS
-from cloud_agent.mcp.network_failure import certificate_problem, failure_causes
+from cloud_agent.outbound.http_body import IDENTITY_ENCODING_HEADERS
+from cloud_agent.outbound.network_failure import (
+    certificate_problem,
+    failure_causes,
+)
 from cloud_agent.ports.external.compute_provider import (
     AcquireRequest,
     AcquisitionResolution,

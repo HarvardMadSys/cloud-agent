@@ -16,7 +16,6 @@ from tests.support.services import use_services
 
 from cloud_agent.api import admin_settings
 from cloud_agent.app import install_admin_no_store
-from cloud_agent.deployment import operational_health
 from cloud_agent.settings import SettingsEncryptionError
 
 ADMIN = {"Authorization": "Bearer test-settings-admin"}
@@ -414,7 +413,7 @@ async def _alert_test(monkeypatch):
         return httpx.Response(receiver.status, text=str(request.url))
 
     monkeypatch.setattr(
-        operational_health, "pinned_transport", lambda **_: httpx.MockTransport(answer)
+        "cloud_agent.outbound.clients.pinned_transport", lambda **_: httpx.MockTransport(answer)
     )
     repository, audit, attempts = FakeSettings(), FakeAudit(), FakeAttempts()
     repository.values = registry.encode_changes(

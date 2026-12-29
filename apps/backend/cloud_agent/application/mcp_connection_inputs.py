@@ -26,8 +26,12 @@ from cloud_agent.mcp.models import (
     LaunchSpec,
     Transport,
 )
-from cloud_agent.mcp.net_policy import EndpointRejected, policy_from_environment, validate_endpoint
+from cloud_agent.mcp.net_policy import policy_from_environment
 from cloud_agent.mcp.registry import mcp_cipher
+from cloud_agent.outbound.addresses import (
+    EndpointRejected,
+    validate_endpoint,
+)
 from cloud_agent_shared.sandbox_mcp import MAX_SECRET_BYTES
 
 if TYPE_CHECKING:
