@@ -3,7 +3,15 @@ import '@testing-library/jest-dom/vitest';
 import { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { onDemand, useLoadWhen } from './onDemand';
+import { onceIdle, onDemand, useLoadWhen } from './onDemand';
+
+const idle = vi.hoisted(() => ({ tasks: [] as (() => void)[] }));
+vi.mock('./whenIdle', () => ({
+  whenIdle: (task: () => void) => {
+    idle.tasks.push(task);
+    return () => idle.tasks.splice(idle.tasks.indexOf(task), 1);
+  },
+}));
 
 afterEach(cleanup);
 
@@ -137,5 +145,51 @@ describe('useLoadWhen', () => {
     expect(importer).toHaveBeenCalledTimes(2);
     await arrive();
     expect(screen.getByText('Environment')).toBeInTheDocument();
+  });
+});
+
+describe('onceIdle', () => {
+  const Notice = () => <p>Notice</p>;
+  const pageIsIdle = () => act(async () => idle.tasks.splice(0).forEach((task) => task()));
+
+  it('downloads nothing until the page is idle, then mounts the part', async () => {
+    const importer = vi.fn(async () => Notice);
+    const Part = onceIdle(importer);
+    render(<Part />);
+    expect(importer).not.toHaveBeenCalled();
+    await pageIsIdle();
+    expect(screen.getByText('Notice')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the network is back', () => window.dispatchEvent(new Event('online'))],
+    ['the page is hidden or shown', () => document.dispatchEvent(new Event('visibilitychange'))],
+  ])('asks again after a failed download once %s', async (_, happens) => {
+    const importer = vi.fn(async () => Notice).mockRejectedValueOnce(new Error('offline'));
+    const Part = onceIdle(importer);
+    render(<Part />);
+    await pageIsIdle();
+    expect(importer).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Notice')).not.toBeInTheDocument();
+    await act(async () => happens());
+    expect(screen.getByText('Notice')).toBeInTheDocument();
+    await act(async () => happens());
+    expect(importer).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again after a minute, for a page that stays in view', async () => {
+    vi.useFakeTimers();
+    try {
+      const importer = vi.fn(async () => Notice).mockRejectedValueOnce(new Error('offline'));
+      const Part = onceIdle(importer);
+      render(<Part />);
+      await pageIsIdle();
+      await act(() => vi.advanceTimersByTimeAsync(59_000));
+      expect(importer).toHaveBeenCalledTimes(1);
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(screen.getByText('Notice')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

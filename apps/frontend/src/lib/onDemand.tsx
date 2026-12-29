@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { whenIdle } from './whenIdle';
 
 type OnDemand<P> = ComponentType<P> & {
   /** Download the code before the component is needed. After a failure it may be called again. */
@@ -69,4 +70,38 @@ export function useLoadWhen(reachable: boolean, component: { load: () => Promise
     // Opening it downloads again, and shows a failure then.
     if (reachable) component.load().catch(() => undefined);
   }, [reachable, component]);
+}
+
+const ASK_AGAIN_MS = 60_000;
+
+/** Asks again after a minute, and when the network is back or the page is hidden or shown. */
+function AskAgain({ retry }: { retry: () => void }) {
+  useEffect(() => {
+    const timer = setTimeout(retry, ASK_AGAIN_MS);
+    window.addEventListener('online', retry);
+    document.addEventListener('visibilitychange', retry);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', retry);
+      document.removeEventListener('visibilitychange', retry);
+    };
+  }, [retry]);
+  return null;
+}
+
+/** A part that nobody can see is missing: after a failed download it asks again by itself. */
+export function onDemandUnseen(importer: () => Promise<ComponentType<object>>): OnDemand<object> {
+  return onDemand<object>(importer, (_, { failed, retry }) =>
+    failed && retry ? <AskAgain retry={retry} /> : null,
+  );
+}
+
+/** Such a part, downloaded and mounted once the page has opened and is idle. */
+export function onceIdle(importer: () => Promise<ComponentType<object>>): ComponentType {
+  const Part = onDemandUnseen(importer);
+  return function OnceIdle() {
+    const [idle, setIdle] = useState(false);
+    useEffect(() => whenIdle(() => setIdle(true)), []);
+    return idle ? <Part /> : null;
+  };
 }
