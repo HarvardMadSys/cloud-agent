@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { inTimeZone } from '@/test/timeZone';
 
-import { clockTime, listDay, listTime } from './listTime';
+import { clockTime, fullDay, fullMoment, listDay, listTime } from './listTime';
 
 describe('the time of a row, in New York', () => {
   inTimeZone('America/New_York');
@@ -19,6 +19,15 @@ describe('the time of a row, in New York', () => {
     [null, 'Unavailable'],
   ])('%s is %s', (value, words) => {
     expect(listTime(value, now)).toBe(words);
+  });
+
+  it.each([
+    ['2026-09-30T04:00:00Z', '30 Sep 2026'],
+    ['2026-09-30T04:00:00.001Z', '30 Sep 2026, 00:00'],
+    ['2026-12-28T14:12:00Z', '28 Dec 2026, 09:12'],
+  ])('%s in full is %s', (value, words) => {
+    expect(fullMoment(value)).toBe(words);
+    expect(words.startsWith(fullDay(new Date(value)))).toBe(true);
   });
 
   it('is only the clock today, inside a sentence', () => {

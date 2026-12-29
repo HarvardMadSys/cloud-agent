@@ -240,13 +240,7 @@ export const accountAdminEn = english({
   'adminAccounts.policy.remove': 'Remove',
   'adminAccounts.policy.removeDomain': 'Remove {domain}',
   'adminAccounts.policy.records': 'Sign-in records',
-  'adminAccounts.policy.recordsAbout':
-    'Every sign-in attempt is kept with its outcome, address and browser until it is deleted here or on the account’s own page.',
-  'adminAccounts.policy.olderThan': 'Older than (days)',
-  'adminAccounts.policy.purge': 'Purge',
-  'adminAccounts.policy.purgeConfirm':
-    'Delete every account’s sign-in records older than {days} days? This cannot be undone.',
-  'adminAccounts.policy.typePrompt': 'Type the number of days to confirm',
+  'adminAccounts.policy.recordsMoved': 'Delete old sign-in records on the Security page',
 
   'adminAccounts.list.filter': 'Filter',
   'adminAccounts.list.sortAndFilter': 'Sort and filter',

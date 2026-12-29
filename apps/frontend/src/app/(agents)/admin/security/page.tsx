@@ -19,6 +19,7 @@ import { useAdminRead } from '../useAdminRead';
 import { AdministratorList } from './AdministratorList';
 import { AdminTokens, useAdminTokens } from './AdminTokens';
 import { Checks } from './Checks';
+import { SignInRecords } from './SignInRecords';
 
 const SECTIONS = 'flex flex-col gap-9';
 
@@ -32,7 +33,7 @@ export default function AdminSecurityPage() {
 function SecurityOutline() {
   return (
     <div className={SECTIONS}>
-      {[6, 2, 3].map((rows, section) => (
+      {[6, 2, 3, 1].map((rows, section) => (
         <div key={section}>
           <div className="flex h-[41px] items-center border-b border-border">
             <Bone className="h-3 w-24" />
@@ -54,13 +55,10 @@ function SecurityView({ onDenied }: { onDenied: () => void }) {
   const people = useAdminRead(useAdminView(administrators), 0, onDenied);
   const grants = useAdminRead(useAdminView(adminGrants), 0, onDenied);
   const tokens = useAdminTokens(onDenied);
+  const aboveTokens = checks.answered && people.answered && grants.answered;
+  const aboveRecords = aboveTokens && (tokens.list !== null || tokens.error !== null);
   // Each list pushes the next ones down, so they are drawn together.
-  const drawn = useDrawn(
-    checks.answered &&
-      people.answered &&
-      grants.answered &&
-      (tokens.list !== null || tokens.error !== null),
-  );
+  const drawn = useDrawn(aboveRecords);
 
   return (
     <AdminPage section="security">
@@ -90,8 +88,11 @@ function SecurityView({ onDenied }: { onDenied: () => void }) {
           datesError={grants.error}
           onRetryDates={grants.retry}
         />
-        <LandsAgain ready={checks.answered && people.answered && grants.answered}>
+        <LandsAgain ready={aboveTokens}>
           <AdminTokens {...tokens} />
+        </LandsAgain>
+        <LandsAgain ready={aboveRecords}>
+          <SignInRecords />
         </LandsAgain>
       </Outlined>
     </AdminPage>

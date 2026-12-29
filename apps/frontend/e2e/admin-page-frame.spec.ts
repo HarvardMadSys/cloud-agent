@@ -8,7 +8,7 @@ import { expect, test } from './network-change';
 
 const OTHERS = [
   { name: 'Teams', path: '/admin/users/teams', answered: 'Fixture team' },
-  { name: 'Sign-up policy', path: '/admin/users/policy', answered: 'Older than' },
+  { name: 'Sign-up policy', path: '/admin/users/policy', answered: 'Delete old sign-in records' },
   { name: 'Announcements', path: '/admin/users/announcements', answered: 'No announcements yet' },
   { name: 'GitHub App', path: '/admin/settings/github-app', answered: 'Back to Integrations' },
 ];

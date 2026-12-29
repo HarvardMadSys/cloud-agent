@@ -567,6 +567,16 @@ class ProviderLinksResponse(BaseModel):
     includes_you: bool = Field(description="The administrator asking is one of the accounts.")
 
 
+class LoginEventsBeforeResponse(BaseModel):
+    """What a purge of everyone's sign-in events up to one moment would delete."""
+
+    before: datetime = Field(description="The moment asked about: events older than it count.")
+    count: int
+    oldest_at: datetime | None = Field(
+        description="The oldest sign-in event of all, whether or not it is among the counted."
+    )
+
+
 class PurgedResponse(BaseModel):
     """How many rows a purge deleted."""
 

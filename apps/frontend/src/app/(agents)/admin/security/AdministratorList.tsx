@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 
-import { listDay } from '@/components/features/admin/list/listTime';
+import { fullDay } from '@/components/features/admin/list/listTime';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { Section } from '@/components/ui/Section';
@@ -17,15 +17,12 @@ import type { Administrators, Grants } from '../reads/security';
 import { countOf, Time } from '../shared';
 import { accountName, signInLabel } from '../users/naming';
 
-/** The time that `listDay` compares with: a day of another year is written with its year. */
-const WITH_YEAR = 0;
-
 const SETTING = settingHref('accounts.admin_emails');
 
 const STATE = { active: null, suspended: 'Suspended', deleted: 'Closed' };
 
 function Day({ at }: { at: string }) {
-  return <Time value={at}>{listDay(new Date(at), WITH_YEAR)}</Time>;
+  return <Time value={at}>{fullDay(new Date(at))}</Time>;
 }
 
 interface Dates {

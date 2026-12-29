@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as admin from '@/lib/api/accountAdmin';
@@ -14,7 +14,6 @@ vi.mock('@/lib/api/adminSettings', () => ({
 vi.mock('@/lib/api/accountAdmin', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/accountAdmin')>()),
   listSignupDomains: vi.fn(),
-  purgeLoginEvents: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -50,28 +49,15 @@ describe('the signup domain field', () => {
 });
 
 describe('sign-in records', () => {
-  it('counts one deleted record in the singular', async () => {
-    vi.mocked(admin.purgeLoginEvents).mockResolvedValue({ deleted: 1 });
+  it('leads to where they are deleted now, from the address it had', () => {
     render(<AccountPolicyPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Purge' }));
-    fireEvent.change(screen.getByLabelText('Type the number of days to confirm'), {
-      target: { value: '90' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Delete the records older than 90 days' }));
-    expect(await screen.findByText('Deleted 1 sign-in record.')).toBeInTheDocument();
-  });
-
-  it('asks about records older than one day in the singular', () => {
-    render(<AccountPolicyPage />);
-    fireEvent.change(screen.getByLabelText('Older than (days)'), { target: { value: '1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Purge' }));
+    const section = screen.getByRole('region', { name: 'Sign-in records' });
+    expect(within(section).getByRole('heading')).toHaveAttribute('id', 'signin-records');
     expect(
-      screen.getByText(
-        'Delete every account’s sign-in records older than 1 day? This cannot be undone.',
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Delete the records older than 1 day' }),
-    ).toBeDisabled();
+      within(section).getByRole('link', {
+        name: 'Delete old sign-in records on the Security page',
+      }),
+    ).toHaveAttribute('href', '/admin/security#sign-in-records');
+    expect(within(section).queryByRole('button')).not.toBeInTheDocument();
   });
 });
