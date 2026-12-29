@@ -3,6 +3,7 @@
 import { useCallback, useState, type KeyboardEvent } from 'react';
 
 import { Button } from '@/components/ui/Button';
+import { stepTarget } from '@/components/ui/listKeys';
 import { Section } from '@/components/ui/Section';
 import type { AdminRunCounts } from '@/lib/api/adminRuns';
 
@@ -185,14 +186,6 @@ function Reading({
 const said = (step: TurnStep) =>
   `${stepName(step)} UTC, ${turnWords(step.turns)}, ${failedWords(step.failed)}`;
 
-/** Where an arrow, Home or End goes from a column. */
-function moved(key: string, from: number, last: number): number | null {
-  if (key === 'ArrowLeft') return Math.max(0, from - 1);
-  if (key === 'ArrowRight') return Math.min(last, from + 1);
-  if (key === 'Home') return 0;
-  return key === 'End' ? last : null;
-}
-
 /** One scale both ways: what did not fail above the baseline, and what failed below it. */
 function Columns({
   steps,
@@ -223,7 +216,7 @@ function Columns({
     const from = at ?? (chosen < 0 ? steps.length - 1 : chosen);
     if (event.key === 'Enter' || event.key === ' ') pick(steps[from]);
     else {
-      const next = moved(event.key, from, steps.length - 1);
+      const next = stepTarget(event, from, steps.length, { arrows: 'horizontal' });
       if (next === null) return;
       onPoint(next);
     }
