@@ -711,9 +711,9 @@ async def _turn_on_a_group(job_pool, job_store: Storage, group: str) -> tuple[di
 
 #: Each function that gives a host's slot back, and the call that reaches it.
 _SLOT_GIVERS = {
-    "repositories/attempt_commands/claims.py:release_claim": "release_claim",
-    "repositories/attempt_commands/lifecycle.py:transition": "transition",
-    "repositories/attempt_commands/reaper.py:_reap_attempt": "reap_expired",
+    "_sql/turn_ledger.py:_hand_back": "release_claim",
+    "_sql/turn_ledger.py:end_turns": "transition",
+    "_sql/turn_ledger.py:_expire": "reap_expired",
 }
 
 
