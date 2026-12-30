@@ -1745,7 +1745,10 @@ and **Archive and delete** work as before, under the same setting, **Archive to 
   that this one had left on record. Such a chat goes on working, but it stays on its server
   until its next stop. The archives deleted on the host do not come back. The next message
   of a chat whose first message never reached the agent empties its workspace there, with
-  the changes its owner made in the terminal.
+  the changes its owner made in the terminal. If a preparation had
+  failed here before that, its mark is still in the sandbox after the next update, and the
+  first message that follows empties the workspace once more, even if the earlier release
+  has prepared it since.
 
 These parts stay for hosts of earlier releases. They can go when no enrolled host runs one,
 from 2027-01-31 on at the earliest:

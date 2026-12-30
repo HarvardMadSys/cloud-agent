@@ -131,6 +131,16 @@ class RepositoryNotFetched(WorktreeError):
     """
 
 
+class WorkspaceUnreadable(WorktreeError):
+    """Git cannot read a kept workspace's repository; the message is written for the owner."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Git cannot read this task's repository. The files were left as they are: repair the "
+            "repository in the terminal and send the message again, or start a new task."
+        )
+
+
 class SandboxGitError(WorktreeError):
     """Raised when a command run in the sandbox ended with a nonzero exit."""
 
@@ -786,6 +796,18 @@ def prepared_commit(
     if not found:
         raise WorktreeError("the workspace's starting commit cannot be read")
     return found["."]
+
+
+def git_reads_workspace(backend: RetainedChatBackend) -> bool:
+    """Whether Git finds a commit at the workspace's HEAD. Raises where Git gives no answer."""
+    what = "reading the workspace's repository"
+    try:
+        _ask_repositories(CHAT_WORKDIR, "git rev-parse --verify 'HEAD^{commit}'", what, backend)
+    except SandboxGitError as exc:
+        if exc.exit_code != _GIT_FATAL:
+            raise
+        return False
+    return True
 
 
 def _sandbox_has_commit(

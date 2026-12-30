@@ -51,6 +51,7 @@ from cloud_agent_host.service.attempt_lease import (
 from cloud_agent_host.source_preparation import (
     GitSourcePrefetch,
     SourceRequest,
+    WorkspaceUnreadable,
     WorktreeError,
     _choose_environment_snapshot,
     _resident_base_ready,
@@ -323,7 +324,6 @@ class _SharedLiveAttempt:
         self.repository_bases: dict[str, str] = {}
         self.imported_base: str | None = None
         self.kept_prepared = False  # found the tree an unadmitted earlier turn prepared
-        self.workspace_prepared = False  # prepared one here, whose mark is still there
         self.sandbox_is_new = False  # nobody but this chat's runners can have used it
         self.binary_found: bool | None = None  # until the container was asked
         self.sandbox_full = False  # it had no process left for this turn
@@ -607,18 +607,17 @@ class _SharedLiveAttempt:
             )
         self.reused_workspace = False
         self.begin_stage("workspace_permissions")
-        if not self._needs_binary():
+        if self._needs_binary():
+            # The preflight's question about PATH, which nothing from here to there changes: asked
+            # now, its exec costs the turn no time of its own.
+            self.binary_found, _ = run_beside(
+                self._has_binary,
+                lambda: self.manager.files.prepare_shared_workspace(spec),
+                name="turn-binary-check",
+            )
+        else:
             self.manager.files.prepare_shared_workspace(spec)
-            self.workspace_prepared = True
-            return
-        # The preflight's question about PATH, which nothing from here to there changes: asked now,
-        # its exec costs the turn no time of its own.
-        self.binary_found, _ = run_beside(
-            self._has_binary,
-            lambda: self.manager.files.prepare_shared_workspace(spec),
-            name="turn-binary-check",
-        )
-        self.workspace_prepared = True
+        prepared_workspace.finish(self)
 
     def _needs_binary(self) -> bool:
         """Whether this turn may start a CLI that its container must hold on PATH.
@@ -658,8 +657,9 @@ class _SharedLiveAttempt:
             stop=_TurnOver(self._cancelled),
         )
         if not _resident_base_ready(CHAT_WORKDIR, job, self.retained):
-            # A chat that has not begun has no context to lose.
-            self.context_invalid = self.has_context
+            if not self.has_context:
+                raise WorkspaceUnreadable
+            self.context_invalid = True
             raise SandboxError("shared chat cannot resolve its pinned base commit")
         self._lifecycle("base_imported", base_sha=self.imported_base, workspace_head_preserved=True)
 
@@ -720,18 +720,7 @@ class _SharedLiveAttempt:
         self.begin_stage("agent_network")
         # The environment's scripts and the CLI use the group's bridge: proved in place
         # before they start, unless the activation's own proof is recent enough.
-        prove_network = partial(self.retained.require_network, observer=self.startup)
-        if not self.workspace_prepared:
-            prove_network()
-        else:
-            # Before the terminals are free: from then on the workspace can hold the owner's work.
-            finished, _ = run_beside(
-                partial(prepared_workspace.finish, self),
-                prove_network,
-                name="turn-prepared-workspace",
-            )
-            # If not, it is tried once more when the turn ends before its prompt.
-            self.workspace_prepared = not finished
+        self.retained.require_network(observer=self.startup)
         if job.ssh_access is not None:
             # A newer state the control plane already pushed wins: what it
             # closed stays closed.
@@ -1217,7 +1206,6 @@ class _SharedLiveAttempt:
         return 2
 
     def _end_without_lease(self) -> int:
-        self.workspace_prepared = False  # the chat is lost
         self.startup.leave()
         self.failure_detail = "attempt lease lost during shared live execution"
         return 3
@@ -1243,7 +1231,7 @@ class _SharedLiveAttempt:
                 self.control.resume_terminals()
             self.terminals_suspended = False
         group = self._abandon_before_finish(lost=False, detail=self.failure_detail)
-        if group.get("state") == "lost" or self.context_invalid:
+        if group.get("state") == "lost":
             self._report_failure()
             return 2
         # Fenced by the lease alone, so it is sent even when the abandon got no answer.
@@ -1272,14 +1260,6 @@ class _SharedLiveAttempt:
         if self.abandoned or self.settled:
             return {}
         self._end_startup()
-        if (
-            self.workspace_prepared
-            and not (lost or self.turn_admitted or self.heart.lease_lost)
-            and not prepared_workspace.finish(self)  # still under the lease
-        ):
-            # The next first turn would empty the workspace, with what the owner changes there from
-            # now on. A chat that is lost has none, and its files stay.
-            lost = self.context_invalid = True
         unheard = self.admission_asked and not self.turn_admitted
         goes_on = (lost or unheard) and can_go_on(self)
         report = partial(tell_control_plane, self, lost=lost, goes_on=goes_on, detail=detail)

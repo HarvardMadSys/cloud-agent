@@ -3250,17 +3250,20 @@ msgid ""
 "earlier release."
 msgstr "**顺序。** 控制平面和主机可以按任意顺序更新。控制平面仍会为较早版本的主机签名这些归档请求。"
 
-#: ../developer/upgrade-notes.md:1691
+#: ../developer/upgrade-notes.md:1744
 msgid ""
 "**Going back.** The Sandbox Manager of an earlier release does not take "
 "the checkpoints that this one had left on record. Such a chat goes on "
 "working, but it stays on its server until its next stop. The archives "
 "deleted on the host do not come back. The next message of a chat whose "
 "first message never reached the agent empties its workspace there, with "
-"the changes its owner made in the terminal."
+"the changes its owner made in the terminal. If a preparation had failed "
+"here before that, its mark is still in the sandbox after the next update,"
+" and the first message that follows empties the workspace once more, even"
+" if the earlier release has prepared it since."
 msgstr ""
 "**回退。** 较早版本的 Sandbox Manager "
-"不会保存这个版本留在记录中的检查点。这样的对话可以继续使用，但在下一次停止之前只能留在原来的服务器上。主机上已删除的归档不会恢复。如果某个对话的第一条消息从未到达智能体，它的下一条消息会在那里清空工作区，包括所有者在终端中所做的更改。"
+"不会保存这个版本留在记录中的检查点。这样的对话可以继续使用，但在下一次停止之前只能留在原来的服务器上。主机上已删除的归档不会恢复。如果某个对话的第一条消息从未到达智能体，它的下一条消息会在那里清空工作区，包括所有者在终端中所做的更改。如果在此之前这里有一次准备失败，它的标记在下一次更新之后仍留在沙盒中，随后的第一条消息会再次清空工作区，即使较早版本在此期间已经准备好了工作区。"
 
 #: ../developer/upgrade-notes.md:1606
 msgid ""

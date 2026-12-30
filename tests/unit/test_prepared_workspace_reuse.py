@@ -4,22 +4,29 @@ from __future__ import annotations
 
 import shutil
 from typing import TYPE_CHECKING, Any
+from unittest.mock import Mock
 
 import pytest
 from tests.support.local_sandbox import git, local_sandbox
 from tests.unit.test_runner_source_prefetch import _ARCHIVE, _BASE, PREPARED_AT, Source, _run_turn
 
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
+from cloud_agent_host.container.chat_sandbox_models import SandboxNotRunning
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.source_preparation import (
+    RepositoryNotFetched,
+    WorkspaceUnreadable,
     WorktreeError,
+    git_reads_workspace,
     prepare_temporary_worktree,
     prepared_commit,
 )
-from cloud_agent_host.turn import shared_live_attempt
-from cloud_agent_host.turn.startup_requests import HandBack
+from cloud_agent_host.turn import prepared_workspace, shared_live_attempt
+from cloud_agent_host.turn.run_failure import SANDBOX_NOT_PREPARED
+from cloud_agent_host.turn.sandbox_room import SandboxRoom
 from cloud_agent_shared.environment import BoundEnvironment
+from cloud_agent_shared.shared_protocol import SANDBOX_OUT_OF_PROCESSES, SANDBOX_STOPPED
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -249,11 +256,62 @@ def test_a_kept_workspace_gets_the_commit_it_lacks_as_a_follow_ups_does(monkeypa
     assert _steps(turn) == ["ask", "keep"]
 
 
-def test_a_kept_workspace_with_a_broken_repository_is_an_error_and_never_emptied(monkeypatch):
+def _fails(error: Exception) -> Any:
+    def fail(*_args: Any, **_kwargs: Any) -> Any:
+        raise error
+
+    return fail
+
+
+@pytest.mark.parametrize("broken", ["still-lacks-it", "import-fails", "no-starting-commit"])
+def test_a_kept_workspace_with_a_broken_repository_tells_its_owner_and_is_never_emptied(
+    monkeypatch, broken
+):
+    def configure(manager: Any, supervisor: Any) -> None:
+        _finds("finished")(manager, supervisor)
+        monkeypatch.setattr(prepared_workspace, "git_reads_workspace", lambda *_: False)
+        if broken == "no-starting-commit":
+            unread = _fails(WorktreeError("the starting commit cannot be read"))
+            monkeypatch.setattr(prepared_workspace, "prepared_commit", unread)
+            return
+        imports = _fails(SandboxError("import failed")) if broken == "import-fails" else None
+        monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", lambda *_: False)
+        monkeypatch.setattr(
+            shared_live_attempt, "import_retained_base", imports or (lambda **_: _BASE)
+        )
+
+    turn = _run_turn(
+        monkeypatch,
+        Source(),
+        container_action="start",
+        job_changes=_UNPINNED if broken == "no-starting-commit" else _PINNED,
+        reservation=_KNOWN,
+        configure=configure,
+    )
+
+    assert turn.result == 2
+    assert _steps(turn) == ["ask", "keep"]
+    assert turn.finish.call_args.args[:2] == ("failed", str(WorkspaceUnreadable()))
+    # The owner may repair it in the terminal and send the message again.
+    assert turn.control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
+    assert turn.control.resume_terminals.called
+
+
+@pytest.mark.parametrize(
+    ("error", "reads", "told"),
+    [
+        (SandboxError("import failed"), True, SANDBOX_NOT_PREPARED),
+        (SandboxError("import failed"), SandboxError("no answer"), SANDBOX_NOT_PREPARED),
+        (RepositoryNotFetched("could not fetch o/n"), False, "could not fetch o/n"),
+    ],
+    ids=["git-reads-it", "no-answer", "not-fetched"],
+)
+def test_a_repository_is_called_unreadable_only_where_git_says_so(monkeypatch, error, reads, told):
     def configure(manager: Any, supervisor: Any) -> None:
         _finds("finished")(manager, supervisor)
         monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", lambda *_: False)
-        monkeypatch.setattr(shared_live_attempt, "import_retained_base", lambda **_: _BASE)
+        monkeypatch.setattr(shared_live_attempt, "import_retained_base", _fails(error))
+        monkeypatch.setattr(prepared_workspace, "git_reads_workspace", Mock(side_effect=[reads]))
 
     turn = _run_turn(
         monkeypatch,
@@ -264,111 +322,129 @@ def test_a_kept_workspace_with_a_broken_repository_is_an_error_and_never_emptied
         configure=configure,
     )
 
-    assert turn.result == 2
+    assert turn.finish.call_args.args[:2] == ("failed", told)
     assert _steps(turn) == ["ask", "keep"]
-    # The owner may repair it in the terminal and send the message again.
-    assert turn.control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
-    assert turn.control.resume_terminals.called
 
 
 # ── the end of a turn without its prompt ────────────────────────────────────
 
 
-@pytest.mark.parametrize("failures", [0, 1])
-def test_a_first_turn_that_ends_before_its_prompt_leaves_its_tree_finished(monkeypatch, failures):
-    refuse = _refuse_resident(monkeypatch)
-
-    def configure(manager: Any, supervisor: Any) -> None:
-        refuse(manager, supervisor)
-        manager.markers.mark_workspace_finished.side_effect = [
-            *[SandboxError("busy")] * failures,
-            None,
-        ]
-
+def test_a_first_turn_that_ends_before_its_prompt_leaves_its_tree_finished(monkeypatch):
     turn = _run_turn(
         monkeypatch,
         Source(),
         container_action="create",
         job_changes=_PINNED,
-        configure=configure,
+        configure=_refuse_resident(monkeypatch),
     )
 
     assert turn.result == 2
     assert "subscription_sign_in_required" in turn.finish.call_args.args[1]
-    assert _steps(turn) == ["mark", "empty", "import", "open", *["unmark"] * (failures + 1)]
+    assert _steps(turn) == ["mark", "empty", "import", "open", "unmark"]
     assert turn.control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
 
 
-def test_a_tree_whose_mark_stays_ends_the_chat_and_keeps_the_files(monkeypatch):
-    """The next first turn would empty it, with what the owner changed there since."""
-    refuse = _refuse_resident(monkeypatch)
+def test_a_sandbox_that_stops_during_the_uploads_gives_the_turn_back_with_its_tree(monkeypatch):
+    def stops(manager: Any, _supervisor: Any) -> None:
+        def import_uploads(**_kwargs: Any) -> int:
+            # Nothing runs in it from here on.
+            manager.markers.mark_workspace_finished.side_effect = SandboxNotRunning("stopped")
+            raise SandboxNotRunning("stopped")
 
-    def configure(manager: Any, supervisor: Any) -> None:
-        refuse(manager, supervisor)
+        monkeypatch.setattr(shared_live_attempt, "_import_uploads", import_uploads)
+        monkeypatch.setattr(
+            shared_live_attempt, "sandbox_room", lambda *_args, **_kwargs: SandboxRoom(stopped=True)
+        )
+
+    first = _run_turn(
+        monkeypatch, Source(), container_action="create", job_changes=_PINNED, configure=stops
+    )
+
+    assert first.result == 0
+    assert _steps(first) == ["mark", "empty", "import", "open", "unmark"]
+    first.control.release_turn.assert_called_once_with(SANDBOX_STOPPED)
+    assert first.control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
+    assert not first.finish.called
+
+    uploads = Mock(return_value=0)
+    monkeypatch.setattr(shared_live_attempt, "_import_uploads", uploads)
+    second = _run_turn(
+        monkeypatch,
+        Source(),
+        container_action="start",
+        job_changes=_PINNED,
+        reservation=_KNOWN,
+        configure=_finds("finished"),
+    )
+
+    assert second.result == 0
+    assert _steps(second) == ["ask", "keep"]
+    assert uploads.call_args.kwargs["fresh_container"] is False, "the receipt says what is missing"
+
+
+def _mark_that_stays(monkeypatch: pytest.MonkeyPatch, room: SandboxRoom) -> Any:
+    def configure(manager: Any, _supervisor: Any) -> None:
+        manager.markers.found_workspace.side_effect = ["unfinished"]
         manager.markers.mark_workspace_finished.side_effect = SandboxError("read-only")
+        monkeypatch.setattr(shared_live_attempt, "sandbox_room", lambda *_args, **_kwargs: room)
 
+    return configure
+
+
+@pytest.mark.parametrize("failures", [1, 3])
+def test_a_mark_that_cannot_be_removed_is_a_failed_preparation(monkeypatch, failures):
+    """Once or every time: the chat is never lost, and the next first turn prepares again."""
+    for number in range(failures):
+        turn = _run_turn(
+            monkeypatch,
+            Source(),
+            container_action="start" if number else "create",
+            job_changes=_PINNED,
+            reservation=_KNOWN if number else None,
+            configure=_mark_that_stays(monkeypatch, SandboxRoom()),
+        )
+
+        assert turn.result == 2
+        assert turn.finish.call_args.args[:2] == ("failed", SANDBOX_NOT_PREPARED)
+        assert _steps(turn) == ["ask" if number else "mark", "empty", "import", "open", "unmark"]
+        assert turn.control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
+        assert turn.supervisor.abandon_shared.call_args.kwargs["lost"] is False
+
+    turn = _run_turn(
+        monkeypatch,
+        Source(),
+        container_action="start",
+        job_changes=_PINNED,
+        reservation=_KNOWN,
+        configure=_finds("unfinished"),
+    )
+
+    assert turn.result == 0
+    assert _steps(turn) == ["ask", "empty", "import", "open", "unmark"]
+
+
+@pytest.mark.parametrize(
+    ("room", "reason"),
+    [
+        (SandboxRoom(stopped=True), SANDBOX_STOPPED),
+        (SandboxRoom(processes=False), SANDBOX_OUT_OF_PROCESSES),
+    ],
+    ids=["stopped", "full"],
+)
+def test_a_mark_that_the_sandbox_had_no_room_to_remove_gives_the_turn_back(
+    monkeypatch, room, reason
+):
     turn = _run_turn(
         monkeypatch,
         Source(),
         container_action="create",
         job_changes=_PINNED,
-        configure=configure,
-    )
-
-    assert turn.result == 2
-    assert "subscription_sign_in_required" in turn.finish.call_args.args[1]
-    assert turn.manager.markers.mark_workspace_finished.call_count == 2
-    assert turn.control.abandon_chat_sandbox.call_args.kwargs["lost"] is True
-    assert turn.supervisor.abandon_shared.call_args.kwargs["lost"] is True
-    assert not turn.control.release_turn.called
-
-
-def test_a_turn_whose_mark_stays_does_not_go_back_to_the_queue(monkeypatch):
-    def away(*_args: Any, **_kwargs: Any) -> Any:
-        raise HandBack("sandbox_busy", "sandbox busy")
-
-    def configure(manager: Any, _supervisor: Any) -> None:
-        monkeypatch.setattr(shared_live_attempt, "probe_live_resident", away)
-        manager.markers.mark_workspace_finished.side_effect = SandboxError("read-only")
-
-    turn = _run_turn(
-        monkeypatch, Source(), container_action="create", job_changes=_PINNED, configure=configure
-    )
-
-    assert turn.result == 2
-    assert turn.control.abandon_chat_sandbox.call_args.kwargs["lost"] is True
-    assert not turn.control.release_turn.called
-    assert turn.finish.call_args.args[0] == "failed"
-
-
-def test_a_prompt_that_is_sent_needs_no_mark_removed(monkeypatch):
-    """The chat has context then, and no first turn follows."""
-
-    def configure(manager: Any, _supervisor: Any) -> None:
-        manager.markers.mark_workspace_finished.side_effect = SandboxError("busy")
-
-    turn = _run_turn(
-        monkeypatch, Source(), container_action="create", job_changes=_PINNED, configure=configure
+        configure=_mark_that_stays(monkeypatch, room),
     )
 
     assert turn.result == 0
-    assert turn.manager.markers.mark_workspace_finished.call_count == 1
-
-
-def test_a_turn_that_ends_between_its_tree_and_its_agent_leaves_the_tree_finished(monkeypatch):
-    """Ending, it frees the terminals too."""
-
-    def refuse(_manager: Any, _supervisor: Any) -> None:
-        monkeypatch.setattr(
-            shared_live_attempt, "runtime_version_unavailable", lambda *_args: "no such version"
-        )
-
-    turn = _run_turn(
-        monkeypatch, Source(), container_action="create", job_changes=_PINNED, configure=refuse
-    )
-
-    assert turn.result != 0
-    assert _steps(turn) == ["mark", "empty", "import", "open", "unmark"]
+    turn.control.release_turn.assert_called_once_with(reason)
+    assert turn.control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
 
 
 @pytest.mark.parametrize("fails", ["clone", "permissions"])
@@ -499,6 +575,7 @@ def test_a_kept_workspace_goes_on_from_the_commit_it_was_checked_out_at(tmp_path
 
     assert git("rev-parse", "HEAD", cwd=workspace) != commit
     assert prepared_commit(backend) == commit
+    assert git_reads_workspace(backend)
 
 
 def _no_head(workspace: Path) -> None:
@@ -523,3 +600,4 @@ def test_a_starting_commit_that_git_cannot_read_is_an_error(tmp_path, monkeypatc
 
     with pytest.raises(WorktreeError):
         prepared_commit(backend)
+    assert not git_reads_workspace(backend)
