@@ -18,12 +18,12 @@ import {
 } from '@/lib/api/compute';
 import { getAgentRunnerHosts } from '@/lib/api/admin';
 import { appQueryClient } from '@/lib/query/appQueryClient';
-import { allocation } from '@/test/adminOverview';
-import { serverHost } from '@/test/compute';
 import { accountIdentity } from '@/test/accounts';
 import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
 import { ADA, configurationOf, settingsServer } from '@/test/settings';
+import { allocation } from '@/test/adminOverview';
+import { serverHost } from '@/test/compute';
 
 import { openAbout } from '../aboutTestFixtures';
 import { Summary } from './AllSettings';
