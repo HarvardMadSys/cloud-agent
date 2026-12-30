@@ -83,6 +83,18 @@ test.describe('while a run is live', () => {
     await expect(newSteps(page)).toHaveCount(0);
   });
 
+  // Those rules look along siblings: around the rows, they have the browser work out the style of
+  // every row again with each new step.
+  test('no `space-*` or `divide-*` stands around the rows', async ({ page }) => {
+    await openTrajectory(page);
+    await expect(row(page, CALLS - 1)).toBeAttached();
+    await expect(
+      page.locator(
+        ':is([class*="space-y-"], [class*="space-x-"], [class*="divide-"]) [data-step-key]',
+      ),
+    ).toHaveCount(0);
+  });
+
   test('a reader who scrolled up keeps their place, and a button counts the new steps', async ({
     page,
     request,

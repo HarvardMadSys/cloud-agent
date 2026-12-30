@@ -296,7 +296,9 @@ export function TrajectoryView({
   }
 
   return (
-    <section ref={scroll.sectionRef} aria-label={t('trajectory.region')} className="space-y-1.5">
+    // Without `space-y-*`, here and around it: that rule has the browser work out the style of
+    // every row again when one is put among them.
+    <section ref={scroll.sectionRef} aria-label={t('trajectory.region')}>
       <div
         className="sticky top-0 z-10 space-y-1.5 pb-1.5"
         data-trajectory-header=""
@@ -363,7 +365,7 @@ export function TrajectoryView({
 
       {/* A container, so a list the open inspector narrows gives its durations' room to the
           summaries. */}
-      <div className="[container-type:inline-size]">
+      <div className="mt-1.5 [container-type:inline-size]">
         <MovingList ref={list} filter={filter}>
           <TrajectoryList
             items={planView.items}
