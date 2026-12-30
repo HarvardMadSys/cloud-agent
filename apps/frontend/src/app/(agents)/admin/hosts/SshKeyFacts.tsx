@@ -85,7 +85,6 @@ export function PublicKey({ name, value }: { name: string; value: string }) {
   );
 }
 
-/** The verified host keys saved on an SSH key, one line per known_hosts entry. */
 /** Saved host-key lines OpenSSH skips, such as a pasted key with a stray character. */
 function Unreadable({ count, none }: { count: number; none: boolean }) {
   const them = count === 1 ? 'it' : 'them';
@@ -98,6 +97,7 @@ function Unreadable({ count, none }: { count: number; none: boolean }) {
   );
 }
 
+/** The verified host keys saved on an SSH key, one line per known_hosts entry. */
 function HostKeys({ keys, unreadable }: { keys: ComputeHostKey[]; unreadable: number }) {
   if (!keys.length) {
     if (unreadable) return <Unreadable count={unreadable} none />;

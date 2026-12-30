@@ -268,7 +268,6 @@ export function useShownNames(values: (string | null | undefined)[]) {
   );
 }
 
-/** An erased account keeps the closed state, so erased is read first. */
 /** The line under a name that has no email or ID to put there. */
 function withoutEmail(account: AccountEntry | null | undefined, id: string, t: Translator): string {
   if (account) return t('adminAccounts.unnamed');
@@ -276,6 +275,7 @@ function withoutEmail(account: AccountEntry | null | undefined, id: string, t: T
   return failed.has(id) ? t('adminAccounts.mail.unread') : '\u00a0';
 }
 
+/** An erased account keeps the closed state, so erased is read first. */
 function stateOf(
   account: AccountEntry | null | undefined,
   gone: { deleted: boolean; erased: boolean },
