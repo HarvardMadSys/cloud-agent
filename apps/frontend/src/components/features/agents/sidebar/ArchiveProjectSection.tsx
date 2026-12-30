@@ -83,10 +83,10 @@ function ArchivedRow({
         className={`group min-w-0 basis-full rounded sm:flex-1 sm:basis-auto ${ARCHIVE_FOCUS}`}
         title={session.title}
       >
-        <h3 className="break-words text-xs font-normal text-gray-800 group-hover:underline sm:truncate dark:text-gray-100">
+        <h3 className="break-words text-xs font-normal text-foreground group-hover:underline sm:truncate">
           {session.title}
         </h3>
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-gray-500 dark:text-gray-400">
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted">
           <time dateTime={validDate ? session.archived_at! : undefined}>
             {validDate
               ? t('archive.archivedOn', { date: dates.format(date) })
@@ -203,7 +203,7 @@ function ArchivedRows({
       ) : null}
       {/* Reading further rows, which join under these. */}
       {loadingMore ? (
-        <p role="status" className="py-4 text-center text-xs text-gray-500 dark:text-gray-400">
+        <p role="status" className="py-4 text-center text-xs text-muted">
           {t('archive.loading')}
         </p>
       ) : null}
@@ -371,14 +371,14 @@ export function ArchiveProjectSection({
             aria-controls={collapsed ? undefined : pageId}
             title={projectTitle(project.repo, t, project.project_name)}
             onClick={() => setCollapsed(!collapsed)}
-            className={`flex w-full min-w-0 items-center gap-2 ui-press-wide rounded py-1 text-left text-xs font-medium text-gray-700 hover:text-foreground dark:text-gray-200 [@media(pointer:coarse)]:min-h-11 ${ARCHIVE_FOCUS}`}
+            className={`flex w-full min-w-0 items-center gap-2 ui-press-wide rounded py-1 text-left text-xs font-medium text-secondary hover:text-foreground [@media(pointer:coarse)]:min-h-11 ${ARCHIVE_FOCUS}`}
           >
             <DisclosureChevron open={!collapsed} className="text-muted" />
-            <FolderIcon className="text-gray-500 dark:text-gray-400" />
+            <FolderIcon className="text-muted" />
             <span className="truncate">{projectLabel(project.repo, t, project.project_name)}</span>
           </button>
         </h2>
-        <span className="ml-auto shrink-0 text-[12px] text-gray-500 dark:text-gray-400">
+        <span className="ml-auto shrink-0 text-[12px] text-muted">
           {t(project.count === 1 ? 'archive.countOne' : 'archive.count', { count: project.count })}
         </span>
         <ArchiveProjectMenu
@@ -393,7 +393,7 @@ export function ArchiveProjectSection({
         <div
           id={pageId}
           data-disclosure-body=""
-          className="ui-card relative divide-y divide-gray-100 px-3 sm:px-4 dark:divide-white/5"
+          className="ui-card relative divide-y divide-border/60 px-3 sm:px-4"
         >
           <ArchivedRows
             sessions={visible}

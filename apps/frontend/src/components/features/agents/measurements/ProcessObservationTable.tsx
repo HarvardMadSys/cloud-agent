@@ -74,9 +74,9 @@ export function ProcessObservationTable({
                 const program = facts.executable ?? process.name;
                 const start = formatDuration(Date.parse(process.started_at ?? '') - attemptStart);
                 return (
-                  <tr key={process.no} className="border-t border-gray-100 dark:border-white/5">
+                  <tr key={process.no} className="border-t border-border/60">
                     <td
-                      className="max-w-48 truncate py-1 pr-3 font-mono text-gray-700 dark:text-gray-300"
+                      className="max-w-48 truncate py-1 pr-3 font-mono text-secondary"
                       title={program ?? undefined}
                     >
                       {program}

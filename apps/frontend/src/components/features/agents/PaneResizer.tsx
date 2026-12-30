@@ -7,7 +7,7 @@ import type { ResizablePane } from './useResizablePane';
 export const PANE_SEAM_PX = 5;
 
 const SEAM = 'pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2';
-const SEAM_AT_REST = 'bg-gray-200 dark:bg-white/10';
+const SEAM_AT_REST = 'bg-border';
 
 /** The seam alone, where the panes cannot be resized yet. */
 export function PaneSeam({ className = '' }: { className?: string }): JSX.Element {
@@ -47,7 +47,7 @@ export function PaneResizer({
         className={`${SEAM} transition-colors ${
           pane.dragging
             ? 'bg-focus'
-            : `${SEAM_AT_REST} group-hover:bg-gray-400 dark:group-hover:bg-white/25 group-focus-visible:bg-focus`
+            : `${SEAM_AT_REST} group-hover:bg-border-strong group-focus-visible:bg-focus`
         }`}
       />
     </div>

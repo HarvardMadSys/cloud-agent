@@ -81,10 +81,11 @@ describe('inks on a tint', () => {
     expect(at('bg-teal-500/15 text-teal-700 dark:text-teal-300')).toEqual([
       'light: text-teal-700 on bg-teal-500/15 on surface-hover, 4.25:1',
     ]);
-    expect(at('bg-slate-500/10 text-muted dark:bg-slate-400/15')).toEqual([
-      'light: text-muted on bg-slate-500/10 on surface-muted, 4.42:1',
-      'light: text-muted on bg-slate-500/10 on surface-hover, 4.14:1',
-      'dark: text-muted on bg-slate-400/15 on surface-hover, 4.46:1',
+    expect(at('bg-slate-500/40 text-muted dark:bg-slate-400/50')).toEqual([
+      'dark: text-muted on bg-slate-400/50 on surface, 3.57:1',
+      'dark: text-muted on bg-slate-400/50 on surface-raised, 3.41:1',
+      'dark: text-muted on bg-slate-400/50 on surface-muted, 3.71:1',
+      'dark: text-muted on bg-slate-400/50 on surface-hover, 3.18:1',
     ]);
     expect(at('bg-gray-50/60 text-gray-500')).toEqual([]);
   });

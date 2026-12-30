@@ -361,18 +361,26 @@ async function openFromLaterPage(page: Page) {
 }
 const names = (page: Page) => page.getByRole('table', { name: 'People' }).getByRole('rowheader');
 
-test('Back from an account is at its row again, in a list of several pages', async ({ page }) => {
-  await deciding(page, 130);
-  const before = await openFromLaterPage(page);
-  const opened = page.getByRole('link', { name: 'Person u120', exact: true });
-  const again = page.waitForResponse((answer) => answer.url().includes('offset=100'));
-  await page.goBack();
-  await expect(opened).toBeFocused();
-  await again;
-  await expect(names(page)).toHaveCount(130);
-  await expect(opened).toBeFocused();
-  expect(Math.abs((await opened.boundingBox())!.y - before)).toBeLessThan(2);
-});
+for (const reloaded of [false, true])
+  test(`Back from an account${reloaded ? ' read anew' : ''} is at its row again, in a list of several pages`, async ({
+    page,
+  }) => {
+    await deciding(page, 130);
+    const before = await openFromLaterPage(page);
+    if (reloaded) {
+      // The tab has none of the list's pages any more, as after a change to the account.
+      await page.reload();
+      await expect(backToUsers(page)).toBeVisible();
+    }
+    const opened = page.getByRole('link', { name: 'Person u120', exact: true });
+    const again = page.waitForResponse((answer) => answer.url().includes('offset=100'));
+    await page.goBack();
+    await expect(opened).toBeFocused();
+    await again;
+    await expect(names(page)).toHaveCount(130);
+    await expect(opened).toBeFocused();
+    expect(Math.abs((await opened.boundingBox())!.y - before)).toBeLessThan(2);
+  });
 
 for (const [way, back] of [
   ['Back', (page: Page) => page.goBack()],

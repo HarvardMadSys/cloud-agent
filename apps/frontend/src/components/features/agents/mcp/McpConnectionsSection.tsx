@@ -421,7 +421,7 @@ export function McpConnectionsSection({
         }
       >
         {notices.length ? (
-          <p role="status" className="mt-3 break-words text-[13px] leading-5 text-foreground/80">
+          <p role="status" className="mt-3 break-words text-[13px] leading-5 text-secondary">
             {notices.map((said) => said(t)).join(' ')}
           </p>
         ) : null}

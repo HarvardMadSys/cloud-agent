@@ -99,12 +99,12 @@ export function SshCheckDialog({
   }
   return (
     <DialogFrame {...frame}>
-      <div className="space-y-5 text-sm text-gray-700 dark:text-gray-200">
+      <div className="space-y-5 text-sm text-secondary">
         <section>
           <h3 className="font-medium">{t('ssh.stepInstall', { user: server.username })}</h3>
           {rotating ? <p className="mt-1 text-xs text-secondary">{t('ssh.rotateHint')}</p> : null}
           <div className="mt-2 flex items-start gap-2">
-            <code className="min-w-0 flex-1 break-all rounded-lg bg-gray-50 px-3 py-2 font-mono text-xs text-gray-800 dark:bg-white/5 dark:text-gray-200">
+            <code className="min-w-0 flex-1 break-all rounded-lg bg-surface-hover/60 px-3 py-2 font-mono text-xs text-foreground">
               {command}
             </code>
             <CopyButton
@@ -151,7 +151,7 @@ export function SshCheckDialog({
             {server.scan ? (
               <section>
                 <h3 className="font-medium">{t('ssh.stepConfirm')}</h3>
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                <p className="mt-1 text-xs text-muted">
                   {t('ssh.addressFound', { address: server.scan.address })}
                 </p>
                 <fieldset className="mt-2 space-y-2" disabled={busy !== false}>

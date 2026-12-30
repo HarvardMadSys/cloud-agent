@@ -7,7 +7,7 @@ export const LANE_TONE = {
   input: 'bg-context-user',
   model: 'bg-context-reasoning',
   tools: 'bg-context-tool-results',
-  other: 'bg-gray-300 dark:bg-gray-600',
+  other: 'bg-data-idle',
 } as const;
 
 /** The swatch beside a time breakdown number: the lane its time is spent on. */

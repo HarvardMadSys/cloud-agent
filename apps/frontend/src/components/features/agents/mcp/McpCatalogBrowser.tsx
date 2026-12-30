@@ -139,7 +139,7 @@ export function McpCatalogBrowser({
           <span>{selected.label}</span>
         </h3>
         <p className="mt-1 break-all text-xs text-secondary">{selected.name}</p>
-        <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">{selected.description}</p>
+        <p className="mt-2 text-sm text-secondary">{selected.description}</p>
         <a
           href={`https://registry.modelcontextprotocol.io/?q=${encodeURIComponent(selected.name)}`}
           target="_blank"
@@ -204,9 +204,7 @@ export function McpCatalogBrowser({
             />
           </div>
         ) : (
-          <p className="mt-4 text-sm text-gray-600 dark:text-gray-400">
-            {t('mcpAdd.directory.moreSetup')}
-          </p>
+          <p className="mt-4 text-sm text-secondary">{t('mcpAdd.directory.moreSetup')}</p>
         )}
       </div>
     );
@@ -215,10 +213,7 @@ export function McpCatalogBrowser({
   const available = Boolean(data?.synced_at);
   return (
     <div>
-      <label
-        htmlFor={searchId}
-        className="mb-2 block text-xs font-medium text-gray-700 dark:text-gray-300"
-      >
+      <label htmlFor={searchId} className="mb-2 block text-xs font-medium text-secondary">
         {t('mcpAdd.directory.search')}
       </label>
       <SearchField
@@ -288,7 +283,7 @@ export function McpCatalogBrowser({
                   setOption(0);
                   setUseToken(false);
                 }}
-                className="flex min-w-0 flex-col items-start rounded-xl border border-gray-200 p-4 text-left hover:bg-gray-50 dark:border-white/10 dark:hover:bg-white/5"
+                className="flex min-w-0 flex-col items-start rounded-xl border border-border p-4 text-left hover:bg-surface-hover/60"
               >
                 <span className="flex items-center gap-3 text-sm font-semibold text-foreground">
                   <McpServerIcon name={entry.name} label={entry.label} iconUrl={entry.icon_url} />
@@ -301,7 +296,7 @@ export function McpCatalogBrowser({
                   {entry.description}
                 </span>
                 {!entry.configurations.length ? (
-                  <span className="mt-2 block text-[12px] text-gray-500 dark:text-gray-400">
+                  <span className="mt-2 block text-[12px] text-muted">
                     {t('mcpAdd.directory.needsSetup')}
                   </span>
                 ) : null}

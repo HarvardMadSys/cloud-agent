@@ -10,14 +10,16 @@
      * and placeholders.
      */
     --ui-foreground: 24 24 27;
-    --ui-ink-secondary: 63 63 70;
-    --ui-muted: 107 107 116;
+    --ui-ink-secondary: 48 48 53;
+    --ui-muted: 73 73 82;
     /* The agent's reasoning, set apart from its replies by a cooler ink: the
-       text (6.4:1 on the surface), its label under the pointer, and the rule
+       text (8.7:1 on the surface), its label under the pointer, and the rule
        down the side of an open one. */
-    --ui-reasoning: 92 92 124;
-    --ui-reasoning-strong: 55 55 82;
+    --ui-reasoning: 72 72 106;
+    --ui-reasoning-strong: 46 46 74;
     --ui-reasoning-rule: 221 221 234;
+    --ui-tile: 255 255 255;
+    --ui-tile-ink: 63 63 70;
     --ui-border: 228 228 231;
     --ui-border-strong: 161 161 170;
     --ui-border-control: 212 212 216;
@@ -111,11 +113,12 @@
     --ui-surface-muted: 19 19 22;
     --ui-surface-hover: 39 39 44;
     --ui-foreground: 244 244 245;
-    --ui-ink-secondary: 204 204 210;
-    --ui-muted: 161 161 170;
-    --ui-reasoning: 170 170 200;
-    --ui-reasoning-strong: 208 208 230;
+    --ui-ink-secondary: 219 219 225;
+    --ui-muted: 190 190 198;
+    --ui-reasoning: 190 190 216;
+    --ui-reasoning-strong: 216 216 236;
     --ui-reasoning-rule: 58 58 78;
+    --ui-tile: 244 244 245;
     --ui-border: 48 48 54;
     --ui-border-strong: 113 113 122;
     --ui-border-control: 63 63 70;

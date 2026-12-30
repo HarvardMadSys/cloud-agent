@@ -74,7 +74,7 @@ export function OverviewGrid({ ticks, window }: { ticks: AxisTick[]; window: Dom
         <span
           key={tick.at}
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 w-px bg-gray-100 dark:bg-white/[0.06]"
+          className="pointer-events-none absolute inset-y-0 w-px bg-surface-hover"
           style={{ left: `${fractionIn(window, tick.at) * 100}%` }}
         />
       ))}
@@ -139,7 +139,7 @@ export function BreakMarkers({ model }: { model: TimelineModel }) {
             />
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 z-[5] w-[5px] -translate-x-1/2 border-x border-dashed border-gray-400 bg-white dark:border-gray-500 dark:bg-gray-900"
+              className="pointer-events-none absolute inset-y-0 z-[5] w-[5px] -translate-x-1/2 border-x border-dashed border-border-strong bg-surface"
               style={{ left }}
             />
           </Fragment>

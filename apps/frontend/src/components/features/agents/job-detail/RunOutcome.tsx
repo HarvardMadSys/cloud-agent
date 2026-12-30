@@ -67,9 +67,7 @@ function RunGuidance({
   const t = useT();
   const lost = lostContextCause(job, laterTurn);
   if (lost) {
-    return (
-      <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">{t(LOST_SESSION_NOTES[lost])}</p>
-    );
+    return <p className="mt-1 text-xs text-secondary">{t(LOST_SESSION_NOTES[lost])}</p>;
   }
   // Stopped before a host took it, so there is nothing to continue from.
   if (job.state === 'cancelled' && !started) {
@@ -298,10 +296,10 @@ function SignInRequiredCard({
   const starting = signIn.waiting || (job.turnNo === 1 && refusal === null);
   const failedTitle = refusal === null ? 'subscription.failedTitle' : 'subscription.refusedTitle';
   return (
-    <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
+    <div className="mt-6 rounded-xl border border-border bg-surface-muted px-4 py-3">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
+          <p className="text-sm font-medium text-foreground">
             {t(starting ? 'subscription.startTitle' : failedTitle, {
               agent: signIn.agent,
               account: signIn.account,
@@ -403,9 +401,9 @@ function StoppedCard({
   const started =
     workspaceStarted(job) || Boolean(left?.events.some((event) => event.kind === 'tool_use'));
   return (
-    <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3 [container-type:inline-size]">
+    <div className="mt-6 rounded-xl border border-border bg-surface-muted px-4 py-3 [container-type:inline-size]">
       <div className="flex items-center gap-1">
-        <p className="text-sm font-medium text-gray-900 dark:text-gray-50">{title}</p>
+        <p className="text-sm font-medium text-foreground">{title}</p>
         <CardAbout name={title} edits={edits} changes={changes} />
       </div>
       {runNote ? (

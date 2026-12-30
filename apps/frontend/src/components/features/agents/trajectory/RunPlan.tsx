@@ -46,7 +46,7 @@ export function PlanChecklist({
     <div
       data-list-row=""
       data-run-checklist=""
-      className={`border-b border-gray-100 px-3 py-2 text-[12px] dark:border-white/5 ${tone}`}
+      className={`border-b border-border/60 px-3 py-2 text-[12px] ${tone}`}
     >
       <p className="font-medium text-foreground">
         {t('composer.todos')}
@@ -70,7 +70,7 @@ export function PlanChecklist({
               >
                 {status?.mark ?? '–'}
               </span>
-              <span className="min-w-0 break-words text-gray-700 dark:text-gray-300">
+              <span className="min-w-0 break-words text-secondary">
                 <InlineCode text={todoName(t, { id: task.id, subject })} />
                 <span className="sr-only">
                   {': '}
@@ -124,7 +124,7 @@ export function RunOutcomeCard({
       aria-label={t('trajectory.outcomeCard.region')}
       data-list-row=""
       data-run-outcome={job.id}
-      className={`border-b border-gray-100 px-3 py-2.5 text-[12px] last:border-b-0 dark:border-white/5 ${tone}`}
+      className={`border-b border-border/60 px-3 py-2.5 text-[12px] last:border-b-0 ${tone}`}
     >
       <p className={`font-medium ${OUTCOME_TONE[outcome]}`}>
         {t(`trajectory.label.${OUTCOME_LABEL[outcome]}`)}
@@ -142,7 +142,7 @@ export function RunOutcomeCard({
             <button
               type="button"
               onClick={() => onSelectStep(message.step.key)}
-              className="ui-focus-ring shrink-0 rounded px-1.5 py-0.5 text-secondary ui-press hover:bg-gray-100 hover:text-foreground dark:hover:bg-white/10"
+              className="ui-focus-ring shrink-0 rounded px-1.5 py-0.5 text-secondary ui-press hover:bg-surface-hover hover:text-foreground"
             >
               {t('trajectory.outcomeCard.openStep')}
             </button>
