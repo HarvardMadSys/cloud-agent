@@ -147,7 +147,6 @@ export const accountAdminEn = english({
   'adminAccounts.done.revokeAdmin': '{label} is no longer an administrator',
   'adminAccounts.done.delete': 'Closed the account of {label}',
   'adminAccounts.done.resume': 'Reopened the account of {label}',
-  'adminAccounts.heading.notes': 'Notes',
   'adminAccounts.heading.account': 'Account',
   'adminAccounts.heading.history': 'History',
   'adminAccounts.many.approve': 'Approve',
@@ -174,10 +173,6 @@ export const accountAdminEn = english({
   'adminAccounts.lost.now': 'The answer was lost. {label} is now: {state}.',
   'adminAccounts.lost.unread':
     'The answer was lost, and the account cannot be read. It may have been done.',
-  'adminAccounts.leave.title': 'Leave without saving?',
-  'adminAccounts.leave.unsaved': 'Not saved: {parts}.',
-  'adminAccounts.leave.stay': 'Stay',
-  'adminAccounts.leave.leave': 'Leave',
 
   'adminAccounts.erase.title': 'Erase permanently',
   'adminAccounts.erase.explain':
@@ -232,19 +227,6 @@ export const accountAdminEn = english({
   'adminAccounts.credentials.offHint':
     'Not used while off: the account turned it off, or this deployment no longer keeps sign-ins for this agent.',
 
-  'adminAccounts.notes.note': 'Administrator note (never shown to the account)',
-  'adminAccounts.notes.message': 'Message shown when a suspended account signs in',
-  'adminAccounts.notes.save': 'Save notes',
-  'adminAccounts.runningTurns.label': 'Running turns limit',
-  'adminAccounts.runningTurns.about':
-    'Turns over the limit wait in the queue. A lower limit stops no running turn.',
-  'adminAccounts.runningTurns.default': 'Use the default ({limit})',
-  'adminAccounts.runningTurns.defaultUnlimited': 'Use the default (no limit)',
-  'adminAccounts.runningTurns.unlimited': 'No limit for this account',
-  'adminAccounts.runningTurns.limited': 'A limit for this account',
-  'adminAccounts.runningTurns.limit': 'Limit',
-  'adminAccounts.runningTurns.range': 'Enter a whole number from 1 to {max}.',
-  'adminAccounts.runningTurns.save': 'Save limit',
   'adminAccounts.history.show': 'Show sign-in history',
   'adminAccounts.history.audit': 'Audit log',
   'adminAccounts.history.by': 'by',
