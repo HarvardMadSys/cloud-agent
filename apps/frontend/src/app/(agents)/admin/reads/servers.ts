@@ -55,10 +55,10 @@ export const autoScaling = adminKept('auto-scaling', async (signal) =>
   answeredNow(await getCloudLabAutoscaling(signal)),
 );
 export const computeOperations = adminKept('operations', () => getComputeOperations());
-/** A reading may arrive up to 90 seconds after it was taken, so the newest minutes are read again. */
+/** A reading may arrive up to 90 seconds after it was taken: the newest minutes are read again. */
 const LATE_READINGS_MS = 5 * 60_000;
 
-/** The curve up to now, from the one read before: a day has 1,441 points, and one is new a minute. */
+/** The curve up to now, from the one read before: a day has 1,441 points, one new each minute. */
 async function curveUpToNow(
   last: AgentHostCapacityHistory,
   signal: AbortSignal,
