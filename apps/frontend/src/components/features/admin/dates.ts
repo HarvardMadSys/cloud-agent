@@ -1,6 +1,6 @@
 // How the admin pages say a day and a time: `28 Dec 2026, 23:46` for a moment, `Yesterday, 22:10`
-// for one in a list, `28 Dec` for a day. All are the reader's own, except where a function says UTC.
-// None is in the browser's language: English, or `locale` on a page that follows the
+// for one in a list, `28 Dec` for a day. All are the reader's own, except where a function says
+// UTC. None is in the browser's language: English, or `locale` on a page that follows the
 // administrator's.
 
 import type { Locale } from '@/lib/i18n/locales';

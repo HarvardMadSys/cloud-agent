@@ -3,7 +3,7 @@
 // in HybridInference's user detail.
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
-import { useLocale } from '@/components/providers/LocaleProvider';
+import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { listLoginEvents, purgeLoginEvents, type LoginEvent } from '@/lib/api/accountAdmin';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
@@ -53,7 +53,7 @@ function attemptLine(t: Translator, event: LoginEvent): string {
 }
 
 export function SignInHistory({ account }: { account: AccountEntry }) {
-  const { locale, t } = useLocale();
+  const t = useT();
   const accountId = account.id;
   const [events, setEvents] = useState<LoginEvent[] | null>(null);
   const reading = useAction();

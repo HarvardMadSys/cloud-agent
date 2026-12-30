@@ -354,10 +354,14 @@ test.describe('days typed into the fields', () => {
     await field(page, 'To').focus();
     await page.keyboard.press('ArrowRight');
     await page.keyboard.type('02');
-    await expect(page.getByText('From is after To. Showing Feb 10 – Feb 18.')).toBeVisible();
+    await expect(
+      page.getByText(/^From is after To\. Showing 10 Feb( 2026)? to 18 Feb( 2026)?\.$/),
+    ).toBeVisible();
     await expect(field(page, 'To')).toHaveValue('2026-02-02');
     await page.keyboard.type('2036');
-    await expect(page.getByText(/^To is after today, .* Showing Feb 10 – Feb 18\.$/)).toBeVisible();
+    await expect(
+      page.getByText(/^To is after today, .* Showing 10 Feb( 2026)? to 18 Feb( 2026)?\.$/),
+    ).toBeVisible();
     await expect(field(page, 'To')).toHaveValue('2036-02-02');
     await expect(field(page, 'From')).toHaveValue('2026-02-10');
     await expect(page).toHaveURL(/since=2026-02-10.*until=2026-02-19/);
