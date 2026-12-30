@@ -309,34 +309,42 @@ async function manyWaiting(page: Page, count: number, left: (id: string) => bool
   return all;
 }
 
-test('Back from an account is at its row again, in a list of several pages', async ({ page }) => {
-  await asAdministrator(page, []);
-  const all = await manyWaiting(page, 130);
-  await page.route('**/api/v1/admin/accounts/u120', (route) => route.fulfill({ json: all[119] }));
-  await page.route('**/api/v1/admin/accounts/u120/credentials', (route) =>
-    route.fulfill({ json: { credentials: [] } }),
-  );
-  const names = page.getByRole('table', { name: 'People' }).getByRole('rowheader');
-  await page.goto('/admin/users?status=pending');
-  for (const count of [100, 130]) {
-    await page.getByRole('button', { name: 'Show more' }).click();
-    await expect(names).toHaveCount(count);
-  }
-  const opened = page.getByRole('link', { name: 'Person u120', exact: true });
-  await opened.scrollIntoViewIfNeeded();
-  const before = (await opened.boundingBox())!.y;
-  await opened.click();
-  await expect(page).toHaveURL(/\/admin\/users\/u120/);
-  await expect(page.getByRole('link', { name: 'Back to users' })).toBeVisible();
+for (const reloaded of [false, true])
+  test(`Back from an account${reloaded ? ' read anew' : ''} is at its row again, in a list of several pages`, async ({
+    page,
+  }) => {
+    await asAdministrator(page, []);
+    const all = await manyWaiting(page, 130);
+    await page.route('**/api/v1/admin/accounts/u120', (route) => route.fulfill({ json: all[119] }));
+    await page.route('**/api/v1/admin/accounts/u120/credentials', (route) =>
+      route.fulfill({ json: { credentials: [] } }),
+    );
+    const names = page.getByRole('table', { name: 'People' }).getByRole('rowheader');
+    await page.goto('/admin/users?status=pending');
+    for (const count of [100, 130]) {
+      await page.getByRole('button', { name: 'Show more' }).click();
+      await expect(names).toHaveCount(count);
+    }
+    const opened = page.getByRole('link', { name: 'Person u120', exact: true });
+    await opened.scrollIntoViewIfNeeded();
+    const before = (await opened.boundingBox())!.y;
+    await opened.click();
+    await expect(page).toHaveURL(/\/admin\/users\/u120/);
+    await expect(page.getByRole('link', { name: 'Back to users' })).toBeVisible();
+    if (reloaded) {
+      // The tab has none of the list's pages any more, as after a change to the account.
+      await page.reload();
+      await expect(page.getByRole('link', { name: 'Back to users' })).toBeVisible();
+    }
 
-  const again = page.waitForResponse((answer) => answer.url().includes('offset=100'));
-  await page.goBack();
-  await expect(opened).toBeFocused();
-  await again;
-  await expect(names).toHaveCount(130);
-  await expect(opened).toBeFocused();
-  expect(Math.abs((await opened.boundingBox())!.y - before)).toBeLessThan(2);
-});
+    const again = page.waitForResponse((answer) => answer.url().includes('offset=100'));
+    await page.goBack();
+    await expect(opened).toBeFocused();
+    await again;
+    await expect(names).toHaveCount(130);
+    await expect(opened).toBeFocused();
+    expect(Math.abs((await opened.boundingBox())!.y - before)).toBeLessThan(2);
+  });
 
 test('leaving while applications are decided stops after the one that is out', async ({ page }) => {
   await asAdministrator(page, []);
