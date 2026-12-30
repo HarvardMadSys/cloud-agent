@@ -12,7 +12,7 @@ committed (``cloud_agent.ports.change_wakes``).
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from cloud_agent.domain.span_sizes import SpanSizes
 from cloud_agent.storage._sql.attempt_totals import keep_totals
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from datetime import datetime
 
-    from cloud_agent_shared.trajectory.records import Record
+    from cloud_agent_shared.trajectory.records import End, Note, Open, Record
 
 #: The fields of a span, each a column of its name.
 _SPAN_COLUMNS: Final = {
@@ -120,30 +120,41 @@ _SPANS_SQL = f"""
 """
 
 
+class Change(NamedTuple):
+    """What one record did to its span."""
+
+    before: Span | None
+    record: Open | Note | End
+    after: Span
+
+
 async def append_records(
     conn: Any, attempt_id: int, records: Sequence[Record], *, sum_up: bool = True
-) -> None:
+) -> list[Change]:
     """Add ``records`` to the attempt's log, in order, and to its spans.
+
+    Returns what each of them did, but for those that grow a text.
 
     The caller holds the attempt's row lock, as every writer of its log must. Records that only
     grow texts, which most are, cost one statement and touch no span. What an attempt that is over
     adds up to is kept with them, unless the caller has more records and does so after the last.
     """
     if not records:
-        return
+        return []
     named = sorted({record.no for record in records if not isinstance(record, Grow)})
     rows = await conn.fetch(
         _APPEND_SQL, attempt_id, *zip(*map(_columns, records), strict=True), named
     )
     if not named:
-        return
+        return []
     held = {row["no"]: span_of_row(row) for row in rows if row["no"] is not None}
-    spans, sizes = dict(held), SpanSizes()
+    spans, sizes, changes = dict(held), SpanSizes(), list[Change]()
     for position, record in enumerate(records, rows[0]["seq"] + 1):
         if not isinstance(record, Grow):
             before = spans.get(record.no)
             spans[record.no] = after = apply(before, record, position)
             sizes.add(before, record, after)
+            changes.append(Change(before, record, after))
     changed = [span for no, span in spans.items() if span != held.get(no)]
     if changed:
         if sizes.grown:
@@ -160,6 +171,7 @@ async def append_records(
         )
         if sum_up and rows[0]["over"]:
             await keep_totals(conn, attempt_id)
+    return changes
 
 
 async def _measure_grown(conn: Any, attempt_id: int, sizes: SpanSizes) -> None:

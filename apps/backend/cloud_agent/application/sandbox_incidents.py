@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.domain.notices import sandbox_incident
 from cloud_agent.logging_utils import get_logger
 from cloud_agent_shared.sandbox_incidents import (
     DROPPED_KIND,
@@ -24,6 +25,7 @@ from cloud_agent_shared.sandbox_incidents import (
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from cloud_agent.domain.notices import Notice
     from cloud_agent.schemas.hosts import RetainedSandboxBeat
     from cloud_agent.storage.assembly import Storage
 
@@ -56,23 +58,21 @@ def _row(incident: SandboxIncident) -> dict[str, Any]:
     if incident.thread_id is not None:
         details["thread_id"] = incident.thread_id
     row: dict[str, Any] = {"event_type": f"incident.{incident.kind}", "details": details}
-    payload = _notice(row)
-    if payload is not None:
-        row["notice"] = {"payload": payload, "thread_id": incident.thread_id}
+    notice = _notice(row)
+    if notice is not None:
+        row["notice"] = {"notice": notice, "thread_id": incident.thread_id}
     return row
 
 
-def _notice(row: dict[str, Any]) -> dict[str, Any] | None:
-    """The ``lifecycle`` payload the chat shows for one stored row, if it shows one."""
+def _notice(row: dict[str, Any]) -> Notice | None:
+    """What the chat shows for one stored row, if it shows something."""
     kind = row["event_type"].removeprefix("incident.")
     if kind not in KINDS_SHOWN_TO_USER:
         return None  # a summary of repeats, a drop count, or one nobody is shown
     details = row["details"]
-    notice: dict[str, Any] = {"phase": "sandbox_incident", "incident": kind}
     if kind == "mcp_server_failed":
-        notice["alias"] = details.get("alias")
-        notice["server_phase"] = details.get("phase")
-    return notice
+        return sandbox_incident(kind, alias=details.get("alias"), server_phase=details.get("phase"))
+    return sandbox_incident(kind)
 
 
 async def record_heartbeat_incidents(
@@ -206,8 +206,7 @@ async def _show_unsaved(store: Storage, claim: Mapping[str, Any]) -> None:
     await store.sandbox_incidents.show_in_attempt(
         attempt_id=int(claim["attempt_id"]),
         lease_generation=int(claim["lease_generation"]),
-        job_id=str(claim["id"]),
-        payload={"phase": "sandbox_incident", "incident": kind},
+        notice=sandbox_incident(kind),
     )
 
 
