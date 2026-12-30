@@ -18,6 +18,7 @@ const NOTHING_KNOWN: OwnerQueueStatus = {
   waits_for_removed_server: false,
   waits_for_disk_space: false,
   waits_for_sandbox_storage: false,
+  waits_for_server_slot: false,
   sandbox_restore_failed: false,
 };
 
@@ -48,6 +49,12 @@ function stallOf(status: OwnerQueueStatus): QueueStall | null {
   return status.waits_for_disk_space ? 'disk_full' : null;
 }
 
+/** What the turn waits for when nothing is wrong: a turn to end, or its place in the queue. */
+function waitingText(status: OwnerQueueStatus) {
+  if (status.at_running_turn_cap) return 'jobPage.waitingForOwnTasks';
+  return status.waits_for_server_slot ? 'jobPage.waitingForServerSlot' : 'jobPage.waitingToStart';
+}
+
 /**
  * The queued turn's "Waiting to start" line, with the reason when there is one. Only what an
  * administrator has to put right is a warning.
@@ -60,9 +67,5 @@ export function QueueWaitNotice({ jobId, waiting }: { jobId: string; waiting: bo
   // A new task would wait too while nothing starts, and while the owner is at their own limit.
   const elsewhere = !status.stalled && !status.at_running_turn_cap;
   if (stall) return <DeferredQueueStallNotice stall={stall} elsewhere={elsewhere} />;
-  return (
-    <WaitingLine>
-      {t(status.at_running_turn_cap ? 'jobPage.waitingForOwnTasks' : 'jobPage.waitingToStart')}
-    </WaitingLine>
-  );
+  return <WaitingLine>{t(waitingText(status))}</WaitingLine>;
 }

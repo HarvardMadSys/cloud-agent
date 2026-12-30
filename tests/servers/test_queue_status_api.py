@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock
@@ -13,9 +14,11 @@ import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
 from tests.support.storage import partial_storage
+from tests.unit.test_turn_wait import ITS_OWN, LATER_TURN
 
 from cloud_agent.api import queue_status
 from cloud_agent.api.deps import get_owner_directory, get_storage, verify_admin_access
+from cloud_agent.application import turn_wait
 from cloud_agent.deployment import operational_health as health
 from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.turn_endings import Tries, wait_before_retry
@@ -36,6 +39,7 @@ _STARTING = {
     "waits_for_removed_server": False,
     "waits_for_disk_space": False,
     "waits_for_sandbox_storage": False,
+    "waits_for_server_slot": False,
     "sandbox_restore_failed": False,
 }
 
@@ -118,6 +122,7 @@ async def test_an_empty_signing_key_is_named_to_the_admin_only(app, monkeypatch)
         "waits_for_removed_server": False,
         "waits_for_disk_space": False,
         "waits_for_sandbox_storage": False,
+        "waits_for_server_slot": False,
         "sandbox_restore_failed": False,
     }
     admin = (await _get(app, ADMIN_PATH)).json()
@@ -181,6 +186,7 @@ async def test_an_owner_at_the_cap_is_told_so_and_another_owner_is_not(app):
             "waits_for_removed_server": False,
             "waits_for_disk_space": False,
             "waits_for_sandbox_storage": False,
+            "waits_for_server_slot": False,
             "sandbox_restore_failed": False,
         }
     assert app.state.host_pool.queue_health.await_count == 1
@@ -219,6 +225,7 @@ async def test_a_stall_of_the_deployment_is_the_reason_given_at_the_cap(app):
         "waits_for_removed_server": False,
         "waits_for_disk_space": False,
         "waits_for_sandbox_storage": False,
+        "waits_for_server_slot": False,
         "sandbox_restore_failed": False,
     }
     app.state.at_cap.assert_not_awaited()
@@ -278,6 +285,7 @@ async def test_a_turn_handed_back_long_ago_waits_for_the_cap_alone(app, age_s, w
         "waits_for_removed_server": False,
         "waits_for_disk_space": waits,
         "waits_for_sandbox_storage": False,
+        "waits_for_server_slot": False,
         "sandbox_restore_failed": False,
     }
 
@@ -373,6 +381,42 @@ async def test_a_turn_whose_server_takes_none_until_its_update_says_so(app, monk
     app.state.owns_job.return_value = False
     assert (await _get(app, asked)).json()["waits_for_server_update"] is False
     refuses.assert_called_once()
+
+
+async def test_a_turn_whose_own_server_is_full_says_so_without_naming_it(app, monkeypatch):
+    pool = app.state.host_pool
+    full = replace(ITS_OWN, slots_used=4, slots=4)
+    turn = replace(LATER_TURN, user_id="owner-1", sandbox_id="asbx_1", servers=[full])
+    pool.hosts_waited_for.return_value = [{"host": full.host}]
+    pool.waiting_turn = AsyncMock(return_value=turn)
+    monkeypatch.setattr(turn_wait, "integer_setting", lambda _key: 0)
+    asked = f"{OWNER_PATH}?job_id=ajob_1"
+
+    assert (await _get(app, asked)).json() == {**_STARTING, "waits_for_server_slot": True}
+    # Not once it has a free slot, of another owner's turn, or when the read fails.
+    pool.waiting_turn.return_value = replace(turn, servers=[replace(full, slots_used=3)])
+    assert (await _get(app, asked)).json() == _STARTING
+    pool.waiting_turn.return_value = replace(turn, user_id="owner-2")
+    assert (await _get(app, asked)).json() == _STARTING
+    pool.waiting_turn.side_effect = RuntimeError("database down")
+    assert (await _get(app, asked)).json() == _STARTING
+
+
+async def test_a_full_server_is_asked_about_only_where_it_would_be_the_reason(app, monkeypatch):
+    pool = app.state.host_pool
+    pool.waiting_turn = AsyncMock()
+    asked = f"{OWNER_PATH}?job_id=ajob_1"
+    # Several servers may take the turn.
+    assert (await _get(app, asked)).json() == _STARTING
+
+    pool.hosts_waited_for.return_value = [{"host": "runner-a"}]
+    with monkeypatch.context() as patch:
+        patch.setattr(queue_status, "lately_refused_our_credential", lambda _host: True)
+        assert (await _get(app, asked)).json() == {**_STARTING, "waits_for_server_update": True}
+    app.state.saved["turns.max_running_per_user"] = 1
+    app.state.at_cap.return_value = True
+    assert (await _get(app, asked)).json() == {**_STARTING, "at_running_turn_cap": True}
+    pool.waiting_turn.assert_not_awaited()
 
 
 async def test_the_update_is_said_also_while_no_turn_starts_anywhere(app, monkeypatch):

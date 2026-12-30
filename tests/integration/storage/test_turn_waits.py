@@ -25,6 +25,7 @@ from tests.support.sandbox_restores import (
     settled_stopped_group,
 )
 
+from cloud_agent.application.turn_wait import its_server_is_full
 from cloud_agent.domain.turn_wait import why_turn_waits
 from cloud_agent_shared.sandbox_restore import RESTORE_FAILED_RELEASE_REASON
 from cloud_agent_shared.shared_protocol import (
@@ -119,7 +120,12 @@ async def test_a_chat_waits_for_its_own_server(job_pool, job_store: Storage, cau
     message = await _message(job_pool, job)
     happens, ends = _OF_ITS_SERVER[cause]
 
+    async def told_that_it_is_full(user_id: str) -> bool:
+        return await its_server_is_full(job_store, job_id=message["id"], user_id=user_id)
+
     await _sql(job_pool, happens)
+    assert await told_that_it_is_full(message["user_id"]) is (cause == "server_full")
+    assert not await told_that_it_is_full("someone-else")
     said = {"cause": cause}
     if cause == "sandbox_busy":
         said |= {"sandbox_id": SANDBOX}
@@ -133,6 +139,7 @@ async def test_a_chat_waits_for_its_own_server(job_pool, job_store: Storage, cau
 
     await _sql(job_pool, ends)
     assert await _wait(job_store, message) == {"cause": "unknown"}
+    assert not await told_that_it_is_full(message["user_id"])
     claim = await claim_on_host(job_store, "runner-a", RESTORE_HOST)
     assert claim is not None and claim["id"] == message["id"]
 
