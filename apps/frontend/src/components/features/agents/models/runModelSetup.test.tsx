@@ -66,7 +66,7 @@ const models = (...states: ('waiting' | 'checking' | 'checked')[]) =>
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 const bar = () => screen.getByRole('progressbar');
 
-it('says each step, says when the first model is ready, and goes once it is done', async () => {
+it('says each step and when the first model is ready, and goes once it is done', async () => {
   const { answer, tell } = start();
   expect(screen.getByRole('status')).toHaveTextContent('Setting up your models');
   expect(bar()).toHaveAttribute('aria-valuetext', 'Creating your account');
