@@ -80,7 +80,7 @@ CONTROL PLANE  cloud_agent/
 HOST  cloud_agent_host/
   programs      archive_relay  candidate_check  claimed_job  cli_versions
                 control_plane_answers  control_plane_client  ephemeral_sign_in  event_sender
-                manager_api  question_change_signals  runner  sandbox_manager
+                manager_api  owner_errors  question_change_signals  runner  sandbox_manager
                 sandbox_manager_client  service  source_prefetch  source_preparation
                 terminal_session  turn  turn_log
   supervisor    archive  member_manifest  supervisor

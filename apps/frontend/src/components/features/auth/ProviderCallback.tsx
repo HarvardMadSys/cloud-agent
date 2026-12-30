@@ -30,6 +30,7 @@ const REFUSALS: Readonly<Record<string, TranslationKey>> = {
   provider_not_linked_here: 'providerSignIn.notLinkedHere',
   provider_identity_linked: 'providerSignIn.identityLinked',
   provider_identity_in_use: 'providerSignIn.identityInUse',
+  provider_identity_not_accepted: 'providerSignIn.identityNotAccepted',
   provider_identity_out_of_use: 'providerSignIn.identityOutOfUse',
   provider_already_linked: 'providerSignIn.alreadyLinked',
   account_changed: 'providerSignIn.accountChanged',

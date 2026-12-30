@@ -18,7 +18,10 @@ from cloud_agent.sandbox_manager.sandbox_commands import open_terminal
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.action_receipts import ActionReceipts
 from cloud_agent_host.container.sandbox import SandboxError, SandboxProcess
-from cloud_agent_host.environment.environment_preparation import EnvironmentPreparation
+from cloud_agent_host.environment.environment_preparation import (
+    EnvironmentPreparation,
+    EnvironmentStepFailed,
+)
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
 from cloud_agent_host.service import environment_tests
 from cloud_agent_shared.contract.manager_environment import PREPARE_ENVIRONMENT
@@ -30,6 +33,7 @@ from cloud_agent_shared.environment import (
     merge_variables,
     parse_env,
 )
+from cloud_agent_shared.errors import SourceRefused
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 
@@ -663,6 +667,52 @@ def _run_a_chatty_step(monkeypatch, tmp_path, phase, *, answer):
     worker.close()
     assert [(step["phase"], step["state"]) for step in accepted[0]["steps"]] == [(phase, "running")]
     return reports[-1]
+
+
+def _outcome_of(monkeypatch, tmp_path, error: Exception) -> str:
+    """What the owner reads of a run whose preparation raised ``error``."""
+
+    def prepare(callback, cancel):
+        raise error
+
+    worker, _, reports = _environment_worker(monkeypatch, tmp_path, prepare, 200)
+    worker.poll("credential", settings={})
+    worker._thread.join(20)
+    worker.close()
+    assert reports[-1]["state"] == "failed"
+    return reports[-1]["detail"]
+
+
+_FROM_DOCKER = "Error response from daemon: mkdir /var/lib/docker/overlay2/ab: file exists"
+
+
+def test_a_run_tells_its_owner_nothing_docker_or_the_host_said(monkeypatch, tmp_path, caplog):
+    told = _outcome_of(monkeypatch, tmp_path, SandboxError(_FROM_DOCKER))
+
+    assert told == "The server could not finish this run. Try again."
+    assert _FROM_DOCKER in caplog.text
+
+
+def test_a_run_tells_of_a_failed_request_without_its_internal_address(monkeypatch, tmp_path):
+    request = httpx.Request("GET", "http://control-plane.internal:8000/v1/agent")
+    error = httpx.HTTPStatusError(
+        f"503 for {request.url}", request=request, response=httpx.Response(503, request=request)
+    )
+
+    told = _outcome_of(monkeypatch, tmp_path, error)
+
+    assert told == "the control plane answered HTTP 503"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        SourceRefused("The file notes.txt is too large."),
+        EnvironmentStepFailed("Environment setup failed (3): npm ERR! 401"),
+    ],
+)
+def test_a_run_tells_what_is_written_for_its_owner(monkeypatch, tmp_path, error):
+    assert _outcome_of(monkeypatch, tmp_path, error) == str(error)
 
 
 @pytest.mark.parametrize("phase", ["setup"])

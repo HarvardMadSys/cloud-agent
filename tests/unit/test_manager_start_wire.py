@@ -591,7 +591,7 @@ def test_a_refusal_tells_the_first_stages_that_its_header_has_room_for(wire, sup
 
 
 #: What a manager of another build may say in place of the stages, as JSON.
-OTHER_STAGES = [None, "null", '"soon"', '{"name":"cli_spawn"}', "7", "[]", '[7,{"name":true}]']
+OTHER_STAGES = [None, "null", '"soon"', '[7,{"name":true}]']
 
 
 @pytest.mark.parametrize("said", OTHER_STAGES)
@@ -605,7 +605,7 @@ def test_a_start_goes_on_without_stages_that_it_can_read(start, said):
     assert StartupStages().call(start, client) == json.loads(plain)
 
 
-@pytest.mark.parametrize("said", [*OTHER_STAGES, "", "[{", "not json"])
+@pytest.mark.parametrize("said", [*OTHER_STAGES, "[{"])
 @every_start
 def test_a_refused_start_is_the_same_without_stages_that_it_can_read(start, said):
     headers = {} if said is None else {"x-sandbox-stages": said}

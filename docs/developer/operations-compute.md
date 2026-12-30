@@ -155,6 +155,19 @@ If setup stops after a server is added, the server's **Overview** shows why,
 with the same commands, and **Retry setup**. The setup operation in the
 server's **History** has the same retry.
 
+As long as no Host of the server takes sandboxes, the server's status says how its
+creation ended, and **Servers** says why:
+
+- **Setup stopped**: the provider made no machine, or a check on the machine
+  failed. Deal with the reason and retry the setup, or remove the server.
+- **Setup unconfirmed**: the provider did not confirm the create, so a machine
+  may exist. **Show the operation** on the server's **Overview** leads to where you
+  connect that machine by its ID. For a server that auto-scaling did not add, you can
+  press **Nothing was created** there once you have checked at the provider. A retry
+  looks for the machine before it asks for another.
+- **Import stopped**: the server was not read so far. The next read that finds it
+  ready ends this.
+
 ### Preferred CloudLab node types
 
 New CloudLab allocations try these types in order. The first six are
@@ -458,7 +471,7 @@ Choose `AGENT_EGRESS_CHAT_NETWORK_POOL`, the resolver and the protected CIDRs
 for your network; the sample range is only an example. Keep the release's
 per-group nftables policy. Environment values are single-line dotenv data,
 never sourced as shell. The supported substitutions are `{deploy_root}`,
-`{host}`, `{node_id}` and `{allocation_id}`.
+`{host}`, `{node_id}`, `{allocation_id}` and `{deployment_sha}`.
 
 ### Removing an unused setup or account
 
@@ -1067,6 +1080,10 @@ end.
 | `Forget` | Under **Removed**, over the list of servers, which says why, when and by whom each was taken out of use: deletes the record. A Host's record goes only when nothing depends on it. A `cold` sandbox, waiting in its checkpoint for any Host, does not block it, and neither does one that never had a container. |
 | `Release server` | Releases the whole allocation (for CloudLab, the experiment) and cancels any acquisition or queued upgrade still waiting on it. An autoscaled server's profile returns to the pool once the release is confirmed. Existing SSH has no cloud-destruction capability. |
 | `Remove server`, once no Host is at work | Deletes the server's records once its resource is released, was never created, or (attached without release) its Hosts are disabled; it calls no provider. An operation still running, confirming a provider call or `unknown` keeps them ([Removing a server](operations.md#removing-a-server)). Ticking **The machine is gone** in the dialog, [where it is offered](operations.md#removing-a-server), ends the server on the administrator's word, releasing nothing, then removes its records. A server whose lease has run out is removed on its own once its provider confirms it gone; one released before its lease end, an hour after that. |
+
+**Servers** and a server's own page count its sandboxes as **Sandboxes** lists them:
+those running there and those stopped there. A sandbox that waits in its checkpoint
+is on no server.
 
 A Host held by a deployment drain shows `updating`; one paused here or through
 the `/drain` API shows `paused` and offers `Resume`.

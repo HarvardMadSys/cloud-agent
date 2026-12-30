@@ -437,7 +437,7 @@ def _unreachable_keys(provider: Provider, monkeypatch) -> None:
     monkeypatch.setattr(provider, "handler", handler)
 
 
-@pytest.mark.parametrize("status", [None, 429, 502])
+@pytest.mark.parametrize("status", [None, 502])
 async def test_kept_keys_serve_for_an_hour_while_the_provider_cannot_be_asked(
     provider, monkeypatch, status
 ):

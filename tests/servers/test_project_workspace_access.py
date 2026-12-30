@@ -401,3 +401,28 @@ async def test_a_repeated_restore_says_nothing_of_a_repository_that_was_lost_sin
     assert _error(again)[0] == "repo_not_allowed"
     assert "'owner/web'" in _error(again)[1]
     assert open_chat.manager.asked == [("restore", _REQUEST)]
+
+
+async def test_the_list_of_restores_names_no_file_once_a_repository_was_lost(
+    chat: Callable[..., Any],
+) -> None:
+    open_chat = await chat("api", "web")
+    open_chat.store.jobs[open_chat.job_id]["files_point"] = POINT
+    open_chat.store.file_restores = _Restores()  # type: ignore[attr-defined]
+
+    async def goes() -> dict[str, Any]:
+        listed = await open_chat.get("files/restores")
+        assert listed.status_code == 200
+        (restore,) = listed.json()["restores"]
+        return restore["changes"]["goes"]
+
+    done = await open_chat.client.post(
+        f"/v1/agent/jobs/{open_chat.job_id}/files/restore", json={"request_id": _REQUEST}
+    )
+    named = done.json()["changes"]["goes"]
+    assert named["paths"]
+    assert await goes() == named
+    open_chat.delete("web")
+
+    # The page still says how many: it shows the restore's line by that.
+    assert await goes() == {"count": named["count"], "paths": []}

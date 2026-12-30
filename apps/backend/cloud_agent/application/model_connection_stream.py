@@ -109,13 +109,17 @@ async def sse_events(
     response: httpx.Response, chunks: AsyncIterator[bytes]
 ) -> AsyncIterator[dict[str, Any] | None]:
     """Each JSON ``data:`` payload of a stream, ``None`` for ``[DONE]``."""
-    buffer = ""
+    #: The line that no newline has ended yet, in pieces. The provider chooses the lines, so each
+    #: character is read once: the parser shares the event loop with every other request.
+    begun: list[str] = []
     decoder = codecs.getincrementaldecoder("utf-8")("strict")
     async for chunk in chunks:
-        buffer += decoder.decode(chunk)
-        while "\n" in buffer:
-            line, buffer = buffer.split("\n", 1)
-            line = line.strip()
+        *lines, rest = decoder.decode(chunk).split("\n")
+        if lines:
+            lines[0] = "".join([*begun, lines[0]])
+            begun.clear()
+        begun.append(rest)
+        for line in map(str.strip, lines):
             if not line.startswith("data:"):
                 continue
             data = line[5:].strip()

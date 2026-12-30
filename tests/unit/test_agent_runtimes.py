@@ -443,8 +443,7 @@ def test_claude_subagent_tool_result_keeps_the_parent_call_identity():
     }
 
 
-@pytest.mark.parametrize("parent", ["", {"id": "untrusted"}])
-@pytest.mark.parametrize("kind", ["assistant", "user"])
+@pytest.mark.parametrize(("parent", "kind"), [("", "assistant"), ({"id": "untrusted"}, "user")])
 def test_claude_does_not_invent_a_parent_call_identity(parent, kind):
     """Only a nonempty recorded string identifies a parent agent call."""
     block = (
@@ -1200,8 +1199,8 @@ def test_pi_native_session_is_persisted_and_resumed_explicitly():
 
 @pytest.mark.parametrize(
     "runtime",
-    [CodexRuntime(), PiRuntime(), OpencodeRuntime(), KiloRuntime()],
-    ids=["codex", "pi", "opencode", "kilo"],
+    [ClaudeCodeRuntime(), CodexRuntime(), PiRuntime(), OpencodeRuntime(), KiloRuntime()],
+    ids=["claude", "codex", "pi", "opencode", "kilo"],
 )
 def test_mcp_config_fails_closed_without_an_isolated_relay(runtime):
     """A run whose relay is missing is refused rather than dropping its servers."""
@@ -1508,18 +1507,6 @@ def test_repository_supplied_mcp_config_is_shut_out_even_with_no_servers():
     argv = _mcp_argv()
     assert "--strict-mcp-config" in argv
     assert _mcp_config_of(argv) == {"mcpServers": {}}
-
-
-def test_requesting_mcp_with_no_relay_address_refuses_rather_than_guessing():
-    """**The failure this separation makes possible, refused explicitly.**"""
-    with pytest.raises(RuntimeMCPUnavailableError):
-        ClaudeCodeRuntime().prepare_live(
-            workdir="/tmp/x",
-            model="glm-5.1",
-            model_base_url=connection_url("claude-code"),
-            credential="inference-credential",
-            mcp_config=RuntimeMCPConfig(server_ids=("github",)),
-        )
 
 
 def test_only_runtimes_that_can_also_shut_out_repo_config_report_mcp():

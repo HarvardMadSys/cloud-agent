@@ -26,7 +26,9 @@ _KEY_CHARS = 20
 _SECRET_CHARS = 8
 #: So much of a credential in a row says too much of it.
 _PIECE_CHARS = 12
-_LINK = re.compile(r"[a-z][a-z0-9+.\-]*://\S*|www\.\S+", re.IGNORECASE)
+#: The server chooses the text, so a scheme is looked for only where a word of its characters
+#: begins: tried at each character of a long word, the search takes seconds.
+_LINK = re.compile(r"(?<![a-z0-9+.\-])[a-z0-9+.\-]+://\S*|www\.\S+", re.IGNORECASE)
 _HOST = re.compile(r"[\w.\-\[\]:]+")
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 

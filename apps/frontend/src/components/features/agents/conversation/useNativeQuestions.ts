@@ -16,8 +16,6 @@ import { useQuestionReads } from '../AgentReadProvider';
  * flowing.
  */
 export const QUESTION_POLL_MS = 2_000;
-/** The same for a conversation that is not on screen: a sidebar row, a notification. */
-export const QUESTION_BACKGROUND_POLL_MS = 12_000;
 /**
  * The same while the stream flows: it bounds what a lost hint or a silently stalled stream costs
  * the owner looking at it.

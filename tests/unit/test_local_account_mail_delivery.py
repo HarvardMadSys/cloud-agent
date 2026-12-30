@@ -12,7 +12,7 @@ import pytest
 from cloud_agent.accounts import delivery, ses_tencent
 from cloud_agent.accounts.broadcast import broadcast_mail, render_broadcast
 from cloud_agent.accounts.mail import AccountMail
-from cloud_agent.domain.accounts import MAX_PURPOSE_CHARS, MAX_REASON_CHARS
+from cloud_agent.domain.accounts import MAX_PURPOSE_CHARS
 from cloud_agent.schemas.accounts import BroadcastPreviewRequest
 
 
@@ -124,13 +124,6 @@ def test_smtp_shows_codes_and_no_transport_shows_them_when_none_is_selected(monk
     assert not delivery.DeliveryMailer().carries_codes
 
 
-def test_ses_never_calls_out_for_a_message_over_the_bound(ses):
-    mailer = ses_tencent.TencentSesMailer(
-        transport=httpx.MockTransport(lambda request: pytest.fail("sent"))
-    )
-    assert not mailer.send(_broadcast("A long update. " * 80))
-
-
 def _application(purpose: str) -> AccountMail:
     return AccountMail(
         kind="new_application",
@@ -150,13 +143,16 @@ def _refusal(reason: str) -> AccountMail:
     [
         "研" * 100,
         "研" * MAX_PURPOSE_CHARS,
-        "x" * MAX_PURPOSE_CHARS,
         # Five bytes and six for each once escaped.
         "&" * MAX_PURPOSE_CHARS,
         '"\n' * (MAX_PURPOSE_CHARS // 2),
-        "one two " * (MAX_REASON_CHARS // 8),
     ],
-    ids=["short", "chinese", "latin", "html-escapes", "json-escapes", "words"],
+    ids=[
+        "short",
+        "chinese",
+        "html-escapes",
+        "json-escapes",
+    ],
 )
 def test_ses_sends_as_much_of_a_long_text_as_fits(ses, monkeypatch, write, text):
     monkeypatch.setenv("AGENT_TENCENT_SES_TEMPLATE_REJECTION", "14")

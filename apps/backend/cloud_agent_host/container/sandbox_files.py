@@ -253,8 +253,16 @@ if ! git rev-parse --git-dir >/dev/null 2>&1; then
 fi
 set -- $(git bundle list-heads "$bundle" HEAD)
 test "$#" -eq 2; test "$1" = "$expected"; test "$2" = HEAD
-git bundle verify "$bundle" >/dev/null
-git bundle unbundle "$bundle" >/dev/null
+# Not ``git bundle unbundle``: it reads every ref first and stops at one whose commit is gone,
+# which can be the commit this import brings back. Git 2.39 always does, a later one only for a
+# bundle that needs a commit from here.
+unbundle() {{
+  for needed in $(LC_ALL=C sed -n '/^$/q; s/^-\\([0-9a-f]*\\).*/\\1/p' "$bundle"); do
+    git cat-file -e "$needed^{{commit}}"
+  done
+  LC_ALL=C sed '1,/^$/d' "$bundle" | git index-pack --stdin --fix-thin >/dev/null
+}}
+unbundle
 git cat-file -e "$object"
 if [ -n "$new" ]; then
   # The bundle ends where the host's shallow checkout did: Git has to know which commits lack
@@ -294,7 +302,7 @@ if [ -n "$new" ]; then
   if ! mv -T "$GIT_DIR" .git 2>/dev/null; then
     # Another chat's import was first: its repository is the one both share.
     unset GIT_DIR GIT_WORK_TREE
-    git bundle unbundle "$bundle" >/dev/null
+    unbundle
     git cat-file -e "$object"
   fi
 fi
@@ -578,7 +586,7 @@ class SandboxFiles:
     ) -> None:
         """Import a follow-up's base objects without changing workspace Git state.
 
-        ``git bundle unbundle`` adds objects only: HEAD, refs, the index and files stay. Where the
+        The import adds objects only: HEAD, refs, the index and files stay. Where the
         agent deleted the repository, a new one takes its place, on that commit and beside the
         files as they are: no later turn could start without one. It has the branches of a new
         chat's workspace, ``base_ref`` included.

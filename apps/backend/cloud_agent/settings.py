@@ -452,6 +452,7 @@ def settings_response(revision: int, encoded: Mapping[str, Any]) -> dict[str, An
         "definitions": [
             {
                 **setting.definition(),
+                # COMPAT(remove-after=2027-01-31): it goes with ``tab_categories``.
                 "category": TAB_CATEGORIES[setting.key],
                 "read_only": setting.key in locked,
             }

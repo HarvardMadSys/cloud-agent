@@ -14,7 +14,7 @@ import queue
 import threading
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.bounded_output import OutputPump
+from cloud_agent_host.bounded_output import HeldOutput, OutputPump
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -103,9 +103,9 @@ class SharedOutput:
                     self._between_turns(line)
             except queue.Empty:
                 pass
-            except Exception:
+            except Exception as exc:
                 # Kept for the turn that reads next.
-                return
+                self._error = exc
 
     def close(self) -> None:
         """Read the rest of the output without keeping it."""
@@ -137,9 +137,13 @@ class OwnCalls:
         self._calls[call_id] = update
 
     def add(self, call_id: str, update: dict[str, Any]) -> None:
-        """Take over what a later update names for a call that goes on."""
+        """Take over what a later update names, unless the calls kept hold enough."""
+        if self._chars >= OWN_CALLS_CHARS:
+            return
         named = {key: update[key] for key in ("title", "kind", "locations") if update.get(key)}
-        self._calls[call_id] = {**self._calls[call_id], **named}
+        call = self._calls[call_id]
+        self._calls[call_id] = {**call, **named}
+        self._chars += len(json.dumps(self._calls[call_id])) - len(json.dumps(call))
 
     def end(self, call_id: str, update: dict[str, Any]) -> None:
         """Keep how a call ended, without its output once the calls kept hold enough."""
@@ -181,6 +185,8 @@ class GrokWork:
         #: their results.
         self.agents: set[str] = set()
         self.wakes: set[str] = set()
+        #: Counts both: the sandbox chooses how many there are, and their names.
+        self._held = HeldOutput("subagents")
         #: The JSON-RPC error that ended the last prompt of its own, if one did.
         self.error: dict[str, Any] | None = None
 
@@ -188,6 +194,21 @@ class GrokWork:
     def goes_on(self) -> bool:
         """Whether any of them is at work or Grok has yet to take a result."""
         return bool(self.agents or self.wakes)
+
+    def clear(self) -> None:
+        """Forget the subagents, and the results that Grok has yet to take."""
+        self.agents.clear()
+        self.wakes.clear()
+        self._held.clear()
+
+    def _keep(self, name: str, kept: set[str]) -> None:
+        self._held.hold_new(name, kept)
+        kept.add(name)
+
+    def _drop(self, name: str, kept: set[str]) -> None:
+        if name in kept:
+            kept.discard(name)
+            self._held.release(name)
 
     @staticmethod
     def prompt_of(value: dict[str, Any]) -> str | None:
@@ -220,21 +241,21 @@ class GrokWork:
     def _note_agents(self, update: dict[str, Any]) -> None:
         kind, agent = update.get("sessionUpdate"), str(update.get("subagent_id"))
         if kind == "subagent_spawned":
-            self.agents.add(agent)
+            self._keep(agent, self.agents)
         elif kind == "subagent_finished":
-            self.agents.discard(agent)
+            self._drop(agent, self.agents)
             if update.get("will_wake") is True:
-                self.wakes.add(f"subagent-completed-{agent}")
+                self._keep(f"subagent-completed-{agent}", self.wakes)
         elif kind == "workflow_updated":
             run = str(update.get("run_id"))
             if update.get("status") == "active":
-                self.agents.add(run)
+                self._keep(run, self.agents)
             elif run in self.agents:
-                self.agents.discard(run)
-                self.wakes.add(f"workflow-completed-{run}-{update.get('revision')}")
+                self._drop(run, self.agents)
+                self._keep(f"workflow-completed-{run}-{update.get('revision')}", self.wakes)
         elif kind == "turn_completed":
             prompt = str(update.get("prompt_id"))
-            self.wakes.discard(prompt)
+            self._drop(prompt, self.wakes)
             if prompt == self.own_prompt:
                 self.own_prompt = None
             if self.is_own(prompt):

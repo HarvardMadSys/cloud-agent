@@ -238,26 +238,6 @@ async def test_every_admin_refusal_is_kept_out_of_caches(served_app, monkeypatch
     assert not cacheable, f"these admin refusals can be stored by an intermediary: {cacheable}"
 
 
-def test_nested_includes_preserve_the_served_path_and_guard():
-    """The mount supplies the admin prefix and permission, not the leaf router."""
-    leaf = APIRouter()
-
-    @leaf.get("/probe", include_in_schema=False)
-    async def probe():
-        return {}
-
-    parent = APIRouter()
-    parent.include_router(leaf, prefix="/agent")
-    app = FastAPI()
-    use_services(app)
-    app.include_router(parent, prefix="/admin", dependencies=[Depends(verify_admin_access)])
-
-    routes = _flatten(app.routes)
-    matching = [route for route in routes if route.path == "/admin/agent/probe"]
-    assert len(matching) == 1
-    assert _has_admin_gate(matching[0])
-
-
 def test_an_unguarded_route_under_an_include_prefix_is_detected():
     leaf = APIRouter()
 

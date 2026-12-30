@@ -120,6 +120,23 @@ def test_what_docker_said_is_never_part_of_a_scripts_failure(tmp_path):
     assert not isinstance(exec_failed, EnvironmentScriptFailed)
 
 
+def test_a_step_whose_exec_failed_shows_nothing_docker_said(tmp_path, caplog):
+    steps: list[dict[str, Any]] = []
+    script = _Script(b"half\n", 137, receipt=False, stderr=_DOCKER)
+    with pytest.raises(SandboxError) as raised:
+        EnvironmentPreparation(tmp_path).prepare(
+            _backend(script),
+            BoundEnvironment(binding_id="bound", setup_script="./install"),
+            callback=steps.append,
+        )
+
+    said = "The script could not be run to its end."
+    assert (steps[-1]["output"], steps[-1]["detail"]) == ("half\n", said)
+    assert str(raised.value) == f"Environment setup failed (137): {said}"
+    # The log quotes the cause as Python would.
+    assert repr(_DOCKER)[1:-1] in caplog.text
+
+
 def test_a_script_out_of_time_says_so_over_its_output(tmp_path, monkeypatch):
     class _Endless(_Script):
         def byte_chunks(self):

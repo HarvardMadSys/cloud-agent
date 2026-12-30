@@ -636,6 +636,11 @@ _LINK_KEPT: dict[ProviderLinkKept, tuple[str, str]] = {
         "provider_identity_linked",
         "Sign in with it, or delete that account first and then link again.",
     ),
+    "not_accepted": (
+        "provider_identity_not_accepted",
+        "That account's access was turned down or withdrawn, so it keeps the link. Sign in with it "
+        "to apply again, or ask an administrator.",
+    ),
     "out_of_use": (
         "provider_identity_out_of_use",
         "That account is closed or suspended. An administrator can restore it, or erase it so "

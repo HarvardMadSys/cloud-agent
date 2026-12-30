@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 
 #: What a host answers that is well. Each has every field of the answer's type.
 type Answers = dict[Call[Any, Any], dict[str, Any]]
+#: Stands for every field that a caller does not use.
+UNUSED = "every-other-field"
 
 
 class Host:
@@ -83,18 +85,27 @@ def each(names: str, outcome: Any) -> dict[str, Any]:
     return dict.fromkeys(names.split(), outcome)
 
 
-def named(value: Any) -> str | None:
+def named(value: Any) -> str:
     """The name of a test case."""
     if isinstance(value, Caller):
         return f"{value.does.__name__.strip('_')}-{value.call.path.rpartition('/')[2]}"
-    return value or "nothing"
+    return value
+
+
+def _unused(caller: Caller, good: Answers) -> list[str]:
+    """The fields that ``caller`` does not use, each before the one that it is in."""
+    return [field for field in fields(good[caller.call]) if field not in caller.uses][::-1]
 
 
 def every_wrong_field(callers: Iterable[Caller], good: Answers) -> pytest.MarkDecorator:
-    """Runs a test with each caller and each field of the answer that it reads."""
+    """Runs a test with each caller and each field that it uses, and once with all the others."""
     return pytest.mark.parametrize(
         ("caller", "wrong"),
-        [(caller, field) for caller in callers for field in fields(good[caller.call])],
+        [
+            (caller, wrong)
+            for caller in callers
+            for wrong in ([UNUSED] if _unused(caller, good) else []) + [*caller.uses]
+        ],
         ids=named,
     )
 
@@ -106,13 +117,15 @@ async def _outcome(caller: Caller, host: Host) -> Any:
 
 async def assert_only_a_used_field_matters(caller: Caller, wrong: str, good: Answers) -> None:
     """With ``wrong`` made wrong, ``caller`` does what its row says, or what it always does."""
-    host = Host(good, caller.call, wrong)
+    host = Host(good)
+    for field in _unused(caller, good) if wrong == UNUSED else [wrong]:
+        spoil(host.answers[caller.call], field)
     came = await _outcome(caller, host)
     assert caller.call in host.asked
-    if wrong in caller.uses:
-        assert came == caller.uses[wrong]
-    else:
+    if wrong == UNUSED:
         assert came == await _outcome(caller, Host(good))
+    else:
+        assert came == caller.uses[wrong]
 
 
 def assert_whole(callers: Iterable[Caller], good: Answers) -> None:

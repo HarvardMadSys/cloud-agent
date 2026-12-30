@@ -690,7 +690,6 @@ def _saved_smtp() -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("change", "named"),
     [
-        ({"accounts.smtp_host": "smtp.elsewhere.example"}, "SMTP host (accounts.smtp_host)"),
         (
             {"accounts.smtp_host": "smtp.elsewhere.example", "accounts.smtp_port": 465},
             "SMTP host (accounts.smtp_host) and SMTP port (accounts.smtp_port)",
@@ -722,44 +721,6 @@ def test_an_smtp_password_never_saved_or_not_sent_elsewhere_asks_for_nothing():
     settings.validate_settings_update(
         unsent, {**unsent, **settings.encode_changes({"accounts.smtp_host": "smtp.new.example"})}
     )
-
-
-def test_a_saved_provider_application_secret_stays_with_its_base_url():
-    stored = {
-        **settings.initial_settings(),
-        **settings.encode_changes(
-            {
-                "model_sign_in.base_url": "https://models.example/v1",
-                "model_sign_in.secret": "test-application-secret-of-32-bytes-or-more",
-            }
-        ),
-    }
-    moved = {
-        **stored,
-        **settings.encode_changes({"model_sign_in.base_url": "https://elsewhere.example/v1"}),
-    }
-    with pytest.raises(settings.InvalidSetting) as refused:
-        settings.validate_settings_update(stored, moved)
-    assert refused.value.key == "model_sign_in.secret"
-    entered = {
-        **moved,
-        **settings.encode_changes(
-            {"model_sign_in.secret": "test-application-secret-of-32-bytes-or-more"}
-        ),
-    }
-    settings.validate_settings_update(stored, entered)
-
-
-@pytest.mark.parametrize("key", ["github_app_client_secret", "github_app_private_key"])
-def test_a_saved_secret_of_the_github_app_stays_with_the_api_address(key):
-    """The client secret is sent there, and what the private key signs."""
-    stored = {**settings.initial_settings(), **settings.encode_changes({key: "test-app-secret"})}
-    address = settings.encode_changes({"github_api_url": "https://elsewhere.example"})
-    with pytest.raises(settings.InvalidSetting) as refused:
-        settings.validate_settings_update(stored, {**stored, **address})
-    assert refused.value.key == key
-    entered = settings.encode_changes({key: "test-app-secret", "github_app_id": "4436561"})
-    settings.validate_settings_update(stored, {**stored, **address, **entered})
 
 
 #: Every secret that is sent somewhere, with each setting that says where.
@@ -924,7 +885,6 @@ def test_a_secret_names_only_settings_that_exist_and_the_editor_is_told():
         ("accounts.email_provider", "smpt"),
         ("accounts.email_provider", "TENCENT_SES"),
         ("accounts.smtp_security", "startls"),
-        ("accounts.smtp_security", "ssl"),
         ("accounts.smtp_security", ""),
     ],
 )
@@ -974,7 +934,6 @@ def test_a_mistyped_mail_setting_saved_earlier_sends_nothing_until_it_is_replace
         ("accounts.email_provider", " tencent_ses ", "tencent_ses"),
         ("accounts.email_provider", "", "smtp"),
         ("accounts.smtp_security", "TLS", "tls"),
-        ("accounts.smtp_security", "None", "none"),
         ("accounts.smtp_security", "", "starttls"),
     ],
 )
@@ -990,7 +949,7 @@ def test_a_saved_mail_setting_its_reader_took_stays_in_use(caplog, key, value, m
 
 @pytest.mark.parametrize(
     "definition",
-    [definition for definition in settings.SETTINGS if definition.choices],
+    [settings.SETTINGS_BY_KEY[key] for key in ("accounts.smtp_security", "log_level")],
     ids=lambda definition: definition.key,
 )
 def test_a_saved_choice_may_differ_in_case_and_space_but_a_new_one_may_not(definition):

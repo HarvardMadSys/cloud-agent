@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react';
 import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { useAuth } from '@/components/providers';
 import { useT } from '@/components/providers/LocaleProvider';
-import { markConversationRead } from '@/components/features/agents/sidebar/useConversationReadState';
+import { markConversationRead } from '@/components/features/agents/conversationReceipts';
 import { usePathname } from 'next/navigation';
 import { ThreadHistoryButton } from '@/components/features/agents/conversation/ThreadHistoryButton';
 import { RetryNotice } from '@/components/ui/RetryNotice';
@@ -72,10 +72,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
   useDocumentTitle(opening?.title || job?.title || { key: 'pageTitle.chat' });
   useEffect(() => {
     if (!userId || !job || job.id !== jobId || loading || error) return;
-    markConversationRead(
-      { key: job.threadId, job, jobIds: [job.id], archived: false, lastActivityAt: null },
-      userId,
-    );
+    markConversationRead({ key: job.threadId, job }, userId);
   }, [job, jobId, loading, error, userId]);
   useFoldSidebarWhenSandboxStarts(job);
 

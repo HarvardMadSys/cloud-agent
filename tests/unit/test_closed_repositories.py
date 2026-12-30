@@ -71,10 +71,15 @@ def _refused(call: Any) -> int:
     return refused.value.status_code
 
 
-@pytest.mark.parametrize("path", ["web", "web/main.txt", "web/none", "web/deep/none"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "web",
+        "web/main.txt",
+        "web/none",
+    ],
+)
 def test_no_file_program_enters_a_closed_folder(retained: Any, path: str) -> None:
-    os.mkdir(os.path.join(retained_workspace.CHAT_WORKDIR, "web", "deep"))
-
     assert _refused(lambda: _read(retained, path)) == 423
     if path != "web":
         assert (
@@ -120,9 +125,18 @@ def _image(folder: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "place", ["web-fix", "api/web-fix", "api/deep/web-fix", ".cloud-agent-artifacts/web-fix"]
+    ("kind", "place"),
+    [
+        ("linked", ".cloud-agent-artifacts/web-fix"),
+        ("linked", "api/deep/web-fix"),
+        ("separate", "web-fix"),
+        ("separate", "api/web-fix"),
+        ("relative", "web-fix"),
+        ("relative", "api/web-fix"),
+        ("pruned", "web-fix"),
+        ("pruned", "api/web-fix"),
+    ],
 )
-@pytest.mark.parametrize("kind", ["linked", "separate", "relative", "pruned"])
 def test_another_checkout_of_a_closed_repository_is_closed_too(
     workspace: Path, retained: Any, place: str, kind: str
 ) -> None:

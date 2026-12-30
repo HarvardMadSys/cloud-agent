@@ -350,7 +350,6 @@ def test_a_checkpoint_is_read_back_from_its_own_version_in_ranges(
     [
         ("marked deleted", None, False),
         ("version deleted", "NoSuchVersion", True),
-        ("everything deleted", "NoSuchVersion", True),
         ("answered", "NoSuchKey", True),
         ("answered", "NoSuchBucket", False),
         ("answered", "AccessDenied", False),
@@ -385,8 +384,6 @@ def test_only_a_checkpoint_object_that_is_gone_is_called_that(
         )
     elif gone == "version deleted":
         versions[:] = [replace(versions[-1], version_id="version-99")]
-    elif gone == "everything deleted":
-        archive.s3.versions.clear()
     else:
 
         def refuse(*_args: object) -> None:

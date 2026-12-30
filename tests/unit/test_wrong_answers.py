@@ -3,7 +3,8 @@
 A fault in a field that the caller does not use changes nothing of what it does. One in a field that
 it uses is a failure after which nothing is lost: it never reads as "there is nothing".
 
-Every field of every answer is made wrong in turn, and read by the real client.
+Every field of every answer that a caller uses is made wrong in turn, and all the others at once.
+The real client reads the answer.
 
 These are all callers of the calls about terminals, sign-ins and environments, but for the stream
 of a terminal: its answer is bytes, which the control plane passes on.

@@ -241,10 +241,16 @@ REPEATED = {
     READ_INVENTORY,
 }
 
-every_call = pytest.mark.parametrize("call", CALLS.values(), ids=CALLS.keys())
 #: ``tests/unit/test_control_plane_calls.py`` has the same tests for those of the control plane.
 every_call_of_a_runner = pytest.mark.parametrize(
     "call", SENT, ids=[name for sent in SENT for name, call in CALLS.items() if call is sent]
+)
+#: One without a request, one of a step, a stream, and the two that carry credentials. The client
+#: and the manager handle the answers and refusals of every call in the same way.
+a_few_calls = pytest.mark.parametrize(
+    "call",
+    [READ_INVENTORY, SETTLE, RUN_TURN, ACQUIRE, OPEN_RESIDENT],
+    ids=["READ_INVENTORY", "SETTLE", "RUN_TURN", "ACQUIRE", "OPEN_RESIDENT"],
 )
 
 
@@ -306,28 +312,12 @@ def test_only_what_the_runner_repeats_is_declared_repeatable():
     assert {call for call in SENT if call.repeatable} == REPEATED
 
 
-@every_call
-def test_every_call_has_the_one_route_it_declares(call, wire):
-    here = [
-        route
-        for route in wire.app.routes
-        if isinstance(route, APIRoute) and route.path == call.path and call.method in route.methods
-    ]
-
-    (route,) = here
-    assert served_call(route.endpoint) is call
-    if call.answer in (Bytes, Lines):
-        assert inspect.signature(route.endpoint, eval_str=True).return_annotation is (
-            StreamingResponse
-        )
-    else:
-        assert route.response_model is call.answer
-    in_body = [route.body_field] if route.body_field else []
-    in_query = call.request if call.method == "GET" else call.in_query
-    asked = NoFields if call.method == "GET" else call.request
-    for fields, declared in ((in_body, asked), (route.dependant.query_params, in_query)):
-        taken = [field.field_info.annotation for field in fields]
-        assert taken == ([] if declared is NoFields else [declared])
+def test_every_call_has_the_one_route_it_declares(wire):
+    """That a route takes and answers what its call says is checked as the manager starts."""
+    routes = [route for route in wire.app.routes if isinstance(route, APIRoute)]
+    for name, call in CALLS.items():
+        here = [r for r in routes if r.path == call.path and call.method in r.methods]
+        assert [served_call(route.endpoint) for route in here] == [call], name
 
 
 @every_call_of_a_runner
@@ -365,7 +355,7 @@ def test_a_repeat_is_answered_as_the_first_request_was(name, wire):
     assert repeat._replace(answer=b"") == first._replace(answer=b"")
 
 
-@every_call_of_a_runner
+@a_few_calls
 def test_a_caller_takes_an_answer_with_a_field_it_does_not_know(call, wire):
     SENT[call](wire.client)
     known = [json.loads(answer) for answer in _objects(call, wire.last().answer)]
@@ -375,8 +365,14 @@ def test_a_caller_takes_an_answer_with_a_field_it_does_not_know(call, wire):
         return client_over(lambda _: httpx.Response(200, content=content))
 
     assert SENT[call](answering(added_later=1)) == SENT[call](answering())
-    # Nor does a type inside it forbid one.
-    assert '"additionalProperties": false' not in json.dumps(call.answer.model_json_schema())
+
+
+def test_no_answer_forbids_a_field_that_its_reader_does_not_know():
+    """A host and a control plane are not updated at the same moment."""
+    for name, call in CALLS.items():
+        if call.answer not in (Bytes, Lines):
+            schema = json.dumps(call.answer.model_json_schema())
+            assert '"additionalProperties": false' not in schema, name
 
 
 @every_call_of_a_runner
@@ -394,7 +390,7 @@ def test_an_answer_of_another_shape_is_refused_without_quoting_it(call):
     assert raised.value.__suppress_context__ or raised.value.__context__ is None
 
 
-@every_call_of_a_runner
+@a_few_calls
 def test_a_value_of_another_type_is_quoted_nowhere(call, wire, capfd, caplog):
     """Neither side checks what it sends, and the receiver names the field and not the value."""
     secret = "a-value-to-keep"
@@ -459,10 +455,10 @@ def test_a_call_that_the_supervisor_answers_declares_each_of_its_conflicts(wire)
     }
 
 
-@every_call
-def test_the_codes_of_a_call_tell_its_refusals_apart(call):
-    codes = [refusal.code for refusal in call.refusals]
-    assert len(codes) == len(set(codes))
+def test_the_codes_of_a_call_tell_its_refusals_apart():
+    for name, call in CALLS.items():
+        codes = [refusal.code for refusal in call.refusals]
+        assert len(codes) == len(set(codes)), name
 
 
 def test_a_refusal_reaches_the_caller_as_one_its_call_declares(wire, controller):
@@ -619,7 +615,7 @@ def _app_that_answers(call: Call[Any, Any], built: BaseModel, *, line: dict[str,
     return app_of(call, lambda: built)
 
 
-@every_call_of_a_runner
+@a_few_calls
 def test_every_refusal_that_a_call_declares_is_named_to_its_caller(call):
     def refuse(refusal: Refusal) -> Any:
         raise Refused(refusal, "not now", headers={CONFLICT_HEADER: "busy"})

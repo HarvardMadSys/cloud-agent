@@ -690,6 +690,9 @@ download with an error, so the browser does not keep a truncated file. The API i
 `GET /admin/agent/database-backup` (whether it is allowed, and whether the image
 has `pg_dump`) and `POST /admin/agent/database-backup`.
 
+A client-key passphrase in the URL (`sslpassword`) could reach `pg_dump` only on
+its command line, so with one the download is refused with 503.
+
 The archive holds every account, conversation and setting; treat it as the
 database itself. Saved secrets stay encrypted under
 `AGENT_SETTINGS_ENCRYPTION_KEY`, which the download does not contain: keep the
@@ -810,7 +813,8 @@ Credential boundaries:
 
 - **No repository credential enters the sandbox.** The owner's GitHub token stays
   in the control plane for the GitHub relay. The runner's clone credential is
-  read-only, scoped to one repository and never written to `.git/config` (it
+  read-only, scoped to one repository (a named project's chat gets one for each
+  of its repositories) and never written to `.git/config` (it
   travels in git's environment), and the runner refuses to start the agent if it
   finds the token anywhere under `.git/`.
 - **git and `gh` act as the owner without the owner's token.** A member's
@@ -1802,6 +1806,17 @@ catalogue past a bound is refused, not cut short: the test fails with a message
 that names the bound, the connection is marked failed, and its earlier snapshot
 is not replaced.
 
+What a chat's servers offer together is bounded too. A list that merges them holds
+at most 16 MiB of their entries: the first server whose entries do not fit is left
+out whole, with every server after it, and the relay logs
+`agent_mcp_host_catalogue_full` with their aliases. An account may have 50
+connections, and adding or importing one more is answered `429`; an account that
+already has more keeps them.
+
+A server's address is looked up on one of 64 threads that all accounts share, and
+one account may use 16 at once. One more lookup fails as a name that could not be
+looked up right now.
+
 Browser sign-ins are bounded as well. An account starts two at a time
 (`POST /v1/agent/mcp/connections/{connection_id}/authorize`) and the service 32;
 one more gets the same `429`. In a sign-in and in the renewal of a token, the
@@ -2412,8 +2427,8 @@ without calling the callback, and an install URL pointing at the OAuth endpoint
 loops a user with no installation through authorization.
 
 The runner's clone token is a separate installation token, requested as
-`contents: read` on the one repository being worked on, so checkout does not
-inherit the App's broader permissions.
+`contents: read` on one repository; a named project's chat gets one for each of
+its repositories. Checkout does not inherit the App's broader permissions.
 
 #### The GitHub relay
 
@@ -2430,12 +2445,13 @@ certificate.
 
 The relay accepts the placeholder only while its residency serves a running,
 leased, unstopped turn on an enrolled host. It then sends a request about the
-conversation's repository, and the reads of `/user` and `/rate_limit` that `gh`
+conversation's repository (in a named project's chat, any of the chat's
+repositories), and the reads of `/user` and `/rate_limit` that `gh`
 makes first, with the owner's GitHub App user token, and any other request with
 no credential. It refuses GraphQL, which can name any repository, and a path
 that GitHub could route differently from how the relay reads it: one with a dot
 segment, a fragment or a control character, or with an escaped character in the
-segments that name a repository. In the conversation's repository it also
+segments that name a repository. In such a repository it also
 refuses:
 
 - deleting a branch or a tag, and pushing or creating any ref that is not a
@@ -2449,10 +2465,11 @@ refuses:
 - a query string on a write whose JSON body it checks (creating a ref or a pull
   request), and such a body sent as another type or naming a key twice. GitHub
   is sent the document the relay checked, written out again;
-- reads of the repository's administration, its secrets, variables and
-  secret-scanning alerts, and its unpublished vulnerability data: security
-  advisories, code scanning, Dependabot and vulnerability alerts, also when
-  whitespace or a `;` parameter sits beside the name;
+- reads of the repository's administration (its traffic, teams and interaction
+  limits included), its secrets, variables and secret-scanning alerts, and its
+  unpublished vulnerability data: security advisories, code scanning, Dependabot
+  and vulnerability alerts, also when whitespace or a `;` parameter sits beside
+  the name;
 - comparing with a branch of another repository (`main...user:branch`), and
   opening a pull request from one: a `head` of `owner:branch` whose owner is not
   this repository's, or any `head_repo`. `branch`, and `owner:branch` with this
@@ -2485,7 +2502,7 @@ refused too.
 
 Reviewing a pull request is on the allowlist, approving and dismissing reviews
 included. Accepted: an agent can therefore approve, or dismiss a review of, any
-pull request in the conversation's repository as its owner, another person's
+pull request in a repository of the conversation as its owner, another person's
 included, which satisfies a required approval wherever the owner's counts
 ([AGENTS.md §7](../../AGENTS.md#github)).
 
@@ -2511,7 +2528,11 @@ The relay keeps 1,000 connections to GitHub, and a request holds one from before
 any of its body is read until its answer has been relayed, so a body the relay
 holds to check counts while it arrives. A JSON body it checks may hold at most
 1 MiB and 25,000 values (a request for 100 Git LFS objects holds about 300), and
-must arrive within a minute, or the request is answered `408`. Each chat may
+must arrive within a minute, or the request is answered `408`. So is a body that
+goes on as it comes, a push included, once its sandbox has sent nothing for a
+minute or has kept the relay waiting for an hour in all; the time GitHub takes
+does not count. An answer whose sandbox reads nothing of it for five minutes is
+cut. Each chat may
 have 32 requests at GitHub at once, and
 the requests that present no placeholder (git's first try at any repository,
 and requests with a token the sandbox brought itself) may have 500 together,
@@ -2529,7 +2550,9 @@ To turn it on:
    offline, or delete it: nothing at runtime needs it, and rotating makes a new
    CA. The CA is name-constrained to `github.com` and `api.github.com`, which,
    as DNS name constraints do, admits every name under `github.com` as well,
-   so whoever holds `ca.key` could sign for any of them. Give `relay.pem` and
+   so whoever holds `ca.key` could sign for any of them. IP addresses are excluded; a CA
+   made before they were is replaced as
+   [below](#replacing-the-github-relays-certificate). Give `relay.pem` and
    `relay.key` to the control plane (`AGENT_GITHUB_RELAY_TLS_DIR`) and `ca.pem`
    to every host (`AGENT_SANDBOX_GITHUB_RELAY_CA_FILE`).
 2. Give `relay.key` to the relay's user. The `github-relay` container runs as

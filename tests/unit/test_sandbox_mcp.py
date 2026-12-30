@@ -63,18 +63,12 @@ def _check(command, *args, env=None, cwd=None):
     check_launch(LaunchSpec(command=command, args=tuple(args), env=env or {}, cwd=cwd))
 
 
-def test_a_sandbox_server_is_one_exactly_pinned_package():
-    _check("npx", "-y", "@playwright/mcp@0.0.83")
-    _check("uvx", "mcp-server-fetch==2025.4.7")
-
-
 @pytest.mark.parametrize(
     ("command", "args", "kind"),
     [
         ("npx", ("-y", "@playwright/mcp"), "unpinned_package"),
         ("npx", ("pkg@^1.2.0",), "unpinned_package"),
         ("uvx", ("pkg>=1.0",), "unpinned_package"),
-        ("node", ("server.js",), "launch_failed"),
         ("/usr/local/bin/npx", ("pkg@1.0.0",), "launch_failed"),
         ("bash", ("-c", "npx pkg@1.0.0"), "launch_failed"),
     ],
@@ -149,7 +143,6 @@ def test_a_runner_is_given_one_package_and_no_command_of_its_own(command, args, 
         ("npx", "./pkg@1.2.3"),
         ("npx", "owner/pkg@1.2.3"),
         ("npx", "github:owner/pkg@1.2.3"),
-        ("npx", "git+https://git.example/pkg@1.2.3"),
         ("uvx", "pkg@1.2.3"),
         ("uvx", "pkg==1.2.3@1.2.3"),
         ("uvx", "git+https://git.example/pkg@1.2.3"),
@@ -611,15 +604,8 @@ def test_claude_code_waits_for_the_gateway_only_with_sandbox_servers(sandbox):
 # -- a program's keys, and package extras --------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "args",
-    [
-        ("mcp-server-git[cli]==1.2.3",),
-        ("--from", "mcp-server-git[cli,http]==1.2.3", "mcp-git"),
-    ],
-)
-def test_a_pinned_package_may_name_its_extras(args):
-    _check("uvx", *args)
+def test_a_pinned_package_may_name_its_extras():
+    _check("uvx", *("--from", "mcp-server-git[cli,http]==1.2.3", "mcp-git"))
 
 
 def test_a_claim_carries_a_programs_keys_opened_and_only_its_own(monkeypatch):

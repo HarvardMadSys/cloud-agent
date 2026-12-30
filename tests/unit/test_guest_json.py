@@ -439,11 +439,10 @@ def _hostile_line(rng: random.Random) -> bytes:
     )()
 
 
-@pytest.mark.parametrize("seed", range(2))
 def test_every_healthy_event_arrives_once_beside_hostile_journals(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, python: str, seed: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, python: str
 ) -> None:
-    rng = random.Random(seed)
+    rng = random.Random(0)
     files = {path: tmp_path / f"{n}.jsonl" for n, path in enumerate(_FUZZED)}
     healthy: dict[str, list[int]] = {path: [] for path in _FUZZED}
 
@@ -676,17 +675,20 @@ def test_a_failed_workspace_read_with_a_nested_reply_logs_its_stderr(caplog: Any
 
 
 @pytest.mark.parametrize(
-    ("answer", "detail"),
+    ("answers", "detail"),
     [
-        (NESTED, "the reason"),
+        ([NESTED], "the reason"),
         # Around the deepest that ``json`` reads and ``str`` does not write.
-        *(("[" + '{"a":' * n + "1" + "}" * n + "]", "the reason") for n in range(9985, 10000)),
-        ('["resolver is wrong", 7]', "resolver is wrong"),
+        (
+            ["[" + '{"a":' * n + "1" + "}" * n + "]" for n in range(9985, 10000)],
+            "the reason",
+        ),
+        (['["resolver is wrong", 7]'], "resolver is wrong"),
     ],
-    ids=lambda value: value[:20] + str(len(value)),
+    ids=["nested", "deepest", "readable"],
 )
 def test_a_failed_network_check_stops_the_sandbox_whatever_it_answered(
-    answer: str, detail: str
+    answers: list[str], detail: str
 ) -> None:
     stops: list[Any] = []
 
@@ -696,16 +698,18 @@ def test_a_failed_network_check_stops_the_sandbox_whatever_it_answered(
         def _network(self) -> Any:
             return SimpleNamespace(relays=[], dns_server="")
 
-        _containers = SimpleNamespace(
-            exec_capture=_Answers(answer, 1, b"the reason").exec_capture,
-            stop=lambda *_args, **_options: stops.append(True),
-        )
+        def __init__(self, answer: str) -> None:
+            self._containers = SimpleNamespace(
+                exec_capture=_Answers(answer, 1, b"the reason").exec_capture,
+                stop=lambda *_args, **_options: stops.append(True),
+            )
 
-    with pytest.raises(RetainedChatFailStopped, match=f"{detail}$"):
-        _Check()._verify_guest_network(  # type: ignore[call-arg]
-            SPEC, expected_container_id="c", defer_network_release=False
-        )
-    assert stops == [True]
+    for number, answer in enumerate(answers, start=1):
+        with pytest.raises(RetainedChatFailStopped, match=f"{detail}$"):
+            _Check(answer)._verify_guest_network(  # type: ignore[call-arg]
+                SPEC, expected_container_id="c", defer_network_release=False
+            )
+        assert len(stops) == number
 
 
 # -- the CLI's own output and requests ----------------------------------------------

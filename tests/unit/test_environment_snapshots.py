@@ -268,8 +268,11 @@ def test_without_a_matching_marker_the_installation_runs_and_is_marked(tmp_path,
     ]
 
 
-@pytest.mark.parametrize("fingerprint", [FINGERPRINT, ""], ids=["saved", "direct"])
-@pytest.mark.parametrize("container", ["exact-container", "restored-container"])
+@pytest.mark.parametrize(
+    ("fingerprint", "container"),
+    [(FINGERPRINT, "restored-container"), ("", "exact-container")],
+    ids=["saved-and-restored", "direct"],
+)
 def test_an_installation_outlives_the_hosts_receipt(tmp_path, fingerprint, container):
     """An update loses the receipts; a restored or moved sandbox is another container."""
     bound = _bound(setup_fingerprint=fingerprint)

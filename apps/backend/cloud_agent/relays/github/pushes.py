@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from fastapi.responses import Response
 from starlette.requests import ClientDisconnect
 
+from cloud_agent.relays.bodies import arriving
 from cloud_agent.relays.github.limits import CHAT_MAX_REFUSED_PUSHES, MAX_REFUSED_PUSHES
 from cloud_agent.relays.limits import RelayBusy, RelayLimits
 from cloud_agent.source_control.github_relay_policy import (
@@ -103,7 +104,7 @@ async def checked_push_body(request: Request, chat: Hashable) -> AsyncIterator[b
     """Read a push's ref updates, check them, then forward the body as it came.
 
     Only a decompressed copy of its head is read. Returns the body to forward, or the refusal of
-    the push.
+    the push. The body raises ``BodyLate`` if the rest of it stops arriving.
     """
     stream = request.stream()
     gzip = request.headers.get("content-encoding", "").lower() == "gzip"
@@ -121,7 +122,7 @@ async def checked_push_body(request: Request, chat: Hashable) -> AsyncIterator[b
     async def body() -> AsyncIterator[bytes]:
         for chunk in received:
             yield chunk
-        async for chunk in stream:
+        async for chunk in arriving(stream):
             yield chunk
 
     return body()
