@@ -1,4 +1,4 @@
-import type { AgentJobApi, AgentThreadApi, AgentThreadEventApi } from '@/lib/api/agents';
+import type { AgentThreadApi } from '@/lib/api/agents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import { latestJob } from '../conversationJob';
 
@@ -160,73 +160,4 @@ export function createThreadHistoryReader(
       return held;
     },
   };
-}
-
-export interface HeldThreadLog {
-  threadId: string;
-  reads: AgentReadScope;
-  events: AgentThreadEventApi[];
-  /** Where the next read of the conversation's events resumes (`resumeAfter`). */
-  after: number;
-  /** Whether it has every streamed piece of its answers (`listAgentThreadEvents`). */
-  whole?: boolean;
-}
-
-/** The held log, if the read of `thread` can go on from it: `whole` needs every piece in it. */
-export function usableLog(
-  held: HeldThreadLog | null,
-  thread: AgentThreadApi | null,
-  reads: AgentReadScope,
-  whole: boolean,
-): HeldThreadLog | null {
-  if (!held || held.reads !== reads || held.threadId !== thread?.thread_id) return null;
-  return whole && !held.whole ? null : held;
-}
-
-/** Whether the log has every piece once `added` follows `held`, read with them or not (`whole`). */
-export function staysWhole(
-  held: HeldThreadLog | null,
-  added: readonly AgentThreadEventApi[],
-  whole: boolean,
-): boolean {
-  return whole || (added.length === 0 && Boolean(held?.whole));
-}
-
-/** How far a turn had got: 2 once it had ended, 1 once a host had claimed it, 0 otherwise. */
-function progress(state: string): number {
-  if (state === 'succeeded' || state === 'failed' || state === 'cancelled') return 2;
-  return state === 'running' ? 1 : 0;
-}
-
-/**
- * Where the next read of a conversation's events resumes after `held`, given its turns as read
- * before the log's events. An id is drawn when an event is written but seen when it commits, so an
- * earlier id can still be committing when a later one is read. All of a turn's events are stored
- * before it ends, and a conversation runs one turn at a time, so only the newest turn the log
- * holds is read again, with the one before it when it had not been claimed yet.
- */
-export function resumeAfter(
-  held: readonly AgentThreadEventApi[],
-  rows: readonly AgentJobApi[],
-): number {
-  let newest: AgentThreadEventApi | undefined;
-  let last = 0;
-  for (const event of held) {
-    if (!newest || event.turn_no > newest.turn_no) newest = event;
-    last = Math.max(last, event.id);
-  }
-  if (!newest) return 0;
-  const jobId = newest.job_id;
-  const reached = Math.max(
-    0,
-    ...rows.filter((row) => row.id === jobId).map((row) => progress(row.state)),
-  );
-  if (reached === 2) return last;
-  const turns = [...new Set(held.map((event) => event.turn_no))].sort((a, b) => b - a);
-  const from = reached === 1 ? turns[0] : (turns[1] ?? turns[0]);
-  let first = Infinity;
-  for (const event of held) {
-    if (event.turn_no >= from && event.id < first) first = event.id;
-  }
-  return first - 1;
 }

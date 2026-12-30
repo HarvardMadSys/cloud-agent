@@ -3,9 +3,7 @@ import {
   ago,
   box,
   configure,
-  emit,
-  emitEvents,
-  event,
+  emitRecords,
   hold,
   messageBox,
   noUnknownCalls,
@@ -16,6 +14,7 @@ import {
 } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { answer, at, attempt, call, setUp, tells, type Part } from './turns';
 
 // A phone's task page has one bar: the list's button, the task's title over its state, and "...",
 // whose sheet has what the header of a wider window shows.
@@ -25,30 +24,20 @@ const TODOS = [
   { content: 'Read the code', status: 'in_progress', activeForm: 'Reading the code' },
   { content: 'Fix it', status: 'pending', activeForm: 'Fixing it' },
 ];
+const PLAN = call('TodoWrite', { todos: TODOS }, null, { state: 'open', ...at(40) });
 const SUBAGENTS = [1, 2, 3].map((n) =>
-  event(
-    10 + n,
-    'tool_use',
-    {
-      id: `agent_${n}`,
-      name: 'Agent',
-      input: { description: `Look ${n}`, subagent_type: 'Explore', prompt: 'Look.' },
-    },
-    30 - n,
-  ),
+  call('Agent', { description: `Look ${n}`, subagent_type: 'Explore', prompt: 'Look.' }, null, {
+    state: 'open',
+    ...at(30 - n),
+  }),
 );
-
-function requestOf(id: number, inputTokens: number) {
-  const last = { inputTokens, cachedInputTokens: 0, outputTokens: 1 };
-  const tokenUsage = { total: { inputTokens }, last, modelContextWindow: 200_000 };
-  const method = 'thread/tokenUsage/updated';
-  const notification = { method, params: { tokenUsage } };
-  return event(id, 'raw', { protocol: 'codex-app-server', notification });
-}
+const TESTING = call('commandExecution', 'npm test', null, { state: 'open', ...at(12) });
+const requestOf = (tokens: number) =>
+  answer({ prompt_tokens: tokens, context_window: 200_000, output_tokens: 1 });
 
 async function run(
   request: APIRequestContext,
-  events: unknown[] = [],
+  parts: Part[] = [],
   job: 'source' | 'other' = 'source',
 ) {
   await configure(request, {
@@ -61,14 +50,7 @@ async function run(
         started_at: ago(60),
       },
     },
-    threadEvents: {
-      [job]: [
-        event(1, 'lifecycle', { phase: 'started' }, 60),
-        event(2, 'lifecycle', { phase: 'workspace_ready' }, 58),
-        event(3, 'tool_use', { id: 'call_1', name: 'commandExecution', input: 'npm test' }, 12),
-        ...events,
-      ].map((stored) => ({ ...(stored as object), job_id: job })),
-    },
+    attempts: [attempt([...setUp(), TESTING, ...parts], { job_id: job })],
     changes: { [job]: [{ code: 'M', path: 'src/app.ts' }] },
   });
 }
@@ -115,7 +97,7 @@ for (const width of [320, 393]) {
     );
     expect(cut.slice(0, -1)).not.toContain(true);
 
-    await emitEvents(request, [requestOf(20, 188_800)]);
+    await emitRecords(request, [tells(20, requestOf(188_800))]);
     await expect(pill(page)).toContainText('94%');
     expect(await places(page)).toEqual(running);
     expect(await wide(page)).toBe(0);
@@ -126,8 +108,6 @@ for (const width of [320, 393]) {
     await configure(request, {
       jobs: { source: { state: 'succeeded', conversation_state: 'idle', finished_at: ago(0) } },
     });
-    const ended = { event_type: 'job_finished', state: 'succeeded', published_pr_url: null };
-    await emitEvents(request, [{ id: 21, ...ended }]);
     await expect(pill(page)).toHaveText(/^Done/);
     expect(await places(page)).toEqual(running);
   });
@@ -153,11 +133,7 @@ test('the sheet has the task’s parts with what each holds, and gives the focus
   page,
   request,
 }) => {
-  await run(request, [
-    event(4, 'tool_use', { id: 'plan', name: 'TodoWrite', input: { todos: TODOS } }, 40),
-    requestOf(5, 38_800),
-    ...SUBAGENTS,
-  ]);
+  await run(request, [PLAN, requestOf(38_800), ...SUBAGENTS]);
   await page.goto('/source');
   const sheet = await openTaskSheet(page);
   await expect(sheet).toHaveAccessibleName(LONG);
@@ -221,7 +197,7 @@ test('a long state on the smallest phone drops what does not fit, not half of it
   request,
 }) => {
   await page.setViewportSize({ width: 320, height: 568 });
-  await run(request, [requestOf(5, 188_800)]);
+  await run(request, [requestOf(188_800)]);
   await configure(request, {
     jobs: {
       source: {
@@ -254,14 +230,11 @@ test('a long state on the smallest phone drops what does not fit, not half of it
 });
 
 test('a context near its end shows in the bar', async ({ page, request }) => {
-  await run(request, [requestOf(5, 38_800)]);
+  await run(request, [requestOf(38_800)]);
   await page.goto('/source');
   await expect(pill(page)).toHaveText(/^Running tool/);
   await expect(pill(page)).not.toContainText('%');
-  await expect
-    .poll(async () => (await emit(request, { job: 'source' })).streams)
-    .toBeGreaterThan(0);
-  await emit(request, { job: 'source', events: [requestOf(6, 188_800)] });
+  await emitRecords(request, [tells(20, requestOf(188_800))]);
   await expect(pill(page)).toContainText('94%');
 });
 
@@ -272,10 +245,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
   }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.addInitScript((value) => localStorage.setItem('agents.locale', value), locale);
-    await run(request, [
-      event(4, 'tool_use', { id: 'plan', name: 'TodoWrite', input: { todos: TODOS } }, 40),
-      ...SUBAGENTS,
-    ]);
+    await run(request, [PLAN, ...SUBAGENTS]);
     await page.goto('/source');
     await bar(page).locator('button[aria-haspopup="dialog"]').tap();
     const sheet = page.getByRole('dialog');

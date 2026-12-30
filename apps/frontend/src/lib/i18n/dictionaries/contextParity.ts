@@ -57,7 +57,6 @@ export const contextParityEn = english({
   'context.events.source.opencode_prune': 'OpenCode',
   'context.events.source.cli_compact_boundary': 'Agent CLI',
   'context.events.source.codex_context_compaction': 'Codex',
-  'context.events.source.codex_thread_compacted': 'Codex',
   'context.events.source.opencode_session_compacted': 'Agent server',
   'context.events.source.turn_settings': 'Run settings',
   'context.events.source.request_usage': 'Request usage',
@@ -123,7 +122,7 @@ export const contextParityEn = english({
   'contextInsights.composition.recordedNote':
     'Estimated from characters, with every stored item counted once. CLI system prompts and tool definitions are never stored, so they are missing here. For the tokens agents reported, see History.',
   'contextInsights.composition.total': '{tokens} tokens recorded',
-  'contextInsights.composition.coverage': 'Runs read: {profiled} of {turns}',
+  'contextInsights.composition.runs': 'Runs: {count}',
   'contextInsights.composition.truncated':
     'Runs with clipped records, which are undercounted: {count}',
   'contextInsights.composition.none': 'Nothing recorded yet for these tasks.',

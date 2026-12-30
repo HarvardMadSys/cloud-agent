@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AgentThreadStatsApi, ContextPointApi, ThreadTimingApi } from '@/lib/api/agents';
+import type { AgentThreadStatsApi, DnaBandsApi, ThreadTimingApi } from '@/lib/api/agents';
 import { translate, type TranslationKey } from '@/lib/i18n/translate';
 import { threadStats } from '@/test/responses';
+import {
+  compositionEntry,
+  contextPoint as point,
+  promptEntry,
+  threadTiming,
+} from '@/test/threadContext';
 import { basePoint } from './ContextBrowser';
 import { TOP_PAIR_PX, TWO_COLUMNS_PX, layoutFor } from './ContextDashboard';
 import { shareText } from './DashCard';
@@ -21,40 +27,16 @@ import {
   initialWindow,
   lineRuns,
   maxima,
-  stackedRuns,
+  stackedAreas,
   trendColumns,
   columnOf,
   localOf,
   stepColumn,
   windowAround,
+  type DnaItems,
   restoreBrowsingWindow,
   savedRangeOf,
 } from './trendModel';
-
-function point(index: number, overrides: Partial<ContextPointApi> = {}): ContextPointApi {
-  return {
-    index,
-    job_id: 'j',
-    turn_no: 1,
-    attempt_id: 1,
-    seq: index + 1,
-    event_id: 100 + index,
-    at: null,
-    prompt_tokens: 1000,
-    cache_read_tokens: 0,
-    cache_write_tokens: 0,
-    uncached_input_tokens: 1000,
-    output_tokens: 10,
-    context_window: null,
-    model: null,
-    delta_tokens: null,
-    after_compaction: false,
-    categories: null,
-    step_ms: null,
-    usage_id: null,
-    ...overrides,
-  };
-}
 
 const t = (key: TranslationKey, vars?: Record<string, string | number>) =>
   translate('en', key, vars);
@@ -151,13 +133,9 @@ describe('trend model', () => {
   const points = [
     point(0, { turn_no: 1, prompt_tokens: 100, categories: [10, 20] }),
     point(1, { turn_no: 1, prompt_tokens: 300, categories: [30, 40], step_ms: 500 }),
-    point(2, { turn_no: 2, prompt_tokens: 200, categories: null, after_compaction: true }),
-    point(3, { turn_no: 2, prompt_tokens: 250, categories: [5, 60] }),
+    point(2, { turn_no: 2, prompt_tokens: 200, categories: [5, 30], after_compaction: true }),
+    point(3, { turn_no: 2, prompt_tokens: 250, categories: [5, 60], step_ms: 700 }),
   ];
-  it('takes step time from the events', () => {
-    const columns = trendColumns(points, 'step');
-    expect(columns.map((c) => c.stepMs)).toEqual([null, 500, null, null]);
-  });
 
   it('stands a turn for its last request, summing time only when all of it is known', () => {
     const turns = trendColumns(points, 'turn');
@@ -167,19 +145,26 @@ describe('trend model', () => {
     ]);
     expect(turns[1].afterCompaction).toBe(true);
     expect(turns[0].cats).toEqual([30, 40]);
+    const timed = [point(0, { step_ms: 200 }), point(1, { step_ms: 500 })];
+    expect([trendColumns(timed, 'turn')[0].stepMs, turns[0].stepMs]).toEqual([700, null]);
   });
 
-  it('changes are unknown where either side is', () => {
+  it('subtracts the column before, and starts from nothing', () => {
     const delta = deltaColumns(trendColumns(points, 'step'));
     expect(delta.map((c) => c.observed)).toEqual([0, 200, -100, 50]);
-    expect(delta.map((c) => c.cats)).toEqual([null, [20, 20], null, null]);
+    expect(delta.map((c) => c.cats)).toEqual([
+      [0, 0],
+      [20, 20],
+      [-25, -10],
+      [0, 30],
+    ]);
   });
 
   it('scales to the visible window when adaptive', () => {
     const columns = trendColumns(points, 'step');
     expect(maxima(columns).total).toBe(300);
     expect(maxima(columns, 2, 3).total).toBe(250);
-    expect(maxima(columns).durationMs).toBe(500);
+    expect(maxima(columns, 0, 2).durationMs).toBe(500);
     const delta = maxima(deltaColumns(columns));
     expect(delta.up).toBe(200);
     expect(delta.down).toBe(100);
@@ -200,14 +185,13 @@ describe('trend model', () => {
   });
 
   it('has no gap for a request on its own whose parts reach what was reported', () => {
-    const alone = (observed: number | null, categories: number[] | null) =>
+    const alone = (observed: number | null, categories: number[]) =>
       gapRuns(
         trendColumns([point(0, { prompt_tokens: observed, categories })], 'step'),
         Number,
         Number,
       );
     expect(alone(100, [60, 40])).toEqual([]);
-    expect(alone(100, null)).toEqual([]);
     expect(alone(null, [60])).toEqual([]);
     expect(alone(100, [60])).toHaveLength(1);
   });
@@ -261,7 +245,7 @@ describe('trend model', () => {
       { index: 1, turn_no: 1 },
       { index: 2, turn_no: 2 },
       { index: 3, turn_no: 2 },
-    ] as ContextPointApi[];
+    ].map(({ index, turn_no }) => point(index, { turn_no }));
     const steps = trendColumns(points, 'step');
     const turns = trendColumns(points, 'turn');
     // Step: the exact request. Turn: the column of the turn containing it,
@@ -300,16 +284,16 @@ describe('trend model', () => {
     expect(windowAround(10, 19, -1, 100)).toEqual({ from: 10, to: 19 });
   });
 
-  it('breaks an area where a request has no recorded categories', () => {
-    const columns = trendColumns(points, 'step');
-    const runs = stackedRuns(
-      columns,
+  it('stacks each category on the ones before it, and breaks the line where it has no value', () => {
+    const [user, results] = stackedAreas(
+      trendColumns(points.slice(0, 2), 'step'),
       ['user', 'tool_results'],
       (i) => i * 10,
       (v) => -v,
     );
-    expect(runs[0].polygons).toHaveLength(2);
-    expect(runs[1].polygons[0].split(' ')[0]).toBe('0.00,-30.00');
+    // Along the top, and back along the bottom.
+    expect(user.points).toBe('0.00,-10.00 10.00,-30.00 10.00,0.00 0.00,0.00');
+    expect(results.points).toBe('0.00,-30.00 10.00,-70.00 10.00,-30.00 0.00,-10.00');
     expect(
       lineRuns(
         [1, null, 2, 3],
@@ -320,17 +304,17 @@ describe('trend model', () => {
   });
 
   it('counts a DNA change by item identity', () => {
-    const before: [string, string, number][] = [
-      ['e1', 'user', 10],
-      ['e2', 'tool_results', 50],
+    const before: DnaItems = [
+      ['j1', 'user', 10],
+      ['1:2:output', 'tool_results', 50],
     ];
-    const after: [string, string, number][] = [
-      ['e1', 'user', 10],
-      ['e3', 'assistant', 20],
+    const after: DnaItems = [
+      ['j1', 'user', 10],
+      ['1:3:output', 'assistant', 20],
     ];
     expect(dnaDelta(after, before)).toEqual({
-      up: [['e3', 'assistant', 20]],
-      down: [['e2', 'tool_results', 50]],
+      up: [['1:3:output', 'assistant', 20]],
+      down: [['1:2:output', 'tool_results', 50]],
     });
     expect(dnaDelta(after, null)).toEqual({ up: [], down: [] });
   });
@@ -367,25 +351,11 @@ describe('timing strip', () => {
 });
 
 describe('timingRows', () => {
-  function timing(overrides: Partial<ThreadTimingApi> = {}): ThreadTimingApi {
-    return {
-      active_ms: 1000,
-      totals: {
-        reasoning: 0,
-        text: 0,
-        toolarg: 0,
-        tools: 400,
-        unsplit: 500,
-      },
-      executions: 1,
-      tool_calls: 1,
-      tool_calls_unpaired: 0,
-      blocks: {},
-      segments: [],
-      segments_merged: false,
+  const timing = (overrides: Partial<ThreadTimingApi> = {}) =>
+    threadTiming({
+      totals: { reasoning: 0, text: 0, toolarg: 0, tools: 400, unsplit: 500 },
       ...overrides,
-    };
-  }
+    });
 
   it('lists unmeasured splits as not recorded, never as 0', () => {
     const rows = timingRows(timing(), t, null);
@@ -457,18 +427,17 @@ describe('reportedValues', () => {
 });
 
 describe('browser helpers', () => {
-  it('keys an item by its stored event, or by its turn prompt', () => {
-    const entry = { event_id: 7, job_id: 'j' } as Parameters<typeof itemKey>[0];
-    expect(itemKey(entry)).toBe('e7');
-    expect(itemKey({ ...entry, event_id: null })).toBe('pj');
+  it('keys an item by its side of a span, as the bands do, or by its run’s prompt', () => {
+    const entry = compositionEntry({ span_id: '2:7', side: 'input' });
+    expect(itemKey(entry)).toBe('2:7:input');
+    expect(itemKey({ ...entry, side: 'output' })).toBe('2:7:output');
+    expect(itemKey(promptEntry({ turn_no: 2 }))).toBe('j2');
   });
 
   it('lists the largest items of a request that carries more than the list holds', () => {
-    const item = (tokens: number) =>
-      ({ event_id: tokens, job_id: 'j', tokens }) as Parameters<typeof itemKey>[0];
-    const sizes = [3, 90, 0, 40, 7, 60, 12];
-    expect(largestItems(sizes.map(item)).map(({ tokens }) => tokens)).toEqual([90, 60, 40, 12, 7]);
-    expect(largestItems(sizes.slice(0, 5).map(item))).toEqual([]);
+    const items = [3, 90, 0, 40, 7, 60, 12].map((tokens) => compositionEntry({ tokens }));
+    expect(largestItems(items).map(({ tokens }) => tokens)).toEqual([90, 60, 40, 12, 7]);
+    expect(largestItems(items.slice(0, 5))).toEqual([]);
   });
 
   it('compares with the previous request, or the previous turn’s last', () => {
@@ -512,15 +481,12 @@ describe('dnaRanges', () => {
 
 describe('withFolded', () => {
   it('keeps a column its size: folded earliest items become one band at its base', () => {
-    const request = {
-      index: 4,
-      event_id: 9,
-      items: [['e1', 'user', 5]] as [string, string, number][],
-    };
-    expect(withFolded({ ...request, folded_tokens: 0 })).toEqual([['e1', 'user', 5]]);
+    const items: DnaBandsApi['requests'][number]['items'] = [['j1', 'user', 5]];
+    const request = { index: 4, span_id: '1:9', items };
+    expect(withFolded({ ...request, folded_tokens: 0 })).toEqual(items);
     expect(withFolded({ ...request, folded_tokens: 4200 })).toEqual([
       [FOLDED_KEY, FOLDED_KEY, 4200],
-      ['e1', 'user', 5],
+      ...items,
     ]);
   });
 });

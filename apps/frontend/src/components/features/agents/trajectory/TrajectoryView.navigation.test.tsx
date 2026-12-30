@@ -2,14 +2,14 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { useMemo, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { stored as storedEvent } from '@/test/storedEvents';
+import type { AgentJobApi } from '@/lib/api/agents';
+import type { AttemptLog } from '@/lib/api/agents/spans';
+import { jobRow } from '@/test/agentJobs';
+import { attemptLog, call, ownerMessage, text } from '@/test/trajectories';
+import { Harness } from '@/test/trajectoryHarness';
 import { OVERVIEW_EXPANDED_STORAGE_KEY } from './overviewPreference';
-import { TrajectoryView } from './TrajectoryView';
-import type { StepFilter } from './trajectoryNavigation';
-import { buildTrajectorySteps, type StoredEvent, type TurnContext } from './trajectorySteps';
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
@@ -20,54 +20,43 @@ afterEach(() => {
   localStorage.clear();
 });
 
-const stored = (...[id, type, payload, over]: Parameters<typeof storedEvent>) =>
-  storedEvent(id, type, payload, { created_at: '2026-08-19T10:00:00.000Z', ...over });
+const turnOf = (turnNo: number, prompt: string): AgentJobApi =>
+  jobRow({
+    id: `job-${turnNo}`,
+    turn_no: turnNo,
+    state: 'succeeded',
+    current_attempt_id: turnNo,
+    task_prompt: prompt,
+  });
+const JOBS = [turnOf(1, 'Build the project'), turnOf(2, 'Now add the dependency')];
 
-const SECOND = { job_id: 'job-2', turn_no: 2 };
-
-/** Two runs: a build that fails and a steer, then a read and a failed pip install. */
-const EVENTS = [
-  stored(1, 'message', { text: 'Building it.', usage_id: 'm1' }),
-  stored(2, 'tool_use', { id: 't1', name: 'Bash', input: { command: 'make' } }),
-  stored(3, 'tool_result', { tool_use_id: 't1', content: 'make: *** Error 2', is_error: true }),
-  stored(4, 'user_message', { text: 'Use the release profile.' }),
-  stored(5, 'message', { text: 'Reading the manifest.', usage_id: 'm2' }, SECOND),
-  stored(6, 'tool_use', { id: 't1', name: 'Read', input: { path: 'Cargo.toml' } }, SECOND),
-  stored(7, 'tool_result', { tool_use_id: 't1', content: '[package]' }, SECOND),
-  stored(8, 'tool_use', { id: 't2', name: 'Bash', input: { command: 'pip install x' } }, SECOND),
-  stored(9, 'tool_result', { tool_use_id: 't2', content: 'No matching', is_error: true }, SECOND),
+const failed = { state: 'failed' } as const;
+const FAILED_BUILD = [
+  text('Building it.'),
+  call('Bash', { command: 'make' }, 'make: *** Error 2', failed),
 ];
 
-const CONTEXT: TurnContext = {
-  isAttemptActive: () => false,
-  inputs: [
-    { jobId: 'job-1', turnNo: 1, text: 'Build the project', at: null },
-    { jobId: 'job-2', turnNo: 2, text: 'Now add the dependency', at: null },
-  ],
-};
+/** Two runs: a build that fails and a steer, then a read and a failed pip install. */
+const ATTEMPTS = [
+  attemptLog([...FAILED_BUILD, ownerMessage('Use the release profile.')], {
+    attempt_id: 1,
+    job_id: 'job-1',
+  }),
+  attemptLog(
+    [
+      text('Reading the manifest.'),
+      call('Read', { path: 'Cargo.toml' }, '[package]'),
+      call('Bash', { command: 'pip install x' }, 'No matching', failed),
+    ],
+    { attempt_id: 2, job_id: 'job-2', turn_no: 2 },
+  ),
+];
 
-function Harness({ events = EVENTS }: { events?: StoredEvent[] }) {
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<StepFilter | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
-  const steps = useMemo(() => buildTrajectorySteps(events, CONTEXT), [events]);
-  return (
-    <>
-      <TrajectoryView
-        events={events}
-        steps={steps}
-        query={query}
-        onQueryChange={setQuery}
-        filter={filter}
-        onFilterChange={setFilter}
-        selectedKey={selected}
-        onSelectStep={setSelected}
-        onOpenRun={vi.fn()}
-      />
-      <output data-testid="selected">{selected ?? ''}</output>
-    </>
-  );
-}
+/** The keys of the steps of the two runs. */
+const [MAKE, READ, PIP] = ['1:2', '2:2', '2:3'];
+
+const show = (attempts: AttemptLog[] = ATTEMPTS) =>
+  render(<Harness attempts={attempts} jobs={JOBS} />);
 
 const list = () => screen.getByRole('region', { name: 'Trajectory' });
 const rows = () =>
@@ -77,7 +66,9 @@ const matches = () =>
   [...list().querySelectorAll<HTMLElement>('[data-step-key]:not([data-context-row])')].map(
     (row) => row.textContent,
   );
-const selected = () => screen.getByTestId('selected').textContent;
+const row = (key: string) => list().querySelector<HTMLElement>(`[data-step-key="${key}"]`)!;
+const selected = () =>
+  list().querySelector<HTMLElement>('[data-step-key][aria-current="true"]')?.dataset.stepKey ?? '';
 const chips = () => within(screen.getByRole('group', { name: 'Show only' }));
 /** An overview lane's name, which is also its chip's name. */
 const laneButton = (name: string) =>
@@ -89,7 +80,7 @@ const press = (key: string, init: KeyboardEventInit = {}, target: Element = docu
 
 describe('the step list’s filters', () => {
   it('count each chip’s steps, and Errors keeps the failed steps a text search misses', () => {
-    render(<Harness />);
+    show();
 
     expect(chips().getByRole('button', { name: 'Errors 2' })).toHaveAttribute(
       'aria-pressed',
@@ -133,7 +124,7 @@ describe('the step list’s filters', () => {
   });
 
   it('keep the steer with the user’s messages, and say when nothing matches', () => {
-    render(<Harness />);
+    show();
 
     fireEvent.click(chips().getByRole('button', { name: 'User 3' }));
     expect(matches()).toEqual([
@@ -156,7 +147,7 @@ describe('the step list’s filters', () => {
 
   it('are applied by the overview’s lane names, which show the chip is on', () => {
     localStorage.setItem(OVERVIEW_EXPANDED_STORAGE_KEY, '1');
-    render(<Harness />);
+    show();
     const lane = laneButton('Tools 3');
     expect(lane).toHaveAttribute('aria-pressed', 'false');
 
@@ -180,9 +171,9 @@ describe('the step list’s filters', () => {
   });
 
   it('mark a failed row with a red edge and tint, selected or not', () => {
-    render(<Harness />);
-    const failed = list().querySelector<HTMLElement>('[data-step-key="tool:job-2:1:t2"]')!;
-    const passed = list().querySelector<HTMLElement>('[data-step-key="tool:job-2:1:t1"]')!;
+    show();
+    const failed = row(PIP);
+    const passed = row(READ);
 
     expect(failed.className).toContain('shadow-[inset_3px_0_0_0_rgb(var(--ui-status-error-mark))]');
     expect(failed.className).toContain('bg-status-error-tint/60');
@@ -196,26 +187,18 @@ describe('the step list’s filters', () => {
 
 describe('an edit that had nothing to change', () => {
   /** The first run again, with an edit the runtime answered had nothing to change. */
-  const SKIPPED = [
-    ...EVENTS.slice(0, 3),
-    stored(10, 'tool_use', {
-      id: 't3',
-      name: 'Edit',
-      input: { file_path: 'Makefile', old_string: 'a', new_string: 'a' },
-    }),
-    stored(11, 'tool_result', {
-      tool_use_id: 't3',
-      content:
-        '<tool_use_error>No changes to make: old_string and new_string are exactly the same.</tool_use_error>',
-      is_error: true,
-      native_tool_status: 'skipped',
-    }),
-  ];
+  const edit = call(
+    'Edit',
+    { file_path: 'Makefile', old_string: 'a', new_string: 'a' },
+    '<tool_use_error>No changes to make: old_string and new_string are exactly the same.</tool_use_error>',
+    { facts: { status: 'skipped' }, data: { is_error: true } },
+  );
+  const SKIPPED = attemptLog([...FAILED_BUILD, edit], { attempt_id: 1, job_id: 'job-1' });
 
   it('reads Skipped in grey and is no error, while a failed call stays red', () => {
-    render(<Harness events={SKIPPED} />);
-    const skipped = list().querySelector<HTMLElement>('[data-step-key="tool:job-1:1:t3"]')!;
-    const failed = list().querySelector<HTMLElement>('[data-step-key="tool:job-1:1:t1"]')!;
+    show([SKIPPED]);
+    const skipped = row('1:3');
+    const failed = row(MAKE);
 
     expect(within(skipped).getByText('Skipped')).toHaveClass('text-muted');
     expect(within(skipped).queryByText('Failed')).not.toBeInTheDocument();
@@ -227,21 +210,21 @@ describe('an edit that had nothing to change', () => {
 
     press('e');
     press('e');
-    expect(selected()).toBe('tool:job-1:1:t1');
+    expect(selected()).toBe(MAKE);
   });
 });
 
 describe('the Trajectory’s keys', () => {
   it('move through the listed steps and runs, and to the next failed step', () => {
-    render(<Harness />);
+    show();
 
     press('j');
     expect(selected()).toBe('user:job-1');
     press('j');
     press('j');
-    expect(selected()).toBe('tool:job-1:1:t1');
+    expect(selected()).toBe(MAKE);
     press('k');
-    expect(selected()).toBe('assistant:job-1:1:m1');
+    expect(selected()).toBe('1:1');
 
     press(']');
     expect(selected()).toBe('user:job-2');
@@ -249,41 +232,41 @@ describe('the Trajectory’s keys', () => {
     expect(selected()).toBe('user:job-1');
 
     press('e');
-    expect(selected()).toBe('tool:job-1:1:t1');
+    expect(selected()).toBe(MAKE);
     press('e');
-    expect(selected()).toBe('tool:job-2:1:t2');
+    expect(selected()).toBe(PIP);
     press('e');
-    expect(selected()).toBe('tool:job-1:1:t1');
+    expect(selected()).toBe(MAKE);
   });
 
   it('move through the steps a chip keeps', () => {
-    render(<Harness />);
+    show();
     fireEvent.click(chips().getByRole('button', { name: 'Tools 3' }));
 
     press('j');
     press('j');
-    expect(selected()).toBe('tool:job-2:1:t1');
+    expect(selected()).toBe(READ);
   });
 
   it('move on from a step the chip hides, from where that step is', () => {
-    render(<Harness />);
+    show();
     // The second run's model message, then the Tools chip, which hides it.
     fireEvent.click(screen.getByRole('button', { name: /Reading the manifest/ }));
     fireEvent.click(chips().getByRole('button', { name: 'Tools 3' }));
 
     press('[');
-    expect(selected()).toBe('tool:job-1:1:t1');
+    expect(selected()).toBe(MAKE);
 
     fireEvent.click(chips().getByRole('button', { name: 'Tools 3' }));
     fireEvent.click(screen.getByRole('button', { name: /Use the release profile/ }));
     fireEvent.click(chips().getByRole('button', { name: 'Errors 2' }));
     // e goes on to the failure after the hidden steer, not back to the top.
     press('e');
-    expect(selected()).toBe('tool:job-2:1:t2');
+    expect(selected()).toBe(PIP);
   });
 
   it('leave a text field, a chord and a modified key alone', () => {
-    render(<Harness />);
+    show();
     const search = screen.getByRole('searchbox', { name: 'Search steps' });
 
     expect(press('j', {}, search)).toBe(true);
@@ -297,20 +280,20 @@ describe('the Trajectory’s keys', () => {
   });
 
   it('leave a key that has nothing to do to others', () => {
-    render(<Harness />);
+    show();
 
     expect(press('c')).toBe(true);
     expect(press('k')).toBe(false);
     // k from no selection went to the last step; there is none after it.
     expect(press('j')).toBe(true);
     expect(press(']')).toBe(true);
-    expect(selected()).toBe('tool:job-2:1:t2');
+    expect(selected()).toBe(PIP);
   });
 
   it('copy the selected step’s records', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    render(<Harness />);
+    show();
 
     press('c');
     expect(writeText).not.toHaveBeenCalled();
@@ -321,14 +304,14 @@ describe('the Trajectory’s keys', () => {
     const records = (writeText.mock.calls[0][0] as string)
       .split('\n')
       .map((line) => JSON.parse(line));
-    expect(records.map((record) => record.id)).toEqual([2, 3]);
+    expect(records).toEqual([ATTEMPTS[0].spans[1]]);
   });
 
   it('list themselves on ?, and Escape closes the list and nothing behind it', () => {
     const behind = vi.fn();
     window.addEventListener('keydown', behind);
     try {
-      render(<Harness />);
+      show();
 
       press('?', { shiftKey: true });
       const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });

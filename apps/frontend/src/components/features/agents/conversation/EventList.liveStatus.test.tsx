@@ -4,9 +4,10 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentJobEventApi } from '@/lib/api/agents';
+import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
 import { RUNNING_JOB } from '@/test/agentJobs';
-import { anchorCount, stepRow, stepToggle } from '@/test/chatSteps';
+import { stepRow, stepToggle } from '@/test/chatSteps';
+import { attemptLog, call, happened, text, thinking, told } from '@/test/trajectories';
 import { toDisplayJob } from '../adapt/jobAdapter';
 import type { RunState } from '../runState';
 import { EventList } from './ChatMessages';
@@ -16,28 +17,24 @@ import type { TranscriptPresentation } from './transcriptPresentation';
 // line, or by a line at the end.
 
 const at = (seconds: number) => `2026-12-22T10:00:${String(seconds).padStart(2, '0')}Z`;
-const event = (id: number, event_type: string, payload: object): AgentJobEventApi => ({
-  id,
-  attempt_id: 1,
-  seq: id,
-  event_type,
-  payload: payload as Record<string, unknown>,
-  created_at: at(id),
-});
+type Told = ReturnType<typeof told>;
 
-const READY = event(1, 'lifecycle', { phase: 'workspace_ready' });
-const STARTED = event(2, 'lifecycle', { phase: 'turn_started' });
-const TESTS = event(3, 'tool_use', { id: 'a', name: 'Bash', input: { command: 'npm test' } });
-const TESTED = event(4, 'tool_result', { tool_use_id: 'a', content: '7 passed' });
-const SAID = event(5, 'message', { text: 'The tests pass.' });
+const READY = happened('workspace_preparing', {}, { started_at: at(1), duration_ms: 0 });
+const STARTED = happened('turn_started', {}, { started_at: at(2) });
+/** The call that `running` is, with what its end says of it. */
+const TESTS = call('Bash', { command: 'npm test' }, null, { state: 'open', started_at: at(3) });
+const TESTED = { ...TESTS, output: '7 passed', state: 'done', duration_ms: 1000 } as const;
+const SAID = text('The tests pass.', { started_at: at(5) });
 const RUNNING = [READY, STARTED, TESTS];
+const ANSWERED = [READY, STARTED, TESTED];
 
 function list(
-  log: AgentJobEventApi[],
+  spans: Told[],
   presentation: TranscriptPresentation,
   { live = true, run }: { live?: boolean; run?: RunState } = {},
 ) {
-  const job = toDisplayJob(RUNNING_JOB, { events: log });
+  const trajectory = withRead(NO_TRAJECTORY, [attemptLog(spans, { status: 'running' })]);
+  const job = toDisplayJob(RUNNING_JOB, { trajectory });
   return (
     <EventList
       events={job.events}
@@ -75,7 +72,7 @@ describe('what a running agent does now', () => {
       const region = status();
 
       // The call ended, so the end of the transcript says what comes next.
-      rerender(list([...RUNNING, TESTED], presentation));
+      rerender(list(ANSWERED, presentation));
       readable();
       expect(stepToggle('Run npm test')).toHaveTextContent('7 passed');
       expect(onlyReadOut(status())).toBe(false);
@@ -94,13 +91,13 @@ describe('what a running agent does now', () => {
     expect(onlyReadOut(status())).toBe(true);
     expect(screen.getAllByRole('timer', { hidden: true })).toHaveLength(1);
 
-    rerender(list([...RUNNING, TESTED], 'compact'));
+    rerender(list(ANSWERED, 'compact'));
     readable();
     expect(line()).toHaveTextContent('Thinking, after 1 step');
     expect(onlyReadOut(status())).toBe(true);
     expect(screen.getAllByRole('timer', { hidden: true })).toHaveLength(1);
 
-    rerender(list([...RUNNING, TESTED, SAID], 'compact'));
+    rerender(list([...ANSWERED, SAID], 'compact'));
     readable();
     expect(screen.getByRole('button', { name: '1 step' })).toBeVisible();
     expect(line()).not.toHaveTextContent('Thinking…');
@@ -109,13 +106,8 @@ describe('what a running agent does now', () => {
 
   it('is said by a subagent’s row while one of its calls runs', () => {
     const log = [
-      event(3, 'tool_use', { id: 's', name: 'Agent', input: { description: 'Review it' } }),
-      event(4, 'tool_use', {
-        id: 'n',
-        name: 'Read',
-        input: { file_path: 'a.ts' },
-        parent_tool_use_id: 's',
-      }),
+      call('Agent', { description: 'Review it' }, null, { state: 'open', started_at: at(3) }),
+      call('Read', { file_path: 'a.ts' }, null, { state: 'open', started_at: at(4), agent: 3 }),
     ];
     render(list([READY, STARTED, ...log], 'standard'));
     // The subagent's time, and that of the call it waits for.
@@ -128,17 +120,16 @@ describe('what a running agent does now', () => {
   it.each(['standard', 'detailed'] as const)(
     'is said once in %s while the agent reasons without text',
     (presentation) => {
-      const thinking = event(5, 'thinking', { text: '' });
-      render(list([...RUNNING, TESTED, thinking], presentation));
+      const reasoning = thinking('', { started_at: at(5) });
+      render(list([...ANSWERED, reasoning], presentation));
       expect(onlyReadOut(status())).toBe(false);
       expect(screen.queryByLabelText('Agent reasoning')).not.toBeInTheDocument();
-      expect(anchorCount('ajob_1:e5')).toBe(1);
     },
   );
 
   it('is said at the end while the running call draws no row', () => {
     const todos = { todos: [{ content: 'Review', status: 'pending' }] };
-    const log = [event(3, 'tool_use', { id: 't', name: 'TodoWrite', input: todos })];
+    const log = [call('TodoWrite', todos, null, { state: 'open', started_at: at(3) })];
     render(list([READY, STARTED, ...log], 'standard'));
     expect(onlyReadOut(status())).toBe(false);
     expect(screen.getAllByRole('timer', { hidden: true })).toHaveLength(1);
@@ -147,20 +138,20 @@ describe('what a running agent does now', () => {
   it.each(['compact', 'standard', 'detailed'] as const)(
     'is left to the row of a setup or a request being retried in %s',
     (presentation) => {
-      const setup = event(1, 'lifecycle', { phase: 'workspace_preparing' });
+      const setup = { ...READY, state: 'open', duration_ms: null } as const;
       const { unmount } = render(list([setup], presentation, { run: 'settingUp' }));
       const words = screen.getAllByText('Setting up sandbox…');
       expect(words.filter((element) => !onlyReadOut(element))).toHaveLength(1);
       expect(onlyReadOut(status())).toBe(true);
       unmount();
 
-      const retry = event(5, 'lifecycle', { phase: 'api_retry', attempt: 2, max_retries: 9 });
-      const { rerender } = render(list([...RUNNING, TESTED, retry], presentation));
+      const retry = happened('api_retry', { attempt: 2, max_retries: 9 }, { started_at: at(5) });
+      const { rerender } = render(list([...ANSWERED, retry], presentation));
       expect(screen.getByText(/Retrying \(2 of 9\)/)).toBeVisible();
       expect(status()).toHaveTextContent(/^$/);
 
       // Over, the retry no longer says what the run waits for.
-      rerender(list([...RUNNING, TESTED, retry, { ...SAID, id: 6, seq: 6 }], presentation));
+      rerender(list([...ANSWERED, retry, SAID], presentation));
       expect(onlyReadOut(status())).toBe(false);
     },
   );

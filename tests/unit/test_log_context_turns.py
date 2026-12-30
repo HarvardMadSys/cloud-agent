@@ -82,7 +82,7 @@ def test_a_turns_process_names_the_turn_from_its_first_step(monkeypatch) -> None
         seen.append(ids_now())
         raise SandboxError("not ready")
 
-    monkeypatch.setattr(backend, "preflight", preflight)
+    monkeypatch.setattr(backend, "check_ready", preflight)
     payload = {**_delivered_job(), "attempt_id": 7, VERIFICATION_KEY: _verified_rules()}
     code, answer = _serve_child(monkeypatch, backend, payload)
     assert (code, answer.split()[0]) == (2, "declined")

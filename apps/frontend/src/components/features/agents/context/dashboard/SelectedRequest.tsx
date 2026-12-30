@@ -57,7 +57,7 @@ export function SelectedRequest({
           <button
             type="button"
             onClick={() =>
-              onOpenPoint({ jobId: point.job_id, turnNo: point.turn_no, eventId: point.event_id })
+              onOpenPoint({ jobId: point.job_id, turnNo: point.turn_no, spanId: point.span_id })
             }
             className={`${BUTTON} ui-button-secondary`}
           >

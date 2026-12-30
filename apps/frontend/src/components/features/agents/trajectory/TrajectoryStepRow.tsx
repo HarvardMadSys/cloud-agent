@@ -52,22 +52,16 @@ function durationTone(inspectorOpen: boolean): string {
   }`;
 }
 
-function StepDuration({
-  step,
-  startedAt,
-  inspectorOpen,
-}: {
-  step: TrajectoryStep;
-  startedAt?: string | null;
-  inspectorOpen: boolean;
-}) {
+function StepDuration({ step, inspectorOpen }: { step: TrajectoryStep; inspectorOpen: boolean }) {
   const t = useT();
   const className = durationTone(inspectorOpen);
-  if (step.setup) return <SetupDuration {...{ step, startedAt, className }} />;
-  if (step.timing.durationMs === null) return null;
+  if (step.setup) return <SetupDuration setup={step.setup} className={className} />;
+  const { durationMs, clock } = step.timing;
+  if (durationMs === null) return null;
+  const title = t(clock === 'exact' ? 'stepDetails.duration' : 'stepDetails.callToResult');
   return (
-    <span data-step-duration title={t('stepDetails.callToResult')} className={className}>
-      {formatDuration(step.timing.durationMs)}
+    <span data-step-duration title={title} className={className}>
+      {formatDuration(durationMs)}
     </span>
   );
 }
@@ -219,7 +213,6 @@ function StepRowView({
   running,
   wrap = false,
   grouped = false,
-  runStartedAt,
   onSelect,
 }: Pick<TrajectoryRow, 'step' | 'tone' | 'context'> & {
   open: boolean;
@@ -233,8 +226,6 @@ function StepRowView({
   wrap?: boolean;
   /** One of an open group of repeated calls, under the group's line. */
   grouped?: boolean;
-  /** A setup step: when the turn's newest run started. */
-  runStartedAt?: string | null;
   onSelect: (key: string) => void;
 }) {
   const t = useT();
@@ -289,7 +280,7 @@ function StepRowView({
               <ActivityTimer key={running.startedAt} startedAt={running.startedAt} />
             </span>
           ) : null}
-          <StepDuration step={step} startedAt={runStartedAt} inspectorOpen={inspectorOpen} />
+          <StepDuration step={step} inspectorOpen={inspectorOpen} />
         </span>
       </button>
     </div>

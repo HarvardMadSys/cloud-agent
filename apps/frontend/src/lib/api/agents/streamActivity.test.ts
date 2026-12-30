@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as client from '../client';
-import { streamAgentJob } from './events';
+import { FINISHED, recordFrame, sseResponse } from '../responseTestSupport';
 import {
   isJobStreamOpen,
   onJobStreamActivity,
@@ -10,35 +10,9 @@ import {
   reportJobStreamOpened,
   type JobStreamActivity,
 } from './streamActivity';
+import { streamTurn } from './trajectory';
 
-function sseResponse(chunks: string[]): Response {
-  const encoder = new TextEncoder();
-  let index = 0;
-  const stream = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      if (index >= chunks.length) {
-        controller.close();
-        return;
-      }
-      controller.enqueue(encoder.encode(chunks[index++]));
-    },
-  });
-  return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
-}
-
-function frame(id: number): string {
-  const data = JSON.stringify({
-    id,
-    attempt_id: 1,
-    seq: id,
-    event_type: 'message',
-    payload: {},
-    created_at: null,
-  });
-  return `id: ${id}\nevent: message\ndata: ${data}\n\n`;
-}
-
-const FINISHED = 'event: job_finished\ndata: {"state":"succeeded","published_pr_url":null}\n\n';
+const quiet = { after: '0.0', onAttempt: () => {}, onRecord: () => {}, onTurn: () => {} };
 
 function record(jobId = 'ajob_1') {
   const seen: JobStreamActivity[] = [];
@@ -100,7 +74,7 @@ describe('job stream activity', () => {
   });
 });
 
-describe('streamAgentJob reporting its activity', () => {
+describe('streamTurn reporting its activity', () => {
   let fetchWithAuth: ReturnType<typeof vi.spyOn>;
   const unsubscribes: Array<() => void> = [];
 
@@ -114,8 +88,8 @@ describe('streamAgentJob reporting its activity', () => {
     vi.restoreAllMocks();
   });
 
-  it('is open from the accepted connection to its end, with each event in between, even when a listener throws', async () => {
-    fetchWithAuth.mockResolvedValue(sseResponse([frame(1), frame(2), FINISHED]));
+  it('is open from the accepted connection to its end, with each record in between, even when a listener throws', async () => {
+    fetchWithAuth.mockResolvedValue(sseResponse([recordFrame(1), recordFrame(2), FINISHED]));
     unsubscribes.push(
       onJobStreamActivity('ajob_1', () => {
         throw new Error('listener bug');
@@ -126,9 +100,10 @@ describe('streamAgentJob reporting its activity', () => {
     const ids: number[] = [];
     const openDuringEvents: boolean[] = [];
 
-    await streamAgentJob('ajob_1', {
-      onEvent: (event) => {
-        ids.push(event.id);
+    await streamTurn('ajob_1', {
+      ...quiet,
+      onRecord: (record) => {
+        ids.push(record.seq);
         openDuringEvents.push(isJobStreamOpen('ajob_1'));
       },
     });
@@ -141,12 +116,12 @@ describe('streamAgentJob reporting its activity', () => {
 
   it('reports neither keepalives nor frames it could not read as events', async () => {
     fetchWithAuth.mockResolvedValue(
-      sseResponse([': keepalive\n\n', 'id: 1\nevent: message\ndata: {broken\n\n', FINISHED]),
+      sseResponse([': keepalive\n\n', 'id: 1.1\nevent: record\ndata: {broken\n\n', FINISHED]),
     );
     const { seen, stop } = record();
     unsubscribes.push(stop);
 
-    await streamAgentJob('ajob_1', { onEvent: vi.fn() });
+    await streamTurn('ajob_1', quiet);
 
     expect(seen).toEqual(['open', 'closed']);
   });
@@ -161,7 +136,7 @@ describe('streamAgentJob reporting its activity', () => {
     const { seen, stop } = record();
     unsubscribes.push(stop);
 
-    await streamAgentJob('ajob_1', { onEvent: vi.fn(), onError: vi.fn() });
+    await streamTurn('ajob_1', quiet);
 
     expect(seen).toEqual([]);
   });
@@ -169,12 +144,12 @@ describe('streamAgentJob reporting its activity', () => {
   it('closes and opens again across a mid-stream drop', async () => {
     vi.useFakeTimers();
     fetchWithAuth
-      .mockResolvedValueOnce(sseResponse([frame(1)]))
-      .mockResolvedValueOnce(sseResponse([frame(2), FINISHED]));
+      .mockResolvedValueOnce(sseResponse([recordFrame(1)]))
+      .mockResolvedValueOnce(sseResponse([recordFrame(2), FINISHED]));
     const { seen, stop } = record();
     unsubscribes.push(stop);
 
-    const stream = streamAgentJob('ajob_1', { onEvent: vi.fn() });
+    const stream = streamTurn('ajob_1', quiet);
     // The first wait to reconnect is at most 100 ms.
     await vi.advanceTimersByTimeAsync(100);
     await stream;
@@ -189,7 +164,7 @@ describe('streamAgentJob reporting its activity', () => {
         new Response(
           new ReadableStream<Uint8Array>({
             start(stream) {
-              stream.enqueue(new TextEncoder().encode(frame(1)));
+              stream.enqueue(new TextEncoder().encode(recordFrame(1)));
               controller.signal.addEventListener('abort', () =>
                 stream.error(new DOMException('aborted', 'AbortError')),
               );
@@ -205,9 +180,10 @@ describe('streamAgentJob reporting its activity', () => {
       delivered = resolve;
     });
 
-    const stream = streamAgentJob('ajob_1', {
+    const stream = streamTurn('ajob_1', {
+      ...quiet,
       signal: controller.signal,
-      onEvent: () => delivered(),
+      onRecord: () => delivered(),
     });
     await firstEvent;
     controller.abort();

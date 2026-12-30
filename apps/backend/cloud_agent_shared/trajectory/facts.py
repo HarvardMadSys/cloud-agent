@@ -93,7 +93,7 @@ FACTS: Final[Mapping[str, Check]] = {
     "process_observation_complete": _flag,
     "process_events_lost": is_count,
     "processes_truncated": _flag,
-    # An answer.
+    # An answer. The attempt has the first and the last too, where the runtime tells them only once.
     "model": is_name,
     "stop_reason": is_name,
     "context_window": is_count,
@@ -104,10 +104,18 @@ FACTS: Final[Mapping[str, Check]] = {
     # A text that was cut to size.
     "input_truncated": _flag,
     "output_truncated": _flag,
+    # How long an output is that no record holds, and the tokens it is estimated to take.
+    "output_chars": is_count,
+    "output_estimate": is_count,
     # A tool call. ``call_id`` is the runtime's own id of it, by which questions and platform tools
     # name it, ``server`` the MCP server that has the tool, and ``status`` the runtime's own word
     # for how it went.
     "call_id": is_name,
+    # Work that goes on after its call returned. ``task_id`` is the runtime's own id of it, on that
+    # call and on what a later turn told of its end, and ``about_task`` the same id on a call that
+    # reads the work or stops it.
+    "task_id": is_name,
+    "about_task": is_name,
     # A text or reasoning. The runtime's own id of it, by which its pieces find it.
     "block_id": is_name,
     "server": is_name,
@@ -118,6 +126,8 @@ FACTS: Final[Mapping[str, Check]] = {
     # It returned to the model after this long, and its work went on. ``returned_exact``: the sandbox
     # measured that time.
     "returned_ms": is_count,
+    # The model took this long to write the call, before it started.
+    "written_ms": is_count,
     "returned_exact": _flag,
     # What its processes used is not all: one ran during other calls too, or did not end.
     "process_resources_partial": _flag,

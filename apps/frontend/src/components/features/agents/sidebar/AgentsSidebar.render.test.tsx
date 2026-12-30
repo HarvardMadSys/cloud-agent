@@ -43,7 +43,6 @@ vi.mock('@/lib/api/agents', () => ({
   listAgentConversations: mocks.listAgentConversations,
   listAgentProjects: mocks.listAgentProjects,
   pinAgentJob: mocks.pinAgentJob,
-  streamAgentJob: vi.fn(),
   unpinAgentJob: mocks.unpinAgentJob,
 }));
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from cloud_agent_host.bounded_output import ReadyThread
 from cloud_agent_host.container.sandbox import (
@@ -19,6 +20,9 @@ from cloud_agent_host.container.sandbox import (
     _PopenProcess,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 
 class ProcessBackend(SandboxBackend):
     """Unisolated subprocess backend, which cannot claim a runnable job."""
@@ -28,7 +32,7 @@ class ProcessBackend(SandboxBackend):
     def __init__(self, *, acknowledged_unsafe: bool = False) -> None:
         self._acknowledged = acknowledged_unsafe
 
-    def preflight(self) -> None:
+    def check_ready(self) -> None:
         """Refuse to run unisolated unless explicitly acknowledged."""
         if not self._acknowledged:
             raise SandboxError(
@@ -60,6 +64,18 @@ class ProcessBackend(SandboxBackend):
                 bufsize=1,
             )
             return _PopenProcess(process, stderr_thread=stderr_thread)
+
+
+def recorded_preflight(
+    backend: SandboxBackend, events: list[str]
+) -> Callable[[SandboxBackend], None]:
+    """Stands in for ``preflight``: it adds "full" to ``events``, and takes only ``backend``."""
+
+    def preflight(given: SandboxBackend) -> None:
+        assert given is backend
+        events.append("full")
+
+    return preflight
 
 
 #: The runner's entry point with one name replaced before anything imports it from there.

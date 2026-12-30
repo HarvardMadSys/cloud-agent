@@ -51,11 +51,11 @@ describe('copying from a step', () => {
   });
 
   it('turns the link icon of the step into a check, for that step only', async () => {
-    const view = render(<StepLinkButton step={step('tool:a')} />);
+    const view = render(<StepLinkButton step={step('7:1')} />);
     const link = screen.getByRole('button', { name: 'Copy link to step' });
     await act(async () => fireEvent.click(link));
     expect(link.querySelector('[data-copied]')).not.toBeNull();
-    view.rerender(<StepLinkButton step={step('tool:b')} />);
+    view.rerender(<StepLinkButton step={step('7:2')} />);
     expect(link.querySelector('[data-copied]')).toBeNull();
   });
 });

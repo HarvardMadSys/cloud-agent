@@ -42,7 +42,7 @@ export function figuresText(
   const words = toolCalls === 1 ? 'threadStats.toolCalls.one' : 'threadStats.toolCalls.other';
   const parts = [
     elapsed === null ? null : t('threadStats.elapsed', { duration: elapsed }),
-    toolCalls !== null && toolCalls > 0 ? t(words, { count: toolCalls }) : null,
+    toolCalls > 0 ? t(words, { count: toolCalls }) : null,
   ].filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(' · ') : null;
 }

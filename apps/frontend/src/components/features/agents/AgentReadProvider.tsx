@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
-import { getAgentJob, getAgentJobThread } from '@/lib/api/agents';
+import { getAgentJob, getAgentJobThread, readTrajectoryPage } from '@/lib/api/agents';
 import { createAgentReadScope, type AgentReadScope } from '@/lib/api/agentReadScope';
 import { createShownTasks, type ShownTasks } from '@/lib/api/shownTasks';
 import {
@@ -42,8 +42,7 @@ const AgentReadContext = createContext<AgentReadScope>({
     options ? getAgentJobThread(jobId, options) : getAgentJobThread(jobId),
   shownTasks: NO_SHOWN_TASKS,
   prefetch: () => {},
-  takeEvents: () => undefined,
-  readEventsEarly: () => undefined,
+  readTrajectoryPage: (jobId, options) => readTrajectoryPage(jobId, options),
   invalidate: () => {},
 });
 const QuestionReadContext = createContext<QuestionReadScope>({

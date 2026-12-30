@@ -22,6 +22,7 @@ from tests.integration.servers.test_pending_message_queue import (
     _claim_body,
     api as api,
 )
+from tests.support.agent_jobs import job_events
 
 from cloud_agent.api import environments
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
@@ -88,7 +89,7 @@ async def test_tool_output_and_a_message_holding_unstorable_text_are_stored(api:
 
     assert tool.status_code == 201, tool.text
     assert message.status_code == 201, message.text
-    events = (await api.client.get(f"/v1/agent/jobs/{job['id']}/events")).json()["events"]
+    events = await job_events(api.pool, job["id"])
     assert [event["payload"] for event in events[-2:]] == [
         {"tool_use_id": "toolu_1", "content": stored},
         {"text": f"It printed {stored}"},

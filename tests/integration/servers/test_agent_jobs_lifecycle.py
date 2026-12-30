@@ -14,6 +14,7 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.agent_jobs import job_events
 from tests.support.db import assert_pool_idle
 from tests.support.model_connections import (
     OWNER_ID,
@@ -172,8 +173,8 @@ async def test_reaped_worker_token_is_rejected_end_to_end(api):
         )
     ).status_code == 201
 
-    # The supersede is visible to the owner as an append-only control event.
-    events = (await client.get(f"/v1/agent/jobs/{job_id}/events")).json()["events"]
+    # The supersede is an append-only control event.
+    events = await job_events(pool, job_id)
     assert [event["event_type"] for event in events] == ["attempt_superseded", "message"]
 
 
@@ -253,7 +254,7 @@ async def test_a_runners_batch_is_stored_in_order_through_the_real_endpoint(api)
 
     assert first.status_code == replay.status_code == 201
     assert first.json() == replay.json()
-    events = (await client.get(f"/v1/agent/jobs/{job_id}/events")).json()["events"]
+    events = await job_events(pool, job_id)
     assert [(event["seq"], event["event_type"]) for event in events] == [
         (1, "lifecycle"),
         (2, "message"),
@@ -269,8 +270,7 @@ async def test_a_runners_batch_is_stored_in_order_through_the_real_endpoint(api)
         )
     late = {"events": [{"event_type": "message", "payload": {"text": "late"}, "event_seq": 4}]}
     assert (await client.post(path, json=late, headers=auth)).status_code == 409
-    events = (await client.get(f"/v1/agent/jobs/{job_id}/events")).json()["events"]
-    assert len(events) == 3
+    assert await job_events(pool, job_id) == events
 
 
 async def test_environment_maintenance_lock_does_not_delay_attempt_reaper(api, monkeypatch):
@@ -397,7 +397,7 @@ async def test_a_claim_the_database_holds_up_goes_back_to_the_queue(api, monkeyp
 
 async def test_cancel_running_job_is_delivered_via_heartbeat_and_the_next_event_upload(api):
     """Owner cancel surfaces to the worker on both routes; the worker performs the transition."""
-    client, _store, _pool = api
+    client, _store, pool = api
 
     created = await client.post(
         "/v1/agent/jobs",
@@ -423,8 +423,7 @@ async def test_cancel_running_job_is_delivered_via_heartbeat_and_the_next_event_
     assert [answer.status_code for answer in answers] == [201] * 2
     assert [answer.json()["cancel_requested"] for answer in answers] == [False, True]
     assert beat.json()["cancel_requested"] is True
-    events = (await client.get(f"/v1/agent/jobs/{job_id}/events")).json()["events"]
-    assert [event["seq"] for event in events] == [1, 2]
+    assert [event["seq"] for event in await job_events(pool, job_id)] == [1, 2]
 
     finish = await client.post(
         f"/v1/agent/worker/jobs/{job_id}/finish", json={"state": "cancelled"}, headers=auth

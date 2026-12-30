@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { EVENTS } from './contextFixture';
+import { ATTEMPT } from './contextFixture';
 import { box, configure, messageBox, noUnknownCalls, openTaskSheet, state } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
@@ -14,7 +14,7 @@ const HOME_BAR = 34;
 test.use({ viewport: PHONE, isMobile: true, hasTouch: true });
 test.beforeEach(async ({ page, request }) => {
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
-  await configure(request, { threadEvents: { source: EVENTS } });
+  await configure(request, { attempts: [ATTEMPT] });
 });
 test.afterEach(noUnknownCalls);
 

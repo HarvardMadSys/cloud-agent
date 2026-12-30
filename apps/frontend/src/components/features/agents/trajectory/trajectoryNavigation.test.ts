@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { stored } from '@/test/storedEvents';
+import type { ToldSpan } from '@/lib/api/agents/spans';
+import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
+import { jobRow } from '@/test/agentJobs';
+import { answer, attemptLog, call, happened, ownerMessage, text } from '@/test/trajectories';
 import {
   adjacentRun,
   adjacentStep,
@@ -13,48 +16,45 @@ import {
   stepFromAnchor,
   withContext,
 } from './trajectoryNavigation';
+import { createStepsReader, type StepTurn, type TrajectoryStep } from './trajectorySteps';
 import { executionSteps } from './trajectoryStepText';
-import { buildTrajectorySteps, type TrajectoryStep } from './trajectorySteps';
+
+const FAILED = { state: 'failed' } as const;
+const FAILED_BUILD = call('Bash', { command: 'make' }, 'make: *** Error 2', FAILED);
+
+const FIRST = attemptLog([
+  ...answer(1, [text('Building it.'), FAILED_BUILD]),
+  ownerMessage('Use the release profile.'),
+]);
+const SECOND = attemptLog(
+  [
+    text('Reading the manifest.'),
+    call('Read', { path: 'Cargo.toml' }, '[package]'),
+    call('Bash', { command: 'pip install x' }, 'No matching', FAILED),
+  ],
+  { attempt_id: 2, job_id: 'ajob_2', turn_no: 2 },
+);
+
+const row = (turn: number, task_prompt: string): StepTurn =>
+  jobRow({
+    id: `ajob_${turn}`,
+    turn_no: turn,
+    state: 'succeeded',
+    current_attempt_id: turn,
+    task_prompt,
+  });
 
 /**
- * Two runs, each opened by its prompt. The first runs a build that fails and
- * takes a steer; the second reads a file and fails a pip install.
+ * Two runs, each opened by its prompt. The first runs a build that fails and takes a steer; the
+ * second reads a file and fails a pip install.
  */
-function twoRuns(): TrajectoryStep[] {
-  const second = { job_id: 'job-2', turn_no: 2 };
-  return buildTrajectorySteps(
-    [
-      stored(1, 'message', { text: 'Building it.', usage_id: 'm1' }),
-      stored(2, 'tool_use', { id: 't1', name: 'Bash', input: { command: 'make' } }),
-      stored(3, 'tool_result', { tool_use_id: 't1', content: 'make: *** Error 2', is_error: true }),
-      stored(4, 'user_message', { text: 'Use the release profile.' }),
-      stored(5, 'message', { text: 'Reading the manifest.', usage_id: 'm2' }, second),
-      stored(6, 'tool_use', { id: 't1', name: 'Read', input: { path: 'Cargo.toml' } }, second),
-      stored(7, 'tool_result', { tool_use_id: 't1', content: '[package]' }, second),
-      stored(
-        8,
-        'tool_use',
-        { id: 't2', name: 'Bash', input: { command: 'pip install x' } },
-        second,
-      ),
-      stored(
-        9,
-        'tool_result',
-        { tool_use_id: 't2', content: 'No matching', is_error: true },
-        second,
-      ),
-    ],
-    {
-      isAttemptActive: () => false,
-      inputs: [
-        { jobId: 'job-1', turnNo: 1, text: 'Build the project', at: null },
-        { jobId: 'job-2', turnNo: 2, text: 'Now add the dependency', at: null },
-      ],
-    },
-  );
-}
+const twoRuns = () =>
+  createStepsReader()(withRead(NO_TRAJECTORY, [FIRST, SECOND]), [
+    row(1, 'Build the project'),
+    row(2, 'Now add the dependency'),
+  ]);
 
-const keys = (steps: (TrajectoryStep | undefined)[]) => steps.map((step) => step?.label);
+const labels = (steps: TrajectoryStep[]) => steps.map(({ label }) => label);
 
 describe('step filters', () => {
   it('keep failed steps by status, whatever their text says', () => {
@@ -71,7 +71,7 @@ describe('step filters', () => {
   it('keep one lane each: the user’s prompts with their steers, the assistant, the tools', () => {
     const steps = twoRuns();
 
-    expect(keys(applyStepFilter(steps, 'tools'))).toEqual(['Bash', 'Read', 'Bash']);
+    expect(labels(applyStepFilter(steps, 'tools'))).toEqual(['Bash', 'Read', 'Bash']);
     expect(applyStepFilter(steps, 'model').every((step) => step.lane === 'model')).toBe(true);
     expect(applyStepFilter(steps, 'input').map((step) => step.detail)).toEqual([
       'Build the project',
@@ -83,37 +83,22 @@ describe('step filters', () => {
   });
 
   it('count every step on one lane, so the lane chips add up to the step count', () => {
-    const steps = executionSteps(
-      buildTrajectorySteps(
-        [
-          stored(1, 'message', { text: 'Fixing it.', usage_id: 'm1' }),
-          stored(2, 'tool_use', { id: 't1', name: 'Bash', input: { command: 'make' } }),
-          stored(3, 'tool_result', { tool_use_id: 't1', content: 'Error 2', is_error: true }),
-          stored(4, 'tool_use', {
-            id: 't2',
-            name: 'Edit',
-            input: { file_path: 'a.ts', old_string: 'x', new_string: 'x' },
-          }),
-          stored(5, 'tool_result', {
-            tool_use_id: 't2',
-            content: '<tool_use_error>No changes to make: old_string and new_string are the same.',
-            is_error: true,
-            native_tool_status: 'skipped',
-          }),
-          stored(6, 'error', { detail: '1 tool call failed', first: 'Error 2' }),
-        ],
-        {
-          isAttemptActive: () => false,
-          inputs: [{ jobId: 'job-1', turnNo: 1, text: 'Fix the build', at: null }],
-          attemptOutcome: () => 'completed',
-        },
-      ),
-    );
+    const spans = [
+      ...answer(1, [
+        text('Fixing it.'),
+        FAILED_BUILD,
+        call('Edit', { file_path: 'a.ts' }, 'No changes to make', { facts: { status: 'skipped' } }),
+      ]),
+      happened('usage'),
+      happened('error', {}, { ...FAILED, output: '1 tool call failed' }),
+    ];
+    const trajectory = withRead(NO_TRAJECTORY, [attemptLog(spans)]);
+    const steps = executionSteps(createStepsReader()(trajectory, [row(1, 'Fix the build')]));
     const counts = filterCounts(steps);
 
     expect(counts).toEqual({ errors: 1, input: 1, model: 1, tools: 2, other: 1 });
     expect(counts.input + counts.model + counts.tools + counts.other).toBe(steps.length);
-    expect(keys(applyStepFilter(steps, 'errors'))).toEqual(['Bash']);
+    expect(labels(applyStepFilter(steps, 'errors'))).toEqual(['Bash']);
     expect(steps.find((step) => step.label === 'Edit')?.status).toBe('skipped');
   });
 });
@@ -132,7 +117,7 @@ describe('moving between steps', () => {
   it('goes from a step the filter hides to the nearest listed one past it', () => {
     const steps = twoRuns();
     const tools = applyStepFilter(steps, 'tools');
-    const steer = steps.find((step) => step.sourceEvents[0]?.event_type === 'user_message')!;
+    const steer = steps.find((step) => step.steer)!;
 
     expect(adjacentStep(steps, tools, steer.key, 1)?.label).toBe('Read');
     expect(adjacentStep(steps, tools, steer.key, -1)?.detail).toContain('make');
@@ -163,7 +148,7 @@ describe('moving between steps', () => {
     const steps = twoRuns();
     const tools = applyStepFilter(steps, 'tools');
     const [build, pip] = applyStepFilter(steps, 'errors');
-    const steer = steps.find((step) => step.sourceEvents[0]?.event_type === 'user_message')!;
+    const steer = steps.find((step) => step.steer)!;
     const reading = steps.find((step) => step.turnNo === 2 && step.kind === 'assistant')!;
 
     expect(nextError(steps, tools, steer.key)).toBe(pip);
@@ -175,52 +160,50 @@ describe('moving between steps', () => {
 });
 
 describe('a step’s address', () => {
-  it('names the run and the step’s identity without the run’s job id', () => {
+  it('names the run and the step’s place in its attempt, and leads back to it', () => {
     const steps = twoRuns();
-    const pip = applyStepFilter(steps, 'errors')[1];
-
-    expect(stepAnchor(pip)).toBe('run-2/step-tool:1:t2');
-    expect(stepAnchor(steps[0])).toBe('run-1/step-user');
+    expect(steps.map(stepAnchor)).toEqual([
+      'run-1/step-user',
+      'run-1/step-1:1',
+      'run-1/step-1:3',
+      'run-1/step-1:4',
+      'run-2/step-user',
+      'run-2/step-2:1',
+      'run-2/step-2:2',
+      'run-2/step-2:3',
+    ]);
     for (const step of steps) {
       expect(isStepAnchor(`#${stepAnchor(step)}`)).toBe(true);
       expect(stepFromAnchor(steps, `#${stepAnchor(step)}`)).toBe(step);
     }
   });
 
-  it('tells apart the same call id in two runs, and stays the same when history grows', () => {
-    const steps = twoRuns();
-    const read = steps.find((step) => step.label === 'Read')!;
-    const make = steps.find((step) => step.turnNo === 1 && step.label === 'Bash')!;
-
-    // Both calls are `t1` of attempt 1; the run number tells them apart.
-    expect(stepAnchor(make)).toBe('run-1/step-tool:1:t1');
-    expect(stepAnchor(read)).toBe('run-2/step-tool:1:t1');
-    const later = steps.filter((step) => step.turnNo === 2);
-    expect(stepFromAnchor(later, `#${stepAnchor(read)}`)).toBe(read);
+  it('stays the same when earlier runs are read', () => {
+    const [read] = createStepsReader()(withRead(NO_TRAJECTORY, [SECOND]), []);
+    expect(stepFromAnchor(twoRuns(), stepAnchor(read))?.detail).toBe('Reading the manifest.');
   });
 
-  it('carries an id with characters an address reserves, and refuses what is not one', () => {
-    const steps = buildTrajectorySteps([
-      stored(1, 'tool_use', { id: 'call/1 #a', name: 'Bash', input: {} }),
-    ]);
-
-    expect(stepAnchor(steps[0])).toBe('run-1/step-tool:1:call%2F1%20%23a');
-    expect(stepFromAnchor(steps, `#${stepAnchor(steps[0])}`)).toBe(steps[0]);
-    expect(stepFromAnchor(steps, '#run-1/step-%E0%A4%A')).toBeUndefined();
-    expect(stepFromAnchor(steps, '#run-2/step-tool:1:call%2F1%20%23a')).toBeUndefined();
+  it('leads nowhere when the conversation has no such step', () => {
+    const steps = twoRuns();
+    expect(stepFromAnchor(steps, '#run-1/step-2:1')).toBeUndefined();
+    expect(stepFromAnchor(steps, '#run-9/step-user')).toBeUndefined();
+    // The address of a step as it was once named.
+    expect(stepFromAnchor(steps, '#run-1/step-tool:1:call%2F1')).toBeUndefined();
+    expect(stepFromAnchor(steps, '#section-2')).toBeUndefined();
     expect(isStepAnchor('#section-2')).toBe(false);
   });
+});
 
-  it('copies a step as its stored records, and a prompt recorded on its run as its text', () => {
+describe('a copied step', () => {
+  it('is its spans, one on a line, and a prompt its text', () => {
     const steps = twoRuns();
-    const make = steps.find((step) => step.turnNo === 1 && step.label === 'Bash')!;
-
-    expect(stepCopyText(steps[0])).toBe('Build the project');
-    expect(
-      stepCopyText(make)
+    const spansOf = (step: TrajectoryStep) =>
+      stepCopyText(step)
         .split('\n')
-        .map((line) => JSON.parse(line).id),
-    ).toEqual([2, 3]);
+        .map((line) => JSON.parse(line) as ToldSpan);
+    expect(stepCopyText(steps[0])).toBe('Build the project');
+    expect(spansOf(steps[1])).toEqual(FIRST.spans.slice(0, 2));
+    expect(spansOf(steps[2])).toEqual([FIRST.spans[2]]);
   });
 });
 

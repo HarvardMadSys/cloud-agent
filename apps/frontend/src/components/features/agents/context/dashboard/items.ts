@@ -1,9 +1,9 @@
-// The stored items of a request, by identity and by size.
+// The items a request carried, by identity and by size.
 
 import type { CompositionEntryApi } from '@/lib/api/agents';
 
-export function itemKey(entry: CompositionEntryApi): string {
-  return entry.event_id !== null ? `e${entry.event_id}` : `p${entry.job_id}`;
+export function itemKey({ span_id, side, job_id }: CompositionEntryApi): string {
+  return span_id === null ? job_id : `${span_id}:${side}`;
 }
 
 /** The items listed as the largest, and the fewest a request must carry for the list to say more
