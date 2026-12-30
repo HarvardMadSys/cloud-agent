@@ -30,7 +30,7 @@ from cloud_agent.relays.github import (
 from cloud_agent.relays.github.limits import GitHubLimits
 from cloud_agent.relays.github.records import PullRequestRecords
 from cloud_agent.source_control import github_user_token
-from cloud_agent.source_control.github_app import GitHubAppError
+from cloud_agent.source_control.github_app import GITHUB_API, GitHubAppError
 from cloud_agent.source_control.source_control import SourceControlCipher
 from cloud_agent.tokens import mint_residency_github_token
 from cloud_agent.workers.stop_notice import STOP_NOTICE
@@ -66,6 +66,7 @@ class _Store:
         *,
         running: bool = True,
         connected: bool = True,
+        connected_to: str = GITHUB_API,
         expires_in: timedelta = timedelta(hours=1),
         record_failures: Sequence[Exception] = (),
     ) -> None:
@@ -100,6 +101,7 @@ class _Store:
                 return {
                     "access_token_ciphertext": "ciphertext",
                     "access_expires_at": datetime.now(UTC) + expires_in,
+                    "connected_to": connected_to,
                 }
 
             @asynccontextmanager
@@ -172,6 +174,7 @@ def _app(
     app.include_router(github_relay.router)
     app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[get_agent_app_credentials] = lambda: SimpleNamespace(
+        api_address=GITHUB_API,
         cipher=cipher or SimpleNamespace(decrypt=lambda ciphertext: _OWNER_TOKEN),
         request_timeout_s=30.0,
         refresh_user_token=refresh_user_token,
@@ -428,6 +431,16 @@ async def test_an_owner_without_github_is_told_to_connect_it(monkeypatch, config
         "message": "The owner of this chat has not connected GitHub, or must reconnect it, "
         f"in {app_name} before this chat can act on GitHub as them."
     }
+    assert github.requests == []
+
+
+async def test_an_owner_whose_token_is_for_another_address_is_told_so():
+    github = _GitHub()
+    store = _Store(connected_to="https://github.example.org/api/v3")
+    pull = "https://api.github.com/repos/owner/repo"
+    response = await _send(store, github, "GET", pull, auth=f"token {_placeholder()}")
+    assert response.status_code == 403
+    assert response.json() == {"message": github_user_token.ADDRESS_CHANGED}
     assert github.requests == []
 
 

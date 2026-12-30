@@ -249,7 +249,7 @@ async def count_login_events(
 async def github_tokens(
     request: Request, _admin: str = Depends(verify_admin_access)
 ) -> GitHubTokensResponse:
-    """How many users have a GitHub token saved, which follows a new API address. Read-only."""
+    """How many users have a GitHub token saved, and connect again after a new API address."""
     users = await require_store(app_storage(request)).admin_account_impact.github_tokens()
     return GitHubTokensResponse(users=users)
 

@@ -53,6 +53,7 @@ from cloud_agent.source_control.github_app import (
 from cloud_agent.source_control.github_refusals import sign_on_address
 from cloud_agent.source_control.github_user_token import (
     UserTokenUnavailable,
+    connected_elsewhere,
     forget_revoked_token,
     user_access_token,
 )
@@ -350,6 +351,7 @@ async def _complete_github_connection(
         github_user_id=profile["id"],
         login=profile["login"],
         installations=installations,
+        connected_to=app_credentials.api_address,
         access_token_ciphertext=cipher.encrypt(tokens.access_token),
         access_expires_at=tokens.access_expires_at,
         refresh_token_ciphertext=(
@@ -478,7 +480,18 @@ async def _source_control_providers(
         wait_s=github_wait_s,
     )
     github_error_code: Literal["unreachable", "reconnect"] | None = None
-    if github_connected and listed.reconnect and github_error is None:
+    reconnect_reason: Literal["address_changed"] | None = None
+    if (
+        github_account
+        and github_connected
+        and app_credentials is not None
+        and connected_elsewhere(github_account, app_credentials)
+        and github_error is None
+    ):
+        github_error_code = "reconnect"
+        reconnect_reason = "address_changed"
+        github_error = "The address of GitHub changed on this site. Reauthorize GitHub."
+    elif github_connected and listed.reconnect and github_error is None:
         github_error_code = "reconnect"
         github_error = "GitHub access has ended. Reauthorize GitHub."
     elif (
@@ -513,6 +526,7 @@ async def _source_control_providers(
             ],
             error=github_error,
             error_code=github_error_code,
+            reconnect_reason=reconnect_reason,
             withheld=_withheld_repositories(listed, app_credentials) if github_connected else [],
             repositories_reading=github_connected and listed.reading,
             load_status=github_load_status,
@@ -822,7 +836,12 @@ async def disconnect_github_account(
     async def disconnect(account_store: GitHubAccountSession) -> None:
         account = await account_store.disconnect_github_account(user_id=user["user_id"])
         if credentials is not None:
-            if account is not None and account.get("access_token_ciphertext"):
+            # The request would take the token to an address that it was not made at.
+            if (
+                account is not None
+                and account.get("access_token_ciphertext")
+                and not connected_elsewhere(account, credentials)
+            ):
                 try:
                     await credentials.revoke_user_authorization(
                         credentials.cipher.decrypt(account["access_token_ciphertext"])

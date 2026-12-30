@@ -875,6 +875,7 @@ async def world(
         github_user_id=7,
         login="owner",
         installations=[{"installation_id": _INSTALLATION, "account_login": "owner"}],
+        connected_to=world.credentials.api_address,
         access_token_ciphertext=world.credentials.cipher.encrypt("ghu_user"),
     )
     api.app.dependency_overrides[get_owner_directory] = lambda: world.owners
