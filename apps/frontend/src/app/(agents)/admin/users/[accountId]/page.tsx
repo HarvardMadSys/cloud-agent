@@ -58,10 +58,13 @@ function Sections({
       {mayErase(account) && <OwnedTeams accountId={account.id} reload={reload} />}
       <div className="grid gap-x-12 gap-y-9 lg:grid-cols-2">
         <AccountFacts account={account} />
-        <div className={DETAIL_COLUMN}>
-          <RunningTurnsCap account={account} onSaved={onSaved} tellUnsaved={tellUnsaved} />
-          <AccountNotes account={account} onSaved={onSaved} tellUnsaved={tellUnsaved} />
-        </div>
+        {/* An erased account keeps nothing, so nothing is set for it. */}
+        {!account.erased_at && (
+          <div className={DETAIL_COLUMN}>
+            <RunningTurnsCap account={account} onSaved={onSaved} tellUnsaved={tellUnsaved} />
+            <AccountNotes account={account} onSaved={onSaved} tellUnsaved={tellUnsaved} />
+          </div>
+        )}
         <AccountUsage accountId={account.id} onDenied={onDenied} />
         <ConnectedCredentials accountId={account.id} onDenied={onDenied} />
       </div>

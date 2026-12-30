@@ -105,6 +105,7 @@ describe("erasing from the account's page", () => {
     render(<AccountPage />);
     await screen.findByRole('heading', { level: 1, name: 'Unnamed user' });
     expect(screen.getAllByText('gone@example.edu')).not.toHaveLength(0);
+    expect(screen.getByLabelText(/^Administrator note/)).toBeVisible();
     ask('Erase permanently');
     fireEvent.change(screen.getByLabelText('Type the account id to confirm'), {
       target: { value: deleted.id },
@@ -118,6 +119,8 @@ describe("erasing from the account's page", () => {
     const result = await screen.findByText(/Erased 3 rows/);
     // Nothing more can be done to it, and the page says so.
     expect(await screen.findByText(/^This account was erased/)).toBeInTheDocument();
+    // Nothing can be set for it any more.
+    expect(screen.queryByLabelText(/^Administrator note/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Change access' })).toBeNull();
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
     expect(result).toHaveTextContent('1 sandbox archive remains');
