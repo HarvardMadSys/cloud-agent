@@ -247,7 +247,7 @@ async def test_a_message_sent_into_a_turn_without_a_checkpoint_goes_back_in_line
     await scene.send_into_the_turn()
     assert await scene.release(CHECKPOINT_INVALID_RELEASE_REASON)
     queue = scene.store.pending_messages
-    assert scene.chat in await queue.threads_to_settle()
+    assert scene.chat in await scene.store.conversation_queries.chats_to_advance(limit=50)
     await queue.settle_queue(thread_id=scene.chat)
     async with scene.pool.acquire() as conn:
         rows = await conn.fetch("SELECT state, send_now_handed_off FROM agent_pending_messages")

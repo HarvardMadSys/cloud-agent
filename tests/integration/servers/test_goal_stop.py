@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
+from tests.support.due_chats import advance_due
 
 from cloud_agent.application.detached_work import finish_detached_work
-from cloud_agent.application.goals.controller import run_goal_wakeups
 from cloud_agent.settings import number_setting
 
 if TYPE_CHECKING:
@@ -37,7 +37,7 @@ async def _after_a_pass(api: Api, thread_id: str) -> list[tuple[str, str]]:
         arm_after_seconds=number_setting("goals.arm_after_seconds"),
         stalled_after_seconds=number_setting("goals.stalled_after_seconds"),
     )
-    await run_goal_wakeups(store=api.store, owners=api.owners)
+    await advance_due(api.store, owners=api.owners)
     return [(turn["turn_source"], turn["state"]) for turn in await api.turns(thread_id)]
 
 

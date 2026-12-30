@@ -322,13 +322,20 @@ async def test_sandbox_deletions(job_pool, job_store, row) -> None:
 )
 async def test_goal_wakeups(job_pool, job_store, row) -> None:
     await arm_test_wakeup(job_pool, job=await create_job(job_store))
+    sweep, wakeups = job_store.conversation_queries, job_store.goal_wakeups
+
+    async def claim() -> Any:
+        """As the sweep does: it is told the chat, and claims the wakeup there."""
+        chats = await sweep.chats_to_advance(limit=1)
+        return [await wakeups.claim_wakeups(thread_id=chat) for chat in chats]
+
     await _row_counts(
         job_pool,
         job_store,
         BackgroundQueue.GOAL_WAKEUPS,
         "agent_goal_wakeups",
         row,
-        job_store.goal_wakeups.claim_wakeups,
+        claim,
     )
 
 
@@ -345,8 +352,25 @@ async def test_the_limit_on_queued_turns_holds_wakeups_back(
     figures = await _figures(job_store, BackgroundQueue.GOAL_WAKEUPS, queued_limit=limit)
     assert figures.waiting == 2
     assert _due_for_a_minute(figures) if taken else figures.oldest_due_age_s == 0
-    claimed = await job_store.goal_wakeups.claim_wakeups(max_queued_turns_per_user=limit)
-    assert len(claimed) == taken
+    chats = await job_store.conversation_queries.chats_to_advance(
+        limit=50, max_queued_turns_per_user=limit
+    )
+    assert len(chats) == taken
+
+
+async def test_the_wakeups_of_one_chat_take_one_place_of_the_limit(job_pool, job_store) -> None:
+    """The sweep looks at the chat, and one round follows from all of them."""
+    job = await create_job(job_store)
+    for number in range(3):
+        await arm_test_wakeup(job_pool, job=job, trigger_ref=f"event:{number}")
+    await job_pool.execute(
+        f"UPDATE agent_goal_wakeups SET not_before = {_ago(1)}, updated_at = {_ago(1)} "
+        "WHERE trigger_ref = 'event:2'"
+    )
+
+    figures = await _figures(job_store, BackgroundQueue.GOAL_WAKEUPS, queued_limit=2)
+
+    assert figures.waiting == 3 and _due_for_a_minute(figures)
 
 
 @pytest.mark.parametrize(
@@ -370,7 +394,7 @@ async def test_a_goal_whose_rounds_could_not_be_scheduled_was_given_up(
     )
     figures = await _figures(job_store, BackgroundQueue.GOAL_WAKEUPS)
     assert figures == QueueFigures(BackgroundQueue.GOAL_WAKEUPS, 0, 0.0, given_up)
-    assert await job_store.goal_wakeups.claim_wakeups() == []
+    assert await job_store.conversation_queries.chats_to_advance(limit=1) == []
 
 
 # ── announcements ─────────────────────────────────────────────────────────

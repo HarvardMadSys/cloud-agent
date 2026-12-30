@@ -1,15 +1,16 @@
-The loop finds a message behind a round that a pause of the goal withdrew.
+The sweep finds a message that was on its way into a turn when that turn ended.
 
-starts turn-3
+starts turn-2
 
 locks, in order
   - agent_threads chat-1: no key update
-  - agent_jobs turn-2: no key update
+  - agent_jobs turn-1: no key update
+  - agent_pending_messages #1: no key update
   - agent_pending_messages #1: update
 
 locks, in order
   - agent_threads chat-1: no key update
-  - agent_jobs turn-2: no key update
+  - agent_jobs turn-1: no key update
   - agent_pending_messages #1: update
   - agent_thread_sandbox_memberships chat-1: update
   - agent_sandboxes #1: update
@@ -17,12 +18,12 @@ locks, in order
   - agent_environment_bindings #1: key share
 
 rows
-agent_jobs turn-3: inserted
-  id: "turn-3"
+agent_jobs turn-2: inserted
+  id: "turn-2"
   thread_id: "chat-1"
   user_id: "01KA0000000000000000000001"
-  parent_job_id: "turn-2"
-  turn_no: 3
+  parent_job_id: "turn-1"
+  turn_no: 2
   base_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   task_prompt: "and the docs"
   runtime: "claude-code"
@@ -30,9 +31,7 @@ agent_jobs turn-3: inserted
   state: "queued"
   cancel_requested: false
   terminal_resume_pending: false
-  metadata: {}
   turn_source: "human"
-  goal_id: "goal-1"
   input_seq_at_create: 1
   revision: 1
   model_connection_id: "model_connections #1"
@@ -40,4 +39,5 @@ agent_jobs turn-3: inserted
 agent_pending_messages #1: deleted
 agent_threads chat-1: updated
   user_input_seq: 0 -> 1
+  queue_settled_job_id: null -> "turn-1"
   renewed updated_at, revision, last_activity_at

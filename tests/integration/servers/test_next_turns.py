@@ -39,13 +39,12 @@ from tests.integration.servers.test_pending_message_send_now import (
     _send_now,
     _steerable,
 )
+from tests.support.due_chats import advance_due
 from tests.support.row_records import Recorder, recorder
 from tests.support.services import use_services
 
 from cloud_agent.application import send_now as send_now_delivery
 from cloud_agent.application.detached_work import finish_detached_work
-from cloud_agent.application.goals.controller import run_goal_wakeups
-from cloud_agent.application.pending_messages import settle_waiting_queues
 from cloud_agent.application.turns.advance import advance
 from cloud_agent.domain.turn_endings import SettledOutcome
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
@@ -216,13 +215,10 @@ class _Scene:
             wait_for_goal=True,
         )
 
-    # -- the loops ------------------------------------------------------------
+    # -- the sweep ------------------------------------------------------------
 
-    async def queue_pass(self, github_app: Any = None) -> None:
-        await settle_waiting_queues(self.api.store, owners=self.api.owners, github_app=github_app)
-
-    async def wakeup_pass(self) -> None:
-        await run_goal_wakeups(store=self.api.store, owners=self.api.owners)
+    async def sweep(self, github_app: Any = None) -> None:
+        await advance_due(self.api.store, owners=self.api.owners, github_app=github_app)
 
     async def goal_pass(self) -> None:
         await self.api.store.goals.sweep_goal_scheduling(
@@ -502,58 +498,58 @@ async def finish_with_the_owner_at_the_limit(scene: _Scene) -> None:
         await scene.finish("succeeded")
 
 
-# -- the loops ------------------------------------------------------------------
+# -- the sweep ------------------------------------------------------------------
 
 
 @_place
-async def queue_pass_after_a_lost_finish(scene: _Scene) -> None:
-    """The loop finds a message behind a turn that the reaper ended as its host had decided."""
+async def sweep_after_a_lost_finish(scene: _Scene) -> None:
+    """The sweep finds a message behind a turn that the reaper ended as its host had decided."""
     await scene.first_turn()
     await scene.send()
     await scene.settle(SettledOutcome("succeeded", "agent completed"))
     await scene.lost("succeeded")
     async with scene.looking():
-        await scene.queue_pass()
+        await scene.sweep()
 
 
 @_place
-async def queue_pass_after_a_lost_runner(scene: _Scene) -> None:
-    """The loop finds a message behind a turn that the reaper failed."""
+async def sweep_after_a_lost_runner(scene: _Scene) -> None:
+    """The sweep finds a message behind a turn that the reaper failed."""
     await scene.first_turn()
     await scene.send()
     await scene.lost("failed")
     async with scene.looking():
-        await scene.queue_pass()
+        await scene.sweep()
 
 
 @_place
-async def queue_pass_after_a_paused_goal(scene: _Scene) -> None:
-    """The loop finds a message behind a round that a pause of the goal withdrew."""
+async def sweep_after_a_paused_goal(scene: _Scene) -> None:
+    """The sweep finds a message behind a round that a pause of the goal withdrew."""
     await scene.idle()
     await scene.goal("PUT", goal=_OBJECTIVE)
     await scene.send()
     await scene.goal("POST", "/pause")
     async with scene.looking():
-        await scene.queue_pass()
+        await scene.sweep()
 
 
 @_place
-async def queue_pass_after_a_message_into_a_turn_that_ended(scene: _Scene) -> None:
-    """The loop finds a message that was on its way into a turn when that turn ended."""
+async def sweep_after_a_message_into_a_turn_that_ended(scene: _Scene) -> None:
+    """The sweep finds a message that was on its way into a turn when that turn ended."""
     await _message_into_a_turn_that_ends(scene, contextlib.nullcontext())
     async with scene.looking():
-        await scene.queue_pass()
+        await scene.sweep()
 
 
 @_place
-async def queue_pass_while_the_app_cannot_be_loaded(scene: _Scene) -> None:
-    """The loop finds a message behind a lost finish, and the GitHub App cannot be loaded."""
+async def sweep_while_the_app_cannot_be_loaded(scene: _Scene) -> None:
+    """The sweep finds a message behind a lost finish, and the GitHub App cannot be loaded."""
     await scene.first_turn()
     await scene.send()
     await scene.settle(SettledOutcome("succeeded", "agent completed"))
     await scene.lost("succeeded")
     async with scene.looking():
-        await scene.queue_pass(_AppThatCannotLoad())
+        await scene.sweep(_AppThatCannotLoad())
 
 
 async def _round_that_finished_unheard(scene: _Scene, *, message: bool = False) -> None:
@@ -566,29 +562,29 @@ async def _round_that_finished_unheard(scene: _Scene, *, message: bool = False) 
 
 
 @_place
-async def wakeup_pass_after_a_round(scene: _Scene) -> None:
-    """The loop finds the wakeup of a round after whose finish the process stopped."""
+async def sweep_after_a_round(scene: _Scene) -> None:
+    """The sweep finds the wakeup of a round after whose finish the process stopped."""
     await _round_that_finished_unheard(scene)
     async with scene.looking():
-        await scene.wakeup_pass()
+        await scene.sweep()
 
 
 @_place
-async def wakeup_pass_with_a_message_waiting(scene: _Scene) -> None:
-    """The loop finds the wakeup of such a round, and a message of the owner waits."""
+async def sweep_with_a_message_waiting(scene: _Scene) -> None:
+    """The sweep finds the wakeup of such a round, and a message of the owner waits."""
     await _round_that_finished_unheard(scene, message=True)
     async with scene.looking():
-        await scene.wakeup_pass()
+        await scene.sweep()
 
 
 @_place
-async def goal_pass_after_a_lost_wakeup(scene: _Scene) -> None:
-    """An active goal has no wakeup and nothing runs: one loop makes it, and the next takes it."""
+async def sweep_after_a_lost_wakeup(scene: _Scene) -> None:
+    """An active goal has no wakeup and nothing runs: one pass makes it, and the sweep takes it."""
     await _round_that_finished_unheard(scene)
     await scene.api.pool.execute("DELETE FROM agent_goal_wakeups WHERE state = 'pending'")
     async with scene.looking():
         await scene.goal_pass()
-        await scene.wakeup_pass()
+        await scene.sweep()
 
 
 # -- the tests ----------------------------------------------------------------

@@ -1,4 +1,4 @@
-"""What a claim costs while much work waits in its queue.
+"""What a claim, or the sweep over the chats, costs while much work waits in its queue.
 
 PostgreSQL plans it from statistics that are older than the backlog, and expects a few open rows.
 A plan that reads one list again for each row of another is then as good as any to it.
@@ -62,7 +62,10 @@ async def _operations(conn: Any, prefix: str, state: str, *, servers: int = _ROW
 
 
 async def _chats(conn: Any, prefix: str, *, turns: str, wakeups: str) -> None:
-    """Chats of 50 owners, each with a turn and a goal wakeup in these states."""
+    """Chats of 50 owners, each with a turn and a goal wakeup in these states.
+
+    A message waits in those whose wakeup does.
+    """
     owner, chat = f"'{prefix}-owner-' || n % 50", f"'{prefix}-' || n"
     await _fill(
         conn,
@@ -96,6 +99,16 @@ async def _chats(conn: Any, prefix: str, *, turns: str, wakeups: str) -> None:
         trigger_ref=chat,
         state=f"'{wakeups}'",
     )
+    if wakeups == "pending":
+        await _fill(
+            conn,
+            "agent_pending_messages",
+            prefix,
+            thread_id=chat,
+            user_id=owner,
+            state="'queued'",
+            prompt="'and the docs'",
+        )
 
 
 async def _claim_at_a_backlog(
@@ -164,12 +177,16 @@ async def test_a_server_operation_is_checked_against_those_of_its_server_alone(
 @pytest.mark.usefixtures("new_table_files")
 @pytest.mark.parametrize("counted_since", [False, True])
 @pytest.mark.parametrize(("limit", "taken"), [(20, 0), (21, 1)])
-async def test_a_claim_reads_each_goal_wakeup_once(job_pool, limit, taken, counted_since) -> None:
+async def test_a_sweep_reads_each_chat_with_work_once(
+    job_pool, limit, taken, counted_since
+) -> None:
     """Also while every owner has as many queued turns as they may, 20 of them."""
     claimed, read = await _claim_at_a_backlog(
         job_pool,
-        lambda store: store.goal_wakeups.claim_wakeups(max_queued_turns_per_user=limit, limit=1),
-        "UPDATE agent_goal_wakeups",
+        lambda store: store.conversation_queries.chats_to_advance(
+            limit=1, max_queued_turns_per_user=limit
+        ),
+        "agent_goal_wakeups",
         ended=lambda conn: _chats(conn, "ended", turns="succeeded", wakeups="processed"),
         due=lambda conn: _chats(conn, "due", turns="queued", wakeups="pending"),
         counted_since=counted_since,
@@ -178,14 +195,11 @@ async def test_a_claim_reads_each_goal_wakeup_once(job_pool, limit, taken, count
     assert read < 10 * _ROWS
 
 
-@pytest.mark.parametrize("per_user", [0, 5])
-async def test_a_claim_holds_only_the_goal_wakeup_it_takes(job_pool, job_store, per_user) -> None:
+async def test_a_claim_holds_only_the_goal_wakeup_it_takes(job_pool, job_store) -> None:
     """Other claims, before the first is written, take the next ones."""
-    armed = [
-        await arm_test_wakeup(job_pool, job=await create_job(job_store, user_id=f"owner-{n}"))
-        for n in range(3)
-    ]
-    options = {"limit": 1, "max_queued_turns_per_user": per_user}
+    job = await create_job(job_store)
+    armed = [await arm_test_wakeup(job_pool, job=job, trigger_ref=f"ref-{n}") for n in range(3)]
+    options = {"thread_id": job["thread_id"], "limit": 1}
     async with job_pool.acquire() as conn, conn.transaction():
         [first] = await Storage(_OnePool(conn)).goal_wakeups.claim_wakeups(**options)
         [second] = await job_store.goal_wakeups.claim_wakeups(**options)
