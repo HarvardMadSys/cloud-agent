@@ -1,32 +1,13 @@
-"""What a turn's agent reported about its own model calls, each counted once."""
+"""Whose connection a turn's model calls went through."""
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, Field
-
-from cloud_agent.domain.attempt_totals import (
-    TokenCounts,  # noqa: TC001 — Pydantic resolves this at runtime.
-)
 from cloud_agent_shared.model_connections import is_operator_connection_id
 
-UsageSource = Literal["personal", "provided"]
-
-
-class JobUsageResponse(BaseModel):
-    """What one owner's run reported about its model use."""
-
-    runtime: TokenCounts
-    #: The owner's own connection (``personal``) or one the deployment pays for.
-    source: UsageSource | None = None
-    version: str | None = Field(
-        default=None,
-        description=(
-            "Orders two reads of one job's usage, asked for or pushed: the one whose "
-            "version compares greater as a string saw everything the other did. Opaque."
-        ),
-    )
+if TYPE_CHECKING:
+    from cloud_agent.domain.usage_sums import UsageSource
 
 
 def usage_source(connection_id: object) -> UsageSource | None:

@@ -2252,6 +2252,17 @@ msgstr ""
 "只有当同一项设置在审阅之后被改过时，应用设置的保存才会以 409 被拒绝。以前，"
 "期间的任何一次保存都会使它被拒绝。"
 
+#: ../developer/upgrade-notes.md:1158
+msgid ""
+"`0206_configuration_history_index` indexes the audit records that the "
+"history of the configuration reads. It changes no row, and the control "
+"plane being replaced serves on it and goes on writing while the index is "
+"built. After an interrupted build, run the migration again. The downgrade"
+" drops the index."
+msgstr ""
+"`0206_configuration_history_index` "
+"为配置历史所读取的审计记录建立索引。它不修改任何行；建立索引期间，被替换的控制平面仍可正常运行并继续写入。如果建立过程中断，请重新运行该迁移。降级会删除这个索引。"
+
 #: ../developer/upgrade-notes.md:1060
 msgid "Servers keep 5 GiB free for new sandboxes"
 msgstr "服务器为新沙箱保留 5 GiB 空闲空间"
@@ -2459,6 +2470,25 @@ msgstr ""
 "上新增两个部分索引，管理路由用它们查找一段时间内的启动及其阶段。它不修改任何行。每个索引都以 `CONCURRENTLY` "
 "方式构建：期间写入照常进行，每次构建会等待已在运行的事务结束。`agent_spans` "
 "上的两个索引要读取整张表，可能需要几分钟。如果修订中断，重新应用即可，它会删除无效的索引并重新构建。即将被替换的控制平面可以在这个修订上继续提供服务，降级会删除这三个索引。"
+
+#: ../developer/upgrade-notes.md:1257
+msgid "Two account commands have new names"
+msgstr "两个账号命令改名"
+
+#: ../developer/upgrade-notes.md:1259
+msgid ""
+"`python -m cloud_agent.accounts.bootstrap_admin` is now `python -m "
+"cloud_agent.deployment.bootstrap_admin`, and `python -m "
+"cloud_agent.accounts.import_accounts` is now `python -m "
+"cloud_agent.deployment.import_accounts`. The old names are gone. The "
+"arguments, the output and what each writes are the same. No deployment "
+"script of this repository runs either; change the name in your own "
+"scripts."
+msgstr ""
+"`python -m cloud_agent.accounts.bootstrap_admin` 现在是 `python -m "
+"cloud_agent.deployment.bootstrap_admin`，`python -m "
+"cloud_agent.accounts.import_accounts` 现在是 `python -m "
+"cloud_agent.deployment.import_accounts`。旧名称已不存在。参数、输出和写入的内容都不变。本仓库的部署脚本都不运行这两个命令；请修改你自己脚本中的名称。"
 
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"

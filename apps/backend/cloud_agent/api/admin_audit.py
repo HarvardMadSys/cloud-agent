@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -9,14 +10,16 @@ from fastapi import Depends, HTTPException, Query
 
 from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import get_required_storage
+from cloud_agent.application.audit_view import audit_actor
 from cloud_agent.domain.audit import (
     PEOPLE,
     AuditCategory,
     AuditKind,
     actions_in,
-    actor_account_id,
-    actor_token_id,
     audit_action,
+)
+from cloud_agent.domain.configuration import (
+    DocumentName,  # noqa: TC001 — FastAPI resolves this at runtime.
 )
 from cloud_agent.schemas._datetimes import (
     UtcDatetime,  # noqa: TC001 — FastAPI resolves this at runtime.
@@ -24,10 +27,11 @@ from cloud_agent.schemas._datetimes import (
 from cloud_agent.schemas.audit import (
     AdminAuditLogEntry,
     AdminAuditLogResponse,
-    AuditActorToken,
+    AuditedChange,
     AuditWriteFailures,
 )
-from cloud_agent_shared.storable_fields import DbBigint
+from cloud_agent.schemas.hosts import HOST_NAME_PATTERN
+from cloud_agent_shared.storable_fields import NO_NUL_PATTERN, DbBigint
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -54,33 +58,27 @@ def _actions(category: AuditCategory | None, kind: AuditKind | None) -> tuple[st
     return actions_in(category, kind) or ("",)
 
 
-def _actor_token(row: dict[str, Any]) -> AuditActorToken | None:
-    token_id = actor_token_id(row.get("actor_id"))
-    if token_id is None:
+def _setting(
+    document: DocumentName | None, host: str | None, key: str | None
+) -> tuple[DocumentName, str | None, str] | None:
+    """The setting to keep to, or ``None`` when none is asked for."""
+    if document is None and host is None and key is None:
         return None
-    return AuditActorToken(
-        id=token_id,
-        name=row.get("actor_token_name"),
-        owner_account_id=row.get("actor_token_owner_id"),
-    )
+    if document is None or key is None or (host is None) == (document == "server"):
+        raise HTTPException(
+            422, "Pass document and setting together, and host with the document server."
+        )
+    return document, host, key
 
 
 def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
-    details = row.get("details")
-    details = details if isinstance(details, dict) else None
     declared = audit_action(row["action"])
     return AdminAuditLogEntry(
         id=row["id"],
         action=row["action"],
         category=declared.category if declared is not None else None,
         kind=declared.kind if declared is not None else None,
-        actor_id=row.get("actor_id"),
-        actor_type=row["actor_type"],
-        actor_account_id=actor_account_id(row.get("actor_id")),
-        actor_label=row.get("actor_label"),
-        actor_deleted=bool(row.get("actor_deleted")),
-        actor_erased=bool(row.get("actor_erased")),
-        actor_token=_actor_token(row),
+        **audit_actor(row),
         admin_ip=row["admin_ip"],
         target_user_id=row.get("target_user_id"),
         subject_label=row.get("subject_label"),
@@ -89,7 +87,8 @@ def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
         target_type=row["target_type"],
         target_id=row["target_id"],
         target_label=row.get("target_label"),
-        details=details,
+        details=row["details"],
+        changes=[AuditedChange(**asdict(change)) for change in row["changes"]],
         success=row["success"],
         outcome=row["outcome"],
         result=row.get("result"),
@@ -123,6 +122,25 @@ async def list_admin_audit_log(
     ),
     target_type: str | None = Query(None, max_length=64),
     target_id: str | None = Query(None, max_length=512),
+    document: DocumentName | None = Query(
+        None, description="The document of the configuration that has ``setting``."
+    ),
+    setting: str | None = Query(
+        None,
+        min_length=1,
+        max_length=128,
+        pattern=NO_NUL_PATTERN,
+        description=(
+            "Only the saves that changed this setting, by its key: the records of "
+            "``/admin/agent/configuration/history``. With ``actors=all`` they are all there."
+        ),
+    ),
+    host: str | None = Query(
+        None,
+        max_length=253,
+        pattern=HOST_NAME_PATTERN,
+        description="The server whose own ``setting`` it is, with the document ``server``.",
+    ),
     action: str | None = Query(
         None,
         max_length=MAX_TEXT,
@@ -171,6 +189,7 @@ async def list_admin_audit_log(
         actor_types=PEOPLE if actors == "people" else (),
         subject_user_id=user,
         target=(target_type, target_id) if target_type and target_id else None,
+        setting=_setting(document, host, setting),
         action=_text(action),
         actor=_text(actor),
         target_text=_text(target),

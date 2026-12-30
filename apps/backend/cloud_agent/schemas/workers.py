@@ -16,9 +16,6 @@ from pydantic import (
     field_validator,
 )
 
-from cloud_agent.attachments.models import (
-    AttachmentView,  # noqa: TC001 — Pydantic resolves annotations at runtime.
-)
 from cloud_agent.domain.execution_profiles import ExecutionProfile
 from cloud_agent.schemas._host_reports import (
     WORKER_ID_MAX_CHARS,
@@ -27,6 +24,9 @@ from cloud_agent.schemas._host_reports import (
     _HostReportKey,
     _HostReportVersion,
     _HostVersionMenu,
+)
+from cloud_agent.schemas.attachments import (
+    AttachmentView,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent.schemas.file_restores import (
     EndedFileRestore,  # noqa: TC001 — Pydantic resolves annotations at runtime.

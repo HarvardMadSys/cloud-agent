@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 
 import { ListTable, RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { LIST_AREA } from '@/components/features/admin/list/listFolds';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Bone } from '@/components/ui/Bone';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
@@ -44,10 +45,6 @@ const FIXES: Record<string, string | undefined> = {
   host_signing_key_missing: SIGNING_KEY,
 };
 
-const lacksKey = (setup: ServerSetup) => !signInKey(setup) && !unfinishedRun(setup);
-const canPrepare = (setup: ServerSetup) =>
-  setup.status.blocked_reasons.length === 0 && !lacksKey(setup);
-
 function MissingPart({
   message,
   error,
@@ -69,9 +66,16 @@ function MissingPart({
 }
 
 /** Why servers cannot be prepared, each with the way to what is missing. */
-function MissingParts({ setup, onChanged }: { setup: ServerSetup; onChanged: () => void }) {
+function MissingParts({
+  setup,
+  keyless,
+  onChanged,
+}: {
+  setup: ServerSetup;
+  keyless: boolean;
+  onChanged: () => void;
+}) {
   const reasons = setup.status.blocked_reasons;
-  const keyless = lacksKey(setup);
   if (!keyless && reasons.length === 0) return null;
   return (
     <Callout role="alert" className="space-y-2 text-sm leading-6">
@@ -103,16 +107,16 @@ function MissingParts({ setup, onChanged }: { setup: ServerSetup; onChanged: () 
   );
 }
 
-function stateOf(setup: ServerSetup): [string, StatusTone] {
-  if (unfinishedRun(setup)) return ['Not finished', 'warning'];
+function stateOf(setup: ServerSetup, unfinished: boolean): [string, StatusTone] {
+  if (unfinished) return ['Not finished', 'warning'];
   if (!setup.setups.some(({ ready }) => ready)) return ['Not prepared', 'neutral'];
   return ['Ready', 'success'];
 }
 
-function SetupState({ setup }: { setup: ServerSetup | null }) {
+function SetupState({ setup, unfinished }: { setup: ServerSetup | null; unfinished: boolean }) {
   // Its line is there from the start, so that the page does not move when it is known.
   if (!setup) return <span>&nbsp;</span>;
-  const [word, tone] = stateOf(setup);
+  const [word, tone] = stateOf(setup, unfinished);
   return <StatusText tone={tone}>{word}</StatusText>;
 }
 
@@ -234,6 +238,10 @@ export default function ServerSetupPage() {
   const onDenied = useCallback(() => setDenied(true), []);
   const read = useAdminRead(useAdminView(serverSetup), 0, onDenied);
   const { data, error, loading, retry } = read;
+  const account = useSignedInAccount();
+  const unfinished = data !== null && unfinishedRun(data, account);
+  const keyless = data !== null && !signInKey(data) && !unfinished;
+  const canPrepare = data?.status.blocked_reasons.length === 0 && !keyless;
   const [open, setOpen] = useState<'prepare' | ComputeSetup | null>(null);
   const close = () => setOpen(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -285,14 +293,14 @@ export default function ServerSetupPage() {
       about={ABOUT}
       denied={denied}
       read={read}
-      state={<SetupState setup={data} />}
+      state={<SetupState setup={data} unfinished={unfinished} />}
       actions={
-        <Button disabled={!data || !canPrepare(data)} onClick={() => setOpen('prepare')}>
-          {data && unfinishedRun(data) ? 'Try again' : again ? 'Prepare again' : 'Prepare'}
+        <Button disabled={!canPrepare} onClick={() => setOpen('prepare')}>
+          {unfinished ? 'Try again' : again ? 'Prepare again' : 'Prepare'}
         </Button>
       }
     >
-      {data && <MissingParts setup={data} onChanged={retry} />}
+      {data && <MissingParts setup={data} keyless={keyless} onChanged={retry} />}
       <SetupFacts setup={data} loading={loading} />
       <Section
         title="Setups"

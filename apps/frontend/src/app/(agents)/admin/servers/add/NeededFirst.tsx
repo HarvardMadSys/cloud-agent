@@ -96,6 +96,7 @@ function Setup({
   onDenied: () => void;
   onPrepared: () => void;
 }) {
+  const account = useSignedInAccount();
   const { data, error, retry } = useAdminRead(useAdminView(serverSetup), 0, onDenied, keysReady);
   const [open, setOpen] = useState(false);
   const label = 'Server setup';
@@ -122,7 +123,7 @@ function Setup({
         </Link>
       </Line>
     );
-  const unfinished = unfinishedRun(data);
+  const unfinished = unfinishedRun(data, account);
   return (
     <>
       <Line label={unfinished ? `${label}, not finished` : label}>

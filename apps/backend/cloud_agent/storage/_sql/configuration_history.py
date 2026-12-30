@@ -1,110 +1,99 @@
-"""Who changed the configuration, from the audit trail."""
+"""Who changed the configuration, from the audit trail.
+
+What a document's records are and how an earlier release named its settings says the
+:class:`~cloud_agent.storage._sql.configuration.Document`. A new one is read here as soon as it is
+in ``DOCUMENTS``.
+"""
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.domain.configuration import RecordedChange, RecordedSave
-from cloud_agent.sandbox_archive.archive_values import stored_bucket
-from cloud_agent.storage._sql.documents import ACTIVE_HOST, DOCUMENTS, SLOTS
+from cloud_agent.domain.audit import ACTIONS
+from cloud_agent.domain.audited_changes import recorded_changes
+from cloud_agent.domain.configuration import RecordedSave
+from cloud_agent.storage._sql.admin_audit import newest_audit_rows
+from cloud_agent.storage._sql.documents import DOCUMENTS
+from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping, Sequence
 
+    from cloud_agent.domain.audited_changes import RecordedChange
     from cloud_agent.domain.configuration import DocumentName
 
-#: The document each action saved.
-_DOCUMENT_OF: dict[str, DocumentName] = {
+#: The document each action saves. ``idx_agent_admin_audit_configuration`` holds the records of
+#: these; its migration has to name a new one.
+DOCUMENT_OF: dict[str, DocumentName] = {
     action: name for name, document in DOCUMENTS.items() for action in document.actions
 }
-#: What the release before wrote in place of a secret.
-_REDACTED = "[redacted]"
-_SECRET = "aws_secret_access_key"
-#: Archive settings by their names in the records of an earlier release.
-_OLD_NAMES = {"bucket": "s3_uri", _SECRET: "aws_secret_access_key_configured"}
-_NEW_NAMES = {old: new for new, old in _OLD_NAMES.items()}
-#: Not the records an earlier release wrote of a save that changed nothing.
-_CHANGED_SQL = """
-    NOT (details ? 'old_values' AND details -> 'old_values' = details -> 'changes')
-    AND NOT (details ? 'old_slots' AND details -> 'old_slots' = details -> 'new_slots')
-    AND NOT (details ? 'old_host' AND details -> 'old_host' = details -> 'new_host')"""
 
 
-def _change(document: DocumentName, key: str, change: Any) -> RecordedChange:
-    pair = isinstance(change, dict) and "previous" in change
-    previous, value = (change["previous"], change.get("value")) if pair else (None, change)
-    secret = key in DOCUMENTS[document].secrets or (pair and "secret" in change)
-    if secret or _REDACTED in (previous, value):
-        return RecordedChange(key, pair, bool(previous), bool(value), secret=True)
-    return RecordedChange(key, pair, previous, value, secret=False)
+def _is(*actions: str) -> str:
+    """The records of ``actions``. As a parameter they would keep a plan off the partial index."""
+    return f"l.action IN ({', '.join(f"'{action}'" for action in actions)})"
 
 
-def _pair(previous: Any, value: Any) -> dict[str, Any]:
-    return {"previous": previous, "value": value}
+def changes_of(action: str, details: Mapping[str, Any]) -> list[RecordedChange]:
+    """What a record says was changed: of the configuration, by the keys of this release."""
+    document = DOCUMENT_OF.get(action)
+    if document is None:
+        return recorded_changes(details)
+    return DOCUMENTS[document].recorded(action, details)
 
 
-def _changes(details: dict[str, Any]) -> dict[str, Any]:
-    """What a record says each setting became.
+def _filed(
+    document: DocumentName, host: str | None, key: str | None, bind: Callable[[Any], str]
+) -> str:
+    """Where the records of a document or a setting are, as the indexes find them."""
+    stored, places = DOCUMENTS[document], []
+    of_host = "" if host is None else f" AND {stored.of_host_sql.format(host=bind(host))}"
+    for action in stored.actions:
+        if key is not None and stored.alone.get(action, key) != key:
+            continue
+        declared = ACTIONS[action]
+        place = f"l.target_type = {bind(declared.target_type)} AND {_is(action)}"
+        # The choice of a server for new sandboxes is filed under the chosen one.
+        if host is None and not declared.target_key:
+            place += f" AND l.target_id = {bind(declared.fixed_target)}"
+        places.append(f"({place}{of_host})")
+    return f"({' OR '.join(places)})"
 
-    A release before ``changes`` was in pairs wrote ``old_values`` beside it, or ``old_<name>`` and
-    ``new_<name>`` of the archive's whole policy, the turns at once and the chosen server.
+
+def _names(document: DocumentName, key: str, bind: Callable[[Any], str]) -> str:
+    """The records that can name a setting; those without ``changes`` are looked through."""
+    former = DOCUMENTS[document].former_names.items()
+    names = [key, *(name for (_, name), now in former if now == key)]
+    return f"(l.details -> 'changes' ?| {bind(names)}::text[] OR NOT l.details ? 'changes')"
+
+
+def records_of_setting(
+    place: tuple[DocumentName, str | None], key: str, bind: Callable[[Any], str]
+) -> list[str]:
+    """The conditions on a row ``l`` to be a record of a setting.
+
+    Among them are records of earlier releases that changed another one: :func:`changes_of` tells.
     """
-    changes = details.get("changes")
-    if "new_settings" in details:
-        old, new = details["old_settings"], details["new_settings"]
-        changed = {key: _pair(old.get(key), new[key]) for key in new if old.get(key) != new[key]}
-        # It was recorded because something changed, and only the secret is not in it.
-        return changed or {_OLD_NAMES[_SECRET]: _pair(True, True)}
-    if "old_values" in details:
-        old = details["old_values"]
-        return {
-            key: _pair(old.get(key), new)
-            for key, new in (changes or {}).items()
-            if old.get(key) != new
-        }
-    if "new_slots" in details and changes is None:
-        return {SLOTS: _pair(details.get("old_slots"), details["new_slots"])}
-    if "new_host" in details and changes is None:
-        return {ACTIVE_HOST: _pair(details.get("old_host"), details["new_host"])}
-    return changes or {}
+    document, host = place
+    return ["l.success", _filed(document, host, key, bind), _names(document, key, bind)]
 
 
-def _saved(row: Any) -> RecordedSave:
-    document = _DOCUMENT_OF[row["action"]]
-    details = json.loads(row["details"])
-    changes = _changes(details)
-    if document == "sandbox-archive":
-        changes = {_NEW_NAMES.get(key, key): change for key, change in changes.items()}
-        if isinstance(changes.get("bucket"), dict):
-            changes["bucket"] = {name: stored_bucket(at) for name, at in changes["bucket"].items()}
+def _saved(row: Any, key: str | None) -> RecordedSave | None:
+    """The save a row records, or ``None`` when it changed nothing that is asked for."""
+    document, details = DOCUMENT_OF[row["action"]], load_json(row["details"]) or {}
+    changes = [change for change in changes_of(row["action"], details) if key in (None, change.key)]
+    if not changes:
+        return None
     return RecordedSave(
         id=row["id"],
         document=document,
-        host=row["target_id"] if document == "server" else None,
+        host=DOCUMENTS[document].recorded_host(row["target_id"], details),
         revision=details.get("revision", details.get("new_revision")),
-        by=row["by"],
-        at=row["at"],
+        actor=row,
+        at=row["created_at"],
         note=row["reason"],
-        changes=[_change(document, key, change) for key, change in changes.items()],
+        changes=changes,
     )
-
-
-def _names(key: str, bind: Callable[[Any], str]) -> str:
-    """The condition that a record changed ``key``, in any of the forms :func:`_changes` reads."""
-    named, old = bind(key), bind(_OLD_NAMES.get(key, key))
-    ways = [
-        f"details -> 'changes' ?| ARRAY[{named}, {old}]::text[] AND details -> 'changes' -> {named}"
-        f" IS DISTINCT FROM details -> 'old_values' -> {named}",
-        f"details -> 'new_settings' -> {old} IS DISTINCT FROM details -> 'old_settings' -> {old}",
-    ]
-    if key == _SECRET:
-        ways.append("details -> 'new_settings' = details -> 'old_settings'")
-    if key == SLOTS:
-        ways.append("details ? 'new_slots' AND NOT details ? 'changes'")
-    if key == ACTIVE_HOST:
-        ways.append("details ? 'new_host' AND NOT details ? 'changes'")
-    return f"({' OR '.join(ways)})"
 
 
 async def read_history(
@@ -112,10 +101,15 @@ async def read_history(
     *,
     place: tuple[DocumentName, str | None] | None,
     key: str | None,
+    actor_types: Sequence[str] = (),
     before_id: int | None,
     limit: int,
 ) -> list[RecordedSave]:
-    """The records of a document or of all, newest first."""
+    """The records that changed a setting of a document, the setting ``key`` of it, or any.
+
+    Newest first, of ``actor_types`` or of everyone. A record of an earlier release may tell of no
+    change.
+    """
     args: list[Any] = []
 
     def bind(value: Any) -> str:
@@ -123,32 +117,13 @@ async def read_history(
         return f"${len(args)}"
 
     if place is None:
-        conditions = [f"action = ANY({bind(list(_DOCUMENT_OF))}::text[])"]
+        conditions = ["l.success", _is(*DOCUMENT_OF)]
+    elif key is None:
+        conditions = ["l.success", _filed(*place, None, bind)]
     else:
-        document, host = place
-        stored = DOCUMENTS[document]
-        conditions = [f"action = ANY({bind(list(stored.actions))}::text[])"]
-        if document != "servers":
-            # A choice of the server for new sandboxes is filed under that server.
-            target = bind(host or stored.target_id)
-            conditions.append(f"target_type = {bind(stored.target_type)} AND target_id = {target}")
-        if host is not None:
-            conditions += [
-                "created_at >= COALESCE((SELECT first_seen_at FROM agent_runner_hosts "
-                f"WHERE host = {target}), '-infinity')",
-            ]
-    if key is not None:
-        conditions.append(_names(key, bind))
-    if before_id is not None:
-        conditions.append(f"id < {bind(before_id)}")
-    rows = await conn.fetch(
-        f"""
-        SELECT id, action, target_id, details::text AS details, reason, created_at AS at,
-               COALESCE(actor_label, actor_id) AS by
-        FROM agent_admin_audit_log
-        WHERE success AND {_CHANGED_SQL} AND {" AND ".join(conditions)}
-        ORDER BY id DESC LIMIT {bind(limit)}
-        """,
-        *args,
+        conditions = records_of_setting(place, key, bind)
+    if actor_types:
+        conditions.append(f"l.actor_type = ANY({bind(list(actor_types))}::text[])")
+    return await newest_audit_rows(
+        conn, conditions, args, lambda row: _saved(row, key), before_id=before_id, limit=limit
     )
-    return [_saved(row) for row in rows]

@@ -78,7 +78,7 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
 const FencedContext = createContext(false);
 
 const INLINE_CODE =
-  'rounded-[4px] bg-gray-950/[0.06] px-[5px] py-px font-mono text-[0.85em] text-gray-800 dark:bg-white/10 dark:text-gray-200';
+  'rounded-[4px] bg-foreground/[0.08] px-[5px] py-px font-mono text-[0.85em] text-foreground';
 
 function FencedCode({ className, children }: { className?: string; children?: ReactNode }) {
   const language = /language-([\w+#.-]+)/.exec(className ?? '')?.[1];
@@ -160,14 +160,14 @@ const components: Components = {
   strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
   blockquote: ({ children }) => (
     <blockquote
-      className={`mb-2 border-l-2 border-gray-300 dark:border-white/15 pl-3 italic text-gray-600 dark:text-gray-400 ${PROSE}`}
+      className={`mb-2 border-l-2 border-border-control pl-3 italic text-secondary ${PROSE}`}
     >
       {children}
     </blockquote>
   ),
-  hr: () => <hr className="my-3 border-gray-200 dark:border-white/10" />,
+  hr: () => <hr className="my-3 border-border" />,
   pre: ({ children }) => (
-    <MarkdownPre className="mb-3 overflow-x-auto rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-3 font-mono text-[12px] leading-[1.6] text-gray-800 dark:border-white/10 dark:bg-white/[0.04] dark:text-gray-200">
+    <MarkdownPre className="mb-3 overflow-x-auto rounded-lg border border-border bg-surface-muted px-3.5 dark:bg-surface-raised py-3 font-mono text-[12px] leading-[1.6] text-foreground">
       {children}
     </MarkdownPre>
   ),

@@ -1,17 +1,14 @@
-import { config } from '@/config/env';
 import type { AutomaticComputeSetupRequest, ComputeConnection } from '@/lib/api/compute';
+import { readSetupDraft } from '@/lib/serverSetupDraft';
 
 import { coversHost } from '../../../hosts/SshKeyFacts';
 
 export type AutomaticSetupParameters = Omit<AutomaticComputeSetupRequest, 'request_id'>;
-type SavedAutomaticSetup = {
+export type SavedAutomaticSetup = {
   deployment_sha: string;
   request_id: string;
   parameters: AutomaticSetupParameters;
 };
-
-/** One for the deployment: every page that prepares servers goes on with the same run. */
-const STORAGE_KEY = `cloud-agent:automatic-server-setup:${config.apiBase}`;
 
 export function setupSignature(parameters: AutomaticSetupParameters) {
   const target = (machine: AutomaticSetupParameters['control']) => [
@@ -51,33 +48,21 @@ function isSetupParameters(value: unknown): value is AutomaticSetupParameters {
   );
 }
 
-export function readSavedSetup(deploymentSha: string | null): SavedAutomaticSetup | null {
-  try {
-    const stored: unknown = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null');
-    if (!stored || typeof stored !== 'object') return null;
-    const saved = stored as Record<string, unknown>;
-    if (
-      deploymentSha &&
-      saved.deployment_sha === deploymentSha &&
-      typeof saved.request_id === 'string' &&
-      saved.request_id &&
-      isSetupParameters(saved.parameters)
-    ) {
-      return saved as SavedAutomaticSetup;
-    }
-  } catch {
-    // Server-side saved settings still support recovery when browser storage is unavailable.
-  }
-  return null;
-}
-
-export function saveSetupIntent(saved: SavedAutomaticSetup | null) {
-  try {
-    if (saved) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
-    else sessionStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // A storage restriction must not block an administrator's setup request.
-  }
+/** The run an administrator began in this tab: every page that prepares servers goes on with it. */
+export function readSavedSetup(
+  account: string | undefined,
+  deploymentSha: string | null,
+): SavedAutomaticSetup | null {
+  const stored = readSetupDraft(account);
+  if (!stored || typeof stored !== 'object') return null;
+  const saved = stored as Record<string, unknown>;
+  const sound =
+    deploymentSha &&
+    saved.deployment_sha === deploymentSha &&
+    typeof saved.request_id === 'string' &&
+    saved.request_id &&
+    isSetupParameters(saved.parameters);
+  return sound ? (saved as SavedAutomaticSetup) : null;
 }
 
 /** The addresses setup accepts (`SetupMachine.address`). */

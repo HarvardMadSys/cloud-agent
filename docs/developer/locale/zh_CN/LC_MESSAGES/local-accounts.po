@@ -326,13 +326,13 @@ msgstr ""
 #: ../developer/local-accounts.md:132
 msgid ""
 "Code: "
-"[`accounts/agent_access.py`](../../apps/backend/cloud_agent/accounts/agent_access.py),"
+"[`domain/agent_access.py`](../../apps/backend/cloud_agent/domain/agent_access.py),"
 " "
 "[`accounts/directory.py`](../../apps/backend/cloud_agent/accounts/directory.py),"
 " [`api/deps.py`](../../apps/backend/cloud_agent/api/deps.py) and "
 "[`api/session.py`](../../apps/backend/cloud_agent/api/session.py)."
 msgstr ""
-"代码：[`accounts/agent_access.py`](../../apps/backend/cloud_agent/accounts/agent_access.py)、[`accounts/directory.py`](../../apps/backend/cloud_agent/accounts/directory.py)、[`api/deps.py`](../../apps/backend/cloud_agent/api/deps.py)"
+"代码：[`domain/agent_access.py`](../../apps/backend/cloud_agent/domain/agent_access.py)、[`accounts/directory.py`](../../apps/backend/cloud_agent/accounts/directory.py)、[`api/deps.py`](../../apps/backend/cloud_agent/api/deps.py)"
 " 和 [`api/session.py`](../../apps/backend/cloud_agent/api/session.py)。"
 
 #: ../developer/local-accounts.md:137

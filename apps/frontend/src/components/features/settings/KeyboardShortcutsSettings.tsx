@@ -40,7 +40,7 @@ function modifierName(apple: boolean): string {
 }
 
 const KEYCAP =
-  'inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-border border-b-2 bg-surface px-1.5 font-sans text-xs font-medium text-foreground/80';
+  'inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-border border-b-2 bg-surface px-1.5 font-sans text-xs font-medium text-secondary';
 
 /** A chord, one keycap per key; the plus signs are read, not drawn. */
 function Keys({ id, chord }: { id?: string; chord: string }) {

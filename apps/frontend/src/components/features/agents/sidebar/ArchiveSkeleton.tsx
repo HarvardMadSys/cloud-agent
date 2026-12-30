@@ -56,7 +56,7 @@ export function ArchiveRowsSkeleton({
     <div
       aria-hidden="true"
       data-archive-skeleton={phase}
-      className={`divide-y divide-gray-100 dark:divide-white/5 ${look} ${
+      className={`divide-y divide-border/60 ${look} ${
         over
           ? 'pointer-events-none absolute inset-0 overflow-hidden rounded-xl !border-t-0 bg-surface-raised px-3 sm:px-4'
           : ''

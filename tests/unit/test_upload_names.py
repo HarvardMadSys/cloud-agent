@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
 
-from cloud_agent.attachments.models import AttachmentError, safe_attachment_path
+from cloud_agent.domain.attachments import AttachmentError, safe_attachment_path
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.sandbox import ContainerBackend

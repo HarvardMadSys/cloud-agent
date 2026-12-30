@@ -1,1 +1,1 @@
-"""Deployment-time checks and setup: readiness, identity binding, pgAdmin, alerts and site content."""
+"""An operator's commands and checks: keys, readiness, accounts, hosts, pgAdmin, alerts and site content."""

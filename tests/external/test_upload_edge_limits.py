@@ -23,7 +23,7 @@ import httpx
 import pytest
 import yaml
 
-from cloud_agent.attachments.models import MAX_ATTACHMENT_FILE_BYTES
+from cloud_agent.domain.attachments import MAX_ATTACHMENT_FILE_BYTES
 
 pytestmark = pytest.mark.external
 REPO_ROOT = Path(__file__).resolve().parents[2]

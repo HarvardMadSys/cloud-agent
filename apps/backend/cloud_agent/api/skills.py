@@ -13,19 +13,13 @@ from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require_store
 from cloud_agent.api.errors import typed_error
+from cloud_agent.domain.skills import MAX_SKILL_BYTES, SkillConflict, SkillError
+from cloud_agent.schemas.skills import SkillContent, SkillSummary, SkillView
 from cloud_agent.skills.imports import (
     SkillImportNotFound,
     fetch_github_skill,
     github_skill_location,
     parse_skill_document,
-)
-from cloud_agent.skills.models import (
-    MAX_SKILL_BYTES,
-    SkillConflict,
-    SkillContent,
-    SkillError,
-    SkillSummary,
-    SkillView,
 )
 from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
 from cloud_agent.source_control.github_app import GitHubAppError, UserAuthorizationRevoked

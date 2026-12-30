@@ -3,11 +3,11 @@ import { read, sources, withoutComments } from './colorTestSupport';
 
 /**
  * Colours are written in `src/design` alone (its README says where): elsewhere a page names a token
- * or takes a class from one of the lists in `design/colors`. Greys are not looked at.
+ * or takes a class from one of the lists in `design/colors`.
  */
 
 const HUES =
-  'red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate';
+  'red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone';
 /** A Tailwind colour by its number, such as `bg-sky-400`, or `theme(colors.rose.500)`. */
 const PALETTE_CLASS = new RegExp(`-(?:${HUES})-\\d{2,3}\\b|\\bcolors\\.(?:${HUES})\\b`);
 /** The brand by its name in Tailwind; a page takes `accent`. */
@@ -61,6 +61,7 @@ describe('the one home of colours', () => {
   it('knows a colour when it sees one', () => {
     for (const line of [
       "'bg-sky-400'",
+      "'text-gray-500'",
       'theme(colors.rose.500)',
       '#d97706',
       'rgb(147 51 234)',
@@ -74,7 +75,7 @@ describe('the one home of colours', () => {
     }
     for (const line of [
       "'bg-status-info'",
-      "'text-gray-500'",
+      "'text-muted'",
       'rgb(var(--ui-accent))',
       'rgb(0 0 0 / 0.1)',
       '&#160;',

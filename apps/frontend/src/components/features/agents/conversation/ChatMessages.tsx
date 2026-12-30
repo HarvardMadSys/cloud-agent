@@ -323,7 +323,7 @@ function EventRowView({
     return (
       <details
         data-block-key={blockKey}
-        className="my-1 rounded-lg border border-gray-200 dark:border-white/10 bg-surface"
+        className="my-1 rounded-lg border border-border bg-surface"
       >
         <summary
           className={`${DISCLOSURE_SUMMARY} px-3 py-2 text-[13px] ${event.isError && !event.cancelled ? 'text-status-error' : 'text-secondary'}`}
@@ -332,7 +332,7 @@ function EventRowView({
           {t('transcript.unmatchedResult')}
           {unmatchedOutcome(event, t)}
         </summary>
-        <pre className="m-3 max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-gray-950 px-3 py-2.5 font-mono text-xs text-gray-200">
+        <pre className="m-3 max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-surface-muted px-3 py-2.5 font-mono text-xs text-foreground">
           {event.text || EMPTY_TOOL_OUTPUT}
         </pre>
       </details>

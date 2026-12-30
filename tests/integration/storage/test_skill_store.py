@@ -8,7 +8,7 @@ import pytest
 from tests.support.agent_jobs import claim_job as _claim, create_job as _create_job
 from tests.support.follow_ups import append_follow_up
 
-from cloud_agent.skills.models import SkillConflict, SkillError
+from cloud_agent.domain.skills import SkillConflict, SkillError
 from cloud_agent.skills.selection import prompt_with_skills, resolve_skills
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]

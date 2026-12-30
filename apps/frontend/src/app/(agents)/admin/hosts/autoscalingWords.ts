@@ -46,8 +46,9 @@ const NEEDS_DECISION = 'Needs a decision';
 /**
  * A step that the control plane refused when the controller took it, by its code: in short, and in
  * a sentence. The controller looks again as usual, and takes the step again if it is still due.
+ * `tests/unit/test_web_words.py` compares these codes and those of `UNSET` with the service's.
  */
-const REFUSED: Record<string, [string, string]> = {
+export const REFUSED: Record<string, [string, string]> = {
   action_refused: ['Last step refused', 'Its last step was refused without a reason.'],
   autoscaling_acquire_blocked: [
     NEEDS_DECISION,
@@ -279,7 +280,7 @@ const HOST_NOT_READY = 'its host is not ready';
 const REPORT_OLD = 'the last report of its host is old';
 
 /** Why the controller could not set a server's limit. */
-const UNSET: Record<string, string> = {
+export const UNSET: Record<string, string> = {
   host_not_ready: HOST_NOT_READY,
   autoscaling_host_not_ready: HOST_NOT_READY,
   host_launch_error: 'its host cannot start turns',

@@ -543,6 +543,22 @@ describe('what is read beside the list', () => {
       .mock.calls.flatMap(([filters]) => (filters?.limit === 1 ? [filters] : []));
   const boom = () => Promise.reject(new APIError('SERVER_ERROR', 'boom', 500));
 
+  it('waits for a count that takes longer than 30 seconds, and shows it', async () => {
+    fakePollTimers();
+    await open([adminSandbox('one')]);
+    expect(view(/^Stopped/)).toHaveTextContent('Stopped 0');
+    fleet = [adminSandbox('one'), adminSandbox('two', { state: 'stopped' })];
+    vi.mocked(getAdminSandboxes).mockImplementation(async (filters, signal) => {
+      if (filters?.limit !== 1) return list(filters, signal);
+      await new Promise((resolve) => setTimeout(resolve, 40_000));
+      return answer(filters);
+    });
+    // The page draws only between two steps.
+    for (let seconds = 0; seconds < 80; seconds += 5)
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(view(/^Stopped/)).toHaveTextContent('Stopped 1');
+  });
+
   it('asks only what has changed among the running ones, and counts two lists at most', async () => {
     fakePollTimers();
     list.mockImplementation(async (filters) => ({ ...answer(filters), change_cursor: 'latest' }));

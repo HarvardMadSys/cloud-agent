@@ -129,7 +129,7 @@ the owner can read. When the account store cannot answer, none of them goes
 ahead: the goal and the message wait for the next check, and the claim returns
 to the queue without spending an attempt.
 
-Code: [`accounts/agent_access.py`](../../apps/backend/cloud_agent/accounts/agent_access.py),
+Code: [`domain/agent_access.py`](../../apps/backend/cloud_agent/domain/agent_access.py),
 [`accounts/directory.py`](../../apps/backend/cloud_agent/accounts/directory.py),
 [`api/deps.py`](../../apps/backend/cloud_agent/api/deps.py) and
 [`api/session.py`](../../apps/backend/cloud_agent/api/session.py).
@@ -314,10 +314,10 @@ same from the command line. The password is read from standard input or a
 prompt, never from the arguments:
 
 ```bash
-python -m cloud_agent.accounts.bootstrap_admin --create-login-name ops < password.txt
-python -m cloud_agent.accounts.bootstrap_admin --create-email a@lab.edu --member
-python -m cloud_agent.accounts.bootstrap_admin --find-email admin@example.org
-python -m cloud_agent.accounts.bootstrap_admin --account-id <id> --approve
+python -m cloud_agent.deployment.bootstrap_admin --create-login-name ops < password.txt
+python -m cloud_agent.deployment.bootstrap_admin --create-email a@lab.edu --member
+python -m cloud_agent.deployment.bootstrap_admin --find-email admin@example.org
+python -m cloud_agent.deployment.bootstrap_admin --account-id <id> --approve
 ```
 
 `--create-*` makes a verified, approved account, which is an administrator
@@ -363,8 +363,8 @@ The file holds password hashes: keep it readable by its owner only, copy it
 over SSH, and delete it after the import. Then, on the control plane:
 
 ```bash
-python -m cloud_agent.accounts.import_accounts users.jsonl          # dry run
-python -m cloud_agent.accounts.import_accounts users.jsonl --apply
+python -m cloud_agent.deployment.import_accounts users.jsonl          # dry run
+python -m cloud_agent.deployment.import_accounts users.jsonl --apply
 ```
 
 Without `--apply` nothing is written. Both report how many accounts are (or

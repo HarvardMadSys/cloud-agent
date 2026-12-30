@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from cloud_agent.domain.configuration import DocumentName, Edit
+from cloud_agent.schemas.audit import AdminAuditActor  # noqa: TC001 — resolved at runtime.
 from cloud_agent.schemas.hosts import HOST_NAME_PATTERN
 from cloud_agent.setting_definition import Setting, SettingKind, SettingUnit, SettingValue
 from cloud_agent.settings_pages import SETTINGS_PAGES
@@ -160,9 +161,15 @@ class RecordedSetting(BaseModel):
     """What one save made of one setting."""
 
     key: str
-    secret: bool = Field(..., description="Then the values say only whether it was set.")
+    secret: bool = Field(
+        ...,
+        description="Then the values say only whether it was set: false and true is set, true and "
+        "true replaced, true and false removed.",
+    )
     previous: SettingValue | None = Field(
-        ..., description="null on one server without a value of its own, or where final says so."
+        ...,
+        description="null is the default, on one server the value for every server, or a value that "
+        "was not recorded, as final says.",
     )
     value: SettingValue | None
     final: str | None = Field(
@@ -170,25 +177,39 @@ class RecordedSetting(BaseModel):
     )
 
 
-class ConfigurationSave(DocumentPlace):
-    """One save of one document, from the audit trail."""
+class SettingChange(DocumentPlace, RecordedSetting):
+    """A value that one setting got, and who gave it, from the audit trail."""
 
-    id: int
-    revision: int | None = Field(
-        None, description="A number missing between two saves is one whose record was lost."
+    value_final: str | None = Field(
+        None, description="Why value cannot be saved again. null when it can."
     )
-    by: str
-    at: datetime
+    origin: Literal["save", "earlier", "unrecorded"] = Field(
+        "save",
+        description="save has a record, which says who and when. In the history of one setting, two "
+        "values may have none. earlier was there before the first record: it was saved before "
+        "changes were recorded, or came from the environment. unrecorded is in use although the "
+        "last record says another value: its record was lost, or it came with an update or from "
+        "the site files.",
+    )
+    in_use: bool | None = Field(
+        None,
+        description="Whether it is the value now. Only the history of one setting says so.",
+    )
+    id: int | None = Field(None, description="Of the record, which all changes of a save share.")
+    revision: int | None = Field(
+        None, description="Of the document after the save. A record of an earlier release has none."
+    )
+    by: AdminAuditActor | None = None
+    at: datetime | None = None
     note: str | None = None
-    changes: list[RecordedSetting]
 
 
 class ConfigurationHistoryResponse(BaseModel):
-    """Saves of the configuration, newest first."""
+    """Changes of the configuration, newest first."""
 
-    saves: list[ConfigurationSave]
+    changes: list[SettingChange]
     next_before: int | None = Field(
-        None, description="Pass it as before for the saves that follow. Absent at the end."
+        None, description="Pass it as before for the changes that follow. null at the end."
     )
 
 

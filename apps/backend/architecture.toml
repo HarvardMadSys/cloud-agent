@@ -21,7 +21,7 @@
 [control_plane]
 title = "Control plane"
 package = "cloud_agent"
-max_exceptions = 27
+max_exceptions = 8
 layers = [
     { name = "programs", holds = "The listeners, and what starts and stops with a process", modules = ["__init__", "app", "bootstrap"] },
     { name = "routes", holds = "HTTP routes, background loops and the metrics listener", modules = ["api", "metrics", "relays", "workers"] },
@@ -34,46 +34,16 @@ layers = [
     { name = "ports", holds = "Interfaces that a layer above implements", modules = ["ports"] },
     { name = "schemas", holds = "The wire models of the API, the hosts and the workers", modules = ["schemas"] },
     { name = "domain", holds = "Rules and vocabulary, without I/O", modules = ["domain", "settings_pages", "task_titles"] },
-    { name = "foundation", holds = "Requests to outside addresses, settings, encryption, tokens and logging", modules = ["crypto", "logging_utils", "outbound", "setting_definition", "settings", "tokens"] },
+    { name = "foundation", holds = "Requests to outside addresses, settings, encryption, tokens, logging, and work in a process of its own", modules = ["crypto", "logging_utils", "outbound", "processes", "setting_definition", "settings", "tokens"] },
 ]
 
 [control_plane.exceptions]
-application = [
-    # Step 4, packages in `application/`, of which `deployment` becomes one.
-    "application.compute_autoscale -> deployment.operational_health",
-    "application.compute_steps -> deployment.operational_health",
-    "application.owner_termination -> deployment.operational_health",
-]
-capabilities = [
-    # The two account commands move to `deployment`.
-    "accounts.bootstrap_admin -> application.accounts",
-    "accounts.bootstrap_admin -> storage.assembly",
-    "accounts.import_accounts -> application.accounts",
-    "accounts.import_accounts -> storage.assembly",
-    # `ProcessLane` moves down.
-    "mcp.pictures -> application.process_lane",
-]
 ports = [
     # Step 4, ports: the types move to `domain` or `schemas`.
     "ports.context_queries -> context.context_dna (types)",
     "ports.context_queries -> context.context_insights (types)",
     "ports.context_queries -> context.context_request (types)",
     "ports.file_activity -> file_activity.models (types)",
-]
-schemas = [
-    # The types move to `domain` or `schemas`.
-    "schemas.admin_observability -> usage.turn_report",
-    "schemas.admin_overview -> usage.admin_usage",
-    "schemas.config -> attachments.models",
-    "schemas.config -> skills.models",
-    "schemas.config -> source_control.source_control_runtime",
-    "schemas.integrations -> source_control.source_control_runtime",
-    "schemas.jobs -> attachments.models",
-    "schemas.jobs -> skills.models",
-    "schemas.session -> accounts.agent_access",
-    "schemas.workers -> attachments.models",
-    # The check of a storage path moves to `domain`.
-    "schemas.compute -> ports.external.host_bootstrap",
 ]
 foundation = [
     # Each owner hands its settings to the registry at assembly.

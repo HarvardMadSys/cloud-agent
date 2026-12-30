@@ -414,10 +414,10 @@ export function TerminalPane({
     <section
       ref={paneRef}
       aria-label={t('terminal.pane', { name: selectedLabel })}
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-200 dark:border-white/10 bg-surface shadow-sm"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-sm"
     >
-      <header className="flex min-h-11 shrink-0 items-center gap-1 border-b border-gray-200 dark:border-white/10 px-2.5">
-        <span aria-hidden="true" className="ml-0.5 text-gray-500 dark:text-gray-400">
+      <header className="flex min-h-11 shrink-0 items-center gap-1 border-b border-border px-2.5">
+        <span aria-hidden="true" className="ml-0.5 text-muted">
           <TerminalIcon />
         </span>
         <div
@@ -451,8 +451,8 @@ export function TerminalPane({
                 onClick={(event) => onSelect(candidate.id, event.detail === 0 ? 'tab' : 'terminal')}
                 className={`ui-press shrink-0 rounded-md px-2 py-1 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-50 ${
                   selected
-                    ? 'bg-gray-100 dark:bg-white/5 text-gray-900 dark:text-gray-50'
-                    : 'text-secondary hover:bg-gray-50 dark:hover:bg-white/5 hover:text-foreground'
+                    ? 'bg-surface-hover text-foreground'
+                    : 'text-secondary hover:bg-surface-hover/60 hover:text-foreground'
                 }`}
               >
                 {label}
