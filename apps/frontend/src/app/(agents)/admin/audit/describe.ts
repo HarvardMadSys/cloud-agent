@@ -558,7 +558,7 @@ const SYSTEM: Record<string, string> = {
   'user-deletion-sweeper': 'Deleted-chat cleanup',
   'signup-policy': 'Sign-up policy',
   'admin-emails': 'Administrator email list',
-  // Approves the accounts it creates when "Approve new accounts" is on.
+  // Approves the accounts it creates, where its settings say to do so at once.
   'sign-in-provider': 'Sign-in provider',
 };
 
