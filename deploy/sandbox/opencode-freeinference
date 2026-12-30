@@ -141,7 +141,8 @@ def _turn_audit_off(npmrc: str) -> None:
 def skip_install_audit() -> None:
     """Turn npm's audit off for what OpenCode installs into its own config directories.
 
-    ``serve`` installs ``@opencode-ai/plugin`` into each of them inside its own process.
+    ``serve`` installs ``@opencode-ai/plugin`` into each of them inside its own process,
+    unless ``skip_unused_install`` prevents it.
     The audit after it tests every published version of that package (about 12,000)
     against the advisories on its dependencies, which holds the server's one thread for
     minutes (#1910), and nothing reads the result. A file and not ``npm_config_audit``,
@@ -149,14 +150,59 @@ def skip_install_audit() -> None:
 
     Nothing here stops the launch: without the setting, OpenCode still starts.
     """
-    config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-    config_dir = os.path.join(config_home, "opencode")
+    config_dir = str(_config_dir())
     with contextlib.suppress(OSError):
         os.makedirs(config_dir, exist_ok=True)
     # The second is the user's, and OpenCode reads it only if it exists.
     for directory in (config_dir, os.path.expanduser("~/.opencode")):
         with contextlib.suppress(OSError):
             _turn_audit_off(os.path.join(directory, ".npmrc"))
+
+
+#: What the CLI imports into its own process for tools and plugins that a config directory holds.
+PLUGIN_PACKAGE = "@opencode-ai/plugin"
+#: All that this wrapper and the CLI put into a config directory by themselves.
+_NOT_THE_USERS = {".gitignore", ".npmrc", "node_modules", "package-lock.json"}
+#: The lock file that ``skip_unused_install`` writes: it names the package but installs none.
+_NO_INSTALL = json.dumps({"packages": {"": {"dependencies": {PLUGIN_PACKAGE: "*"}}}}) + "\n"
+
+
+def _config_dir() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "opencode")
+
+
+def _skips_install(directory: Path) -> bool:
+    """Whether ``skip_unused_install`` keeps OpenCode from installing its package here."""
+    with contextlib.suppress(OSError, ValueError):
+        return (directory / "package-lock.json").read_text() == _NO_INSTALL
+    return False
+
+
+def skip_unused_install() -> None:
+    """Keep OpenCode from installing ``@opencode-ai/plugin`` where nothing can import it.
+
+    ``serve`` otherwise installs it from npm in every new chat, 64 MB, inside the process that
+    is about to send the first request. Only tools and plugins in the config directory import
+    it, and the owner's packages have their own. So this leaves what OpenCode takes for a
+    finished install, a ``node_modules`` and a lock file that names the package, and takes the
+    lock file back once the directory holds anything of the user's: OpenCode then installs.
+
+    Nothing here stops the launch: without it, OpenCode only installs the package.
+    """
+    directory = _config_dir()
+    lock = directory / "package-lock.json"
+    with contextlib.suppress(OSError):
+        directory.mkdir(parents=True, exist_ok=True)
+        found = {entry.name for entry in directory.iterdir()}
+        if _skips_install(directory):
+            if found <= _NOT_THE_USERS:
+                (directory / "node_modules").mkdir(exist_ok=True)
+            else:
+                lock.unlink()
+        elif found <= {".gitignore", ".npmrc"}:
+            (directory / "node_modules").mkdir()
+            with lock.open("x") as handle:
+                handle.write(_NO_INSTALL)
 
 
 def _names(manifest: dict[str, object]) -> set[str]:
@@ -168,22 +214,22 @@ def summary_pieces() -> list[str]:
     """Our plugin, if OpenCode starts with it as fast as without one.
 
     With any plugin configured, OpenCode waits until ``@opencode-ai/plugin`` is installed
-    in each of its config directories: about ten seconds in a new chat, and for good
-    without a network. It installs nothing where the lock file names all that
-    ``package.json`` asks for, in whatever version. npm writes both last, so an install
-    that was cut off has none. Whatever else is found, or cannot be read, the plugin is
-    left out.
+    in each of its config directories: about ten seconds, and for good without a network.
+    It installs nothing where ``skip_unused_install`` saw to that, or where the lock file
+    names all that ``package.json`` asks for, in whatever version. npm writes both last, so
+    an install that was cut off has none. Whatever else is found, or cannot be read, the
+    plugin is left out.
     """
-    package = "@opencode-ai/plugin"
-    config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     own = os.environ.get("OPENCODE_CONFIG_DIR")
     others = [Path(path) for path in (os.path.expanduser("~/.opencode"), own) if path]
     try:
-        for directory in (Path(config_home, "opencode"), *filter(Path.exists, others)):
+        for directory in (_config_dir(), *filter(Path.exists, others)):
+            if _skips_install(directory):
+                continue
             wanted = json.loads((directory / "package.json").read_text())
             locked = json.loads((directory / "package-lock.json").read_text())["packages"]
-            installed = directory / "node_modules" / package / "package.json"
-            if not installed.exists() or not _names(wanted) | {package} <= _names(locked[""]):
+            installed = directory / "node_modules" / PLUGIN_PACKAGE / "package.json"
+            if not installed.exists() or not _names(wanted) | {PLUGIN_PACKAGE} <= _names(locked[""]):
                 return []
         return [SUMMARY_PIECES.as_uri()] if SUMMARY_PIECES.exists() else []
     except (OSError, ValueError, LookupError, TypeError, AttributeError):
@@ -233,6 +279,7 @@ def main() -> None:
     effort = os.environ.get("OPENCODE_GATEWAY_REASONING_EFFORT")
     if effort:
         model_entry["options"] = {"reasoningEffort": effort}
+    skip_unused_install()  # before ``summary_pieces``, which looks at what it leaves
     config = {
         # Without it, a question that the owner skips ends the turn without an answer.
         # It also covers a refused permission, but the bridge grants each one asked for.

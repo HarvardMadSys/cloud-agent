@@ -3,6 +3,7 @@ import type { modelSelectionEn } from './modelSelection';
 export const modelSelectionZhCN: Record<keyof typeof modelSelectionEn, string> = {
   'composer.chooseModel': '先选择模型',
   'composer.chooseModelPlaceholder': '选择模型',
+  'composer.noModelChosen': '还没有选择模型。',
   'picker.search': '搜索…',
   'picker.noResults': '没有匹配的选项',
   'composer.model': '模型',

@@ -53,10 +53,10 @@ common changes, start with these files (backend paths are relative to
 |---|---|
 | Job or conversation HTTP behavior | `cloud_agent/api/jobs.py`, `catalog.py`, `turns.py`, or `threads.py`. `api/routes.py` mounts every agent surface listed in `SURFACE_ROUTERS`. |
 | Request or response validation | The owning module in `cloud_agent/schemas/`, imported directly. |
-| A new caller of task creation | `cloud_agent/application/job_admission.py`; `api/jobs.py` is an existing caller. |
+| A new caller of task creation | `cloud_agent/application/messages/job_admission.py`; `api/jobs.py` is an existing caller. |
 | Workspace files, terminals, or Git views | `cloud_agent/api/workspace.py` and `sandbox_manager/sandbox_manager_client.py`; host handling is in `cloud_agent_host/manager_api/workspaces.py` and `terminals.py`, which `sandbox_manager.py` assembles into the app. |
 | A query or persistent field | The repository in `cloud_agent/storage/repositories/` that owns the data, plus an additive revision under `apps/backend/migrations/versions/` for schema changes. |
-| Compute-resource lifecycle | `cloud_agent/application/compute_resources.py`, `compute_reconcile.py`, `workers/compute_resources.py`, and `providers/compute/`. |
+| Compute-resource lifecycle | `cloud_agent/application/compute/compute_resources.py`, `compute_reconcile.py`, `workers/compute_resources.py`, and `providers/compute/`. |
 | Host claims or worker HTTP calls | `cloud_agent_host/claimed_job.py`, `control_plane_client.py`, and the orchestration in `service/host_service.py` and `turn/turn_child.py`. |
 | Retained-container values or lifecycle | `cloud_agent_host/container/chat_sandbox_models.py` for value types; `container/chat_sandbox.py` for Docker lifecycle. |
 | CLI behavior or version compatibility | `cloud_agent_host/runtimes/` and `drivers.py`; the facts about each CLI, its version in the image included, are in `cloud_agent_shared/runtime_catalog.py`, and `deploy/sandbox/Dockerfile.agent-sandbox` holds the same versions. |
@@ -367,9 +367,11 @@ either directory or imports a module under `tests/` that does, and every test
 file below a `conftest.py` that does. The web unit tests are the files that
 import a changed module, directly or through other modules
 (`apps/frontend/scripts/affected-unit-tests.mjs`), and ESLint and Prettier
-check only the changed files their ignore files do not name. `Web builds` is
+check only the changed files their ignore files do not name. The few files
+outside `apps/frontend/` that its tests and scripts read (`READ_BY_WEB` in
+`scripts/ci_affected.py`) count as part of the web app. `Web builds` is
 skipped when the web app's changes are only unit tests, Markdown, the ESLint
-ratchets or the OpenAPI snapshot. It builds without VS Code, and skips the
+ratchets, the OpenAPI snapshot or the shared examples in `tests/fixtures/`. It builds without VS Code, and skips the
 browser tests that open it, unless the change is to VS Code's own files, the
 package manifest or lock, the build's configuration files and loaders, or the
 Content-Security-Policy. What those tests alone would catch therefore shows on

@@ -475,11 +475,8 @@ def apply_refresh(previous: str, response: TokenSet, *, rotates: bool) -> tuple[
 def default_scopes(
     resource_metadata: ProtectedResourceMetadata | None,
     server_metadata: AuthorizationServerMetadata,
-    requested: Sequence[str] = (),
 ) -> tuple[str, ...]:
-    """The scopes to ask for: the connection's own, or the resource's, or the server's."""
-    if requested:
-        return tuple(requested)
+    """The scopes to ask for: the resource's, or the server's."""
     if resource_metadata and resource_metadata.scopes_supported:
         return resource_metadata.scopes_supported
     return server_metadata.scopes_supported

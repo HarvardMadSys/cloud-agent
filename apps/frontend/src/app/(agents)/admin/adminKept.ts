@@ -122,24 +122,34 @@ interface AdminKept<T, A extends readonly unknown[]> extends KeptRead<T, A> {
   left: Pick<KeptRead<LeftPages<T>, A>, 'last' | 'keep' | 'forget'>;
 }
 
-/** `keptRead` for what only administrators may read. */
+/** `keptRead` for what only administrators may read. `readOn` is that of `keptRead`. */
 export function adminKept<T, A extends readonly unknown[] = []>(
   name: string,
   load: (signal: AbortSignal, ...args: A) => Promise<T>,
   key?: (...args: A) => readonly unknown[],
+  readOn?: (last: T, signal: AbortSignal, ...args: A) => Promise<T>,
 ): AdminKept<T, A> {
-  const attempt = async (signal: AbortSignal, ...args: A): Promise<T> => {
+  const attempt = async (signal: AbortSignal, send: () => Promise<T>): Promise<T> => {
     // The answer to a read sent now could be from before the change.
     if (changes.size) {
       await Promise.race([Promise.all(changes), pause(ADMIN_UNANSWERED_CHANGE_MS, signal)]);
       signal.throwIfAborted();
     }
     const before = refusals;
-    const answer = await load(signal, ...args);
+    const answer = await send();
     // Another request was refused meanwhile: this answer is kept only if it is still allowed.
-    return refusals === before ? answer : attempt(signal, ...args);
+    return refusals === before ? answer : attempt(signal, send);
   };
-  const read = keptRead(`admin-${name}`, attempt, { most: SELECTIONS_KEPT, key });
+  const read = keptRead<T, A>(
+    `admin-${name}`,
+    (signal, ...args) => attempt(signal, () => load(signal, ...args)),
+    {
+      most: SELECTIONS_KEPT,
+      key,
+      readOn:
+        readOn && ((last, signal, ...args) => attempt(signal, () => readOn(last, signal, ...args))),
+    },
+  );
   const left = keptRead<LeftPages<T>, A>(
     `admin-${name}-left`,
     () => Promise.reject(new Error('Only a list that is left keeps its pages')),

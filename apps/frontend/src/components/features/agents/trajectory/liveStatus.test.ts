@@ -66,6 +66,7 @@ const SHORT: Record<string, string> = {
   'Waiting for first response': 'first',
   'Running tool call': 'calling',
   'Waiting for LLM response': 'waiting',
+  'Retrying the request': 'retrying',
   'Receiving LLM response': 'receiving',
   'Summarizing the conversation': 'summarizing',
 };
@@ -91,7 +92,7 @@ describe('what a turn’s agent does, from record to record', () => {
       ['starting 4', ends(2, 4)],
       ['starting 4', says(4, 'turn_started', 5)],
       ['first 6', says(5, 'init', 6)],
-      ['first 6', says(6, 'api_retry', 7, { data: { attempt: 1 } })],
+      ['retrying 6', says(6, 'api_retry', 7, { data: { attempt: 1 } })],
       ['waiting 8', answers(7, 8), opens(8, 'thinking', 8, { state: 'done', output: 'Plan' })],
       ['receiving 9', writes(9, 9), grows(9, 'He')],
       ['receiving 9', grows(9, 'llo')],
@@ -202,16 +203,16 @@ describe('what a turn’s agent does, from record to record', () => {
     const retry = (no: number, seconds: number) => says(no, 'api_retry', seconds);
     expectTurn('claude-code', [
       ['receiving 1', answers(1, 1), writes(2, 1), grows(2, 'Partial')],
-      ['waiting 2', ends(2, 2, { state: 'failed' }), ends(1, 2, { state: 'failed' }), retry(3, 2)],
-      ['waiting 2', retry(4, 3)],
+      ['retrying 2', ends(2, 2, { state: 'failed' }), ends(1, 2, { state: 'failed' }), retry(3, 2)],
+      ['retrying 2', retry(4, 3)],
       ['receiving 4', answers(5, 4), writes(6, 4), grows(6, 'Resumed')],
     ]);
     // OpenCode's text stays open, and only its answer says when it was cut.
     const cut = notes(2, { at: at(2), facts: { status: 'failed' } });
     expectTurn('opencode', [
       ['receiving 1', answers(1, 1), writes(2, 1, { parent: 1 }), grows(2, 'Partial')],
-      ['waiting 2', cut, ends(1, 2, { state: 'failed' }), retry(3, 2)],
-      ['waiting 2', retry(4, 3)],
+      ['retrying 2', cut, ends(1, 2, { state: 'failed' }), retry(3, 2)],
+      ['retrying 2', retry(4, 3)],
       ['receiving 4', answers(5, 4), writes(6, 4), grows(6, 'Resumed')],
       ['receiving 4', ends(2, 2, { state: 'failed', output: 'Partial' })],
       ['waiting 6', ends(6, 6)],
@@ -220,9 +221,32 @@ describe('what a turn’s agent does, from record to record', () => {
     expectTurn('opencode', [
       ['receiving 1', answers(1, 1), writes(2, 1, { parent: 1 }), grows(2, 'First answer')],
       ['receiving 1', ends(1, 2, { facts: { output_tokens: 5 } })],
-      ['waiting 2', retry(3, 3)],
+      ['retrying 2', retry(3, 3)],
       ['receiving 4', answers(4, 4), writes(5, 4, { parent: 4 }), grows(5, 'Second')],
       ['receiving 4', ends(2, 2, { output: 'First answer' })],
+    ]);
+  });
+
+  it('says that a request is retried until the model answers it, in words or not', () => {
+    const retry = (no: number, seconds: number, fields: Parameters<typeof says>[3] = {}) =>
+      says(no, 'api_retry', seconds, fields);
+    expectTurn('claude-code', [
+      ['calling 1', answers(1, 1), calls(2, 1)],
+      ['waiting 3', ends(2, 3)],
+      ['retrying 3', retry(3, 4)],
+      ['waiting 3', answers(4, 9), opens(5, 'thinking', 9, { state: 'done' })],
+      // The refusal is a subagent's: the agent itself is not kept waiting.
+      ['waiting 3', retry(6, 10, { agent: 2 })],
+      ['calling 11', calls(7, 11)],
+      ['calling 11', retry(8, 12)],
+    ]);
+    // The request that writes a compaction's summary.
+    expectTurn('claude-code', [
+      ['receiving 1', answers(1, 1), writes(2, 1), grows(2, 'Hello')],
+      ['waiting 2', ends(2, 2), ends(1, 2)],
+      ['summarizing 3', starts(3, 'compaction_start', 3)],
+      ['retrying 3', retry(4, 4)],
+      ['waiting 8', ends(3, 8)],
     ]);
   });
 
@@ -237,7 +261,7 @@ describe('what a turn’s agent does, from record to record', () => {
       ['calling 5', calls(7, 5)],
       ['waiting 6', ends(7, 6)],
       ['agent', error(8, 7)],
-      ['waiting 8', says(9, 'api_retry', 8)],
+      ['retrying 8', says(9, 'api_retry', 8)],
     ]);
     expectTurn('claude-code', [
       ['first 1', says(1, 'turn_started', 1)],

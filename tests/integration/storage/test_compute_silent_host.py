@@ -21,7 +21,7 @@ def alerts(monkeypatch) -> list[tuple[str, str]]:
     async def deliver(event, details):
         sent.append((event, details["reason"]))
 
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
     return sent
 
 

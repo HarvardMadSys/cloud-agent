@@ -13,7 +13,6 @@ export function MenuButton({
   label,
   items,
   note,
-  width = 208,
   busy = false,
   held,
   iconOnPhone = false,
@@ -22,7 +21,6 @@ export function MenuButton({
   items: RowMenuItem[];
   /** A line over the actions that holds for each of them, such as a limit. */
   note?: string;
-  width?: number;
   /** Ignores presses, but keeps the focus. An open menu closes. */
   busy?: boolean;
   /** The same, while something else has to end first. */
@@ -40,7 +38,7 @@ export function MenuButton({
     onOpenChange: setOpen,
     triggerRef: trigger,
     menuRef: menu,
-    placement: { width },
+    placement: { width: 208 },
   });
   useLayoutEffect(() => {
     if (!waiting || !open) return;

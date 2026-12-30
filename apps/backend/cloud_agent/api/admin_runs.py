@@ -16,7 +16,7 @@ from cloud_agent.api.deps import (
     require_store,
     verify_admin_access,
 )
-from cloud_agent.application.turn_wait import turn_wait
+from cloud_agent.application.turns.turn_wait import turn_wait
 from cloud_agent.domain.attempt_totals import session_statistics, sum_tokens
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
 from cloud_agent.logging_utils import get_logger
@@ -38,7 +38,7 @@ from cloud_agent.schemas.trajectory import MAX_SPANS, AdminAttemptTrajectory
 from cloud_agent.schemas.usage import JobUsageResponse
 from cloud_agent.usage.turn_report import usage_source
 from cloud_agent_shared.trajectory.facts import (
-    Kind,  # noqa: TC001 â FastAPI resolves it.
+    Kind,  # noqa: TC001 — FastAPI resolves it.
 )
 from cloud_agent_shared.trajectory.records import ATTEMPT
 from cloud_agent_shared.turn_resources import summarize_turn_resources

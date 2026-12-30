@@ -1,6 +1,7 @@
 import { amountInWords } from '@/lib/amounts';
 import { cachedRelativeTimeFormat } from '@/lib/intlCache';
 
+import { listDay } from '../dates';
 import type { Change, Rollout, Saved, SettingField, SettingValue, ValueRef } from './types';
 import { countOf, ENGLISH_VALUE_WORDS, type ValueWords } from './valueWords';
 
@@ -29,7 +30,7 @@ export function sameValue(first: SettingValue, second: SettingValue): boolean {
   return Object.is(first, second);
 }
 
-const isEmpty = (value: SettingValue) =>
+export const isEmpty = (value: SettingValue) =>
   value === '' || (Array.isArray(value) && value.length === 0);
 
 /** `value` as the info icon and the review write it: `4 hours`, `On`, `No limit`, `Not set`. */
@@ -48,7 +49,10 @@ export function valueInWords(
   if (typeof value === 'number') {
     return value === 0 && field.zero ? field.zero : amountInWords(value, field.unit);
   }
-  return Array.isArray(value) ? words.list(value) : value;
+  if (!Array.isArray(value)) return value;
+  const nameOf = (entry: string) =>
+    field.choices?.find((one) => one.value === entry)?.label ?? entry;
+  return words.list(value.map(nameOf));
 }
 
 /** Where the value is set that the deployment has for it, while that one is used. */
@@ -64,6 +68,10 @@ export function valueInLine(field: SettingField, value: SettingValue, words?: Va
     typeof value === 'boolean' || isEmpty(value) || (value === 0 && field.zero !== undefined);
   return ours ? lowerFirst(text) : text;
 }
+
+/** What is saved. A default that is edited in the same review is the one of after the save. */
+export const valueNow = (field: SettingField, { value, followsDefault }: Saved): SettingValue =>
+  followsDefault ? field.default : value;
 
 /** What `to: null` leaves the setting at. */
 export const valueWithout = (field: SettingField, { everyServer }: Saved): SettingValue =>
@@ -81,6 +89,7 @@ export function isChange(field: SettingField, saved: Saved, draft: SettingValue 
   // What is used now is not what is stored, so saving the same replaces it.
   if (saved.problem !== undefined) return field.kind !== 'secret' || draft !== '';
   if (field.kind === 'secret') return draft === null ? saved.value === true : draft !== '';
+  if (saved.followsDefault) return draft !== null && !sameValue(draft, field.default);
   // Whether a server has a value of its own counts, even where it is the one of every server now.
   if (saved.everyServer !== undefined) {
     if (draft === null) return saved.own === true;
@@ -203,9 +212,10 @@ const AGO: [Intl.RelativeTimeFormatUnit, seconds: number][] = [
   ['minute', 60],
 ];
 
-/** `2 minutes ago`. */
+/** `2 minutes ago`, and after a week the day. */
 export function agoInWords(at: string, now = Date.now()): string {
   const seconds = (now - Date.parse(at)) / 1000;
+  if (seconds >= 7 * 86_400) return listDay(new Date(at), now);
   const [unit, size] = AGO.find(([, least]) => seconds >= least) ?? [];
   if (!unit || !size) return 'just now';
   return cachedRelativeTimeFormat('en', 'always', { numeric: 'always' }).format(

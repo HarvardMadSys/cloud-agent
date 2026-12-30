@@ -169,8 +169,9 @@ msgstr "分层"
 #: ../developer/code-structure.md:49
 msgid ""
 "A module imports only from its own layer and the layers below it, and the"
-" packages of one layer do not import each other in a circle. Imports "
-"inside functions and for types count too. "
+" packages of one layer do not import each other in a circle, nor do the "
+"packages and modules directly in `application/`. Imports inside functions"
+" and for types count too. "
 "[`apps/backend/architecture.toml`](../../apps/backend/architecture.toml) "
 "names the layers. No import breaks these rules, and "
 "`tests/unit/test_layers.py` refuses one that does. After a change to a "
@@ -178,7 +179,8 @@ msgid ""
 "picture and table. In the picture, `container` stands for the modules of "
 "`container/` that no other layer names."
 msgstr ""
-"模块只能导入自己所在的层和更低的层，同一层的包之间不能循环导入。函数内的导入和只为类型的导入也算在内。[`apps/backend/architecture.toml`](../../apps/backend/architecture.toml)"
+"模块只能导入自己所在的层和更低的层，同一层的包之间不能循环导入，直接位于 `application/` "
+"下的包和模块之间也不能。函数内的导入和只为类型的导入也算在内。[`apps/backend/architecture.toml`](../../apps/backend/architecture.toml)"
 " 列出各层。目前没有导入违反这些规则，`tests/unit/test_layers.py` 会拒绝违反规则的导入。改动分层之后，运行 `uv "
 "run python scripts/render_layers.py`，它会重新写出下面的图和表。图中的 `container` 指 "
 "`container/` 里没有被其他层列出的模块。"
@@ -549,6 +551,20 @@ msgid "Protocol or upstream session behavior changes"
 msgstr "协议行为或上游会话行为要变"
 
 #: ../developer/code-structure.md
+msgid "`application/compute/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"A server's setup, lease, move and release, the pool's scaling, and the "
+"administrators' commands over hosts"
+msgstr "服务器的设置、租约、迁移和释放，服务器池的伸缩，以及管理员对主机的命令"
+
+#: ../developer/code-structure.md
+msgid "A step in a server's life changes"
+msgstr "服务器生命周期中的某一步发生变化"
+
+#: ../developer/code-structure.md
 msgid "`application/goals/`"
 msgstr ""
 
@@ -559,6 +575,91 @@ msgstr "目标（goal）的编排和重试策略"
 #: ../developer/code-structure.md
 msgid "Goal scheduling or progress policy changes"
 msgstr "目标的调度或进度策略要变"
+
+#: ../developer/code-structure.md
+msgid "`application/models/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Connecting models: checking, saving and ending a connection, signing in "
+"at a provider, and kept vendor sign-ins"
+msgstr "接入模型：检查、保存和终止连接，在提供方登录，以及保存的厂商登录"
+
+#: ../developer/code-structure.md
+msgid "What a model connection or a sign-in for models does changes"
+msgstr "模型连接或模型登录的行为发生变化"
+
+#: ../developer/code-structure.md
+msgid "`application/integrations/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Connecting MCP servers and SSH servers, and creating the deployment's "
+"GitHub App"
+msgstr "接入 MCP 服务器和 SSH 服务器，以及创建本部署的 GitHub App"
+
+#: ../developer/code-structure.md
+msgid "What may be connected, or how a connection is checked, changes"
+msgstr "允许接入的内容或检查连接的方式发生变化"
+
+#: ../developer/code-structure.md
+msgid "`application/workspace/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Opening a chat's files and terminals for one request of its owner, which "
+"repositories the owner may still see, and the incidents of a chat's "
+"sandbox"
+msgstr "为所有者的一次请求打开对话的文件和终端，所有者还能看到哪些仓库，以及对话沙箱的事件"
+
+#: ../developer/code-structure.md
+msgid ""
+"Who may open a workspace or a terminal, or what a chat is told about its "
+"sandbox, changes"
+msgstr "谁可以打开工作区或终端，或对话会得知哪些沙箱事件发生变化"
+
+#: ../developer/code-structure.md
+msgid "`application/messages/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Rewriting a draft, admitting a new task or message, sending waiting "
+"messages in order, and delivering one into a running turn"
+msgstr "改写草稿，准入新任务或消息，按顺序发送等待中的消息，以及把一条消息送入正在运行的轮次"
+
+#: ../developer/code-structure.md
+msgid "What a sent message must pass, or when it is delivered, changes"
+msgstr "已发送消息必须通过的检查或送达时机发生变化"
+
+#: ../developer/code-structure.md
+msgid "`application/turns/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Starting a chat's next turn, handing a claimed one to its host, stopping "
+"it, and native Forks"
+msgstr "启动对话的下一个轮次，把已认领的轮次交给主机，停止轮次，以及原生 Fork"
+
+#: ../developer/code-structure.md
+msgid "What starts, or what a turn is given at its claim, changes"
+msgstr "启动什么，或轮次在认领时获得的内容发生变化"
+
+#: ../developer/code-structure.md
+msgid "`application/accounts/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Accounts and teams: sign-in, mail to owners, termination and erasure"
+msgstr "账户和团队：登录、发给所有者的邮件、终止和数据清除"
+
+#: ../developer/code-structure.md
+msgid "What an account or a team may do, or what ends with it, changes"
+msgstr "账户或团队可以做的事，或随其终止的内容发生变化"
 
 #: ../developer/code-structure.md
 msgid "`providers/`"
@@ -866,26 +967,26 @@ msgstr ""
 msgid ""
 "`mcp/runtime.py` owns MCP sessions: lazy host construction, fenced "
 "reaping, maintenance and closing. The relay's handlers and bootstrap both"
-" call it directly. `application/send_now.py` owns the eager send-now "
+" call it directly. `application/messages/send_now.py` owns the eager send-now "
 "handoff tasks; crash recovery stays with the durable delivery rows and "
 "their recovery worker."
 msgstr ""
 "`mcp/runtime.py` 负责 MCP 会话：延迟构建宿主、带栅栏的回收、维护和关闭。中继的处理函数和 bootstrap "
-"都直接调用它。`application/send_now.py` 负责立即发送的交接任务；崩溃恢复仍由持久的投递记录及其恢复 worker 负责。"
+"都直接调用它。`application/messages/send_now.py` 负责立即发送的交接任务；崩溃恢复仍由持久的投递记录及其恢复 worker 负责。"
 
 #: ../developer/code-structure.md
 msgid ""
-"`application/chat_workspace.py` opens a chat's workspace for one request "
+"`application/workspace/chat_workspace.py` opens a chat's workspace for one request "
 "of its owner. `ChatWorkspace.open` checks the owner's access to the "
 "repositories, finds the host, registers the chat's group there and hands "
 "out a client that takes the start fence as it sends the first request "
 "that may start the container. The routes for files, Git, downloads and "
-"restores use it; `application/chat_terminals.py` adds what a terminal "
+"restores use it; `application/workspace/chat_terminals.py` adds what a terminal "
 "needs. A new route about a chat's workspace starts from one of the two."
 msgstr ""
-"`application/chat_workspace.py` 为所有者的一次请求打开对话的工作区。`ChatWorkspace.open` "
+"`application/workspace/chat_workspace.py` 为所有者的一次请求打开对话的工作区。`ChatWorkspace.open` "
 "检查所有者对各代码仓库的访问权限，找到主机，在那里注册对话的沙箱组，并交出一个客户端；这个客户端在发出第一个可能启动容器的请求时，才推进启动栅栏（start "
-"fence）。文件、Git、下载和恢复的路由都使用它；`application/chat_terminals.py` "
+"fence）。文件、Git、下载和恢复的路由都使用它；`application/workspace/chat_terminals.py` "
 "补上终端所需的部分。新增关于对话工作区的路由时，从这两个模块之一开始。"
 
 #: ../developer/code-structure.md
@@ -1207,6 +1308,16 @@ msgid "Agent CLI versions downloaded on demand and their checks"
 msgstr "按需下载的 Agent CLI 版本及其检查"
 
 #: ../developer/code-structure.md
+msgid "`cli_events/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"What a CLI writes and the events it becomes: streamed text merged and "
+"masked, model requests counted, unreadable output reported"
+msgstr "CLI 写出的内容以及它转成的事件：合并并脱敏流式文本、统计模型请求、报告无法读取的输出"
+
+#: ../developer/code-structure.md
 msgid "`launch/`, `runtimes/`, `manager_api/`"
 msgstr ""
 
@@ -1242,17 +1353,14 @@ msgid "Own"
 msgstr "负责的内容"
 
 #: ../developer/code-structure.md
-msgid ""
-"`drivers`, `driver_errors`, `harness_event`, `normalized_event`, "
-"`reply_preview`, `unreadable_fields`, `line_guard`, `cli_connection`, "
-"`native_process_input`"
+msgid "`drivers`, `driver_errors`, `cli_connection`, `native_process_input`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"The Driver, Session and Turn contract, its errors and stream items, the "
-"events they become, what a CLI is connected to, and its stdin"
-msgstr "Driver、Session 和 Turn 契约，它的错误和流条目，流条目转成的事件，CLI 连接的模型和 MCP 服务器，以及 CLI 的 stdin"
+"The Driver, Session and Turn contract, its errors, what a CLI is "
+"connected to, and its stdin"
+msgstr "Driver、Session 和 Turn 契约，它的错误，CLI 连接的模型和 MCP 服务器，以及 CLI 的 stdin"
 
 #: ../developer/code-structure.md
 msgid "`launch_record`, `session_lifecycle`"
@@ -1273,12 +1381,12 @@ msgid "What the supervisor and the archives keep of one member"
 msgstr "supervisor 和归档为一个成员保存的内容"
 
 #: ../developer/code-structure.md
-msgid "`claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals`, `turn_log`"
+msgid "`claimed_job`, `control_plane_client`, `turn_log`, `ordered_sender`, `question_change_signals`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "A turn's claim, its worker HTTP calls and its event uploads"
-msgstr "轮次的认领、它的 worker HTTP 调用和事件上传"
+msgid "A turn's claim, its worker HTTP calls, and its log with the uploads of it"
+msgstr "轮次的认领、它的 worker HTTP 调用，以及它的日志和日志的上传"
 
 #: ../developer/code-structure.md
 msgid "`sandbox_manager_client`, `refused_call`"
@@ -1289,14 +1397,6 @@ msgid ""
 "The runner's client for the Sandbox Manager, and the manager's answer "
 "when it declines a call"
 msgstr "runner 访问 Sandbox Manager 的客户端，以及 Sandbox Manager 拒绝调用时的应答"
-
-#: ../developer/code-structure.md
-msgid "`request_meter`"
-msgstr ""
-
-#: ../developer/code-structure.md
-msgid "A member's model requests, as its loopback service reports them"
-msgstr "成员的模型请求，由它的回环服务报告"
 
 #: ../developer/code-structure.md
 msgid "`subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access`"
@@ -1376,34 +1476,17 @@ msgstr "Sandbox Manager 的每个后台循环上次成功的时间，以及循�
 
 #: ../developer/code-structure.md
 msgid ""
-"`stream_deltas`, `stream_redaction`, `bounded_output`, "
-"`shortened_record`, `error_pages`, `guest_json`, `atomic_file`, "
+"`bounded_output`, `shortened_record`, `guest_json`, `atomic_file`, "
 "`logging_utils`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid ""
-"Merging and masking streamed text, bounded reads of what a sandbox "
-"writes, durable files and logging"
-msgstr "流式文本的合并与脱敏、对沙箱写出内容的有界读取、持久文件和日志"
+msgid "Bounded reads of what a sandbox writes, durable files and logging"
+msgstr "对沙箱写出内容的有界读取、持久文件和日志"
 
 #: ../developer/code-structure.md:158
-msgid ""
-"`sandbox_manager.py` builds the Sandbox Manager's app: it starts and "
-"stops the app's dependencies in order, and binds the route classes in "
-"`manager_api/` to one shared `ManagerContext`. The app checks the shared "
-"token before any route's own dependencies, so a route added later is "
-"refused without it. Routes run blocking work through "
-"`ManagerContext.endpoint_calls`, which shutdown seals and drains before "
-"it stops anything else. A call to the shared supervisor goes through "
-"`ManagerContext.supervisor_call`, which answers 503 until the archive "
-"policy arrives and turns the failures its route names into HTTP answers."
-msgstr ""
-"`sandbox_manager.py` 构建 Sandbox Manager 的应用：它按顺序启动和停止应用的依赖，并把 "
-"`manager_api/` 中的路由类绑定到同一个共享的 "
-"`ManagerContext`。应用在任何路由自己的依赖之前先检查共享令牌，因此之后新增的路由在没有令牌时也会被拒绝。路由通过 "
-"`ManagerContext.endpoint_calls` 运行阻塞操作；关闭时会先封住并排空它，再停止其他任何东西。对共享 supervisor "
-"的调用经由 `ManagerContext.supervisor_call`：在归档策略到达之前它回答 503，并把路由指定的失败转换为 HTTP 应答。"
+msgid "`sandbox_manager.py` builds the Sandbox Manager's app: it starts and stops the app's dependencies in order, and binds the route classes in `manager_api/` to one shared `ManagerContext`. The app checks the host's token before any route's own dependencies, so a route added later is refused without it. Routes run blocking work through `ManagerContext.endpoint_calls`, which shutdown seals and drains before it stops anything else. A call to the shared supervisor goes through `ManagerContext.supervisor_call`, which answers 503 until the archive policy arrives and turns the failures its route names into HTTP answers."
+msgstr "`sandbox_manager.py` 构建 Sandbox Manager 的应用：它按顺序启动和停止应用的依赖，并把 `manager_api/` 中的路由类绑定到同一个共享的 `ManagerContext`。应用在任何路由自己的依赖之前先检查该主机的令牌，因此之后新增的路由在没有令牌时也会被拒绝。路由通过 `ManagerContext.endpoint_calls` 运行阻塞操作；关闭时会先封住并排空它，再停止其他任何东西。对共享 supervisor 的调用经由 `ManagerContext.supervisor_call`：在归档策略到达之前它回答 503，并把路由指定的失败转换为 HTTP 应答。"
 
 #: ../developer/code-structure.md:217
 msgid ""
@@ -1507,8 +1590,8 @@ msgid ""
 msgstr "`source_preparation.py` 在沙箱之外，对对话的源代码做可信的 Git 操作。"
 
 #: ../developer/code-structure.md
-msgid "`claimed_job.py` defines claim payloads and lease errors. `control_plane_client.py` owns attempt-scoped worker HTTP calls, deadlines and event replay; it queues a turn's events on the ordered sender in `event_sender.py`, which uploads them in batches. `stream_redaction.py` masks the pieces of a streamed text together, so a secret split across two rows is stored in neither. `turn_log.py` reads what is told of a turn as the records of its log, by the rules in `cloud_agent_shared/trajectory/events/`; no host uploads them yet."
-msgstr "`claimed_job.py` 定义认领载荷和租约错误。`control_plane_client.py` 负责 attempt 范围的 worker HTTP 调用、超时和事件重放；它把一轮的事件放进 `event_sender.py` 中的有序发送器，由后者分批上传。`stream_redaction.py` 把一段流式文本的各个片段放在一起脱敏，因此被拆到两行中的机密，哪一行都不会存下它。`turn_log.py` 按 `cloud_agent_shared/trajectory/events/` 中的规则，把关于一轮的各项内容读成它的日志记录；目前还没有主机上传它们。"
+msgid "`claimed_job.py` defines claim payloads and lease errors. `control_plane_client.py` owns attempt-scoped worker HTTP calls, their deadlines and what is sent again. `cli_events/stream_redaction.py` masks the pieces of a streamed text together, so a secret split across two of them is stored in neither. `turn_log.py` then reads what is told of the turn as records, by the rules in `cloud_agent_shared/trajectory/events/`, and the ordered sender in `ordered_sender.py` uploads them in batches."
+msgstr "`claimed_job.py` 定义认领载荷和租约错误。`control_plane_client.py` 负责 attempt 范围的 worker HTTP 调用、它们的超时和重新发送。`cli_events/stream_redaction.py` 把一段流式文本的各个片段放在一起脱敏，因此被拆到两个片段中的机密，哪个片段都不会存下它。随后 `turn_log.py` 按 `cloud_agent_shared/trajectory/events/` 中的规则，把关于这一轮的各项内容读成记录（record），由 `ordered_sender.py` 中的有序发送器分批上传。"
 
 #: ../developer/code-structure.md:186
 msgid "Containers and the group lifecycle"

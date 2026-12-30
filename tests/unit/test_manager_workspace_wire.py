@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from tests.support.process_state import forget_profiling
 from tests.support.workspace_manager import BASE, CHAT, SHELL, WorkspaceManager, asks, signs_in_as
 
-from cloud_agent.application.chat_workspace import workspace_missing
+from cloud_agent.application.workspace.chat_workspace import workspace_missing
 from cloud_agent.sandbox_manager.sandbox_commands import (
     open_terminal,
     prepare_environment,

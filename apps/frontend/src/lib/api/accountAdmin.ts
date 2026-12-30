@@ -82,20 +82,9 @@ export const transferOwnedTeam = (accountId: string, teamId: string, userId: str
 
 /** The compose form sends every field. */
 export type MailMessage = Required<ApiSchemas['BroadcastPreviewRequest']>;
-/** `T` from a server that may be the release before, which leaves `K` out. */
-type Since<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
-export type MailPreview = Since<
-  ApiSchemas['BroadcastPreviewResponse'],
-  'sender' | 'takes_request_key'
->;
-export type MailEntry = Since<
-  ApiSchemas['BroadcastEntry'],
-  'sent_count' | 'failed_count' | 'skipped_count' | 'erased_count'
->;
-export type MailDetail = Since<
-  Omit<ApiSchemas['BroadcastDetailResponse'], 'broadcast'> & { broadcast: MailEntry },
-  'html' | 'text'
->;
+export type MailPreview = ApiSchemas['BroadcastPreviewResponse'];
+export type MailEntry = ApiSchemas['BroadcastEntry'];
+export type MailDetail = ApiSchemas['BroadcastDetailResponse'];
 export type AudienceCount = ApiSchemas['AudienceCount'];
 export type MailRecipient = ApiSchemas['BroadcastRecipientEntry'];
 
@@ -107,8 +96,7 @@ export const testMail = (message: MailMessage) =>
 export const mailAudience = () => getJson<ApiSchemas['AudienceResponse']>(`${MAIL}/audience`);
 /**
  * `requestKey` stands for this one message: asked again with it, the server answers with the
- * message that exists and sends nothing. A server that does not know keys refuses one, so it goes
- * only to one whose preview has said that it takes it.
+ * message that exists and sends nothing.
  *
  * With `repeatOnly` it is refused with `not_created` where there is no such message, so that asking
  * never makes one.
@@ -116,7 +104,7 @@ export const mailAudience = () => getJson<ApiSchemas['AudienceResponse']>(`${MAI
 export const createMail = (
   message: MailMessage,
   scheduledAt: string | null,
-  requestKey: string | null,
+  requestKey: string,
   repeatOnly = false,
 ) =>
   requestJson<MailEntry>(
@@ -124,7 +112,7 @@ export const createMail = (
     jsonRequest('POST', {
       ...message,
       scheduled_at: scheduledAt,
-      ...(requestKey && { request_key: requestKey }),
+      request_key: requestKey,
       ...(repeatOnly && { repeat_only: true }),
     }),
   );

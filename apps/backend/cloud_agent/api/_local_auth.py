@@ -30,8 +30,8 @@ from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.client_address import is_local
 from cloud_agent.api.deps import app_storage, get_client_ip, require_store
 from cloud_agent.api.errors import AgentConfigurationError, error_response, typed_error
-from cloud_agent.application.account_mail import while_due
-from cloud_agent.application.account_security import (
+from cloud_agent.application.accounts.account_mail import while_due
+from cloud_agent.application.accounts.account_security import (
     AccountChanged,
     ConfirmationMismatch,
     OwnerProofRequired,
@@ -39,7 +39,7 @@ from cloud_agent.application.account_security import (
     SamePassword,
     WrongPassword,
 )
-from cloud_agent.application.accounts import (
+from cloud_agent.application.accounts.accounts import (
     AccountDeleted,
     AccountSuspended,
     BlockedEmailDomain,
@@ -53,7 +53,7 @@ from cloud_agent.application.accounts import (
     LocalAccountFlows,
     WeakPassword,
 )
-from cloud_agent.application.phone_accounts import (
+from cloud_agent.application.accounts.phone_accounts import (
     InvalidPhone,
     InvalidPhoneCode,
     PhoneCooldown,

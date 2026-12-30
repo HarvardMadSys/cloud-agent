@@ -1,12 +1,22 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, type ClipboardEvent, type Ref } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type ClipboardEvent,
+  type ComponentProps,
+  type Ref,
+} from 'react';
 
 import { AmountField } from '@/components/ui/AmountField';
 import { Button } from '@/components/ui/Button';
+import type { ChoiceListField } from '@/components/ui/ChoiceListField';
 import { ListField } from '@/components/ui/ListField';
+import { PartWaiting } from '@/components/ui/PartWaiting';
 import { Select } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
+import { onDemand } from '@/lib/onDemand';
 
 import type { SettingField, SettingValue } from './types';
 import { useValueWords } from './valueWords';
@@ -205,6 +215,7 @@ function NumberControl({ field, value, onChange, ...props }: ValueControlProps) 
       label={field.label}
       value={typeof value === 'number' ? value : null}
       unit={field.unit}
+      whole={field.integer}
       zero={field.zero}
       minimum={field.minimum}
       maximum={field.maximum}
@@ -214,9 +225,29 @@ function NumberControl({ field, value, onChange, ...props }: ValueControlProps) 
   );
 }
 
+/** Few settings are a list of choices: a page that has one brings this with `provide`. */
+export const ChoiceList = onDemand<ComponentProps<typeof ChoiceListField>>(
+  async () => (await import('@/components/ui/ChoiceListField')).ChoiceListField,
+  (_, waiting) => <PartWaiting {...waiting} />,
+);
+
 function EntriesControl({ field, value, onChange, ...props }: ValueControlProps) {
   const { notSet, settings } = useValueWords();
   const entries = Array.isArray(value) ? value : [];
+  const { choices, most } = field;
+  if (choices) {
+    return (
+      <ChoiceList
+        {...props}
+        label={field.label}
+        ordered={field.ordered}
+        entries={entries}
+        choices={choices}
+        most={most}
+        onChange={onChange}
+      />
+    );
+  }
   return (
     <ListField
       {...props}

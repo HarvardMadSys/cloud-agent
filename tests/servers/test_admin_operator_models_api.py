@@ -14,14 +14,18 @@ from tests.support.services import use_services
 
 from cloud_agent.api import admin_operator_models
 from cloud_agent.api.deps import get_storage
-from cloud_agent.application import operator_model_connections
-from cloud_agent.application.model_connection_check import CheckResult, CheckStop, ListedModel
-from cloud_agent.application.model_connection_save import (
+from cloud_agent.application.models import operator_model_connections
+from cloud_agent.application.models.model_connection_check import (
+    CheckResult,
+    CheckStop,
+    ListedModel,
+)
+from cloud_agent.application.models.model_connection_save import (
     VerificationRefused,
     VerificationTimedOut,
 )
-from cloud_agent.application.model_connection_status import verification_status
-from cloud_agent.application.model_connections import operator_connection_cipher
+from cloud_agent.application.models.model_connection_status import verification_status
+from cloud_agent.application.models.model_connections import operator_connection_cipher
 from cloud_agent.domain.model_connections import (
     ModelConnectionConflict,
     ModelConnectionModelTaken,

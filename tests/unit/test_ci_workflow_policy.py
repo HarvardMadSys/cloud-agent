@@ -613,6 +613,29 @@ def test_every_uv_install_is_the_ci_pin_and_every_sync_refuses_a_stale_lock(
         assert installing, f"{workflow.name} installs no uv; the check would prove nothing"
 
 
+def test_every_uv_command_of_ci_runs_the_images_python() -> None:
+    """uv prefers the newest Python that a runner has to the one the workflow installs.
+
+    It reads ``UV_PYTHON``, so the workflow that tests and the one that fills its caches set that
+    one name for their whole run, and nothing in them names another version.
+    """
+    root = WORKFLOW.parents[2]
+    shipped = {
+        version
+        for path in (root / "deploy").rglob("Dockerfile*")
+        for version in re.findall(r"^FROM python:(\d+\.\d+)", path.read_text(), re.MULTILINE)
+    }
+    assert len(shipped) == 1
+    for name in ("ci.yml", "pr-caches.yml"):
+        workflow = WORKFLOW.with_name(name)
+        text = workflow.read_text()
+        assert {yaml.safe_load(text)["env"]["UV_PYTHON"]} == shipped, workflow.name
+        assert len(re.findall(r"\bUV_PYTHON\s*[:=]", text)) == 1, workflow.name
+        installed = re.findall(r"uv python install (.*)", text)
+        assert set(installed) <= {"${{ env.UV_PYTHON }}"}, workflow.name
+        assert not re.search(r"python-version|uv (?:run|sync|venv)\b[^\n]* --python\b", text)
+
+
 def test_the_local_launcher_refuses_a_stale_lock_like_ci() -> None:
     """`make ci` is the local copy of these jobs; it must fail where they fail."""
     launcher = (WORKFLOW.parents[2] / "scripts/ci-local.sh").read_text()

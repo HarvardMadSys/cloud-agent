@@ -846,7 +846,7 @@ def public_inventory(value: Any) -> list[dict[str, Any]]:
     return scans
 
 
-#: Where a release's proof came from; see ``cloud_agent.application.compute_release``.
+#: Where a release's proof came from; see ``cloud_agent.application.compute.compute_release``.
 _RELEASE_EVIDENCE_SOURCES = {
     "delete_acknowledged",
     "provider_terminal",
@@ -1056,6 +1056,15 @@ def replacement_refusal(
     return None
 
 
+def chosen_configuration(configuration: Mapping[str, Any] | None) -> dict[str, Any]:
+    """What an administrator chose of what auto-scaling asks its provider for.
+
+    That each server registers its own host keys is no choice: it is said when a server is added.
+    An earlier release stored it with the policy too, where nothing reads it.
+    """
+    return {key: of for key, of in (configuration or {}).items() if key != "host_key_source"}
+
+
 def pool_checks(
     current: Mapping[str, Any], policy: Mapping[str, Any]
 ) -> tuple[bool, frozenset[str]]:
@@ -1068,7 +1077,11 @@ def pool_checks(
         return True, frozenset(policy["deployment_profiles"])
     # A field that is empty is the same as none.
     asked, before = (
-        {key: value for key, value in one["configuration"].items() if value not in (None, {})}
+        {
+            key: value
+            for key, value in chosen_configuration(one["configuration"]).items()
+            if value not in (None, {})
+        }
         for one in (policy, current)
     )
     chosen = asked != before or any(

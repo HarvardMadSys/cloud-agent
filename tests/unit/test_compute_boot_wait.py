@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.unit.test_compute_reconcile import NOW, REF, harness, observed
 
-from cloud_agent.application import compute_acquisition, compute_steps
-from cloud_agent.application.compute_creation_progress import BOOT_LIMIT
+from cloud_agent.application.compute import compute_acquisition, compute_steps
+from cloud_agent.application.compute.compute_creation_progress import BOOT_LIMIT
 from cloud_agent.ports.external.compute_provider import (
     ProviderCapabilities,
     ProviderError,

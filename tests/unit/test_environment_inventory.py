@@ -86,7 +86,7 @@ _PYTHON_SOURCES = (
 #: count toward Compose wiring here. The inventory check still requires an
 #: ENVIRONMENT.md row for every name.
 _HOST_ENV_WRITERS = (
-    "apps/backend/cloud_agent/application/compute_setup.py",
+    "apps/backend/cloud_agent/application/compute/compute_setup.py",
     "apps/backend/cloud_agent/providers/compute/host_bootstrap.py",
 )
 

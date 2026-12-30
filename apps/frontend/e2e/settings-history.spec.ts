@@ -106,6 +106,8 @@ test('the notice of a save stands beside the drawer, not over its Close', async 
 });
 
 test('nothing in the drawer moves when the values arrive', async ({ page }) => {
+  // A date of another year is longer.
+  await page.clock.setFixedTime(new Date('2026-12-30T12:00:00Z'));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/admin/settings/general');
   await expect(nameField(page)).toHaveValue('Lab Agent');

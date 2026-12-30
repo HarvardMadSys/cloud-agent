@@ -63,13 +63,8 @@ async def run_turn(
     )
 
 
-async def follow_up_turn(
-    pool: Any, store: Storage, previous: dict, sandbox: dict
-) -> tuple[dict, dict, dict]:
-    """The chat's next turn, claimed and reserved on the sandbox it has."""
-    job = await append_follow_up(
-        pool, parent_job_id=previous["id"], user_id=previous["user_id"], prompt="and then"
-    )
+async def claim_shared(store: Storage) -> dict:
+    """The claim that the chat's host makes for the next queued turn."""
     claim = await claim_job(
         store,
         worker_id="next-worker",
@@ -78,7 +73,24 @@ async def follow_up_turn(
         host_credential_hash="test-credential-hash",
         claim_attestation=shared_claim_attestation(),
     )
-    assert claim is not None and claim["id"] == job["id"]
+    assert claim is not None
+    return claim
+
+
+async def follow_up_turn(
+    pool: Any, store: Storage, previous: dict, sandbox: dict
+) -> tuple[dict, dict, dict]:
+    """The chat's next turn, claimed and reserved on the sandbox it has."""
+    job = await append_follow_up(
+        pool, parent_job_id=previous["id"], user_id=previous["user_id"], prompt="and then"
+    )
+    return job, *await reserve_follow_up(store, job, sandbox)
+
+
+async def reserve_follow_up(store: Storage, job: dict, sandbox: dict) -> tuple[dict, dict]:
+    """Claim the queued turn ``job`` and reserve the sandbox its chat has."""
+    claim = await claim_shared(store)
+    assert claim["id"] == job["id"]
     kept = (
         "sandbox_id",
         "container_name",
@@ -95,7 +107,7 @@ async def follow_up_turn(
         **{column: sandbox[column] for column in kept},
     )
     assert reserved is not None
-    return job, claim, reserved
+    return claim, reserved
 
 
 async def refused_fork(store: Storage, job: dict, idempotency_key: str) -> ForkRefusalCode:

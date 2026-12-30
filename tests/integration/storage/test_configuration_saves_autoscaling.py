@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.configuration import save_pool
 from tests.support.db import wait_for_lock_wait
 from tests.support.host_pool import enrol
 from tests.support.services import use_services
@@ -19,8 +20,8 @@ from cloud_agent import settings
 from cloud_agent.api import admin_compute, admin_configuration
 from cloud_agent.api.deps import verify_admin_access
 from cloud_agent.api.errors import install_domain_errors
-from cloud_agent.application.autoscaling_save import with_prepared_pool
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.autoscaling_save import with_prepared_pool
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.configuration import Edit
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_registry import build_registry
@@ -171,8 +172,8 @@ async def test_start_on_is_cleared_and_auto_scaling_turned_on_in_one_review(admi
     assert (shown["revision"], shown["cloudlab.duration"]) == (1, 4)
     form = (await admin.client.get(_FORM)).json()["policy"]
     assert form["configuration"]["node_types"] == ["c6525-25g", "r650"]
-    # What is no setting: a server of the pool registers its own host keys.
-    assert form["configuration"]["host_key_source"] == "registration"
+    # That a server of the pool registers its own host keys is no setting, so it is not stored.
+    assert "host_key_source" not in form["configuration"]
     reserved = await admin.store.compute_resources.list_reserved_deployment_profiles()
     assert reserved == ["route-a"]
     details = json.loads(
@@ -231,11 +232,7 @@ async def test_what_does_not_fit_is_refused_at_its_setting(admin, changes, at):
 
 async def test_only_a_change_of_the_same_setting_is_a_conflict_while_the_pool_is_off(admin):
     await admin.save(autoscaling=(0, {**_POOL, "enabled": False}))
-    form = (await admin.client.get(_FORM)).json()["policy"]
-    revision = form.pop("revision")
-    theirs = {**form, "cooldown_seconds": 900}
-    saved = await admin.client.put(_FORM, json={"expected_revision": revision, "policy": theirs})
-    assert saved.status_code == 200, saved.text
+    assert (await admin.save(autoscaling=(1, {"cooldown_seconds": 900}))).status_code == 200
 
     answer = await admin.save(autoscaling=(1, {"scale_down_idle_seconds": 7200}))
     assert answer.status_code == 200, answer.text
@@ -250,9 +247,6 @@ async def test_only_a_change_of_the_same_setting_is_a_conflict_while_the_pool_is
         900,
         "admin:ada",
     )
-    # The form replaces the whole policy, so any save in between refuses it.
-    stale = await admin.client.put(_FORM, json={"expected_revision": 2, "policy": theirs})
-    assert stale.status_code == 409
 
 
 def _during_the_preparation(admin, act):
@@ -280,17 +274,9 @@ def _during_the_preparation(admin, act):
 )
 async def test_a_policy_saved_during_the_preparation_is_prepared_again(admin, on, mine):
     await admin.save(autoscaling=(0, {**_POOL, "enabled": on}))
-    policy = (await admin.client.get(_FORM)).json()["policy"]
-    policy.pop("revision")
 
-    async def somebody_saves(setups):
-        await admin.store.compute_resources.update_cloudlab_autoscaling(
-            expected_revision=1,
-            policy={**policy, "min_hosts": 1},
-            profile_snapshots={"route-a": setups["route-a"].model_dump(mode="json")},
-            actor_id="admin:ben",
-            admin_ip="192.0.2.7",
-        )
+    async def somebody_saves(_setups):
+        await save_pool(admin.store, {"min_hosts": 1})
 
     calls = _during_the_preparation(admin, somebody_saves)
     answer = await admin.save(autoscaling=(1, mine))
@@ -298,7 +284,7 @@ async def test_a_policy_saved_during_the_preparation_is_prepared_again(admin, on
     assert (calls(), shown["min_hosts"]) == (2, 1)
     if on:
         # It is compared with what was saved in between, too.
-        assert _besides(answer) == ("cooldown_seconds", [("min_hosts", 0, 1, "admin:ben")])
+        assert _besides(answer) == ("cooldown_seconds", [("min_hosts", 0, 1, "admin:test")])
     else:
         assert (answer.status_code, shown["cooldown_seconds"]) == (200, 60), answer.text
 
@@ -373,13 +359,6 @@ async def test_the_pool_is_turned_off_and_stays_off_whatever_is_unusable(admin, 
         assert answer.status_code == 200, answer.text
 
     policy = (await admin.client.get(_FORM)).json()["policy"]
-    for _ in range(2):
-        revision = policy.pop("revision")
-        answer = await admin.client.put(
-            _FORM, json={"expected_revision": revision, "policy": policy}
-        )
-        assert answer.status_code == 200, answer.text
-        policy = answer.json()["policy"]
     assert policy["enabled"] is False
     assert await admin.store.compute_resources.list_reserved_deployment_profiles() == ["route-a"]
 
@@ -478,24 +457,8 @@ async def test_the_pool_starts_from_defaults_that_the_same_save_sets_first(admin
 _CHANGED_DEFAULTS = {"cloudlab.duration": 168, "cloudlab.project": "theirs"}
 
 
-async def _by_the_new_save(admin) -> None:
-    answer = await admin.save(compute=(1, _CHANGED_DEFAULTS))
-    assert answer.status_code == 200, answer.text
-
-
-async def _by_the_old_form(admin) -> None:
-    form = "/admin/agent/compute-defaults/cloudlab"
-    defaults = (await admin.client.get(form)).json()["defaults"]
-    changed = {key.partition(".")[2]: value for key, value in _CHANGED_DEFAULTS.items()}
-    answer = await admin.client.put(form, json={**defaults, **changed})
-    assert answer.status_code == 200, answer.text
-
-
-@pytest.mark.parametrize("change_defaults", [_by_the_new_save, _by_the_old_form])
 @pytest.mark.parametrize("saved_before", [False, True])
-async def test_turning_on_with_defaults_that_changed_is_a_conflict(
-    admin, change_defaults, saved_before
-):
+async def test_turning_on_with_defaults_that_changed_is_a_conflict(admin, saved_before):
     """Nobody saw the values that the pool would store."""
     await admin.save(compute=(0, {**_CLOUDLAB_DEFAULTS, "cloudlab.duration": 4}))
     turned_on, revision = _FROM_THE_DEFAULTS, 0
@@ -503,7 +466,8 @@ async def test_turning_on_with_defaults_that_changed_is_a_conflict(
         # A pool that was never on has no values of its own yet.
         await admin.save(autoscaling=(0, {**_FROM_THE_DEFAULTS, "enabled": False}))
         turned_on, revision = {"enabled": True}, 1
-    await change_defaults(admin)
+    answer = await admin.save(compute=(1, _CHANGED_DEFAULTS))
+    assert answer.status_code == 200, answer.text
 
     answer = await admin.save(autoscaling=(revision, turned_on), defaults=1)
 
@@ -951,24 +915,48 @@ async def test_parameters_that_cannot_be_stored_are_refused(admin, parameters):
     refused = await admin.refused(autoscaling=(1, {_PARAMETERS: json.dumps(parameters)}))
     assert set(refused) == {_PARAMETERS}
 
-    policy = (await admin.client.get(_FORM)).json()["policy"]
-    policy["configuration"]["bindings"] = parameters
-    body = {"expected_revision": policy.pop("revision"), "policy": policy}
-    # As a client writes it: httpx refuses to encode some of these.
-    answer = await admin.client.put(
-        _FORM, content=json.dumps(body), headers={"content-type": "application/json"}
+
+async def test_the_first_turning_on_can_be_undone(admin):
+    """All that it stored besides can be saved again, also the defaults of new servers."""
+    assert (await admin.save(compute=(0, _CLOUDLAB_DEFAULTS))).status_code == 200
+    before = await admin.shown()
+    answer = await admin.save(autoscaling=(0, _FROM_THE_DEFAULTS))
+    assert answer.status_code == 200, answer.text
+    [saved] = answer.json()["documents"]
+    assert _CLOUDLAB_DEFAULTS.keys() < {one["key"] for one in saved["changes"]}
+    assert [one["key"] for one in saved["changes"] if one.get("final")] == []
+
+    back = {one["key"]: one.get("previous") for one in saved["changes"]}
+    answer = await admin.save(autoscaling=(1, back))
+
+    assert answer.status_code == 200, answer.text
+    assert {**await admin.shown(), "revision": 0} == before
+    assert await _configuration(admin) == {}
+
+
+async def test_what_an_earlier_release_stored_besides_is_no_change(admin):
+    await admin.save(autoscaling=(0, _POOL))
+    await admin.db.execute(
+        """UPDATE agent_cloudlab_autoscaling_policy
+           SET configuration=configuration||'{"host_key_source": "registration"}'"""
     )
-    assert answer.status_code == 422, answer.text
+    # Turned off, the pool asks nothing of its account.
+    await admin.db.execute("UPDATE agent_compute_connections SET status='unverified'")
+    answer = await admin.save(autoscaling=(1, {"enabled": False}))
+    assert answer.status_code == 200, answer.text
+    [saved] = answer.json()["documents"]
+    assert [one["key"] for one in saved["changes"]] == ["enabled"]
+    assert "host_key_source" not in await _configuration(admin)
 
 
 async def test_a_save_keeps_what_is_no_setting_and_the_parameters(admin):
     await admin.save(autoscaling=(0, {**_POOL, _PARAMETERS: '{"nodes": 1}'}))
-    policy = (await admin.client.get(_FORM)).json()["policy"]
-    policy["renewal_policy"]["max_node_age_seconds"] = 7200
-    body = {"expected_revision": policy.pop("revision"), "policy": policy}
-    assert (await admin.client.put(_FORM, json=body)).status_code == 200
+    await admin.db.execute(
+        """UPDATE agent_cloudlab_autoscaling_policy
+           SET renewal_policy=renewal_policy||'{"max_node_age_seconds": 7200}'"""
+    )
 
-    answer = await admin.save(autoscaling=(2, {"cooldown_seconds": 60}))
+    answer = await admin.save(autoscaling=(1, {"cooldown_seconds": 60}))
 
     assert answer.status_code == 200, answer.text
     policy = (await admin.client.get(_FORM)).json()["policy"]
@@ -1118,6 +1106,7 @@ async def test_the_default_that_is_shown_is_the_one_that_is_used(admin, provider
     shown = {key: one["default"] for key, one in declared.items() if one.get("default_from")}
     assert defaults[provider].items() <= shown.items()
     assert {key: values[key]["value"] for key in shown} == shown
+    assert {key for key, one in values.items() if one.get("follows_default")} >= shown.keys()
 
     account = {"cloudlab": "lab", "chameleon": "chi"}[provider]
     pool = {**_FROM_THE_DEFAULTS, "provider_id": provider, "connection_id": account}
@@ -1126,6 +1115,11 @@ async def test_the_default_that_is_shown_is_the_one_that_is_used(admin, provider
     assert answer.status_code == 200, answer.text
     used = await admin.shown()
     assert {key: used[key] for key in shown} == shown
+    values = (await admin.client.get(_URL)).json()["documents"]["autoscaling"]["settings"]
+    # An empty default is not stored.
+    assert {key for key in shown if values[key].get("follows_default")} == {
+        key for key, value in shown.items() if value == ""
+    }
 
     # What was reviewed stays, and null takes the default of the time.
     changes = {f"{provider}.duration": 24, f"{provider}.ssh_username": "other"}
@@ -1224,6 +1218,30 @@ async def test_a_change_of_the_settings_lets_the_pool_try_again(admin):
     runtime = (await admin.client.get(_FORM)).json()["runtime"]
     assert (runtime["blocker_code"], runtime["cooldown_until"]) == (None, None)
     assert runtime["last_decision"]["failed_servers"]["count"] == 0
+
+
+async def test_values_that_change_nothing_leave_what_the_pool_gave_up_on_to_a_retry(admin):
+    await admin.save(autoscaling=(0, _POOL))
+    await _failed(admin)
+    before = (await admin.client.get(_FORM)).json()
+
+    saved = await admin.save(autoscaling=(1, _POOL))
+
+    assert saved.status_code == 200, saved.text
+    now = (await admin.client.get(_FORM)).json()
+    assert (now["policy"], now["runtime"]) == (before["policy"], before["runtime"])
+    assert (await admin.client.post(_RETRY)).status_code == 200
+
+
+async def test_turning_the_pool_off_loads_no_server_setups(admin):
+    """Nor the credentials in them, which may be unreadable when it has to stop."""
+    await admin.save(autoscaling=(0, _POOL))
+    admin.commands.deployment_profiles = AsyncMock(side_effect=AssertionError("they were loaded"))
+
+    saved = await admin.save(autoscaling=(1, {"enabled": False}))
+
+    assert saved.status_code == 200, saved.text
+    assert (await admin.client.get(_FORM)).json()["policy"]["enabled"] is False
 
 
 async def test_the_wait_after_a_failure_ends_too(admin):

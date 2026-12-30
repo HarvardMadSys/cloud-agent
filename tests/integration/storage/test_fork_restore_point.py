@@ -28,7 +28,7 @@ from tests.support.sandbox_restores import (
 )
 from tests.support.session_requests import REGISTERED, fork_receipt
 
-from cloud_agent.application.session_fork import ForkHostFailed, fork_settled_turn
+from cloud_agent.application.turns.session_fork import ForkHostFailed, fork_settled_turn
 from cloud_agent.domain.errors import Refused
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient

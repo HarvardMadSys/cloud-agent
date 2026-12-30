@@ -7,17 +7,8 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import HeldOutput
-from cloud_agent_host.driver_errors import ForkPointUnknown, session_gone
-from cloud_agent_host.drivers import (
-    DriverError,
-    JsonResidentSession,
-    JsonResidentTurn,
-    ResidentLiveRuntime,
-    TurnInput,
-    question_choices,
-)
-from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.normalized_event import (
+from cloud_agent_host.cli_events.harness_event import LINE, HarnessEvent
+from cloud_agent_host.cli_events.normalized_event import (
     ERROR,
     LIFECYCLE,
     MESSAGE,
@@ -31,6 +22,17 @@ from cloud_agent_host.normalized_event import (
     raw_payload,
     reported_compaction,
 )
+from cloud_agent_host.cli_events.stream_deltas import StreamDelta
+from cloud_agent_host.cli_events.unreadable_fields import OPTIONAL_FLAG, require, unreadable
+from cloud_agent_host.driver_errors import ForkPointUnknown, session_gone
+from cloud_agent_host.drivers import (
+    DriverError,
+    JsonResidentSession,
+    JsonResidentTurn,
+    ResidentLiveRuntime,
+    TurnInput,
+    question_choices,
+)
 from cloud_agent_host.runtimes.context_snapshot import bridge_report
 from cloud_agent_host.runtimes.http_bridge.parts import (
     ContextRecords,
@@ -42,8 +44,6 @@ from cloud_agent_host.runtimes.http_bridge.parts import (
     retry_event,
     tool_call_event,
 )
-from cloud_agent_host.stream_deltas import StreamDelta
-from cloud_agent_host.unreadable_fields import OPTIONAL_FLAG, require, unreadable
 from cloud_agent_shared.step_usage import step_usage
 
 if TYPE_CHECKING:

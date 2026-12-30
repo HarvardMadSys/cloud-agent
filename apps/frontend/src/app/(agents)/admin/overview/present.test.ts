@@ -6,7 +6,6 @@ import { selectionFromQuery } from '../activity/filters';
 import type { ServerSummary } from '../hosts/serverStatus';
 import {
   auditEventHref,
-  dayTime,
   dayTurnsHref,
   failedTurnsHref,
   leaseLeft,
@@ -46,20 +45,6 @@ describe('a span of time', () => {
   it('says what is left of a lease, or that it has ended', () => {
     expect(leaseLeft(iso(NOW + 5 * DAY), NOW)).toBe('5 days left');
     expect(leaseLeft(iso(NOW), NOW)).toBe('Ended');
-  });
-});
-
-describe('when something was', () => {
-  // In the viewer's own time, whichever it is here.
-  const at = (day: number, hour: number, year = 2026) => new Date(year, 11, day, hour, 5).getTime();
-
-  it('names the day unless it is today, and the year unless it is this one', () => {
-    const now = at(21, 12);
-    expect(dayTime(at(21, 9), now)).toBe('09:05');
-    expect(dayTime(at(21, 0), now)).toBe('00:05');
-    expect(dayTime(at(20, 23), now)).toBe('Yesterday, 23:05');
-    expect(dayTime(at(19, 18), now)).toBe('Dec 19, 18:05');
-    expect(dayTime(at(19, 18, 2025), now)).toBe('Dec 19, 2025, 18:05');
   });
 });
 

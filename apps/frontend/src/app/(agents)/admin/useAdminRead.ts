@@ -39,7 +39,7 @@ function keptAnswer<T>(view: AdminView<T>): Answer<T> | null {
 export function useAdminRead<T>(
   view: AdminView<T>,
   refreshKey: number,
-  onDenied: () => void,
+  onDenied: (cause: unknown) => void,
   enabled = true,
 ): {
   data: T | null;
@@ -83,7 +83,7 @@ export function useAdminRead<T>(
         if (left) return;
         if (accessDenied(e)) {
           setAnswer({ view, nonce, data: null, error: null });
-          onDenied();
+          onDenied(e);
           return;
         }
         const error = getErrorMessage(e);

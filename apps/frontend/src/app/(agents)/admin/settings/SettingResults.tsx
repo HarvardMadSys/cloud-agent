@@ -39,10 +39,10 @@ export function found(
     return only !== 'changed' || isChanged(field, savedOf(field));
   };
   if (!asked) {
-    const applying = new Set(editor.fields);
+    const applying = new Map(editor.fields.map((field) => [idOf(field), field]));
     return catalogue.fields
-      .filter((field) => (only === 'setup' || applying.has(field)) && kept(field))
-      .map((field) => ({ field }));
+      .filter((field) => (only === 'setup' || applying.has(idOf(field))) && kept(field))
+      .map((field) => ({ field: applying.get(idOf(field)) ?? field }));
   }
   const hits = findSettings(catalogue, asked, insteadOf);
   return only ? hits.filter((hit) => 'field' in hit && kept(hit.field)) : hits;

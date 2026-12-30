@@ -11,7 +11,7 @@ from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.admin_compute import get_compute_commands
 from cloud_agent.api.admin_settings import refuse_unreachable_webhook, terms_from_site_files
 from cloud_agent.api.deps import get_client_ip, get_required_storage, verify_admin_access
-from cloud_agent.application.autoscaling_save import save_with_pool
+from cloud_agent.application.compute.autoscaling_save import save_with_pool
 from cloud_agent.application.configuration import checked_edits, setting_of, use_saved_settings
 from cloud_agent.application.configuration_view import (
     document_states,
@@ -49,7 +49,7 @@ from cloud_agent_shared.storable_fields import NO_NUL_PATTERN, DbBigint
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from cloud_agent.application.compute_resources import ComputeCommands
+    from cloud_agent.application.compute.compute_resources import ComputeCommands
     from cloud_agent.domain.configuration import Edit
     from cloud_agent.storage.assembly import Storage
 

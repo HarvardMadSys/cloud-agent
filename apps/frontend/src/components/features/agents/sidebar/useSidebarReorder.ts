@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type SyntheticEvent } from 'react';
 import type { Translator } from '@/lib/i18n/translate';
 import { moveBeside, withGroupOrder } from './sidebarManualOrder';
 import { manualOrder, type SidebarPreferences } from './sidebarPreferences';
@@ -10,6 +10,16 @@ import type { SidebarConversation } from './useConversationList';
 interface Place {
   id: string;
   ids: string[];
+}
+
+/**
+ * Handles only what happens inside the row itself. React also brings it the events of a dialog
+ * opened from it, which is drawn elsewhere in the page.
+ */
+function inRow<E extends SyntheticEvent<HTMLElement>>(handle: (event: E) => void) {
+  return (event: E) => {
+    if (event.currentTarget.contains(event.target as Node)) handle(event);
+  };
 }
 
 /**
@@ -62,12 +72,12 @@ export function useSidebarReorder(
       title: t('sidebar.reorderHint'),
       'data-drop-position':
         dropTarget?.group === group && dropTarget.id === id ? dropTarget.position : undefined,
-      onPointerDownCapture: (event) => {
+      onPointerDownCapture: inRow((event) => {
         pointerAllowsDrag.current = !(event.target as Element).closest(
           'button:not([data-reorder-project]), [data-row-action]',
         );
-      },
-      onDragStart: (event) => {
+      }),
+      onDragStart: inRow((event) => {
         if (
           !pointerAllowsDrag.current ||
           (event.target as Element).closest('button:not([data-reorder-project]), [data-row-action]')
@@ -82,13 +92,13 @@ export function useSidebarReorder(
         event.dataTransfer.clearData?.();
         event.dataTransfer.setData('text/plain', id);
         event.stopPropagation();
-      },
-      onDragEnd: () => {
+      }),
+      onDragEnd: inRow(() => {
         drag.current = null;
         setDropTarget(null);
         pointerAllowsDrag.current = true;
-      },
-      onDragOver: (event) => {
+      }),
+      onDragOver: inRow((event) => {
         const place = placeOfDrop();
         if (!place) {
           setDropTarget(null);
@@ -103,14 +113,14 @@ export function useSidebarReorder(
             ? old
             : { group, id: place.id, position },
         );
-      },
-      onDragLeave: (event) => {
+      }),
+      onDragLeave: inRow((event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
           const left = placeOfDrop()?.id;
           setDropTarget((old) => (old?.group === group && old.id === left ? null : old));
         }
-      },
-      onDrop: (event) => {
+      }),
+      onDrop: inRow((event) => {
         event.preventDefault();
         event.stopPropagation();
         const place = placeOfDrop();
@@ -125,15 +135,15 @@ export function useSidebarReorder(
         drag.current = null;
         setDropTarget(null);
         pointerAllowsDrag.current = true;
-      },
-      onKeyDown: (event) => {
+      }),
+      onKeyDown: inRow((event) => {
         if (!event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
         event.preventDefault();
         event.stopPropagation();
         const index = ids.indexOf(id),
           target = ids[index + (event.key === 'ArrowDown' ? 1 : -1)];
         if (target) reorder(group, ids, id, target, event.key === 'ArrowDown');
-      },
+      }),
     };
   }
   function orderedRows(rows: SidebarConversation[], group = `repo:${rows[0]?.job.repo}`) {

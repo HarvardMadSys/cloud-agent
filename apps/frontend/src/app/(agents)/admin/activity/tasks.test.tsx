@@ -59,6 +59,9 @@ import ActivityPage from './page';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 import { holdFrames } from '@/test/heldFrames';
+import { inYear } from '@/test/inYear';
+
+inYear(2026);
 
 const since = '2026-09-10T08:00:00Z';
 const until = '2026-09-17T08:00:00Z';
@@ -212,7 +215,7 @@ describe('the tasks of Activity', () => {
     expect(screen.getByLabelText('Period')).toHaveTextContent('10 Sep to 17 Sep');
     expect(screen.getByLabelText('Period')).toHaveAttribute(
       'title',
-      expect.stringMatching(/\nSep 10, 2026, 8:00:00\sAM UTC to Sep 17, 2026, 8:00:00\sAM UTC$/),
+      expect.stringMatching(/\n10 Sep 2026, 08:00:00 UTC to 17 Sep 2026, 08:00:00 UTC$/),
     );
     for (const filter of ['User', 'Repository', 'Agent', 'Model']) {
       expect(screen.getByRole('button', { name: new RegExp(`^Remove.*${filter}`) })).toBeVisible();

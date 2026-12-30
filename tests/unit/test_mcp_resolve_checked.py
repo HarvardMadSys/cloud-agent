@@ -13,9 +13,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from cloud_agent.api import deps
-from cloud_agent.application.model_connection_check import guard_base_url
-from cloud_agent.application.model_connection_stream import CheckStop
-from cloud_agent.application.ssh_servers import CheckFailed, resolve_public_ipv4
+from cloud_agent.application.integrations.ssh_servers import CheckFailed, resolve_public_ipv4
+from cloud_agent.application.models.model_connection_check import guard_base_url
+from cloud_agent.application.models.model_connection_stream import CheckStop
 from cloud_agent.outbound import addresses
 from cloud_agent.outbound.addresses import (
     EgressPolicy,

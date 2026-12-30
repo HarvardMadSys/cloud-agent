@@ -124,7 +124,10 @@ describe('Admin → Security', () => {
     );
     expect(within(webhook).getByRole('link')).toHaveTextContent('Setting');
     expect(status).toHaveTextContent('Passed');
-    expect(screen.getByText('1 of 2 passed')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2 passed')).toHaveAttribute(
+      'title',
+      expect.stringMatching(/^Checked 20 Dec 2026, /),
+    );
   });
 
   it('names each place where a check that fails for two reasons is changed', async () => {

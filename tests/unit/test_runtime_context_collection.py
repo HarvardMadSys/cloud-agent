@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from cloud_agent_host.normalized_event import (
+from cloud_agent_host.cli_events.normalized_event import (
     MAX_REPORTED_CONTEXT_WINDOWS,
     TEXT_LIMITS,
     cut_once_masked,

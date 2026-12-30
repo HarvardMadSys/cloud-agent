@@ -1,4 +1,4 @@
-import { fullMoment } from '@/components/features/admin/list/listTime';
+import { fullMoment } from '@/components/features/admin/dates';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import { formatDuration } from '@/lib/metricFormat';
 import { asRecord } from '@/lib/record';

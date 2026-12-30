@@ -50,7 +50,7 @@ from cloud_agent.api._local_browser import (
 )
 from cloud_agent.api.deps import get_client_ip, get_owner_directory, resolve_agent_access
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application.accounts import (
+from cloud_agent.application.accounts.accounts import (
     AccountDeleted,
     AccountSuspended,
     EmailNotVerified,
@@ -61,7 +61,7 @@ from cloud_agent.application.accounts import (
     require_strong_password,
     require_usable_signup,
 )
-from cloud_agent.application.sign_in_provider import creates_accounts, offered_provider
+from cloud_agent.application.accounts.sign_in_provider import creates_accounts, offered_provider
 from cloud_agent.deployment.site_content import site_content
 from cloud_agent.domain.account_records import BrowserFull
 from cloud_agent.logging_utils import get_logger
@@ -88,7 +88,7 @@ if TYPE_CHECKING:
     from collections.abc import Collection
 
     from cloud_agent.api._local_auth import RateRule
-    from cloud_agent.application.accounts import EmailLink, LocalAccountFlows
+    from cloud_agent.application.accounts.accounts import EmailLink, LocalAccountFlows
 
 logger = get_logger(__name__)
 

@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from cloud_agent.application.compute_release import ComputeRelease, recorded_evidence
+from cloud_agent.application.compute.compute_release import ComputeRelease, recorded_evidence
 from cloud_agent.domain.compute import public_release_evidence
 from cloud_agent.ports.external.compute_provider import (
     ProviderReceipt,

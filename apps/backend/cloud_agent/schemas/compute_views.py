@@ -18,8 +18,6 @@ from cloud_agent.domain.compute import (
     ReleaseBlock,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent.domain.compute_values import (
-    ChameleonDefaults,  # noqa: TC001 — Pydantic resolves annotations at runtime.
-    CloudLabDefaults,  # noqa: TC001 — Pydantic resolves annotations at runtime.
     RenewalPolicy,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent.schemas.audit import (
@@ -203,8 +201,8 @@ class ComputeAutomaticSetupStatus(BaseModel):
     """
 
     revision: ComputeDefaultsRevision
-    #: A run may name this revision as ``reviewed_revision``. An earlier release refuses the field, and
-    #: does not say this.
+    # COMPAT(remove-after=2027-01-31): no page from before 2026-12-31 is open, which asks this
+    # before a run names the revision as ``reviewed_revision``.
     compares_revision: Literal[True] = True
     available: bool
     deployment_sha: str | None
@@ -221,27 +219,6 @@ class ComputeAutomaticSetupResponse(BaseModel):
     """The server setups automatic setup made, in slot order."""
 
     profiles: list[ComputeProfileName]
-
-
-class ComputeSignInKey(BaseModel):
-    """The SSH key every server and Server setup's machine sign in with."""
-
-    revision: ComputeDefaultsRevision
-    ssh_connection_id: str
-
-
-class CloudLabDefaultsResponse(BaseModel):
-    """Every saved CloudLab default."""
-
-    revision: ComputeDefaultsRevision
-    defaults: CloudLabDefaults
-
-
-class ChameleonDefaultsResponse(BaseModel):
-    """Every saved Chameleon default."""
-
-    revision: ComputeDefaultsRevision
-    defaults: ChameleonDefaults
 
 
 class CloudLabPreferredNode(BaseModel):

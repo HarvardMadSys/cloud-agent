@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { amountInWords, amountSizes, storedAmount, typedNumber } from './amounts';
+import {
+  amountInWords,
+  amountSizes,
+  storedAmount,
+  typedNumber,
+  wholeAmount,
+  wholeAmountIn,
+} from './amounts';
 
 describe('amounts', () => {
   it.each([
@@ -55,5 +62,30 @@ describe('amounts', () => {
   it('stores a typed fraction exactly', () => {
     expect(storedAmount(0.1, amountSizes('seconds')[2])).toBe(360);
     expect(storedAmount(1.1, amountSizes('seconds')[1])).toBe(66);
+  });
+
+  it.each([
+    [2.1, 'GiB', 'MiB', 2150],
+    [2.5, 'GiB', 'MiB', 2560],
+    [6.4, 'GiB', 'MiB', 6554],
+    [0.3, 'cores', 'millicores', 300],
+    // Never to 0, which can mean no limit.
+    [0.0001, 'GiB', 'MiB', 1],
+    [0, 'GiB', 'MiB', 0],
+  ])('stores %s %s in whole %s, and reads it back', (count, name, unit, value) => {
+    const size = amountSizes(unit).find((one) => one.name === name);
+    expect(wholeAmount(count, size)).toBe(value);
+    expect(wholeAmount(wholeAmountIn(value, size), size)).toBe(value);
+  });
+
+  it('leaves a fraction of the stored unit itself, for the form to refuse', () => {
+    expect(wholeAmount(1.5, amountSizes('MiB')[0])).toBe(1.5);
+    expect(wholeAmount(1.5, undefined)).toBe(1.5);
+  });
+
+  it('reads a whole amount back as the shortest number that stands for it', () => {
+    expect(wholeAmountIn(2150, amountSizes('MiB')[1])).toBe(2.1);
+    expect(wholeAmountIn(2560, amountSizes('MiB')[1])).toBe(2.5);
+    expect(wholeAmountIn(2048, amountSizes('MiB')[1])).toBe(2);
   });
 });

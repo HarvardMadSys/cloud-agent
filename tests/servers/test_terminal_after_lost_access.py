@@ -18,7 +18,8 @@ from tests.support.fake_storage import _OWNER
 from tests.support.jobs import _TerminalSessionSandboxManager
 
 from cloud_agent.api import workspace as agent_workspace
-from cloud_agent.application import chat_terminals, conversation_access
+from cloud_agent.application import conversation_access
+from cloud_agent.application.workspace import chat_terminals
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.source_control.entitlement import GitHubReconnectRequired

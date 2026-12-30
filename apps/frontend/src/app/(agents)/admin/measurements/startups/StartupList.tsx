@@ -11,7 +11,7 @@ import {
   RowName,
   type ListColumn,
 } from '@/components/features/admin/list/ListTable';
-import { listTime } from '@/components/features/admin/list/listTime';
+import { listTime, timeTitle } from '@/components/features/admin/dates';
 import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
 import { Section } from '@/components/ui/Section';
 import type { AdminStartup, AdminStartupSummary, StartupState } from '@/lib/api/adminStartups';
@@ -19,7 +19,6 @@ import type { AdminStartup, AdminStartupSummary, StartupState } from '@/lib/api/
 import { LoadMore } from '../../CursorList';
 import type { startups } from '../../reads/startups';
 import { ServerName } from '../../serverName';
-import { timeTitle } from '../../shared';
 import type { CursorPages } from '../../useCursorPages';
 import { agentLine, turnLine } from './presentStartups';
 import { pathName, STATE_NAMES } from './startupNames';
@@ -77,21 +76,21 @@ const columnsOf = (onOpen: (id: string) => void): ListColumn<AdminStartup>[] => 
     key: 'duration',
     label: 'Duration',
     end: true,
-    width: 'w-[12%] list-phone:w-[23%]',
+    width: 'w-[12%] list-phone:w-[4.75rem]',
     cell: (row) => <StartupDuration of={row} />,
   },
   {
     key: 'result',
     label: 'Result',
     folds: 'phone',
-    width: 'w-[15%]',
+    width: 'w-[15%] list-narrow:w-[17%]',
     cell: (row) => <StartupResult state={row.state} />,
   },
   {
     key: 'server',
     label: 'Server',
     folds: 'phone',
-    width: 'w-[18%]',
+    width: 'w-[18%] list-narrow:w-[22%]',
     cell: (row) => (
       <span className="text-muted">
         <Server of={row} />
@@ -102,7 +101,7 @@ const columnsOf = (onOpen: (id: string) => void): ListColumn<AdminStartup>[] => 
     key: 'started',
     label: 'Started',
     end: true,
-    width: 'w-40 list-phone:w-[28%]',
+    width: 'w-40 list-phone:w-[6.75rem]',
     bones: ['w-24'],
     cell: (row) => (
       <span className="text-muted" title={timeTitle(row.started_at)}>

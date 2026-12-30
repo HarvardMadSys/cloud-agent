@@ -13,6 +13,7 @@ import {
   TerminalAttachError,
   writeAgentTerminalInput,
 } from '@/lib/api/agents';
+import { fromBase64 } from '@/lib/base64';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { WORKSPACE_ROOT } from './workspaceFileSystem';
@@ -82,8 +83,7 @@ class WorkspaceTerminal extends SimpleTerminalProcess {
         signal: this.connection.signal,
         onAttached: () => {},
         onOutput: ({ data }) => {
-          const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
-          this.output.fire(decoder.decode(bytes, { stream: true }));
+          this.output.fire(decoder.decode(fromBase64(data), { stream: true }));
         },
         // The server dropped output that this page missed: start from a clear screen.
         onReset: () => this.output.fire('\x1bc'),

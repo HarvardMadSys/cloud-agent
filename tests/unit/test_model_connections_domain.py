@@ -11,8 +11,8 @@ import httpx
 import pytest
 from tests.support.virtual_clock import VirtualClockLoop
 
-from cloud_agent.application import model_connection_check, model_connection_save
-from cloud_agent.application.model_connection_check import (
+from cloud_agent.application.models import model_connection_check, model_connection_save
+from cloud_agent.application.models.model_connection_check import (
     CheckStop,
     check_connection,
     discover_models,

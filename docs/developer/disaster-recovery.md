@@ -99,7 +99,7 @@ issues or CI logs.
    umask 077
    export BACKUP_DIRECTORY=/path/on/encrypted-backup-storage/set-id
    mkdir -p "${BACKUP_DIRECTORY:?}"
-   docker compose -p "${COMPOSE_PROJECT:?}" --env-file .env \
+   docker compose -p "${COMPOSE_PROJECT:?}" $([ -f .env ] && echo --env-file .env) \
      -f "${COMPOSE_FILE:?}" exec -T postgres \
      sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
      > "${BACKUP_DIRECTORY}/agent.dump"

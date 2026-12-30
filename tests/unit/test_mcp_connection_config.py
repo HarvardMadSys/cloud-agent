@@ -143,7 +143,7 @@ class TestNetPolicy:
         ],
     )
     def test_metadata_is_refused_even_when_the_policy_is_widened(self, address: str) -> None:
-        """Opened private space cannot reach cloud metadata."""
+        """Opened private space does not reach cloud metadata."""
         policy = addresses.EgressPolicy(allow_private=True, allow_plain_http=True)
         with pytest.raises(addresses.EndpointRejected, match="never dials"):
             addresses.check_addresses("bridge.internal", ["93.184.216.34", address], policy)

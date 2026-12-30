@@ -6,12 +6,12 @@ import Link from 'next/link';
 import { useState } from 'react';
 
 import { tickIndexes } from '@/lib/api/usagePresent';
+import { utcDayName } from '@/components/features/admin/dates';
 import { Section } from '@/components/ui/Section';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { AdminUsageDay, AdminUsageDayCost, AdminUsageFilters } from '@/lib/api/adminUsage';
 
 import { chartDays, latestDay, partDay, type ChartDay, type ChartMeasure } from './chartDays';
-import { shortDay } from './dashboard';
 import { DayBar } from './DayBar';
 import { FittedFigure } from './FittedFigure';
 import { activityHref, runsHref } from './present';
@@ -123,7 +123,7 @@ export function DailyChart({
                 href={href ?? activityHref(filters)}
                 prefetch={false}
                 aria-label={readings[index]}
-                title={exact === null ? undefined : `${shortDay(day.date)}: ${exact}`}
+                title={exact === null ? undefined : `${utcDayName(day.date)}: ${exact}`}
                 onMouseEnter={() => setPointed(index)}
                 onMouseLeave={() => setPointed(null)}
                 onFocus={() => setPointed(index)}
@@ -165,7 +165,7 @@ export function DailyChart({
               }`}
               style={tickPosition(index, days.length)}
             >
-              {shortDay(day.date)}
+              {utcDayName(day.date, { year: 'never' })}
             </span>
           ) : null,
         )}

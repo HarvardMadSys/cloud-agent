@@ -6,6 +6,7 @@ import type { SecurityCheck, SecurityCheckStatus } from '@/lib/api/adminOverview
 
 import { auditHref } from '../audit/filters';
 import { listed } from '../settings/catalogue';
+import { settingHref } from '../settings/subjects';
 import { countOf, ago } from '../shared';
 
 /** The actor id the audit trail records for the shared `ADMIN_TOKEN`. */
@@ -35,10 +36,6 @@ export interface CheckRow {
   line: string;
   /** One place, or one for each reason the row names. */
   fixes: CheckFix[];
-}
-
-export function settingHref(key: string): string {
-  return `/admin/settings#${encodeURIComponent(key)}`;
 }
 
 /** The viewer's own calendar day, as the audit log's From filter takes it. */

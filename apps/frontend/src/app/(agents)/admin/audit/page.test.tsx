@@ -168,7 +168,7 @@ describe('admin Audit log', () => {
     ]);
     const rows = records();
     const [who, note, when] = within(rows[0]).getAllByRole('cell');
-    expect(within(rows[0]).getByText('All servers · 1 h → 2 h')).toBeInTheDocument();
+    expect(within(rows[0]).getByText('All servers · 1 hour → 2 hours')).toBeInTheDocument();
     expect(within(who).getByText('You')).toBeInTheDocument();
     expect(note).toHaveTextContent('Long builds');
     expect(when).toHaveTextContent('Yesterday, 12:05');
@@ -499,22 +499,15 @@ describe('admin Audit log', () => {
       list.mockResolvedValue(page([entry(1, { created_at: '2025-10-07T13:00:00Z' })]));
       render(<AdminAuditLogPage />);
       const row = await screen.findByRole('button', { name: /Paused new work on runner-b/ });
-      const hover = /^Oct 7, 2025, 9:00:00\sAM EDT\nOct 7, 2025, 1:00:00\sPM UTC$/;
-      expect(screen.getByText('7 Oct 2025, 09:00')).toHaveAttribute(
-        'title',
-        expect.stringMatching(hover),
-      );
+      const hover = '7 Oct 2025, 09:00:00 EDT\n7 Oct 2025, 13:00:00 UTC';
+      expect(screen.getByText('7 Oct 2025, 09:00')).toHaveAttribute('title', hover);
 
       fireEvent.click(row);
 
-      expect(screen.getByText(/^Oct 7, 2025, 9:00:00\sAM EDT$/)).toHaveAttribute(
-        'title',
-        expect.stringMatching(hover),
-      );
-      // UTC is text too, for those who cannot hover.
-      expect(within(fact('When')).getByText(/^Oct 7, 2025, 1:00:00\sPM UTC$/)).not.toHaveAttribute(
-        'title',
-      );
+      const when = within(fact('When'));
+      expect(when.getByText('7 Oct 2025, 09:00:00')).toHaveAttribute('title', hover);
+      // UTC and the seconds are text too, for those who cannot hover.
+      expect(when.getByText('7 Oct 2025, 13:00:00 UTC')).not.toHaveAttribute('title');
     });
   });
 
@@ -977,8 +970,8 @@ describe('admin Audit log', () => {
       await openRow(/^Changed Longest turn/);
 
       expect(fact('Changed')).toHaveTextContent('Longest turn');
-      expect(fact('Before')).toHaveTextContent('1 h');
-      expect(fact('After')).toHaveTextContent('2 h');
+      expect(fact('Before')).toHaveTextContent('1 hour');
+      expect(fact('After')).toHaveTextContent('2 hours');
       const raw = screen.getByText(/"agent_timeout_s": 7200/);
       expect(raw).not.toBeVisible();
 
@@ -1022,7 +1015,7 @@ describe('admin Audit log', () => {
       await openRow(/^Changed 2 settings/);
       expect(
         within(records()[0]).getByText(
-          'All servers · Longest turn: 1 h → 2 h, terminal limit: Default → 4',
+          'All servers · Longest turn: 1 hour → 2 hours, terminal limit: Default → 4',
         ),
       ).toBeInTheDocument();
 
@@ -1031,7 +1024,7 @@ describe('admin Audit log', () => {
         table.getAllByRole('row').map((row) => [...row.children].map((c) => c.textContent)),
       ).toEqual([
         ['Changed', 'Before', 'After'],
-        ['Longest turn', '1 h', '2 h'],
+        ['Longest turn', '1 hour', '2 hours'],
         ['terminal limit', 'Default', '4'],
       ]);
     });

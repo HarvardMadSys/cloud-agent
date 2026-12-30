@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 
-import { fullDay } from '@/components/features/admin/list/listTime';
+import { fullDay } from '@/components/features/admin/dates';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { Section } from '@/components/ui/Section';
@@ -11,7 +11,7 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import { ListedAccountName } from '../accountNames';
 import { adminUserHref } from '../adminLinks';
 import { DETAIL_LINK, LINK_REACH } from '../console';
-import { settingHref } from '../overview/security';
+import { settingHref } from '../settings/subjects';
 import { ReadNotice } from '../ReadNotice';
 import type { Administrators, Grants } from '../reads/security';
 import { countOf, Time } from '../shared';

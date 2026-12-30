@@ -160,7 +160,7 @@ export function revealedBlocks(
     if (kept.length > 0) {
       drawn.push({
         ...block,
-        // Shorter than the block's own, so it is drawn again as the cut moves on.
+        // Shorter than the block's own, so that a cut block is not taken for the whole one.
         source: text.slice(block.key, shown),
         tree: { type: 'root', children: kept as typeof tree.children },
       });
@@ -168,4 +168,28 @@ export function revealedBlocks(
     break;
   }
   return drawn;
+}
+
+/**
+ * Whether two cuts of a block draw the same. What a cut leaves whole is the parsed node itself, and
+ * a node it shortens keeps the parsed node's `position`. That is a new object with every parse, so
+ * a line or a row that has become longer differs.
+ */
+function sameNode(one: CutNode, other: CutNode): boolean {
+  if (one === other) return true;
+  const { children = [] } = one;
+  const { children: others = [] } = other;
+  return (
+    one.position === other.position &&
+    one.value === other.value &&
+    children.length === others.length &&
+    children.every((child, index) => sameNode(child, others[index]))
+  );
+}
+
+/** Whether `other` draws what `one` does: the cut can move within a line of code or a row. */
+export function drawsSame(one: MarkdownBlock, other: MarkdownBlock): boolean {
+  if (one.source === other.source) return true;
+  if (one.tree === undefined || other.tree === undefined) return false;
+  return sameNode(one.tree as CutNode, other.tree as CutNode);
 }

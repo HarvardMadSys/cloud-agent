@@ -34,15 +34,17 @@ export function choiceAttributes(
 }
 
 /** Moves between the tabs of a `tablist` with the keyboard, showing each as it is reached. */
-export function moveBetweenTabs(event: KeyboardEvent<HTMLElement>, vertical = false) {
+export function moveBetweenTabs(event: KeyboardEvent<HTMLElement>) {
   if (event.altKey || event.ctrlKey || event.metaKey) return;
   const tabs = [
     ...event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]:not(:disabled)'),
   ];
   const index = tabs.indexOf(event.target as HTMLElement);
   if (index < 0) return;
-  const arrows = vertical ? 'both' : 'horizontal';
-  const target = stepTarget(event, index, tabs.length, { wrap: true, arrows });
+  const target = stepTarget(event, index, tabs.length, {
+    wrap: true,
+    arrows: 'horizontal',
+  });
   if (target === null) return;
   event.preventDefault();
   tabs[target].click();

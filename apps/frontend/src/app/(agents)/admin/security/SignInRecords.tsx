@@ -7,7 +7,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import toast from 'react-hot-toast';
 
-import { fullDay, fullMoment } from '@/components/features/admin/list/listTime';
+import { fullDay, fullMoment } from '@/components/features/admin/dates';
 import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';

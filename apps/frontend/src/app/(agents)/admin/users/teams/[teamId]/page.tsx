@@ -339,7 +339,7 @@ export default function AdminTeamPage() {
   const detail = page?.detail;
   const missing = detail === null;
   return (
-    <AdminPage section="users" translated>
+    <AdminPage section="users" page={t('adminTeams.team')} translated>
       <ListWordsProvider value={words}>
         <PageHeader
           back={<BackLink href="/admin/users/teams">{t('adminAccounts.view.teams')}</BackLink>}
