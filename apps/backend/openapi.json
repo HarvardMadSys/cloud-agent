@@ -12882,6 +12882,19 @@
             "title": "Request Id",
             "type": "string"
           },
+          "reviewed_revision": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed Revision"
+          },
           "slots": {
             "default": 2,
             "maximum": 8.0,
@@ -15456,6 +15469,12 @@
             },
             "title": "Blocked Reasons",
             "type": "array"
+          },
+          "compares_revision": {
+            "const": true,
+            "default": true,
+            "title": "Compares Revision",
+            "type": "boolean"
           },
           "defaults": {
             "additionalProperties": true,
@@ -43132,7 +43151,7 @@
     },
     "/admin/agent/compute-deployment-profiles/automatic": {
       "post": {
-        "description": "Generate recoverable encrypted setups through explicitly selected SSH access.",
+        "description": "Generate recoverable encrypted setups through explicitly selected SSH access.\n\nAnswers 409 ``configuration_changed``, as a save of the configuration does, where somebody else\nchanged one of the saved values since ``reviewed_revision``.",
         "operationId": "create_automatic_setup_admin_agent_compute_deployment_profiles_automatic_post",
         "parameters": [
           {
