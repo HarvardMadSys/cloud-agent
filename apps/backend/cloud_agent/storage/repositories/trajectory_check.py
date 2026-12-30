@@ -1,17 +1,20 @@
 """Whether the logs that were made of events and reports say all that those say.
 
 Each is made again and compared with the stored one. That happens in temporary tables, which hide
-the stored ones from a connection that may write to nothing else. It goes with
-:mod:`cloud_agent.storage.repositories.trajectory_conversion`, whose rules it makes the logs by.
+the stored ones from a connection that may write to nothing else. What the rules it is made by leave
+out themselves is found by :mod:`cloud_agent.domain.lost_values`. It goes with
+:mod:`cloud_agent.storage.repositories.trajectory_conversion`, which has those rules applied.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
+from cloud_agent.domain.lost_values import LostValues
 from cloud_agent.storage._sql.trajectory import read_records, read_spans
 from cloud_agent.storage.repositories.trajectory_conversion import (
     LACKS_SQL,
+    NO_DATABASE,
     STORED_SQL,
     make_records,
 )
@@ -28,10 +31,15 @@ if TYPE_CHECKING:
 #: Attempts looked up at once.
 _ATTEMPTS = 500
 
-_ENDED_SQL = f"""
-    SELECT a.id, j.runtime, {LACKS_SQL} AS lacks
+#: Every attempt that has an event or a report. Without an event it has no log.
+_ATTEMPTS_SQL = f"""
+    SELECT a.id, j.runtime, event.seq IS NULL AS without_events,
+           CASE WHEN a.uploads IS NOT NULL THEN 'written by its host'
+                WHEN a.status = 'running' THEN 'still running'
+                WHEN {LACKS_SQL} THEN 'still to be made'
+           END AS apart
     FROM agent_attempts a JOIN agent_jobs j ON j.id = a.job_id {STORED_SQL}
-    WHERE a.id > $1 AND a.status <> 'running' AND a.uploads IS NULL
+    WHERE a.id > $1 AND (event.seq IS NOT NULL OR report.attempt_id IS NOT NULL)
     ORDER BY a.id
     LIMIT $2
 """
@@ -45,14 +53,19 @@ _HIDE_SQL = "; ".join(
 _SPAN_FIELDS = ("kind", "name", "parent", "agent", "state", "started_at", "duration_ms", "clock")
 
 
+type Outcome = Literal[
+    "the same", "different", "still to be made", "still running", "written by its host"
+]
+
+
 class CheckedLog(NamedTuple):
-    """An ended attempt that has events, and how its log compares with them."""
+    """An attempt that has events or a report, and how its log compares with them."""
 
     attempt_id: int
-    #: Whether the log is whole. One that is not is still to be made.
-    whole: bool
-    #: The events that leave no record, and the spans that say something else, with their fields.
-    #: What they say is not told.
+    #: Only the first two are compared. Of the last, the host kept no events.
+    outcome: Outcome
+    #: The spans that say something else, with their fields, and the values that no record has, by
+    #: the type of the event and their path. What they say is not told.
     differences: list[str]
 
 
@@ -68,31 +81,43 @@ class PostgresTrajectoryCheck:
         async with self._pool.acquire() as stored, self._pool.acquire() as again:
             try:
                 await again.execute(_HIDE_SQL)
-                while rows := await stored.fetch(_ENDED_SQL, after, _ATTEMPTS):
+                while rows := await stored.fetch(_ATTEMPTS_SQL, after, _ATTEMPTS):
                     for row in rows:
-                        after, lacks = row["id"], row["lacks"]
-                        differences = (
-                            []
-                            if lacks
-                            else await _differences(stored, again, after, row["runtime"])
-                        )
-                        yield CheckedLog(after, whole=not lacks, differences=differences)
+                        after = row["id"]
+                        yield await _checked(stored, again, row)
             finally:
                 # The stored tables stay hidden from it, so nobody may get it from the pool.
                 again.terminate()
 
 
+async def _checked(stored: Any, again: Any, row: Any) -> CheckedLog:
+    attempt_id, apart = row["id"], row["apart"]
+    if apart is not None:
+        return CheckedLog(attempt_id, apart, [])
+    if row["without_events"]:
+        return CheckedLog(attempt_id, "different", ["its report is in no log, as it has no event"])
+    try:
+        differences = await _differences(stored, again, attempt_id, row["runtime"])
+    except NO_DATABASE:
+        raise
+    except Exception as error:
+        # One that cannot be made must not keep the others from being compared.
+        differences = [f"it cannot be made again: {type(error).__name__}"]
+    return CheckedLog(attempt_id, "different" if differences else "the same", differences)
+
+
 async def _differences(stored: Any, again: Any, attempt_id: int, runtime: str) -> list[str]:
+    values = LostValues()
     async with again.transaction(readonly=True):
-        silent = await make_records(again, attempt_id, runtime)
+        await make_records(again, attempt_id, runtime, values.look)
         made = _said(await read_records(again, attempt_id))
     log = await read_records(stored, attempt_id)
-    kept, spans = _said(log), fold(log)
-    differences = [f"event {seq}: it leaves no record" for seq in silent]
+    kept, spans, rows = _said(log), fold(log), await read_spans(stored, attempt_id)
+    differences = [f"no record has {name} ({times})" for name, times in values.lost().items()]
     differences += [
         f"span {no}: its row is not what its records add up to"
-        for no, span in (await read_spans(stored, attempt_id)).items()
-        if span != spans.get(no)
+        for no in sorted(spans.keys() | rows.keys())
+        if rows.get(no) != spans.get(no)
     ]
     for no in sorted(made.keys() | kept.keys()):
         one, other = kept.get(no, {}), made.get(no, {})

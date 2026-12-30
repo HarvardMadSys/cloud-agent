@@ -25,25 +25,27 @@ from cloud_agent_shared.trajectory.events.resources import TURN_STARTED, resourc
 from cloud_agent_shared.trajectory.records import ATTEMPT, Note
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from cloud_agent_shared.trajectory.records import Record
     from cloud_agent_shared.trajectory.spans import Span
 
+    type Look = Callable[[str, Mapping[str, Any], Sequence[Record]], None]
+
 logger = get_logger(__name__)
 
 #: A database that does not answer, which says nothing about the attempt being converted.
-_NO_DATABASE = (asyncpg.PostgresConnectionError, asyncpg.InterfaceError, OSError)
+NO_DATABASE = (asyncpg.PostgresConnectionError, asyncpg.InterfaceError, OSError)
 
 #: Events read at once.
 _PAGE = 1_000
 
-#: What tells whether the ended attempt ``a`` lacks its log, if it has events at all.
+#: What tells whether the attempt ``a`` lacks its log.
 STORED_SQL = """
-    CROSS JOIN LATERAL (
+    LEFT JOIN LATERAL (
         SELECT seq, created_at FROM agent_job_events
         WHERE attempt_id = a.id ORDER BY seq DESC LIMIT 1
-    ) event
+    ) event ON TRUE
     LEFT JOIN LATERAL (
         SELECT stored_at FROM agent_records WHERE attempt_id = a.id ORDER BY seq DESC LIMIT 1
     ) record ON TRUE
@@ -56,6 +58,7 @@ STORED_SQL = """
 LACKS_SQL = f"""
     a.status <> 'running'
     AND a.uploads IS NULL
+    AND event.seq IS NOT NULL
     AND (a.log_version < {LOG_VERSION}
          OR record.stored_at IS NULL
          OR NOT EXISTS (SELECT FROM agent_attempt_totals WHERE attempt_id = a.id)
@@ -146,7 +149,7 @@ class PostgresTrajectoryConversion:
                 # A connection for each attempt: a backlog must not keep one from the requests.
                 async with self._pool.acquire() as conn:
                     await _convert(conn, attempt_id)
-            except _NO_DATABASE:
+            except NO_DATABASE:
                 del self._given_up[attempt_id]
                 raise
             except Exception:
@@ -178,46 +181,45 @@ async def _convert(conn: Any, attempt_id: int) -> None:
         await conn.execute(_CONVERTED_SQL, attempt_id)
 
 
-async def make_records(conn: Any, attempt_id: int, runtime: str) -> list[int]:
+async def make_records(conn: Any, attempt_id: int, runtime: str, look: Look | None = None) -> None:
     """Write the log that the attempt's events and reports make. It has none yet.
 
-    Returns the places of the events that left no record in it.
+    ``look`` is shown what each of them said and the records of it.
     """
-    silent = await _convert_events(conn, attempt_id, runtime)
-    await _convert_resources(conn, attempt_id)
-    return silent
+    await _convert_events(conn, attempt_id, runtime, look)
+    await _convert_resources(conn, attempt_id, look)
 
 
-async def _convert_events(conn: Any, attempt_id: int, runtime: str) -> list[int]:
+async def _convert_events(conn: Any, attempt_id: int, runtime: str, look: Look | None) -> None:
     reader, after = EventReader(runtime), 0
-    silent: list[int] = []
     while rows := await conn.fetch(_EVENTS_SQL, attempt_id, after, _PAGE):
-        records = await to_thread(_read, reader, rows, silent)
+        records = await to_thread(_read, reader, rows, look)
         await append_records(conn, attempt_id, records, sum_up=False)
         after = rows[-1]["seq"]
-    return silent
 
 
-def _read(reader: EventReader, rows: Sequence[Any], silent: list[int]) -> list[Record]:
+def _read(reader: EventReader, rows: Sequence[Any], look: Look | None) -> list[Record]:
     records: list[Record] = []
     for row in rows:
         payload, at = load_json(row["payload"]), row["occurred_at"]
         event = ReportedEvent(row["event_type"], payload, occurred_at=at)
         read_stored(reader, event, row["created_at"])
         made = reader.take()
-        if not made:
-            silent.append(row["seq"])
+        if look is not None:
+            look(row["event_type"], payload or {}, made)
         records += made
     return records
 
 
-async def _convert_resources(conn: Any, attempt_id: int) -> None:
+async def _convert_resources(conn: Any, attempt_id: int, look: Look | None) -> None:
     report = await conn.fetchrow(_REPORT_SQL, attempt_id)
     if report is None:
         return
     window = load_json(report["turn_summary"])
     if window:
         note = Note(no=ATTEMPT, facts={"member_window": window})
+        if look is not None:
+            look("member_window", window, [note])
         await append_records(conn, attempt_id, [note], sum_up=False)
     calls = [_said(row) for row in await conn.fetch(_CALLS_SQL, attempt_id)]
     processes = [_said(row) for row in await conn.fetch(_PROCESSES_SQL, attempt_id)]
@@ -226,13 +228,16 @@ async def _convert_resources(conn: Any, attempt_id: int) -> None:
         # The row was made for the window, before any report or without one.
         return
     spans = await read_spans(conn, attempt_id)
+    said = _said(report, "turn_summary", "turn_summary_seq", "turn_summary_received_at")
+    said |= {"tool_calls": calls, "processes": processes}
     records = await to_thread(
         resource_records,
-        _said(report, "turn_summary", "turn_summary_seq", "turn_summary_received_at")
-        | {"tool_calls": calls, "processes": processes},
+        said,
         [span for span in spans.values() if span.kind == "tool" or _starts_the_turn(span)],
         last_no=max(spans),
     )
+    if look is not None:
+        look("report", said, records)
     await append_records(conn, attempt_id, records, sum_up=False)
 
 

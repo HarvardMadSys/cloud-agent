@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 
 #: The version of what a log and its sums are made with. Raise it when either says more or other
 #: things of the same events: the worker then makes those of earlier turns again.
-LOG_VERSION: Final = 2
+LOG_VERSION: Final = 3
 
 logger = logging.getLogger(__name__)
 
@@ -260,16 +260,19 @@ class EventReader:
         if written is None:
             told = payload.get("block_ms")
             length = min(told, _LONGEST_MS) if is_count(told) else None
+            parent, message_id = self._answer(agent, payload), payload.get("usage_id")
+            # An answer has its id. A message that the runtime wrote itself is of none.
+            own = {"usage_id": message_id} if parent == ATTEMPT and message_id else {}
             self._open(
                 kind,
-                parent=self._answer(agent, payload),
+                parent=parent,
                 agent=agent,
                 at=self._at and known_time(self._at - timedelta(milliseconds=length or 0)),
                 state="stopped" if stopped else "done",
                 duration_ms=length,
                 output=text,
                 facts={**facts, "block_id": block_id},
-                data=said.else_,
+                data=said.else_ | own,
             )
         if stopped:
             self._break_off(agent, "stopped")

@@ -1358,11 +1358,16 @@ with the stored one:
 docker exec <project>-control-plane-1 python -m cloud_agent.deployment.check_trajectories
 ```
 
-It changes nothing and can run beside the control plane. It prints how many logs are
-the same, and for each that differs the attempt, the spans and the fields, but not
-what they say. It also names each event that leaves no record in its log. It ends
-with status 1 if a log differs or is still to be made. Then the events are needed, so
-report it before you update to the release that deletes them.
+It changes nothing and can run beside the control plane. It also looks for each value of
+an event or a report in the log. For a log that differs it prints the attempt with the
+spans and the fields, but not what they say. The last line has the sums. The status is 1
+if a log differs, is still to be made or is of a turn that still runs. Then the events
+are needed, so report it before you update to the release that deletes them.
+
+After the update the control plane makes the logs of earlier turns again, in the
+background. They then have two values that were left out: the model that a Codex
+subagent was started with, and the id of a message that Claude Code wrote itself. Until
+that is done, the command counts these logs as still to be made.
 
 ### The control plane decides whether a turn is tried again
 

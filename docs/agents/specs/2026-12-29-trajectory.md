@@ -291,7 +291,7 @@ Each step is one or a few pull requests, and leaves the product working. Until s
 3. **From events to records**, as described above. New turns have both. The resource reports become notes and spans of processes, and a worker converts finished turns, one attempt at a time.
 4. **Readers move**, one at a time: resources and the admin pages, statistics and usage, then the page and the stream with the web app, then context, commands and files, which link to the page's steps. Each pull request compares old and new answers over the recorded turns and lists every figure that changes, with the reason.
 5. **Hosts write records**, one runtime at a time. What the control plane acts on gets its own requests. Runners that still send events are drained first.
-6. **The old tables and the converter go.** Before that, `python -m cloud_agent.deployment.check_trajectories` makes the log of every attempt again from its events and reports, and compares each span with the stored one: its times, state, facts and texts. It also names each event that leaves no record.
+6. **The old tables and the converter go.** Before that, `python -m cloud_agent.deployment.check_trajectories` makes the log of every attempt again from its events and reports, and compares each span with the stored one: its times, state, facts and texts. It also looks for each value of an event or a report in the log, without the rules that the log is made by, and names the fields whose values are in no record.
 
 ## Decisions
 
