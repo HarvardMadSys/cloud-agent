@@ -10,7 +10,7 @@ from tests.unit.test_agent_runner import _Control
 from tests.unit.test_turn_stream_endings import _relay
 
 from cloud_agent_host.error_pages import without_page
-from cloud_agent_host.runtimes import cut_by_runner
+from cloud_agent_host.normalized_event import cut_by_runner
 from cloud_agent_host.runtimes.acp.failures import grok_error
 from cloud_agent_shared.secret_redaction import SecretRedactor
 

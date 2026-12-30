@@ -15,7 +15,7 @@ from tests.support.services import use_services
 from tests.support.usage import FakeUsageSums, reported_run
 
 from cloud_agent.api import admin_overview
-from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
+from cloud_agent.domain.usage_sums import UsageQueryUnavailable, UsageSelection
 from cloud_agent.usage.admin_usage import ranked_breakdown
 
 ADMIN = {"Authorization": "Bearer test-overview-admin"}

@@ -22,7 +22,7 @@ from tests.support.event_uploads import event_json
 from tests.unit.test_event_sender import _control, _Plane
 
 from cloud_agent.schemas.events import WorkerEventRequest
-from cloud_agent_host.runtimes import NormalizedEvent
+from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_shared.event_payloads import (
     FLATTENING_NOTICE,
     MAX_EVENT_PAYLOAD_BYTES,

@@ -11,6 +11,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_WORKDIR,
     ChatSandboxSpec,
 )
+from cloud_agent_host.container.environment_process import ActionUser, EnvironmentProcess
 from cloud_agent_host.container.sandbox import (
     DownloadsRead,
     SandboxBackend,
@@ -135,8 +136,6 @@ class RetainedChatBackend(SandboxBackend):
         self, *, phase: str, script: str, env: dict[str, str]
     ) -> SandboxProcess:
         """Run an environment phase under its own non-root identity."""
-        from cloud_agent_host.environment_process import EnvironmentProcess
-
         return EnvironmentProcess(self, phase=phase, script=script, env=env)
 
     def spawn_terminal(self, spec: SandboxSpec, *, rows: int, cols: int) -> TerminalProcess:
@@ -145,8 +144,6 @@ class RetainedChatBackend(SandboxBackend):
             raise SandboxError("retained terminal must run in the chat workspace")
         user = None
         if "AGENT_ACTION_UID" in spec.env:
-            from cloud_agent_host.environment_process import ActionUser
-
             user = ActionUser(self, int(spec.env["AGENT_ACTION_UID"]))
         return self.manager.terminals.spawn(
             self.spec,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 from cloud_agent.domain.host_pool import (
     HOST_DISABLED,
@@ -12,7 +12,6 @@ from cloud_agent.domain.host_pool import (
     normalize_capabilities,
 )
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
-from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.hosts import (
     CHANGING_NODE_SQL,
@@ -26,13 +25,22 @@ if TYPE_CHECKING:
     from typing import Any
 
 
-class EnrollmentMixin(HostPoolBase, HostPoolRepository):
+class EnrollmentMixin(HostPoolBase):
     """Enroll, register and authenticate hosts."""
 
-    @override
     async def issue_enroll_token(
         self, *, token_hash: str, host: str, ttl_seconds: float, issued_by: str | None = None
     ) -> dict[str, Any]:
+        """Record a one-time enrollment token by hash and return its expiry.
+
+        Only the hash is stored. An operator who loses the token issues another
+        one; nobody — including anyone who can read this table — can recover
+        the value that was handed out.
+
+        ``host`` is the name this token may register, and it is stored in
+        clear: it is not a secret, it is the authenticated decision the token
+        carries. See :meth:`consume_enroll_token`.
+        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -47,8 +55,21 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
             )
         return {"expires_at": row["expires_at"], "created_at": row["created_at"]}
 
-    @override
     async def consume_enroll_token(self, *, token_hash: str, host: str) -> bool:
+        """Spend an enrollment token, exactly once and only under its own name.
+
+        Single-use is the UPDATE's own ``consumed_at IS NULL`` predicate rather
+        than a read followed by a write: two machines booting from the same
+        pasted token race here, and only one row update can win.
+
+        **The name is part of the predicate, not a check after the fact.**
+        ``register_host`` upserts, so registering under a live host's name
+        revokes that host's credential and resets its row to ``enrolling`` —
+        one typo during a setup takes a working machine out of the pool. The
+        name therefore comes from the token an admin issued rather than from
+        the machine presenting it. Because it is a predicate, a mismatch also
+        does not *spend* the token: the typo is retried, not re-issued.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             locked = await conn.fetchval(
                 "SELECT token_hash FROM agent_host_enroll_tokens "
@@ -71,15 +92,14 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
             )
         return consumed is not None
 
-    @override
     async def get_host(self, *, host: str) -> dict[str, Any] | None:
+        """Return one host row, without its credential hash."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"SELECT {HOST_COLUMNS} FROM agent_runner_hosts WHERE host = $1", host
             )
         return None if row is None else self._host_row_to_dict(row)
 
-    @override
     async def register_host(
         self,
         *,
@@ -92,6 +112,41 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
         runner_version: str | None = None,
         labels: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """Enrol a machine, or re-enrol one that was rebuilt.
+
+        Starts at ``enrolling``, not ``online``: registration proves somebody
+        held a valid enrollment token, not that the machine is up. The first
+        heartbeat is what says that, and it is one round trip away.
+
+        Re-enrollment resets ``slots_used`` to the number of attempts actually
+        running on this host rather than to zero. A machine that was rebuilt
+        mid-job has a stale counter, and zero would over-subscribe it while the
+        old attempts are still leased; counting is the only answer that is
+        right in both the rebuilt and the merely-re-registered case.
+
+        The upsert is what makes a rebuild possible, and it is also what makes
+        a mistyped name destructive — it revokes whatever credential the name
+        currently holds. It stays an upsert; what changed is who chooses the
+        name. :meth:`consume_enroll_token` will only spend a token under the
+        name an admin bound to it, so reaching this method under a live host's
+        name is an operator's decision rather than a machine's.
+
+        Re-enrollment also **rotates the capacity epoch and clears the stored
+        observation**. A rebuilt machine keeps its name, so nothing else
+        distinguishes the new box from the one it replaced; without the
+        rotation the admin chart would join the two machines' histories into
+        one line that no machine ever drew.
+
+        And it **ends the leases the replaced credential's machine holds**, in
+        the same transaction, as revoking a credential does
+        (:func:`~cloud_agent.storage._sql.hosts.end_host_leases`). The worker
+        tokens and residency credentials of its turns name no machine, and
+        the name stays enrolled, so without this the old machine kept its turns
+        alive, and minted fresh credentials for them, until each was cancelled.
+        Its groups stay bound to the name: the machine that holds it now may
+        be the same one, rebuilt in place, and a group it no longer has is
+        found missing when it is next used, as after any restart.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             # A host already here may be starting turns. Hold off claims and reservations, as a
             # removal does, or a claim could add an attempt that the locks below do not cover.
@@ -189,8 +244,15 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
                 await end_host_leases(conn, [host])
         return self._host_row_to_dict(row)
 
-    @override
     async def authenticate_host(self, *, host: str, credential_hash: str) -> dict[str, Any] | None:
+        """Return the host iff this credential is the one it currently holds.
+
+        Fails closed on every other reading: an unknown host, a revoked
+        credential (``credential_hash`` nulled), a superseded one, or a
+        disabled row all answer ``None``. Compared in SQL so a revocation that
+        commits mid-request is seen by the next call rather than by the next
+        restart.
+        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""

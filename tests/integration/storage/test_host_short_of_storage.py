@@ -90,7 +90,7 @@ async def test_the_reason_is_shown_until_a_beat_without_it(
     await enrol_host(job_store, "runner-a", RESTORE_HOST)
 
     async def shown() -> str | None:
-        (host,) = (await pool_snapshot(job_store.host_pool)).hosts
+        (host,) = (await pool_snapshot(job_store)).hosts
         return host.new_sandbox_error
 
     assert await shown() is None
@@ -165,7 +165,7 @@ async def _pool_member(db, store, hosts) -> CloudLabAutoscaler:
     ):
         await db.execute(statement)
     return CloudLabAutoscaler(
-        repository=store.compute_resources, host_pool=store.host_pool, expected_deployment_sha=""
+        repository=store.compute_resources, store=store, expected_deployment_sha=""
     )
 
 

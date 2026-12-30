@@ -17,6 +17,7 @@ from cloud_agent_host.container.sandbox import (
     build_backend_from_env,
 )
 from cloud_agent_host.control_plane_client import ControlPlane, _log_control_failure
+from cloud_agent_host.local_settings import host_setting, low_storage_error
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_DRAIN_S
 from cloud_agent_host.runtimes import get_runtime
@@ -32,7 +33,6 @@ from cloud_agent_host.service.host_runtime import (
     decode_turn,
     write_handover,
 )
-from cloud_agent_host.service.local_settings import _new_sandbox_storage_error, host_setting
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.service.runner_stop import drain_on_sigterm as _drain_on_sigterm
 from cloud_agent_host.service.runtime_qualification import VERDICT_KEY, adopt_verdict
@@ -168,6 +168,10 @@ def _turn_host_settings(raw: Any) -> dict[str, float]:
         for key, value in (reported_values(raw) or {}).items()
         if key in RUNNER_SETTING_KEYS and (value > 0 or HOST_SETTINGS_BY_KEY[key].minimum == 0)
     }
+
+
+def _new_sandbox_storage_error(job: ClaimedJob, settings: Mapping[str, float] | None) -> str | None:
+    return None if job.thread_sandbox else low_storage_error(settings)
 
 
 def _serve_turn(

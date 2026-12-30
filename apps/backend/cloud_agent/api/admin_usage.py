@@ -3,20 +3,19 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, HTTPException, Query, Request
 from pydantic import AwareDatetime  # noqa: TC002 — FastAPI resolves this at runtime.
 
 from cloud_agent.api._admin_router import admin_router
-from cloud_agent.api.deps import get_storage, require_store
+from cloud_agent.api.deps import get_required_storage
 from cloud_agent.api.owner_usage import usage_error
-from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.admin_queries import (
-    AdminUsageQueries,
+from cloud_agent.domain.usage_sums import (
     UsageQueryUnavailable,
     UsageSelection,
 )
+from cloud_agent.logging_utils import get_logger
 from cloud_agent.usage.admin_usage import (
     MAX_USAGE_RESPONSE_BYTES,
     AdminUsageAccount,
@@ -36,14 +35,9 @@ if TYPE_CHECKING:
     from datetime import date
 
     from cloud_agent.domain.usage_sums import AdminUsageBreakdown
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
-
-
-class _AdminUsageStorage(Protocol):
-    """The one projection this module's handlers reach the storage layer for."""
-
-    admin_usage: AdminUsageQueries
 
 
 _TOO_LARGE = "usage_query_too_large"
@@ -52,13 +46,6 @@ _SUPPORTED_QUERY_KEYS = frozenset({"since", "until", "user_id", "model", "runtim
 
 
 router = admin_router("/admin/agent/usage")
-
-
-def get_admin_usage_queries(
-    store: _AdminUsageStorage | None = Depends(get_storage),
-) -> AdminUsageQueries:
-    """Expose only the bounded aggregate projections to this route."""
-    return require_store(store).admin_usage
 
 
 @router.get("", response_model=AdminUsageResponse)
@@ -70,7 +57,7 @@ async def get_admin_usage(
     model: str | None = Query(None, max_length=256),
     runtime: str | None = Query(None, max_length=128),
     repo: str | None = Query(None, max_length=256),
-    queries: AdminUsageQueries = Depends(get_admin_usage_queries),
+    store: Storage = Depends(get_required_storage),
 ) -> AdminUsageResponse:
     """Sum the usage of runs created in ``[since, until)``."""
     # Dropping an unsupported filter would answer for a wider cohort than the one asked for.
@@ -87,7 +74,7 @@ async def get_admin_usage(
     since, until = window
 
     try:
-        usage = await queries.sums(
+        usage = await store.admin_usage.sums(
             UsageSelection(
                 since=since,
                 until=until,
@@ -111,13 +98,13 @@ async def get_admin_usage(
         by_model=ranked_breakdown(usage.by["model"]),
     )
     try:
-        await _add_accounts(response, queries)
+        await _add_accounts(response, store)
         # The relay records requests by account and model only: narrowed by agent
         # or repository, its record would answer for a wider selection.
         if runtime is None and repo is None:
             await _add_provided_cost(
                 response,
-                queries,
+                store,
                 days=window_days(since=since, until=until),
                 user_id=user_id,
                 model=model,
@@ -137,8 +124,8 @@ def _ranked_keys(ranked: AdminUsageBreakdown) -> list[str]:
     return [group.key for group in ranked.groups if group.key is not None]
 
 
-async def _add_accounts(response: AdminUsageResponse, queries: AdminUsageQueries) -> None:
-    states = await queries.account_states(_ranked_keys(response.by_user))
+async def _add_accounts(response: AdminUsageResponse, store: Storage) -> None:
+    states = await store.admin_usage.account_states(_ranked_keys(response.by_user))
     response.accounts = {
         account: AdminUsageAccount.model_validate({"status": status, "admission": admission})
         for account, (status, admission) in states.items()
@@ -147,13 +134,13 @@ async def _add_accounts(response: AdminUsageResponse, queries: AdminUsageQueries
 
 async def _add_provided_cost(
     response: AdminUsageResponse,
-    queries: AdminUsageQueries,
+    store: Storage,
     *,
     days: tuple[date, date],
     user_id: str | None,
     model: str | None,
 ) -> None:
-    rows = await queries.provided_cost(
+    rows = await store.admin_usage.provided_cost(
         first_day=days[0],
         last_day=days[1],
         user_id=user_id,
@@ -165,7 +152,7 @@ async def _add_provided_cost(
     # Whole UTC days before this window's: the previous window would share the day this one
     # starts in.
     before = days_before(first_day=days[0], last_day=days[1])
-    before_rows = await queries.provided_cost(
+    before_rows = await store.admin_usage.provided_cost(
         first_day=before[0],
         last_day=before[1],
         user_id=user_id,

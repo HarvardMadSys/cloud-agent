@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.storage import partial_storage
 from tests.unit.test_compute_autoscale import (
     NOW,
     HostPool,
@@ -22,7 +23,6 @@ from cloud_agent.application.compute_pool_failures import counted_failures, fail
 
 if TYPE_CHECKING:
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
-    from cloud_agent.ports.host_pool import HostPoolRepository
 
 pytestmark = pytest.mark.asyncio
 
@@ -61,7 +61,7 @@ async def _pass(repository: Repository, alert: AsyncMock, *, waiting: int = 0) -
     ]
     await CloudLabAutoscaler(
         repository=cast("ComputeResourceRepository", repository),
-        host_pool=cast("HostPoolRepository", HostPool(hosts=hosts, runnable=waiting)),
+        store=partial_storage(host_pool=HostPool(hosts=hosts, runnable=waiting)),
         expected_deployment_sha="deployment-sha",
         alert=alert,
     ).reconcile()

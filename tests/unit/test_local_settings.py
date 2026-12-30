@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from cloud_agent_host import session_lifecycle
-from cloud_agent_host.service import local_settings
+from cloud_agent_host import local_settings, session_lifecycle
+from cloud_agent_host.turn import turn_child
 
 _MIB = 1024 * 1024
 
@@ -136,12 +136,12 @@ def test_a_turns_storage_reserve_falls_back_to_the_hosts_own(monkeypatch, capsys
         local_settings, "new_sandbox_storage_error", lambda *, minimum_mib: seen.append(minimum_mib)
     )
     job = SimpleNamespace(thread_sandbox=None)
-    local_settings._new_sandbox_storage_error(job, {"storage_min_available_mib": 0})
-    local_settings._new_sandbox_storage_error(job, None)
+    turn_child._new_sandbox_storage_error(job, {"storage_min_available_mib": 0})
+    turn_child._new_sandbox_storage_error(job, None)
     monkeypatch.setenv("AGENT_STORAGE_MIN_AVAILABLE_MIB", "2048")
-    local_settings._new_sandbox_storage_error(job, {})
+    turn_child._new_sandbox_storage_error(job, {})
     monkeypatch.setenv("AGENT_STORAGE_MIN_AVAILABLE_MIB", "2G")
-    local_settings._new_sandbox_storage_error(job, {})
+    turn_child._new_sandbox_storage_error(job, {})
 
     assert seen == [0, 5120.0, 2048.0, 5120.0]
     assert (

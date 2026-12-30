@@ -31,7 +31,7 @@ from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.supervisor.sandbox_deletion_diagnostics import log_discard_refusal
-from cloud_agent_host.upload_import import forget_deleted_container_uploads
+from cloud_agent_host.upload_receipts import forget_deleted_container_uploads
 from cloud_agent_shared.log_context import carry
 from cloud_agent_shared.sandbox_archive_settings import GIB, MAX_DELETION_ARCHIVE_BYTES
 

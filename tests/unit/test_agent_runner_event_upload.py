@@ -24,7 +24,7 @@ from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fi
 )
 from tests.unit.test_secret_redaction import STRADDLED, held_pieces
 
-from cloud_agent_host import control_plane_client, question_change_signals, runtimes
+from cloud_agent_host import control_plane_client, normalized_event, question_change_signals
 from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
@@ -389,7 +389,7 @@ def test_event_upload_retries_only_what_a_replay_can_fix(monkeypatch, answers, o
         return httpx.Response(answer, json={"event_ids": [1]})
 
     control = _event_control(endpoint)
-    event = runtimes.NormalizedEvent("assistant", {"text": "hi"})
+    event = normalized_event.NormalizedEvent("assistant", {"text": "hi"})
     try:
         if outcome is None:
             control.append_event(event)
@@ -419,7 +419,7 @@ def test_event_upload_gives_up_inside_its_budget(monkeypatch):
     control = _event_control(endpoint)
     try:
         with pytest.raises(httpx.ConnectError):
-            control.append_event(runtimes.NormalizedEvent("assistant", {"text": "hi"}))
+            control.append_event(normalized_event.NormalizedEvent("assistant", {"text": "hi"}))
             control.flush()
     finally:
         control.close()
@@ -471,7 +471,7 @@ def _left_to_runner(event_type: str, field: str, limit: int, **payload: Any) -> 
             {
                 "kind": "event",
                 "event_type": event_type,
-                "payload": runtimes.cut_by_runner(sent, **{field: limit}),
+                "payload": normalized_event.cut_by_runner(sent, **{field: limit}),
             },
             {"kind": "result", "status": "completed", "exit_code": 0},
         ]
@@ -483,7 +483,7 @@ def _left_to_runner(event_type: str, field: str, limit: int, **payload: Any) -> 
             if event["event_type"] == event_type
             and event["payload"].get("phase") == payload.get("phase")
         ]
-        assert runtimes.TEXT_LIMITS not in event["payload"]
+        assert normalized_event.TEXT_LIMITS not in event["payload"]
         return event["payload"][field]
 
     return frames, kept, limit
@@ -540,7 +540,7 @@ _CUTS = {
         900,
     ),
     # A line the adapter did not recognize, as the sandbox manager sends it.
-    "raw line": _left_to_runner("raw", "text", runtimes.RAW_TEXT_CHARS, reason="not json"),
+    "raw line": _left_to_runner("raw", "text", normalized_event.RAW_TEXT_CHARS, reason="not json"),
     # A tool's output and a compaction's summary, as the drivers leave them
     # to the runner.
     "tool output": _left_to_runner("tool_result", "content", 4000, tool_use_id="t1"),

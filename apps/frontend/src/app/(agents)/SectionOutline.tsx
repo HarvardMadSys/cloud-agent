@@ -2,13 +2,13 @@
 
 import { useLayoutEffect } from 'react';
 import { useT } from '@/components/providers';
-import { ArchiveOutline } from '@/components/features/agents/sidebar/ArchiveOutline';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
 import { SETTINGS_PATHS, USAGE_PATH } from '@/lib/appPaths';
 import { SettingsPage } from '@/components/ui/SettingsPage';
 import { Button } from '@/components/ui/Button';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { DeferredAdminOutline } from './admin/DeferredAdminOutline';
+import { DeferredArchiveOutline } from './DeferredArchiveOutline';
 import { Waiting } from './OutlineWaiting';
 
 /** What a settings page's header says, and the action beside it where it has one. */
@@ -85,7 +85,7 @@ export function SectionOutline({ path }: { path: string }) {
   useLayoutEffect(() => {
     document.getElementById('agents-workspace')?.scrollTo({ top: 0 });
   }, []);
-  if (path === '/archived') return <ArchiveOutline />;
+  if (path === '/archived') return <DeferredArchiveOutline />;
   if (path === USAGE_PATH) return <SettingsOutline name={path} head={USAGE_HEAD} />;
   if (path in SETTINGS_HEADS) {
     const head = SETTINGS_HEADS[path as keyof typeof SETTINGS_HEADS];

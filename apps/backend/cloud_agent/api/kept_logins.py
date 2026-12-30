@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
@@ -44,19 +44,14 @@ from cloud_agent_shared.kept_logins import DIGEST_PATTERN, KEPT_LOGIN_MAX_CHARS,
 
 if TYPE_CHECKING:
     from cloud_agent.api._pre_task_sign_in import SignInBinding
-    from cloud_agent.ports.host_pool import HostPoolRepository
     from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger("cloud_agent.app")
 
 #: How long a request waits for the sandbox of a sign-in that is over to go; it goes on without.
 _REMOVAL_WAIT_S = 10.0
-
-
-class _Storage(Protocol):
-    subscription_logins: SubscriptionLoginRepository
-    host_pool: HostPoolRepository
 
 
 class _WorkerKeptLoginRoute(HostBodyLimitRoute, SensitiveRoute):
@@ -145,7 +140,7 @@ async def worker_keep_login(
     job_id: str,
     body: WorkerKeepLoginRequest,
     authorization: str | None = Header(None),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerKeepLoginResponse:
     """Keep a chat's changed login for its owner, unless a newer one is kept.
 
@@ -179,7 +174,7 @@ async def worker_keep_login(
 @router.get("", response_model=KeptSignInList)
 async def list_kept_sign_ins(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> KeptSignInList:
     """The agents whose sign-in this deployment keeps for the owner."""
     kept = await owner_kept_logins(require_store(store), user_id=user["user_id"])
@@ -190,7 +185,7 @@ async def list_kept_sign_ins(
 async def forget_kept_sign_in(
     runtime: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Forget the owner's kept sign-in to ``runtime``; chats holding it drop it at their next start."""
     if keepable_vendor(runtime) is None:
@@ -217,7 +212,7 @@ def _another_host_may_start(exc: SandboxManagerError) -> bool:
 
 
 async def _start_on_a_host(
-    storage: _Storage, *, runtime: str, slot_id: str, rows: int, cols: int
+    storage: Storage, *, runtime: str, slot_id: str, rows: int, cols: int
 ) -> tuple[SandboxManagerClient, dict[str, Any]]:
     """Start a sign-in on the best host with a slot free that can: its manager and the session."""
     hosts, pinned, selected_versions, _ = await storage.host_pool.runner_pool()
@@ -295,7 +290,7 @@ async def start_pre_task_sign_in(
     runtime: str,
     body: PreTaskSignInCreateRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> PreTaskSignInSessionResponse:
     """Start a disposable CLI sign-in container so the owner can connect before sending a task.
 
@@ -396,7 +391,7 @@ async def complete_pre_task_sign_in(
     runtime: str,
     session_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> PreTaskSignInCompleteResponse:
     """Store the finished sign-in encrypted for future chats, then remove its sandbox.
 
@@ -446,7 +441,7 @@ async def cancel_pre_task_sign_in(
     runtime: str,
     session_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Cancel and destroy a disposable pre-task sign-in session."""
     binding = PRE_TASK_SIGN_INS.cancel(

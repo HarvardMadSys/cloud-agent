@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import uvicorn
 from tests.support.process_backend import ProcessBackend
+from tests.support.storage import partial_storage
 from tests.unit.test_deploy_readiness import DEPLOYMENT_SHA, _host, _Store
 from tests.unit.test_sandbox_manager_routes import _Supervisor
 
@@ -76,7 +77,10 @@ async def _check(store: _Store, answers: dict[str, str | None] | None = None):
 
     kwargs = {} if answers is None else {"sandbox_manager_probe": probe}
     return await shared_live_readiness(
-        store, not_before=STARTED, expected_deployment_sha=DEPLOYMENT_SHA, **kwargs
+        partial_storage(host_pool=store),
+        not_before=STARTED,
+        expected_deployment_sha=DEPLOYMENT_SHA,
+        **kwargs,
     )
 
 
@@ -199,7 +203,7 @@ async def test_a_host_that_appears_during_the_probes_has_to_prove_the_target() -
         store.rows.append(_host(datetime.now(UTC), host="own", capabilities=[]))
 
     verdict = await shared_live_readiness(
-        store,
+        partial_storage(host_pool=store),
         not_before=STARTED,
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=probe,
@@ -217,7 +221,7 @@ async def test_a_managed_host_that_comes_online_during_the_probes_is_named_as_su
         store.rows.append(_managed("late"))
 
     verdict = await shared_live_readiness(
-        store,
+        partial_storage(host_pool=store),
         not_before=STARTED,
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=probe,

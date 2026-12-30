@@ -6,7 +6,8 @@ import queue
 import time
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.bounded_output import pump_process, utf8_tail
+from cloud_agent_host.bounded_output import utf8_tail
+from cloud_agent_host.container.process_output import pump_process
 from cloud_agent_host.container.sandbox import SandboxError, SandboxSpec
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.refused_call import Refused

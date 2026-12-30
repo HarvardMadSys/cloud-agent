@@ -411,22 +411,22 @@ class _Files:
 def _upload_receipts(tmp_path, monkeypatch):
     monkeypatch.delenv("AGENT_UPLOAD_RECEIPT_DIR", raising=False)
     monkeypatch.setattr(
-        "cloud_agent_host.upload_import.credential_path", lambda: tmp_path / "host.json"
+        "cloud_agent_host.upload_receipts.credential_path", lambda: tmp_path / "host.json"
     )
 
 
 def test_upload_receipt_directory_can_be_shared_without_host_credential(tmp_path, monkeypatch):
-    from cloud_agent_host import upload_import
+    from cloud_agent_host import upload_receipts
 
     shared = tmp_path / "shared-upload-receipts"
     monkeypatch.setenv("AGENT_UPLOAD_RECEIPT_DIR", str(shared))
     monkeypatch.setattr(
-        upload_import,
+        upload_receipts,
         "credential_path",
         lambda: pytest.fail("the dedicated receipt path must not read the host credential path"),
     )
 
-    assert {path.parent for path in upload_import._paths("sandbox")} == {shared}
+    assert {path.parent for path in upload_receipts.receipt_paths("sandbox")} == {shared}
 
 
 @pytest.mark.parametrize(
@@ -442,7 +442,7 @@ def test_uploads_are_fetched_only_when_the_container_needs_them(
     fresh: bool, thread: int, turn: int, expected: bool
 ) -> None:
     """Re-fetching every turn would move the conversation's bytes for nothing."""
-    from cloud_agent_host.upload_import import import_uploads as _import_uploads
+    from cloud_agent_host.turn.upload_import import import_uploads as _import_uploads
 
     control = _Control([("a.txt", b"x"), ("b.txt", b"y")])
     files = _Files()
@@ -477,7 +477,7 @@ def test_the_imported_archive_is_written_outside_the_worktree() -> None:
     """The one invariant that keeps an upload out of the user's own diff."""
     from types import SimpleNamespace
 
-    from cloud_agent_host.upload_import import import_uploads as _import_uploads
+    from cloud_agent_host.turn.upload_import import import_uploads as _import_uploads
 
     files = _Files()
     _import_uploads(
@@ -496,7 +496,7 @@ def test_the_imported_archive_is_written_outside_the_worktree() -> None:
 def test_retained_upload_import_transfers_only_new_or_replaced_bodies():
     from types import SimpleNamespace
 
-    from cloud_agent_host.upload_import import import_uploads
+    from cloud_agent_host.turn.upload_import import import_uploads
 
     control = _Control([(f"{i}.txt", b"x" * 1024) for i in range(199)])
     files = _Files()
@@ -528,7 +528,7 @@ def test_retained_upload_import_transfers_only_new_or_replaced_bodies():
 def test_cumulative_deltas_still_obey_the_full_archive_limit(monkeypatch):
     from types import SimpleNamespace
 
-    from cloud_agent_host import upload_import as upload_import_module
+    from cloud_agent_host.turn import upload_import as upload_import_module
 
     content = b"x" * (6 * 1024)
     control = _Control([("a.bin", content)])
@@ -559,7 +559,7 @@ def test_cumulative_deltas_still_obey_the_full_archive_limit(monkeypatch):
 def test_interrupted_import_retries_without_requiring_new_turn_uploads():
     from types import SimpleNamespace
 
-    from cloud_agent_host.upload_import import import_uploads
+    from cloud_agent_host.turn.upload_import import import_uploads
 
     control = _Control([("a.txt", b"old")])
     files = _Files()
@@ -620,7 +620,7 @@ with tempfile.TemporaryFile() as archive:
 def test_a_sibling_overwrite_is_restored_even_without_new_uploads(tmp_path):
     from types import SimpleNamespace
 
-    from cloud_agent_host.upload_import import import_uploads
+    from cloud_agent_host.turn.upload_import import import_uploads
 
     original = _Control([("shared.txt", b"original")])
     sibling = _Control([("shared.txt", b"original"), ("shared.txt", b"sibling")])
@@ -658,11 +658,8 @@ def test_a_sibling_overwrite_is_restored_even_without_new_uploads(tmp_path):
 def test_deleted_container_forgets_only_its_upload_receipt(tmp_path):
     from types import SimpleNamespace
 
-    from cloud_agent_host.upload_import import (
-        _paths,
-        forget_deleted_container_uploads,
-        import_uploads,
-    )
+    from cloud_agent_host.turn.upload_import import import_uploads
+    from cloud_agent_host.upload_receipts import forget_deleted_container_uploads, receipt_paths
 
     files = _Files()
 
@@ -679,8 +676,8 @@ def test_deleted_container_forgets_only_its_upload_receipt(tmp_path):
     assert import_for("deleted") == 1
     assert import_for("retained") == 1
     root = tmp_path / "upload-receipts"
-    deleted = set(_paths("deleted"))
-    retained = set(_paths("retained"))
+    deleted = set(receipt_paths("deleted"))
+    retained = set(receipt_paths("retained"))
     assert set(root.iterdir()) == deleted | retained
 
     forget_deleted_container_uploads("deleted")
@@ -691,9 +688,9 @@ def test_deleted_container_forgets_only_its_upload_receipt(tmp_path):
 
 
 def test_upload_receipt_cleanup_retries_a_failed_directory_sync(tmp_path, monkeypatch):
-    from cloud_agent_host import upload_import
+    from cloud_agent_host import upload_receipts
 
-    path, lock_path = upload_import._paths("deleted")
+    path, lock_path = upload_receipts.receipt_paths("deleted")
     path.parent.mkdir(parents=True)
     path.write_text("{}")
     lock_path.touch()
@@ -705,14 +702,14 @@ def test_upload_receipt_cleanup_retries_a_failed_directory_sync(tmp_path, monkey
         if syncs == 1:
             raise OSError("directory sync failed")
 
-    monkeypatch.setattr(upload_import.os, "fsync", fsync)
+    monkeypatch.setattr(upload_receipts.os, "fsync", fsync)
 
     with pytest.raises(OSError, match="directory sync"):
-        upload_import.forget_deleted_container_uploads("deleted")
+        upload_receipts.forget_deleted_container_uploads("deleted")
 
     assert not path.exists()
     assert not lock_path.exists()
-    upload_import.forget_deleted_container_uploads("deleted")
+    upload_receipts.forget_deleted_container_uploads("deleted")
     assert syncs == 2
     assert not path.exists()
     assert not lock_path.exists()

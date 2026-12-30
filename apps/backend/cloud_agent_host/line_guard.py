@@ -15,7 +15,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.harness_event import HarnessEvent
-from cloud_agent_host.runtimes import RAW, raw_payload
+from cloud_agent_host.normalized_event import RAW, raw_payload
 
 if TYPE_CHECKING:
     from collections.abc import Callable

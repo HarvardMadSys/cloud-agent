@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.storage import partial_storage
 from tests.unit.test_turn_ending_rules import _RETRIES
 
 from cloud_agent.accounts.directory import OwnerDirectoryError
@@ -380,7 +381,9 @@ async def _asked(
     turn: WaitingTurn | None, owners: Any | None = None, *, state: str = "queued"
 ) -> TurnWait | None:
     pool: Any = SimpleNamespace(waiting_turn=AsyncMock(return_value=turn))
-    return await answer.turn_wait(pool, owners or _Owners(), job_id="job", state=state)
+    return await answer.turn_wait(
+        partial_storage(host_pool=pool), owners or _Owners(), job_id="job", state=state
+    )
 
 
 async def test_an_empty_signing_key_comes_before_everything(monkeypatch):
@@ -393,7 +396,12 @@ async def test_an_empty_signing_key_comes_before_everything(monkeypatch):
 @pytest.mark.parametrize("state", ["succeeded", "failed", "cancelled"])
 async def test_nothing_is_read_of_a_turn_that_ended(state: str):
     pool: Any = SimpleNamespace(waiting_turn=AsyncMock())
-    assert await answer.turn_wait(pool, _Owners(), job_id="job", state=state) is None
+    assert (
+        await answer.turn_wait(
+            partial_storage(host_pool=pool), _Owners(), job_id="job", state=state
+        )
+        is None
+    )
     pool.waiting_turn.assert_not_awaited()
 
 
@@ -430,10 +438,15 @@ async def test_a_read_that_fails_leaves_the_cause_unknown(monkeypatch, fails: st
         raise AssertionError
 
     pool: Any = SimpleNamespace(waiting_turn=waiting_turn)
-    assert await answer.turn_wait(pool, _Owners(), job_id="job", state="queued") == TurnWait(
-        "unknown"
+    assert await answer.turn_wait(
+        partial_storage(host_pool=pool), _Owners(), job_id="job", state="queued"
+    ) == TurnWait("unknown")
+    assert (
+        await answer.turn_wait(
+            partial_storage(host_pool=pool), _Owners(), job_id="job", state="running"
+        )
+        is None
     )
-    assert await answer.turn_wait(pool, _Owners(), job_id="job", state="running") is None
 
 
 def test_the_page_has_words_for_every_reason_that_a_turn_is_given_back_for():

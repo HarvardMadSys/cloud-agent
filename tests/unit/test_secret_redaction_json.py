@@ -18,7 +18,8 @@ import pytest
 from tests.unit.test_launch_secret_masking import _control, _Plane
 from tests.unit.test_secret_redaction import _OriginalRedactor
 
-from cloud_agent_host.runtimes import ClaudeCodeRuntime, NormalizedEvent
+from cloud_agent_host.normalized_event import NormalizedEvent
+from cloud_agent_host.runtimes import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.codex.session import _raw_row
 from cloud_agent_shared.event_payloads import TRUNCATION_NOTICE
 from cloud_agent_shared.secret_redaction import MIN_SECRET_CHARS, SecretRedactor, secret_patterns

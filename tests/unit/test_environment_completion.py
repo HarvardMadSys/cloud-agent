@@ -21,12 +21,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from cloud_agent_host import environment_process
 from cloud_agent_host.bounded_output import OUTPUT_QUEUE_ITEMS, OutputPump, TextTail
+from cloud_agent_host.container import environment_process
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost, SandboxNotRunning
+from cloud_agent_host.container.environment_process import EnvironmentProcess
 from cloud_agent_host.container.sandbox import SandboxError, _PopenProcess
 from cloud_agent_host.environment_preparation import run_step
-from cloud_agent_host.environment_process import EnvironmentProcess
 
 #: What a guest wait exits with when no receipt came (``environment_process._WAIT``).
 NOT_YET = 3
