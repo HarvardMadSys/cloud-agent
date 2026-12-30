@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-30 05:30+0000\n"
+"POT-Creation-Date: 2026-12-28 06:48+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -639,8 +639,8 @@ msgid ""
 "One way to sign in to an account: an email, a login name, a phone number "
 "or a link to the deployment's sign-in provider. An identifier belongs to "
 "one account, and an account has at most one of each kind. `owner_proven` "
-"is false for a provider link a model setup made, until the owner signs in"
-" with it (added in `0203_linked_model_accounts.py`)."
+"is false for a provider link a model setup made, until the owner signs in "
+"with it (added in `0203_linked_model_accounts.py`)."
 msgstr ""
 "登录某个账号的一种方式：邮箱、登录名、手机号，或者与部署的登录服务商的关联。一个标识只属于一个账号，每个账号每种方式最多一个。服务商关联由模型设置建立时，`owner_proven`"
 " 为 false，直到所有者用它登录（在 `0203_linked_model_accounts.py` 中添加）。"
@@ -741,11 +741,9 @@ msgstr ""
 
 #: ../developer/database-schema.md
 msgid ""
-"One revocation, suspension or deletion whose running work must be "
-"stopped, at the account version it produced. Kept after it completes. "
-"`reported_at` (`0190_termination_reported.py`) is when the operator was "
-"last told that it stays open."
-msgstr "一次需要停止正在运行的工作的撤销、停用或删除，连同它产生的账号版本号。完成后仍然保留。`reported_at`（`0190_termination_reported.py`）是上次告知运维人员该记录仍未关闭的时间。"
+"One revocation, suspension or deletion whose running work must be stopped, at the account version it produced. Kept after it completes. `reported_at` (`0190_termination_reported.py`) is when the operator was last told that it stays open."
+msgstr ""
+"一次需要停止正在运行的工作的撤销、停用或删除，连同它产生的账号版本号。完成后仍然保留。`reported_at`（`0190_termination_reported.py`）是上次告知运维人员该记录仍未关闭的时间。"
 
 #: ../developer/database-schema.md
 msgid "`agent_local_setup`"
@@ -1003,24 +1001,8 @@ msgid "`agent_attempts`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid ""
-"One run of a turn on one host: the worker holding its lease, "
-"`lease_generation` and `lease_expires_at`, the context it ran with, the "
-"control plane's release when the attempt was claimed (`deployment_sha`), "
-"and how it ended: `finished`, `superseded` once its lease lapsed, or "
-"`aborted` before the agent started, with the reason in `release_reason`. "
-"An attempt aborted before `0193_release_reason.py`, or by an older "
-"control plane after it, has it only in its `attempt_aborted` event. "
-"`log_version` says which version of the event reader made its log in "
-"`agent_records`; the worker makes an older one again."
-msgstr ""
-"一轮在一台主机上的一次运行：持有租约的 worker、`lease_generation` 和 "
-"`lease_expires_at`、运行时的上下文、该 attempt "
-"被认领时控制平面的版本（`deployment_sha`），以及结束方式：正常结束为 `finished`；租约失效后为 "
-"`superseded`；agent 启动之前就中止的为 `aborted`，原因记在 `release_reason` 中。在 "
-"`0193_release_reason.py` 之前中止的 attempt，以及在它之后由旧版控制平面中止的 attempt，原因只在各自的 "
-"`attempt_aborted` 事件里。`log_version` 说明 `agent_records` "
-"中的日志由事件读取器的哪个版本生成，版本较旧的会由后台任务重新生成。"
+msgid "One run of a turn on one host: the worker holding its lease, `lease_generation` and `lease_expires_at`, the context it ran with, the control plane's release when the attempt was claimed (`deployment_sha`), and how it ended: `finished`, `superseded` once its lease lapsed, or `aborted` before the agent started, with the reason in `release_reason`. An attempt aborted before `0193_release_reason.py`, or by an older control plane after it, has it only in its `attempt_aborted` event. `log_version` says which version of the event reader made its log in `agent_records`; the worker makes an older one again. `uploads` (added in `0210_host_records.py`) counts what a host uploaded of the log it writes itself. It is empty where the log is made from events, and the worker makes only those logs again."
+msgstr "一轮在一台主机上的一次运行：持有租约的 worker、`lease_generation` 和 `lease_expires_at`、运行时的上下文、该 attempt 被认领时控制平面的版本（`deployment_sha`），以及结束方式：正常结束为 `finished`；租约失效后为 `superseded`；agent 启动之前就中止的为 `aborted`，原因记在 `release_reason` 中。在 `0193_release_reason.py` 之前中止的 attempt，以及在它之后由旧版控制平面中止的 attempt，原因只在各自的 `attempt_aborted` 事件里。`log_version` 说明 `agent_records` 中的日志由事件读取器的哪个版本生成，版本较旧的会由后台任务重新生成。`uploads`（在 `0210_host_records.py` 中加入）是主机上传它自己所写日志的次数。日志由事件生成的 attempt，这一列为空；后台任务只重新生成这类日志。"
 
 #: ../developer/database-schema.md
 msgid "`agent_job_events`"
@@ -1044,11 +1026,8 @@ msgid "`agent_thread_messages`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid ""
-"One message of the transcript: a turn's prompt, an assistant answer "
-"mirrored from its event, or a message sent into a running turn "
-"(`mid_turn`). Append-only."
-msgstr "对话记录中的一条消息：一轮的提示词、从事件镜像而来的助手回答，或者发进正在运行的轮次的消息（`mid_turn`）。只允许追加。"
+msgid "One message of the transcript: a turn's prompt, an assistant answer copied from the turn's log, or a message sent into a running turn (`mid_turn`). `source_attempt_id` and `source_span` (added in `0210_host_records.py`) name the span an answer was copied from, and `source_event_id` the event where a host uploaded events. Append-only."
+msgstr "对话记录中的一条消息：一轮的提示词、从轮次的日志复制来的助手回答，或者发进正在运行的轮次的消息（`mid_turn`）。`source_attempt_id` 和 `source_span`（在 `0210_host_records.py` 中加入）指出回答复制自哪个 span；主机上传的是事件时，由 `source_event_id` 指出事件。只允许追加。"
 
 #: ../developer/database-schema.md
 msgid ""
@@ -1181,7 +1160,7 @@ msgid ""
 " tab whose cursor is older reloads."
 msgstr "某个所有者的标记上次清理到的事务 id。游标比它更旧的标签页会重新加载。"
 
-#: ../developer/database-schema.md:273
+#: ../developer/database-schema.md:274
 msgid "What attempts record"
 msgstr "attempt 记录的内容"
 
@@ -1197,7 +1176,7 @@ msgid ""
 msgstr ""
 "属于某个 attempt 的行记录了它测到了什么、它的 agent 被告知了什么、它获准做什么，并随 attempt 一起删除。沙箱事件是主机上报的、`agent_sandbox_events` 中的一行 `incident.*`；对话下一轮的提示词会把 agent 还不知道的沙箱事件告诉它。`incident.files_restored` 行不是事件：所有者恢复文件时由控制平面写入，这样组里的每个 agent 都以同样的方式得到告知。"
 
-#: ../developer/database-schema.md:283
+#: ../developer/database-schema.md:286
 msgid ""
 "What an agent does has its times from one clock per turn, so they can be "
 "compared to each other: an event of the agent has `occurred_at`, and a "
@@ -1212,37 +1191,21 @@ msgstr ""
 "`duration_ms`。平台自己写入的事件使用写入者自己的时间。时间为空表示未知，`0192_trajectory_times.py` "
 "之前运行的所有轮次都是如此。来自两台机器的时间能对得多准，取决于这两台机器的时钟。"
 
-#: ../developer/database-schema.md:290
-msgid ""
-"An attempt's trajectory is a log of records and the spans they add up to."
-" The log is the source: a span is written in the transaction that stores "
-"its records, by the rules in `cloud_agent_shared/trajectory/spans.py`, "
-"and can be made again from them. Both are written in the transaction that"
-" stores the attempt's events in `agent_job_events`, or its resource "
-"report in the three tables below. An attempt whose log would lack "
-"something has none while it runs. Once it is over, a worker makes the log"
-" that it lacks from those tables."
-msgstr ""
-"一次 attempt 的轨迹由记录（record）组成的日志和这些记录合成的 span 构成。日志是数据来源：span 按 "
-"`cloud_agent_shared/trajectory/spans.py` "
-"中的规则，在保存其记录的同一个事务中写入，也可以由这些记录重新生成。两张表都在把 attempt 的事件存入 "
-"`agent_job_events`（或把它的资源报告存入下面三张表）的同一个事务中写入。如果日志会缺少内容，该 attempt "
-"在运行期间就没有日志；它结束之后，后台任务会根据那些表补上所缺的日志。"
+#: ../developer/database-schema.md
+msgid "An attempt's trajectory is a log of records and the spans they add up to. The log is the source: a span is written in the transaction that stores its records, by the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from them. Both are written in the transaction that stores the attempt's events in `agent_job_events`, or its resource report in the three tables below. An attempt whose log would lack something has none while it runs. Once it is over, a worker makes the log that it lacks from those tables."
+msgstr "一次 attempt 的轨迹由记录（record）组成的日志和这些记录合成的 span 构成。日志是数据来源：span 按 `cloud_agent_shared/trajectory/spans.py` 中的规则，在保存其记录的同一个事务中写入，也可以由这些记录重新生成。两张表都在把 attempt 的事件存入 `agent_job_events`（或把它的资源报告存入下面三张表）的同一个事务中写入。如果日志会缺少内容，该 attempt 在运行期间就没有日志；它结束之后，后台任务会根据那些表补上所缺的日志。"
+
+#: ../developer/database-schema.md
+msgid "The control plane also takes a log that the host itself writes, as records. Then no row goes to `agent_job_events` or to the three tables below. The hosts of this release upload events."
+msgstr "控制平面也接收主机自己写好的、由记录组成的日志。这时不会向 `agent_job_events` 或下面三张表写入行。本版本的主机上传的是事件。"
 
 #: ../developer/database-schema.md
 msgid "`agent_records`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid ""
-"One record of an attempt's log: that a span opened, grew, was noted on or"
-" ended (`record`), the span's number (`no`), when (`at`) and the rest of "
-"what the record says (`value`). `seq` counts an attempt's records from 1 "
-"without gaps. Append-only."
-msgstr ""
-"attempt 日志中的一条记录：某个 span 开始、增长、补充信息或结束（`record`）、该 span "
-"的编号（`no`）、发生的时间（`at`），以及记录的其余内容（`value`）。`seq` 从 1 开始为一次 attempt "
-"的记录连续编号。只追加。"
+msgid "One record of an attempt's log: that a span opened, grew, was noted on or ended (`record`), the span's number (`no`), when (`at`) and the rest of what the record says (`value`). `seq` counts an attempt's records from 1 without gaps. Append-only."
+msgstr "attempt 日志中的一条记录：某个 span 开始、增长、补充信息或结束（`record`）、该 span 的编号（`no`）、发生的时间（`at`），以及记录的其余内容（`value`）。`seq` 从 1 开始为一次 attempt 的记录连续编号。只追加。"
 
 #: ../developer/database-schema.md
 msgid "`0194_trajectory.py`"
@@ -1253,35 +1216,8 @@ msgid "`agent_spans`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid ""
-"What the records of one span add up to: one answer, text, tool call, "
-"request or process of an attempt, with its kind, name, times, state and "
-"facts. `opened` and `ended` name its records in the log, which has its "
-"text. How long its input and output are stands beside them, in characters"
-" and in estimated tokens."
-msgstr ""
-"一个 span 的各条记录合成的结果：attempt "
-"中的一次回答、一段文本、一次工具调用、一次请求或一个进程，包括它的类型、名称、时间、状态和各项事实（fact）。`opened` 和 "
-"`ended` 指出它在日志中的记录，其文本保存在日志中。旁边还记着它的输入和输出有多长，以字符数和估算的 token 数表示。"
-
-#: ../developer/database-schema.md
-msgid "`agent_attempt_totals`"
-msgstr ""
-
-#: ../developer/database-schema.md
-msgid ""
-"What the spans of an attempt that is over add up to: its tool calls, "
-"times and reported tokens, how many model requests its agents made and "
-"how large they were, and the estimated tokens of its texts by category. "
-"An attempt without a row is added up as it is read, with the same result."
-msgstr ""
-"一次已经结束的 attempt 的各个 span 的合计：工具调用、时间和报告的 "
-"token，它的智能体发出了多少次模型请求、这些请求有多大，以及它的文本按类别估算的 token 数。没有对应行的 attempt "
-"在读取时求和，结果相同。"
-
-#: ../developer/database-schema.md
-msgid "`0202_attempt_totals.py`"
-msgstr ""
+msgid "What the records of one span add up to: one answer, text, tool call, request or process of an attempt, with its kind, name, times, state and facts. `opened` and `ended` name its records in the log, which has its text. How long its input and output are stands beside them, in characters and in estimated tokens."
+msgstr "一个 span 的各条记录合成的结果：attempt 中的一次回答、一段文本、一次工具调用、一次请求或一个进程，包括它的类型、名称、时间、状态和各项事实（fact）。`opened` 和 `ended` 指出它在日志中的记录，其文本保存在日志中。旁边还记着它的输入和输出有多长，以字符数和估算的 token 数表示。"
 
 #: ../developer/database-schema.md
 msgid "`agent_attempt_resources`"
@@ -1322,9 +1258,7 @@ msgid "`agent_attempt_context_profiles`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid ""
-"An attempt's context use as earlier releases added it up. No longer read "
-"or written."
+msgid "An attempt's context use as earlier releases added it up. No longer read or written."
 msgstr "较早版本对一次 attempt 的上下文使用情况所做的汇总。不再读取，也不再写入。"
 
 #: ../developer/database-schema.md
@@ -1332,10 +1266,20 @@ msgid "`agent_attempt_thread_stats`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid ""
-"An attempt's token counts and times as earlier releases added them up. No"
-" longer read or written."
+msgid "An attempt's token counts and times as earlier releases added them up. No longer read or written."
 msgstr "较早版本对一次 attempt 的 token 计数和时间所做的汇总。不再读取，也不再写入。"
+
+#: ../developer/database-schema.md
+msgid "`agent_attempt_totals`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid "What the spans of an attempt that is over add up to: its tool calls, times and reported tokens, how many model requests its agents made and how large they were, and the estimated tokens of its texts by category. An attempt without a row is added up as it is read, with the same result."
+msgstr "一次已经结束的 attempt 的各个 span 的合计：工具调用、时间和报告的 token，它的智能体发出了多少次模型请求、这些请求有多大，以及它的文本按类别估算的 token 数。没有对应行的 attempt 在读取时求和，结果相同。"
+
+#: ../developer/database-schema.md
+msgid "`0202_attempt_totals.py`"
+msgstr ""
 
 #: ../developer/database-schema.md
 msgid "`agent_attempt_incident_marks`"
@@ -1369,11 +1313,11 @@ msgid ""
 "limits on searches at once and per minute, and is deleted a minute later."
 msgstr "一个仍然有效的 attempt 获准发起的一次内置网页搜索调用。它不保存查询内容；它计入部署固定的并发搜索数和每分钟搜索数上限，一分钟后删除。"
 
-#: ../developer/database-schema.md:312
+#: ../developer/database-schema.md:297
 msgid "Sandbox groups"
 msgstr "沙箱组"
 
-#: ../developer/database-schema.md:314
+#: ../developer/database-schema.md:299
 msgid ""
 "A sandbox group is one retained container and its workspace on one host, "
 "shared by the conversations that are its members: the chat that created "
@@ -1454,8 +1398,8 @@ msgid ""
 "the one that reverses it, and what changed. Written before the host is "
 "asked, so a row without `finished_at` is a restore that goes on or whose "
 "answer never came. The next run or restore that reaches the host closes "
-"it: with the error `not_done` when the host did not do it, which hides it"
-" from the chat, or `unknown` when the host cannot tell."
+"it: with the error `not_done` when the host did not do it, which hides it "
+"from the chat, or `unknown` when the host cannot tell."
 msgstr ""
 "一次把沙箱组的文件恢复到较早状态的请求：恢复到的已保存状态、可以撤销它的状态，以及改动的内容。在询问主机之前写入，因此没有 "
 "`finished_at` 的行表示恢复仍在进行，或始终没有收到答复。下一次到达主机的运行或恢复会结束这样的行：主机没有执行过时，错误为 "
@@ -1493,11 +1437,11 @@ msgid ""
 " a host being released, and when it was removed."
 msgstr "一项授权：允许移除已迁走的组留在待释放主机上的容器，并记录移除的时间。"
 
-#: ../developer/database-schema.md:337
+#: ../developer/database-schema.md:322
 msgid "Hosts"
 msgstr "主机"
 
-#: ../developer/database-schema.md:339
+#: ../developer/database-schema.md:324
 msgid ""
 "A host is a machine that runs the sandbox manager. It enrolls with a "
 "single-use token, and the control plane keeps only the hash of the "
@@ -1525,15 +1469,17 @@ msgid ""
 "`draining`, `offline` or `disabled`), the hash of its credential, its "
 "slots, capacity and reported settings, the settings saved for it with the"
 " revision that counts their changes, when each of its loops last "
-"succeeded (`host_loops`, `0197_host_loops.py`), its drain fence, the "
-"server node it runs on, and the lifecycle archive namespace named by the "
-"first lifecycle request granted to it since enrolling, the only one its "
-"credential may then use (the SHA-256 digest of its Compose project name, "
-"which is not secret)."
+"succeeded (`host_loops`, `0197_host_loops.py`), its drain fence, the server node it "
+"runs on, and the lifecycle archive namespace named by the first lifecycle"
+" request granted to it since enrolling, the only one its credential may "
+"then use (the SHA-256 digest of its Compose project name, which is not "
+"secret)."
 msgstr ""
-"一台主机，以注册名为键：`status`（`enrolling`、`online`、`draining`、`offline` 或 "
-"`disabled`）、凭据的哈希、槽位、容量和上报的设置、为它保存的设置及记录其变更次数的修订号、各循环最近一次成功的时间（`host_loops`，`0197_host_loops.py`）、排空栅栏、它所在的服务器节点，以及它自注册以来第一个获准的生命周期请求所指明的生命周期归档命名空间——此后它的凭据只能使用这一个命名空间（即它的"
-" Compose 项目名的 SHA-256 摘要，这个名称并不保密）。"
+"一台主机，以注册名为键：`status`（`enrolling`、`online`、`draining`、`offl"
+"ine` 或 `disabled`）、凭据的哈希、槽位、容量和上报的设置、为它保存的设置及"
+"记录其变更次数的修订号、各循环最近一次成功的时间（`host_loops`，`0197_host_loops.py`）、排空栅栏、它所在的服务器节点，以及它自注册以来第一"
+"个获准的生命周期请求所指明的生命周期归档命名空间——此后它的凭据只能使用这"
+"一个命名空间（即它的 Compose 项目名的 SHA-256 摘要，这个名称并不保密）。"
 
 #: ../developer/database-schema.md
 msgid "`baseline/hosts.py`"
@@ -1552,8 +1498,10 @@ msgid ""
 "defaults, and the archive settings have their own. The archive's access "
 "key is encrypted under the settings root key."
 msgstr ""
-"整个主机群的策略：新对话被固定到的主机（如果有）、运行时版本，以及主机、归档和服务器的默认设置，其中包括所有机器登录所用的 SSH "
-"密钥。一个修订号记录主机默认设置和新对话所用主机的变更次数，另一个记录服务器默认设置的变更次数，归档设置有自己的修订号。归档的访问密钥用设置根密钥加密。"
+"整个主机群的策略：新对话被固定到的主机（如果有）、运行时版本，以及主机、归"
+"档和服务器的默认设置，其中包括所有机器登录所用的 SSH 密钥。一个修订号记录主"
+"机默认设置和新对话所用主机的变更次数，另一个记录服务器默认设置的变更次数，"
+"归档设置有自己的修订号。归档的访问密钥用设置根密钥加密。"
 
 #: ../developer/database-schema.md
 msgid "`agent_host_enroll_tokens`"
@@ -1601,11 +1549,11 @@ msgid ""
 "Kept 24 hours."
 msgstr "一台主机某一分钟的 CPU 和内存数据，供管理后台的容量图表使用。保留 24 小时。"
 
-#: ../developer/database-schema.md:358
+#: ../developer/database-schema.md:343
 msgid "Managed servers"
 msgstr "托管的服务器"
 
-#: ../developer/database-schema.md:360
+#: ../developer/database-schema.md:345
 msgid ""
 "The control plane provisions servers at a provider such as CloudLab, or "
 "attaches existing machines over SSH, and deploys hosts onto them "
@@ -1733,11 +1681,11 @@ msgid ""
 "`released`."
 msgstr "自动扩缩容器创建的一台服务器，从 `provisioning` 直到 `released`。"
 
-#: ../developer/database-schema.md:381
+#: ../developer/database-schema.md:366
 msgid "Environments"
 msgstr "环境"
 
-#: ../developer/database-schema.md:383
+#: ../developer/database-schema.md:368
 msgid ""
 "An environment is what a sandbox starts from: setup and start scripts, "
 "saved actions, variables and Secrets ([operations](operations.md"
@@ -1861,11 +1809,11 @@ msgstr ""
 msgid "The environment an owner's new tasks in a repository use, or none."
 msgstr "所有者在某个仓库中新建任务时使用的环境，或者不使用环境。"
 
-#: ../developer/database-schema.md:407
+#: ../developer/database-schema.md:392
 msgid "Source control"
 msgstr "源代码管理"
 
-#: ../developer/database-schema.md:409
+#: ../developer/database-schema.md:394
 msgid ""
 "An owner connects GitHub through the deployment's GitHub App, and GitLab "
 "with OAuth. Each token pair is encrypted and refreshed under a lease and "
@@ -1909,11 +1857,11 @@ msgstr ""
 msgid "An owner's GitLab connection: the GitLab user and its token pair."
 msgstr "所有者的 GitLab 连接：GitLab 用户及其令牌对。"
 
-#: ../developer/database-schema.md:422
+#: ../developer/database-schema.md:407
 msgid "Owner SSH servers"
 msgstr "所有者的 SSH 服务器"
 
-#: ../developer/database-schema.md:424
+#: ../developer/database-schema.md:409
 msgid ""
 "An owner registers SSH servers and turns them on per chat "
 "([operations](operations.md#ssh-servers)). The platform generates each "
@@ -1959,11 +1907,11 @@ msgid ""
 " row, and a Fork copies its source's rows."
 msgstr "所有者的某台 SSH 服务器在某个对话中是否开启。关闭时保留这一行，Fork 会复制源对话的这些行。"
 
-#: ../developer/database-schema.md:436
+#: ../developer/database-schema.md:421
 msgid "MCP servers"
 msgstr "MCP 服务器"
 
-#: ../developer/database-schema.md:438
+#: ../developer/database-schema.md:423
 msgid ""
 "An owner connects MCP servers, remote or started in the sandbox, and "
 "chooses per conversation which ones its turns may use and how "
@@ -2036,14 +1984,14 @@ msgstr ""
 #: ../developer/database-schema.md
 msgid ""
 "The cached MCP registry directory that Admin settings name, refreshed "
-"hourly by default and saved only if that address did not change meanwhile"
-" and no newer scan saved first: when, from which registry and under which"
-" settings revision it was saved. Its servers are the rows of "
+"hourly by default and saved only if that address did not change "
+"meanwhile and no newer scan saved first: when, from which registry and "
+"under which settings revision it was saved. Its servers are the rows of "
 "`agent_mcp_catalog_entries`."
 msgstr ""
 "Admin 设置中指定的 MCP "
-"注册表目录的缓存，默认每小时刷新一次，并且只有在此期间注册表地址未变、也没有更新的扫描先保存时才会保存：记录它保存的时间、来源注册表和设置版本。目录中的服务器是"
-" `agent_mcp_catalog_entries` 的各行。"
+"注册表目录的缓存，默认每小时刷新一次，并且只有在此期间注册表地址未变、也没有更新的扫描先保存时才会保存：记录它保存的时间、来源注册表和设置版本。目录中的服务器是 "
+"`agent_mcp_catalog_entries` 的各行。"
 
 #: ../developer/database-schema.md
 msgid "`agent_mcp_catalog_entries`"
@@ -2059,11 +2007,11 @@ msgstr "缓存的 MCP 目录中的一个服务器，按它在目录中的位置�
 msgid "`0150_mcp_catalog_entry_rows.py`"
 msgstr ""
 
-#: ../developer/database-schema.md:456
+#: ../developer/database-schema.md:441
 msgid "Model connections"
 msgstr "模型连接"
 
-#: ../developer/database-schema.md:458
+#: ../developer/database-schema.md:443
 msgid ""
 "Owners connect their own model endpoints ([AGENTS.md §7](../../AGENTS.md"
 "#owner-model-connections)), and a deployment can offer provided models to"
@@ -2129,11 +2077,11 @@ msgstr ""
 msgid ""
 "The random handle that stands for one owner at a provider that makes "
 "accounts: made on the owner's first one-click setup and sent unchanged "
-"after, so the provider comes back to the account it made. `claimed_until`"
-" is the owner's setup claim, which keeps two setups at once from each "
-"being issued a key. Where the provider also signs people in, "
-"`identity_key` is the account there that the handle stands for, and "
-"`connection_id` the connection the last setup saved (both added in "
+"after, so the provider comes back to the account it made. `claimed_until` "
+"is the owner's setup claim, which keeps two setups at once from each being"
+" issued a key. Where the provider also signs people in, `identity_key` is "
+"the account there that the handle stands for, and `connection_id` the "
+"connection the last setup saved (both added in "
 "`0203_linked_model_accounts.py`)."
 msgstr ""
 "在会自己创建账号的服务商那里代表某个所有者的随机 "
@@ -2238,11 +2186,11 @@ msgid ""
 "tokens."
 msgstr "某个所有者在一个 UTC 日内对某个部署提供的模型的用量：请求数、费用和 token 数。"
 
-#: ../developer/database-schema.md:484
+#: ../developer/database-schema.md:470
 msgid "Memory and skills"
 msgstr "记忆与技能"
 
-#: ../developer/database-schema.md:486
+#: ../developer/database-schema.md:472
 msgid ""
 "Agents and owners save memories for later turns, and an owner keeps a "
 "personal library of skills that turns can use."
@@ -2326,11 +2274,11 @@ msgid ""
 "skills it ran with."
 msgstr "所有者个人技能库中的一项技能，可以是新建的、上传的或从 GitHub 导入的。删除技能是软删除；每一轮都保留自己运行时所用技能的副本。"
 
-#: ../developer/database-schema.md:496
+#: ../developer/database-schema.md:482
 msgid "Settings and the admin trail"
 msgstr "设置与管理审计记录"
 
-#: ../developer/database-schema.md:498
+#: ../developer/database-schema.md:484
 msgid ""
 "Admin settings are one row that every listener reads again when its "
 "`revision` moves ([operations](operations.md#admin-settings)). The audit "
@@ -2448,11 +2396,11 @@ msgid ""
 "cursor starts again from a new snapshot."
 msgstr "变化游标能够续读的最小事务 id；更旧的游标要从一份新快照重新开始。"
 
-#: ../developer/database-schema.md:517
+#: ../developer/database-schema.md:503
 msgid "Operation profiling"
 msgstr "操作性能剖析"
 
-#: ../developer/database-schema.md:519
+#: ../developer/database-schema.md:505
 msgid ""
 "Profiling is off unless an administrator starts a run ([Shared operation "
 "profiling](code-structure.md#shared-operation-profiling)). A run selects "
@@ -2509,11 +2457,11 @@ msgid ""
 "count never scans the records."
 msgstr "某次运行在 64 个分片之一中的记录数，由触发器维护，计数时无需扫描记录本身。"
 
-#: ../developer/database-schema.md:534
+#: ../developer/database-schema.md:520
 msgid "Change the schema"
 msgstr "修改 schema"
 
-#: ../developer/database-schema.md:536
+#: ../developer/database-schema.md:522
 msgid ""
 "Add a revision to `apps/backend/migrations/versions/`, named "
 "`NNNN_<what_it_does>.py` with the next unused number, whose "
@@ -2527,14 +2475,14 @@ msgstr ""
 "head。不要修改基线或它的各个部分：已经运行过它们的数据库不会再运行一次。迁移链只有一个 "
 "head，编号也不重复（`tests/unit/test_migration_hygiene.py`）。"
 
-#: ../developer/database-schema.md:541
+#: ../developer/database-schema.md:527
 msgid ""
 "Write the SQL out with `op.execute`, and give the revision a docstring "
 "that records the design: what it adds and why, what it refuses, and what "
 "it does to existing rows."
 msgstr "用 `op.execute` 写出 SQL，并给修订写一段记录设计的 docstring：添加了什么、为什么添加，拒绝什么，以及对已有的行做了什么。"
 
-#: ../developer/database-schema.md:544
+#: ../developer/database-schema.md:530
 msgid ""
 "Make the database refuse the rows its readers cannot handle: a CHECK for "
 "a vocabulary, a composite foreign key for a pair that must belong "
@@ -2544,7 +2492,7 @@ msgstr ""
 "让数据库拒绝读取方处理不了的行：取值范围用 CHECK，必须属于同一对象的一对列用复合外键，每行都有的值用 `NOT "
 "NULL`。只靠存储代码维护的规则，只要漏掉一次检查，就会出现一行没有任何代码能读懂的数据。"
 
-#: ../developer/database-schema.md:548
+#: ../developer/database-schema.md:534
 msgid ""
 "Keep the migration compatible with the control plane it upgrades under. "
 "`deploy/control-plane/deploy.sh` migrates before it replaces the API, so "
@@ -2564,18 +2512,24 @@ msgid ""
 "locks a table, and `RESET lock_timeout` after it, or the limit stays for "
 "the revisions that follow."
 msgstr ""
-"让迁移与升级时正在运行的控制平面保持兼容。`deploy/control-plane/deploy.sh` 先迁移、再替换 "
-"API，所以在替换之前，运行中的版本要在新 schema 上继续提供服务。做不到这一点的迁移要在[升级说明](upgrade-"
-"notes.md)中写明，并在停止所有写入方之后执行（[运维](operations.md#applying-migrations-that-"
-"are-not-backwards-compatible)）。在运行中的版本会写入的表上建索引时，要在 autocommit 块中使用 "
-"`CREATE INDEX CONCURRENTLY`，先删掉上次中断留下的残余，并对每个索引使用 `IF "
-"EXISTS`，这样再次运行迁移就能把它完成。如果迁移会修改、删除或引用已有的表，或者不带 `CONCURRENTLY` "
-"地更改它的索引或触发器，请以 `SET LOCAL lock_timeout = '5s'` "
-"开头：迁移等待锁时，之后对该表的所有写入都会排在它后面。这个设置随事务一起结束，所以在 autocommit 块之后要再次设置。在这样的块里 "
-"`SET LOCAL` 不起作用：请在块中会锁表的语句之前运行 `SET lock_timeout = '5s'`，并在它之后运行 `RESET "
+"让迁移与升级时正在运行的控制平面保持兼容。`deploy/control-p"
+"lane/deploy.sh` 先迁移、再替换 API，所以在替换之前，运行"
+"中的版本要在新 schema 上继续提供服务。做不到这一点的迁移要在[升级说"
+"明](upgrade-notes.md)中写明，并在停止所有写入方之后执行（"
+"[运维](operations.md#applying-migrations"
+"-that-are-not-backwards-compatible)）。在"
+"运行中的版本会写入的表上建索引时，要在 autocommit 块中使用 `C"
+"REATE INDEX CONCURRENTLY`，先删掉上次中断留下的残余"
+"，并对每个索引使用 `IF EXISTS`，这样再次运行迁移就能把它完成。如"
+"果迁移会修改、删除或引用已有的表，或者不带 `CONCURRENTLY` 地"
+"更改它的索引或触发器，请以 `SET LOCAL lock_timeout "
+"= '5s'` 开头：迁移等待锁时，之后对该表的所有写入都会排在它后面。这个"
+"设置随事务一起结束，所以在 autocommit 块之后要再次设置。在这样的"
+"块里 `SET LOCAL` 不起作用：请在块中会锁表的语句之前运行 `SE"
+"T lock_timeout = '5s'`，并在它之后运行 `RESET "
 "lock_timeout`，否则这个限制会留给后面的迁移。"
 
-#: ../developer/database-schema.md:565
+#: ../developer/database-schema.md:551
 msgid ""
 "Name a new table's owner column `user_id`, so erasure finds its rows, or "
 "reference the owner's rows with a foreign key that is `NOT NULL`. "
@@ -2592,11 +2546,10 @@ msgstr ""
 "会失败。为新表写好读取它的代码，并在本页为它加一行；删除表时也要删掉对应的行。如果有表没有任何 Python "
 "代码读取，或者本页没有列出某张表及创建它的文件，`tests/unit/test_migration_hygiene.py` 都会失败。"
 
-#: ../developer/database-schema.md:573
+#: ../developer/database-schema.md:559
 msgid ""
 "Record the change in the [upgrade notes](upgrade-notes.md), and run `make"
 " test-db-local` ([Database tests](development.md#database-tests))."
 msgstr ""
 "在[升级说明](upgrade-notes.md)中记下这次改动，并运行 `make test-db-"
 "local`（[数据库测试](development.md#database-tests)）。"
-

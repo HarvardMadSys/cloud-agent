@@ -238,6 +238,7 @@ function autoscaling(over: Partial<CloudLabAutoscalingSnapshot> = {}): CloudLabA
         latest_acquire_message: 'Host is ready.',
       },
     ],
+    observed_at: '2026-10-10T12:00:00Z',
     profile_reservations: [
       {
         deployment_profile: 'profile-a',

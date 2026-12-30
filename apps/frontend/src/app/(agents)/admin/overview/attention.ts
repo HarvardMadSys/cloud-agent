@@ -4,7 +4,7 @@
 import type { AdminAuditLogResponse } from '@/lib/api/admin';
 import type { AdminOverview, AdminSecurityChecks, SecurityCheck } from '@/lib/api/adminOverview';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
-import type { ComputeOperation } from '@/lib/api/compute';
+import type { CloudLabAutoscalingSnapshot, ComputeOperation } from '@/lib/api/compute';
 import type { AdminQueueStatus } from '@/lib/api/queueStatus';
 
 import { adminSandboxHref } from '../adminLinks';
@@ -14,7 +14,7 @@ import { number } from '../shared';
 import { namesOf, type AttentionItem } from './attentionItem';
 import { AUDIT_HREF, failedTurnsHref, PENDING_HREF, spanSince } from './present';
 import { checkRow, settingHref } from './security';
-import { serverItems } from './serverAttention';
+import { poolItems, serverItems } from './serverAttention';
 import type { OverviewServers } from './servers';
 
 /** What each answer the lines are made from holds; null while it is unread. */
@@ -23,6 +23,7 @@ export interface AttentionReads {
   overview: AdminOverview | null;
   servers: OverviewServers | null;
   operations: ComputeOperation[] | null;
+  pool: CloudLabAutoscalingSnapshot | null;
   security: AdminSecurityChecks | null;
   settings: AgentAdminSettings | null;
   audit: Pick<AdminAuditLogResponse, 'write_failures'> | null;
@@ -211,10 +212,12 @@ const SERIOUS = { info: 0, error: 1, warning: 2 };
  * for an answer, then what is broken, then what will be.
  */
 export function attentionItems(read: AttentionReads, now: number = Date.now()): AttentionItem[] {
-  const { queue, overview, servers, security, settings, audit } = read;
+  const { queue, overview, servers, pool, security, settings, audit } = read;
+  const operations = read.operations ?? [];
   const items = [
     ...(overview ? waitingItems(overview, now) : []),
-    ...(servers ? serverItems(servers, read.operations ?? [], now) : []),
+    ...(servers ? serverItems(servers, { operations, pool, now }) : []),
+    ...(pool ? poolItems(pool, servers, { operations, now }) : []),
     ...(overview ? failedItems(overview, servers) : []),
     ...(security ? securityItems(security, now) : []),
     ...(settings ? setupItems(settings, queue) : []),

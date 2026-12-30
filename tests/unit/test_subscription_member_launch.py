@@ -6,7 +6,7 @@ import hashlib
 import os
 import subprocess
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from pydantic import ValidationError
@@ -46,6 +46,9 @@ from cloud_agent_shared.subscriptions import (
     SUBSCRIPTION_VENDORS,
     subscription_runtime,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 _THREAD = "athr_1"
 _KEY = hashlib.sha256(_THREAD.encode()).hexdigest()
@@ -383,9 +386,13 @@ def test_a_sign_in_terminal_runs_the_cli_login_as_the_member(runtime, home, logi
         # sets the chat's marker: none here, where nothing is kept.
         assert command[:2] == ["/bin/sh", "-c"]
         assert command[3:6] == ["sh", f"{login_dir}/.kept-login", ""]
-        assert command[6:] == argv
+        login_command = command[6:]
         kept = sign_in_spec({"PATH": "/usr/bin"}, sign_in.model_copy(update={"keep": True}))
-        assert kept.argv[-len(argv) - 1 :] == ["new", *argv]
+        assert kept.argv[-len(login_command) - 1 :] == ["new", *login_command]
+        if vendor.login_signs_out:
+            assert login_command[3:7] == ["sh", login_dir, "auth.json", vendor.home_env]
+            login_command = login_command[7:]
+        assert login_command == argv
     else:
         assert command == argv
     assert spec.env["HOME"] == "/home/agent-member-3"
@@ -408,6 +415,67 @@ def test_a_sign_in_terminal_runs_the_cli_login_as_the_member(runtime, home, logi
     expected.add(SIGN_IN_ENV)
     # Nothing of the host's environment but the language: no credential at all.
     assert set(spec.env) == expected
+
+
+#: As ``codex login`` does (0.174.0, 0.180.0): it signs out of the login it finds first, link and
+#: all, and revokes it; then it waits for its owner, and writes the new login where the link led.
+_CODEX_LOGIN = """#!/bin/sh
+if test -e "$CODEX_HOME/auth.json"; then echo revoked >> "$REVOKED"; fi
+rm -f "$CODEX_HOME/auth.json"
+test -z "$GIVEN_UP" || exit 1
+echo '{"tokens": "new"}' > "$CODEX_HOME/auth.json"
+"""
+
+
+def _codex_sign_in(tmp_path: Path, *, given_up: bool = False) -> tuple[int, Path, Path]:
+    """Run a whole Codex sign-in, its member's dirs under ``tmp_path``: exit code, home, login dir."""
+    binary = tmp_path / "bin" / "codex"
+    binary.parent.mkdir(exist_ok=True)
+    binary.write_text(_CODEX_LOGIN)
+    binary.chmod(0o755)
+    sign_in = TerminalSignIn(
+        runtime_id="codex", runtime_version=None, slot_id=3, thread_id=_THREAD, keep=True
+    )
+    spec = sign_in_spec({}, sign_in)
+    home = tmp_path / spec.env["CODEX_HOME"].lstrip("/")
+    login = tmp_path / member_login_dir(3, _THREAD).lstrip("/")
+    home.mkdir(parents=True, exist_ok=True)
+
+    def here(value: str) -> str:
+        return value.replace("/agent-state", f"{tmp_path}/agent-state").replace(
+            "/run/agent-members", f"{tmp_path}/run/agent-members"
+        )
+
+    env = {name: here(value) for name, value in spec.env.items()}
+    env |= {"PATH": f"{binary.parent}:{os.environ['PATH']}", "REVOKED": str(tmp_path / "revoked")}
+    env["GIVEN_UP"] = "1" if given_up else ""
+    done = subprocess.run([here(arg) for arg in spec.argv], env=env, check=False)
+    return done.returncode, home, login
+
+
+def test_a_codex_sign_in_is_kept_where_the_chats_link_leads(tmp_path) -> None:
+    for _ in range(2):
+        code, home, login = _codex_sign_in(tmp_path)
+        assert code == 0
+        assert os.readlink(home / "auth.json") == str(login / "auth.json")
+        assert (home / "auth.json").read_text() == '{"tokens": "new"}\n'
+        assert (login / "auth.json").stat().st_mode & 0o777 == 0o600
+        assert sorted(path.name for path in login.iterdir()) == [".kept-login", "auth.json"]
+        assert (login / ".kept-login").read_text() == "new"
+    # Not even a second sign-in revokes the first: the owner's other chats may still run on it.
+    assert not (tmp_path / "revoked").exists()
+
+
+def test_a_codex_sign_in_given_up_leaves_the_login_as_it_was(tmp_path) -> None:
+    _, home, login = _codex_sign_in(tmp_path)
+    (login / "auth.json").write_text("the login before")
+    (login / ".kept-login").write_text("its marker")
+    code, _, _ = _codex_sign_in(tmp_path, given_up=True)
+    assert code == 1
+    assert (home / "auth.json").read_text() == "the login before"
+    assert (login / ".kept-login").read_text() == "its marker"
+    assert sorted(path.name for path in login.iterdir()) == [".kept-login", "auth.json"]
+    assert not (tmp_path / "revoked").exists()
 
 
 def test_a_sign_in_terminal_runs_nothing_else() -> None:

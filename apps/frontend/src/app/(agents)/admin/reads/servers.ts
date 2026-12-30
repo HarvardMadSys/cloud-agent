@@ -11,6 +11,7 @@ import {
   getComputeProviders,
   getComputeServers,
   getRetirementImpact,
+  type CloudLabAutoscalingSnapshot,
 } from '@/lib/api/compute';
 
 import { adminKept } from '../adminKept';
@@ -31,7 +32,16 @@ export const computeProviders = adminKept('providers', () => getComputeProviders
 export const computeConnections = adminKept('connections', (signal) =>
   getComputeConnections(signal),
 );
-export const autoScaling = adminKept('auto-scaling', (signal) => getCloudLabAutoscaling(signal));
+/** The pool, and when its answer came, on the monotonic clock. */
+export type PoolAnswer = CloudLabAutoscalingSnapshot & { readAtMs: number };
+/** Every answer about the pool that is shown goes through this, a change's too. */
+export const answeredNow = (pool: CloudLabAutoscalingSnapshot): PoolAnswer => ({
+  ...pool,
+  readAtMs: monotonicNow(),
+});
+export const autoScaling = adminKept('auto-scaling', async (signal) =>
+  answeredNow(await getCloudLabAutoscaling(signal)),
+);
 export const computeOperations = adminKept('operations', () => getComputeOperations());
 /** One host's load over time. The last argument is its enrollment, which has a curve of its own. */
 export const capacityHistory = adminKept(

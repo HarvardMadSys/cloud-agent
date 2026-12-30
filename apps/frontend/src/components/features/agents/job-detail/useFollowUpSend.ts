@@ -17,7 +17,7 @@ import {
   watchPullRequestRequestId,
 } from '../conversation/watchPullRequest';
 import { isGoalRevisionConflict, writeGoal } from '../goal/goalApi';
-import type { GoalCommandControls } from '../goal/useGoalCommand';
+import type { GoalCommandControls } from '@/components/features/agents/composer/useGoalCommand';
 import type { AgentJob } from '../types';
 import {
   recoveryRequestId,

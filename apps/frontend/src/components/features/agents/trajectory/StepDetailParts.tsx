@@ -8,6 +8,7 @@ import { flushSync } from 'react-dom';
 import toast from 'react-hot-toast';
 
 import { useT } from '@/components/providers';
+import { buttonClass } from '@/components/ui/Button';
 import { About } from '@/components/ui/About';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { TabStrip } from '@/components/ui/TabStrip';
@@ -162,7 +163,7 @@ export function CopyTextButton({
       onCopy={(copied) => {
         if (!copied) toast.error(t('stepDetails.copyFailed', { what: what.toLowerCase() }));
       }}
-      className="ui-button ui-button-secondary ui-button-compact"
+      className={buttonClass('secondary', 'compact')}
     />
   );
 }

@@ -33,14 +33,14 @@ function listUnder(): string | null {
  * the history, so that Back closes it; another one in the same drawer takes that entry over, and
  * closing it on the page goes back past it.
  *
- * `about` names the one thing, if any, that a link held the list to. No control of the page can
- * choose it again, so giving it up adds an entry too, and Back returns to it.
+ * `about` names the things, if any, that a link held the list to. No control of the page can choose
+ * one again, so giving one up adds an entry too, and Back returns to it.
  */
 export function useQueryFilters<F>(
   read: (query: string) => F,
   write: (filters: F) => string | null,
   drawer?: (filters: F) => string | null,
-  about?: (filters: F) => string | null,
+  about?: (filters: F) => string[],
 ): [F, Dispatch<SetStateAction<F>>] {
   const query = useSearchParams()?.toString() ?? '';
   const [filters, setFilters] = useState(() => read(query));
@@ -76,7 +76,7 @@ export function useQueryFilters<F>(
       under.current = null;
       setLeaving(true);
       window.history.back();
-    } else if (list === null && about?.(read(seen.current)) && !about(filters)) {
+    } else if (list === null && about && about(filters).length < about(read(seen.current)).length) {
       window.history.pushState(null, '', address);
     } else {
       under.current = opened.current === null ? null : list;

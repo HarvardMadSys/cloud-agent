@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 
 import { About } from '@/components/ui/About';
 import { buttonClass } from '@/components/ui/Button';
@@ -14,13 +14,15 @@ import type { CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 import { LiveText } from '@/lib/liveClock';
 
 import { ReadNotice } from '../ReadNotice';
+import type { PoolAnswer } from '../reads/servers';
 import { serverHref } from '../serverName';
-import { ago, number, Time } from '../shared';
+import { number, Time } from '../shared';
 import type { PartRead } from '../useAdminRead';
 import { Cooldown, SERVER_TURNS } from './autoscaling-ui';
 import {
   failedServers,
   lastDecision,
+  lastLookNow,
   memberNotes,
   memberState,
   memberTurns,
@@ -29,35 +31,47 @@ import {
   poolServers,
   poolState,
   serversByState,
+  stoppedByFailures,
   turnsTogether,
   type PoolServer,
 } from './autoscalingWords';
 import { AUTOSCALING_SETTINGS } from './ComputeCredentials';
+import { TryAutoscalingAgain } from './TryAutoscalingAgain';
 
 const TURNS_AT_ONCE = `What its servers run together now. One that is not ready, does not report or has no confirmed limit is not counted. ${SERVER_TURNS}`;
+
+/** The read of the pool, and the two ways to a newer answer. */
+export interface PoolRead extends PartRead<PoolAnswer> {
+  /** Takes the answer of a change. */
+  replace: (pool: PoolAnswer) => void;
+  /** Reads again. */
+  retry: () => void;
+}
 
 /**
  * What auto-scaling does and why, the servers it added, and what it gave up on. What it is set to
  * is in its settings.
  */
 export function AutoscalingDrawer({
-  read: { data: pool, error },
+  read: { data: pool, error, replace, retry },
   names,
+  returnFocus,
   onClose,
 }: {
-  read: PartRead<CloudLabAutoscalingSnapshot>;
+  read: PoolRead;
   /** The names of the servers, also of removed ones, by their id. */
   names: Map<string, string>;
+  /** The button that opens it, also when the page's address did. */
+  returnFocus?: RefObject<HTMLElement>;
   onClose: () => void;
 }) {
-  const observed = pool?.runtime.observed_at;
   return (
     <Drawer
       title="Auto-scaling"
       description={
         pool && (
-          <Time value={observed} fallback="Not observed yet">
-            Observed <LiveText read={() => ago(observed)} />
+          <Time value={pool.runtime.observed_at} fallback="Not observed yet">
+            Observed <LiveText read={() => lastLookNow(pool)} />
           </Time>
         )
       }
@@ -66,18 +80,29 @@ export function AutoscalingDrawer({
           Settings
         </Link>
       }
+      returnFocus={returnFocus}
       onClose={onClose}
       lang="en"
     >
       <div className="flex flex-col gap-6">
         <ReadNotice error={error} stale={pool !== null} />
-        {pool && <Pool pool={pool} names={names} />}
+        {pool && <Pool pool={pool} names={names} onPool={replace} onAnswered={retry} />}
       </div>
     </Drawer>
   );
 }
 
-function Pool({ pool, names }: { pool: CloudLabAutoscalingSnapshot; names: Map<string, string> }) {
+function Pool({
+  pool,
+  names,
+  onPool,
+  onAnswered,
+}: {
+  pool: CloudLabAutoscalingSnapshot;
+  names: Map<string, string>;
+  onPool: PoolRead['replace'];
+  onAnswered: () => void;
+}) {
   const { policy, runtime } = pool;
   const { tone, state, why } = poolState(pool);
   const reasons = poolReasons(pool);
@@ -98,6 +123,7 @@ function Pool({ pool, names }: { pool: CloudLabAutoscalingSnapshot; names: Map<s
             {reason}
           </p>
         ))}
+        <TryAutoscalingAgain pool={pool} onPool={onPool} onAnswered={onAnswered} />
       </div>
       <Facts look="drawer" label="Now">
         <Fact label="Servers">{serversByState(servers)}</Fact>
@@ -146,7 +172,7 @@ function Under({ value }: { value: string }) {
 function Failures({ pool }: { pool: CloudLabAutoscalingSnapshot }) {
   const { count, unplaced, reason, failed_at: at } = failedServers(pool);
   // Once they have stopped the pool, its own sentence says why the last one failed.
-  const said = pool.policy.enabled && pool.runtime.blocker_code === 'failed_servers';
+  const said = stoppedByFailures(pool);
   return (
     <>
       {count > 0 && (

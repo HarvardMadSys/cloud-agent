@@ -235,7 +235,7 @@ PostgreSQL 16 on a shared machine, with 5.8 million events against 2.6 million s
 
 ## From events to records
 
-`EventReader` (`cloud_agent/domain/trajectory_events.py`) makes the records that a host would have written, from the events it stored. It serves until hosts write records, and for the turns from before that.
+`EventReader` (`cloud_agent_shared/trajectory/events/reader.py`) makes the records that a host would have written, from the events it stored. It serves until hosts write records, and for the turns from before that.
 
 - **One reader serves every runtime.** Two short stages before it put the lines that hosts stored as they came, Codex's notifications and the bridge's lines of OpenCode and Kilo, into the words of the other events.
 - **It keeps no state of its own.** What is open, and which answer a block is part of, it reads from the spans. So a turn read upload by upload has the same log as one read whole, and a restart loses nothing.

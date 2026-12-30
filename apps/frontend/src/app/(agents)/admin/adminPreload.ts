@@ -18,7 +18,7 @@ import {
 } from './reads/servers';
 import { providedConnections } from './reads/models';
 import { adminGrants, administrators, adminTokens } from './reads/security';
-import { configuration, RECENT_SAVES, recentSaves } from './reads/settings';
+import { configuration, RECENT_RECORDS, recentSaves } from './reads/settings';
 import { startups } from './reads/startups';
 import { teams } from './reads/teams';
 import { accountMail, people, signupDomains } from './reads/users';
@@ -65,7 +65,7 @@ const PRELOADS: Preload[] = [
   (account) => databaseTables.preload(account),
   (account) => databaseBackup.preload(account),
   (account) => configuration.preload(account),
-  (account) => recentSaves.preload(account, RECENT_SAVES, null),
+  (account) => recentSaves.preload(account, RECENT_RECORDS, null),
   (account) => administrators.preload(account),
   (account) => adminGrants.preload(account),
   (account) => adminTokens.preload(account),

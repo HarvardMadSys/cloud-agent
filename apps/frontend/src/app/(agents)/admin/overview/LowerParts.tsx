@@ -2,13 +2,12 @@
 
 import { useEffect } from 'react';
 
-import type { HostSettingDefinition } from '@/lib/api/admin';
 import { browserSetting } from '@/lib/storedSetting';
 
-import type { RecordNames } from '../audit/recordNames';
 import { LeasesEnding } from './LeasesEnding';
 import { MOST_USERS, MostActiveUsers } from './MostActiveUsers';
 import { RecentChanges } from './RecentChanges';
+import type { ChangeNames } from './recentChange';
 import { TurnsPerDay } from './TurnsPerDay';
 import type { OverviewReads } from './useOverview';
 
@@ -28,13 +27,11 @@ const useLastUsers = browserSetting(
  */
 export function LowerParts({
   reads,
-  hostSettings,
-  records,
+  names,
   userId,
 }: {
   reads: OverviewReads;
-  hostSettings: HostSettingDefinition[];
-  records: RecordNames;
+  names: ChangeNames;
   userId: string | null;
 }) {
   const [lastUsers, setLastUsers] = useLastUsers();
@@ -43,11 +40,6 @@ export function LowerParts({
   useEffect(() => {
     if (users !== undefined) setLastUsers(Math.min(MOST_USERS, users));
   }, [users, setLastUsers]);
-  const names = {
-    hostSettings,
-    settings: reads.settings.data?.definitions ?? [],
-    records,
-  };
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(18rem,calc((100%_-_3rem)/2))),1fr))] gap-x-12 gap-y-9">
       <TurnsPerDay read={reads.week} quiet={lastUsers === 0} />

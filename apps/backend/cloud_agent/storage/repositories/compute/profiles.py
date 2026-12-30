@@ -10,7 +10,7 @@ from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_document import ComputeDocument, setup_values
-from cloud_agent.storage._sql.configuration import save_documents
+from cloud_agent.storage._sql.configuration import compare, save_documents
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage.repositories.compute._common import (
@@ -303,22 +303,27 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
         reviewed_revision: int | None = None,
     ) -> int:
         async with self._pool.acquire() as conn, conn.transaction():
-            return await _save(
-                conn,
-                changes,
-                reviewed_revision=reviewed_revision,
-                actor_id=actor_id,
-                admin_ip=admin_ip,
-            )
+            edit = Edit("compute", changes, reviewed_revision=reviewed_revision)
+            return await _save(conn, edit, actor_id=actor_id, admin_ip=admin_ip)
+
+    @override
+    async def compare_setup_request(self, saved: dict[str, Any], *, reviewed_revision: int) -> None:
+        async with self._pool.acquire() as conn, conn.transaction():
+            await compare(conn, ComputeDocument(_edit_of(saved, reviewed_revision)))
 
     @override
     async def save_setup_request(
-        self, saved: dict[str, Any], *, actor_id: str, admin_ip: str
+        self,
+        saved: dict[str, Any],
+        *,
+        reviewed_revision: int | None = None,
+        actor_id: str,
+        admin_ip: str,
     ) -> None:
-        values = flattened(setup_values(saved), f"{SERVER_SETUP.name}.")
+        edit = _edit_of(saved, reviewed_revision)
         async with self._pool.acquire() as conn, conn.transaction():
-            if values:
-                await _save(conn, values, actor_id=actor_id, admin_ip=admin_ip)
+            if edit.changes:
+                await _save(conn, edit, actor_id=actor_id, admin_ip=admin_ip)
             else:
                 await lock_runner_policy(conn, exclusive=True)
             named = _named_ssh_key(saved)
@@ -338,16 +343,14 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
 
 
-async def _save(
-    conn: Any,
-    changes: dict[str, Any],
-    *,
-    actor_id: str,
-    admin_ip: str,
-    reviewed_revision: int | None = None,
-) -> int:
-    """Save compute defaults, whatever they were unless a revision was reviewed; their revision."""
-    edit = Edit("compute", changes, reviewed_revision=reviewed_revision)
+def _edit_of(saved: dict[str, Any], reviewed_revision: int | None) -> Edit:
+    """The settings that Server setup's request saves."""
+    values = flattened(setup_values(saved), f"{SERVER_SETUP.name}.")
+    return Edit("compute", values, reviewed_revision=reviewed_revision)
+
+
+async def _save(conn: Any, edit: Edit, *, actor_id: str, admin_ip: str) -> int:
+    """Save compute defaults; return their revision."""
     try:
         [saved] = await save_documents(
             conn, [ComputeDocument(edit)], actor_id=actor_id, admin_ip=admin_ip
