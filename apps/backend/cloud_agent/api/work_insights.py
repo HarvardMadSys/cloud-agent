@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Response
@@ -29,4 +30,5 @@ async def read_insights(
     storage = require_store(store)
     messages = await storage.work_insights.recent_requests(user_id, ACTIVITY_LIMIT)
     chosen = await storage.user_profile.companions([user_id])
-    return current_insights(user_id, messages, chosen.get(user_id))
+    # Reading fifty long requests takes long enough to hold up the event loop.
+    return await asyncio.to_thread(current_insights, user_id, messages, chosen.get(user_id))

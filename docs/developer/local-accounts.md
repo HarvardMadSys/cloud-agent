@@ -101,9 +101,12 @@ page has read, so no page reads every account.
 ## How a request is admitted
 
 Every protected owner or administration request, and `/v1/session/me`, reads
-the account's current state from this database through the account directory
-(`cloud_agent/accounts/directory.py`). Nothing is cached, no other service is
-asked, and no account ID leaves the service.
+the account's current state from this database: an owner request with its
+session, any other through the account directory
+(`cloud_agent/accounts/directory.py`). A request whose large body is read after
+its first check reads the session and the account again once the body is in.
+Nothing is cached between requests, no other service is asked, and no account ID
+leaves the service.
 
 | Permission | Granted when | Allows |
 | --- | --- | --- |

@@ -62,7 +62,8 @@ async def test_a_policy_change_waits_for_a_claim_in_flight(job_store, job_pool):
     claimed = await asyncio.wait_for(claim, 10)
     assert claimed is not None and claimed["id"] == job["id"], "on the policy it read"
     assert await asyncio.wait_for(change, 10) is True
-    assert await job_store.host_pool.active_runner_host() == "runner-b"
+    _hosts, pinned, *_rest = await job_store.host_pool.runner_pool()
+    assert pinned == "runner-b"
 
 
 async def test_a_claim_during_a_policy_change_waits_and_acts_on_the_new_policy(job_store, job_pool):

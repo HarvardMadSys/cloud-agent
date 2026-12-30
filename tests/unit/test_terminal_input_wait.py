@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
+from cloud_agent_host import terminal_session
 from cloud_agent_host.container import sandbox_terminals
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.manager_api import terminal_manager
@@ -43,6 +44,16 @@ def _a_close_with_time(monkeypatch):
         "_END_WITH_INPUT",
         program.replace(pause, "time.sleep(0.001 if unread else 0.5)"),
     )
+
+
+#: How long a terminal's output may take to end. That of a test which keeps the terminal open, or
+#: whose program outlives it, never does.
+_OUTPUT_WAIT_S = 0.3
+
+
+@pytest.fixture(autouse=True)
+def _a_short_wait_for_output_that_does_not_end(monkeypatch):
+    monkeypatch.setattr(terminal_session, "LAST_OUTPUT_WAIT_S", _OUTPUT_WAIT_S)
 
 
 @contextmanager
@@ -70,7 +81,7 @@ def _terminal(*command: str):
     finally:
         child.kill()
         child.wait()
-        session._pump_thread.join(5)
+        session._pump_thread.join(_OUTPUT_WAIT_S)
 
 
 def _started(target, *args) -> threading.Thread:
