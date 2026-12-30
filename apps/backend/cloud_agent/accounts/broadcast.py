@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from markdown_it import MarkdownIt
 
-from cloud_agent.accounts.mail import AccountMail
+from cloud_agent.accounts.mail import AccountMail, ending
 from cloud_agent.settings import application_name
 
 _md = MarkdownIt("commonmark", {"html": False, "breaks": True}).enable(["table", "strikethrough"])
@@ -48,7 +48,7 @@ def _wrap(fragment: str) -> str:
         f'<div style="max-width: 600px; margin: 0 auto; padding: 20px;">{fragment}'
         '<hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">'
         '<p style="color: #999; font-size: 12px;">You received this because you have an account at '
-        f"{html.escape(application_name())}.</p></div></body></html>"
+        f"{html.escape(ending(application_name()))}</p></div></body></html>"
     )
 
 

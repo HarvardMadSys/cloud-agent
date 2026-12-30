@@ -44,7 +44,7 @@ export const providerSignInEn = english({
   'providerSignIn.linked': 'Linked',
   'providerSignIn.notLinked': 'Not linked',
   'providerSignIn.link': 'Link',
-  'providerSignIn.linkName': 'Link a {name} account',
+  'providerSignIn.linkName': 'Link an account at {name}',
   'providerSignIn.linkExplain':
     'Confirm it is you, then sign in at {name} with the account to link. It can then sign in to this one.',
   'providerSignIn.linkContinue': 'Continue to {name}',
