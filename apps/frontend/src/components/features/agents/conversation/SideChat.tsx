@@ -20,7 +20,7 @@ import { PendingMessageQueue } from '../composer/PendingMessageQueue';
 import { BackToBottom } from './TurnNavigator';
 import type { AgentJob } from '../types';
 import { useAgentJob } from '@/components/features/agents/reading/useAgentJob';
-import { markConversationRead } from '../sidebar/useConversationReadState';
+import { markConversationRead } from '../conversationReceipts';
 import { useConversationScroll } from './useConversationScroll';
 import { usePendingMessages } from '../composer/usePendingMessages';
 import { sideChatFailure, useSideChatSession, type SideChatSource } from './useSideChatSession';
@@ -197,16 +197,7 @@ function SideChatContent({
   useEffect(() => {
     const current = readJob.current;
     if (!active || !ready || !current || !userId) return;
-    markConversationRead(
-      {
-        key: current.threadId,
-        job: current,
-        jobIds: [current.id],
-        archived: Boolean(current.archivedAt),
-        lastActivityAt: null,
-      },
-      userId,
-    );
+    markConversationRead({ key: current.threadId, job: current }, userId);
   }, [
     active,
     current?.id,

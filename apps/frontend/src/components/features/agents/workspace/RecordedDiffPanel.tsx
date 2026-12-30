@@ -3,7 +3,7 @@
 import '@/lib/i18n/dictionaries/workspacePanes';
 import { useT } from '@/components/providers';
 import { Button } from '@/components/ui/Button';
-import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
+import type { RecordedFileSelection } from '../types';
 import { DIFF_LINE } from '@/design/colors/changes';
 import { DiffFileFacts } from './DiffFileFacts';
 import { diffDisplay } from './diffDisplay';
