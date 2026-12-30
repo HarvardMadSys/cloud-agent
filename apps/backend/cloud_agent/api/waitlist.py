@@ -8,9 +8,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request
 
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
-    local_accounts,
     local_flows,
     require_json,
+    required_storage,
     waitlist_entry,
 )
 from cloud_agent.api.deps import get_current_user, local_session_owner
@@ -44,7 +44,7 @@ async def submit_application(
     user: dict[str, Any] = Depends(get_current_user),
 ) -> WaitlistEntry:
     """Apply, or apply again after a rejection or revocation."""
-    record, applied = await local_accounts(request).submit_application(
+    record, applied = await required_storage(request).local_accounts.submit_application(
         account_id=user["user_id"], purpose=body.purpose.strip()
     )
     logger.info(

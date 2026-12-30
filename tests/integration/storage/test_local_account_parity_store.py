@@ -18,9 +18,11 @@ from tests.support.local_accounts import (
     make_account,
     termination_open as _termination_open,
 )
+from tests.support.storage import partial_storage
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.passwords import hash_password
+from cloud_agent.domain.account_records import BrowserFull
 from cloud_agent.domain.accounts import (
     AccountTransitionRefused,
     AccountVersionConflict,
@@ -28,7 +30,6 @@ from cloud_agent.domain.accounts import (
     SelfDeleteRefused,
     permissions_for,
 )
-from cloud_agent.ports.accounts import BrowserFull
 from cloud_agent.storage._sql.accounts import local_access_ended
 from cloud_agent.storage.assembly import Storage
 
@@ -1209,7 +1210,7 @@ async def test_a_broadcast_reaches_exactly_its_verified_audience_once(storage):
     broadcast_id = await _broadcast(storage)
     await act(storage, leaving, "delete")
     mailer = _Mailer()
-    assert await send_due_broadcasts(accounts, mailer) == 1
+    assert await send_due_broadcasts(partial_storage(local_accounts=accounts), mailer) == 1
     assert mailer.sent == ["approved@example.edu"]
     found = await accounts.broadcast_detail(broadcast_id=broadcast_id, limit=10, offset=0)
     assert found is not None
@@ -1219,7 +1220,7 @@ async def test_a_broadcast_reaches_exactly_its_verified_audience_once(storage):
         approved: "sent",
         leaving: "skipped",
     }
-    assert await send_due_broadcasts(accounts, mailer) == 0
+    assert await send_due_broadcasts(partial_storage(local_accounts=accounts), mailer) == 0
     assert mailer.sent == ["approved@example.edu"]
 
 
@@ -1232,13 +1233,13 @@ async def test_a_scheduled_broadcast_waits_and_can_be_cancelled_only_while_waiti
     accounts = storage.local_accounts
     later = await _broadcast(storage, scheduled_at=datetime.now(UTC) + timedelta(hours=1))
     mailer = _Mailer()
-    assert await send_due_broadcasts(accounts, mailer) == 0
+    assert await send_due_broadcasts(partial_storage(local_accounts=accounts), mailer) == 0
     assert (
         await accounts.cancel_broadcast(broadcast_id=later, actor_id="admin-token", admin_ip="t")
         == "cancelled"
     )
     now = await _broadcast(storage)
-    assert await send_due_broadcasts(accounts, mailer) == 1
+    assert await send_due_broadcasts(partial_storage(local_accounts=accounts), mailer) == 1
     assert (
         await accounts.cancel_broadcast(broadcast_id=now, actor_id="admin-token", admin_ip="t")
         == "sent"
@@ -1273,7 +1274,7 @@ async def test_concurrent_senders_claim_a_broadcast_once_and_a_stale_claim_resum
     assert resumed is not None and resumed["id"] == broadcast_id
     rest = await accounts.pending_broadcast_recipients(broadcast_id=broadcast_id, limit=10)
     mailer = _Mailer(fail={rest[-1]["email"]})
-    assert await send_broadcast(accounts, mailer, resumed) == "sent"
+    assert await send_broadcast(partial_storage(local_accounts=accounts), mailer, resumed) == "sent"
     # Only the two still pending were mailed: the first was never mailed again.
     assert mailer.sent == [rest[0]["email"]] and first[0]["email"] not in mailer.sent
     found = await accounts.broadcast_detail(broadcast_id=broadcast_id, limit=10, offset=0)
@@ -1286,13 +1287,13 @@ async def test_the_operator_creates_a_verified_administrator_without_mail(storag
     from cloud_agent.deployment.bootstrap_admin import BootstrapRefused, create_account
 
     account_id = await create_account(
-        storage.local_accounts, email=None, login_name="Ops", password=PASSWORD, admin=True
+        storage, email=None, login_name="Ops", password=PASSWORD, admin=True
     )
     record = await storage.local_accounts.get_account(account_id)
     assert record is not None and record.login_name == "ops"
     assert permissions_for(record) == ["agent.use", "agent.admin"]
     member = await create_account(
-        storage.local_accounts,
+        storage,
         email="m@example.edu",
         login_name=None,
         password=PASSWORD,
@@ -1301,13 +1302,9 @@ async def test_the_operator_creates_a_verified_administrator_without_mail(storag
     member_record = await storage.local_accounts.get_account(member)
     assert member_record is not None and permissions_for(member_record) == ["agent.use"]
     with pytest.raises(BootstrapRefused):
-        await create_account(
-            storage.local_accounts, email=None, login_name="ops", password=PASSWORD, admin=True
-        )
+        await create_account(storage, email=None, login_name="ops", password=PASSWORD, admin=True)
     with pytest.raises(BootstrapRefused):
-        await create_account(
-            storage.local_accounts, email=None, login_name="weak", password="short", admin=True
-        )
+        await create_account(storage, email=None, login_name="weak", password="short", admin=True)
 
 
 async def test_a_sign_in_racing_a_deletion_never_deadlocks(storage):

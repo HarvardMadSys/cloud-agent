@@ -95,11 +95,11 @@ async def test_a_retry_mails_nobody_twice_even_after_the_message_went(storage, p
     first = await _create(client)
     assert first.status_code == 201, first.text
     mailer = _Mailer()
-    assert await send_due_broadcasts(storage.local_accounts, mailer) == 1
+    assert await send_due_broadcasts(storage, mailer) == 1
     again = await _create(client)
     assert again.status_code == 201, again.text
     assert (again.json()["id"], again.json()["status"]) == (first.json()["id"], "sent")
-    assert await send_due_broadcasts(storage.local_accounts, mailer) == 0
+    assert await send_due_broadcasts(storage, mailer) == 0
     assert mailer.sent == ["one@example.edu"]
     assert await _stored(pool) == (1, 1, 1)
 
@@ -164,7 +164,7 @@ async def test_what_became_of_a_message_is_counted_and_failures_come_first(stora
     assert (made["sent_count"], made["failed_count"]) == (0, 0)
     await act(storage, gone, "delete")
     mailer = _Mailer(fail={"b@example.edu", "d@example.edu"})
-    assert await send_due_broadcasts(storage.local_accounts, mailer) == 1
+    assert await send_due_broadcasts(storage, mailer) == 1
 
     path = "/v1/admin/account-mail"
     [listed] = (await client.get(path, headers=ADMIN)).json()["broadcasts"]
@@ -212,7 +212,7 @@ async def test_an_erased_recipient_is_told_apart_while_it_goes_out_and_after(sto
 async def test_a_message_the_previous_release_finished_is_counted_on_demand(storage, pool, client):
     await make_account(storage, "one@example.edu", admission="approved")
     await _create(client)
-    assert await send_due_broadcasts(storage.local_accounts, _Mailer()) == 1
+    assert await send_due_broadcasts(storage, _Mailer()) == 1
     async with pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_local_broadcasts "

@@ -19,7 +19,7 @@ import sys
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.accounts import LocalAccountRepository
+    from cloud_agent.storage.assembly import Storage
 
 ACTOR = "deployment-bootstrap"
 
@@ -28,11 +28,9 @@ class BootstrapRefused(RuntimeError):
     """The account cannot be made an administrator as asked."""
 
 
-async def grant_first_admin(
-    accounts: LocalAccountRepository, account_id: str, *, approve: bool
-) -> list[str]:
+async def grant_first_admin(store: Storage, account_id: str, *, approve: bool) -> list[str]:
     """Approve (if asked) and grant administration; the actions applied, in order."""
-    record = await accounts.get_account(account_id)
+    record = await store.local_accounts.get_account(account_id)
     if record is None:
         raise BootstrapRefused("No local account has that id.")
     if not record.identity_verified or record.status != "active":
@@ -45,7 +43,7 @@ async def grant_first_admin(
             raise BootstrapRefused(
                 "The account is not approved for Agent use; pass --approve to approve it too."
             )
-        result = await accounts.apply_admin_action(
+        result = await store.local_accounts.apply_admin_action(
             account_id=account_id,
             action="approve",
             reason=None,
@@ -56,7 +54,7 @@ async def grant_first_admin(
         )
         record = result.account
         applied.append("approve")
-    await accounts.apply_admin_action(
+    await store.local_accounts.apply_admin_action(
         account_id=account_id,
         action="grant_admin",
         reason=None,
@@ -81,7 +79,7 @@ def _read_password() -> str:
 
 
 async def create_account(
-    accounts: LocalAccountRepository,
+    store: Storage,
     *,
     email: str | None,
     login_name: str | None,
@@ -106,7 +104,7 @@ async def create_account(
         hashed = await hash_password(password)
         if email is not None:
             display, normalized = normalize_email(email)
-            created = await accounts.create_account(
+            created = await store.local_accounts.create_account(
                 account_id=account_id,
                 email=display,
                 email_normalized=normalized,
@@ -114,7 +112,7 @@ async def create_account(
                 email_verified_by="operator",
             )
         else:
-            created = await accounts.create_login_name_account(
+            created = await store.local_accounts.create_login_name_account(
                 account_id=account_id,
                 login_name=normalize_login_name(login_name or ""),
                 password_hash=hashed,
@@ -124,11 +122,11 @@ async def create_account(
     if not created:
         raise BootstrapRefused("That email or login name already has an account.")
     if admin:
-        await grant_first_admin(accounts, account_id, approve=True)
+        await grant_first_admin(store, account_id, approve=True)
     else:
-        record = await accounts.get_account(account_id)
+        record = await store.local_accounts.get_account(account_id)
         assert record is not None
-        await accounts.apply_admin_action(
+        await store.local_accounts.apply_admin_action(
             account_id=account_id,
             action="approve",
             reason=None,
@@ -153,10 +151,10 @@ async def _run(args: argparse.Namespace) -> str:
         raise BootstrapRefused("AGENT_DATABASE_URL must be set.")
     pool = await asyncpg.create_pool(dsn, min_size=1, max_size=1)
     try:
-        accounts = Storage(pool).local_accounts
+        store = Storage(pool)
         if args.create_email or args.create_login_name:
             account_id = await create_account(
-                accounts,
+                store,
                 email=args.create_email,
                 login_name=args.create_login_name,
                 password=_read_password(),
@@ -164,11 +162,13 @@ async def _run(args: argparse.Namespace) -> str:
             )
             return f"created {account_id}"
         if args.find_email:
-            login = await accounts.find_login("email", normalize_email(args.find_email)[1])
+            login = await store.local_accounts.find_login(
+                "email", normalize_email(args.find_email)[1]
+            )
             if login is None:
                 raise BootstrapRefused("No local account uses that email.")
             return login.account.id
-        applied = await grant_first_admin(accounts, args.account_id, approve=args.approve)
+        applied = await grant_first_admin(store, args.account_id, approve=args.approve)
         return "already an administrator" if not applied else "applied: " + ", ".join(applied)
     finally:
         await pool.close()
