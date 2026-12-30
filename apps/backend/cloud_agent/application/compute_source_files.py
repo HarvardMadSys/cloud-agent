@@ -13,8 +13,8 @@ from cloud_agent.ports.external.host_bootstrap import BootstrapIntent, Deploymen
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.compute_resources import ComputeResourceRepository
     from cloud_agent.ports.external.host_bootstrap import HostBootstrap
+    from cloud_agent.storage.assembly import Storage
 
 
 def node_observation(node: dict[str, Any]) -> NodeObservation:
@@ -42,7 +42,7 @@ def bootstrap_intent(
 
 
 async def missing_containers(
-    repository: ComputeResourceRepository,
+    store: Storage,
     bootstrap: HostBootstrap,
     operation: dict[str, Any],
     allocation: dict[str, Any],
@@ -53,7 +53,7 @@ async def missing_containers(
     """
     slot = operation["result"]["slot"]
     node = next(node for node in allocation["nodes"] if node["id"] == slot["node_id"])
-    recorded = await repository.recorded_containers(host=slot["host"])
+    recorded = await store.compute_resources.recorded_containers(host=slot["host"])
     try:
         found = await bootstrap.inventory(
             node_observation(node),
@@ -66,17 +66,17 @@ async def missing_containers(
 
 
 async def source_holds_files(
-    repository: ComputeResourceRepository,
+    store: Storage,
     bootstrap: HostBootstrap,
     operation: dict[str, Any],
     allocation: dict[str, Any],
 ) -> bool:
     """Whether the old server lists the container of each sandbox recorded on it."""
-    return await missing_containers(repository, bootstrap, operation, allocation) == set()
+    return await missing_containers(store, bootstrap, operation, allocation) == set()
 
 
 async def containers_to_keep(
-    repository: ComputeResourceRepository,
+    store: Storage,
     bootstrap: HostBootstrap,
     operation: dict[str, Any],
     allocation: dict[str, Any],
@@ -91,8 +91,8 @@ async def containers_to_keep(
     if result.get("source_stopping"):
         # An earlier run asked, and Docker may be stopped by now.
         return before
-    missing = await missing_containers(repository, bootstrap, operation, allocation)
-    recorded = await repository.recorded_containers(host=result["slot"]["host"])
+    missing = await missing_containers(store, bootstrap, operation, allocation)
+    recorded = await store.compute_resources.recorded_containers(host=result["slot"]["host"])
     if missing is None:
         return sorted(recorded)
     # Not one that was deleted on purpose since an earlier copy.

@@ -11,6 +11,7 @@ import pytest
 from tests.support.audit import BY_ADMIN
 from tests.support.compute_workflow import rig, run_next
 from tests.support.host_calls import listed_sandbox
+from tests.support.storage import partial_storage
 
 from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.application.compute_reconcile import ComputeReconciler
@@ -236,10 +237,13 @@ async def test_a_pool_member_is_not_replaced_while_its_renewal_may_be_granted(
         extend=extend,
     )
     reconciler = ComputeReconciler(
-        commands=commands, store=host_pool_store, bootstrap=SimpleNamespace()
+        commands=commands,
+        store=partial_storage(compute_resources=repo, host_pool=host_pool_store.host_pool),
+        bootstrap=SimpleNamespace(),
     )
     autoscaler = CloudLabAutoscaler(
-        repository=repo, store=host_pool_store, expected_deployment_sha=""
+        store=partial_storage(compute_resources=repo, host_pool=host_pool_store.host_pool),
+        expected_deployment_sha="",
     )
     experiment = str(uuid4())
     # A lease just extended to the horizon runs down, one 30-second pass at a time.

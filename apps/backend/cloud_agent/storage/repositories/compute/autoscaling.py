@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -14,7 +14,6 @@ from cloud_agent.domain.compute_forms import flattened_pool
 from cloud_agent.domain.compute_values import CloudLabAutoscalingPolicy, RenewalPolicy
 from cloud_agent.domain.configuration import Edit, PoolMoved, PreparedPool, SettingsRefused
 from cloud_agent.domain.slot_limit import desired_slots_v1
-from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.storage._sql.admin_audit import insert_audit_row
@@ -241,7 +240,7 @@ def _slot_result(
     return value
 
 
-class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
+class AutoscalingMixin(ComputeRepositoryBase):
     """The autoscaling policy, its runtime, and the operations it queues."""
 
     @staticmethod
@@ -432,16 +431,16 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             "observed_at": await conn.fetchval("SELECT NOW()"),
         }
 
-    @override
     async def get_cloudlab_autoscaling(self) -> dict[str, Any]:
+        """Read the singleton policy, fenced runtime, owned members and reservations."""
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
         ):
             return await self._cloudlab_autoscaling_snapshot(conn)
 
-    @override
     async def list_reserved_deployment_profiles(self) -> list[str]:
+        """List profile IDs reserved from administrator-created allocations."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """SELECT deployment_profile
@@ -467,7 +466,6 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             if not account or present_status(provider_id, *account) != "verified":
                 raise StorageConflict(ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED)
 
-    @override
     async def update_cloudlab_autoscaling(
         self,
         *,
@@ -477,6 +475,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
         actor_id: str,
         admin_ip: str,
     ) -> dict[str, Any]:
+        """Compare-and-swap policy and its profile reservations atomically, and record it."""
         unset = CloudLabAutoscalingPolicy().model_dump(mode="json")
         pool = PreparedPool(expected_revision, {**unset, **policy}, profile_snapshots)
         changes = flattened_pool(policy)
@@ -492,8 +491,12 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 raise StorageConflict(_CONFLICTS[exc.refusals[0].reason]) from exc
             return await self._cloudlab_autoscaling_snapshot(conn)
 
-    @override
     async def retry_autoscaling(self, *, actor_id: str, admin_ip: str) -> dict[str, Any]:
+        """Let the pool add servers again after it stopped or waited because of failures.
+
+        Raises:
+            StorageConflict: The pool is off, or none of its servers failed.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             enabled = await conn.fetchval(
                 "SELECT enabled FROM agent_cloudlab_autoscaling_policy WHERE id FOR SHARE"
@@ -568,7 +571,6 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             raise StorageConflict(ConflictCode.AUTOSCALING_RUNTIME_CONFLICT)
         return policy
 
-    @override
     async def create_autoscale_allocation_operation(
         self,
         *,
@@ -582,6 +584,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
         decision: dict[str, Any],
         cooldown_seconds: int,
     ) -> dict[str, Any]:
+        """Reserve one free policy profile and queue its acquire, as the saved policy describes it."""
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             existing = await self._existing_request(conn, request_id, fingerprint)
@@ -742,7 +745,6 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
             return {"operation": operation, "runtime": runtime}
 
-    @override
     async def assert_autoscale_acquire_connections_verified(
         self,
         *,
@@ -751,6 +753,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
         generation: int,
         worker_id: str,
     ) -> None:
+        """Fence the final credential-health check before an owned provider acquire."""
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn)
             await self._fence(conn, operation_id, generation, worker_id, allocation_id)
@@ -776,7 +779,6 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 (allocation["ssh_connection_id"], "existing_ssh"),
             )
 
-    @override
     async def queue_autoscale_retire(
         self,
         *,
@@ -790,6 +792,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
         decision: dict[str, Any],
         cooldown_seconds: int,
     ) -> dict[str, Any]:
+        """Queue retirement only for an owned allocation and advance runtime fencing."""
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             existing = await self._existing_request(conn, request_id, fingerprint)
@@ -887,13 +890,13 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
             return {"operation": operation, "runtime": runtime}
 
-    @override
     async def update_cloudlab_autoscaling_runtime(
         self,
         *,
         expected_generation: int,
         runtime: dict[str, Any],
     ) -> dict[str, Any]:
+        """Compare-and-swap hysteresis, observations and a non-action decision."""
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
                 """UPDATE agent_cloudlab_autoscaling_runtime SET
@@ -918,7 +921,6 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 raise StorageConflict(ConflictCode.AUTOSCALING_RUNTIME_CONFLICT)
             return self._autoscaling_runtime_view(_row(row))
 
-    @override
     async def apply_cloudlab_autoscaling_slot_target(
         self,
         *,
@@ -930,6 +932,12 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
         capacity_sampled_at: datetime | None,
         capacity_snapshot: dict[str, Any] | None,
     ) -> dict[str, Any]:
+        """Fence an owned Host's slot target and its all-claims admission hold.
+
+        Recheck exact policy/runtime, binding, readiness and capacity sample.
+        Refusals keep the sizing hold closed. While the pool is off the hold is
+        only ever removed, never taken.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             # Policy updates and placement pins take these locks in the same
             # order. A decision observed before either change therefore waits,
