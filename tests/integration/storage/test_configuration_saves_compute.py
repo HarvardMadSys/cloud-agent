@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ from typing import Any
 
 import pytest
 from tests.support.audit import BY_ADMIN
+from tests.support.db import wait_for_lock_wait
 
 from cloud_agent.application.compute_setup import AutomaticComputeSetup
 from cloud_agent.application.configuration import checked_edits
@@ -16,6 +18,8 @@ from cloud_agent.application.configuration_view import setting_history, value_no
 from cloud_agent.domain.configuration import ConfigurationChanged, Edit, SettingsRefused
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.settings_pages import settings_of
+from cloud_agent.storage._sql.compute_document import ComputeDocument
+from cloud_agent.storage._sql.configuration import save_documents
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -226,6 +230,94 @@ async def test_setup_values_start_nothing_and_a_run_replaces_them(compute):
     assert await compute.repo.provider_defaults("automatic_setup") == again
     # The run changed no value.
     assert await compute.repo.compute_defaults_revision() == before + 1
+
+
+async def test_a_run_does_not_replace_what_was_saved_since_its_form_opened(compute):
+    run = {"request": {"request_id": "first", **_SETUP}, "source_commit": None}
+    await compute.repo.save_setup_request(run, reviewed_revision=0, **BY_ADMIN)
+    opened = await compute.repo.compute_defaults_revision()
+    theirs = {
+        "server_setup.slots": 4,
+        "server_setup.protected_cidrs": "192.0.2.0/24, 198.51.100.0/24",
+    }
+    await compute.save(opened, {**theirs, "cloudlab.project": "lab"}, by=_BEN)
+    before = await compute.stored()
+
+    mine = {
+        **run,
+        "request": {
+            **run["request"],
+            "request_id": "second",
+            "slots": 3,
+            # The run names another key than the last one, which nobody reviews.
+            "control": {**_SETUP["control"], "connection_id": "key-b"},
+        },
+    }
+    # The run asks before it signs in to a machine, and is asked again where it saves.
+    asked = {"saved": mine, "reviewed_revision": opened}
+    for refused in (
+        compute.repo.compare_setup_request(**asked),
+        compute.repo.save_setup_request(**asked, **BY_ADMIN),
+    ):
+        with pytest.raises(ConfigurationChanged) as raised:
+            await refused
+        # Each value that somebody else changed, as it is now. Nothing was saved.
+        told = {one.key: (one.value, one.revision, one.by) for one in raised.value.conflicts}
+        assert told == {key: (value, opened + 1, "admin:ben") for key, value in theirs.items()}
+        assert await compute.stored() == before
+    await compute.repo.compare_setup_request(mine, reviewed_revision=opened + 1)
+    assert await compute.stored() == before
+
+    await compute.repo.save_setup_request(mine, reviewed_revision=opened + 1, **BY_ADMIN)
+    assert (await compute.stored())["automatic_setup"] == mine
+
+
+async def test_a_run_is_not_asked_about_the_ssh_key_of_another_run(compute):
+    """No page shows which key is saved, so nobody can answer for it."""
+
+    def named(key: str) -> dict:
+        control = {**_SETUP["control"], "connection_id": key}
+        request = {"request_id": key, **_SETUP, "control": control}
+        return {"request": request, "source_commit": None}
+
+    opened = await compute.repo.compute_defaults_revision()
+    await compute.repo.save_setup_request(named("key-a"), reviewed_revision=opened, **_BEN)
+    await compute.repo.save_setup_request(named("key-b"), reviewed_revision=opened, **BY_ADMIN)
+    assert (await compute.stored())["automatic_setup"] == named("key-b")
+
+
+async def test_a_run_waits_for_a_save_and_then_sees_it(compute):
+    run = {"request": {"request_id": "first", **_SETUP}, "source_commit": None}
+    await compute.repo.save_setup_request(run, **BY_ADMIN)
+    opened = await compute.repo.compute_defaults_revision()
+    edit = Edit("compute", {"server_setup.slots": 4}, None, opened)
+    async with compute.db.acquire() as other, other.transaction():
+        await save_documents(other, [ComputeDocument(edit)], **_BEN)
+        mine = {**run, "request": {**run["request"], "request_id": "second", "slots": 3}}
+        started = asyncio.create_task(
+            compute.repo.save_setup_request(mine, reviewed_revision=opened, **BY_ADMIN)
+        )
+        await wait_for_lock_wait(compute.db, "pg_advisory_xact_lock")
+        assert not started.done()
+    with pytest.raises(ConfigurationChanged) as raised:
+        await asyncio.wait_for(started, 10)
+    assert [(one.key, one.value) for one in raised.value.conflicts] == [("server_setup.slots", 4)]
+    setup = await compute.repo.provider_defaults("automatic_setup")
+    assert (setup["request"]["request_id"], setup["values"]["slots"]) == ("first", 4)
+
+
+async def test_a_cleared_value_does_not_come_back_from_the_last_run(compute):
+    run = {"request": {"request_id": "first", **_SETUP}, "source_commit": None}
+    await compute.repo.save_setup_request(run, **BY_ADMIN)
+    cleared = {"server_setup.dns_server": None, "server_setup.control.address": None}
+    await compute.save(None, cleared)
+
+    status = await _setup(compute).read_status()
+
+    kept = {key: value for key, value in _SETUP.items() if key != "dns_server"}
+    # An open page of the release before reads the address as a text.
+    control = {"address": "", "port": 22, "username": "deploy"}
+    assert status["defaults"] == {**kept, "control": control}
 
 
 async def test_a_value_is_stored_also_when_it_is_the_default(compute):

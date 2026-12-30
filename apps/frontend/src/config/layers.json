@@ -55,7 +55,6 @@
     "components/features/agents/AgentNotifications.tsx -> components/features/agents/conversation/useNativeQuestions.ts",
     "components/features/agents/AgentReadProvider.tsx -> components/features/agents/workspace/workspaceGitCache.ts",
     "components/features/agents/adapt/jobAdapter.ts -> components/features/agents/trajectory/liveStatus.ts",
-    "components/features/agents/composer/TaskComposer.tsx -> components/features/agents/context/ContextCommandDialog.tsx",
     "components/features/agents/context/dashboard/TimingStats.tsx -> components/features/agents/job-detail/conversationMetrics.tsx",
     "components/features/agents/conversation/ChatMessages.tsx -> components/features/agents/job-detail/conversationMetrics.tsx",
     "components/features/agents/conversation/ChatMessages.tsx -> components/features/agents/trajectory/SteerBadge.tsx",

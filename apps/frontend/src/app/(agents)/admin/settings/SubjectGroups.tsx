@@ -11,6 +11,7 @@ import { Disclosure } from '@/components/ui/Disclosure';
 import { Section } from '@/components/ui/Section';
 
 import { isChanged, type SettingGroup, type Subject } from './catalogue';
+import { useRowHistory } from './rowHistory';
 import type { ConfigurationState } from './useConfiguration';
 
 /** 36px between two groups, and none over the first. */
@@ -34,6 +35,7 @@ interface RowsProps {
 
 export function Rows({ fields, settings, missing, address, placeOf }: RowsProps) {
   const { editor, savedOf } = settings;
+  const history = useRowHistory();
   return fields.map((field) => {
     const { value, problem, ownOn, rollout } = savedOf(field);
     const place = placeOf?.(field);
@@ -57,6 +59,8 @@ export function Rows({ fields, settings, missing, address, placeOf }: RowsProps)
         former={place?.former}
         onChange={editor.edit}
         onUndo={editor.undo}
+        onHistory={history?.open}
+        lastChange={history?.lastChange}
       />
     );
   });

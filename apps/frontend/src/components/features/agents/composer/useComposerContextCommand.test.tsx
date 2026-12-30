@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { useContextCommandDialog } from '@/components/features/agents/context/ContextCommandDialog';
+import { useContextCommandDialog } from './ContextCommandDialog';
 import { useGoalCommand } from './useGoalCommand';
 
 afterEach(cleanup);

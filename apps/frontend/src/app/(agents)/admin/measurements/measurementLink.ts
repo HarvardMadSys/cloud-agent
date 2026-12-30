@@ -59,10 +59,13 @@ export const openRow = ({ view, startups, samples }: MeasurementLink): string | 
   view === 'startup' ? (startups.startup?.toString() ?? null) : samples.measurement;
 
 /** What a link held the list to that no control of the page can choose. */
-export function linkedTo({ view, startups, samples }: MeasurementLink): string | null {
-  if (view === 'startup') return startups.turn ?? startups.task;
+export function linkedTo({ view, startups, samples }: MeasurementLink): string[] {
   const { job_id, thread_id, attempt_id, interaction_id } = samples;
-  return job_id ?? thread_id ?? attempt_id ?? interaction_id;
+  const names =
+    view === 'startup'
+      ? [startups.turn, startups.task]
+      : [job_id, thread_id, attempt_id, interaction_id];
+  return names.filter((name) => name !== null);
 }
 
 /** The page with one startup open, over the others of its turn. */
