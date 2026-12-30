@@ -20,6 +20,7 @@ class GitHubAccountSession(Protocol):
         github_user_id: int,
         login: str,
         installations: list[dict[str, Any]],
+        connected_to: str,
         access_token_ciphertext: str | None = None,
         access_expires_at: Any = None,
         refresh_token_ciphertext: str | None = None,
