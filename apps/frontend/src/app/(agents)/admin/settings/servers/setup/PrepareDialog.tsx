@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Button } from '@/components/ui/Button';
@@ -13,6 +13,7 @@ import { clearSetupDraft, keepSetupDraft } from '@/lib/serverSetupDraft';
 import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
 
+import { WARNING_TEXT } from '../../../console';
 import type { ServerSetup } from '../../../reads/connections';
 import { SetupKey, useSetupKey } from './HostKeys';
 import {
@@ -24,21 +25,41 @@ import {
 
 const INPUT = 'ui-input w-full';
 
-/** What the form starts from: the run that did not finish, or else the last one that did. */
-function startOf({ status }: ServerSetup, account: string | undefined) {
-  const saved = readSavedSetup(account, status.deployment_sha);
-  const onServer = Boolean(status.pending_request_id && status.defaults);
-  const parameters = onServer ? status.defaults : (saved?.parameters ?? status.defaults);
-  const requestId = (onServer ? status.pending_request_id : saved?.request_id) ?? null;
-  if (!parameters) return { parameters: null, unfinished: null };
-  const signature = setupSignature(parameters);
+const signatureOf = (parameters: AutomaticSetupParameters | null | undefined) =>
+  parameters ? setupSignature(parameters) : null;
+
+/** What the form holds for a run, and what it takes to go on with that run. */
+function resumed(requestId: string, parameters: AutomaticSetupParameters) {
   const keyId = parameters.control.connection_id || null;
-  return { parameters, unfinished: requestId ? { requestId, signature, keyId } : null };
+  return { parameters, unfinished: { requestId, signature: setupSignature(parameters), keyId } };
 }
 
-/** Whether a prepare run began and did not finish, here or as the control plane knows it. */
-export const unfinishedRun = (setup: ServerSetup, account: string | undefined) =>
-  startOf(setup, account).unfinished !== null;
+/**
+ * What the form starts from: the run that did not finish, or else the saved settings. A run that
+ * the control plane does not know comes first only while these are the ones it was made from.
+ * Otherwise it is `kept`, and nothing of it is used unless it is asked for.
+ */
+function startOf({ status }: ServerSetup, account: string | undefined) {
+  const { defaults, pending_request_id: pending } = status;
+  if (pending && defaults) return { ...resumed(pending, defaults), kept: null };
+  const saved = { parameters: defaults ?? null, unfinished: null, kept: null };
+  const lost = readSavedSetup(account, status);
+  if (!lost) return saved;
+  const run = resumed(lost.request_id, lost.parameters);
+  const now = signatureOf(defaults);
+  const holds = lost.made_from === now || run.unfinished.signature === now;
+  return holds ? { ...run, kept: null } : { ...saved, kept: run };
+}
+
+/**
+ * A prepare run that began and did not finish, here or as the control plane knows it. The form
+ * goes on with it, or it was set aside and the form asks whether to.
+ */
+export function unfinishedRun(setup: ServerSetup, account: string | undefined) {
+  const { unfinished, kept } = startOf(setup, account);
+  if (unfinished) return 'resumed';
+  return kept ? 'aside' : null;
+}
 
 /** The key that new servers accept, with which a run signs in to the control plane's machine. */
 export function signInKey({ catalog, connections }: ServerSetup): ComputeConnection | undefined {
@@ -57,6 +78,26 @@ function fieldsOf(parameters: AutomaticSetupParameters | null, address: string) 
   };
 }
 type Fields = ReturnType<typeof fieldsOf>;
+
+/** What became of the last run, over the form, and what can be done about it. */
+function LastRun({
+  action,
+  onAction,
+  children,
+}: {
+  action: string;
+  onAction: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm leading-6 text-secondary">
+      <p className="min-w-0 flex-[1_1_16rem]">{children}</p>
+      <Button size="sm" onClick={onAction}>
+        {action}
+      </Button>
+    </div>
+  );
+}
 
 /**
  * Asks once for what a prepare run needs, with what the last one had, and runs it. The dialog stays
@@ -79,7 +120,15 @@ export function PrepareDialog({
   const [fields, setFields] = useState(() =>
     fieldsOf(start.parameters, setup.status.machine_defaults?.control.address?.trim() ?? ''),
   );
-  const [unfinished, setUnfinished] = useState(start.unfinished);
+  const [unfinished, setUnfinished] = useState<ReturnType<typeof resumed>['unfinished'] | null>(
+    start.unfinished,
+  );
+  const [kept, setKept] = useState(start.kept);
+  /** The runs that may still be on their way: the same values again are the same run. */
+  const [begun, setBegun] = useState(() =>
+    [start.unfinished, start.kept?.unfinished].filter((one) => one != null),
+  );
+  const [madeFrom] = useState(() => signatureOf(setup.status.defaults));
   const { busy, error, run, clear } = useAction();
   const sending = busy !== false;
   const mounted = useMountedRef();
@@ -106,14 +155,18 @@ export function PrepareDialog({
     };
     const signature = setupSignature(parameters);
     const requestId =
-      unfinished?.signature === signature ? unfinished.requestId : crypto.randomUUID();
+      begun.find((one) => one.signature === signature)?.requestId ?? crypto.randomUUID();
     if (setup.status.deployment_sha)
       keepSetupDraft(account, {
         deployment_sha: setup.status.deployment_sha,
         request_id: requestId,
         parameters,
+        made_from: madeFrom,
       } satisfies SavedAutomaticSetup);
-    setUnfinished({ requestId, signature, keyId });
+    setKept(null);
+    const sent = { requestId, signature, keyId };
+    setUnfinished(sent);
+    setBegun([...begun, sent]);
     const { profiles } = await createAutomaticComputeSetup({
       ...parameters,
       request_id: requestId,
@@ -162,21 +215,30 @@ export function PrepareDialog({
     >
       <div className="space-y-6">
         {unfinished && !sending ? (
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm leading-6 text-secondary">
-            <p className="min-w-0 flex-[1_1_16rem]">
-              The last run did not finish. Try again goes on with it.
-            </p>
-            <Button
-              size="sm"
-              onClick={() => {
-                setUnfinished(null);
-                clearSetupDraft(account);
-                clear();
-              }}
-            >
-              Start over
-            </Button>
-          </div>
+          <LastRun
+            action="Start over"
+            onAction={() => {
+              setUnfinished(null);
+              setBegun([]);
+              clearSetupDraft(account);
+              clear();
+            }}
+          >
+            The last run did not finish. Try again goes on with it.
+          </LastRun>
+        ) : null}
+        {kept && !sending ? (
+          <LastRun
+            action="Use that run’s values"
+            onAction={() => {
+              setFields(fieldsOf(kept.parameters, ''));
+              setUnfinished(kept.unfinished);
+              setKept(null);
+              clear();
+            }}
+          >
+            The settings changed since the last run, which did not finish. These are the saved ones.
+          </LastRun>
         ) : null}
         <fieldset className="m-0 min-w-0 space-y-4 border-0 p-0">
           <legend className={`mb-3 ${SECTION_HEADING}`}>New servers</legend>
@@ -212,13 +274,18 @@ export function PrepareDialog({
               <input {...input('port')} type="number" min={1} max={65535} />
             </FormField>
           </div>
-          <SetupKey
-            setup={setup}
-            setupKey={setupKey}
-            first={!again}
-            machine={machine}
-            sending={sending}
-          />
+          {keyId ? (
+            <SetupKey
+              setup={setup}
+              setupKey={setupKey}
+              first={!again}
+              machine={machine}
+              sending={sending}
+            />
+          ) : (
+            // Only a run that was set aside opens the form without one.
+            <p className={WARNING_TEXT}>New servers have no SSH key to accept yet.</p>
+          )}
         </fieldset>
       </div>
       {error ? (

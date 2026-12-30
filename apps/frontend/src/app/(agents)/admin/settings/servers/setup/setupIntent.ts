@@ -1,5 +1,9 @@
-import type { AutomaticComputeSetupRequest, ComputeConnection } from '@/lib/api/compute';
-import { readSetupDraft } from '@/lib/serverSetupDraft';
+import type {
+  AutomaticComputeSetupRequest,
+  AutomaticComputeSetupStatus,
+  ComputeConnection,
+} from '@/lib/api/compute';
+import { clearSetupDraft, readSetupDraft } from '@/lib/serverSetupDraft';
 
 import { coversHost } from '../../../hosts/SshKeyFacts';
 
@@ -8,6 +12,8 @@ export type SavedAutomaticSetup = {
   deployment_sha: string;
   request_id: string;
   parameters: AutomaticSetupParameters;
+  /** The `setupSignature` of the saved settings that it was made from; null where none were. */
+  made_from?: string | null;
 };
 
 export function setupSignature(parameters: AutomaticSetupParameters) {
@@ -48,10 +54,13 @@ function isSetupParameters(value: unknown): value is AutomaticSetupParameters {
   );
 }
 
-/** The run an administrator began in this tab: every page that prepares servers goes on with it. */
+/**
+ * The run an administrator began in this tab: every page that prepares servers goes on with it. One
+ * that the control plane says has finished lost only its answer, and is forgotten.
+ */
 export function readSavedSetup(
   account: string | undefined,
-  deploymentSha: string | null,
+  { deployment_sha: deploymentSha, finished_request_ids: finished }: AutomaticComputeSetupStatus,
 ): SavedAutomaticSetup | null {
   const stored = readSetupDraft(account);
   if (!stored || typeof stored !== 'object') return null;
@@ -62,7 +71,11 @@ export function readSavedSetup(
     typeof saved.request_id === 'string' &&
     saved.request_id &&
     isSetupParameters(saved.parameters);
-  return sound ? (saved as SavedAutomaticSetup) : null;
+  if (!sound) return null;
+  const run = saved as SavedAutomaticSetup;
+  if (!finished?.includes(run.request_id)) return run;
+  clearSetupDraft(account);
+  return null;
 }
 
 /** The addresses setup accepts (`SetupMachine.address`). */
