@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRef, useState, type RefObject } from 'react';
 
+import { clockTime } from '@/components/features/admin/dates';
 import { About } from '@/components/ui/About';
 import { buttonClass } from '@/components/ui/Button';
 import { Drawer } from '@/components/ui/Drawer';
@@ -38,7 +39,7 @@ import {
 } from './autoscalingWords';
 import { AUTOSCALING_SETTINGS } from './ComputeCredentials';
 import { TryAutoscalingAgain } from './TryAutoscalingAgain';
-import { useAfterTryAgain } from './useAfterTryAgain';
+import { useAfterStop } from './useAfterStop';
 
 /** How the controller sizes a server: `desired_slots_v1`. */
 const TURNS_AT_ONCE =
@@ -109,15 +110,15 @@ function Pool({
 }) {
   const { policy, runtime } = pool;
   const { tone, state } = poolState(pool);
-  const after = useAfterTryAgain(pool, onPool);
+  const { box, said, open, change } = useAfterStop(pool);
   const account = poolTokenAt(pool);
   const servers = poolServers(pool);
   const { pressure_since: since, last_decision_at: decided } = runtime;
   return (
     <>
-      <div ref={after.box} style={{ minHeight: after.room }}>
+      <div ref={box}>
         <p
-          ref={after.said}
+          ref={said}
           tabIndex={-1}
           className="ui-focus-ring w-fit rounded-sm text-[15px] font-medium leading-6"
         >
@@ -138,8 +139,9 @@ function Pool({
             </Link>
           </p>
         )}
-        <TryAutoscalingAgain pool={pool} onPool={after.onPool} onAnswered={onAnswered} />
+        <TryAutoscalingAgain pool={pool} open={open} onPool={onPool} onAnswered={onAnswered} />
       </div>
+      {change}
       <Facts look="drawer" label="Now">
         <Fact label="Servers">{serversByState(servers)}</Fact>
         <Fact label="Servers allowed">{`${number(policy.min_hosts)} to ${number(mostOf(pool))}`}</Fact>
@@ -156,7 +158,7 @@ function Pool({
           {runtime.queue_pressure === 0 ? 'None' : `${number(runtime.queue_pressure)} waiting`}
           {since && (
             <>
-              , since <Time value={since} form="short" />
+              , since <Time value={since}>{clockTime(since)}</Time>
             </>
           )}
         </Fact>
@@ -180,7 +182,7 @@ function Cooldown({ until }: { until: string | null }) {
   if (until === null || !waits) return <>None</>;
   return (
     <>
-      Until <Time value={until} form="short" />
+      Until <Time value={until}>{clockTime(until)}</Time>
     </>
   );
 }
@@ -189,7 +191,7 @@ function Cooldown({ until }: { until: string | null }) {
 function Under({ value }: { value: string }) {
   return (
     <span className="block text-xs leading-5 text-muted">
-      <Time value={value} form="short" />
+      <Time value={value}>{clockTime(value)}</Time>
     </span>
   );
 }

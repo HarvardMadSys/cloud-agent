@@ -106,7 +106,7 @@ export function RowName({
   const look = {
     [ROW_OPENER]: '',
     'aria-label': name,
-    className: `ui-focus-ring rounded text-left font-medium text-foreground transition-colors duration-fast group-hover/row:text-accent ${reach ? 'relative [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3' : ''}`,
+    className: `ui-focus-ring max-w-full rounded text-left font-medium text-foreground transition-colors duration-fast group-hover/row:text-accent ${reach ? 'relative [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3' : ''}`,
   };
   return href === undefined ? (
     <button {...look} type="button" onClick={onOpen}>

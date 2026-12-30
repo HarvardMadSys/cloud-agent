@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
 
+import { dateTime } from '@/components/features/admin/dates';
 import { amountInWords } from '@/lib/amounts';
 import {
   extendComputeAllocation,
@@ -11,7 +12,6 @@ import { useAction } from '@/lib/useAction';
 
 import { hasStopped, isInProgress } from '../../hosts/operationWords';
 import { operationOf } from '../../hosts/useComputeIntent';
-import { dateTime } from '../../shared';
 import {
   addsTo,
   grantedEnd,

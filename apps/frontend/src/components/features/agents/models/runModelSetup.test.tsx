@@ -66,7 +66,7 @@ const models = (...states: ('waiting' | 'checking' | 'checked')[]) =>
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 const bar = () => screen.getByRole('progressbar');
 
-it('says each step, lets the owner start with the first model, and goes once it is done', async () => {
+it('says each step and when the first model is ready, and goes once it is done', async () => {
   const { answer, tell } = start();
   expect(screen.getByRole('status')).toHaveTextContent('Setting up your models');
   expect(bar()).toHaveAttribute('aria-valuetext', 'Creating your account');
@@ -76,7 +76,7 @@ it('says each step, lets the owner start with the first model, and goes once it 
   expect(changed).not.toHaveBeenCalled();
 
   tell({ stage: 'models', models: models('checked', 'checking', 'checking'), saved: ['m1'] });
-  expect(screen.getByRole('status')).toHaveTextContent('You can start now');
+  expect(screen.getByRole('status')).toHaveTextContent('Your first model is ready');
   expect(bar()).toHaveAttribute('aria-valuetext', 'Checking m2');
   expect(bar()).toHaveAttribute('aria-valuenow', '2');
   expect(bar()).toHaveAttribute('aria-valuemax', '4');
@@ -113,7 +113,7 @@ it('follows a setup whose answer is lost after a model was saved, to its end', a
   tell({ stage: 'models', models: models('checked', 'checking', 'waiting'), saved: ['m1'] });
   await answer.refuse(new APIError('NETWORK_ERROR', 'The answer ended early.'));
   await wait(3000);
-  expect(screen.getByRole('status')).toHaveTextContent('You can start now');
+  expect(screen.getByRole('status')).toHaveTextContent('Your first model is ready');
   expect(changed).toHaveBeenCalledTimes(1);
 
   lists('m1', 'm2');
@@ -145,11 +145,11 @@ it('waits for a setup that already runs instead of refusing, until no more model
   await wait(3000);
   lists('m1');
   await wait(3000);
-  expect(screen.getByRole('status')).toHaveTextContent('You can start now');
+  expect(screen.getByRole('status')).toHaveTextContent('Your first model is ready');
   await wait(60_000);
   lists('m1', 'm2');
   await wait(60_000);
-  expect(screen.getByRole('status')).toHaveTextContent('You can start now');
+  expect(screen.getByRole('status')).toHaveTextContent('Your first model is ready');
   await wait(20_000);
   await ended;
   expect(changed).toHaveBeenCalledTimes(3);

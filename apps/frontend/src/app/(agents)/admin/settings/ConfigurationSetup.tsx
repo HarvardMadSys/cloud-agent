@@ -10,6 +10,7 @@ import { SectionList } from '@/components/ui/SectionList';
 
 import type { ServerChoices } from './catalogue';
 import { COUNTS } from './counts';
+import { poolNeeds } from './poolNeeds';
 import { missingIn, SetupRequired, SetupUnread } from './SetupRequired';
 import { SubjectGroups } from './SubjectGroups';
 import { useConfiguration } from './useConfiguration';
@@ -34,6 +35,7 @@ export function ConfigurationSetup({
   const settings = useConfiguration({
     servers: NO_SERVERS,
     leads,
+    needsOf: poolNeeds,
     onDenied,
     onSubject: ({ key }) => setChosen(key),
     recoveryToken,
@@ -80,7 +82,6 @@ export function ConfigurationSetup({
         <div className="mt-6 grid gap-6 lg:grid-cols-[180px_minmax(0,1fr)]">
           <nav aria-label="Subjects of the settings" className="lg:self-start">
             <SectionList
-              kind="pressed"
               items={catalogue.subjects.map(({ key, title }) => ({
                 value: key,
                 label: title,

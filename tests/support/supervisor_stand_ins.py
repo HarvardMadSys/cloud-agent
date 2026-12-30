@@ -105,7 +105,10 @@ class StandInManager:
         assert current.container_id == container_id
         return current
 
-    def inspect(self, container_name: str) -> ChatSandboxInspection | None:
+    def guest_unproven(self, _container_id: str) -> bool:
+        return False
+
+    def inspect(self, container_name: str, **_kwargs: Any) -> ChatSandboxInspection | None:
         return self.items.get(container_name)
 
     def list(self) -> SandboxListing:
@@ -376,6 +379,9 @@ class StandInManager:
         """No network proof to stand on."""
 
     def get(self, spec: ChatSandboxSpec) -> None:
+        """No container is proven."""
+
+    def container(self, _container_id: str) -> None:
         """No container is proven."""
 
     def holds_helper(self, proven: None, key: str) -> bool:

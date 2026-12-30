@@ -1,9 +1,18 @@
 'use client';
 
 import Link from 'next/link';
-import { memo, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  isValidElement,
+  memo,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 
 import { ErrorText } from '@/components/ui/ErrorText';
+import { ShowMore } from '@/components/ui/ShowMore';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 
 import { NeededSettings } from './NeededSettings';
@@ -33,27 +42,35 @@ import {
  */
 const BESIDE = {
   row: 'grid-cols-[minmax(0,1fr)_auto] max-[899px]:gap-x-3',
-  control: 'items-end max-[899px]:max-w-[212px] max-[899px]:self-start',
+  // For a finger as high as the control, so that a refusal under that moves nothing here.
+  name: '[@media(pointer:coarse)]:flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:flex-col [@media(pointer:coarse)]:justify-center [@media(pointer:coarse)]:self-start [@media(pointer:coarse)]:!pt-0',
+  control:
+    'items-end max-[899px]:max-w-[212px] max-[899px]:self-start [@media(pointer:coarse)]:self-start',
   controls: 'justify-end',
   refusal: 'max-w-[220px] max-[899px]:max-w-[196px] xl:max-w-[320px]',
 };
 const UNDER = {
   row: SETTING_FIELD_ROW,
+  name: 'max-[899px]:flex max-[899px]:flex-wrap max-[899px]:items-baseline max-[899px]:gap-x-3',
   control: 'items-end max-[899px]:items-start',
   controls: 'justify-end max-[899px]:justify-start',
   refusal: 'max-w-full max-[899px]:text-left',
 };
 
 /**
- * The word that does something in the line under a name. A finger gets 44px over it, which lie over
- * the top of the next row where this one is lower: no row gets higher as a value is entered.
+ * The word that does something in the line under a name. No row gets higher as a value is entered,
+ * so a finger has the room there is for it: from the line, which the (i) of the name is over, down
+ * to a field under it or to the edge of the row. Those are 24px or more.
  */
 const LINK =
-  'ui-focus-ring shrink-0 rounded-sm font-medium text-accent hover:underline [@media(pointer:coarse)]:relative [@media(pointer:coarse)]:z-[1] [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-x-3 [@media(pointer:coarse)]:after:h-11';
-/** Those 44px go down from the line, since the (i) of the name is over it. */
-const LINK_UNDER = `${LINK} [@media(pointer:coarse)]:after:top-0`;
-/** Over a field, where a phone has the line beside the name, they go up as well. */
-const LINK_BESIDE = `${LINK_UNDER} [@media(pointer:coarse)]:max-[899px]:after:-top-4`;
+  'ui-focus-ring shrink-0 rounded-sm font-medium text-accent hover:underline [@media(pointer:coarse)]:relative [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-x-3 [@media(pointer:coarse)]:after:top-0 [@media(pointer:coarse)]:after:h-7';
+/** The (i) of a name. For a finger it lies over the words under it. */
+const INFO =
+  '-ml-6 !align-top [@media(pointer:coarse)]:-ml-11 [@media(pointer:coarse)]:[&>button]:relative';
+/** Over a link it ends at the line of that, 10px under the middle of the (i). */
+const INFO_OVER_LINK = `${INFO} [@media(pointer:coarse)]:[&>button]:-top-1.5 [@media(pointer:coarse)]:[&>button]:h-8 [@media(pointer:coarse)]:[&>button]:pt-3`;
+/** Alone beside a control it goes further up, off the edge of the row however long the name is. */
+const INFO_ALONE = `${INFO} [@media(pointer:coarse)]:[&>button]:-top-1 [@media(pointer:coarse)]:[&>button]:pt-2`;
 
 /** What the line says: in full beside an amount, and beside a field unless it is a long text. */
 const IN_FULL = '[overflow-wrap:anywhere]';
@@ -96,12 +113,7 @@ function LineWithLink({
       {/* The dot stays with the words where the line wraps. */}
       {over ? ' ' : '\u00a0'}
       <span aria-hidden="true">·</span>{' '}
-      <button
-        type="button"
-        aria-label={label}
-        onClick={onPress}
-        className={over ? LINK_BESIDE : LINK_UNDER}
-      >
+      <button type="button" aria-label={label} onClick={onPress} className={LINK}>
         {does}
       </button>
     </>
@@ -279,7 +291,10 @@ function useRow(row: SettingRowProps) {
   };
 }
 
-/** A value without a control. It can be reached by the address of its setting. */
+/**
+ * A value without a control, the first lines of it where it is long. It can be reached by the
+ * address of its setting.
+ */
 function FixedValue({
   id,
   children,
@@ -289,17 +304,39 @@ function FixedValue({
   'aria-describedby'?: string;
   children: string;
 }) {
+  const { showAll, showLess } = useValueWords();
+  const box = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const text = box.current;
+    if (!text || open) return undefined;
+    const measure = () => setCut(text.scrollHeight > text.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [open, children]);
   return (
-    <span
-      {...said}
-      id={id}
-      role="group"
-      aria-labelledby={`${id}-name`}
-      tabIndex={-1}
-      className="ui-focus-ring min-w-0 whitespace-pre-wrap rounded text-right [overflow-wrap:anywhere] max-[899px]:text-left"
-    >
-      {children}
-    </span>
+    <div className="flex min-w-0 flex-col items-end gap-1 max-[899px]:items-start">
+      <span
+        {...said}
+        ref={box}
+        id={id}
+        role="group"
+        aria-labelledby={`${id}-name`}
+        tabIndex={-1}
+        className={`ui-focus-ring min-w-0 whitespace-pre-wrap rounded [overflow-wrap:anywhere] max-[899px]:text-left ${cut ? '' : 'text-right'} ${open ? '' : 'line-clamp-3'}`}
+      >
+        {children}
+      </span>
+      {cut ? (
+        <ShowMore open={open} controls={id} onClick={() => setOpen(!open)}>
+          {open ? showLess : showAll}
+        </ShowMore>
+      ) : null}
+    </div>
   );
 }
 
@@ -310,23 +347,38 @@ const SWITCH_EDGE = '[@media(pointer:coarse)]:-mr-1 [@media(pointer:coarse)]:w-a
 const UNSAVED =
   "before:absolute before:-left-3.5 before:bottom-2.5 before:top-2.5 before:w-0.5 before:rounded-full before:bg-status-info-mark before:content-[''] max-[899px]:before:-left-2.5";
 
-/**
- * Where a found setting stands, which leads there, and the name it was found by. For a finger the
- * line is taller, so that the 44px of its link leave the (i) over it free.
- */
-function RowPlace({ id, row, over }: { id: string; row: SettingRowProps; over: boolean }) {
+/** A finger presses it from the name down to the field or to the edge of the row. */
+const PLACE_LINK =
+  'ui-focus-ring rounded-sm hover:text-foreground hover:underline [@media(pointer:coarse)]:relative [@media(pointer:coarse)]:inline-block [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:-bottom-5 [@media(pointer:coarse)]:after:-top-2';
+/** Off the link of the line: under it, or over it where a phone has the field under both. */
+const PLACE_OVER_LINK = `${PLACE_LINK} [@media(pointer:coarse)]:after:!-bottom-2`;
+const PLACE_UNDER_LINK = `${PLACE_OVER_LINK} [@media(pointer:coarse)]:max-[899px]:after:!-bottom-5 [@media(pointer:coarse)]:max-[899px]:after:!top-0`;
+
+/** Where a found setting stands, which leads there, and the name it was found by. */
+function RowPlace({
+  id,
+  row,
+  over,
+  linked,
+}: {
+  id: string;
+  row: SettingRowProps;
+  over: boolean;
+  /** The line of the row has a link too. */
+  linked: boolean;
+}) {
   const { field, href, former } = row;
   const { formerly } = useValueWords().settings;
   if (!href) return null;
   return (
     <div
       id={`${id}-place`}
-      className={`text-xs leading-4 text-muted [overflow-wrap:anywhere] [@media(pointer:coarse)]:py-2 ${over ? 'max-[899px]:order-last max-[899px]:basis-full' : ''}`}
+      className={`text-xs leading-4 text-muted [overflow-wrap:anywhere] [@media(pointer:coarse)]:py-2 ${over ? 'max-[899px]:order-last max-[899px]:basis-full [@media(pointer:coarse)]:max-[899px]:pt-3' : ''}`}
     >
       <Link
         href={href}
         prefetch={false}
-        className="ui-focus-ring rounded-sm hover:text-foreground hover:underline [@media(pointer:coarse)]:relative [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:-top-2 [@media(pointer:coarse)]:after:h-11"
+        className={linked ? (over ? PLACE_UNDER_LINK : PLACE_OVER_LINK) : PLACE_LINK}
       >
         {field.path.join(' › ')}
       </Link>
@@ -371,14 +423,17 @@ function RowName({
   over: boolean;
 }) {
   const { field, link, onHistory, lastChange } = row;
+  // There is a word in the line that does something.
+  const linked = isValidElement(line) && line.type === LineWithLink;
   let place = '';
   if (field.kind === 'longText') place = 'self-start pt-1.5';
   // Where it stood before the refusal, however long that is.
   else if (refused) place = `self-start max-[899px]:pt-0 ${line ? 'pt-0.5' : 'pt-2.5'}`;
+  let info = INFO;
+  if (linked || row.href) info = INFO_OVER_LINK;
+  else if (!over && !line) info = INFO_ALONE;
   return (
-    <div
-      className={`min-w-0 ${place} ${over ? 'max-[899px]:flex max-[899px]:flex-wrap max-[899px]:items-baseline max-[899px]:gap-x-3' : ''}`}
-    >
+    <div className={`min-w-0 ${place} ${over ? UNDER.name : BESIDE.name}`}>
       <div className={`leading-5 ${over ? 'max-[899px]:max-w-[65%] max-[899px]:flex-none' : ''}`}>
         {/* The padding is the icon's room, so that it never stands on a line by itself. */}
         <label
@@ -396,10 +451,10 @@ function RowName({
           onKeep={onKeep}
           onHistory={onHistory && (() => onHistory(field))}
           lastChange={lastChange?.(field)}
-          className="-ml-6 !align-top [@media(pointer:coarse)]:-ml-11"
+          className={info}
         />
       </div>
-      <RowPlace id={id} row={row} over={over} />
+      <RowPlace id={id} row={row} over={over} linked={linked} />
       {line ? (
         <div
           id={`${id}-line`}
@@ -462,7 +517,7 @@ function UnderRow({
           needs={needs}
           quiet={quiet}
           onGo={onShow}
-          className={`col-span-full mt-1.5 justify-self-end text-left text-xs leading-4 max-[899px]:justify-self-start ${quiet ? '' : '[@media(pointer:coarse)]:mt-7'}`}
+          className="col-span-full mt-1.5 justify-self-end text-left text-xs leading-4 max-[899px]:justify-self-start [@media(pointer:coarse)]:mt-3"
         />
       ) : null}
       {warning ? (
@@ -494,7 +549,7 @@ function SecretAgain({ id, secret, onShow }: Pick<SettingRowProps, 'id' | 'secre
       id={`${id}-secret`}
       className="col-span-full mt-1 text-right text-xs leading-4 max-[899px]:mt-0 max-[899px]:text-left"
     >
-      <button type="button" onClick={() => onShow?.(secret)} className={LINK_UNDER}>
+      <button type="button" onClick={() => onShow?.(secret)} className={LINK}>
         {settings.enterAgain(secret.label)}
       </button>
     </p>

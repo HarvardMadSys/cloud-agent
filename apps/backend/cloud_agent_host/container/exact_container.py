@@ -50,6 +50,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
 
 NOT_RUNNING = "chat sandbox must be started before exec"
+#: How long one inspection may take, unless its caller says otherwise.
+INSPECT_TIMEOUT_S = 30.0
 _MALFORMED_STOP_TIMEOUT_S = 10
 
 Result = TypeVar("Result", bound="subprocess.CompletedProcess[Any]")
@@ -96,6 +98,14 @@ class ProvenContainers:
         with self._lock:
             proven = self._proven.get(spec.container_name)
         return proven[1] if proven is not None and proven[0] == spec else None
+
+    def container(self, container_id: str) -> ChatSandboxInspection | None:
+        """The container verified under exactly this id, whatever its spec, if any."""
+        with self._lock:
+            return next(
+                (held for _, held in self._proven.values() if held.container_id == container_id),
+                None,
+            )
 
     def note_proof(self, spec: ChatSandboxSpec, proved_from: float) -> None:
         """Keep the container just proved for ``spec``, unless a proof failed since ``proved_from``."""
@@ -215,11 +225,11 @@ class ExactContainer:
             raise SandboxError(f"Docker archive command failed: {exc}") from exc
 
     def inspect(
-        self, container: str, *, verify_mounts: bool = True
+        self, container: str, *, verify_mounts: bool = True, timeout: float = INSPECT_TIMEOUT_S
     ) -> ChatSandboxInspection | None:
         """Inspect a container; missing is ``None``, daemon/protocol failures raise."""
         result = self.run(
-            [self.backend.docker_binary, "container", "inspect", container], timeout=30
+            [self.backend.docker_binary, "container", "inspect", container], timeout=timeout
         )
         if result.returncode != 0:
             if says_missing(result.stderr, "container", container):

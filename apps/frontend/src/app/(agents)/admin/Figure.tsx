@@ -126,10 +126,10 @@ export function serversOnline(servers: ServerSummary[]): Shown {
 }
 
 /** The turns now, of those the servers run at once if that is known. */
-export function turnsNow(turns: AdminOverview['turns'], atOnce: number | null): Shown {
-  // The release before this one left them out.
-  if (!turns) return NO_READING;
-  const { running, waiting } = turns;
+export function turnsNow(
+  { running, waiting }: AdminOverview['turns'],
+  atOnce: number | null,
+): Shown {
   return {
     value: number(running),
     unit: atOnce === null ? undefined : `of ${number(atOnce)}`,

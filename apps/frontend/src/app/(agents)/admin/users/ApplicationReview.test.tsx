@@ -114,7 +114,7 @@ describe('how long an application has waited', () => {
     expect(access('week@example.test')).toHaveTextContent(/^Waiting7 days$/);
     expect(within(access('week@example.test')).getByText('7 days')).toHaveAttribute(
       'title',
-      'Waiting since 12/8/2026',
+      'Waiting since 8 Dec 2026',
     );
     expect(access('day@example.test')).toHaveTextContent(/^Waiting1 day$/);
     expect(access('new@example.test')).toHaveTextContent(/^Waiting3 hours$/);
@@ -138,7 +138,7 @@ describe('how long an application has waited', () => {
     await screen.findAllByText('7 天');
     expect(within(access('week@example.test')).getByText('7 天')).toHaveAttribute(
       'title',
-      '自 2026/12/8 起等待',
+      '自 2026年12月8日 起等待',
     );
   });
 });

@@ -12,6 +12,7 @@ import {
   type RefObject,
 } from 'react';
 
+import { clockTime } from '@/components/features/admin/dates';
 import { ValueEditing } from '@/components/features/admin/values/ValueEditing';
 import type { SettingField } from '@/components/features/admin/values/types';
 import { idOf, rolloutInWords } from '@/components/features/admin/values/words';
@@ -32,7 +33,7 @@ import { useSettingsRevision } from '../adminReads';
 import { DETAIL_LINK, HEAD_LINK } from '../console';
 import { ReadNotice } from '../ReadNotice';
 import { useBackToAddServer } from '../servers/add/fromAddServer';
-import { AdminRequired, dateTime } from '../shared';
+import { AdminRequired } from '../shared';
 import { AllSettings, Summary } from './AllSettings';
 import { fieldsOf, rollout, rolloutOf, type ServerChoices, type Subject } from './catalogue';
 import { COUNTS } from './counts';
@@ -55,7 +56,7 @@ import { useConfiguration, type ConfigurationState } from './useConfiguration';
 import { provideValuesOnScreen } from './valuesOnScreen';
 import { useFindShortcut, useSearch } from './useSearch';
 import { unreadInWords, useServerChoices, type Unread } from './useServerChoices';
-import { ComputeGroups, isCompute, useSubjectDrawn } from './useSubjectDrawn';
+import { ComputeGroups, isCompute, useNeedsOfPool, useSubjectDrawn } from './useSubjectDrawn';
 import { useWanted } from './useWanted';
 
 /** It has the names of accounts with it, and stands in the info icon of one group. */
@@ -336,7 +337,7 @@ function StaleNotice({ failed, readAt, reading, retry }: ConfigurationState) {
       <RetryNotice
         tone="warning"
         className="pointer-events-auto mt-2 rounded-[10px] border border-border bg-surface-raised px-4 py-2 text-sm shadow-card"
-        message={`Could not refresh. Showing ${dateTime(new Date(readAt).toISOString(), { form: 'time' })}.`}
+        message={`Could not refresh. Showing ${clockTime(readAt)}.`}
         detail={failed}
         label="Try again"
         busy={reading}
@@ -681,6 +682,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   const settings = useConfiguration({
     servers,
     leads,
+    needsOf: useNeedsOfPool(),
     onDenied: denied,
     onSubject: ({ key }) => {
       search.clear();
@@ -711,7 +713,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   useEscape(searching, 'page', showAll);
 
   return (
-    <AdminPage section="settings">
+    <AdminPage section="settings" page={own ? listed?.title : undefined}>
       {/* The capture comes before the links' own handlers, which would ask the server. */}
       <div onClickCapture={follow} className="contents">
         <SettingsHead

@@ -154,7 +154,7 @@ test.describe('with a finger', () => {
     expect(await height()).toBe(before);
   });
 
-  test('what leads on from a row is 44px high and covered by nothing', async ({ page }) => {
+  test('what leads on from a row and what takes back a value have their room', async ({ page }) => {
     await open(page, 390);
     const pool = row(page, 'enabled');
     await pool.getByRole('switch').click();
@@ -162,32 +162,26 @@ test.describe('with a finger', () => {
     await expect(needs.first()).toBeVisible();
     for (const one of await needs.all())
       expect(await fingerHeight(one), (await one.textContent())!).toBeGreaterThanOrEqual(44);
-    expect(await fingerHeight(pool.getByRole('button', { name: /^Undo/ }))).toBeGreaterThanOrEqual(
-      44,
-    );
 
-    // Under a number they reach into the next row, whose (i) keeps what it needs.
-    for (const [key, next] of [
-      ['max_hosts', 'scale_down_enabled'],
-      ['renewal_policy.extend_to_horizon_seconds', 'renewal_policy.move_out_before_seconds'],
+    // Undo stays in its row, and no row gets higher for it.
+    for (const [key, value] of [
+      ['max_hosts', '0'],
+      ['renewal_policy.extend_to_horizon_seconds', '0'],
+      ['cloudlab.project', 'another-project'],
     ]) {
       const one = row(page, key);
       const { height } = (await one.boundingBox())!;
-      await one.getByRole('textbox').fill('0');
-      expect(await fingerHeight(one.getByRole('button', { name: /^Undo/ }))).toBeGreaterThanOrEqual(
-        44,
-      );
-      const about = row(page, next).getByRole('button', { name: /^About/ });
+      const about = one.getByRole('button', { name: /^About/ });
+      expect(await fingerHeight(about)).toBeGreaterThanOrEqual(44);
+      const field = one.getByRole('textbox');
+      await field.fill(value);
+      const undo = one.getByRole('button', { name: /^Undo/ });
+      expect(await fingerHeight(undo)).toBeGreaterThanOrEqual(24);
       expect(await fingerHeight(about)).toBeGreaterThanOrEqual(32);
-      await one.getByRole('button', { name: /^Undo/ }).click();
+      expect(await fingerHeight(field)).toBeGreaterThanOrEqual(44);
+      await undo.click();
       expect((await one.boundingBox())!.height).toBe(height);
     }
-
-    const project = row(page, 'cloudlab.project');
-    await project.getByRole('textbox').fill('another-project');
-    const undo = project.getByRole('button', { name: /^Undo/ });
-    expect(await fingerHeight(undo)).toBeGreaterThanOrEqual(44);
-    expect(await fingerHeight(project.getByRole('textbox'))).toBeGreaterThanOrEqual(44);
 
     const types = page
       .locator('[data-setting^="autoscaling//"]')

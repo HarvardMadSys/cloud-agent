@@ -105,8 +105,6 @@ class EgressPolicy:
 
     allow_private: bool = False
     allow_plain_http: bool = False
-    #: Hosts, matched exactly, that may resolve to private addresses.
-    allowed_hosts: frozenset[str] = frozenset()
     #: Refused as ALWAYS_BLOCKED_NETWORKS are: nothing opens them.
     protected: tuple[ipaddress.IPv4Network, ...] = ()
     #: The protected blocks could not be read, so every address is refused.
@@ -210,10 +208,7 @@ def _blocked_reason(
         return None
     for network in PRIVATE_NETWORKS:
         if address in network:
-            return (
-                f"{address} is a private or loopback address, which this deployment does not "
-                "dial. Use the server's public URL."
-            )
+            return f"{address} is a private or loopback address ({network})"
     return None
 
 
@@ -236,13 +231,16 @@ def check_addresses(
             address = ipaddress.ip_address(raw)
         except ValueError as exc:
             raise EndpointRejected(f"{host} resolved to something that is not an address") from exc
-        allow_private = policy.allow_private or host.lower() in policy.allowed_hosts
         for candidate in _delivered_to(address):
             reason = _blocked_reason(
-                candidate, allow_private=allow_private, protected=policy.protected
+                candidate, allow_private=policy.allow_private, protected=policy.protected
             )
             if reason is not None:
-                raise EndpointRejected(reason)
+                # One wording for every refusal. The rule that matched is the cause, for the log.
+                raise EndpointRejected(
+                    f"{host} leads to a private, reserved or protected address, which this "
+                    "deployment never dials. Use the server's public URL."
+                ) from ValueError(reason)
     _pin(host, resolved)
     return resolved
 

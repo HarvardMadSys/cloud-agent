@@ -23,8 +23,6 @@ const ACTIVITY_HREF = '/admin/activity';
 /** Activity asks for a window with every filter, and no turn runs for as long as its longest. */
 export const RUNNING_HREF = `${ACTIVITY_HREF}?level=turns&days=90&state=running`;
 
-export const sandboxHref = (id: string) => `${SANDBOXES_HREF}/${encodeURIComponent(id)}`;
-
 export const USAGE_DAYS = 7;
 
 /** A lease that ends within this is called out. */
@@ -42,24 +40,6 @@ export function spanOf(ms: number): string {
 export function spanSince(since: string | null | undefined, now: number): string | null {
   const span = now - Date.parse(since ?? '');
   return Number.isFinite(span) ? spanOf(span) : null;
-}
-
-const CLOCK: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
-
-/** `09:12` for today, `Yesterday, 09:12`, or `Dec 27, 09:12`, in the viewer's time. */
-export function dayTime(time: number, now: number = Date.now()): string {
-  const at = new Date(time);
-  const clock = at.toLocaleTimeString('en-US', CLOCK);
-  const today = new Date(now);
-  if (at.toDateString() === today.toDateString()) return clock;
-  today.setDate(today.getDate() - 1);
-  if (at.toDateString() === today.toDateString()) return `Yesterday, ${clock}`;
-  const day = at.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    ...(at.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }),
-  });
-  return `${day}, ${clock}`;
 }
 
 interface Window {

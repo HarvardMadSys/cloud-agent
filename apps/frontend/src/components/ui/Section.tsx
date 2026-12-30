@@ -83,7 +83,8 @@ export function Section({
   const head = (
     <>
       {headed ? (
-        <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1">
+        // Actions that wrap under the heading stay off its (i) and what follows, for a finger.
+        <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 [@media(pointer:coarse)]:gap-y-2.5">
           <div className="min-w-0 flex-[1_1_12rem]">
             {title ? (
               <SectionTitle id={headingId} titleRef={titleRef} level={level} about={about}>
@@ -92,7 +93,9 @@ export function Section({
             ) : null}
           </div>
           {actions ? (
-            <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>
+            <div className="flex min-w-0 flex-wrap items-center gap-2 [@media(pointer:coarse)]:min-h-8">
+              {actions}
+            </div>
           ) : null}
         </div>
       ) : null}

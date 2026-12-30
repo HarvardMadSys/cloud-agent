@@ -8,7 +8,7 @@ import pytest
 
 from cloud_agent.schemas.events import WorkerEventRequest
 from cloud_agent.storage._sql.events import payload_json
-from cloud_agent_host.normalized_event import NormalizedEvent
+from cloud_agent_host.cli_events.normalized_event import NormalizedEvent
 from cloud_agent_shared import event_payloads
 from cloud_agent_shared.event_payloads import (
     TRUNCATION_NOTICE,

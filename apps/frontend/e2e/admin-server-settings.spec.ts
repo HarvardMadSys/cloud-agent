@@ -3,7 +3,7 @@ import { connectionFields } from '../src/test/compute';
 import { ADA, configurationOf } from '../src/test/settings';
 import { account, answerTo } from './adminPages';
 import { routeAdmin } from './adminTabFixtures';
-import { fingerHeight } from './finger';
+import { changeEveryRow, expectApart, fingerHeight, openEveryFold } from './finger';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
@@ -242,7 +242,7 @@ test.describe('with a finger', () => {
     const shared = page.getByText(/^Every server: \d+ GiB$/);
     expect(await shared.evaluate((text) => text.scrollWidth - text.clientWidth)).toBe(0);
     const use = page.getByRole('button', { name: 'Use here too' });
-    expect(await fingerHeight(use)).toBeGreaterThanOrEqual(44);
+    expect(await fingerHeight(use)).toBeGreaterThanOrEqual(24);
     for (const group of ['Size', 'Terminals']) {
       const fold = page.getByText(group, { exact: true });
       expect(await fingerHeight(fold.locator('xpath=ancestor::summary'))).toBeGreaterThanOrEqual(
@@ -265,4 +265,24 @@ test.describe('with a finger', () => {
     expect(await fingerHeight(control(page, 'Ask before the end'))).toBeGreaterThanOrEqual(44);
     expect(await fits()).toBe(true);
   });
+
+  for (const tab of ['settings', 'lease'])
+    test(`no two controls of the ${tab} share a place`, async ({ page }) => {
+      await routeServer(page, { sandbox_memory_mib: 16_384, sandbox_disk_mib: 20_480 });
+      const resize = (width: number) => page.setViewportSize({ width, height: 6_000 });
+      await resize(390);
+      await page.goto(`${SERVER}/${tab}`);
+      const rows = page.locator('[data-setting]').filter({ visible: true });
+      await expect(rows.first()).toBeVisible();
+      await openEveryFold(page);
+      await expectApart(page);
+      await resize(320);
+      await expectApart(page);
+      await changeEveryRow(page);
+      for (const width of [320, 390]) {
+        await resize(width);
+        const areas = await expectApart(page);
+        expect(areas.filter(({ inLine }) => inLine).length).toBeGreaterThan(5);
+      }
+    });
 });

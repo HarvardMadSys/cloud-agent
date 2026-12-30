@@ -20,6 +20,7 @@ from cloud_agent.schemas.capacity_protocol import (
     HostCapacityReport,
     admin_capacity_view,
     bucket_for,
+    first_history_point,
     history_point_grid,
     history_point_write_from_block,
     history_window,
@@ -417,6 +418,25 @@ def test_the_window_ends_at_the_last_complete_minute() -> None:
     assert all(point.sampled_at is None for point in points)
     assert len(points) == HISTORY_RANGES["1h"] // 60 + 1
     assert since == until - timedelta(hours=1)
+
+
+@pytest.mark.parametrize(
+    ("asked", "begins"),
+    [
+        (None, "11:33"),
+        ("2026-09-11T12:30:40+00:00", "12:30"),
+        ("2026-09-11T14:30:40+02:00", "12:30"),
+        ("0001-01-01T00:00:00+14:00", "11:33"),
+        ("9999-12-31T23:59:59-12:00", "12:33"),
+    ],
+)
+def test_the_points_begin_at_a_minute_of_the_window(asked: str | None, begins: str) -> None:
+    since, until = history_window(
+        now=datetime(2026, 9, 11, 12, 34, 20, tzinfo=UTC), seconds=HISTORY_RANGES["1h"]
+    )
+    points_since = None if asked is None else datetime.fromisoformat(asked)
+    first = first_history_point(points_since=points_since, since=since, until=until)
+    assert first == datetime.fromisoformat(f"2026-09-11T{begins}:00+00:00")
 
 
 # ── Storage: a sub-block that can fail without taking the host with it ──

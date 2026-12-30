@@ -250,8 +250,6 @@ export default function ServerSetupPage() {
   const close = () => setOpen(null);
   const title = useRef<HTMLHeadingElement>(null);
   const refocus = useRefocus(title, title);
-  // An older control plane does not send them.
-  const releases = data?.setups.some(({ deployment_sha: sha }) => sha) ?? false;
   const columns = useMemo<ListColumn<ComputeSetup>[]>(
     () => [
       {
@@ -264,7 +262,7 @@ export default function ServerSetupPage() {
           </>
         ),
       },
-      ...(releases ? [RELEASE] : []),
+      RELEASE,
       {
         key: 'uses',
         label: 'Used by',
@@ -285,7 +283,7 @@ export default function ServerSetupPage() {
         ),
       },
     ],
-    [releases],
+    [],
   );
 
   return (

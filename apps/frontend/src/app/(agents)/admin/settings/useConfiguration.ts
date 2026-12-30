@@ -30,7 +30,13 @@ import {
 } from './catalogue';
 import type { ConfigurationStore } from './configurationSave';
 import { domainsRefused } from './domainEntries';
-import { accountWith, keepsDefaults, poolField, unfitTogether } from './poolRules';
+import {
+  accountWith,
+  keepsDefaults,
+  poolField,
+  unfitTogether,
+  type NeedsOfPool,
+} from './poolRules';
 import { setupConfiguration } from './setupReads';
 import type { Leads } from './useWanted';
 
@@ -207,12 +213,15 @@ const noop = () => undefined;
 export function useConfiguration({
   servers,
   leads,
+  needsOf,
   onDenied,
   onSubject,
   recoveryToken,
 }: {
   servers: ServerChoices;
   leads: Leads;
+  /** What auto-scaling needs before it can be on, once the code for it is there. */
+  needsOf: NeedsOfPool | undefined;
   onDenied: (cause: unknown) => void;
   onSubject: (subject: Subject) => void;
   /** For administrator setup, which has no session. */
@@ -239,8 +248,8 @@ export function useConfiguration({
     [saved],
   );
   const resolve = useMemo(
-    () => poolField(catalogue, servers, (field) => savedOf(field).value),
-    [catalogue, servers, savedOf],
+    () => poolField(catalogue, servers, (field) => savedOf(field).value, needsOf),
+    [catalogue, servers, savedOf, needsOf],
   );
   const lead = (field: SettingField) => {
     const holds = (one: Subject) => fieldsOf(one).some((other) => idOf(other) === idOf(field));

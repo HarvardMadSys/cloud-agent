@@ -101,8 +101,8 @@ export interface ComputeSetup {
   /** The run that makes it is not finished. */
   pending: boolean;
   created_at: string | null;
-  /** Left out by a control plane that does not send it yet. */
-  deployment_sha?: string;
+  /** Null for one that was saved without it. */
+  deployment_sha: string | null;
   servers: { id: string; name: string }[];
   autoscaling: boolean;
   removable: boolean;

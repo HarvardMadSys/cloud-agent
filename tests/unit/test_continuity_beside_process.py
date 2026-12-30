@@ -7,8 +7,8 @@ import time
 
 import httpx
 import pytest
+from tests.support.record_plane import WAIT_S, RecordPlane, client_of
 from tests.unit.test_agent_runner import _run_shared_boundary_case
-from tests.unit.test_event_sender import _WAIT_S, _control, _Plane
 from tests.unit.test_runner_host_settings import _run_new_chat
 
 from cloud_agent_host.claimed_job import LeaseLost
@@ -44,13 +44,13 @@ def _answering(*, process: int | None = None, continuity: int | None = None, del
 )
 def test_the_report_and_the_record_are_in_flight_at_once(continuity, said):
     """Each waits on the wire for the other, which only one sent at a time never would."""
-    both = threading.Barrier(2, timeout=_WAIT_S)
+    both = threading.Barrier(2, timeout=WAIT_S)
 
     def answer(_request: httpx.Request) -> None:
         both.wait()
 
-    plane = _Plane(answer)
-    control = _control(plane)
+    plane = RecordPlane(answer)
+    control = client_of(plane)
     try:
         control.record_chat_process(**_PROCESS, continuity=continuity)
     finally:
@@ -66,7 +66,7 @@ def test_the_report_and_the_record_are_in_flight_at_once(continuity, said):
 def test_the_report_has_landed_before_the_record_returns(process):
     """Whatever the turn sends next, an abandon that marks its context lost included."""
     answer, landed = _answering(process=process, delay_s=0.05)
-    control = _control(_Plane(answer))
+    control = client_of(RecordPlane(answer))
     try:
         if process is None:
             control.record_chat_process(**_PROCESS, continuity=("hot", "live"))
@@ -80,7 +80,7 @@ def test_the_report_has_landed_before_the_record_returns(process):
 
 def test_a_lease_the_report_found_lost_reaches_the_turn():
     answer, _landed = _answering(continuity=409)
-    control = _control(_Plane(answer))
+    control = client_of(RecordPlane(answer))
     try:
         with pytest.raises(LeaseLost):
             control.record_chat_process(**_PROCESS, continuity=("warm_native", "restored"))
@@ -90,7 +90,7 @@ def test_a_lease_the_report_found_lost_reaches_the_turn():
 
 def test_the_record_s_own_failure_comes_first():
     answer, _landed = _answering(process=500, continuity=409)
-    control = _control(_Plane(answer))
+    control = client_of(RecordPlane(answer))
     try:
         with pytest.raises(httpx.HTTPStatusError):
             control.record_chat_process(**_PROCESS, continuity=("hot", "live"))
@@ -107,7 +107,7 @@ def test_any_other_report_failure_leaves_the_turn_alone(failure):
             raise failure
         return failure
 
-    control = _control(_Plane(answer))
+    control = client_of(RecordPlane(answer))
     try:
         control.record_chat_process(**_PROCESS, continuity=(None, "new"))
     finally:

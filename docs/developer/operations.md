@@ -857,10 +857,11 @@ one answers `503`, like any job.
 `GET /v1/agent/jobs/{job_id}/workspace/archive` downloads any retained chat's
 `/workspace` as a gzipped tar. The host compresses it to disk first, so a
 workspace over `workspace_download_max_mib` (default 1024 MiB, before
-compression) is refused with `413` instead of arriving truncated. Its Git data
-counts toward the limit, though the download leaves it out. The file stays on
-the host's disk until it is sent, so an account has at most two downloads open
-at a time, and one more is answered `429`.
+compression) is refused with `413` instead of arriving truncated. The download
+leaves out Git data and the platform's own tool folder,
+`/workspace/.cloud-agent-tools`, though both count toward the limit. The file
+stays on the host's disk until it is sent, so an account has at most two
+downloads open at a time, and one more is answered `429`.
 
 ### Conversation titles
 
@@ -1068,6 +1069,8 @@ manager or unknown activity keeps stopping refused, and the question shows the
 recovery step. The request is audited and shown as pending until a host
 observation confirms the stop, so an offline host cannot complete it, and new
 turns wait meanwhile. Stopping neither deletes the container nor frees its disk.
+When the host has already stopped the container itself, the question says so, and
+its next heartbeats [record the stop](#the-idle-clock-and-safety-watchdogs).
 
 ### Deleting a sandbox
 
@@ -1403,8 +1406,8 @@ can override who controls it. The view uses
 ### The stages of every startup
 
 Every turn records the stages of its startup, whether or not measurement is on.
-A runner reports them as events of the type `stage`, if the claim says that the
-control plane reads them:
+In its log they are spans of the kind `stage`. The runner makes these of events of
+the type `stage`, which a runner of an earlier release uploads as they are:
 
 | Field | Meaning |
 |---|---|
@@ -1420,8 +1423,8 @@ sandbox manager's, also those of a call that failed. A stage holds no output, no
 error text and no container id. One that began and never ended is where the
 turn's process died.
 
-These events bring no upload before the prompt, and nothing waits for them: they
-go with the turn's next event, or by themselves after five seconds. The names
+The stages bring no upload before the prompt, and nothing waits for them: they
+go with the turn's next upload, or by themselves after five seconds. The names
 are in `cloud_agent_shared/trajectory/stages.py`.
 
 **Admin → Measurements → Startup** shows the startups of a period, on one server
@@ -1972,7 +1975,7 @@ The owner's Stop reaches the turn without waiting for the runner. The cancel
 request records it, then asks the sandbox manager of the attempt's host to
 interrupt that attempt's turn (`POST /shared-sandboxes/{thread_id}/stop-turn`
 with owner `attempt:<id>`, so a later attempt's turn is never stopped). The
-runner, which learns of the Stop from its next event upload or heartbeat, also
+runner, which learns of the Stop from its next upload or heartbeat, also
 sends its own interrupt, and sends it again every 5 seconds while the sandbox
 manager does not take it. Either request is best effort: a host that cannot be
 reached does not fail the Stop. The pinned Claude Code ends an interrupted turn
@@ -2254,6 +2257,13 @@ to inspect it. Run `docker container inspect` on the host with the logged name t
 see the error, and restart Docker or repair its storage to recover the container.
 `docker rm` deletes the chat's files with it, so use it only when they are not
 needed.
+
+A container that Docker answers for only with an error is also stopped if it was
+running, because the network guard cannot tell what it is
+(`sandbox_network_unidentified_stop`). A long file copy, such as the download of
+a large workspace, only delays Docker's answer. The container may then be logged
+as `chat_sandbox_unreadable` with a timeout in `detail`, but it keeps running and
+needs no repair.
 
 ### 1. Only enrolled sandbox hosts run jobs
 
@@ -3062,9 +3072,9 @@ curl -fsS -X PUT -H "$auth" -H "Content-Type: application/json" "$api" -d '{
 ```
 
 A key that somebody else changed since that revision is answered with 409, and
-nothing is saved. One server's own values are saved with
-`PUT /admin/agent/runner-hosts/<host>/settings` and `{"settings": {"<key>": N}}`,
-where `null` clears a key too.
+nothing is saved. One server's own values are saved in the same way, with the document
+`server` and the server's name as `host`. Its revision is `settings_revision` in
+`GET /admin/agent/runner-hosts`, and `null` returns a key to the value for every server.
 
 Settings travel in the heartbeat answer. Until every online server uses the saved
 values, the page says how many do. Nothing running is cut short: a turn keeps its time limit,
@@ -3805,11 +3815,14 @@ without affecting the others. Closing a terminal by hand counts as activity, and
 a running container found with no attempt or deadline gets one fresh 30-minute
 window. A terminal that cannot be closed no longer counts as activity: once the
 container is idle, stopping it ends the terminal. A sandbox manager that
-restarts while a terminal is open stops the container under it. The control
-plane records that stop at once when a heartbeat brings a receipt that covers
-the group ([Restorable checkpoints](#restorable-checkpoints)). Without one, the
-sandbox gets the same window: unless it is used again, the control plane keeps
-it as running until the window ends and then records it as stopped.
+restarts while a terminal is open stops the container under it.
+
+A host also stops containers itself, when it
+[runs short of memory](#when-a-server-runs-short-of-memory) or is updated. The
+control plane records such a stop at once when a heartbeat brings a receipt that
+covers the group ([Restorable checkpoints](#restorable-checkpoints)). Without one,
+it records the stop once heartbeats have reported the container stopped for 45
+seconds, normally with the third, and nothing has used the sandbox meanwhile.
 
 #### Lost attempt leases
 
@@ -4345,7 +4358,9 @@ pauses it or puts it back to work, sends new sandboxes to it, releases it or rem
 its own page does. The
 **New sandboxes start on** selector over the list, which is **Start on** in **Admin →
 Settings → Sandboxes**, picks where a chat with no sandbox is
-created; the default, **Any server**, lets whichever host polls first take it.
+created; the default, **Any server**, offers it first to the waiting server with
+the most CPUs for each turn it would run, and then to the others
+([how](deployment-reliability.md#empty-queue-waits-and-ci-evidence)).
 Once a group exists, only its owning host can claim its turns. Runners pull work,
 so placement is enforced when a runner claims a job:
 
@@ -4698,6 +4713,13 @@ change its own kernel's rules, not the host's.
   cannot). Two failed checks in a row log `shared_chat_network_unguarded` and
   stop every running group, keeping workspaces and native sessions. Waking a
   group reinstalls and verifies the rules first.
+- **Only identified sandboxes run.** In the same pass the sandbox manager
+  inspects every running sandbox. It logs `sandbox_network_unidentified_stop`,
+  with the reason in `detail`, and stops one that it cannot identify. The
+  exception is a sandbox that it identified before under the same container ID
+  and that Docker now only does not inspect in time, as while files are copied
+  out of it. That one keeps running for up to three hours, and the tables are
+  still read back in every pass. If they fail, it is stopped first.
 - **Kept by the kernel.** A runner exiting leaves the tables in place; a reboot
   clears them, and no group starts until they are installed again.
 

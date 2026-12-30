@@ -142,6 +142,15 @@ describe('a change as the page shows it', () => {
     expect(said('compute', 'cloudlab.ssh_username')).toBe('CloudLab SSH user');
     expect(said('compute', 'server_setup.control.username')).toBe('Control plane server SSH user');
     expect(said('application', 'mcp_request_timeout_s')).toBe('Request timeout, MCP connections');
+    // The archive has one that others have too, in a document of its own.
+    expect(changeField('region', of('sandbox-archive'), PUBLISHED)).toBe('Archive region');
+    expect(changeField('bucket', of('sandbox-archive'), PUBLISHED)).toBe('Bucket');
+    const all = PUBLISHED.map(({ document, key }) => [
+      changeField(key, of(document!), PUBLISHED),
+      key,
+    ]);
+    for (const [name, key] of all)
+      expect(all.filter(([other, of]) => other === name && of !== key)).toEqual([]);
     for (const document of new Set(PUBLISHED.map((one) => one.document!))) {
       const names = of(document).map(({ key }) => said(document, key));
       expect(names.filter((name, at) => names.indexOf(name) !== at)).toEqual([]);

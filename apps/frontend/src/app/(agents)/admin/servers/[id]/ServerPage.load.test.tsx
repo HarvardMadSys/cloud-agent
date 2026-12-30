@@ -35,6 +35,9 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
 }));
 vi.mock('@/lib/api/compute', { spy: true });
 
+/** Whose history was read, once each. */
+const hostsRead = () => [...new Set(mocked.history.mock.calls.map(([name]) => name))];
+
 describe('capacity panel', () => {
   beforeEach(() => {
     resetCalls();
@@ -303,8 +306,7 @@ describe('capacity panel', () => {
     answerPool(pool([onBox('box-a', 'epoch-a', false), onBox('box-b', 'epoch-b', true)]));
     await act(async () => vi.advanceTimersByTimeAsync(30_000));
 
-    expect(mocked.history).toHaveBeenCalledWith('box-a', '1h', expect.anything());
-    expect(mocked.history).not.toHaveBeenCalledWith('box-b', '1h', expect.anything());
+    expect(hostsRead()).toEqual(['box-a']);
   });
 
   it('does not offer a removed enrollment as a curve source', async () => {
@@ -384,16 +386,13 @@ describe('capacity panel', () => {
     );
     await act(() => vi.advanceTimersByTimeAsync(30_000));
 
-    await vi.waitFor(() =>
-      expect(mocked.history).toHaveBeenCalledWith('box-a', '1h', expect.anything()),
-    );
+    await vi.waitFor(() => expect(hostsRead()).toContain('box-a'));
     await act(async () => {});
     // The history is read as often as the list, so the read due with this answer may still name
     // the removed source. The next one does not.
     mocked.history.mockClear();
     await act(() => vi.advanceTimersByTimeAsync(30_000));
-    expect(mocked.history).toHaveBeenCalledWith('box-a', '1h', expect.anything());
-    expect(mocked.history).not.toHaveBeenCalledWith('box-b', '1h', expect.anything());
+    expect(hostsRead()).toEqual(['box-a']);
     expect(screen.queryByLabelText('Curve source')).not.toBeInTheDocument();
   });
 });
@@ -502,8 +501,7 @@ describe('polling and actions', () => {
     await act(async () => vi.advanceTimersByTimeAsync(30_000));
 
     expect(screen.getByLabelText('Curve source')).toHaveTextContent('box-a');
-    expect(mocked.history).toHaveBeenCalledWith('box-a', '1h', expect.anything());
-    expect(mocked.history).not.toHaveBeenCalledWith('box-b', '1h', expect.anything());
+    expect(hostsRead()).toEqual(['box-a']);
   });
 
   it('does not let a poll issued before an action overwrite the action result', async () => {

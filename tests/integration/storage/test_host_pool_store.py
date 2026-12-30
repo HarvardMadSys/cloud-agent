@@ -277,12 +277,6 @@ async def test_an_admin_write_to_an_unknown_host_says_so_and_writes_nothing(
 ):
     assert await hosts.set_host_status(host="nope", status=HOST_DRAINING) == "unknown"
     assert await hosts.set_host_slots_desired(host="nope", slots=2, **BY_ADMIN) == "unknown"
-    assert (
-        await hosts.set_runner_host_settings(
-            host="nope", changes={"agent_timeout_s": 900}, **BY_ADMIN
-        )
-        is False
-    )
     assert await hosts.get_host(host="nope") is None
 
 
@@ -1248,8 +1242,8 @@ async def test_server_settings_are_kept_apart_from_what_the_host_reports(
         None,
     )
 
-    assert await hosts.set_runner_host_settings(
-        host="runner-a", changes={"source_import_max_mib": 4096}, **BY_ADMIN
+    await save_settings(
+        host_pool_store, "server", {"source_import_max_mib": 4096}, target="runner-a"
     )
     await hosts.record_host_heartbeat(
         host="runner-a",
@@ -1274,9 +1268,7 @@ async def test_server_settings_survive_re_enrollment_and_the_report_does_not(
 ):
     """The admin's values are about the name; the report is about the runner behind it."""
     await _enrol(host_pool_store, "runner-a", hosts=hosts)
-    await hosts.set_runner_host_settings(
-        host="runner-a", changes={"agent_timeout_s": 900}, **BY_ADMIN
-    )
+    await save_settings(host_pool_store, "server", {"agent_timeout_s": 900}, target="runner-a")
     await hosts.record_host_heartbeat(
         host="runner-a",
         settings_applied={"agent_timeout_s": 900},

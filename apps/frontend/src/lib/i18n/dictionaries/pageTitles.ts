@@ -1,6 +1,5 @@
 export const pageTitlesEn = {
   'pageTitle.chat': 'Task',
-  'pageTitle.setup': 'Administrator setup',
   'pageTitle.admin.overview': 'Overview · Admin',
   'pageTitle.admin.users': 'Users · Admin',
   'pageTitle.admin.servers': 'Servers · Admin',

@@ -239,6 +239,29 @@ test('every former tab leads to the subject that holds its settings', async ({ p
   }
 });
 
+for (const width of [1440, 390])
+  test(`long terms that cannot be changed here take a few lines at ${width}px`, async ({
+    page,
+  }) => {
+    const value = Array.from({ length: 200 }, (_, at) => `${at + 1}. A term of service.`).join(
+      '\n',
+    );
+    server = new SettingsServer({
+      'application/accounts.terms_text': { value, read_only: 'Set by the files of the site' },
+    });
+    await server.route(page);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/admin/settings/sign-in');
+    const terms = row(page, 'accounts.terms_text');
+    const height = () => terms.evaluate((element) => element.getBoundingClientRect().height);
+    await expect(terms).toContainText('1. A term of service.');
+    expect(await height()).toBeLessThan(200);
+    await terms.getByRole('button', { name: 'Show all' }).click();
+    expect(await height()).toBeGreaterThan(2000);
+    await terms.getByRole('button', { name: 'Show less' }).click();
+    expect(await height()).toBeLessThan(200);
+  });
+
 test.describe('with a finger', () => {
   test.use({ hasTouch: true, isMobile: true });
 
@@ -250,8 +273,9 @@ test.describe('with a finger', () => {
     expect(await fingerHeight(about('Web address'))).toBeGreaterThanOrEqual(44);
     await nameField(page).fill('Lab');
     const undo = row(page, 'site.app_name').getByRole('button', { name: 'Undo Service name' });
-    expect(await fingerHeight(undo)).toBeGreaterThanOrEqual(44);
-    expect(await fingerHeight(about('Service name'))).toBeGreaterThanOrEqual(44);
+    // The two share the room beside the name: `settings-fingers.spec.ts` holds that they are apart.
+    expect(await fingerHeight(undo)).toBeGreaterThanOrEqual(24);
+    expect(await fingerHeight(about('Service name'))).toBeGreaterThanOrEqual(32);
     expect(await fingerHeight(nameField(page))).toBeGreaterThanOrEqual(44);
     await undo.click();
 

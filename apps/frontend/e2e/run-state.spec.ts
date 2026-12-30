@@ -5,12 +5,24 @@ import {
   configure,
   emitRecords,
   noUnknownCalls,
+  openView,
   pill,
   STANDARD_ACTIVITY,
   taskHeader,
 } from './fixture';
 import { expect, test } from './network-change';
-import { at, attempt, call, ends, happened, setUp, tells, text, type Part } from './turns';
+import {
+  at,
+  attempt,
+  call,
+  ends,
+  happened,
+  setUp,
+  tells,
+  text,
+  thinking,
+  type Part,
+} from './turns';
 
 async function run(
   request: APIRequestContext,
@@ -100,6 +112,29 @@ test.describe('in a 1084px window', () => {
 
     await emitRecords(request, [tells(5, text('I will list the files.'))]);
     await expect(transcript(page).getByText('I will list the files.')).toBeVisible();
+    await expect(status).toHaveText('Thinking…');
+    await expect(pill(page)).toHaveText(/^Thinking /);
+  });
+
+  test('while the model provider refuses a request, the pill and the Trajectory say it is retried', async ({
+    page,
+    request,
+  }) => {
+    await run(request, [...setUp(), text('I will list the files.', at(40, 1))]);
+    await page.goto('/source');
+    await expect(pill(page)).toHaveText(/^Thinking /);
+    const refused = { attempt: 1, max_retries: 15, retry_delay_ms: 35_000, error_status: 429 };
+    await emitRecords(request, [tells(5, happened('api_retry', refused))]);
+    await expect(
+      transcript(page).getByText(/^The model provider is busy\. Retrying/),
+    ).toBeVisible();
+    await expect(pill(page)).toHaveText(/^Retrying /);
+
+    await openView(page, 'trajectory');
+    const status = page.getByRole('status', { name: 'Agent status' });
+    await expect(status).toHaveText('Retrying the model request…');
+
+    await emitRecords(request, [tells(6, thinking('The files are listed.'))]);
     await expect(status).toHaveText('Thinking…');
     await expect(pill(page)).toHaveText(/^Thinking /);
   });

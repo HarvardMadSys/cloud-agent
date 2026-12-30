@@ -11,7 +11,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import SecretStr
-from tests.support.audit import BY_ADMIN
+from tests.support.configuration import CLOUDLAB_POOL, save_pool, save_settings
 
 from cloud_agent.ports.external.compute_provider import (
     AcquireRequest,
@@ -72,32 +72,10 @@ async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(
             status="verified",
         )
     # Autoscaled servers sign in with the one key every server does.
-    await repo.set_sign_in_key(ssh_id, **BY_ADMIN)
-    policy = {
-        "enabled": True,
-        "min_hosts": 0,
-        "max_hosts": 1,
-        "connection_id": cloudlab_id,
-        "configuration": {
-            "project": "research",
-            "profile_name": "cloud-agent-node",
-            "profile_project": "research",
-            "duration": 4,
-            "ssh_username": "ubuntu",
-        },
-        "deployment_profiles": ["race-route"],
-        "sandbox_storage_path": None,
-        "renewal_policy": {},
-        "scale_up_sustain_seconds": 120,
-        "scale_down_idle_seconds": 3600,
-        "cooldown_seconds": 600,
-        "scale_down_enabled": False,
-    }
-    await repo.update_cloudlab_autoscaling(
-        expected_revision=0,
-        policy=policy,
-        profile_snapshots={"race-route": {"id": "race-route"}},
-        **BY_ADMIN,
+    await save_settings(host_pool_store, "compute", {"ssh_connection_id": ssh_id})
+    await save_pool(
+        host_pool_store,
+        {**CLOUDLAB_POOL, "connection_id": cloudlab_id, "deployment_profiles": "race-route"},
     )
     queued = await repo.create_autoscale_allocation_operation(
         expected_revision=1,
@@ -164,12 +142,7 @@ async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(
         # Pausing removes the policy-level rotation guard. The running owned
         # acquisition remains the second, narrower guard through token resolve
         # and POST, so new unverified material cannot enter this submission.
-        await repo.update_cloudlab_autoscaling(
-            expected_revision=1,
-            policy={**policy, "enabled": False},
-            profile_snapshots={},
-            **BY_ADMIN,
-        )
+        await save_pool(host_pool_store, {"enabled": False})
         with pytest.raises(ValueError, match="autoscaling_connection_in_use"):
             await repo.save_connection(
                 connection_id=cloudlab_id,

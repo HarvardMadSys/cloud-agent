@@ -61,6 +61,9 @@ export interface ValueWords {
   cancel: string;
   undo: string;
   undoOf: (label: string) => string;
+  /** Under the first lines of a long text, and under all of it. */
+  showAll: string;
+  showLess: string;
 
   /** The value for all, of which a page shows one: a server, or a user. */
   shared: {
@@ -137,6 +140,8 @@ export const ENGLISH_VALUE_WORDS: ValueWords = {
   cancel: 'Cancel',
   undo: 'Undo',
   undoOf: (label) => `Undo ${label}`,
+  showAll: 'Show all',
+  showLess: 'Show less',
 
   shared: {
     label: 'Every server',

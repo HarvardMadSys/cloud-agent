@@ -22,7 +22,7 @@ import { answerConfirmations } from '@/test/dialogs';
 import { APIError } from '@/lib/utils/errors';
 
 import { POOL_REFRESH_MS } from '../hosts/useRunnerPool';
-import { dateTime, timeTitle } from '../shared';
+import { clockTime, timeTitle } from '@/components/features/admin/dates';
 import AdminServersPage from './page';
 import { answerPool, host, mocked, pool, resetCalls, setDocumentHidden } from './poolTestFixtures';
 
@@ -319,9 +319,9 @@ describe('AdminServersPage', () => {
     await act(() => vi.advanceTimersByTimeAsync(POOL_REFRESH_MS));
     const note = await screen.findByText(/Refresh failed/);
     expect(note).toHaveTextContent(
-      `Refresh failed — showing the last successful read from ${dateTime(observed)}.`,
+      `Refresh failed — showing the last successful read from ${clockTime(observed)}.`,
     );
-    expect(within(note).getByText(dateTime(observed))).toHaveAttribute(
+    expect(within(note).getByText(clockTime(observed))).toHaveAttribute(
       'title',
       timeTitle(observed),
     );

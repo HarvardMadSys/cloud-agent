@@ -12,12 +12,12 @@ import * as api from '@/lib/api/compute';
 import type { ComputeAllocation, ComputeOperation } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 import { renewalPolicy } from '@/test/compute';
-import { ADA, configurationOf } from '@/test/settings';
+import { ADA } from '@/test/settings';
 
 import { operation } from '../../hosts/computeTestFixtures';
 import { SERVERS_REFRESH_MS } from '../../hosts/useServerInventory';
 import { managed, resetCalls } from '../poolTestFixtures';
-import { openServer, serverShown } from './serverPageTestFixtures';
+import { openServer } from './serverPageTestFixtures';
 import { answerSettings, savesSent, settledHost } from './serverSettingsTestFixtures';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -675,20 +675,6 @@ describe('a lease that cannot be changed', () => {
     await openLease(lease({ expires_at: null, allowed_actions: ['policy'] }));
     expect(screen.getByRole('link', { name: 'Lease' })).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Renew automatically' })).toBeVisible();
-  });
-
-  const { lease: _, ...before } = configurationOf();
-  const { policy_revision: _revision, ...unrevised } = lease();
-  it.each([
-    ['their names', before, lease()],
-    ['their revision', configurationOf(), unrevised],
-  ])('is said to be unread by a control plane without %s', async (_what, known, allocation) => {
-    answerSettings({ allocations: [allocation as ComputeAllocation] });
-    vi.mocked(settings.getConfiguration).mockResolvedValue(known as settings.Configuration);
-    openServer('resource-a', 'lease');
-    await serverShown(NAME);
-    expect(await screen.findByText('Could not read how this lease is renewed.')).toBeVisible();
-    expect(screen.queryByRole('region', { name: 'Renewal' })).not.toBeInTheDocument();
   });
 });
 

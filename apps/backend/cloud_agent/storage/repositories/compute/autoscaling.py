@@ -10,18 +10,15 @@ from pydantic import ValidationError
 
 from cloud_agent.domain.audited_changes import audited_changes
 from cloud_agent.domain.compute import move_out_window_seconds, provisioned_storage_path
-from cloud_agent.domain.compute_forms import flattened_pool
-from cloud_agent.domain.compute_values import CloudLabAutoscalingPolicy, RenewalPolicy
-from cloud_agent.domain.configuration import Edit, PoolMoved, PreparedPool, SettingsRefused
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.domain.slot_limit import desired_slots_v1
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.storage._sql.admin_audit import insert_audit_row
-from cloud_agent.storage._sql.autoscaling_document import START_ANEW_SQL, ResavedPolicy
+from cloud_agent.storage._sql.autoscaling_document import START_ANEW_SQL
 from cloud_agent.storage._sql.compute_accounts import present_status
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
-from cloud_agent.storage._sql.configuration import save_documents
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import RETAINED_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
@@ -31,16 +28,6 @@ if TYPE_CHECKING:
     from datetime import datetime
 
 logger = logging.getLogger(__name__)
-
-#: What the policy's own route answers for each refusal of a save.
-_CONFLICTS: dict[str, ConflictCode] = {
-    "connection_unverified": ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED,
-    "placement_pinned": ConflictCode.AUTOSCALING_PLACEMENT_PINNED,
-    "provider_in_use": ConflictCode.AUTOSCALING_PROVIDER_IN_USE,
-    "setup_in_use": ConflictCode.AUTOSCALING_PROFILE_IN_USE,
-    "setup_unavailable": ConflictCode.AUTOSCALING_PROFILE_UNAVAILABLE,
-    "setup_removed": ConflictCode.DEPLOYMENT_PROFILE_REMOVED,
-}
 
 #: Who the audit trail names for the turns at once that autoscaling sets.
 _AUTOSCALING_ACTOR = "service:cloudlab-autoscaling"
@@ -452,13 +439,9 @@ class AutoscalingMixin(ComputeRepositoryBase):
         return [row["deployment_profile"] for row in rows]
 
     @staticmethod
-    async def _require_verified_connections(
-        conn: Any, *pairs: tuple[str | None, str], allow_missing: bool = False
-    ) -> None:
+    async def _require_verified_connections(conn: Any, *pairs: tuple[str | None, str]) -> None:
         """Refuse unless each named connection is a verified one of its provider."""
         for connection_id, provider_id in pairs:
-            if connection_id is None and allow_missing:
-                continue
             account = connection_id and await conn.fetchrow(
                 """SELECT status, entered_for FROM agent_compute_connections
                    WHERE id=$1 AND provider_id=$2 FOR SHARE""",
@@ -467,31 +450,6 @@ class AutoscalingMixin(ComputeRepositoryBase):
             )
             if not account or present_status(provider_id, *account) != "verified":
                 raise StorageConflict(ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED)
-
-    async def update_cloudlab_autoscaling(
-        self,
-        *,
-        expected_revision: int,
-        policy: dict[str, Any],
-        profile_snapshots: dict[str, dict[str, Any]],
-        actor_id: str,
-        admin_ip: str,
-    ) -> dict[str, Any]:
-        """Compare-and-swap policy and its profile reservations atomically, and record it."""
-        unset = CloudLabAutoscalingPolicy().model_dump(mode="json")
-        pool = PreparedPool(expected_revision, {**unset, **policy}, profile_snapshots)
-        changes = flattened_pool(policy)
-        edit = Edit("autoscaling", changes, reviewed_revision=expected_revision, pool=pool)
-        async with self._pool.acquire() as conn, conn.transaction():
-            try:
-                await save_documents(
-                    conn, [ResavedPolicy(edit)], actor_id=actor_id, admin_ip=admin_ip
-                )
-            except PoolMoved:
-                raise StorageConflict(ConflictCode.REVISION_CONFLICT) from None
-            except SettingsRefused as exc:
-                raise StorageConflict(_CONFLICTS[exc.refusals[0].reason]) from exc
-            return await self._cloudlab_autoscaling_snapshot(conn)
 
     async def retry_autoscaling(self, *, actor_id: str, admin_ip: str) -> dict[str, Any]:
         """Let the pool add servers again after it stopped or waited because of failures.

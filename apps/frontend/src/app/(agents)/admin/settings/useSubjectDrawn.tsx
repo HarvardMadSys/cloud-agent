@@ -4,14 +4,22 @@ import { useEffect, useState } from 'react';
 
 import { ABOVE_WAIT_MS } from '@/components/ui/BelowRead';
 import { PartWaiting } from '@/components/ui/PartWaiting';
-import { onDemand } from '@/lib/onDemand';
+import { onDemand, useArrived } from '@/lib/onDemand';
 
+import type { NeedsOfPool } from './poolRules';
 import type { ComputeGroupsProps } from './servers/ComputeGroups';
 
+let needsOfPool: NeedsOfPool | undefined;
 export const ComputeGroups = onDemand<ComputeGroupsProps>(
-  () => import('./servers/ComputeGroups').then((module) => module.ComputeGroups),
+  async () => {
+    const file = await import('./servers/ComputeGroups');
+    needsOfPool = file.poolNeeds;
+    return file.ComputeGroups;
+  },
   (_, waiting) => <PartWaiting {...waiting} />,
 );
+/** What auto-scaling needs before it can be on, from the same file. */
+export const useNeedsOfPool = () => (useArrived(ComputeGroups) ? needsOfPool : undefined);
 /** The subjects that `ComputeGroups` draws. */
 const COMPUTE = ['servers', 'auto-scaling'];
 export const isCompute = (subject: string) => COMPUTE.includes(subject);

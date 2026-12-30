@@ -7,6 +7,7 @@ import { connectionFields } from '@/test/compute';
 import { configurationOf } from '@/test/settings';
 
 import { catalogueOf, savedIn, type ServerChoices } from './catalogue';
+import { poolNeeds } from './poolNeeds';
 import { accountWith, keepsDefaults, keepTheirs, poolField, unfitTogether } from './poolRules';
 
 const account = (id: string, provider_id: string, rest: Partial<ComputeConnection> = {}) =>
@@ -55,7 +56,7 @@ function pool(
     const field = fieldOf(key, document);
     return entered[`${document}/${key}`] ?? (field && savedOf(field));
   };
-  const resolve = poolField(catalogue, servers, savedOf);
+  const resolve = poolField(catalogue, servers, savedOf, poolNeeds);
   return {
     catalogue,
     valueOf,

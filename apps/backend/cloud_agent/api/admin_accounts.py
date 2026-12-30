@@ -31,7 +31,7 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application.accounts import account_erasure
 from cloud_agent.application.accounts.account_credentials import connected_credentials
-from cloud_agent.application.accounts.owner_termination import terminate_owner_access
+from cloud_agent.application.accounts.owner_termination import terminate_or_defer
 from cloud_agent.application.configuration import use_saved_settings
 from cloud_agent.application.running_turn_exceptions import running_turn_exception_saved
 from cloud_agent.domain.accounts import AccountNotFound
@@ -51,8 +51,6 @@ from cloud_agent.schemas.accounts import (
     AccountEntry,
     AccountImpactResponse,
     AccountLookupResponse,
-    AccountNotesRequest,
-    AccountRunningTurnsRequest,
     AccountTeam,
     AccountValuesRequest,
     AdminAccountsResponse,
@@ -428,7 +426,7 @@ async def change_account(
     if result.edit.ends_access:
         # Committed already; the enforcement pass repeats whatever this leaves undone.
         background.add_task(
-            _terminate,
+            terminate_or_defer,
             require_store(app_storage(request)),
             account_id,
             result.account.version,
@@ -455,29 +453,6 @@ def _notify(
         )
 
 
-async def _set_values(
-    request: Request,
-    admin: str,
-    account_id: str,
-    body: AccountNotesRequest | AccountRunningTurnsRequest,
-    *,
-    note: str | None = None,
-) -> AccountEntry:
-    values = body.values()
-    record = await required_storage(request).local_accounts.set_account_values(
-        account_id=account_id,
-        values=values,
-        expected_version=body.expected_version,
-        actor_id=admin,
-        actor_account_id=_actor_account(admin),
-        admin_ip=get_client_ip(request),
-        note=note,
-    )
-    if values.get("max_running_turns") is not None:
-        running_turn_exception_saved()
-    return account_entry(record)
-
-
 @router.patch(
     "/{account_id}/values", response_model=AccountEntry, dependencies=[Depends(require_json)]
 )
@@ -492,41 +467,22 @@ async def change_account_values(
     All of them or none, at the version the administrator read. A lower limit stops no
     running turn.
     """
-    if not body.values():
+    values = body.values()
+    if not values:
         message = "Give running_turns, admin_note or suspension_message."
         raise typed_error(422, "nothing_to_change", message)
-    note = (body.note or "").strip() or None
-    return await _set_values(request, admin, account_id, body, note=note)
-
-
-@router.patch(
-    "/{account_id}/notes", response_model=AccountEntry, dependencies=[Depends(require_json)]
-)
-async def annotate_account(
-    account_id: str,
-    body: AccountNotesRequest,
-    request: Request,
-    admin: str = Depends(verify_admin_access),
-) -> AccountEntry:
-    """Set the administrator note and the suspension message; an omitted field is unchanged."""
-    if not body.values():
-        raise typed_error(422, "nothing_to_change", "Give admin_note or suspension_message.")
-    return await _set_values(request, admin, account_id, body)
-
-
-@router.patch(
-    "/{account_id}/running-turns",
-    response_model=AccountEntry,
-    dependencies=[Depends(require_json)],
-)
-async def set_account_running_turns(
-    account_id: str,
-    body: AccountRunningTurnsRequest,
-    request: Request,
-    admin: str = Depends(verify_admin_access),
-) -> AccountEntry:
-    """Set the account's own cap on running turns; a lower one stops no running turn."""
-    return await _set_values(request, admin, account_id, body)
+    record = await required_storage(request).local_accounts.set_account_values(
+        account_id=account_id,
+        values=values,
+        expected_version=body.expected_version,
+        actor_id=admin,
+        actor_account_id=_actor_account(admin),
+        admin_ip=get_client_ip(request),
+        note=(body.note or "").strip() or None,
+    )
+    if values.get("max_running_turns") is not None:
+        running_turn_exception_saved()
+    return account_entry(record)
 
 
 @router.get("/{account_id}/login-events", response_model=LoginEventsResponse)
@@ -635,14 +591,3 @@ async def transfer_team(
         admin_ip=get_client_ip(request),
     )
     return OwnedTeamsResponse(teams=[OwnedTeamEntry(**team) for team in teams])
-
-
-async def _terminate(storage: Any, account_id: str, generation: int) -> None:
-    try:
-        await terminate_owner_access(storage, account_id, generation=generation)
-    except Exception:
-        logger.warning(
-            "agent_owner_access_termination_deferred",
-            exc_info=True,
-            extra={"event": "agent_owner_access_termination_deferred", "user_id": account_id},
-        )

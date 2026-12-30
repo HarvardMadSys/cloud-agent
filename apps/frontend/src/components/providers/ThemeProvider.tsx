@@ -29,8 +29,10 @@ const ThemeContext = createContext<ThemeContextValue>({
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   // The server cannot read storage or media, so the first render is the default. The boot script
-  // has already set the class on <html>; the effect below catches up.
-  const [preference, setPreferenceState] = useState<ThemePreference>(DEFAULT_THEME_PREFERENCE);
+  // has already set the class on <html>; the effect below catches up. Until then the choice is
+  // null, and the page keeps the theme that the script gave it.
+  const [stored, setPreferenceState] = useState<ThemePreference | null>(null);
+  const preference = stored ?? DEFAULT_THEME_PREFERENCE;
   const [prefersDark, setPrefersDark] = useState(false);
 
   useEffect(() => {
@@ -67,9 +69,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const resolved = useMemo(() => resolveTheme(preference, prefersDark), [preference, prefersDark]);
 
+  const known = stored !== null;
   useEffect(() => {
-    applyTheme(resolved);
-  }, [resolved]);
+    if (known) applyTheme(resolved);
+  }, [known, resolved]);
 
   const setPreference = useCallback((next: ThemePreference) => {
     setPreferenceState(next);

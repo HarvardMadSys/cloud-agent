@@ -119,6 +119,7 @@ describe('Admin → Teams', () => {
       expect.any(AbortSignal),
     );
     expect(screen.getByRole('link', { name: 'Teams' })).toHaveAttribute('aria-current', 'page');
+    expect(document.title).toMatch(/^Teams · Users · Admin/);
   });
 
   it('names an owner without a profile name by the email, else as Unnamed user and the end of the id', async () => {

@@ -13,7 +13,7 @@ import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
 
 from cloud_agent.api import trajectories
-from cloud_agent_host.stream_redaction import Row
+from cloud_agent_host.cli_events.stream_redaction import Row
 from cloud_agent_host.turn_log import TurnLog
 from cloud_agent_shared.event_payloads import FLATTENING_NOTICE, MAX_EVENT_PAYLOAD_DEPTH
 

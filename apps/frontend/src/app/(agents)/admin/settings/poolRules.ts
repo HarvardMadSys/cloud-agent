@@ -11,7 +11,7 @@ import { countOf, idOf, sameValue } from '@/components/features/admin/values/wor
 import type { Catalogue } from './catalogue';
 import { withNone, type ServerChoices } from './choices';
 import { outOfOrder, publishedOrders, renewalOrders, type Order } from './inOrder';
-import { poolNeeds } from './poolNeeds';
+import type { poolNeeds } from './poolNeeds';
 import { isObject } from './servers/nodeTypes';
 import { accountChoices, setupsInUse, setupsInWords } from './servers/references';
 
@@ -72,11 +72,15 @@ function setupsField(
   };
 }
 
+/** What auto-scaling needs, whose code comes after the page. */
+export type NeedsOfPool = typeof poolNeeds;
+
 /** A setting of the pool with what is entered for others: its default, choices and warnings. */
 export function poolField(
   catalogue: Catalogue,
   servers: ServerChoices,
   savedOf: (field: SettingField) => SettingValue,
+  needsOf: NeedsOfPool | undefined,
 ) {
   const { definitions } = catalogue;
   return (field: SettingField, valueOf: ValueReader): SettingField => {
@@ -96,7 +100,7 @@ export function poolField(
       return setupsField(field, valueOf, servers, saved);
     }
     if (field.key === ENABLED.key)
-      return { ...field, needs: poolNeeds(catalogue, servers, valueOf) };
+      return { ...field, needs: needsOf?.(catalogue, servers, valueOf) };
     if (field.key === PROVIDER.key) return providerField(field, servers);
     if (field.key !== FOLDER.key) return field;
     const folder = servers.folders?.[String(valueOf(PROVIDER) ?? '')];

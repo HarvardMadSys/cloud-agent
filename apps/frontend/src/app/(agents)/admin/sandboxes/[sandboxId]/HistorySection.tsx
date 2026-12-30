@@ -11,7 +11,7 @@ import {
   type ListColumn,
 } from '@/components/features/admin/list/ListTable';
 import { rowOpener } from '@/components/features/admin/list/listKeyboard';
-import { listTime } from '@/components/features/admin/list/listTime';
+import { clockTime, listTime } from '@/components/features/admin/dates';
 import { Drawer } from '@/components/ui/Drawer';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
@@ -21,7 +21,8 @@ import { LiveText } from '@/lib/liveClock';
 import { AccountName } from '../../accountNames';
 import { DETAIL_LINK } from '../../console';
 import { LoadMore } from '../../CursorList';
-import { ago, Time, TimeWithUtc } from '../../shared';
+import { ago } from '../../shared';
+import { Time, TimeWithUtc } from '../../Time';
 import { useQueryFilters } from '../../useQueryFilters';
 import { withoutRepeats } from './historyEvents';
 import { changeOf, deletedAt, eventLabel } from './historyWords';
@@ -108,7 +109,7 @@ function EventFacts({ event, deleted }: Shown) {
   const change = changeOf(event, deleted);
   const details = Object.entries(event.details ?? {});
   const facts: [string, ReactNode][] = [
-    ['When', <TimeWithUtc key="when" value={event.created_at} />],
+    ['When', <TimeWithUtc key="when" value={event.created_at} seconds />],
     ...(change ? ([['State', change]] as [string, ReactNode][]) : []),
     ['By', <By key="by" event={event} />],
     ['Source', event.source],
@@ -182,7 +183,7 @@ export function HistoryFrame({
         <>
           {observedAt ? (
             <span className="text-xs text-muted">
-              Read <Time value={observedAt} />
+              Read <Time value={observedAt}>{clockTime(observedAt)}</Time>
             </span>
           ) : null}
           <Link

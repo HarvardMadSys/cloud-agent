@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ipaddress
 import socket
-from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -27,7 +26,7 @@ from cloud_agent_shared.egress import SandboxNetworkError, protected_cidrs
 _BLOCKS = "93.184.216.0/24, 10.20.0.0/16"
 _INSIDE = "93.184.216.34"
 _OUTSIDE = "93.184.217.34"
-_REFUSED = "in a range this deployment protects"
+_REFUSED = "leads to a private, reserved or protected address"
 _UNREADABLE = "cannot be read"
 
 
@@ -119,9 +118,29 @@ def test_the_mcp_policy_refuses_a_protected_block_whatever_it_opens(
     monkeypatch.setenv("AGENT_MCP_ALLOW_PRIVATE_TARGETS", allow_private)
     policy = net_policy.policy_from_environment()
 
-    for widened in (policy, replace(policy, allowed_hosts=frozenset({"mcp.example"}))):
-        with pytest.raises(addresses.EndpointRejected, match=_REFUSED):
-            addresses.check_addresses("mcp.example", [_OUTSIDE, address], widened)
+    with pytest.raises(addresses.EndpointRejected, match=_REFUSED):
+        addresses.check_addresses("mcp.example", [_OUTSIDE, address], policy)
+
+
+@pytest.mark.parametrize(
+    ("address", "rule"),
+    [
+        (_INSIDE, "in a range this deployment protects (93.184.216.0/24)"),
+        ("10.1.2.3", "a private or loopback address (10.0.0.0/8)"),
+        ("169.254.169.254", "in a range this platform never dials (169.254.0.0/16)"),
+    ],
+)
+def test_every_refused_address_is_answered_in_the_same_words(
+    protected, address: str, rule: str
+) -> None:
+    """The rule that matched is the cause alone, which a traceback in the log shows."""
+    with pytest.raises(addresses.EndpointRejected) as refused:
+        addresses.check_addresses("mcp.example", [address], net_policy.policy_from_environment())
+    assert str(refused.value) == (
+        "mcp.example leads to a private, reserved or protected address, which this deployment "
+        "never dials. Use the server's public URL."
+    )
+    assert str(refused.value.__cause__) == f"{address} is {rule}"
 
 
 def test_an_address_outside_the_blocks_is_still_dialled(protected) -> None:

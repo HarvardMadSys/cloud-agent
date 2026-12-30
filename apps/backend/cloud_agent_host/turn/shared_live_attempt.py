@@ -23,6 +23,7 @@ from cloud_agent_host.claimed_job import (
     model_connection_launch,
     require_residency_connection,
 )
+from cloud_agent_host.cli_events.normalized_event import NormalizedEvent
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import CHAT_UPLOADS_DIR
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
@@ -34,7 +35,6 @@ from cloud_agent_host.github_relay_env import residency_github_launch
 from cloud_agent_host.launch.facets import ResidentLaunch, launch_secrets
 from cloud_agent_host.local_settings import host_setting, source_import_max_bytes
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_host.observe.resources import shared_member_resource_rollup
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
@@ -387,13 +387,15 @@ class _SharedLiveAttempt:
         assert self.supervisor is not None and self.lease_token is not None
         return self.supervisor, self.lease_token
 
-    def _lifecycle(self, phase: str, **fields: Any) -> None:
+    def _lifecycle(
+        self, phase: str, *, news: Mapping[str, Any] | None = None, **fields: Any
+    ) -> None:
         event = NormalizedEvent("lifecycle", {"phase": phase, **fields})
         if self.turn_admitted:
-            self.control.append_event(event)
+            self.control.append_event(event, news=news)
             return
         with unanswered_goes_back(UNEXPECTED):
-            self.control.append_event(event)
+            self.control.append_event(event, news=news)
 
     def _ask[Answer](self, operation: str, call: Callable[[], Answer]) -> Answer:
         """Make a control-plane request before the prompt: repeated, or the turn goes back."""
@@ -730,14 +732,16 @@ class _SharedLiveAttempt:
             self._lifecycle("initial_archive", enabled=True, stored=True, recovered=True)
         elif not self.has_context:
             self._capture_initial_archive()
+        # Nothing was cloned, so the owner is not told "repository ready".
+        cloned = self.job.repo is not None or self.job.repositories
+        kind: dict[str, Any] = {} if cloned else {"temporary": True}
         self._lifecycle(
             "checked_out",
             base_sha=self.base_sha,
             reused=self.reused_workspace,
             storage="docker_writable_layer",
             workspace_shared=True,
-            # Nothing was cloned, so the owner is not told "repository ready".
-            **({"temporary": True} if self.job.repo is None and not self.job.repositories else {}),
+            **kind,
         )
 
     def _capture_initial_archive(self) -> None:
@@ -754,6 +758,7 @@ class _SharedLiveAttempt:
             expected_container_id=str(self.lease["container_id"]),
             preparation_id=self.job.job_id,
             base_sha=self.base_sha,
+            new_container=self.startup_container_action == "create",
             # The bundle durable on the host fixes the bytes; S3 can follow.
         )
         archive_enabled = initial_archive.get("enabled")
@@ -827,7 +832,7 @@ class _SharedLiveAttempt:
             if self._stopped_before_admission(self.base_sha):
                 return 0
             raise
-        self._lifecycle("environment_prepared", **prepared)
+        self._lifecycle("environment_prepared", news={"environment": prepared}, **prepared)
         return None
 
     def _start_resident(self) -> int | None:
@@ -1082,10 +1087,9 @@ class _SharedLiveAttempt:
         self.saved_session_id = session_id.strip() or None
 
     def _report_turn_resources(self, result_frame: dict[str, Any] | None) -> None:
-        # Posted before the terminal transition: both reports are fenced on this
-        # attempt's live lease. Container totals include concurrent siblings, so a
-        # stream that died before a terminal frame reports an explicit
-        # zero-coverage row, and no turn summary at all.
+        # Before the terminal transition, which sends them. Container totals include
+        # concurrent siblings, so a stream that died before a terminal frame reports
+        # explicitly that nothing was observed, and no turn summary at all.
         observed = result_frame.get("resources") if isinstance(result_frame, dict) else None
         if not isinstance(observed, dict):
             observed = None

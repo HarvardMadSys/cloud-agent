@@ -269,6 +269,18 @@ test('the Overview’s addresses show exactly the turns it counted', async ({ pa
   await expect(page.getByLabel('Period')).toHaveText('Last year');
 });
 
+test('the period of an old window names both of its days', async ({ page }) => {
+  await page.route('**/api/admin/agent/runs?*', (route) =>
+    route.fulfill({ json: { runs: [], next_cursor: null, since: iso(now - 1), until: iso(now) } }),
+  );
+  await page.setViewportSize({ width: 390, height: 760 });
+  const [since, until] = ['2020-12-20T00:00:00Z', '2020-12-29T00:00:00Z'];
+  await page.goto(`/admin/activity?level=turns&since=${since}&until=${until}`);
+  const days = page.getByLabel('Period').getByText('20 Dec 2020 to 28 Dec 2020');
+  await expect(days).toBeVisible();
+  expect(await days.evaluate((text) => text.scrollWidth - text.clientWidth)).toBe(0);
+});
+
 test('Back from a turn is at its row again, in a list of several pages', async ({ page }) => {
   // The row opened is on the fourth page.
   const all = Array.from({ length: 200 }, (_, at) => ({
@@ -636,7 +648,9 @@ for (const [width, wide] of [
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
-    await serveTurns(page, { ...run, resource_summary: USED });
+    // The widest age is a day with its year.
+    const old = { ...run, created_at: '2020-12-20T12:00:00Z' };
+    await serveTurns(page, { ...old, resource_summary: USED });
     await page.goto(`/admin/activity?level=turns&${WEEK}`);
     const table = page.getByRole('table', { name: 'Turns' });
     await expect(table.getByRole('rowheader')).toHaveCount(1);

@@ -71,7 +71,6 @@ beforeEach(() => {
   vi.mocked(listModelConnections).mockResolvedValue({
     configured: true,
     enabled: true,
-    checks_per_hour: 20,
     max_models: 8,
     connections: [own],
     sign_in: null,

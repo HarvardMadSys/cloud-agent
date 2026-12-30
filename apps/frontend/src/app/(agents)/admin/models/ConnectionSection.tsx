@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { dateTime, timeTitle } from '@/components/features/admin/dates';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { Bone } from '@/components/ui/Bone';
 import { Button } from '@/components/ui/Button';
@@ -23,7 +24,7 @@ import { useAction } from '@/lib/useAction';
 
 import { useAdminView } from '../adminKept';
 import { connectionUsage } from '../reads/models';
-import { dateTime, number, timeTitle } from '../shared';
+import { number } from '../shared';
 import { useAdminRead } from '../useAdminRead';
 import { isAccessDenied, leavesOut, providedFailure, usageTotals, utcDay } from './connectionForm';
 import { ModelTable, ModelTableOutline } from './ModelTable';
