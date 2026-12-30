@@ -110,6 +110,22 @@ test('a row is a finger high, and holding it opens its menu', async ({ page }) =
   await expect(menu).toHaveCount(0);
 });
 
+/** A notice's mark stands level with its first line, and its button keeps a finger's size. */
+async function expectLevel(page: Page, notice: Locator) {
+  await settled(page.locator('[data-toasts]'));
+  const [mark, line, button] = await notice.evaluate((words) => {
+    const box = words.querySelector('button')!.getBoundingClientRect();
+    const text = document.createTreeWalker(words, NodeFilter.SHOW_TEXT).nextNode()!;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const middle = ({ top, height }: DOMRect) => top + height / 2;
+    const svg = words.parentElement!.querySelector('svg')!;
+    return [middle(svg.getBoundingClientRect()), middle(range.getClientRects()[0]), box.height];
+  });
+  expect(Math.abs(mark - line)).toBeLessThanOrEqual(1);
+  expect(button).toBeGreaterThanOrEqual(44);
+}
+
 test('an archive that is refused is said over the list, wherever that is scrolled', async ({
   page,
 }) => {
@@ -132,8 +148,11 @@ test('an archive that is refused is said over the list, wherever that is scrolle
   await expect(notice).toContainText('The task is still being saved.');
   const retry = notice.getByRole('button', { name: 'Retry' });
   await expect(retry).toBeInViewport({ ratio: 1 });
+  await expectLevel(page, notice);
   await retry.tap();
-  await expect(notices.getByRole('status')).toContainText('Task archived');
+  const done = notices.getByRole('status');
+  await expect(done).toContainText('Task archived');
+  await expectLevel(page, done);
 });
 
 test('the search is at the foot, with its filters over the field', async ({ page }) => {

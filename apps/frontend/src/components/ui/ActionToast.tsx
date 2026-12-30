@@ -88,7 +88,7 @@ function ActionToastBody({
           event.stopPropagation();
           onClose();
         }}
-        className="ui-focus-ring ui-press ui-link rounded-sm [@media(pointer:coarse)]:min-h-11"
+        className="ui-focus-ring ui-press ui-link rounded-sm [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:min-h-11"
       >
         {label}
       </button>
