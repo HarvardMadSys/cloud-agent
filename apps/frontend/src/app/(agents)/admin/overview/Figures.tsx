@@ -5,7 +5,7 @@ import type { AdminUsageProvidedCost } from '@/lib/api/adminUsage';
 import { compactCount } from '@/lib/metricFormat';
 import { formatUsd } from '@/lib/money';
 
-import { Figure, NO_READING, serversOnline, turnsNow, type Shown } from '../Figure';
+import { Figure, NO_READING, ServersFigure, turnsNow, type Shown } from '../Figure';
 import { SERVERS_HREF } from '../serverName';
 import { number } from '../shared';
 import { reportedTokens } from '../usage/dashboard';
@@ -49,9 +49,11 @@ export function Figures({ label, reads }: { label?: string; reads: OverviewReads
           };
         }}
       </Figure>
-      <Figure label="Servers online" href={SERVERS_HREF} read={servers}>
-        {({ list }) => serversOnline(list)}
-      </Figure>
+      <ServersFigure
+        label="Servers online"
+        href={SERVERS_HREF}
+        read={{ data: servers.data?.list ?? null, error: servers.error }}
+      />
       <Figure label="Turns" href={usage} read={week}>
         {({ usage: { summary } }) => ({ value: number(summary.run_count), note: WEEK })}
       </Figure>

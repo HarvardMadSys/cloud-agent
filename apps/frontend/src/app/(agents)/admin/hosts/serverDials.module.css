@@ -163,16 +163,3 @@
     display: none;
   }
 }
-
-@media (forced-colors: active) {
-  .track {
-    stroke: GrayText;
-  }
-
-  .turns,
-  .cpu,
-  .memory,
-  .high {
-    stroke: CanvasText;
-  }
-}

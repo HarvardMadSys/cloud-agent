@@ -2,7 +2,11 @@
 
 import { useMemo } from 'react';
 
-import { Palette, type PaletteGroup } from '@/components/features/admin/palette/Palette';
+import {
+  Palette,
+  type PaletteGroup,
+  type PaletteItem,
+} from '@/components/features/admin/palette/Palette';
 import type { PaletteFrameProps } from '@/components/features/admin/palette/PaletteFrame';
 
 import { useAdminView, useBothViews } from '../adminKept';
@@ -13,10 +17,14 @@ import { configuration } from '../reads/settings';
 import { moveInSettings } from '../settings/moveInSettings';
 import { valueOnScreen } from '../settings/valuesOnScreen';
 import { useAdminRead } from '../useAdminRead';
-import { bestFirst } from './bestFirst';
+import { bestFirst, isNamed } from './bestFirst';
 import { pagesFound } from './pagesFound';
 import { settingsIn } from './settingsFound';
 import { USERS_FROM, useUsersFound } from './useUsersFound';
+
+/** Whether what is typed begins a name of the first of `items`. */
+const namedIn = (items: PaletteItem[] | null | undefined, asked: string) =>
+  Boolean(items?.length) && isNamed([items![0].label, items![0].former], asked);
 
 /** The page under the search has reads of its own, which say so. */
 const ignoreDenied = () => {};
@@ -52,7 +60,7 @@ function useServersFound(asked: string): FoundIn {
     () =>
       data &&
       overviewServers(...data).list.map(({ key, name, status, href, words: ids }) => ({
-        item: { label: name, href, kind: words(status) },
+        item: { label: name, href, state: words(status) },
         names: [name],
         words: [key, status, ids],
       })),
@@ -77,6 +85,7 @@ export function ConsoleSearch(frame: PaletteFrameProps) {
       { key: 'servers', name: 'Servers', ...servers },
     );
   }
+  for (const group of groups) group.named = namedIn(group.items, asked);
   // Last, because their answer comes after the words.
   if (asked.length >= USERS_FROM) groups.push({ key: 'users', name: 'Users', ...users });
   return <Palette {...frame} groups={groups} follow={moveInSettings} />;
