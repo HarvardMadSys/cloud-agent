@@ -25,11 +25,12 @@ export const normal = (text: string) =>
     .trim();
 
 /** How well something is found. One that is shown in place of what was found comes after these. */
-export const RANK = { name: 0, begins: 1, inside: 2, said: 3, instead: 4 } as const;
+export const RANK = { name: 0, begins: 1, inside: 2, together: 3, said: 4, instead: 5 } as const;
 
 /**
  * How `names`, or `more` that is said of the same thing, have every word of `asked`, which is
- * `normal`: as the name itself, as beginnings of words of a name, inside one, or anywhere at all.
+ * `normal`: as the name itself, as beginnings of words of a name, inside one, one after another in
+ * any one text, or anywhere at all.
  */
 export function rankIn(names: string[], more: string[], asked: string): number | null {
   const terms = asked.split(' ');
@@ -40,6 +41,11 @@ export function rankIn(names: string[], more: string[], asked: string): number |
   if (called.some(begins)) return RANK.begins;
   const holds = (text: string) => terms.every((term) => text.includes(term));
   if (called.some(holds)) return RANK.inside;
+  // An id has its words apart too: "renew before" is in `renew_before_seconds`.
+  const apart = (text: string) => ` ${text.replaceAll('_', ' ')}`;
+  const isPhrase =
+    terms.length > 1 && more.some((text) => apart(normal(text)).includes(apart(asked)));
+  if (isPhrase) return RANK.together;
   return holds(normal([...names, ...more].join(' '))) ? RANK.said : null;
 }
 
@@ -100,7 +106,7 @@ function rankOf(field: SettingField, words: string[], query: string): number | n
 
 /** The former name of `field`, if the search names that and not the present one. */
 const formerIn = ({ label, former }: SettingField, rank: number, asked: string) =>
-  rank < RANK.said && rankIn([label], [], asked) === null ? former : undefined;
+  rank <= RANK.inside && rankIn([label], [], asked) === null ? former : undefined;
 
 /**
  * What `query` finds, by the present name, the former one, the id, the place or the description.

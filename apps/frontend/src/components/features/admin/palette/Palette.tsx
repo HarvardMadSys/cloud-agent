@@ -16,7 +16,10 @@ import { PaletteFrame, type PaletteFrameProps } from './PaletteFrame';
 export interface PaletteItem {
   href: string;
   label: string;
-  /** What it is, or where it stands. It is cut off where the row is narrow. */
+  /**
+   * What it is, or where it stands. It is cut off where the row is narrow, but a trail such as
+   * `Sandboxes settings › Limits` is whole under the name there.
+   */
   kind?: string;
   /** What state it is in, which is always whole. */
   state?: string;
@@ -139,6 +142,7 @@ function Option({
   onClick: (event: MouseEvent) => void;
 }) {
   const { href, label, kind, state, former, page } = item;
+  const isTrail = kind?.includes(' › ');
   const link = {
     id,
     href,
@@ -149,10 +153,12 @@ function Option({
     // A pointer that rests where rows appear marks none of them.
     onPointerMove: marked && chosen ? undefined : onMark,
     onClick,
-    className: `${ROW} ${marked ? 'bg-surface-hover' : ''}`,
+    className: `${ROW} ${isTrail ? 'max-[899px]:flex-col max-[899px]:items-stretch max-[899px]:justify-center max-[899px]:gap-0' : ''} ${marked ? 'bg-surface-hover' : ''}`,
     children: (
       <>
-        <span className="min-w-0 flex-auto [overflow-wrap:anywhere]">
+        <span
+          className={`min-w-0 flex-auto [overflow-wrap:anywhere] ${isTrail ? 'max-[899px]:flex-none' : ''}`}
+        >
           {label}
           {former ? (
             <span className="block text-xs leading-4 text-muted"> was {former}</span>
@@ -162,10 +168,16 @@ function Option({
           <span
             className={`flex shrink-0 whitespace-pre text-xs text-muted ${
               kind ? 'max-w-[55%] flex-wrap justify-end' : ''
-            }`}
+            } ${isTrail ? 'max-[899px]:max-w-none max-[899px]:justify-start max-[899px]:whitespace-normal' : ''}`}
           >
             {/* The state goes under it where that leaves less than a few letters. */}
-            {kind ? <span className="max-w-max grow basis-[9em] truncate">{kind}</span> : null}
+            {kind ? (
+              <span
+                className={`max-w-max grow basis-[9em] truncate ${isTrail ? 'max-[899px]:overflow-visible max-[899px]:whitespace-normal' : ''}`}
+              >
+                {kind}
+              </span>
+            ) : null}
             {state ? <span className="shrink-0">{kind ? ` · ${state}` : state}</span> : null}
           </span>
         ) : null}

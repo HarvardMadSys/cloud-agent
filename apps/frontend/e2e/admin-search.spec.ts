@@ -303,6 +303,18 @@ test.describe('on a phone', () => {
     await expect(dialog(page)).toBeHidden();
     await expect(menu).toBeFocused();
 
+    // Where a setting stands is whole, under its name.
+    await open();
+    await field(page).fill('renew before');
+    await expect(page.getByRole('option').first()).toContainText('Ask before the end');
+    const trail = page
+      .getByRole('option')
+      .first()
+      .getByText('Auto-scaling settings › Lease renewal');
+    await expect(trail).toBeVisible();
+    expect(await trail.evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0);
+    await page.keyboard.press('Escape');
+
     // A setting of the page on screen: the drawer does not stay over it.
     await open();
     await field(page).fill('application name');
