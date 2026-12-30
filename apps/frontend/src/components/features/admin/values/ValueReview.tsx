@@ -22,12 +22,11 @@ import { useAction } from '@/lib/useAction';
 
 import type { Question } from './conflicts';
 import type { Change, ChangedDestination, SettingField, SettingValue } from './types';
+import { useReviewWords, type ReviewWords } from './reviewWords';
 import type { Unsaved, ValueEditor } from './useValueEditor';
+import { useValueWords, type ValueWords } from './valueWords';
 import {
-  AS_EVERY_SERVER,
-  agoInWords,
-  appliesInWords,
-  countOf,
+  appliesInLine,
   hasConsequence,
   sameValue,
   valueInLine,
@@ -65,6 +64,9 @@ function Arrow() {
 
 /** Both values, the first lines of each where a text is long. */
 function OldAndNew({ unsaved: { field, saved, change, after } }: { unsaved: Unsaved }) {
+  const words = useValueWords();
+  const says = useReviewWords();
+  const inWords = (value: SettingValue) => valueInWords(field, value, words);
   const [open, setOpen] = useState(false);
   const [cut, setCut] = useState(false);
   const values = useRef<HTMLDivElement>(null);
@@ -73,9 +75,10 @@ function OldAndNew({ unsaved: { field, saved, change, after } }: { unsaved: Unsa
   const shared = everyServer !== undefined;
   const followed = shared && !saved.own && sameValue(change.from, everyServer);
   const follows = shared && change.to === null;
-  const before = `${valueInWords(field, change.from)}${followed ? AS_EVERY_SERVER : ''}`;
-  const entered = `${valueInWords(field, after)}${follows ? AS_EVERY_SERVER : ''}`;
-  const next = !secret ? entered : change.to !== null ? 'New value' : 'Removed';
+  const before = `${inWords(change.from)}${followed ? words.shared.after : ''}`;
+  const entered = `${inWords(after)}${follows ? words.shared.after : ''}`;
+  const { newValue, removed } = says.settings;
+  const next = !secret ? entered : change.to !== null ? newValue : removed;
   useLayoutEffect(() => {
     if (open) return;
     const parts = [...(values.current?.querySelectorAll('[data-value]') ?? [])];
@@ -85,19 +88,19 @@ function OldAndNew({ unsaved: { field, saved, change, after } }: { unsaved: Unsa
   return (
     <>
       <div ref={values} className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="sr-only">From</span>
+        <span className="sr-only">{says.from}</span>
         <span data-value="" className={`${text} text-muted`}>
           {before}
         </span>
         <Arrow />
-        <span className="sr-only">to</span>
+        <span className="sr-only">{says.to}</span>
         <span data-value="" className={`${text} text-foreground`}>
           {next}
         </span>
       </div>
       {cut || open ? (
         <ShowMore open={open} onClick={() => setOpen(!open)}>
-          {open ? 'Show less' : 'Show all'}
+          {open ? says.showLess : says.showAll}
         </ShowMore>
       ) : null}
     </>
@@ -113,33 +116,31 @@ function Warned({ children }: { children: ReactNode }) {
   );
 }
 
-const firstName = (name: string) => name.trim().split(/\s+/)[0];
-
-/** `SMTP password` and `secret access key`, inside a sentence. */
-const inSentence = (label: string) =>
-  /^[A-Z][a-z]+\b/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label;
-
-/** `SMTP host is now mail.example.org, changed by Ben Holt, 2 minutes ago.` */
-function destinationInWords({ by, at, value }: ChangedDestination, field: SettingField) {
-  const { label } = field;
-  const now = field.kind === 'secret' ? 'another one' : valueInLine(field, value);
-  const who = by ? `, changed by ${by}${at ? `, ${agoInWords(at)}` : ''}` : '';
-  return `${label} is now ${now}${who}.`;
+interface Said {
+  words: ValueWords;
+  says: ReviewWords;
 }
 
-const UNTOLD = 'Somebody changed settings meanwhile, and it is not known which.';
+function destinationInWords(
+  { by, at, value }: ChangedDestination,
+  field: SettingField,
+  { words, says: { settings } }: Said,
+) {
+  const now = field.kind === 'secret' ? settings.anotherOne : valueInLine(field, value, words);
+  return settings.destination(field.label, now, by, at);
+}
 
-/** `Ben Holt changed this to 7, 2 minutes ago.` */
-function changeInWords({ field, saved }: Unsaved, { by, at, value }: Question) {
-  const secret = field.kind === 'secret';
-  const did = secret ? (value ? 'set' : 'removed') : 'changed';
+function changeInWords(
+  { field, saved }: Unsaved,
+  { by, at, value }: Question,
+  { words, says: { changed, settings, sharedValue } }: Said,
+) {
+  if (field.kind === 'secret') return settings.secretChanged(value ? 'set' : 'removed', by, at);
   const now =
     value === null && saved.everyServer !== undefined
-      ? 'the value for every server'
-      : valueInLine(field, value ?? valueWithout(field, saved));
-  const to = secret ? '' : ` to ${now}`;
-  if (!by) return `This was ${did}${to} meanwhile.`;
-  return `${by} ${did} this${to}${at ? `, ${agoInWords(at)}` : ''}.`;
+      ? sharedValue
+      : valueInLine(field, value ?? valueWithout(field, saved), words);
+  return by ? settings.changedBy(by, now, at) : changed(now);
 }
 
 /**
@@ -159,11 +160,13 @@ function movedTo(unsaved: Unsaved, editor: ValueEditor): ChangedDestination[] {
 
 /** Where a secret is sent, whether or not that was changed. */
 function Destinations({ of }: { of: Unsaved['destinations'] }) {
+  const words = useValueWords();
+  const { goesWith } = useReviewWords().settings;
   if (!of.length) return null;
+  const places = of.map(({ field, value }) => `${field.label} ${valueInLine(field, value, words)}`);
   return (
     <p className="mt-1 text-[13px] leading-5 text-secondary [overflow-wrap:anywhere]">
-      Goes with{' '}
-      {of.map(({ field, value }) => `${field.label} ${valueInLine(field, value)}`).join(', ')}
+      {goesWith(words.list(places))}
     </p>
   );
 }
@@ -185,6 +188,9 @@ function ConflictQuestion({
   onLeaveOut: () => void;
 }) {
   const { field, saved, change, conflict } = unsaved;
+  const words = useValueWords();
+  const says = useReviewWords();
+  const { settings } = says;
   const reading = useAction();
   if (!conflict) return null;
   const { by } = conflict;
@@ -194,7 +200,6 @@ function ConflictQuestion({
   const destinations = movedTo(unsaved, editor);
   const moved = destinations.length > 0;
   const onlyMoved = moved && !by && !isUnnamed(unsaved);
-  const name = inSentence(field.label);
   const mine = () => {
     onAnswer();
     editor.keepMine(unsaved);
@@ -208,25 +213,29 @@ function ConflictQuestion({
       role="group"
       aria-label={
         onlyMoved
-          ? `Where ${field.label} is sent was changed meanwhile`
-          : `${field.label}${untold ? ': settings were' : ' was'} changed meanwhile`
+          ? settings.whereSentChanged(field.label)
+          : (untold ? settings.untoldOf : says.changedOf)(field.label)
       }
       className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-status-warning-tint py-2 pl-3 pr-2 text-[13px] leading-5"
     >
       <div className="min-w-0 [overflow-wrap:anywhere]">
-        {onlyMoved ? null : <p>{untold ? UNTOLD : changeInWords(unsaved, conflict)}</p>}
+        {onlyMoved ? null : (
+          <p>{untold ? settings.untold : changeInWords(unsaved, conflict, { words, says })}</p>
+        )}
         {destinations.map((one) => {
           const at = unsaved.destinations.find(({ field: { key } }) => key === one.key);
-          return at ? <p key={one.key}>{destinationInWords(one, at.field)}</p> : null;
+          return at ? (
+            <p key={one.key}>{destinationInWords(one, at.field, { words, says })}</p>
+          ) : null;
         })}
-        {moved ? <p>{`Your new ${name} would be sent there.`}</p> : null}
+        {moved ? <p>{settings.sentThere(field.label)}</p> : null}
       </div>
       <span className="ml-auto flex flex-wrap justify-end gap-1.5">
         <Button data-answer="" held={reading.busy !== false} onClick={mine}>
-          {moved ? 'Send it there' : 'Keep mine'}
+          {moved ? settings.sendItThere : says.keepMine}
         </Button>
         <Button busy={reading.busy !== false} onClick={() => void theirs()}>
-          {moved ? `Discard my ${name}` : by ? `Keep ${firstName(by)}’s` : 'Keep theirs'}
+          {moved ? settings.discardMine(field.label) : by ? settings.keepOf(by) : says.keepTheirs}
         </Button>
       </span>
     </div>
@@ -249,7 +258,8 @@ function ReviewedChange({
   onLeaveOut: () => void;
 }) {
   const { field, change, after, refusal, conflict } = unsaved;
-  const applies = appliesInWords(field);
+  const says = useReviewWords();
+  const applies = appliesInLine(field);
   const follows = hasConsequence(field, change, after) ? field.consequence : undefined;
   const Count = follows?.count ? counts[follows.count] : undefined;
   const warning = change.to === null ? null : (field.warn?.(after) ?? null);
@@ -258,9 +268,11 @@ function ReviewedChange({
       <p className="text-xs leading-4 text-muted">{field.path.join(' › ')}</p>
       <div className="flex items-baseline gap-3">
         <h3 className="min-w-0 font-medium [overflow-wrap:anywhere]">{field.label}</h3>
-        <span className="ml-auto shrink-0 text-xs text-muted">{applies}</span>
+        <span className="ml-auto shrink-0 text-xs text-muted">
+          {applies && says.appliesTo(applies)}
+        </span>
         <IconButton
-          label={`Leave out ${field.label}`}
+          label={says.leaveOut(field.label)}
           size="row"
           aria-disabled={editor.saving}
           onClick={() => {
@@ -280,7 +292,7 @@ function ReviewedChange({
       ) : null}
       {follows?.text ? <Warned>{follows.text}</Warned> : null}
       {field.kind === 'secret' && change.to === null ? (
-        <Warned>Features that use it may stop working until a new one is saved.</Warned>
+        <Warned>{says.settings.removedWarning}</Warned>
       ) : null}
       {warning ? <Warned>{warning}</Warned> : null}
       {refusal ? (
@@ -329,6 +341,7 @@ function SaveButton({
   held: boolean;
   onSave: () => void;
 }) {
+  const { save, saving: busy } = useReviewWords();
   return (
     <Button
       look="primary"
@@ -340,8 +353,12 @@ function SaveButton({
     >
       {/* As wide as the longer word, so that nothing moves while it saves. */}
       <span className="grid justify-items-center [&>*]:col-start-1 [&>*]:row-start-1">
-        <span aria-hidden="true" className="invisible h-0 before:content-['Saving']" />
-        <span>{saving ? 'Saving' : 'Save'}</span>
+        <span
+          aria-hidden="true"
+          data-saving={busy}
+          className="invisible h-0 before:content-[attr(data-saving)]"
+        />
+        <span>{saving ? busy : save}</span>
       </span>
     </Button>
   );
@@ -362,6 +379,8 @@ export function ValueReview({
   takesNote: boolean;
 }) {
   const { unsaved, saving, failure } = editor;
+  const words = useValueWords();
+  const says = useReviewWords();
   const apple = useApplePlatform();
   const [note, setNote] = useState('');
   const [counted, setCounted] = useState<ReadonlySet<string>>(new Set());
@@ -407,8 +426,8 @@ export function ValueReview({
 
   return (
     <DialogFrame
-      title={`Review ${countOf(unsaved.length, 'change')}`}
-      closeLabel="Close review"
+      title={says.title(unsaved.length)}
+      closeLabel={words.closeReview}
       onClose={closeReview}
       busy={saving}
       initialFocus={
@@ -416,15 +435,14 @@ export function ValueReview({
       }
       size="xl"
       sheet
-      // Outside the page's English root, so it says it is English itself.
-      lang="en"
+      lang={words.lang}
       footer={
         <>
           <kbd className="mr-auto rounded border border-border bg-surface-raised px-1.5 py-0.5 font-sans text-xs text-secondary max-[899px]:hidden">
             {apple ? '⌘ Enter' : 'Ctrl Enter'}
           </kbd>
           <Button look="ghost" held={saving} onClick={closeReview} className="max-[899px]:flex-1">
-            Cancel
+            {words.cancel}
           </Button>
           <SaveButton saving={saving} held={held} onSave={save} />
         </>
@@ -448,12 +466,12 @@ export function ValueReview({
         ))}
       </ul>
       {takesNote ? (
-        <FormField label="Note (optional)" className="mt-1">
+        <FormField label={says.note} className="mt-1">
           <input
             type="text"
             value={note}
             maxLength={NOTE_LENGTH}
-            placeholder="Why"
+            placeholder={says.notePlaceholder}
             autoComplete="off"
             onChange={(event) => setNote(event.target.value)}
             className="ui-input w-full"
