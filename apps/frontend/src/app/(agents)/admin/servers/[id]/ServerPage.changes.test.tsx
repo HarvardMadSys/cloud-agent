@@ -99,7 +99,7 @@ describe('who changed a setting of a server', () => {
     await openTurns();
     answerHistory(savesOf(ofTurns, [6, 8, null], 3));
     const about = openAbout('Turns at once');
-    expect(await within(about).findByText('by Ada Marsh')).toBeVisible();
+    await waitFor(() => expect(about).toHaveTextContent(/by Ada Marsh/));
     expect(asked()).toEqual([
       JSON.stringify({ document: 'server', key: 'slots', host: 'runner-a' }),
     ]);

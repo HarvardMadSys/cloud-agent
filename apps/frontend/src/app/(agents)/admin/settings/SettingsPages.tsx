@@ -15,6 +15,7 @@ import {
 import { ValueEditing } from '@/components/features/admin/values/ValueEditing';
 import { rolloutInWords } from '@/components/features/admin/values/words';
 import { About } from '@/components/ui/About';
+import { Bone } from '@/components/ui/Bone';
 import { BelowRead } from '@/components/ui/BelowRead';
 import { BackLink } from '@/components/ui/BackLink';
 import { useEscape } from '@/components/ui/escapeLayers';
@@ -23,7 +24,7 @@ import { PartWaiting } from '@/components/ui/PartWaiting';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SearchField } from '@/components/ui/SearchField';
-import { onDemand } from '@/lib/onDemand';
+import { onDemand, useLoadWhen } from '@/lib/onDemand';
 import { APIError } from '@/lib/utils/errors';
 
 import { AtFoot } from '../AdminNoticePlace';
@@ -34,14 +35,13 @@ import { Outlined } from '../outlines';
 import { ReadNotice } from '../ReadNotice';
 import { useBackToAddServer } from '../servers/add/fromAddServer';
 import { AdminRequired, dateTime } from '../shared';
-import { AllSettings } from './AllSettings';
+import { AllSettings, Summary } from './AllSettings';
 import { rollout, rolloutOf, type ServerChoices, type Subject } from './catalogue';
 import type { ComputeSettingsProps } from './ComputeSettings';
 import { GitHubAddressConsequence } from './GitHubAddressImpact';
 import { GitHubAppRow } from './GitHubAppRow';
 import { IssuerConsequence } from './IssuerChangeImpact';
 import { ListChips } from './ListChips';
-import { LastSaved } from './LastSaved';
 import { SettingHistoryProvider } from './SettingHistoryProvider';
 import { found, foundInWords, SettingResults } from './SettingResults';
 import type { Found } from './searchSettings';
@@ -69,9 +69,18 @@ const ComputeSettings = onDemand<ComputeSettingsProps>(
   ({ subject }, waiting) => (subject ? <PartWaiting {...waiting} /> : null),
 );
 
+/** It has the names of accounts with it, and stands in the info icon of one group. */
+const LastSaved = onDemand(
+  async () => (await import('./LastSaved')).LastSaved,
+  (_props, { failed }) => <p>{failed ? 'Could not read when it was saved last.' : 'Loading…'}</p>,
+);
+
 const COUNTS = { provider_links: IssuerConsequence, github_tokens: GitHubAddressConsequence };
 
 type Listed = (typeof EXPECTED_SUBJECTS)[number];
+
+/** The subject of a setting that is still looked for. */
+const LOOKED_FOR: Listed = { key: '', title: '', section: '' };
 
 /** Where the things are that the settings of a subject are about. */
 const RELATED: Record<string, { href: string; label: string }> = {
@@ -86,6 +95,10 @@ const RELATED: Record<string, { href: string; label: string }> = {
 const isPlain = (event: MouseEvent) =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 
+/** Whether an address has a setting and not its subject, which the settings say once read. */
+const isOfSetting = ({ pathname, hash }: { pathname: string; hash: string }) =>
+  subjectAt(pathname) === null && hash.length > 1;
+
 /**
  * Moves between the subjects without a request: all of them are drawn from one answer, and what is
  * not saved stays. Each has its address all the same.
@@ -94,6 +107,9 @@ function useSubjectAddress() {
   const subject = subjectAt(usePathname() ?? '') ?? null;
   /** Counts the links followed, since one to the same address leads to its setting again. */
   const [visits, setVisits] = useState(0);
+  /** While the subject of the setting in the address is not known. */
+  const [looking, setLooking] = useState(() => isOfSetting(window.location));
+  if (looking && subject !== null) setLooking(false);
   /** Set while the address is being answered: Back would otherwise return to it, and be sent on. */
   const replaces = useRef(false);
   /** Set while the console's search leads to a page, whose heading then takes the focus. */
@@ -115,6 +131,7 @@ function useSubjectAddress() {
     }
     if (!hash) document.getElementById('agents-workspace')?.scrollTo?.({ top: 0 });
     setVisits((count) => count + 1);
+    setLooking(isOfSetting(to));
   }, []);
   useEffect(
     () =>
@@ -132,7 +149,7 @@ function useSubjectAddress() {
     event.stopPropagation();
     go(link.href);
   };
-  return { subject, visits, go, replaces, searched, follow };
+  return { subject, visits, looking, setLooking, go, replaces, searched, follow };
 }
 
 /**
@@ -190,7 +207,7 @@ const FORMER_KEYS: Record<string, string> = {
  * answers with it for the settings that have a form of their own.
  */
 function useAddressedSetting(
-  { subject, visits, replaces }: ReturnType<typeof useSubjectAddress>,
+  { subject, visits, setLooking, replaces }: ReturnType<typeof useSubjectAddress>,
   { configuration, reveal }: ConfigurationState,
 ) {
   const latest = useRef(reveal);
@@ -233,14 +250,16 @@ function useAddressedSetting(
     const again = () => {
       stopLooking();
       show();
+      // No setting has that name.
+      if (isOfSetting(window.location)) setLooking(false);
     };
-    show();
+    again();
     window.addEventListener('hashchange', again);
     return () => {
       stopLooking();
       window.removeEventListener('hashchange', again);
     };
-  }, [ready, visits, replaces]);
+  }, [ready, visits, setLooking, replaces]);
   // Not before its subject is on screen, since nothing else can take the focus.
   return addressed?.subject === subject ? addressed : null;
 }
@@ -348,8 +367,14 @@ function SubjectHead({
         tabIndex={-1}
         className="text-lg font-semibold leading-6 tracking-[-0.012em] focus:outline-none max-[899px]:text-[1.75rem] max-[899px]:leading-9 max-[899px]:tracking-[-0.024em]"
       >
-        {subject.title}
-        <span className="min-[900px]:hidden"> settings</span>
+        {subject.title ? (
+          <>
+            {subject.title}
+            <span className="min-[900px]:hidden"> settings</span>
+          </>
+        ) : (
+          <Bone className="inline-block h-5 w-40 align-middle" />
+        )}
       </h2>
       {children}
       {related ? (
@@ -392,6 +417,7 @@ function SubjectBody({
   const tests = useTests((group) =>
     editor.unsaved.some(({ field }) => field.path.join('/') === `${subject.title}/${group}`),
   );
+  useLoadWhen(subject.key === 'sandboxes', LastSaved);
   const archive = configuration?.documents['sandbox-archive'];
   const reached = rolloutOf(archive?.servers, servers);
   const archives = (
@@ -474,7 +500,7 @@ function SubjectContent({
       {listed && (configuration || !failed) ? (
         <Outlined
           name="admin:settings"
-          loading={!configuration}
+          loading={!subject}
           label="Loading settings…"
           outline={<SubjectOutline />}
         >
@@ -535,6 +561,7 @@ function useDenied(onDenied: (unsaved: string[]) => void) {
 /** The way back, the title and the field that finds a setting. */
 function SettingsHead({
   subject,
+  own,
   heading,
   search,
   field,
@@ -543,6 +570,8 @@ function SettingsHead({
   onRefresh,
 }: {
   subject: string | null;
+  /** One subject is on screen, or will be. */
+  own: boolean;
   heading: RefObject<HTMLHeadingElement>;
   search: ReturnType<typeof useSearch>;
   field: RefObject<HTMLInputElement>;
@@ -552,7 +581,6 @@ function SettingsHead({
   onRefresh: () => void;
 }) {
   const refresh = <RefreshButton label="Refresh settings" busy={reading} onClick={onRefresh} />;
-  const own = subject !== null && !search.searching;
   const back = useBackToAddServer();
   return (
     <>
@@ -660,6 +688,18 @@ function Overview({
   );
 }
 
+/** Whether one subject is on screen, or will be, and which of `subjects` that is. */
+function shownOf(
+  subjects: readonly Listed[],
+  { subject, looking }: ReturnType<typeof useSubjectAddress>,
+  searching: boolean,
+  failed: boolean,
+): { own: boolean; listed?: Listed } {
+  if (searching || (subject === null && (!looking || failed))) return { own: false };
+  const listed = subject === null ? LOOKED_FOR : subjects.find(({ key }) => key === subject);
+  return { own: true, listed };
+}
+
 /** Unmounted once a read or a save says that admin access is gone, which stops every poll. */
 function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   const servers = useServerChoices();
@@ -685,9 +725,11 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   const left = setupLeft(configuration?.setup);
   const subjects = configuration ? catalogue.subjects : EXPECTED_SUBJECTS;
   const { searching } = search;
+  const { own, listed } = shownOf(subjects, address, searching, failed !== null);
   const hits = searching && configuration ? found(search, settings, left) : null;
   const field = useRef<HTMLInputElement>(null);
   useFindShortcut(field);
+  useLoadWhen(configuration !== null, Summary);
   const showAll = () => {
     search.showAll();
     field.current?.focus({ preventScroll: true });
@@ -700,6 +742,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
       <div onClickCapture={follow} className="contents">
         <SettingsHead
           subject={current}
+          own={own}
           heading={heading}
           search={search}
           field={field}
@@ -710,12 +753,12 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
         <div className="grid items-start gap-x-12 min-[900px]:grid-cols-[168px_minmax(0,736px)] min-[900px]:max-[1179px]:gap-x-8 min-[1180px]:grid-cols-[184px_minmax(0,736px)]">
           <Rail
             subjects={subjects}
-            current={searching ? undefined : current}
+            current={own ? listed?.key : searching ? undefined : null}
             unsaved={unsavedIn(settings)}
           />
           <div className="min-w-0">
             <SettingHistoryProvider settings={settings} servers={servers} onDenied={denied}>
-              {searching || !current ? (
+              {own ? null : (
                 <Overview
                   search={search}
                   hits={hits}
@@ -725,12 +768,12 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
                   left={left}
                   onShowAll={showAll}
                 />
-              ) : null}
-              {current && !searching && !configuration ? <Unread {...settings} /> : null}
+              )}
+              {own && !configuration ? <Unread {...settings} /> : null}
               <SubjectContent
                 current={searching ? null : current}
                 addressed={addressed}
-                listed={searching ? undefined : subjects.find(({ key }) => key === current)}
+                listed={listed}
                 settings={settings}
                 servers={servers}
                 heading={heading}

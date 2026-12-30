@@ -221,11 +221,6 @@ class RunnerPoolMixin(HostPoolBase):
         host["host"] = row["owner_host"]
         return host
 
-    async def active_runner_host(self) -> str | None:
-        """The new-chat placement host, or ``None`` when any may materialize."""
-        async with self._pool.acquire() as conn:
-            return await conn.fetchval("SELECT active_host FROM agent_runner_policy WHERE id")
-
     async def runner_pool(
         self,
     ) -> tuple[list[dict[str, Any]], str | None, dict[str, str], datetime]:

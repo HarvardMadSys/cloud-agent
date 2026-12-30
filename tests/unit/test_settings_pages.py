@@ -370,7 +370,9 @@ def test_only_the_settings_store_knows_the_saved_row() -> None:
 
 
 def _settings_named_in(source: str) -> set[str]:
-    others = re.sub(r"\bsettingHref\(\s*'[a-z0-9_.]+'\s*\)", "", source)
+    # An address of a setting is no use of it.
+    link = r"\b(?:settingHref\(|subjectHref\(\s*'[a-z-]+',)\s*'[a-z0-9_.]+'\s*,?\s*\)"
+    others = re.sub(link, "", source)
     # The keys of the archive and of auto-scaling are ordinary words, such as "enabled".
     keys = {
         setting.key

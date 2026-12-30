@@ -205,6 +205,7 @@ function NumberControl({ field, value, onChange, ...props }: ValueControlProps) 
       label={field.label}
       value={typeof value === 'number' ? value : null}
       unit={field.unit}
+      zero={field.zero}
       minimum={field.minimum}
       maximum={field.maximum}
       // An emptied field has no number to save yet, and its row says so, unless it needs none.

@@ -29,6 +29,7 @@ from sigstore.models import Bundle
 from sigstore.verify import Verifier, policy
 
 from cloud_agent.outbound.clients import AddressPolicy, outbound_client
+from cloud_agent.outbound.tls import shared_tls_context
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -321,7 +322,10 @@ class SandboxProvenance:
         """Every provenance bundle GitHub keeps for ``digest``, read but not yet decoded."""
         try:
             async with outbound_client(
-                AddressPolicy.CODE_NAMED, timeout=15.0, transport=self._transport
+                AddressPolicy.CODE_NAMED,
+                timeout=15.0,
+                transport=self._transport,
+                verify=shared_tls_context(),
             ) as client:
                 response = await client.get(
                     _ATTESTATIONS + digest,
