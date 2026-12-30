@@ -917,10 +917,10 @@ msgstr "列足够宽时，筛选按钮、搜索框和下载日志的按钮在同
 msgid ""
 "[`trajectory-reading.spec.ts`](../../apps/frontend/e2e/trajectory-"
 "reading.spec.ts) checks in a browser that the list follows, holds and "
-"keeps its place when a filter goes."
+"keeps its place when a filter goes or an agent is chosen."
 msgstr ""
 "[`trajectory-reading.spec.ts`](../../apps/frontend/e2e/trajectory-"
-"reading.spec.ts) 在浏览器中检查：列表会跟随新步骤、停在读者的位置，并在取消筛选时保持位置不变。"
+"reading.spec.ts) 在浏览器中检查：列表会跟随新步骤、停在读者的位置，并在取消筛选或选择子智能体时保持位置不变。"
 
 #: ../developer/web-trajectory.md:334
 msgid ""
