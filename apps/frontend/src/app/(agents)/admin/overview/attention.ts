@@ -7,11 +7,12 @@ import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import type { ComputeOperation } from '@/lib/api/compute';
 import type { AdminQueueStatus } from '@/lib/api/queueStatus';
 
+import { adminSandboxHref } from '../adminLinks';
 import { queueNoticeText } from '../AdminQueueNotice';
 import { listed } from '../settings/catalogue';
 import { number } from '../shared';
 import { namesOf, type AttentionItem } from './attentionItem';
-import { AUDIT_HREF, failedTurnsHref, PENDING_HREF, sandboxHref, spanSince } from './present';
+import { AUDIT_HREF, failedTurnsHref, PENDING_HREF, spanSince } from './present';
 import { checkRow, settingHref } from './security';
 import { serverItems } from './serverAttention';
 import type { OverviewServers } from './servers';
@@ -176,7 +177,7 @@ function deletionItems(
     text: 'A sandbox deletion has not finished',
     detail: `${id} · requested ${spanSince(requested, now)} ago`,
     action: 'Open',
-    href: sandboxHref(id),
+    href: adminSandboxHref(id),
     opens: id,
   }));
   const more = count - oldest.length;

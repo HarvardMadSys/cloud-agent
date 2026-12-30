@@ -66,7 +66,6 @@ const PRELOADS: Preload[] = [
   (account) => databaseBackup.preload(account),
   (account) => configuration.preload(account),
   (account) => recentSaves.preload(account, RECENT_SAVES, null),
-  (account) => autoScaling.preload(account),
   (account) => administrators.preload(account),
   (account) => adminGrants.preload(account),
   (account) => adminTokens.preload(account),
