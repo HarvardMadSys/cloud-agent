@@ -12,13 +12,14 @@ const labels = (element: HTMLElement) =>
 afterEach(cleanup);
 
 describe('AdminSectionLinks', () => {
-  it('lists the Overview and the users, then three named groups with Settings last', () => {
+  it('lists the Overview, the users and Settings, then three named groups', () => {
     render(<AdminSectionLinks current="settings" />);
     const nav = screen.getByRole('navigation', { name: 'Admin sections' });
     expect(nav).toHaveAttribute('lang', 'en');
     expect(labels(nav)).toEqual([
       'Overview',
       'Users',
+      'Settings',
       'Servers',
       'Sandboxes',
       'Agents',
@@ -29,7 +30,6 @@ describe('AdminSectionLinks', () => {
       'Security',
       'Audit log',
       'Database',
-      'Settings',
     ]);
     expect(labels(within(nav).getByRole('group', { name: 'Infrastructure' }))).toEqual([
       'Servers',
@@ -46,7 +46,6 @@ describe('AdminSectionLinks', () => {
       'Security',
       'Audit log',
       'Database',
-      'Settings',
     ]);
     expect(within(nav).getAllByRole('group')).toHaveLength(3);
     expect(within(nav).getByRole('link', { name: 'Settings' })).toHaveAttribute(

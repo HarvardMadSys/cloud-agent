@@ -14,6 +14,7 @@ import * as usage from '@/lib/api/adminUsage';
 import { openReview } from '@/components/features/admin/values/editingTestHelpers';
 import { deferred } from '@/test/deferred';
 import { openAbout } from '../../aboutTestFixtures';
+import { selectionFromQuery } from '../../activity/filters';
 import { ask, offered } from '../accessTestFixtures';
 import { onDomainList } from '../AccountFacts';
 import { ANSWER_MS } from '../answer';
@@ -197,10 +198,11 @@ describe('the page of one user', () => {
     const [filters] = vi.mocked(usage.getAdminUsage).mock.calls[0];
     expect(filters.user_id).toBe('01WITHDRAWN');
     expect(Date.parse(filters.until!) - Date.parse(filters.since!)).toBe(7 * 86_400_000);
-    expect(screen.getByRole('link', { name: 'Activity' })).toHaveAttribute(
-      'href',
-      '/admin/activity?user_id=01WITHDRAWN',
-    );
+    const activity = screen.getByRole<HTMLAnchorElement>('link', { name: 'Activity' });
+    expect(activity).toHaveAttribute('href', '/admin/activity?days=7&user_id=01WITHDRAWN');
+    // Activity refuses a filter without its period.
+    const opened = selectionFromQuery(new URL(activity.href).search);
+    expect([opened.error, opened.days, opened.filters.user_id]).toEqual([null, 7, '01WITHDRAWN']);
   });
 
   it('saves its limit and notes with a note for the Audit log', async () => {

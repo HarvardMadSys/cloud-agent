@@ -133,19 +133,26 @@ export function useModalDialog(
     onClose,
     initialFocus,
     returnFocus,
+    backCloses = false,
   }: {
     busy?: boolean;
     onClose: () => void;
     initialFocus?: string;
     /** Use a known opener when pointer activation did not move browser focus. */
     returnFocus?: RefObject<HTMLElement>;
+    /** Whether Back closes it on a wide screen too, as on a phone. */
+    backCloses?: boolean;
   },
 ): void {
   const options = useRef({ busy, onClose, initialFocus, returnFocus });
   options.current = { busy, onClose, initialFocus, returnFocus };
-  useBackCloses(true, () => {
-    if (!busy) onClose();
-  });
+  useBackCloses(
+    true,
+    () => {
+      if (!busy) onClose();
+    },
+    backCloses,
+  );
 
   useEffect(() => {
     const node = panel.current;

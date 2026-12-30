@@ -1,14 +1,14 @@
 // What one row of "Recent changes" says: what was done, and under it the value before and after,
 // where the audit record has them.
 
-import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
-import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
+import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import { asRecord } from '@/lib/record';
 
 import {
   auditChanges,
   changeField,
   changeValue,
+  SETTING_SAVES,
   type AuditChange,
   type NamedSetting,
 } from '../audit/changes';
@@ -17,32 +17,19 @@ import type { RecordNames } from '../audit/recordNames';
 
 /** What names the things in an audit record, as far as it has been read. */
 export interface ChangeNames {
-  /** The settings that servers take. */
-  hostSettings: HostSettingDefinition[];
-  /** The deployment's own settings. */
-  settings: AdminSettingDefinition[];
+  /** Of the settings. */
+  definitions: NamedSetting[];
   records: RecordNames;
 }
 
-/** Saves of settings, which are named by what they changed and not by the form they were in. */
-const SETTINGS = new Set([
-  'agent.settings.update',
-  'agent.host_settings.set',
-  'agent.runner_host.set_settings',
-]);
-
-function settingsOf(names: ChangeNames): NamedSetting[] {
-  return [...names.settings, ...names.hostSettings];
-}
-
 function fieldName(field: string, names: ChangeNames): string {
-  const label = changeField(field, settingsOf(names));
+  const label = changeField(field, names.definitions);
   return label === field ? field.replace(/[._]/g, ' ') : label;
 }
 
 function valueOf(value: unknown, field: string, names: ChangeNames): string {
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
-  return changeValue(value, field, settingsOf(names), names.records);
+  return changeValue(value, field, names.definitions, names.records);
 }
 
 /** `Off → On`, or `Enabled: Off → On and 2 more` where the field is not named yet. */
@@ -60,7 +47,7 @@ export function recentChange(
   const details = asRecord(entry.details);
   const server = names.records.known.get(String(details.host ?? ''))?.name;
   const changes = auditChanges(entry.details).filter(({ field }) => field !== 'revision');
-  if (SETTINGS.has(entry.action) && changes.length > 0) {
+  if (entry.action in SETTING_SAVES && changes.length > 0) {
     const where = details.host ? ` on ${server ?? String(details.host)}` : '';
     const one = changes.length === 1;
     return {
@@ -68,7 +55,7 @@ export function recentChange(
       detail: valuesOf(changes, one, names),
     };
   }
-  const text = describeAuditEntry(entry, names.hostSettings, names.records);
+  const text = describeAuditEntry(entry, names.definitions, names.records);
   const target = entry.target_label;
   const lines = [
     target && !text.includes(target) ? target : null,

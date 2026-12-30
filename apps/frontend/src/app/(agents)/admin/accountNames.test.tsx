@@ -228,12 +228,13 @@ describe('the identity element', () => {
         </Fact>
       </Facts>,
     );
-    const second = () => screen.getByRole('definition').querySelector('.block')!.textContent;
-    expect(second()).toBe('\u00a0');
+    const second = () => screen.getByRole('definition').querySelector('.block')!;
+    expect(second().querySelector('.ui-bone')).toBeInTheDocument();
     const unnamed = account(ADA, { email: 'ada@example.edu' });
     await act(async () => answer.resolve({ accounts: [unnamed] }));
     expect(await screen.findByRole('link', { name: 'ada@example.edu' })).toBeInTheDocument();
-    expect(second()).toBe('Unnamed user');
+    expect(second()).toHaveTextContent(/^Unnamed user$/);
+    expect(second().querySelector('.ui-bone')).toBeNull();
   });
 
   it('says on the second line of a fact that there is no account, or that it was not read', async () => {
