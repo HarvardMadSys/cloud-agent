@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview } from './editingTestHelpers';
 import { Editor, field, saver, type Values } from './editorTestFixture';
-import type { ChangedBeside, Needed, SaveOutcome, SettingField } from './types';
+import type { Change, ChangedBeside, Conflict, Needed, SaveOutcome, SettingField } from './types';
 import type { ValueEditorOptions } from './useValueEditor';
 
 afterEach(() => {
@@ -222,17 +222,88 @@ describe('A change that keeps the defaults of now', () => {
       expect(lines(within(question).getByRole('list'))).toHaveLength(3);
     });
 
-    it('without the value of a text that is only said to be set', async () => {
+    it.each([
+      [true, true, 'changed'],
+      [true, false, 'set'],
+      [false, true, 'removed'],
+      [true, undefined, 'changed'],
+    ])('says of a text that is only told to be set: %s after %s', async (value, previous, did) => {
       const text = field('bindings', 'longText', {
         document: 'pool',
         label: 'Parameters',
         path: ['Pool'],
       });
-      const said = { ...pool('bindings'), value: true, previous: true, ...ada };
+      const said = { ...pool('bindings'), value, previous, ...ada };
       const question = await ask([said], { fields: [...FIELDS, text] });
       expect(question).toHaveTextContent(
-        'Pool › Parameters was changed by Ada Marsh, 2 minutes ago.',
+        `Pool › Parameters was ${did} by Ada Marsh, 2 minutes ago.`,
       );
+    });
+  });
+
+  describe('is answered once for every change of the document', () => {
+    const pool = (key: string) => ({ document: 'pool', key });
+    const beside = [{ ...pool('enabled'), value: true, by: 'Ada Marsh' }];
+    /** Three drafts, each entered at another revision, and what the first save is answered with. */
+    const enterThree = async (conflicts: Conflict[]) => {
+      const server = editor([{ conflicts }]);
+      for (const [key, value] of [
+        ['user', 'ada'],
+        ['hours', '3'],
+      ]) {
+        enter(key, value);
+        // Somebody else saves another setting, so the next one is entered at a later revision.
+        fireEvent.click(screen.getByRole('button', { name: 'Somebody else saves' }));
+      }
+      fireEvent.click(screen.getByRole('combobox', { name: 'Account' }));
+      fireEvent.click(screen.getByRole('option', { name: 'Lab' }));
+      const dialog = await review();
+      fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+      const question = await dialog.findByRole('group', { name: /^SSH user: values/ });
+      expect(revisions(server.sent[0])).toEqual({ user: 1, hours: 2, account: 3 });
+      return { server, dialog, question };
+    };
+    const revisions = ({ changes }: { changes: Change[] }) =>
+      Object.fromEntries(changes.map(({ key, revision }) => [key, revision]));
+
+    it('which the next save then names the revision for', async () => {
+      const { server, dialog, question } = await enterThree([
+        { ...pool('user'), value: '', revision: 9, beside },
+      ]);
+      fireEvent.click(within(question).getByRole('button', { name: 'Save with these' }));
+      expect(dialog.queryByRole('group', { name: /meanwhile$/ })).toBeNull();
+      fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(server.sent).toHaveLength(2));
+      expect(revisions(server.sent[1])).toEqual({ user: 9, hours: 9, account: 9 });
+    });
+
+    it('but for one that has a question of its own', async () => {
+      const { server, dialog, question } = await enterThree([
+        { ...pool('user'), value: '', revision: 9, beside },
+        { ...pool('hours'), value: 48, revision: 9, by: 'Ben Holt' },
+      ]);
+      fireEvent.click(within(question).getByRole('button', { name: 'Save with these' }));
+      const own = dialog.getByRole('group', { name: 'Pool lease was changed meanwhile' });
+      expect(dialog.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(within(own).getByRole('button', { name: 'Keep mine' }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(server.sent).toHaveLength(2));
+      expect(revisions(server.sent[1])).toEqual({ user: 9, hours: 9, account: 9 });
+    });
+
+    it('and says at which revision that one was reviewed until it is answered', async () => {
+      const { server, dialog, question } = await enterThree([
+        { ...pool('user'), value: '', revision: 9, beside },
+        { ...pool('hours'), value: 48, revision: 9, by: 'Ben Holt' },
+      ]);
+      fireEvent.click(within(question).getByRole('button', { name: 'Save with these' }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Close review' }));
+      // Entered again, so its question is gone, and the service has to ask it once more.
+      enter('hours', '4');
+      const again = await review();
+      fireEvent.click(again.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(server.sent).toHaveLength(2));
+      expect(revisions(server.sent[1])).toEqual({ user: 9, hours: 2, account: 9 });
     });
   });
 

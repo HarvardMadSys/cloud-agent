@@ -334,17 +334,26 @@ export function useValueEditor(options: ValueEditorOptions) {
   /** Saves over what somebody else saved, or sends a secret where it goes now. */
   const keepMine = ({ id, field, saved, conflict }: Unsaved) => {
     if (!conflict) return;
-    const { revision, defaults } = conflict;
+    const { revision, defaults, beside } = conflict;
     const from = conflict.value ?? valueWithout(field, saved);
-    const beside = unsaved.filter(({ change }) => inOneDocument(change, field));
-    setDrafts((all) => ({
-      ...all,
+    const others = unsaved.filter((one) => one.id !== id && inOneDocument(one.change, field));
+    // What is listed `beside` was reviewed with every change of the document, so the answer is for
+    // all of them. One that has a question of its own waits for its own answer.
+    const goesFor = (one: Unsaved) => Boolean(beside?.length) && !one.conflict;
+    setDrafts((all) => {
+      const next = { ...all, [id]: { ...all[id], from, revision } };
+      for (const one of others) {
+        const at = Math.max(all[one.id].revision, revision);
+        if (goesFor(one)) next[one.id] = { ...all[one.id], revision: at };
+      }
+      if (defaults === undefined) return next;
       // One save names one revision of the defaults, for every change of the document.
-      ...(defaults === undefined
-        ? {}
-        : Object.fromEntries(beside.map((one) => [one.id, { ...all[one.id], defaults }]))),
-      [id]: { ...all[id], from, revision, ...(defaults === undefined ? {} : { defaults }) },
-    }));
+      const named = [id, ...others.map((one) => one.id)].map((one) => [
+        one,
+        { ...next[one], defaults },
+      ]);
+      return { ...next, ...Object.fromEntries(named) };
+    });
     answered(id);
   };
 

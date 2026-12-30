@@ -21,7 +21,7 @@ import { ShowMore } from '@/components/ui/ShowMore';
 import { hasPrimaryModifier } from '@/lib/keyboardShortcuts';
 import { useAction } from '@/lib/useAction';
 
-import { ChangedBesides, changeOf } from './ChangedBesides';
+import { becameOf, ChangedBesides } from './ChangedBesides';
 import type { Question } from './conflicts';
 import { NeededSettings } from './NeededSettings';
 import type { Change, ChangedDestination, SettingField, SettingValue } from './types';
@@ -125,10 +125,7 @@ interface Said {
 }
 
 function destinationInWords(one: ChangedDestination, field: SettingField, { words, says }: Said) {
-  const { anotherOne, destination } = says.settings;
-  const secret = field.kind === 'secret';
-  const { now, before } = secret ? { now: anotherOne } : changeOf(one, field, words);
-  return destination(field.label, now, one.by, one.at, before);
+  return says.settings.destination(field.label, becameOf(one, field, words), one.by, one.at);
 }
 
 function changeInWords(

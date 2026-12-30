@@ -440,7 +440,7 @@ function Row(props: SettingRowProps) {
           needs={needs}
           quiet={!props.needs}
           onGo={props.onGo}
-          className="col-span-full mt-1.5 space-y-0.5 text-right text-xs leading-4 max-[899px]:text-left"
+          className="col-span-full mt-1.5 space-y-0.5 justify-self-end text-left text-xs leading-4 max-[899px]:justify-self-start"
         />
       ) : null}
       {warning ? (

@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { ShowMore } from '@/components/ui/ShowMore';
 
-import { useReviewWords } from './reviewWords';
+import { useReviewWords, type Became } from './reviewWords';
 import type { ChangedBeside, SettingField, SettingValue } from './types';
 import type { ValueEditor } from './useValueEditor';
 import { useValueWords, type ValueWords } from './valueWords';
@@ -11,14 +11,17 @@ import { idOf, sameValue, valueInLine } from './words';
 /** How many are shown of a longer list. The service names the one that matters most first. */
 const FIRST = 3;
 
-/** What it is now and, where that is told, what it was. Null is a text that is not told. */
-export function changeOf(
+/** What it is now and, where that is told, what it was. */
+export function becameOf(
   { value, previous }: Pick<ChangedBeside, 'value' | 'previous'>,
   field: SettingField | undefined,
   words: ValueWords,
-): { now: string | null; before?: string } {
+): Became {
   // Of a text that can hold a credential the service says only whether there is one.
-  if (typeof value === 'boolean' && field?.kind !== 'boolean') return { now: null };
+  if (typeof value === 'boolean' && field?.kind !== 'boolean') {
+    if (value === previous) return { did: 'changed' };
+    return { did: value ? (previous === false ? 'set' : 'changed') : 'removed' };
+  }
   const inWords = (one: SettingValue) => (field ? valueInLine(field, one, words) : String(one));
   const told = previous !== undefined && !sameValue(previous, value);
   return { now: inWords(value), before: told ? inWords(previous) : undefined };
@@ -46,11 +49,10 @@ export function ChangedBesides({ of, editor }: { of: ChangedBeside[]; editor: Va
   const inWords = (change: ChangedBeside) => {
     const field = editor.fieldOf(change);
     const name = field ? [...field.path, field.label].join(' › ') : change.key;
-    return { name, ...changeOf(change, field, words) };
+    return [name, becameOf(change, field, words)] as const;
   };
   if (of.length === 1) {
-    const { name, now, before } = inWords(of[0]);
-    return <p>{says.destination(name, now, of[0].by, of[0].at, before)}</p>;
+    return <p>{says.destination(...inWords(of[0]), of[0].by, of[0].at)}</p>;
   }
   // One alone is not worth a press.
   const isLong = of.length > FIRST + 1;
@@ -60,10 +62,9 @@ export function ChangedBesides({ of, editor }: { of: ChangedBeside[]; editor: Va
         <div key={changes[0].by ?? ''} className={index ? 'mt-1.5' : ''}>
           <p>{says.changedThese(changes[0].by, lastOf(changes) || undefined)}</p>
           <ul className="list-disc pl-4 marker:text-muted">
-            {changes.map((change) => {
-              const { name, now, before } = inWords(change);
-              return <li key={idOf(change)}>{says.oneOfThese(name, now, before)}</li>;
-            })}
+            {changes.map((change) => (
+              <li key={idOf(change)}>{says.oneOfThese(...inWords(change))}</li>
+            ))}
           </ul>
         </div>
       ))}
