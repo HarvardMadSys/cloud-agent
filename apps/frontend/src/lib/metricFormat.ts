@@ -14,15 +14,63 @@ export function trim(value: number): string {
   return Number.isInteger(shown) ? String(shown) : shown.toFixed(1);
 }
 
-/** 420ms, 4.2s, 42s, 2m 5s. */
-export function formatDuration(ms: number | null | undefined): string | null {
+const SPANS = [
+  [86_400, 'd'],
+  [3_600, 'h'],
+  [60, 'm'],
+  [1, 's'],
+] as const;
+
+/** A length in `most` units from the largest it reaches, without those that are zero. */
+function inUnits(ms: number | null | undefined, most: number): string | null {
   if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return null;
   if (Math.round(ms) < 1000) return `${Math.round(ms)}ms`;
   const seconds = rounded(ms / 1000);
   if (seconds < 60) return `${trim(seconds)}s`;
-  const minutes = Math.floor(seconds / 60);
-  const rest = Math.round(seconds - minutes * 60);
-  return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
+  let rest = Math.round(seconds);
+  const first = SPANS.findIndex(([size]) => rest >= size);
+  const parts: string[] = [];
+  for (const [size, unit] of SPANS.slice(first, first + most)) {
+    const count = Math.floor(rest / size);
+    if (count) parts.push(`${count}${unit}`);
+    rest %= size;
+  }
+  return parts.join(' ');
+}
+
+/**
+ * 420ms, 4.2s, 42s, 2m 5s, 1h 48m, 2d 3h. The seconds of an hour or more are cut, as a clock cuts
+ * them; `durationTip` keeps them for the reader.
+ */
+export function formatDuration(ms: number | null | undefined): string | null {
+  return inUnits(ms, 2);
+}
+
+/** The same to the second at any length: 1h 48m 10s, 2d 3h 4m 5s. */
+export function wholeDuration(ms: number | null | undefined): string | null {
+  return inUnits(ms, SPANS.length);
+}
+
+/**
+ * A clock that runs: `formatDuration`, or `wholeDuration`, of the whole seconds that have passed.
+ * It keeps the zero of "3m 0s", so that its width holds as they tick.
+ */
+export function runClock(ms: number, say = formatDuration): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds === 0) return '0s';
+  const length = say(seconds * 1000)!;
+  const ticks = seconds < 3600 || say === wholeDuration;
+  return ticks && seconds % 60 === 0 ? `${length} 0s` : length;
+}
+
+/** What the tip over a length says: the whole of one that `formatDuration` cut, and `words`. */
+export function durationTip(
+  ms: number | null | undefined,
+  words?: string | null,
+): string | undefined {
+  const whole = wholeDuration(ms);
+  const cut = whole !== formatDuration(ms);
+  return [cut && whole, words].filter(Boolean).join('\n') || undefined;
 }
 
 /** A measured value: a finite number, zero or more. Anything else was not measured, and is null. */
@@ -67,9 +115,10 @@ export function formatBinaryBytes(bytes: number | null | undefined): string | nu
   return measured(bytes) ? scaled(bytes, BINARY_UNITS, ' ') : null;
 }
 
-export function formatCpu(usec: number | null | undefined): string | null {
-  if (typeof usec !== 'number' || !Number.isFinite(usec) || usec < 0) return null;
-  return formatDuration(usec / 1000);
+/** CPU time, which the kernel counts in microseconds, as a length. */
+export function cpuMs(usec: number | null | undefined): number | null {
+  const measured = finiteMetric(usec);
+  return measured === null ? null : measured / 1000;
 }
 
 const STANDARD = new Intl.NumberFormat('en-US');

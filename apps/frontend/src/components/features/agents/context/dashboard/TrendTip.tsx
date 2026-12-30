@@ -5,7 +5,7 @@
 // so.
 
 import { useLocale } from '@/components/providers';
-import { formatDuration, formatTokens } from '@/lib/metricFormat';
+import { formatTokens, wholeDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
 import { signedTokens } from '../contextPresent';
 import { labelOf, swatchOf } from './palette';
@@ -33,7 +33,7 @@ function partsOf(column: TrendColumn, keys: string[]): { key: string; value: num
 function stepWords(column: TrendColumn, t: Translator): string {
   return column.stepMs === null
     ? t('dashboard.trend.noDuration')
-    : t('dashboard.trend.stepTime', { ms: formatDuration(column.stepMs) ?? '—' });
+    : t('dashboard.trend.stepTime', { ms: wholeDuration(column.stepMs) ?? '—' });
 }
 
 /** The shown column in words. The chart itself is a picture to a screen reader. */

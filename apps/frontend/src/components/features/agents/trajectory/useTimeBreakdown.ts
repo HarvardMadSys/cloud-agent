@@ -3,6 +3,7 @@
 // The time breakdown's numbers, for the overview's full card and its strip.
 
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { wholeDuration } from '@/lib/metricFormat';
 import { attemptSum, attemptTotal, leavesOutRuns, type AttemptTiming } from './attemptTimings';
 import { useConversationAttempts } from './conversationAttempts';
 
@@ -18,6 +19,8 @@ interface TimeBreakdown {
   execution: string;
   tools: string;
   other: string;
+  /** The same to the second. */
+  whole: { execution: string; tools: string; other: string };
   /** Each part's share of Elapsed, from 0 to 1; null unless every attempt measured both parts. */
   shares: { tools: number; other: number } | null;
   /** Elapsed is counting up because an attempt is still running. */
@@ -56,6 +59,11 @@ export function useTimeBreakdown(): TimeBreakdown {
     execution: attemptTotal(attempts, 'durationMs'),
     tools: attemptTotal(attempts, 'toolsMs'),
     other: attemptTotal(attempts, 'otherMs'),
+    whole: {
+      execution: attemptTotal(attempts, 'durationMs', wholeDuration),
+      tools: attemptTotal(attempts, 'toolsMs', wholeDuration),
+      other: attemptTotal(attempts, 'otherMs', wholeDuration),
+    },
     shares: sharesOf(attempts),
     live,
   };

@@ -17,7 +17,9 @@ import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
 import { SETTINGS_PAGES, settingsServer } from '@/test/settings';
 
+import { openAbout } from '../aboutTestFixtures';
 import { ConfigurationSetup } from './ConfigurationSetup';
+import { moveInSettings } from './moveInSettings';
 import { SettingsPages } from './SettingsPages';
 
 vi.mock('next/navigation', async () => (await import('@/test/windowNavigation')).windowNavigation);
@@ -131,6 +133,23 @@ describe('the settings pages', () => {
       expect([...seen].sort()).toEqual(inRows.sort());
     });
 
+  it('says where a key is that the deployment mounts, and that it stays without the saved one', async () => {
+    const source = "Set by this deployment's key file. Change it there, or save another one here.";
+    const deployment = { value: 'From a file', source };
+    const key = 'application/github_app_private_key';
+    const server = settingsServer({ [key]: { configured: true, deployment } });
+    await open('/admin/settings/integrations', server);
+    expect(row(key)).toHaveTextContent(/SetReplace$/);
+    fireEvent.click(within(openAbout('Private key')).getByRole('button', { name: 'Remove' }));
+    const dialog = await openReview();
+    expect(dialog).toHaveTextContent(/Private keyFromSettoFrom a file/);
+    expect(dialog).not.toHaveTextContent('may stop working');
+    cleanup();
+    appQueryClient.clear();
+    await open('/admin/settings/integrations', settingsServer({ [key]: { deployment } }));
+    expect(row(key)).toHaveTextContent(`${source}From a fileReplace`);
+  });
+
   it('moves between subjects without losing a change or asking again', async () => {
     await open('/admin/settings/general');
     expect(heading(/^General/)).toBeVisible();
@@ -142,6 +161,27 @@ describe('the settings pages', () => {
     fireEvent.click(within(rail()).getByRole('link', { name: /General.*1 not saved/ }));
     expect(control('site.app_name')).toHaveValue('Lab Agent');
     expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the focus to the heading of the page that the search of the console leads to', async () => {
+    await open('/admin/settings/general');
+    const find = screen.getByRole('searchbox', { name: 'Find a setting' });
+    const lead = (href: string) =>
+      act(() => {
+        find.focus();
+        expect(moveInSettings(href)).toBe(true);
+      });
+    lead('/admin/settings/tasks');
+    expect(heading(/^Tasks/)).toHaveFocus();
+    // To the page on screen as well.
+    lead('/admin/settings/tasks');
+    expect(heading(/^Tasks/)).toHaveFocus();
+    lead('/admin/settings');
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toHaveFocus();
+    // A setting takes it itself.
+    lead('/admin/settings/general#site.app_name');
+    await waitFor(() => expect(control('site.app_name')).toHaveFocus());
+    expect(moveInSettings('/admin/servers')).toBe(false);
   });
 
   it('opens a link to a setting of another subject, in a folded group too', async () => {

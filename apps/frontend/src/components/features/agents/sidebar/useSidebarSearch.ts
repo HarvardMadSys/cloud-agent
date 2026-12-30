@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { dialogIsOpen } from '@/lib/dialogIsOpen';
 import { matchesShortcut, type KeyboardShortcuts } from '@/lib/keyboardShortcuts';
 import { useSearchText } from '@/lib/useSearchText';
 import type { ConversationReader } from './sidebarReadQueue';
@@ -50,13 +51,7 @@ export function useSidebarSearch({
         event.preventDefault();
         if (event.repeat) return;
         // Search must not pull focus out of a modal, including one portaled outside the sidebar.
-        if (
-          [...document.querySelectorAll('[aria-modal="true"], dialog[open]')].some(
-            (dialog) => !dialog.closest('[hidden], [aria-hidden="true"]'),
-          )
-        ) {
-          return;
-        }
+        if (dialogIsOpen()) return;
         // The field takes focus itself as it opens (`SearchControls`); one
         // that is open already takes it back here.
         open();

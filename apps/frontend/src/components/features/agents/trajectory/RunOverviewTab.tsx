@@ -1,12 +1,12 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { Duration } from '@/components/ui/Duration';
 import { Term } from '@/components/ui/Term';
 import type { AgentJobApi, AgentJobApiState } from '@/lib/api/agents';
 import type { AttemptLog } from '@/lib/api/agents/spans';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { say, type Message } from '@/lib/i18n/translate';
-import { formatDuration } from '@/lib/metricFormat';
 
 import { DetailSection, recordedAt } from './StepDetailParts';
 import { elapsedLabel, type RunFacts } from './runFacts';
@@ -151,7 +151,7 @@ export function RunOverviewTab({
                   {attempt.context_status ?? t('runDetails.noContext')}
                 </span>
                 <span className="ml-auto tabular-nums text-muted">
-                  {formatDuration(attempt.duration_ms) ?? t('runDetails.noDuration')}
+                  <Duration whole ms={attempt.duration_ms} none={t('runDetails.noDuration')} />
                 </span>
               </li>
             ))}

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncpg
 import pytest
 from tests.support.audit import BY_ADMIN
+from tests.support.configuration import save_settings
 from tests.support.db import db_config
 
 from cloud_agent.domain.host_pool import hash_secret
@@ -133,7 +134,7 @@ async def test_admin_reset_preserves_unrelated_values_from_a_late_sandbox_manage
     saved = {"agent_timeout_s": 900, "terminal_max_sessions": 32}
     for changes in (saved, dict.fromkeys(saved)):
         if global_change:
-            await hosts.set_host_settings(changes=changes, **BY_ADMIN)
+            await save_settings(upgrade_store, "servers", changes, reviewed=None)
         else:
             await hosts.set_runner_host_settings(host="runner-a", changes=changes, **BY_ADMIN)
     assert not await _imported(upgrade_store, "runner-a")
@@ -157,8 +158,8 @@ async def test_global_reset_protects_future_hosts_without_discarding_other_legac
     upgrade_store,
 ):
     hosts = upgrade_store.host_pool
-    await hosts.set_host_settings(changes={"agent_timeout_s": 900}, **BY_ADMIN)
-    await hosts.set_host_settings(changes={"agent_timeout_s": None}, **BY_ADMIN)
+    await save_settings(upgrade_store, "servers", {"agent_timeout_s": 900}, reviewed=0)
+    await save_settings(upgrade_store, "servers", {"agent_timeout_s": None}, reviewed=1)
     await hosts.register_host(host="new-runner", credential_hash=hash_secret("legacy"))
     row = await hosts.record_host_heartbeat(
         host="new-runner",
