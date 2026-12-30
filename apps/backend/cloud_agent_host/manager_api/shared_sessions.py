@@ -28,7 +28,6 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
     SharedForkEndRequest,
     SharedForkRequest,
     SharedInputRequest,
-    SharedNewSignInRequest,
     SharedQuestionAnswerRequest,
     SharedStopTurnRequest,
 )
@@ -93,6 +92,11 @@ from cloud_agent_shared.contract.manager_start import (
     SharedResidentLaunchRequest,
     SharedSandboxAcquireRequest,
     SharedSandboxIdentityRequest,
+)
+from cloud_agent_shared.contract.manager_terminals import (
+    TAKE_NEW_SIGN_IN,
+    SharedNewSignInRequest,
+    TakenSignIn,
 )
 from cloud_agent_shared.fork_prompt import ForkPrompt
 from cloud_agent_shared.host_loops import SANDBOX_MANAGER_LOOPS
@@ -422,10 +426,8 @@ class SharedSessionRoutes:
             marker=copy.marker,
         )
 
-    @route("POST", "/shared-sandboxes/{thread_id}/new-sign-in")
-    async def shared_new_sign_in(
-        self, thread_id: str, body: SharedNewSignInRequest
-    ) -> dict[str, Any]:
+    @serves(TAKE_NEW_SIGN_IN)
+    async def shared_new_sign_in(self, thread_id: str, body: SharedNewSignInRequest) -> TakenSignIn:
         """Take the sign-in the owner just made in a member's Terminal.
 
         The answer carries the owner's credential, for the control plane alone.
@@ -440,12 +442,10 @@ class SharedSessionRoutes:
                 slot_id=body.slot_id,
             )
         if copy is None:
-            return {"changed": False}
-        return {
-            "changed": True,
-            "content": encode_login(copy.data),
-            "signed_in_at": copy.signed_in_at,
-        }
+            return TakenSignIn.model_construct(changed=False)
+        return TakenSignIn.model_construct(
+            changed=True, content=encode_login(copy.data), signed_in_at=copy.signed_in_at
+        )
 
     @serves(NATIVE_MEMORIES)
     async def shared_native_memories(

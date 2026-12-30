@@ -6,6 +6,11 @@ from typing import TYPE_CHECKING
 
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.call import Unread
+from cloud_agent_shared.contract.manager_terminals import (
+    RESUME_TERMINALS,
+    TerminalCoordinationRequest,
+)
 
 if TYPE_CHECKING:
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
@@ -28,7 +33,12 @@ async def resume_settled_terminal(
     if sandbox_manager is None:
         return False
     try:
-        await sandbox_manager.resume_settled_terminals(workspace_id, job_id=job_id)
+        await sandbox_manager.send(
+            RESUME_TERMINALS,
+            TerminalCoordinationRequest.model_construct(job_id=job_id),
+            reading=Unread,
+            workspace_id=workspace_id,
+        )
     except SandboxManagerError as exc:
         if exc.workspace_gone:
             return True

@@ -46,6 +46,11 @@ from cloud_agent.storage.assembly import Storage
 from cloud_agent_host import operation_call
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.contract.manager_files import OPEN_PATH
+from cloud_agent_shared.contract.manager_terminals import (
+    FOLLOW_TERMINAL,
+    LIST_TERMINALS,
+    OPEN_TERMINAL,
+)
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,
@@ -180,29 +185,22 @@ class _SandboxManager(AnswersCalls):
         call.set_operation(self._file_operation(path))
         return call.answer(body)
 
-    async def create_terminal(
-        self,
-        workspace_id: str,
-        *,
-        rows: int,
-        cols: int,
-        profiling: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    @answers(OPEN_TERMINAL)
+    async def create_terminal(self, asked: Asked) -> dict[str, Any]:
         """Answer one PTY create."""
-        self.calls.append({"op": "create_terminal", "workspace_id": workspace_id})
-        call = self._open(profiling, "terminal.open")
+        self.calls.append({"op": "create_terminal", "workspace_id": asked.workspace_id})
+        call = self._open(asked.profiling, "terminal.open")
         self._check()
         call.set_operation("terminal.open")
         with call.stage("pty_spawn"):
             pass
         return call.answer(dict(self._descriptor))
 
-    async def list_terminals(
-        self, workspace_id: str, *, profiling: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    @answers(LIST_TERMINALS)
+    async def list_terminals(self, asked: Asked) -> dict[str, Any]:
         """Answer one terminal list."""
-        self.calls.append({"op": "list_terminals", "workspace_id": workspace_id})
-        call = self._open(profiling, "terminal.open")
+        self.calls.append({"op": "list_terminals", "workspace_id": asked.workspace_id})
+        call = self._open(asked.profiling, "terminal.open")
         self._check()
         call.set_operation("terminal.open")
         with call.stage("list"):
@@ -211,17 +209,11 @@ class _SandboxManager(AnswersCalls):
             {"terminals": [dict(self._descriptor)], "max_sessions": 4, "max_input_bytes": 65536}
         )
 
-    async def stream_terminal(
-        self,
-        workspace_id: str,
-        terminal_id: str,
-        *,
-        after: int,
-        profiling: dict[str, Any] | None = None,
-    ) -> Any:
+    @answers(FOLLOW_TERMINAL)
+    async def stream_terminal(self, asked: Asked) -> Any:
         """Answer a stream in headers, as the SSE route does; the caller never reads the body."""
-        self.calls.append({"op": "stream_terminal", "workspace_id": workspace_id})
-        call = self._open(profiling, "terminal.open")
+        self.calls.append({"op": "stream_terminal", "workspace_id": asked.workspace_id})
+        call = self._open(asked.profiling, "terminal.open")
         self._check()
         call.set_operation("terminal.open")
         with call.stage("stream_attach"):

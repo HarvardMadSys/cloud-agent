@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.unit.test_pre_task_subscription_sign_in import _FakeRunner, _host_app, _pool_host
 
 from cloud_agent import settings
@@ -18,6 +19,11 @@ from cloud_agent.api._pre_task_sign_in import PRE_TASK_SIGN_INS, relay_sign_in_s
 from cloud_agent.api.deps import get_storage
 from cloud_agent.domain.subscriptions import enabled_key
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.manager_terminals import (
+    CANCEL_SIGN_IN,
+    HARVEST_SIGN_IN,
+    START_SIGN_IN,
+)
 
 _SIGN_IN = "/v1/agent/subscription-logins/grok/sign-in"
 
@@ -44,7 +50,7 @@ class _Pool:
         return [{**_pool_host("host-1"), "is_active": False}], None, {}, set()
 
 
-class _Host:
+class _Host(AnswersCalls):
     """The control plane's client of a real sandbox manager, whose answers can be lost."""
 
     def __init__(self, client: TestClient) -> None:
@@ -65,18 +71,21 @@ class _Host:
             raise SandboxManagerError(answer.status_code, answer.json()["detail"])
         return answer.json()
 
-    async def create_ephemeral_sign_in(self, *, runtime_id: str, **_: Any) -> dict[str, Any]:
-        return self._call("POST", "", json={"runtime_id": runtime_id})
+    @answers(START_SIGN_IN)
+    async def start(self, asked: Asked) -> dict[str, Any]:
+        return self._call("POST", "", json={"runtime_id": asked.request.runtime_id})
 
-    async def harvest_ephemeral_sign_in(self, session_id: str) -> dict[str, Any]:
-        return self._call("POST", f"/{session_id}/harvest")
+    @answers(HARVEST_SIGN_IN)
+    async def harvest(self, asked: Asked) -> dict[str, Any]:
+        return self._call("POST", f"/{asked.path['session_id']}/harvest")
 
-    async def delete_ephemeral_sign_in(self, session_id: str) -> dict[str, Any]:
+    @answers(CANCEL_SIGN_IN)
+    async def cancel(self, asked: Asked) -> dict[str, Any]:
         if self.hangs:
             await asyncio.Event().wait()
         if not self.removes:
             raise SandboxManagerError(503, "The sandbox could not be removed.")
-        return self._call("DELETE", f"/{session_id}")
+        return self._call("DELETE", f"/{asked.path['session_id']}")
 
 
 @pytest.fixture
@@ -331,18 +340,18 @@ def test_of_two_requests_that_complete_a_sign_in_at_once_both_are_told_it_is_kep
     session = _start(deployment)
     _finished(deployment, session)
     path = f"{_SIGN_IN}/{session}/complete"
-    harvest = deployment.host.harvest_ephemeral_sign_in
+    harvest = deployment.host.harvest
     first: list[Any] = []
 
-    async def overtaken(session_id: str) -> dict[str, Any]:
-        monkeypatch.setattr(deployment.host, "harvest_ephemeral_sign_in", harvest)
+    async def overtaken(asked: Asked) -> dict[str, Any]:
+        monkeypatch.setattr(deployment.host, "harvest", harvest)
         first.append(await asyncio.to_thread(_complete_elsewhere))
-        return await harvest(session_id)
+        return await harvest(asked)
 
     def _complete_elsewhere() -> Any:
         return TestClient(deployment.client.app).post(path)
 
-    monkeypatch.setattr(deployment.host, "harvest_ephemeral_sign_in", overtaken)
+    monkeypatch.setattr(deployment.host, "harvest", overtaken)
     second = deployment.client.post(path)
     assert [answer.json() for answer in (*first, second)] == [{"kept": True}] * 2
     assert len(deployment.logins.stored) == 1 and deployment.logins.held == set()

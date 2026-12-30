@@ -48,8 +48,15 @@ _CENSUS_CHANGED = 44
 #: Classify a complete thread group, failing closed on census races. A zombie leader may still have
 #: live workers, so check every task and match both surrounding thread counts. An exited nonleader
 #: makes the census ambiguous: another task may replace it without changing the count.
+#:
+#: A task that starts a program with ``vfork`` waits in the kernel, as ``D``, until the child runs
+#: that program or ends. A stopped child does neither, so the task never shows ``T``. It counts as
+#: stopped if its process has a stop pending, or another thread that has taken one: it then stops
+#: as ``vfork`` returns, before it runs any code of its own. The stop is read first and the wait
+#: after it, so the task cannot have left ``vfork`` before the stop came. Any other ``D`` can be a
+#: write that is still to end.
 TASK_STATE_SCRIPT = (
-    "writer_state() { proc=$1; seen=0; live=0; stopped=1; "
+    "writer_state() { proc=$1; seen=0; live=0; stopped=1; halted=0; waiting=''; "
     'threads=$(sed -n "s/^Threads:[[:space:]]*//p" "$proc/status" 2>/dev/null || :); '
     'case "$threads" in ""|0|*[!0-9]*) printf "%s" unknown; return;; esac; '
     'for task in "$proc"/task/[0-9]*; do '
@@ -57,9 +64,16 @@ TASK_STATE_SCRIPT = (
     'state=$(set -- $fields; printf "%s" "${1:-}"); '
     'case "$state" in Z|X|x) '
     'if [ "${task##*/}" != "${proc##*/}" ]; then '
-    'printf "%s" unknown; return; fi;; T|t) live=1;; '
+    'printf "%s" unknown; return; fi;; T) live=1; halted=1;; t) live=1;; '
+    'D) live=1; waiting="$waiting $task";; '
     '"") printf "%s" unknown; return;; *) live=1; stopped=0;; esac; '
     "seen=$((seen + 1)); done; "
+    'if [ -n "$waiting" ] && [ "$halted" = 0 ]; then '
+    'case $(sed -n "s/^ShdPnd:[[:space:]]*//p" "$proc/status" 2>/dev/null || :) in '
+    # SIGSTOP is bit 18 of the mask, in its fifth hexadecimal digit from the right.
+    "*[4-7c-f]????) ;; *) stopped=0;; esac; fi; "
+    'for task in $waiting; do case $(cat "$task/wchan" 2>/dev/null || :) in '
+    "kernel_clone|wait_for_vfork_done) ;; *) stopped=0;; esac; done; "
     'current_threads=$(sed -n "s/^Threads:[[:space:]]*//p" '
     '"$proc/status" 2>/dev/null || :); '
     'if [ "$threads" != "$seen" ] || [ "$current_threads" != "$seen" ]; then '

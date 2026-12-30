@@ -10,8 +10,7 @@ import { loadDictionary } from '@/lib/i18n/translate';
 
 import { OUTPUT_LINE_MS } from './LatestOutputLine';
 import { LatestOutput, LiveAgentStatus } from './LiveAgentStatus';
-import type { LiveNote, LiveTool } from '../trajectory/liveStatus';
-import type { AgentJob } from '../types';
+import type { AgentJob, LiveNote, LiveTool } from '../types';
 import { soleTurnConversationState } from '@/test/conversationState';
 
 function job(overrides: Partial<AgentJob> = {}): AgentJob {

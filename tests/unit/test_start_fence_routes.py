@@ -2,63 +2,27 @@
 
 from __future__ import annotations
 
-from functools import partial
-from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 from fastapi.routing import APIRoute
 from starlette.routing import Match
-from tests.support.start_fences import MAY_START
+from tests.support.control_plane_calls import SENT
+from tests.support.host_calls import TERMINAL_LIMITS, terminal
 from tests.unit.test_sandbox_manager_routes import _app
 
 from cloud_agent.sandbox_manager import sandbox_manager_client
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.manager_api.context import _start_fence
-from cloud_agent_shared.contract import manager_files
-from cloud_agent_shared.contract.call import Bytes, Call
-from cloud_agent_shared.environment import BoundEnvironment
-
-if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
-
-_CHAT, _TERMINAL, _POINT = "athr_one", "term_a", "0123456789abcdef"
-_JOB = {"job_id": "ajob_one"}
-_ACCESS: Any = SimpleNamespace(model_dump=lambda mode: {})
-
-_DECLARED = {name: call for name, call in vars(manager_files).items() if isinstance(call, Call)}
-
-
-async def _send(call: Call[Any, Any], host: SandboxManagerClient) -> Any:
-    send = host.open_stream if call.answer is Bytes else host.send
-    values = {"point": _POINT} if "{point}" in call.path else {}
-    return await send(call, call.request.model_construct(), workspace_id=_CHAT, **values)
-
-
-#: Each request that the control plane sends about a chat's workspace.
-_CALLS: dict[str, Callable[[SandboxManagerClient], Awaitable[Any]]] = {
-    **{name: partial(_send, call) for name, call in _DECLARED.items()},
-    "prepare_environment": lambda host: host.prepare_environment(
-        _CHAT, BoundEnvironment(binding_id="bind")
-    ),
-    "environment_status": lambda host: host.environment_status(_CHAT, "bind"),
-    "sync_ssh_access": lambda host: host.sync_ssh_access(_CHAT, _ACCESS),
-    "create_terminal": lambda host: host.create_terminal(_CHAT, rows=24, cols=80),
-    "list_terminals": lambda host: host.list_terminals(_CHAT),
-    "stream_terminal": lambda host: host.stream_terminal(_CHAT, _TERMINAL, after=0),
-    "terminal_input": lambda host: host.terminal_input(_CHAT, _TERMINAL, data=""),
-    "terminal_output": lambda host: host.terminal_output(_CHAT, _TERMINAL),
-    "resize_terminal": lambda host: host.resize_terminal(_CHAT, _TERMINAL, rows=1, cols=1),
-    "delete_terminal": lambda host: host.delete_terminal(_CHAT, _TERMINAL),
-    "suspend_terminals": lambda host: host.suspend_terminals(_CHAT, **_JOB),
-    "resume_terminals": lambda host: host.resume_terminals(_CHAT, **_JOB),
-    "resume_settled_terminals": lambda host: host.resume_settled_terminals(_CHAT, **_JOB),
-}
 
 #: What the types of the answers need, together.
-_ANSWER = {"path": "", "kind": "file", "size": 0, "images": [], "available": True}
+_ANSWER = {
+    **{"path": "", "kind": "file", "size": 0, "images": [], "available": True},
+    **{"binding_id": "bind", "container_id": "c1", "boot_id": "b1", "steps": [], "ready": True},
+    **{"newest": True, "running": True, "ok": True, "suspended": 0, "resumed": 0},
+    **{"terminals": [], **TERMINAL_LIMITS, **terminal()},
+}
 
 
 @pytest.fixture(scope="module")
@@ -93,16 +57,17 @@ async def test_a_request_counts_a_start_where_its_route_on_the_host_takes_the_fe
         return httpx.AsyncClient(transport=httpx.MockTransport(answer))
 
     monkeypatch.setattr(sandbox_manager_client, "_stream_client", http)
-    counted, reached = set(), set()
+    reached = set()
     async with http() as pool:
         host = SandboxManagerClient("http://manager.test", "token", client=pool)
-        for name, call in _CALLS.items():
+        for call, send in SENT.items():
+            if not call.path.startswith("/workspaces/"):
+                assert not call.may_start
+                continue
             count_start = AsyncMock(return_value=27)
-            await call(host.with_start_fence(count_start))
+            await send(host.with_start_fence(count_start))
             route = _route(host_routes, sent[-1])
-            assert count_start.await_count == _takes_the_fence(route), name
+            assert count_start.await_count == call.may_start == _takes_the_fence(route), call.path
             reached.add(route.name)
-            if count_start.await_count:
-                counted.add(name)
-    assert {route.name for route in host_routes if _takes_the_fence(route)} <= reached
-    assert counted == MAY_START | {name for name, call in _DECLARED.items() if call.may_start}
+    # The runner cancels a preparation, and the control plane never does.
+    assert {route.name for route in host_routes} - reached == {"environment_cancel"}

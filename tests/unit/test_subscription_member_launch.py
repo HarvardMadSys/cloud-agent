@@ -23,7 +23,6 @@ from cloud_agent_host.container.sandbox import SandboxError, runtime_bin_dir
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.launch.facets import ResidentLaunch, launch_facets
 from cloud_agent_host.launch.inference import InferenceFacet
-from cloud_agent_host.manager_api.models import TerminalCreateRequest, TerminalSignIn
 from cloud_agent_host.resident_launch_config import resident_launch
 from cloud_agent_host.resident_transport import _login_entries
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime, GrokRuntime
@@ -36,6 +35,7 @@ from cloud_agent_host.subscription_sign_in import (
     sign_in_spec,
 )
 from cloud_agent_shared.contract.manager_start import SharedResidentLaunchConfig
+from cloud_agent_shared.contract.manager_terminals import TerminalCreateRequest, TerminalSignIn
 from cloud_agent_shared.model_connections import ModelConnectionAccess
 from cloud_agent_shared.subscriptions import (
     ANTIGRAVITY_SUBSCRIPTION,

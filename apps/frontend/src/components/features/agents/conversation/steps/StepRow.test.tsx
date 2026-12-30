@@ -5,8 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { LiveTool } from '../../trajectory/liveStatus';
-import type { ToolUseEvent } from '../../types';
+import type { LiveTool, ToolUseEvent } from '../../types';
 import { OUTPUT_LINE_MS } from '../LatestOutputLine';
 import { RowDisclosureProvider } from './rowDisclosure';
 import { StepRow } from './StepRow';

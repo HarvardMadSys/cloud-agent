@@ -39,7 +39,7 @@ from cloud_agent_shared.subscriptions import (
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
     from cloud_agent_host.harness_event import HarnessEvent
-    from cloud_agent_host.manager_api.models import TerminalSignIn
+    from cloud_agent_shared.contract.manager_terminals import TerminalSignIn
 
 #: How much of the CLI's own words a refusal quotes: the mark after it has to stay.
 _REFUSAL_CHARS = 300

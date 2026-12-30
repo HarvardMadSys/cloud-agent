@@ -4,28 +4,34 @@ from __future__ import annotations
 
 import asyncio
 from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 # Imported pytest fixtures are intentionally named by test parameters.
 # ruff: noqa: F811
+from tests.support.host_calls import HostOf
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _attach_shared_workspace,
     _build_app,
+    _claim_body,
     _create_job,
     _TerminalSessionSandboxManager,
+    client,
     store,
 )
 
-from cloud_agent.api import jobs as jobs_api
+from cloud_agent.api import jobs as jobs_api, worker
 from cloud_agent.sandbox_manager import sandbox_manager_routing
+from cloud_agent_shared.contract.manager_terminals import RESUME_TERMINALS, SUSPEND_TERMINALS
 
 if TYPE_CHECKING:
     from tests.support.fake_storage import (
         FakeStorage,
     )
+    from tests.support.host_calls import Asked
 
 pytestmark = pytest.mark.asyncio
 
@@ -106,7 +112,7 @@ async def test_a_cancel_resumes_paused_terminals_without_counting_a_start(
         response = await client.post(f"/v1/agent/jobs/{job_id}/cancel")
 
     assert response.status_code == 200, response.text
-    assert sandbox_manager.calls == [("resume_settled", workspace_id, job_id)]
+    assert sandbox_manager.calls == [("resume_all", workspace_id, job_id)]
     assert store.workspace_start_fences == []
 
 
@@ -114,10 +120,10 @@ async def test_a_cancel_is_answered_while_the_host_does_not_answer(store: FakeSt
     """The turn has ended. Its terminals stay marked, and the replay resumes them."""
     sandbox_manager = _TerminalSessionSandboxManager()
 
-    async def silent(_workspace_id: str, *, job_id: str):
+    async def silent(_asked: Asked):
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(sandbox_manager, "resume_settled_terminals", silent)
+    monkeypatch.setattr(sandbox_manager, "resume_terminals", silent)
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
     monkeypatch.setattr(jobs_api, "CANCEL_RESUME_TIMEOUT_S", 0.05)
     app = _build_app(store)
@@ -137,10 +143,10 @@ async def test_a_terminal_that_cannot_be_opened_counts_no_start(store: FakeStora
 
     sandbox_manager = _TerminalSessionSandboxManager()
 
-    async def unreachable(_workspace_id: str, *, job_id: str):
+    async def unreachable(_asked: Asked):
         raise SandboxManagerError(503, "The live workspace is temporarily unavailable.")
 
-    monkeypatch.setattr(sandbox_manager, "resume_settled_terminals", unreachable)
+    monkeypatch.setattr(sandbox_manager, "resume_terminals", unreachable)
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
     app = _build_app(store)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -201,11 +207,11 @@ async def test_a_keystroke_registers_a_chat_its_restarted_manager_forgot_and_is_
     registered = _registering(sandbox_manager)
     write = sandbox_manager.terminal_input
 
-    async def terminal_input(workspace_id: str, terminal_id: str, *, data: str):
+    async def terminal_input(asked: Asked):
         if not registered:
-            sandbox_manager.calls.append(("refused", workspace_id))
+            sandbox_manager.calls.append(("refused", asked.workspace_id))
             raise SandboxManagerError(404, "shared chat workspace is not materialized")
-        return await write(workspace_id, terminal_id, data=data)
+        return await write(asked)
 
     monkeypatch.setattr(sandbox_manager, "terminal_input", terminal_input)
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
@@ -237,8 +243,8 @@ async def test_a_keystroke_to_a_workspace_its_manager_still_lacks_is_a_conflict(
     sandbox_manager = _TerminalSessionSandboxManager()
     _registering(sandbox_manager)
 
-    async def terminal_input(workspace_id: str, terminal_id: str, *, data: str):
-        sandbox_manager.calls.append(("refused", workspace_id))
+    async def terminal_input(asked: Asked):
+        sandbox_manager.calls.append(("refused", asked.workspace_id))
         raise SandboxManagerError(404, "shared chat workspace is not materialized")
 
     monkeypatch.setattr(sandbox_manager, "terminal_input", terminal_input)
@@ -284,7 +290,7 @@ async def test_a_keystroke_first_resumes_a_settled_turns_terminals(store: FakeSt
 
     assert (first.status_code, second.status_code) == (200, 200)
     assert sandbox_manager.calls == [
-        ("resume_settled", workspace_id, job_id),
+        ("resume_all", workspace_id, job_id),
         ("input", workspace_id, "term_1", "bHMK"),
         ("input", workspace_id, "term_1", "bHMK"),
     ]
@@ -336,3 +342,33 @@ async def test_a_member_who_left_the_team_keeps_no_terminal_but_may_close_it(
     assert all("no longer a member" in response.json()["detail"] for response in refused)
     assert killed.status_code == 200
     assert sandbox_manager.calls == [("delete", workspace_id, "term_1")]
+
+
+async def test_finish_restores_terminal_suspension_when_repository_bases_lose_the_lease(
+    client: AsyncClient, store: FakeStorage, monkeypatch: pytest.MonkeyPatch
+):
+    job_id = await _create_job(client)
+    claim = await client.post("/v1/agent/worker/claim", json=_claim_body())
+    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
+    resume = AsyncMock(return_value={"ok": True, "resumed": 0})
+    suspend = AsyncMock(return_value={"ok": True, "suspended": 0})
+    manager = HostOf({RESUME_TERMINALS: resume, SUSPEND_TERMINALS: suspend})
+    monkeypatch.setattr(worker, "_worker_sandbox_manager", AsyncMock(return_value=manager))
+    record = AsyncMock(return_value=False)
+    monkeypatch.setattr(store.projects, "record_thread_repository_bases", record)
+
+    response = await client.post(
+        f"/v1/agent/worker/jobs/{job_id}/finish",
+        json={"state": "succeeded", "repository_bases": {"owner/name": "a" * 40}},
+        headers=auth,
+    )
+
+    assert response.status_code == 409
+    record.assert_awaited_once()
+    assert record.await_args.kwargs["repository_bases"] == [("owner/name", "a" * 40)]
+    resume.assert_awaited_once()
+    (resumed,) = resume.await_args.args
+    assert resumed.request.job_id == job_id
+    # The same turn's, in the same workspace.
+    suspend.assert_awaited_once_with(resumed)
+    assert store.jobs[job_id]["state"] == "running"
