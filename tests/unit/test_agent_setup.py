@@ -7,7 +7,7 @@ import threading
 import pytest
 
 from cloud_agent_host.container.sandbox import SandboxProcess
-from cloud_agent_host.setup import run_setup
+from cloud_agent_host.environment.setup import run_setup
 
 
 class _Process(SandboxProcess):

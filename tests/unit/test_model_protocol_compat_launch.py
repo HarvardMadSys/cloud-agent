@@ -29,8 +29,8 @@ from cloud_agent_host.member_setup.compat_helper import (
     helper_archive,
     install_compat_helper,
 )
-from cloud_agent_host.resident_launch_config import resident_launch
-from cloud_agent_host.resident_transport import ResidentTransport
+from cloud_agent_host.resident.resident_launch_config import resident_launch
+from cloud_agent_host.resident.resident_transport import ResidentTransport
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime, OpencodeRuntime
 from cloud_agent_host.runtimes.codex.adapter import NATIVE_LAUNCHER
 from cloud_agent_shared.contract.manager_start import SharedResidentLaunchConfig
@@ -267,16 +267,17 @@ def test_the_helper_archive_is_deterministic_and_runs_on_the_image_interpreter(t
     assert archive == helper_archive.__wrapped__()
     names = zipfile.ZipFile(io.BytesIO(archive)).namelist()
     assert names[0] == "__main__.py"
-    assert "cloud_agent_host/protocol_translator.py" in names
+    assert "cloud_agent_host/loopback/protocol_translator.py" in names
     assert "cloud_agent_shared/protocol_compat/LICENSE.hybridinference" in names
     assert "cloud_agent_shared/protocol_compat/NOTICE.md" in names
     # Of the host package only the two services and the log of their requests.
     assert [n for n in names if n.startswith("cloud_agent_host/")] == [
         "cloud_agent_host/__init__.py",
-        "cloud_agent_host/loopback_service.py",
-        "cloud_agent_host/model_passthrough.py",
-        "cloud_agent_host/model_request_log.py",
-        "cloud_agent_host/protocol_translator.py",
+        "cloud_agent_host/loopback/__init__.py",
+        "cloud_agent_host/loopback/loopback_service.py",
+        "cloud_agent_host/loopback/model_passthrough.py",
+        "cloud_agent_host/loopback/model_request_log.py",
+        "cloud_agent_host/loopback/protocol_translator.py",
     ]
     assert "cloud_agent_shared/request_prefix.py" in names
     assert "cloud_agent_shared/model_request.py" in names

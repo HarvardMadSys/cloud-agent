@@ -49,7 +49,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_host.resident.resident_transport import ResidentLaunch
 
 TOKEN = "sandbox-manager-secret"
 _WAIT_S = 20.0

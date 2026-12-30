@@ -24,7 +24,7 @@ from tests.unit.test_log_context_host import _Chats, logger as chats_logger
 from cloud_agent.app import create_app
 from cloud_agent.logging_utils import configure_process_logging
 from cloud_agent_host.launch.side_steps import SideSteps
-from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.supervisor.turn_arming import arm_turn
 
 if TYPE_CHECKING:
