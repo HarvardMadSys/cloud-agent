@@ -23,7 +23,7 @@ from cloud_agent_shared.trajectory.records import (
     read_record,
     write_record,
 )
-from cloud_agent_shared.trajectory.spans import UNOPENED, Span, apply, fold, outputs
+from cloud_agent_shared.trajectory.spans import UNOPENED, Content, Span, apply, contents, fold
 
 if TYPE_CHECKING:
     from cloud_agent_shared.trajectory.records import Record
@@ -50,7 +50,10 @@ def test_records_add_up_to_the_spans_of_each_example(path: Path) -> None:
         for span in example["spans"]
     ]
     assert [_json(span) for _, span in sorted(spans.items())] == expected
-    assert {str(no): output for no, output in outputs(records).items()} == example["outputs"]
+    said = {str(no): Content(**content) for no, content in example["contents"].items()}
+    assert contents(records) == {
+        span.no: said.get(str(span.no), Content()) for span in spans.values()
+    }
 
 
 def _as_any(value: object) -> Any:
@@ -223,8 +226,8 @@ def test_a_note_can_come_before_the_attempt_or_a_span_is_known() -> None:
 def test_a_long_text_adds_up_in_one_pass() -> None:
     pieces = [Grow(no=1, text="0123456789" * 4)] * 60_000
     started = time.monotonic()
-    out = outputs(enumerate([Open(no=1, kind="text"), *pieces], start=1))
-    assert len(out[1]) == 40 * 60_000
+    held = contents(enumerate([Open(no=1, kind="text"), *pieces], start=1))
+    assert len(held[1].output) == 40 * 60_000
     # Joining at each piece took 18 seconds.
     assert time.monotonic() - started < 5
 

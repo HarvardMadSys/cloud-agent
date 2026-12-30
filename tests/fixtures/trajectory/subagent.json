@@ -16,5 +16,9 @@
     {"no": 3, "kind": "answer", "name": null, "parent": 1, "agent": 1, "state": "done", "started_at": "2026-12-29T10:00:02.000000+00:00", "duration_ms": 700, "clock": "read", "facts": {}, "opened": 3, "ended": 6},
     {"no": 4, "kind": "tool", "name": "Grep", "parent": 3, "agent": 1, "state": "done", "started_at": "2026-12-29T10:00:02.500000+00:00", "duration_ms": 100, "clock": "read", "facts": {}, "opened": 4, "ended": 5}
   ],
-  "outputs": {"1": "Nothing found.", "2": "It is looking.", "4": "none"}
+  "contents": {
+    "1": {"input": {"prompt": "look"}, "output": "Nothing found."},
+    "2": {"output": "It is looking."},
+    "4": {"input": {"pattern": "x"}, "output": "none"}
+  }
 }

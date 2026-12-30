@@ -29,7 +29,7 @@ from typing import Any
 import pytest
 from tests.support.job_stream_frames import PAYLOADS, assert_one_event_as_before, spec_events
 
-from cloud_agent.api import threads
+from cloud_agent.api import _live_stream, threads
 from cloud_agent.domain.execution import JobStreamState
 
 OWNER = "stream-frames-owner"
@@ -167,4 +167,4 @@ async def test_other_tasks_run_while_a_long_page_is_sent(
     # run: within the first batch of frames, and for 64 KB frames before the
     # whole page is out, the batch being bounded by its characters.
     assert seen
-    assert seen[0] <= min(threads._FRAMES_PER_BATCH, count - 1)
+    assert seen[0] <= min(_live_stream.FRAMES_PER_BATCH, count - 1)

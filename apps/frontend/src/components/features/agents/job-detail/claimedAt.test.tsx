@@ -36,12 +36,14 @@ function timing(job_id: string, claims: number[]): AgentTrajectoryJobTimingApi {
     attempts: claims.map((claim, index) => ({
       attempt_id: index + 1,
       attempt_no: index + 1,
+      status: 'finished',
       continuity_mode: null,
       context_status: null,
       started_at: at(claim).toISOString(),
       duration_ms: 60_000,
       tool_time_ms: null,
       tool_timing_exact: false,
+      whole: true,
     })),
   };
 }

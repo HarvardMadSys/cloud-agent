@@ -171,7 +171,7 @@ function trajectory(fields: Partial<AdminAttemptTrajectory> = {}): AdminAttemptT
         },
       }),
       span(2, 'tool', { name: 'Read', duration_ms: 500, facts: { call_id: 'tool-2' } }),
-      span(3, 'process', { name: 'make', parent: 1, state: 'left', facts: { pid: 412 } }),
+      span(3, 'process', { name: 'make', parent: 1, state: 'open', facts: { pid: 412 } }),
       span(4, 'process', { name: 'sh', facts: { pid: 415, exit_code: 0 } }),
     ],
     member_window: memberWindow(),
