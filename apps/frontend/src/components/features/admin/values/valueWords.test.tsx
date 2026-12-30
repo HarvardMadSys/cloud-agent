@@ -128,6 +128,7 @@ it.each([
     'Not changed back',
     [{ conflicts: [{ document: 'settings', key: 'r1', value: 7, revision: 3 }] }],
   ],
+  ['Undo: ', [{ failed: '1', lost: true, look: async () => null }]],
 ] satisfies [string, SaveOutcome[]][])('in what Undo says: %s', async (said, answers) => {
   const kept = { key: 'r1', previous: 6 };
   const cut = { key: 'r8', previous: null, cut: { start: 'x', length: 900 } };

@@ -30,6 +30,7 @@ import {
 } from './compute-ui';
 import { everyInterval } from './format';
 import { leaseOutlook, tokenNeededAt } from './lease';
+import { needsAttention } from './serverStatus';
 import { useComputeIntent } from './useComputeIntent';
 
 /** What its account's missing token means for the server, and where to enter it. */
@@ -45,6 +46,13 @@ function TokenNeeded({ allocation }: { allocation: ComputeAllocation }) {
       </Link>
     </p>
   );
+}
+
+/** Whether it waits for its agent. The page says itself why a creation stopped. */
+function needsDeployment(allocation: ComputeAllocation): boolean {
+  const { creation, management_mode: management } = allocation;
+  if (management !== 'observe' || (creation && needsAttention(creation))) return false;
+  return !allocation.nodes.some((node) => node.hosts.length);
 }
 
 export default function ComputeResourcePanel({
@@ -71,8 +79,6 @@ export default function ComputeResourcePanel({
   const { intend } = useComputeIntent(onOperation);
   const allows = (action: ComputeAllocation['allowed_actions'][number]) =>
     allocation.allowed_actions.includes(action);
-  const needsDeployment =
-    allocation.management_mode === 'observe' && !allocation.nodes.some((node) => node.hosts.length);
 
   async function savePolicy() {
     setNotice(null);
@@ -101,7 +107,7 @@ export default function ComputeResourcePanel({
         >
           <Reasons reasons={allocation.blocked_reasons} />
           <TokenNeeded allocation={allocation} />
-          {needsDeployment && (
+          {needsDeployment(allocation) && (
             <p className={`mt-3 ${WARNING_TEXT}`}>
               Agent not installed. Use Add server → Connect existing with this resource ID to
               deploy.

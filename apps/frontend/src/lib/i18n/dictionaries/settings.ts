@@ -5,7 +5,9 @@ export const settingsEn = english({
   'settings.shortcuts.navigation': 'Navigation',
   'settings.shortcuts.recordingHelp':
     'Click a shortcut, then press {modifier} with a letter, optionally with Shift. Esc cancels.',
-  'settings.shortcuts.search': 'Search tasks',
+  'settings.shortcuts.search': 'Search',
+  'settings.shortcuts.searchAbout':
+    'Searches your tasks. In the admin console, it searches the console.',
   'settings.shortcuts.sidebar': 'Toggle task list',
   'settings.shortcuts.workspace': 'Toggle workspace',
   'settings.shortcuts.change': 'Change shortcut for {action}',

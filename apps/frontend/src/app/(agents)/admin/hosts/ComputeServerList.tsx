@@ -20,19 +20,24 @@ import { Outlined, TableOutline } from '../outlines';
 import { serverHref } from '../serverName';
 import { inputClass } from './compute-ui';
 import { leaseOutlook, tokenNeededAt } from './lease';
-import { Lease, LiveState, State } from './serverCells';
+import { Lease, LiveState, Sandboxes, State } from './serverCells';
 import { ServerDials, ServerDialsOutline } from './ServerDials';
 import { nodeKey, type MenuOf, type ServerEntry, type ServerNodeEntry } from './serverEntry';
 import type { LoadCell, ServerLoad } from './serverLoad';
 import { useServersAsTable } from './serversView';
 import {
   allocationHosts,
+  allocationWords,
   existingServersInUse,
   existingServerStatus,
+  existingServerWords,
   hostsStatus,
   isBeingCreated,
   isTerminalAllocation,
+  sandboxesOn,
   serverStatus,
+  serverWarning,
+  stoppedCreation,
   takesNewSandboxes,
   type ComputeServerGroup,
   type InventoryHost,
@@ -134,7 +139,9 @@ function ServerRow({ server, menuOf }: { server: ServerEntry; menuOf?: MenuOf })
         <LiveState read={status} />
       </td>
       <LoadCells load={load} />
-      <td className={`${DATA_TD} ${NUMERIC}`}>{sandboxes}</td>
+      <td className={`${DATA_TD} ${NUMERIC}`}>
+        <Sandboxes count={sandboxes} />
+      </td>
       <td className={`${DATA_TD} ${NUMERIC}`}>
         <Lease lease={lease} />
       </td>
@@ -173,7 +180,9 @@ function NodeRow({
         <State label={status} />
       </td>
       <LoadCells load={load} />
-      <td className={`${DATA_TD} ${NUMERIC}`}>{sandboxes}</td>
+      <td className={`${DATA_TD} ${NUMERIC}`}>
+        <Sandboxes count={sandboxes} />
+      </td>
       <td className={DATA_TD} />
       {menus && <td className={DATA_TD} />}
     </tr>
@@ -257,10 +266,13 @@ function ServerListOutline({ asTable }: { asTable: boolean }) {
   );
 }
 
+/** Room for a name with its source, and for both counts of sandboxes, on one line. */
+const TABLE_WIDTH = 'min-w-[960px]';
+
 function ServerTableOutline() {
   return (
     <TableOutline
-      className="min-w-[880px]"
+      className={TABLE_WIDTH}
       rows={3}
       // As high as the button of a server's menu, which is larger under a finger.
       row="h-[41px] last:h-10 [@media(pointer:coarse)]:h-[45px] [@media(pointer:coarse)]:last:h-11"
@@ -270,7 +282,7 @@ function ServerTableOutline() {
         { label: 'Turns', bone: 'w-8', end: true },
         { label: 'CPU', bone: 'w-20' },
         { label: 'Memory', bone: 'w-20' },
-        { label: 'Sandboxes', bone: 'w-6', end: true },
+        { label: 'Sandboxes', bone: 'w-32', end: true },
         { label: 'Lease', bone: 'w-16', end: true },
         { bone: 'w-4', end: true },
       ]}
@@ -316,7 +328,7 @@ function groupNodes(
       name,
       host: ids[0] ?? null,
       status: hostsStatus(own),
-      sandboxes: own.reduce((total, host) => total + host.retained_groups, 0),
+      sandboxes: sandboxesOn(own),
       load: loadOf?.(ids) ?? null,
       open: own.some(takesNewSandboxes),
     };
@@ -335,6 +347,29 @@ function groupNodes(
     ...machines,
     ...others.map((host) => ({ ...entry(host.host, host.host, [host]), apart: true })),
   ];
+}
+
+/**
+ * What is wrong with a server. The token that its account needs comes before why its creation
+ * stopped, and only that reason has the link to the account.
+ */
+function warningOf(
+  allocation: ComputeAllocation,
+  hosts: InventoryHost[],
+  waits: boolean,
+): Pick<ServerEntry, 'warning' | 'warningHref'> {
+  const account = tokenNeededAt(allocation);
+  if (!account) return { warning: serverWarning(allocation, hosts) };
+  const needsToken = ({ code }: { code: string }) => code === 'credential_address_changed';
+  const creation = stoppedCreation(allocation, hosts);
+  // The creation says the same, and what to do with the server after that.
+  if (creation?.blocked_reasons.some(needsToken))
+    return { warning: serverWarning(allocation, hosts), warningHref: account };
+  const why =
+    waits && !creation
+      ? 'Its lease is not renewed: its CloudLab account needs its token again.'
+      : allocation.blocked_reasons.find(needsToken)?.message;
+  return { warning: why, warningHref: account };
 }
 
 /** Every current server, managed ones first. */
@@ -358,11 +393,7 @@ function listedServers({
       const waits = leaseOutlook(allocation, null, Date.now()) === 'accountNeedsToken';
       return {
         provider: allocation.provider_id,
-        words: [
-          allocation.name,
-          allocation.external_id,
-          ...allocation.nodes.flatMap((node) => [node.name, ...node.hosts]),
-        ].join(' '),
+        words: allocationWords(allocation),
         id: allocation.id,
         name: allocation.name,
         source:
@@ -371,29 +402,26 @@ function listedServers({
         selected:
           activeHost !== null &&
           (hostIds.includes(activeHost) || hosts.some((host) => host.host === activeHost)),
-        sandboxes: hosts.reduce((total, host) => total + host.retained_groups, 0),
+        sandboxes: sandboxesOn(hosts),
         load: loadOf?.([...hostIds, ...hosts.map((host) => host.host)]) ?? null,
         lease: allocation.expires_at
           ? { expiresAt: allocation.expires_at, nodes: allocation.nodes.length, waits }
           : undefined,
-        warning: waits
-          ? 'Its lease is not renewed: its CloudLab account needs its token again.'
-          : allocation.blocked_reasons[0]?.message,
-        warningHref: tokenNeededAt(allocation) ?? undefined,
+        ...warningOf(allocation, hosts, waits),
         open: hosts.some(takesNewSandboxes),
-        making: isBeingCreated(allocation),
+        making: isBeingCreated(allocation, hosts),
         nodes: groupNodes(allocation, hosts, loadOf),
       };
     }),
     ...existingServersInUse(current, inventory, serverGroups).map((server) => ({
       provider: 'unmanaged',
-      words: [server.name, ...server.members.map((member) => member.host)].join(' '),
+      words: existingServerWords(server),
       id: server.host,
       name: server.name,
       source: 'Existing server',
       status: () => existingServerStatus(server),
       selected: server.members.some((member) => member.host === activeHost),
-      sandboxes: inventory ? server.retained_groups : null,
+      sandboxes: inventory && sandboxesOn(server.members),
       load: loadOf?.(server.members.map((member) => member.host)) ?? null,
       open: takesNewSandboxes(server),
       making: false,
@@ -484,7 +512,7 @@ export default function ComputeServerList({
           </EmptyState>
         ) : asTable ? (
           <TableScroll label="Servers table">
-            <table aria-label="Server inventory" className={`${DATA_TABLE} min-w-[880px]`}>
+            <table aria-label="Server inventory" className={`${DATA_TABLE} ${TABLE_WIDTH}`}>
               <ServerTableHead menus={menuOf !== undefined} />
               <tbody>
                 {shown.map((server) => (

@@ -12,6 +12,7 @@ import { Lease, LiveState, State } from './serverCells';
 import styles from './serverDials.module.css';
 import { nodeKey, type MenuOf, type ServerEntry, type ServerNodeEntry } from './serverEntry';
 import type { LoadCell, ServerLoad } from './serverLoad';
+import type { SandboxCount } from './serverStatus';
 
 const DIAL = 'w-[8.5rem]';
 
@@ -334,9 +335,13 @@ function ServerCard({ server, menuOf }: { server: ServerEntry; menuOf?: MenuOf }
   );
 }
 
-function sandboxesText(count: number | null): string {
+function sandboxesText(count: SandboxCount | null): string {
   if (count === null) return 'Sandboxes not read';
-  return `${count} ${count === 1 ? 'sandbox' : 'sandboxes'}`;
+  const { running, stopped } = count;
+  if (running + stopped === 0) return 'No sandboxes';
+  const some = (running || stopped) === 1 ? 'sandbox' : 'sandboxes';
+  if (running === 0) return `${stopped} ${some} stopped`;
+  return `${running} ${some} running${stopped > 0 ? ` · ${stopped} stopped` : ''}`;
 }
 
 /** The servers as cards, each with its dial. */

@@ -33,11 +33,16 @@ const DOING: Record<string, string> = {
 
 const nameOf = ({ name }: OverviewServer) => name;
 
+type Creation = NonNullable<OverviewServer['creation']>;
+/** An operation, or what a server tells itself of its creation. */
+type Standing = ComputeOperation | Creation;
+
 /**
  * The newest operation of each kind on one server, without those that a later one made up for.
- * The API lists them newest first.
+ * The API lists them newest first. The server tells of a creation that stopped before they are
+ * read, and once their list is too short for it.
  */
-function standing(server: OverviewServer, operations: ComputeOperation[]): ComputeOperation[] {
+function standing(server: OverviewServer, operations: ComputeOperation[]): Standing[] {
   const kinds = new Set<string>();
   const newest: ComputeOperation[] = [];
   for (const operation of operations) {
@@ -47,17 +52,18 @@ function standing(server: OverviewServer, operations: ComputeOperation[]): Compu
     // The server was made anew, or its agent was, and what went wrong before is over.
     if (operation.state === 'succeeded' && ['rotate', 'upgrade'].includes(operation.kind)) break;
   }
-  return newest;
+  const { creation } = server;
+  return creation && !newest.some(({ id }) => id === creation.id) ? [...newest, creation] : newest;
 }
 
 /** A refusal is said with the lease, and a server that is offline cannot be checked. */
-function ownLine(operation: ComputeOperation, server: OverviewServer): boolean {
+function ownLine(operation: Standing, server: OverviewServer): boolean {
   if (operation.kind === 'extend') return !hasStopped(operation);
   return operation.kind !== 'inspect' || server.status !== 'offline';
 }
 
 function operationItem(
-  operation: ComputeOperation,
+  operation: Standing,
   server: OverviewServer,
   now: number,
 ): AttentionItem | null {
@@ -71,7 +77,7 @@ function operationItem(
   };
   if (operation.state === 'unknown') return { ...item, text: `${doing} may not have finished` };
   if (hasStopped(operation)) return { ...item, tone: 'error', text: `${doing} stopped` };
-  if (!isStuck(operation, now)) return null;
+  if (!('updated_at' in operation && isStuck(operation, now))) return null;
   const still = now - Date.parse(operation.updated_at);
   return { ...item, text: `${doing} has not moved for ${spanOf(still)}` };
 }
@@ -84,14 +90,18 @@ const STOPS_POOL: Record<string, string[]> = {
 };
 
 /** Whether the pool waits for an administrator because of this operation, and its line says so. */
-function stopsPool(pool: CloudLabAutoscalingSnapshot | null, operation: ComputeOperation): boolean {
-  const { allocation_id: id, kind, state } = operation;
+function stopsPool(
+  pool: CloudLabAutoscalingSnapshot | null,
+  operation: Standing,
+  { key }: OverviewServer,
+): boolean {
+  const { kind, state } = operation;
   if (!pool || waitsFor(pool) === null) return false;
   if (!hasStopped(operation) && state !== 'unknown') return false;
   const [stopped] = pool.runtime.blocker_code!.split('_');
   return (
     Boolean(STOPS_POOL[stopped]?.includes(kind)) &&
-    pool.members.some((member) => member.allocation_id === id)
+    pool.members.some((member) => member.allocation_id === key)
   );
 }
 
@@ -108,7 +118,7 @@ function poolStop(
   if (account) return account;
   const stops = (servers?.list ?? []).flatMap((server) =>
     standing(server, operations)
-      .filter((operation) => stopsPool(pool, operation))
+      .filter((operation) => stopsPool(pool, operation, server))
       .flatMap((operation) => operationItem(operation, server, now) ?? []),
   );
   const last = pool.runtime.blocker_code === 'failed_servers' ? failedServers(pool).reason : '';
@@ -147,7 +157,8 @@ export function poolItems(
 }
 
 /** Not a fault: an administrator asked for it, or it is on its way. */
-const EXPECTED = /^(online|paused|updating|removing|enrolling|creating)( · .*)?$/i;
+const EXPECTED =
+  /^(online|paused|updating|removing|release requested|enrolling|creating)( · .*)?$/i;
 
 const STATE_WORDS: Record<string, { text: string; error?: boolean }> = {
   offline: { text: 'is offline', error: true },
@@ -296,7 +307,7 @@ export function serverItems(
     standing(server, operations).flatMap((operation) => {
       const item = ownLine(operation, server) ? operationItem(operation, server, now) : null;
       if (item) explained.add(server.key);
-      return item && !stopsPool(pool, operation) ? [item] : [];
+      return item && !stopsPool(pool, operation, server) ? [item] : [];
     }),
   );
   // Why a server has not come up is said once, by the operation that stopped.

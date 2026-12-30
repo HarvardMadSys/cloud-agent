@@ -13,10 +13,9 @@ import httpx
 import pytest
 from tests.support.agent_jobs import create_job
 from tests.support.archive_policy import hooked_supervisor
-from tests.support.audit import BY_ADMIN
+from tests.support.configuration import save_settings
 from tests.support.follow_ups import append_follow_up
 from tests.support.host_calls import AnswersCalls, answers
-from tests.support.host_pool import archive_settings
 from tests.support.local_accounts import LOCAL_SECRET, act, finish_termination, make_account
 from tests.support.sandbox_restores import (
     ARCHIVE_HOST,
@@ -33,7 +32,7 @@ from tests.support.supervisor_stand_ins import StandInManager
 
 from cloud_agent.accounts import config
 from cloud_agent.domain.accounts import AccountTransitionRefused
-from cloud_agent.domain.errors import Refused
+from cloud_agent.domain.configuration import SettingsRefused
 from cloud_agent.domain.sandbox_deletion import NEVER_CREATED_QUIET_SECONDS
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.storage._sql.hosts import HOST_RETAINED_GROUP
@@ -431,28 +430,24 @@ async def test_deleting_a_lost_sandbox_frees_the_bucket_its_checkpoint_is_in(
 ):
     """Also when S3 no longer has the checkpoint: nothing asks S3 for it."""
     await _failed_restores(job_pool, job_store, INVALID_REPORTS_OF_ONE_HOST, invalid=True)
-    settings = await job_store.host_pool.sandbox_archive_settings()
 
-    async def move() -> Any:
-        return await job_store.host_pool.set_sandbox_archive_settings(
-            expected_revision=settings["revision"],
-            settings=archive_settings(s3_uri="s3://example-archives/cloud-agent/sandbox"),
-            **BY_ADMIN,
-        )
+    async def move() -> int:
+        another = {"bucket": "example-archives"}
+        return await save_settings(job_store, "sandbox-archive", another, reviewed=1)
 
     # An administrator could still let the chat be restored from it.
-    with pytest.raises(Refused) as refused:
+    with pytest.raises(SettingsRefused) as refused:
         await move()
-    assert refused.value.type == "archive_bucket_locked"
+    assert [one.reason for one in refused.value.refusals] == ["bucket_in_use"]
     if removed:
         assert await job_store.host_pool.remove_host(host="runner-c") == "ok"
     assert await _delete(job_store, await _group(job_pool, MOVED)) == "accepted"
     if not removed:
-        with pytest.raises(Refused):
+        with pytest.raises(SettingsRefused):
             await move()
         assert await sandbox_deletion.delete_one_archived_sandbox(job_store)
     assert host.asked == (0 if removed else 1)
-    assert await move() is not None
+    assert await move() == 2
 
 
 @pytest.mark.parametrize("context", ["active", "lost"])

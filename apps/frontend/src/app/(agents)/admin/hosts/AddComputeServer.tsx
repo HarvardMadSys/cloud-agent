@@ -325,6 +325,7 @@ export default function AddComputeServer({
   reread,
   neededFirst,
   accountState,
+  onObserveOnly,
   onOperation,
 }: ServerChoices & {
   /** Reads what the server is made of once more, and shows it. */
@@ -332,6 +333,8 @@ export default function AddComputeServer({
   /** What is missing for such a server, over the form. */
   neededFirst?: (server: { provider: ComputeProvider; observeOnly: boolean }) => ReactNode;
   accountState?: (account: ComputeConnection) => ReactNode;
+  /** The server is only to be listed from now on, or no longer. */
+  onObserveOnly?: (only: boolean) => void;
   onOperation: (operation: ComputeOperation, submitted: boolean) => void;
 }) {
   const admin = useSignedInAccount();
@@ -343,6 +346,7 @@ export default function AddComputeServer({
     latest.current = { ...latest.current, ...patch };
     keepDraft(admin, latest.current);
     setDraft(latest.current);
+    onObserveOnly?.(latest.current.observeOnly);
   };
   const { observeOnly } = draft;
   const offer = serverOffer({ catalog, connections }, draft);

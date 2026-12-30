@@ -188,6 +188,7 @@ export function overviewAnswers(now = Date.now()) {
         allowed_actions: [],
         blocked_reasons: [],
         nodes: [{ id: `node-${name}`, name: `node-${name}`, hosts: [`compute-${name}`] }],
+        creation: null,
         ...renewed,
       })),
       hosts: servers.map(({ name, status }) => ({
@@ -195,6 +196,8 @@ export function overviewAnswers(now = Date.now()) {
         compute_node_id: `node-${name}`,
         allocation_id: `alloc-${name}`,
         retained_groups: 4,
+        running_sandboxes: 3,
+        stopped_sandboxes: 1,
         status,
         last_heartbeat_at: iso(now - silence(status)),
       })),
@@ -208,7 +211,9 @@ export function overviewAnswers(now = Date.now()) {
         host({
           host: `compute-${name}`,
           status,
+          // Each has turns, the offline one too, whose places count for as long as it does.
           slots_total: status === 'offline' ? 8 : 12,
+          slots_used: 2,
           last_heartbeat_at: iso(now - silence(status)),
           seconds_since_seen: silence(status) / 1000,
         }),

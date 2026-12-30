@@ -26,10 +26,11 @@ import { serverSetup, type ServerSetup } from '../../../reads/connections';
 import { serverHref } from '../../../serverName';
 import { Time } from '../../../shared';
 import { useAdminRead } from '../../../useAdminRead';
-import { NEW_SETUP } from '../addresses';
+import { NEW_SETUP, SERVER_SETUP } from '../addresses';
 import { FirstKey } from '../FirstKey';
 import { ENCRYPTION_KEY, SIGNING_KEY } from '../missingKeys';
 import { ServerSettingsPage } from '../ServerSettingsPage';
+import { provideSettingsMove } from '../../moveInSettings';
 import { addressedSetupField } from '../../settingsInForms';
 import { PrepareDialog, signInKey, unfinishedRun } from './PrepareDialog';
 import { RemoveSetup } from './RemoveSetup';
@@ -249,16 +250,34 @@ export default function ServerSetupPage() {
   const [open, setOpen] = useState<'prepare' | ComputeSetup | null>(null);
   /** The field of the form that a link led to. */
   const [addressed, setAddressed] = useState<string>();
-  const known = useRef(false);
-  useEffect(() => {
-    if (!data || known.current) return;
-    // Only as the page opens: one that cannot prepare yet says why, and opens nothing later.
-    known.current = true;
+  // One that cannot prepare yet says why, and opens nothing later.
+  const openAddressed = useCallback(() => {
     const field = addressedSetupField();
     if (!field || !canPrepare) return;
     setAddressed(field);
     setOpen('prepare');
-  }, [data, canPrepare]);
+  }, [canPrepare]);
+  const known = useRef(false);
+  useEffect(() => {
+    if (!data || known.current) return;
+    known.current = true;
+    openAddressed();
+  }, [data, openAddressed]);
+  // The console's search leads to a field from this page too.
+  useEffect(
+    () =>
+      provideSettingsMove(
+        (href) => {
+          const { hash } = new URL(href, window.location.href);
+          const { pathname, search } = window.location;
+          if (hash !== window.location.hash)
+            window.history.pushState(null, '', `${pathname}${search}${hash}`);
+          openAddressed();
+        },
+        ({ pathname, hash }) => pathname === SERVER_SETUP && hash !== '',
+      ),
+    [openAddressed],
+  );
   const close = () => {
     setOpen(null);
     setAddressed(undefined);
@@ -303,8 +322,6 @@ export default function ServerSetupPage() {
     [releases],
   );
 
-  // Most often they were, so the button has that width while it waits.
-  const again = !data || data.setups.some(({ automatic, ready }) => automatic && ready);
   return (
     <ServerSettingsPage
       title="Server setup"
@@ -314,9 +331,17 @@ export default function ServerSetupPage() {
       read={read}
       state={<SetupState setup={data} unfinished={left !== null} />}
       actions={
-        <Button disabled={!canPrepare} onClick={() => setOpen('prepare')}>
-          {left === 'resumed' ? 'Try again' : again ? 'Prepare again' : 'Prepare'}
-        </Button>
+        <>
+          {/* Neither waits for the read, and the button keeps one word, so that the answer moves
+              nothing. The state under the title and the dialog say whether this is another run. */}
+          <Link href={NEW_SETUP} className={buttonClass('ghost', 'sm')}>
+            <PlusIcon size={14} />
+            Add by hand
+          </Link>
+          <Button disabled={!canPrepare} onClick={() => setOpen('prepare')}>
+            Prepare
+          </Button>
+        </>
       }
     >
       {/* The reasons above take lines of their own, so what stands under them waits for them. */}
@@ -329,15 +354,7 @@ export default function ServerSetupPage() {
       >
         {data && <MissingParts setup={data} keyless={keyless} onChanged={retry} />}
         {data && <SetupFacts setup={data} />}
-        <Section
-          title="Setups"
-          actions={
-            <Link href={NEW_SETUP} className={buttonClass('ghost', 'sm')}>
-              <PlusIcon size={14} />
-              Add by hand
-            </Link>
-          }
-        >
+        <Section title="Setups">
           <div className={LIST_AREA}>
             <ListTable
               name="admin:server-setups"
@@ -357,7 +374,7 @@ export default function ServerSetupPage() {
       {data && open === 'prepare' && (
         <PrepareDialog
           setup={data}
-          again={again}
+          again={data.setups.some(({ automatic, ready }) => automatic && ready)}
           field={addressed}
           onDone={(prepared) => {
             close();
