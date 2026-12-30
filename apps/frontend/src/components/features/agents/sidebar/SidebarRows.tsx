@@ -447,7 +447,7 @@ export function ListStatus({
           look="row"
           busy={loading}
           onClick={onMore}
-          className={`min-h-8 rounded-lg ${indent} py-1.5 text-[12px] active:bg-border`}
+          className={`min-h-8 rounded-lg ${indent} py-1.5 text-[12px] ready:active:bg-border`}
         >
           {t('sidebar.loadMore')}
         </ShowMore>

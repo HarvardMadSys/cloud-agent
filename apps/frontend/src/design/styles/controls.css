@@ -269,6 +269,10 @@
     }
   }
 
+  .ui-link:is(:disabled, [aria-disabled='true']) {
+    text-decoration-thickness: 1px;
+  }
+
   .ui-card {
     @apply rounded-xl border border-border bg-surface-raised text-foreground shadow-xs;
   }

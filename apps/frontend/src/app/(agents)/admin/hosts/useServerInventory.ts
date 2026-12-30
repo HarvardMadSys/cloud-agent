@@ -21,6 +21,7 @@ import {
   computeServers,
 } from '../reads/servers';
 import { accessDenied } from '../shared';
+import { hasStopped, isMadeUpFor } from './operationWords';
 
 /** How often the servers are read again while their page is shown. */
 export const SERVERS_REFRESH_MS = 10_000;
@@ -47,9 +48,15 @@ function withoutSuperseded(operations: ComputeOperation[]): ComputeOperation[] {
   });
 }
 
-/** Still going, or waiting for an administrator. */
-export function isActive(operation: ComputeOperation): boolean {
-  return IN_FLIGHT.has(operation.state) || operation.allowed_actions.length > 0;
+/**
+ * Still going, or waiting for an administrator. The last renewal is always among the operations,
+ * and one that stopped before the server was updated or replaced waits for nobody.
+ */
+export function isActive(operation: ComputeOperation, operations: ComputeOperation[]): boolean {
+  if (IN_FLIGHT.has(operation.state)) return true;
+  if (operation.kind === 'extend' && hasStopped(operation) && isMadeUpFor(operation, operations))
+    return false;
+  return operation.allowed_actions.length > 0;
 }
 
 export type ServerInventory = ReturnType<typeof useServerInventory>;

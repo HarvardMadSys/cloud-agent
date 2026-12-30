@@ -1216,6 +1216,7 @@ async def test_an_extension_before_the_window_names_the_window(site, provider):
     target = datetime.now(UTC) + timedelta(days=3)
     with pytest.raises(ProviderError) as refused:
         await provider.extend(ref, ExtendRequest(target_expires_at=target, reason="renewal"))
+    assert provider.capabilities().extends_within_seconds == 172800
     # The window opens as the lease nears its end, so renewal tries again.
     assert (refused.value.code, refused.value.retryable) == ("invalid_configuration", True)
     assert refused.value.diagnostics["provider_reason_code"] == "lease_extension_window"

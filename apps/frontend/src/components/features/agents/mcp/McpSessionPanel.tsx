@@ -318,7 +318,7 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
             type="button"
             onClick={() => void run(load, 'load')}
             aria-disabled={busy !== false}
-            className="ui-button-held hover:underline"
+            className="ui-button-held ready:hover:underline"
           >
             {t(loading ? 'mcpSession.refreshing' : 'mcpSession.refresh')}
           </button>
@@ -406,7 +406,7 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
                       type="button"
                       aria-disabled={busy !== false}
                       onClick={() => savePermissions(binding, true)}
-                      className="ui-button-held text-xs text-secondary hover:underline"
+                      className="ui-button-held text-xs text-secondary ready:hover:underline"
                     >
                       {t('mcpSession.reset')}
                     </button>

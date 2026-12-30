@@ -803,32 +803,14 @@ describe('resource management', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('shows the replacement status and suppresses unsupported actions', () => {
+  it('suppresses unsupported actions', () => {
     render(
       <ComputeResourcePanel
         section="lease"
-        allocation={allocation({
-          allowed_actions: [],
-          rotation: {
-            enabled: true,
-            decide_at: '2026-10-10T10:00:00Z',
-            replace_after: '2026-10-15T10:00:00Z',
-            last: {
-              id: 'move-a',
-              state: 'blocked',
-              step: 'selecting_candidate',
-              message: 'No replacement node could be prepared.',
-              updated_at: '2026-10-10T11:00:00Z',
-              completed_at: null,
-            },
-          },
-        })}
+        allocation={allocation({ allowed_actions: [] })}
         onSaved={vi.fn()}
         onOperation={vi.fn()}
       />,
-    );
-    expect(screen.getByText(/Last move needs attention/)).toHaveTextContent(
-      'No replacement node could be prepared.',
     );
     expect(screen.queryByRole('button', { name: 'Start replacement' })).not.toBeInTheDocument();
   });

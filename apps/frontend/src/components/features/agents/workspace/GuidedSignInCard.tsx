@@ -72,7 +72,7 @@ function DeviceCodePanel({
             text={code}
             label={t('subscription.guidedCopy')}
             copiedLabel={t('subscription.guidedCopied')}
-            className="ui-button ui-button-secondary h-8 px-2.5 text-xs"
+            className={`${buttonClass('secondary')} h-8 px-2.5 text-xs`}
           />
         </div>
       ) : null}

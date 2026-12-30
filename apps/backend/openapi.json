@@ -15001,7 +15001,7 @@
         "type": "object"
       },
       "ComputeAllocation": {
-        "description": "A server: its provider resource, lifecycle policy and what an administrator may do.",
+        "description": "A server: its provider resource, lifecycle policy and what an administrator may do.\n\n``extendable_from`` is sent where the provider extends a lease only near its end. An extension\nasked for earlier waits until then.",
         "properties": {
           "allowed_actions": {
             "items": {
@@ -15081,6 +15081,11 @@
               }
             ],
             "title": "Expires At"
+          },
+          "extendable_from": {
+            "format": "date-time",
+            "title": "Extendable From",
+            "type": "string"
           },
           "external_id": {
             "anyOf": [
@@ -15630,6 +15635,32 @@
         "title": "ComputeDeploymentProfileResponse",
         "type": "object"
       },
+      "ComputeExtension": {
+        "description": "The lease end that an extension asks for; ``asked_by`` is null for an automatic renewal.",
+        "properties": {
+          "asked_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComputeOperationActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target_expires_at": {
+            "format": "date-time",
+            "title": "Target Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_expires_at",
+          "asked_by"
+        ],
+        "title": "ComputeExtension",
+        "type": "object"
+      },
       "ComputeField": {
         "description": "One input of a provider's server or account form; only the options it sets are sent.",
         "properties": {
@@ -15849,7 +15880,7 @@
         "type": "object"
       },
       "ComputeOperation": {
-        "description": "The progress of one resource operation, without its private inputs.",
+        "description": "The progress of one resource operation, without its private inputs.\n\nOnly an extension of a lease sends ``extension``.",
         "properties": {
           "allocation_id": {
             "anyOf": [
@@ -15901,6 +15932,10 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "extension": {
+            "$ref": "#/components/schemas/ComputeExtension",
+            "title": "Extension"
           },
           "id": {
             "title": "Id",
@@ -15970,6 +16005,46 @@
         "description": "An explicit action whose current state is checked under the operation lock.",
         "properties": {},
         "title": "ComputeOperationAction",
+        "type": "object"
+      },
+      "ComputeOperationActor": {
+        "description": "The administrator who asked for an operation.",
+        "properties": {
+          "actor_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Account Id"
+          },
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "actor_type": {
+            "enum": [
+              "admin",
+              "named_token",
+              "break_glass",
+              "service",
+              "system",
+              "user",
+              "anonymous"
+            ],
+            "title": "Actor Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_id",
+          "actor_type",
+          "actor_account_id"
+        ],
+        "title": "ComputeOperationActor",
         "type": "object"
       },
       "ComputeOperationList": {

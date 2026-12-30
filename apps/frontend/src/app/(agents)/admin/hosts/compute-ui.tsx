@@ -245,9 +245,6 @@ export function elapsedSince(value: string, now: number = Date.now()): string {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
-const IN_PROGRESS = new Set(['pending', 'running', 'waiting']);
-export const isInProgress = (state: string) => IN_PROGRESS.has(state);
-
 const OPERATION_TONES: Record<string, StatusTone> = {
   pending: 'info',
   running: 'info',

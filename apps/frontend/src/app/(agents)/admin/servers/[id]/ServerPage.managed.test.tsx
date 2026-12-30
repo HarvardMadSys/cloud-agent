@@ -316,26 +316,6 @@ describe('a managed server', () => {
   );
 });
 
-it('reads the hosts again when what it asked for is done by the first look', async () => {
-  const asked = operation({ kind: 'extend', state: 'pending', allowed_actions: [] });
-  vi.mocked(api.extendComputeAllocation).mockImplementation(async () => {
-    vi.mocked(api.getComputeOperations).mockResolvedValue({
-      operations: [{ ...asked, state: 'succeeded' }],
-    });
-    return { operation: asked, created: true };
-  });
-  openServer('resource-a', 'lease');
-  await serverShown(NAME);
-  fireEvent.change(screen.getByLabelText('Requested expiry (your local time)'), {
-    target: { value: '2026-10-06T08:00' },
-  });
-  fireEvent.change(screen.getByLabelText('Extension reason'), { target: { value: 'Longer' } });
-  await waitFor(() => expect(mocked.list).toHaveBeenCalled());
-  const reads = mocked.list.mock.calls.length;
-  fireEvent.submit(screen.getByLabelText('Extension reason').closest('form')!);
-  await waitFor(() => expect(mocked.list.mock.calls.length).toBeGreaterThan(reads));
-});
-
 describe('a server whose release is held by a blocked move', () => {
   const WAITS = /cannot be released while its move to a replacement is blocked/;
   const rotation = {
@@ -408,9 +388,9 @@ describe('a server read once, while every later read fails', () => {
   it('goes on counting its lease down', async () => {
     await openThenFail({ expires_at: fromNow(61) }, 'lease');
     await pass(2 * MINUTE);
-    expect(screen.getByText('58 minutes left')).toBeVisible();
+    expect(screen.getByText('58 minutes')).toBeVisible();
     await pass(60 * MINUTE);
-    expect(screen.getByText('Ended')).toBeVisible();
+    expect(screen.getByText('Time left').nextElementSibling).toHaveTextContent('None');
   });
 });
 

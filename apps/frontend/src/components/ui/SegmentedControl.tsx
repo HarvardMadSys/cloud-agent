@@ -46,7 +46,7 @@ const SEGMENT =
 /** Lighter than its tray in both themes. */
 const CURRENT = 'bg-surface-raised text-foreground shadow-sm dark:bg-surface-hover';
 const OTHER = 'text-secondary hover:text-foreground';
-const DISABLED = 'cursor-not-allowed opacity-50';
+const DISABLED = 'ui-button-held cursor-not-allowed opacity-50';
 
 /** `surface-hover` on a page, and as much darker on a sheet, whose ground is that colour. */
 const TRAY = 'bg-foreground/[0.065] dark:bg-surface-muted';
