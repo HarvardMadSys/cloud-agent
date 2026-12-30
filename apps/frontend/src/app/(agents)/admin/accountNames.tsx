@@ -3,6 +3,7 @@
 // page load; an id with no account, or a failed lookup, shows the end of the id.
 import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers/LocaleProvider';
+import { EmailText } from '@/components/ui/UrlText';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
@@ -244,10 +245,29 @@ function stateOf(
   return null;
 }
 
-/** Where the two do not fit, the second gives way first, and goes once only a few letters fit. */
-function Words({ shown, label }: { shown: Shown; label?: string }) {
+/**
+ * Where the two do not fit on one line, the second gives way first, and goes once only a few
+ * letters fit. Stacked, it has the lines under the name, so that two people with one name differ.
+ */
+function Words({ shown, label, stacked }: { shown: Shown; label?: string; stacked: boolean }) {
   const secondary = label ? null : shown.secondary;
   const idAlone = !label && shown.idOnly && !shown.secondary;
+  const mono = shown.idOnly ? 'font-mono' : '';
+  if (stacked) {
+    return (
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        <span className={idAlone ? 'font-mono' : ''}>
+          <EmailText>{label ?? shown.primary}</EmailText>
+        </span>
+        {secondary && ' '}
+        {secondary && (
+          <span className={`block text-xs text-secondary ${mono}`}>
+            <EmailText>{secondary}</EmailText>
+          </span>
+        )}
+      </span>
+    );
+  }
   return (
     <>
       <span className={`max-w-full shrink-0 truncate ${idAlone ? 'font-mono' : ''}`}>
@@ -259,9 +279,7 @@ function Words({ shown, label }: { shown: Shown; label?: string }) {
         // wraps below the empty first item, out of sight; the account's card
         // and page still show it.
         <span className="flex h-4 min-w-0 flex-wrap overflow-hidden text-xs text-secondary before:content-['\200b']">
-          <span
-            className={`min-w-0 max-w-max shrink grow basis-20 truncate ${shown.idOnly ? 'font-mono' : ''}`}
-          >
+          <span className={`min-w-0 max-w-max shrink grow basis-20 truncate ${mono}`}>
             {secondary}
           </span>
         </span>
@@ -282,6 +300,7 @@ export function AccountName({
   label,
   localized = false,
   withState = true,
+  stacked = false,
   reach,
   className = '',
 }: {
@@ -296,6 +315,8 @@ export function AccountName({
   localized?: boolean;
   /** Off where the page shows the account's status itself. */
   withState?: boolean;
+  /** The email or ID whole, on lines of its own: for a fact that is this account alone. */
+  stacked?: boolean;
   /** Classes that make the name and its initial larger to press, where the place has the room. */
   reach?: string;
   className?: string;
@@ -307,6 +328,9 @@ export function AccountName({
   const shown = describe(account, accountId, recorded, t);
   const state = stateOf(account, { deleted, erased }, t);
   const stateShown = withState && state;
+  const underlined = stacked
+    ? 'hover:[&>*>:first-child]:underline'
+    : 'hover:[&>:first-child]:underline';
   return (
     <AccountAnchor
       id={accountId}
@@ -317,11 +341,18 @@ export function AccountName({
       same={account ? sameNameAs(account) : null}
       t={t}
       lang={lang}
-      name={<Words shown={shown} label={label} />}
-      nameClassName={account ? 'hover:[&>:first-child]:underline' : ''}
+      name={<Words shown={shown} label={label} stacked={stacked} />}
+      nameClassName={account ? underlined : ''}
+      stacked={stacked}
       reach={reach}
       className={className}
     >
+      {/* The second line, there before the account is read, so that the facts below stay. */}
+      {stacked && !label && !shown.secondary && (
+        <span className="block text-xs text-muted">
+          {account ? t('adminAccounts.unnamed') : '\u00a0'}
+        </span>
+      )}
       {stateShown && ' '}
       {stateShown && <span className="shrink-0 text-xs text-muted">{state}</span>}
     </AccountAnchor>

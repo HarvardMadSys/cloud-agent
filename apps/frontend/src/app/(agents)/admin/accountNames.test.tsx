@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Drawer } from '@/components/ui/Drawer';
+import { Fact, Facts } from '@/components/ui/Facts';
 import type { AccountEntry, AccountIdentity } from '@/lib/api/accounts';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import { deferred } from '@/test/deferred';
@@ -191,6 +192,41 @@ describe('the identity element', () => {
     const card = screen.getByRole('group', { name: 'About Ada' });
     expect(card).toHaveTextContent('No account has this ID now.');
     expect(card).toHaveTextContent(ADA);
+  });
+
+  it('has the email whole on a line of its own in a fact, and the state on another', async () => {
+    const ada = account(ADA, { email: 'ada@example.edu', status: 'suspended' });
+    vi.mocked(lookupAccounts).mockResolvedValue({ accounts: [ada] });
+    ada.identity!.user_name = 'Ada';
+    render(
+      <Facts>
+        <Fact label="Owner">
+          <AccountName id={ADA} stacked />
+        </Fact>
+      </Facts>,
+    );
+    const link = await screen.findByRole('link', { name: 'Ada ada@example.edu' });
+    expect(screen.getByRole('definition')).toHaveTextContent('Ada ada@example.edu Suspended');
+    expect(within(link).getByText('ada@example.edu')).toHaveClass('block');
+    expect(link.innerHTML).not.toContain('truncate');
+  });
+
+  it('has the second line in a fact before the account is read, and for one without a name', async () => {
+    const answer = deferred<Awaited<ReturnType<typeof lookupAccounts>>>();
+    vi.mocked(lookupAccounts).mockReturnValue(answer.promise);
+    render(
+      <Facts>
+        <Fact label="Owner">
+          <AccountName id={ADA} stacked />
+        </Fact>
+      </Facts>,
+    );
+    const second = () => screen.getByRole('definition').querySelector('.block')!.textContent;
+    expect(second()).toBe('\u00a0');
+    const unnamed = account(ADA, { email: 'ada@example.edu' });
+    await act(async () => answer.resolve({ accounts: [unnamed] }));
+    expect(await screen.findByRole('link', { name: 'ada@example.edu' })).toBeInTheDocument();
+    expect(second()).toBe('Unnamed user');
   });
 
   it('says Erased, not Closed, for an account erased since, from the record or the account', async () => {

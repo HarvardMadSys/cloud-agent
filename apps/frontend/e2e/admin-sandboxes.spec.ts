@@ -221,6 +221,29 @@ test.describe('on a phone', () => {
   });
 });
 
+for (const width of [1440, 1280, 1024, 390])
+  test(`every fact stands beside its label, whole, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await serve(page, three());
+    await page.goto('/admin/sandboxes/a');
+    const facts = page.getByLabel('Sandbox facts');
+    await expect(facts.locator('[data-initial="R"]')).toBeVisible();
+    const placed = await facts.locator('dt').evaluateAll((labels) =>
+      labels.map((label) => {
+        const value = label.nextElementSibling!;
+        const cut = [value, ...value.querySelectorAll('*')].some(
+          (part) =>
+            part.scrollWidth - part.clientWidth > 1 &&
+            getComputedStyle(part).overflowX !== 'visible',
+        );
+        const apart = value.getBoundingClientRect().left - label.getBoundingClientRect().right;
+        return `${label.textContent}: ${apart >= 0 ? 'beside' : 'below'}${cut ? ', cut' : ''}`;
+      }),
+    );
+    expect(placed.length).toBeGreaterThan(5);
+    expect(placed.filter((place) => !place.endsWith(': beside'))).toEqual([]);
+  });
+
 test('a yes from the bar over ticked rows gives the focus to the box for all of them', async ({
   page,
 }) => {

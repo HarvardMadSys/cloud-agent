@@ -30,7 +30,7 @@ const CODE = 'font-mono text-[13px]';
 
 /** An account's name, 44px high under a finger. The entry gets longer by what it needs. */
 const REACH =
-  '[@media(pointer:coarse)]:-mt-2.5 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center';
+  '[@media(pointer:coarse)]:-mt-2.5 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:pt-2.5';
 
 /** The list held to this one. */
 function Only({ filters, children }: { filters: Partial<AuditFilters>; children: ReactNode }) {
@@ -49,7 +49,7 @@ function By({ entry }: { entry: AdminAuditLogEntry }) {
   const account = entry.actor_type === 'admin' || entry.actor_type === 'user';
   return (
     <>
-      <AuditActor actor={entry} currentUserId={null} lines reach={REACH} />
+      <AuditActor actor={entry} currentUserId={null} lines stacked reach={REACH} />
       {!account && entry.actor_id && entry.actor_id !== actor.label ? (
         <span className={`mt-0.5 block text-secondary ${CODE}`}>{entry.actor_id}</span>
       ) : null}
@@ -118,6 +118,7 @@ function Details({
         {subject ? (
           <Fact label="User">
             <AccountName
+              stacked
               id={subject}
               recorded={entry.subject_label}
               deleted={entry.subject_deleted}

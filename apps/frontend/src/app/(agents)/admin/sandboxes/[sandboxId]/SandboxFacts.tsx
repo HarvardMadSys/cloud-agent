@@ -43,7 +43,7 @@ export function SandboxFacts({
     <Section title="Facts">
       <Facts label="Sandbox facts" look="columns">
         <Fact label="Owner">
-          <AccountName id={sandbox.user_id} className={INITIAL_REACH} />
+          <AccountName id={sandbox.user_id} stacked className={INITIAL_REACH} />
         </Fact>
         <Fact label="Server">
           <HostName

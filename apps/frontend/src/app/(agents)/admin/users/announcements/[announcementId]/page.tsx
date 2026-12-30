@@ -138,7 +138,7 @@ function MessageFacts({ entry }: { entry: MailEntry }) {
       <OutcomeFact entry={entry} />
       <Fact label={t('adminAccounts.mail.by')}>
         {entry.created_by.startsWith('admin:') ? (
-          <AccountName id={entry.created_by} localized />
+          <AccountName id={entry.created_by} localized stacked />
         ) : (
           entry.created_by
         )}
