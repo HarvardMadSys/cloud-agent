@@ -18,6 +18,10 @@ import { answerPool, host, mocked, pool, resetCalls } from './poolTestFixtures';
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'admin' } } }),
 }));
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof import('next/navigation')>()),
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
 vi.mock('../AdminNavigation', () => ({ AdminNavigation: () => null }));
 vi.mock('@/lib/api/admin', { spy: true });
 vi.mock('@/lib/api/compute', { spy: true });
@@ -112,6 +116,19 @@ describe('the figures over the servers', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
     expect(screen.getByText('Auto-scaling').parentElement).toHaveTextContent('No reading');
     expect(within(strip()).getByRole('button', { name: 'Auto-scaling —' })).toBeInTheDocument();
+  });
+
+  it('come with auto-scaling open when the address asks for it, until it is closed', async () => {
+    const at = window.location.href;
+    window.history.replaceState(null, '', '/admin/servers?auto-scaling');
+    render(<AdminServersPage />);
+    const drawer = screen.getByRole('dialog', { name: 'Auto-scaling' });
+    expect(await within(drawer).findByText('2 to 6')).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
+    expect(drawer).not.toBeInTheDocument();
+    expect(window.location.search).toBe('');
+    expect(within(strip()).getByRole('button', { name: 'Auto-scaling On' })).toHaveFocus();
+    window.history.replaceState(null, '', at);
   });
 
   it('say when nothing is wrong, waits or is stopped', async () => {

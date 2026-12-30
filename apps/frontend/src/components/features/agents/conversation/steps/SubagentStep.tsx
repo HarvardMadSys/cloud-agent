@@ -6,6 +6,7 @@
 import { Fragment, memo, useId, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
+import { LiveDot } from '@/components/ui/LiveDot';
 import type { Translator } from '@/lib/i18n/translate';
 import { useNow } from '@/lib/useNow';
 import { SUBAGENT_INK, SUBAGENT_RULE } from '@/design/colors/trajectory';
@@ -35,14 +36,7 @@ import { drawsLiveCall, isLiveCall } from './liveSpeaker';
 import { useRowDisclosure } from './rowDisclosure';
 import { endedByItself, failedSteps, recordedStatus } from './rowOutcome';
 import { TrajectoryLink } from './StepEvidence';
-import {
-  EVIDENCE_GROUND,
-  EVIDENCE_PLACE,
-  FAILED_INK,
-  RunningDot,
-  STEP_RESULT,
-  StepHeader,
-} from './StepHeader';
+import { EVIDENCE_GROUND, EVIDENCE_PLACE, FAILED_INK, STEP_RESULT, StepHeader } from './StepHeader';
 import { readStep } from './stepReading';
 import { StepRow, type StepRowProps } from './StepRow';
 import type { SubagentChatRow } from './types';
@@ -127,7 +121,7 @@ function rowTime(event: ToolUseEvent, duration: string | null): ReactNode {
 }
 
 function RowMark({ failed, running }: { failed: boolean; running: boolean }) {
-  if (running) return <RunningDot />;
+  if (running) return <LiveDot data-running="" />;
   return <ToolIcon kind="subagent" className={failed ? FAILED_INK : SUBAGENT_INK} />;
 }
 

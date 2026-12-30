@@ -20,6 +20,7 @@ from cloud_agent.domain.compute_values import (
     ChameleonDefaults,
     CloudLabAutoscalingPolicy,
     CloudLabDefaults,
+    RenewalPolicy,
     UnfitValues,
     is_kept_by_jsonb,
 )
@@ -58,6 +59,8 @@ def nested(values: Mapping[str, Any]) -> dict[str, Any]:
 def _leaves(model: type[BaseModel], prefix: str = "") -> dict[str, FieldInfo]:
     found: dict[str, FieldInfo] = {}
     for name, field in model.model_fields.items():
+        if field.exclude:
+            continue
         inner = field.annotation
         if isinstance(inner, type) and issubclass(inner, BaseModel):
             found.update(_leaves(inner, f"{prefix}{name}."))
@@ -76,7 +79,7 @@ class SettingsForm:
     left_out: frozenset[str] = frozenset()
     #: Lists whose first entry is tried first.
     ordered: frozenset[str] = frozenset()
-    document: Literal["compute", "autoscaling"] = "compute"
+    document: Literal["compute", "autoscaling", "lease"] = "compute"
 
     @property
     def fields(self) -> dict[str, FieldInfo]:
@@ -185,6 +188,19 @@ POOL = SettingsForm(
 #: CloudLab's template, which can hold a credential, and a group of the project.
 POOL_PARAMETERS = "cloudlab.bindings"
 POOL_GROUP = "cloudlab.group"
+
+
+#: What "Extend by" counts from, for the lease of one allocation and for those of the pool.
+EXTENDS_FROM_THE_REQUEST = "Counted from the request, so the new end is this far ahead of it."
+
+
+class LeaseSettings(RenewalPolicy):
+    """One server's lease: how it is renewed, and whether this deployment may act on it."""
+
+    management_mode: Literal["observe", "manage"] = "observe"
+
+
+LEASE = SettingsForm("", LeaseSettings, ordered=frozenset({"node_types"}), document="lease")
 COMPUTE_FORMS = {form.name: form for form in (CLOUDLAB, CHAMELEON, SERVER_SETUP)}
 
 

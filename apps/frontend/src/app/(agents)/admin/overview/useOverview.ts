@@ -15,6 +15,7 @@ import { useRecordNames } from '../audit/useRecordNames';
 import { auditLosses, overviewSummary, securityChecks } from '../reads/overview';
 import { sandboxInventory } from '../reads/sandboxes';
 import {
+  autoScaling,
   computeConnections,
   computeOperations,
   computeServers,
@@ -46,6 +47,7 @@ const NAMES: Record<keyof OverviewReads, string> = {
   overview: 'applications and turns',
   servers: 'servers',
   operations: 'server operations',
+  pool: 'auto-scaling',
   security: 'security checks',
   settings: 'settings',
   audit: 'the audit log',
@@ -145,6 +147,7 @@ export function useOverview(onDenied: () => void) {
     onDenied,
   );
   const activity = usePartRead(useAdminView(computeOperations), refreshKey, onDenied);
+  const pool = usePartRead(useAdminView(autoScaling), refreshKey, onDenied);
   const security = usePartRead(useAdminView(securityChecks), refreshKey, onDenied);
   const audit = usePartRead(useAdminView(auditLosses), refreshKey, onDenied);
   const sandboxes = usePartRead(
@@ -175,6 +178,7 @@ export function useOverview(onDenied: () => void) {
       data: activity.data?.operations ?? null,
       age: () => computeOperations.age(account),
     },
+    pool: { ...pool, age: () => autoScaling.age(account) },
     security: { ...security, age: () => securityChecks.age(account) },
     audit: { ...audit, age: () => auditLosses.age(account) },
     sandboxes: { ...sandboxes, age: () => sandboxInventory.age(account, 'running', false) },

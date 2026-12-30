@@ -19,7 +19,12 @@ _REVISIONS = {
     ("agent_runner_policy", "compute_defaults"): "compute_defaults_revision",
     ("agent_runner_hosts", "settings_desired"): "settings_revision",
     ("agent_runner_hosts", "slots_desired"): "settings_revision",
+    ("agent_compute_allocations", "policy"): "policy_revision",
+    ("agent_compute_allocations", "management_mode"): "policy_revision",
 }
+
+#: The tables whose new rows start at a number of their own, so only an ``UPDATE`` raises it.
+_NUMBERED_FROM_THE_START = {"agent_compute_allocations"}
 
 #: The statements that raise none, by file and column, and why.
 _WITHOUT_A_REVISION = {
@@ -48,7 +53,8 @@ def _values_without_a_revision(statement: str) -> set[str]:
     return {
         column
         for (table, column), revision in _REVISIONS.items()
-        if re.search(rf"\b(UPDATE|INTO)\s+{table}\b", statement)
+        if not (table in _NUMBERED_FROM_THE_START and re.search(rf"\bINTO\s+{table}\b", statement))
+        and re.search(rf"\b(UPDATE|INTO)\s+{table}\b", statement)
         and re.search(rf"\b{column}\s*=(?!=)|INTO\s+{table}\s*\([^)]*\b{column}\b", statement)
         and not re.search(rf"\b{revision}\s*=.*\b{revision}\s*\+", statement, re.DOTALL)
     }
@@ -78,6 +84,8 @@ def test_each_write_of_a_configuration_value_raises_its_revision() -> None:
             "settings_revision+1 WHERE host=$1",
             set(),
         ),
+        ("UPDATE agent_compute_allocations a SET policy=$1", {"policy"}),
+        ("INSERT INTO agent_compute_allocations (id, policy) VALUES ($1, $2)", set()),
         ("UPDATE agent_runner_hosts SET draining=TRUE WHERE slots_total=$1", set()),
     ],
 )

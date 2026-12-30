@@ -37,6 +37,7 @@ import {
 import { requestSize } from './requestSize';
 import { labelOf } from './dashboard/palette';
 import { CodeBox } from '@/components/ui/CodeBox';
+import { Button } from '@/components/ui/Button';
 
 export function Note({ children }: { children: React.ReactNode }) {
   return <p className="mt-2 text-xs text-secondary">{children}</p>;
@@ -335,26 +336,26 @@ export function EntryText({
       <p className="truncate text-secondary">{entry.preview}</p>
       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
         {spanId !== null ? (
-          <button
-            type="button"
+          <Button
+            look="link"
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
-            className="ui-focus-ring rounded ui-link [@media(pointer:coarse)]:min-h-11"
+            className="ui-focus-ring rounded [@media(pointer:coarse)]:min-h-11"
           >
             {t(open ? 'contextRequest.entry.hide' : 'contextRequest.entry.show')}
-          </button>
+          </Button>
         ) : null}
-        <button
-          type="button"
+        <Button
+          look="link"
           onClick={() =>
             spanId === null
               ? onOpenTurn(job_id, turn_no)
               : onOpenPoint({ jobId: job_id, turnNo: turn_no, spanId })
           }
-          className="ui-focus-ring rounded ui-link [@media(pointer:coarse)]:min-h-11"
+          className="ui-focus-ring rounded [@media(pointer:coarse)]:min-h-11"
         >
           {t(spanId === null ? 'context.openTurn' : 'context.openStep')}
-        </button>
+        </Button>
       </div>
       {open && spanId !== null && side !== null ? (
         <div data-disclosure-body="">

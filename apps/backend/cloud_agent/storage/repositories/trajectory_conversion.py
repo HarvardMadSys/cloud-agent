@@ -15,13 +15,13 @@ import asyncpg
 
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.trajectory import ConversionPass
-from cloud_agent.domain.trajectory_events import LOG_VERSION, EventReader
-from cloud_agent.domain.trajectory_resources import TURN_STARTED, resource_records
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.storage._sql.attempt_totals import keep_totals
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.trajectory import append_records, read_spans
 from cloud_agent.storage._sql.trajectory_events import forget_records, read_stored
+from cloud_agent_shared.trajectory.events.reader import LOG_VERSION, EventReader
+from cloud_agent_shared.trajectory.events.resources import TURN_STARTED, resource_records
 from cloud_agent_shared.trajectory.records import ATTEMPT, Note
 
 if TYPE_CHECKING:
@@ -52,9 +52,10 @@ _STORED_SQL = """
 """
 #: It has none or no totals, one that an earlier release made, or one older than the newest of its
 #: events or of its windows, each of which leaves a record in its own transaction. Nothing dates a
-#: report, but it leaves facts of the attempt.
+#: report, but it leaves facts of the attempt. A log that a host wrote is the only copy.
 _LACKS_SQL = f"""
     a.status <> 'running'
+    AND a.uploads IS NULL
     AND (a.log_version < {LOG_VERSION}
          OR record.stored_at IS NULL
          OR NOT EXISTS (SELECT FROM agent_attempt_totals WHERE attempt_id = a.id)
@@ -67,7 +68,7 @@ _LACKS_SQL = f"""
 _UNCONVERTED_SQL = f"""
     /* trajectory_conversion_unsettled */
     WITH recent AS (
-        SELECT a.id, a.status, a.log_version
+        SELECT a.id, a.status, a.log_version, a.uploads
         FROM agent_attempts a
         WHERE $1::bigint IS NULL OR a.id < $1
         ORDER BY a.id DESC

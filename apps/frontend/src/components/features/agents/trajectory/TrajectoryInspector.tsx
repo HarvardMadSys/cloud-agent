@@ -48,6 +48,7 @@ import type { AgentJob } from '../types';
 import { Markdown } from '@/components/ui/Markdown';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { PaneHeader } from '@/components/ui/PaneHeader';
+import { Button } from '@/components/ui/Button';
 import '@/lib/i18n/dictionaries/trajectory';
 
 /** What the step is and where: a record listed without a number says only its run. */
@@ -273,16 +274,12 @@ export function TrajectoryInspector({
       {delegationParent ? (
         <p className="border-b border-border/60 px-4 py-2 text-xs text-secondary">
           {t('stepDetails.delegatedBy')}{' '}
-          <button
-            type="button"
-            onClick={() => onSelectStep(delegationParent.key)}
-            className="ui-link"
-          >
+          <Button look="link" onClick={() => onSelectStep(delegationParent.key)}>
             {t('stepDetails.toolStep', {
               tool: delegationParent.toolName ?? stepLabel(t, delegationParent),
               step: delegationParent.stepNo,
             })}
-          </button>
+          </Button>
         </p>
       ) : null}
       {step.kind === 'assistant' ? (

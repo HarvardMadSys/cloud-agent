@@ -11,6 +11,7 @@ const NOTHING_READ: OverviewReads = {
   overview: UNREAD,
   servers: UNREAD,
   operations: UNREAD,
+  pool: UNREAD,
   security: UNREAD,
   settings: UNREAD,
   audit: UNREAD,

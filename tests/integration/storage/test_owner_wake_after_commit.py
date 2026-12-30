@@ -20,7 +20,7 @@ from tests.support.pg_listen import Heard, listen as _listen
 from cloud_agent.bootstrap.lifespan import _release_as_is
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.ports.change_wakes import OWNER_CHANGES_CHANNEL
-from cloud_agent.storage._sql.events import OWNER_WAKE_AFTER_COMMIT
+from cloud_agent.storage._sql.transcript import OWNER_WAKE_AFTER_COMMIT
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
 
