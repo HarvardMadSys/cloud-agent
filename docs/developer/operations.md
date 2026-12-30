@@ -3247,8 +3247,8 @@ builds.
 checkpoints and environment snapshots are read back and deleted: by the exact
 object version their record names, in the bucket the policy names now, since
 the record names no bucket. A copy to another bucket does not keep object
-versions. So the control plane refuses to change the bucket (HTTP 409,
-`archive_bucket_locked`; the card shows the reason beside the bucket) while the
+versions. So the control plane refuses to change the bucket (HTTP 422,
+`settings_refused`; the page shows the reason beside the bucket) while the
 current one holds a checkpoint of a sandbox whose deletion has not completed, or
 an environment snapshot that is being built, ready, superseded or being deleted.
 Of a `lost` sandbox, only the checkpoint that it can be

@@ -16,7 +16,7 @@ _DEFAULTS = {setting.key: setting.default for setting in ARCHIVE_SETTINGS.values
 _ARN = "arn:aws:kms:{}:{}:key/00000000-0000-0000-0000-000000000000"
 #: Values to try, with some that no combination makes right.
 _TRIED = {
-    "enabled": (True, False),
+    "enabled": (True, False, 1),
     "bucket": ("example-archives", "No_Bucket"),
     "region": ("", "us-east-1", " us-east-1"),
     "kms_key_arn": (
