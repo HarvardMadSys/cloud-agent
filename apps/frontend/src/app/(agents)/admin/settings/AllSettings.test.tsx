@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { ToastProvider } from '@/components/providers/ToastProvider';
+import { chooseOption } from '@/components/ui/__tests__/select';
 import * as api from '@/lib/api/adminConfiguration';
 import { getCloudLabAutoscaling, type CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 import { appQueryClient } from '@/lib/query/appQueryClient';
@@ -403,10 +404,20 @@ describe('Find a setting', () => {
       'href',
       '/admin/security#admin-tokens',
     );
-    type('autoscaling pool');
-    const found = screen.getAllByRole('link', { name: 'Auto-scaling' });
-    fireEvent.click(found.find((link) => !rail().contains(link))!);
-    expect(at()).toBe('/admin/settings/auto-scaling#compute-setting-autoscaling');
+    type('grow shrink');
+    fireEvent.click(screen.getByRole('link', { name: 'Auto-scaling settings' }));
+    expect(at()).toBe('/admin/settings/auto-scaling');
+    expect(heading(/^Auto-scaling/)).toHaveFocus();
+  });
+
+  it('tells the setting that turns auto-scaling on from the page of its settings', async () => {
+    await open();
+    type('auto-scaling');
+    const [setting, page] = screen
+      .getAllByRole('link', { name: /^Auto-scaling/ })
+      .filter((link) => !rail().contains(link));
+    expect(setting.parentElement).toHaveTextContent(/^Auto-scalingAuto-scaling › Pool$/);
+    expect(page.parentElement).toHaveTextContent(/^Auto-scaling settingsAuto-scaling$/);
   });
 
   it('leads from a setting that does not apply to the one that keeps it from it', async () => {
@@ -414,6 +425,10 @@ describe('Find a setting', () => {
     type('Tencent SES region');
     expect(row('accounts.email_provider')).toBeVisible();
     expect(control('accounts.tencent_ses_region')).toBeNull();
+    // A change that is not saved counts, as it does on the page of the setting.
+    chooseOption(control('accounts.email_provider'), 'Tencent SES');
+    expect(row('accounts.tencent_ses_region')).toBeVisible();
+    expect(control('accounts.email_provider')).toBeNull();
   });
 
   it('shows the first results and the rest on request', async () => {

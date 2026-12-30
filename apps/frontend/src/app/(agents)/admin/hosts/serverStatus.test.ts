@@ -56,7 +56,13 @@ describe('the current servers, as the inventory lists them', () => {
       observed_at: '2026-12-21T12:00:00Z',
     };
     expect(currentServers(inventory, undefined)).toEqual([
-      { key: 'alloc-1', name: 'cloudlab-a', status: 'Online', expiresAt: '2026-12-27T12:00:00Z' },
+      {
+        key: 'alloc-1',
+        name: 'cloudlab-a',
+        status: 'Online',
+        expiresAt: '2026-12-27T12:00:00Z',
+        words: 'cloudlab-a exp-1 node-1 compute-a',
+      },
     ]);
   });
 
@@ -80,9 +86,27 @@ describe('the current servers, as the inventory lists them', () => {
       },
     ];
     expect(currentServers(inventory, groups)).toEqual([
-      { key: 'gpu-box-kata', name: 'gpu-box', status: 'online', expiresAt: null },
-      { key: 'lab-2', name: 'lab-2', status: 'removing', expiresAt: null },
-      { key: 'lab-3', name: 'lab-3', status: 'Not accepting new sandboxes', expiresAt: null },
+      {
+        key: 'gpu-box-kata',
+        name: 'gpu-box',
+        status: 'online',
+        expiresAt: null,
+        words: 'gpu-box gpu-box gpu-box-kata',
+      },
+      {
+        key: 'lab-2',
+        name: 'lab-2',
+        status: 'removing',
+        expiresAt: null,
+        words: 'lab-2 lab-2',
+      },
+      {
+        key: 'lab-3',
+        name: 'lab-3',
+        status: 'Not accepting new sandboxes',
+        expiresAt: null,
+        words: 'lab-3 lab-3',
+      },
     ]);
   });
 

@@ -44,9 +44,7 @@ from cloud_agent.domain.compute import (
     pool_checks,
     provisioned_storage_path,
     public_connection,
-    public_operation,
     replacement_refusal,
-    rotation_outlived_source,
     rotation_switching,
 )
 from cloud_agent.domain.compute_values import (
