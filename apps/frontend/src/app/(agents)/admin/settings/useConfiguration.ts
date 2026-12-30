@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useReadSiteAgain } from '@/components/providers/SiteConfigProvider';
-import type { Change, Save, SettingField } from '@/components/features/admin/values/types';
+import type { Change, SettingField } from '@/components/features/admin/values/types';
 import {
   useValueEditor,
   type ValueReader,
@@ -50,6 +50,35 @@ function setupView(token: string): AdminView<Configuration> {
   return { last: () => null, read, reread: read, keep: () => undefined };
 }
 
+/** The names and links of the site that `configuration` has, to tell them from others. */
+const siteIn = ({ documents }: Configuration) =>
+  JSON.stringify(
+    Object.entries(documents.application?.settings ?? {})
+      .filter(([key]) => key.startsWith('site.'))
+      .map(([key, { value }]) => [key, value]),
+  );
+
+/**
+ * Tells the app of new names and links of the site, whichever read of the settings brings them: the
+ * one after a save, or a later one where the answer to that save was lost.
+ */
+function useSiteFollowed(first: Configuration | null) {
+  const readSiteAgain = useReadSiteAgain();
+  const known = useRef(first && siteIn(first));
+  return useCallback(
+    (read: Configuration) => {
+      const [before, now] = [known.current, siteIn(read)];
+      known.current = now;
+      if (before === null || before === now) return;
+      readSiteAgain().catch(() => {
+        // The next read of the settings tries again.
+        if (known.current === now) known.current = before;
+      });
+    },
+    [readSiteAgain],
+  );
+}
+
 /** The configuration, read at once and every half minute, and the way to save it. */
 function useConfigurationRead(
   onDenied: (cause: unknown) => void,
@@ -72,6 +101,7 @@ function useConfigurationRead(
   latest.current = shown?.data ?? null;
   /** The reads in the order they were sent: a late answer never replaces a newer one. */
   const order = useRef({ sent: 0, answered: 0 });
+  const followSite = useSiteFollowed(latest.current);
 
   const take = useCallback(
     async (read: () => Promise<Configuration>) => {
@@ -79,6 +109,8 @@ function useConfigurationRead(
       const isNews = () => mounted.current && mine > order.current.answered;
       try {
         const data = await read();
+        // Undo saves, and reads again, on any page.
+        if (mine > order.current.answered) followSite(data);
         if (isNews()) {
           order.current.answered = mine;
           // The kept one is the same object where nothing has changed.
@@ -95,7 +127,7 @@ function useConfigurationRead(
         throw cause;
       }
     },
-    [view, mounted, onDenied],
+    [view, mounted, onDenied, followSite],
   );
   const load = useCallback(() => take(view.read).then(noop, noop), [take, view]);
   const retry = useCallback(async () => {
@@ -116,34 +148,29 @@ function useConfigurationRead(
       })),
     [account],
   );
-  const readSiteAgain = useReadSiteAgain();
-  const save = useMemo(() => {
-    const send = configurationSave({
-      current: async () => latest.current ?? (await view.read()),
-      readAgain,
-      recorded: recoveryToken ? undefined : recorded,
-      send: async (change) => {
-        // Undo is still on screen after setup is locked, and the token goes with setup.
-        if (recoveryToken && !mounted.current) throw new Error('Setup is locked.');
-        try {
-          const answer = await saveConfiguration(change, recoveryToken);
-          // Whether or not its page is still open.
-          if (!recoveryToken) settingsChanged(account);
-          return answer;
-        } catch (cause) {
-          if (!recoveryToken) settingsChangeFailed(account, cause);
-          if (accessDenied(cause) && mounted.current) onDenied(cause);
-          throw cause;
-        }
-      },
-    });
-    return async (...args: Parameters<Save>) => {
-      const outcome = await send(...args);
-      // Undo saves on any page. What this cannot read now is there after a reload.
-      if (args[0].some(({ key }) => key.startsWith('site.'))) readSiteAgain().catch(noop);
-      return outcome;
-    };
-  }, [account, view, readAgain, readSiteAgain, recorded, recoveryToken, mounted, onDenied]);
+  const save = useMemo(
+    () =>
+      configurationSave({
+        current: async () => latest.current ?? (await view.read()),
+        readAgain,
+        recorded: recoveryToken ? undefined : recorded,
+        send: async (change) => {
+          // Undo is still on screen after setup is locked, and the token goes with setup.
+          if (recoveryToken && !mounted.current) throw new Error('Setup is locked.');
+          try {
+            const answer = await saveConfiguration(change, recoveryToken);
+            // Whether or not its page is still open.
+            if (!recoveryToken) settingsChanged(account);
+            return answer;
+          } catch (cause) {
+            if (!recoveryToken) settingsChangeFailed(account, cause);
+            if (accessDenied(cause) && mounted.current) onDenied(cause);
+            throw cause;
+          }
+        },
+      }),
+    [account, view, readAgain, recorded, recoveryToken, mounted, onDenied],
+  );
 
   return {
     configuration: shown?.data ?? null,
