@@ -6,7 +6,10 @@ import httpx
 import pytest
 
 from cloud_agent import settings
-from cloud_agent.application import model_connection_check as check, model_sign_in_secret as secret
+from cloud_agent.application.models import (
+    model_connection_check as check,
+    model_sign_in_secret as secret,
+)
 from cloud_agent.domain.model_sign_in import (
     KEY_BASE_URL,
     KEY_SECRET,

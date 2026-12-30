@@ -40,7 +40,7 @@ from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
 from cloud_agent.api.services import ApiServices
 from cloud_agent.app import create_app
-from cloud_agent.application import subscriptions
+from cloud_agent.application.models import subscriptions
 from cloud_agent.domain.subscriptions import enabled_key
 from cloud_agent.sandbox_manager import (
     sandbox_manager_client,

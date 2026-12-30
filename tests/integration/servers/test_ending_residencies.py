@@ -10,11 +10,11 @@ from tests.integration.servers.test_pending_message_queue import _OWNER, Api, ap
 from tests.support.agent_jobs import expire_attempt
 from tests.support.host_calls import AnswersCalls, Asked, answers, member_state
 
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models.model_connections import (
     connection_residency_credential,
     invalidate_connection,
 )
-from cloud_agent.application.operator_models import invalidate_operator_connection
+from cloud_agent.application.models.operator_models import invalidate_operator_connection
 from cloud_agent.application.residency import (
     close_released_residencies,
     finish_ended_residencies,

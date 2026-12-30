@@ -2,7 +2,8 @@
 
 The browser goes to the provider's authorization page, and the control plane exchanges the one-time
 code, with a PKCE verifier, for the owner's own key, saved as one of their model connections
-(``application.model_sign_in``). It signs no one in here and decides no admission (AGENTS.md § 5).
+(``application.models.model_sign_in``). It signs no one in here and decides no admission
+(AGENTS.md § 5).
 With a needed setting empty or unusable there is no offer and the routes refuse.
 
 With an account creation URL the provider instead makes the owner's account in one click, answering
