@@ -34,7 +34,7 @@ vi.mock('@/lib/api/agents/readReceipts', () => {
   const none = vi.fn(async () => ({ user_id: 'alice', receipts: [], next_cursor: null }));
   return { listAgentReadReceipts: none, saveAgentReadReceipts: none };
 });
-import { PUSH_BATCH_MS, receiveThreadChange, resetAgentPush } from '../agentPush';
+import { PUSH_BATCH_MS, receiveThreadChange, resetAgentPush, setAgentPushLive } from '../agentPush';
 import { AgentsSidebar } from './AgentsSidebar';
 import { DEFAULT_PREFERENCES, sidebarPreferencesKey } from './sidebarPreferences';
 
@@ -216,6 +216,47 @@ it('reads at once for a change, though a read is still out, and shows only the n
   expect(api.projects).toHaveBeenCalledTimes(2);
   await pass(20);
   expect(screen.getByText('New repo-1')).toBeInTheDocument();
+});
+
+/** A task's stored answers move only its activity, once its first push is known. */
+let revision = 0;
+const answers = () =>
+  act(async () => {
+    revision += 1;
+    receiveThreadChange({
+      id: 'thread-repo-0',
+      revision,
+      title: 'Old repo-0',
+      updated_at: new Date(Date.UTC(2026, 8, 2) + revision * 1_000).toISOString(),
+    });
+    await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+  });
+
+it('shows answers slower than the window for activity while a task keeps answering', async () => {
+  setAgentPushLive(true);
+  await shown();
+  await answers();
+  server = { projects: { 'owner/repo': 2, 'owner/new': 1 }, word: 'New' };
+  answerMs = 20_000;
+  for (let seconds = 0; seconds < 55; seconds += 5) {
+    await answers();
+    await pass(5);
+  }
+  expect(screen.getByTitle('owner/new')).toBeInTheDocument();
+});
+
+it('reads for activity that came while another read was out, once that is answered', async () => {
+  setAgentPushLive(true);
+  await shown();
+  answerMs = 20_000;
+  // The first push of a task may change its row, so it reads at once.
+  await answers();
+  expect(api.projects).toHaveBeenCalledTimes(1);
+  await answers();
+  await pass(16);
+  expect(api.projects).toHaveBeenCalledTimes(1);
+  await pass(35);
+  expect(api.projects).toHaveBeenCalledTimes(2);
 });
 
 it('does not wait for a read of the projects that a newer one replaced', async () => {

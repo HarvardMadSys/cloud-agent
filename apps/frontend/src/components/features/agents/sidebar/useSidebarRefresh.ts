@@ -12,8 +12,9 @@ import { useSidebarBackgroundRefresh } from './useSidebarBackgroundRefresh';
  * A pushed change that adds, removes or alters a row reloads at once; one that
  * only moved activity reorders at most once per `SIDEBAR_ACTIVITY_REFRESH_MS`.
  * While a project has running tasks, a poll refreshes too, slower while the
- * push stream is live. It alone passes its turn while `awaited` says that a read
- * is still out, whose answer the next one would drop.
+ * push stream is live. Neither the poll nor the read for activity is sent while
+ * `awaited` says that another is still out, whose answer it would drop: the poll
+ * passes its turn, and activity waits for another window.
  */
 export function useSidebarRefresh({
   active,
@@ -51,6 +52,14 @@ export function useSidebarRefresh({
   const activityRefresh = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (!active) return;
+    // Only activity moved, which can only reorder rows: read it at most once per window.
+    const reorderLater = () => {
+      activityRefresh.current = setTimeout(() => {
+        activityRefresh.current = null;
+        if (awaited()) reorderLater();
+        else reorderInBackground();
+      }, SIDEBAR_ACTIVITY_REFRESH_MS);
+    };
     const unsubscribe = onAgentRecordsChanged((change) => {
       // Usage and queue hints belong to detail panes.
       if (!change.resync && change.jobs.length === 0 && change.threads.length === 0) return;
@@ -60,18 +69,14 @@ export function useSidebarRefresh({
         refreshInBackground();
         return;
       }
-      // Only activity moved, which can only reorder rows: read it at most once per window.
-      activityRefresh.current ??= setTimeout(() => {
-        activityRefresh.current = null;
-        reorderInBackground();
-      }, SIDEBAR_ACTIVITY_REFRESH_MS);
+      if (!activityRefresh.current) reorderLater();
     });
     return () => {
       unsubscribe();
       if (activityRefresh.current) clearTimeout(activityRefresh.current);
       activityRefresh.current = null;
     };
-  }, [active, pushedRecords, refreshInBackground, reorderInBackground]);
+  }, [active, pushedRecords, refreshInBackground, reorderInBackground, awaited]);
 
   const pushLive = useAgentPushLive();
   useEffect(() => {
