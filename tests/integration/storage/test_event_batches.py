@@ -216,50 +216,6 @@ async def test_an_event_the_control_plane_writes_says_when(job_store, job_pool):
     assert before <= occurred_at <= datetime.now(UTC)
 
 
-async def test_a_batchs_side_effects_run_in_its_order(job_store, job_pool):
-    """Terminal readiness follows each phase in turn; usage tells the owner once."""
-    job, fence = await _claimed(job_store)
-    usage = {"input_tokens": 3, "output_tokens": 1}
-
-    async def terminal_ready() -> bool:
-        async with job_pool.acquire() as conn:
-            return await conn.fetchval(
-                "SELECT terminal_ready FROM agent_attempts WHERE id = $1", fence["attempt_id"]
-            )
-
-    owner = await _listen(OWNER)
-
-    async def usage_hints() -> list[str]:
-        heard = [json.loads(payload) for payload in await owner.until_quiet(job_pool)]
-        return [item["id"] for item in heard if item["kind"] == "usage"]
-
-    try:
-        await owner.until_quiet(job_pool)
-        await job_store.attempt_commands.append_events(
-            **fence,
-            events=[
-                ReportedEvent("lifecycle", {"phase": "workspace_preparing"}, 1),
-                ReportedEvent("message", {"text": "one", "usage": usage}, 2),
-                ReportedEvent("lifecycle", {"phase": "workspace_ready"}, 3),
-                ReportedEvent("message", {"text": "two", "usage": usage}, 4),
-            ],
-        )
-        assert await usage_hints() == [job["id"]]
-        assert await terminal_ready() is True
-
-        await job_store.attempt_commands.append_events(
-            **fence,
-            events=[
-                ReportedEvent("lifecycle", {"phase": "workspace_ready"}, 5),
-                ReportedEvent("lifecycle", {"phase": "workspace_preparing"}, 6),
-            ],
-        )
-        assert await usage_hints() == [], "no usage, no hint"
-        assert await terminal_ready() is False
-    finally:
-        await owner.connection.close()
-
-
 async def test_a_batch_without_its_lease_stores_none_of_it(job_store, job_pool):
     """A Stop does not turn a lost lease into an answer: the fence still refuses first."""
     job, fence = await _claimed(job_store)
@@ -331,24 +287,17 @@ def _as_the_route_sends(events: list) -> list:
 
 
 async def _attempt_state(pool, fence: dict, thread_id: str) -> dict:
-    """The ids by sequence, terminal readiness and told incidents a batch leaves behind."""
+    """The ids by sequence, and the told incidents, that a batch leaves behind."""
     async with pool.acquire() as conn:
         ids = await conn.fetch(
             "SELECT id FROM agent_job_events WHERE attempt_id = $1 ORDER BY seq",
             fence["attempt_id"],
         )
-        terminal_ready = await conn.fetchval(
-            "SELECT terminal_ready FROM agent_attempts WHERE id = $1", fence["attempt_id"]
-        )
         told_through = await conn.fetchval(
             "SELECT told_through FROM agent_thread_incident_cursors WHERE thread_id = $1",
             thread_id,
         )
-    return {
-        "ids": [row["id"] for row in ids],
-        "terminal_ready": terminal_ready,
-        "told_through": told_through,
-    }
+    return {"ids": [row["id"] for row in ids], "told_through": told_through}
 
 
 async def _thread_revision(pool, thread_id: str) -> int:
@@ -432,7 +381,6 @@ async def test_a_mixed_batch_is_stored_as_one_append_after_another_stored_it(job
     ]
     assert await _attempt_state(job_pool, fence, job["thread_id"]) == {
         "ids": [*first.event_ids, *ids[1:]],
-        "terminal_ready": True,
         "told_through": 7,
     }
     transcript = [
@@ -460,7 +408,6 @@ async def test_a_mixed_batch_is_stored_as_one_append_after_another_stored_it(job
     assert again is not None and again.event_ids == ids[1:3]
     state = await _attempt_state(job_pool, fence, job["thread_id"])
     assert state["ids"] == [*first.event_ids, *ids[1:]]
-    assert state["terminal_ready"] is False, "a replayed phase is set again"
     assert await _transcript(job_pool, job["id"]) == transcript
     assert await _thread_revision(job_pool, job["thread_id"]) == revision, (
         "nor is it mirrored again"
@@ -472,9 +419,8 @@ async def test_a_batch_stores_its_rows_in_one_statement(job_store, job_pool):
 
     Counted with a query logger rather than timed: the fence, the insert, the read
     of the open spans and the insert of the records in a savepoint, then each event's
-    own side effects in the batch's order, and nothing that notifies. The one usage notice a batch sends, however many of its events
-    carry usage, goes once the transaction has committed
-    (``test_job_event_notify.py``).
+    own side effects in the batch's order, and nothing that notifies. The one usage notice
+    a batch sends goes once the transaction has committed (``test_job_event_notify.py``).
     One event takes the single insert. A connection reads the array types the
     batch insert takes the first time it sends it, so the count starts after.
     """
@@ -507,7 +453,7 @@ async def test_a_batch_stores_its_rows_in_one_statement(job_store, job_pool):
         hundred = await statements(deltas(range(6, 106)))
         mixed = await statements(
             [
-                ReportedEvent("lifecycle", {"phase": "workspace_ready"}, 106),
+                ReportedEvent("lifecycle", {"phase": "turn_started"}, 106),
                 *deltas(range(107, 149)),
                 ReportedEvent("tool_use", {"name": "ls", "usage": _USAGE}, 149),
                 ReportedEvent("message", {"text": "Done.", "usage": _USAGE}, 150),
@@ -527,7 +473,7 @@ async def test_a_batch_stores_its_rows_in_one_statement(job_store, job_pool):
     assert "INSERT INTO agent_spans" in mixed[7], "its call and its message are spans"
     side_effects = mixed[9:-1]
     assert len(side_effects) == 3
-    assert "terminal_ready = TRUE" in side_effects[0]
+    assert "agent_thread_incident_cursors" in side_effects[0]
     assert "UPDATE agent_threads" in side_effects[1]
     assert "INSERT INTO agent_thread_messages" in side_effects[2]
     assert not any("notify" in query.lower() for query in mixed), "no notify lock at its commit"

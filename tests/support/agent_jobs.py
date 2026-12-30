@@ -141,6 +141,7 @@ async def claim_job(
     expected_deployment_sha: str | None = None,
     max_running_turns_per_user: int = 0,
     running_turn_exceptions: bool = False,
+    writes_records: bool = False,
 ) -> dict | None:
     """Claim through the enrolled shared-session contract used in production."""
     credential = (
@@ -176,6 +177,7 @@ async def claim_job(
         expected_deployment_sha=expected_deployment_sha,
         max_running_turns_per_user=max_running_turns_per_user,
         running_turn_exceptions=running_turn_exceptions,
+        writes_records=writes_records,
     )
 
 

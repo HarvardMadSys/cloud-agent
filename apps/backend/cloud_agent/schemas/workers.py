@@ -57,7 +57,7 @@ from cloud_agent_shared.shared_protocol import ABANDON_DETAIL_MAX_CHARS
 from cloud_agent_shared.ssh_access import (
     SshAccess,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
-from cloud_agent_shared.storable_fields import BIGINT_MAX, DbBigint, StorableName
+from cloud_agent_shared.storable_fields import BIGINT_MAX, INTEGER_MAX, DbBigint, StorableName
 
 # Without this cap a worker could pick a lease that never expires, and its token
 # would be neither self-revoking nor cancellable. 15 minutes is far above any
@@ -112,6 +112,10 @@ class WorkerClaimRequest(BaseModel):
     )
     attestation: WorkerClaimAttestation = Field(
         ..., description="What this exact runner replica runs; required for every claim."
+    )
+    writes_records: bool = Field(
+        False,
+        description="The host tells of the turn in records. One that does not sends events.",
     )
 
 
@@ -578,6 +582,12 @@ class WorkerFinishRequest(BaseModel):
         None,
         max_length=10,
         description="Per-repository starting commits resolved for a Named Project conversation.",
+    )
+    uploads: int | None = Field(
+        None,
+        ge=0,
+        le=INTEGER_MAX,
+        description="The number of the host's last upload of records, whether or not it arrived.",
     )
 
     @field_validator("repository_bases")
