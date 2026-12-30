@@ -238,7 +238,7 @@ for (const width of [390, 1440]) {
     const places = async () => [await mail.boundingBox(), await top('Subject'), await top('From')];
     const before = await places();
     answer();
-    await expect(mail).toContainText('Planned maintenance');
+    await expect(mail.locator('iframe')).toBeVisible();
     return { mail, places, before };
   };
 
@@ -257,6 +257,21 @@ for (const width of [390, 1440]) {
     const { mail, places, before } = await previewed(page, { sender });
     await expect(mail.getByText(sender)).toBeVisible();
     expect(await places()).toEqual(before);
+  });
+
+  test(`at ${width} px the longest subject leaves sender and text to read`, async ({ page }) => {
+    const { mail, before } = await previewed(page, { subject: '云'.repeat(300) });
+    expect(await mail.boundingBox()).toEqual(before[0]);
+    for (const part of [
+      mail.getByText('Example Lab <agent@example.test>'),
+      mail.locator('iframe'),
+    ]) {
+      await part.scrollIntoViewIfNeeded();
+      await expect(part).toBeInViewport({ ratio: 1 });
+    }
+    expect((await mail.locator('iframe').boundingBox())!.height).toBeGreaterThan(180);
+    const wider = await mail.evaluate((box) => box.scrollWidth - box.clientWidth);
+    expect(wider).toBe(0);
   });
 }
 

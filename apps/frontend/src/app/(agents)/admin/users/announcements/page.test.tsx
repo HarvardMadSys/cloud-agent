@@ -22,6 +22,13 @@ vi.mock('@/lib/api/accountAdmin', async (importOriginal) => ({
 // The list says local times, and these tests read it in New York.
 inTimeZone('America/New_York');
 const NOON = '2020-12-10T12:00:00Z';
+const EVERYONE: MailEntry['target_admissions'] = [
+  'approved',
+  'pending',
+  'not_applied',
+  'rejected',
+  'revoked',
+];
 
 function entry(overrides: Partial<MailEntry> = {}): MailEntry {
   return {
@@ -104,7 +111,7 @@ describe('the list of announcements', () => {
         target_statuses: ['active', 'suspended'],
       }),
       about('failed', {
-        target_admissions: ['approved', 'pending', 'not_applied', 'rejected', 'revoked'],
+        target_admissions: EVERYONE,
         target_statuses: ['suspended'],
       }),
       about('cancelled'),
@@ -126,14 +133,21 @@ describe('the list of announcements', () => {
   });
 
   it.each<[string, MailEntry['target_admissions'], MailEntry['target_statuses']]>([
+    ['Withdrawn users', ['revoked'], ['active']],
+    ['Withdrawn users (active and suspended)', ['revoked'], ['active', 'suspended']],
+    // Not "Suspended users": one who was waiting or declined does not get it.
+    ['Suspended users who had access', ['revoked'], ['suspended']],
     ['Approved and withdrawn users', ['approved', 'revoked'], ['active']],
-    // Whose access went as they were suspended.
-    ['Suspended users', ['revoked'], ['suspended']],
-    ['Withdrawn and suspended users', ['revoked'], ['active', 'suspended']],
-    ['Approved, withdrawn, and suspended users', ['revoked', 'approved'], ['active', 'suspended']],
-    ['Waiting and suspended users (suspended)', ['pending', 'revoked'], ['suspended']],
-    ['Waiting users (suspended)', ['pending'], ['suspended']],
-  ])('uses the words of the list of people for its audience: %s', async (words, access, states) => {
+    ['Approved and withdrawn users (suspended)', ['approved', 'revoked'], ['suspended']],
+    [
+      'Approved and withdrawn users (active and suspended)',
+      ['revoked', 'approved'],
+      ['active', 'suspended'],
+    ],
+    ['Everyone', EVERYONE, ['active']],
+    ['Everyone (suspended)', EVERYONE, ['suspended']],
+    ['Everyone (active and suspended)', EVERYONE, ['active', 'suspended']],
+  ])('says whom it reaches: %s', async (words, access, states) => {
     answer([entry({ subject: 'About it', target_admissions: access, target_statuses: states })]);
     render(<AnnouncementsPage />);
     expect(cell(await rowOf('About it'), 1)).toHaveTextContent(`${words}, 1`);

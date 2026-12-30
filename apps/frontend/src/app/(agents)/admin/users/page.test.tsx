@@ -421,6 +421,25 @@ describe('the views and filters', () => {
     await address('?status=rejected');
   });
 
+  it('forget with Clear the state from before Withdrawn', async () => {
+    at('?state=suspended&team=team-lab&q=lead');
+    const { rerender } = render(<PeoplePage />);
+    const panel = await openFilters();
+    const status = panel.getByRole('combobox', { name: 'Access' });
+    const state = () => new URLSearchParams(window.location.search).get('state');
+    chooseOption(status, 'Withdrawn');
+    await waitFor(() => expect(state()).toBe('active'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
+    await waitFor(() => expect(window.location.search).toBe(''));
+    // A link to Withdrawn did not choose it over another state.
+    at('?status=revoked&state=active');
+    rerender(<PeoplePage />);
+    await waitFor(() => expect(status).toHaveTextContent('Withdrawn'));
+    chooseOption(status, 'All accounts');
+    await waitFor(() => expect(status).toHaveTextContent('All accounts'));
+    await waitFor(() => expect(state()).toBeNull());
+  });
+
   it('reach every status with every state, each leaving the other', async () => {
     render(<PeoplePage />);
     const panel = await openFilters();

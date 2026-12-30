@@ -385,6 +385,7 @@ export const accountAdminEn = english({
   'adminAccounts.mail.whatPeople': 'people',
   'adminAccounts.mail.everyone': 'Everyone',
   'adminAccounts.mail.audience': '{access} users',
+  'adminAccounts.mail.audienceHadAccess': 'Suspended users who had access',
   'adminAccounts.mail.audienceAccounts': '{who} ({accounts})',
   'adminAccounts.mail.toCount': '{who}, {count}',
   'adminAccounts.mail.sentAt': 'Sent',
