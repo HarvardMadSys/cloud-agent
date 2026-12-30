@@ -9,8 +9,10 @@ from __future__ import annotations
 import ast
 import inspect
 import re
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -72,7 +74,7 @@ def _map_keys(name: str) -> set[str]:
     return set(re.findall(r"^  (\w+):", block.group(1), re.M))
 
 
-def _found(pattern: str, *functions: object) -> set[str]:
+def _found(pattern: str, *functions: ModuleType | Callable[..., object]) -> set[str]:
     codes = {code for one in functions for code in re.findall(pattern, inspect.getsource(one))}
     assert codes, pattern
     return codes
