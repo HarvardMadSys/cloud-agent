@@ -29,7 +29,7 @@ async def test_the_move_does_not_wait_for_the_other_server_to_be_updated(
     """The sandboxes are in their checkpoints before the lease ends, and restored after it."""
     repo = host_pool_store.compute_resources
     allocation_id, _, _ = await resource(host_pool_store, hosts, name="leaving")
-    await _archives_on(hosts)
+    await _archives_on(host_pool_store)
     await _applies(hosts, "leaving", _CAPTURES)
     await _applies(hosts, "target", _RESTORES, register=True)
     await host_pool_db.execute(f"UPDATE agent_runner_hosts SET {other} WHERE host = 'target'")

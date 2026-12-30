@@ -299,6 +299,17 @@ def test_every_refused_setting_is_named_with_its_message(client, monkeypatch) ->
     assert secret not in answer.text
 
 
+@pytest.mark.parametrize(
+    "changes", [{"agent_timeout_s": 59}, {"no_such_setting": 1}, {"terminal_max_sessions": True}]
+)
+def test_a_setting_of_every_server_outside_its_bounds_is_refused(client, changes) -> None:
+    servers = {"document": "servers", "reviewed_revision": 0, "changes": changes}
+    answer = client.put(URL, json={"documents": [servers]})
+    assert answer.status_code == 422
+    refused = answer.json()["detail"]["error"]["settings"]
+    assert [(one["document"], one["key"]) for one in refused] == [("servers", *changes)]
+
+
 def test_a_conflict_says_the_value_who_and_when(client, repository) -> None:
     at = datetime(2026, 12, 20, 16, 11, tzinfo=UTC)
     repository.raises = ConfigurationChanged(
