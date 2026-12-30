@@ -5808,6 +5808,8 @@ export interface ApiSchemas {
     at?: string | null;
     by?: ApiSchemas['AdminAuditActor'] | null;
     document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling' | 'lease';
+    /** Of a value without a record: where changes of this setting are recorded that its history does not have. */
+    elsewhere?: string | null;
     /** Why previous cannot be saved again. null when it can. */
     final?: string | null;
     /** The server, for the document server. In a history also that of a lease, where the record names one. */

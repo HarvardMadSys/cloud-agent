@@ -77,6 +77,10 @@ PAGE = SettingsPage(
                     comma_separated=True,
                     entries="domain",
                     when_empty="The list is empty, so everyone who signs up gets access at once.",
+                    recorded_elsewhere=(
+                        "A domain added or removed on the former page Sign-up rules has a record of "
+                        "its own in the audit log."
+                    ),
                     saved_as=checked_domains,
                     maximum_length=_DOMAINS_LENGTH,
                     # Without its entries the list would be empty, which approves every account.

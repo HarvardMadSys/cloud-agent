@@ -32867,6 +32867,18 @@
             "title": "Document",
             "type": "string"
           },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a value without a record: where changes of this setting are recorded that its history does not have.",
+            "title": "Elsewhere"
+          },
           "final": {
             "anyOf": [
               {

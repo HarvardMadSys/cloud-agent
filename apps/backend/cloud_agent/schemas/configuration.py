@@ -307,6 +307,11 @@ class SettingChange(DocumentPlace, RecordedSetting):
         "last record says another value: its record was lost, or it came with an update or from "
         "the site files.",
     )
+    elsewhere: str | None = Field(
+        None,
+        description="Of a value without a record: where changes of this setting are recorded that "
+        "its history does not have.",
+    )
     in_use: bool | None = Field(
         None,
         description="Whether it is the value now. Only the history of one setting says so.",

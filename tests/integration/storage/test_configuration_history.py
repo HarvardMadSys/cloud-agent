@@ -147,6 +147,28 @@ async def test_a_value_without_a_record_is_not_given_to_who_saved_the_last_one(t
     ]
 
 
+async def test_a_domain_added_by_the_release_before_says_where_its_record_is(trail):
+    """That release writes the table, and a record that no setting is named in."""
+    domains = "accounts.signup_domains"
+
+    async def added(domain: str) -> list[tuple[Any, ...]]:
+        await trail.db.execute(
+            "INSERT INTO agent_local_signup_domains (domain, is_wildcard, created_by) "
+            "VALUES ($1, FALSE, 'admin:ben')",
+            domain,
+        )
+        changes = (await trail.ask(document="application", key=domains))["changes"]
+        return [(one["value"], one["origin"], bool(one["elsewhere"])) for one in changes]
+
+    assert await added("lab.edu") == [("lab.edu", "earlier", True)]
+    await trail.save("application", {domains: "a.edu"})
+    assert await added("b.edu") == [
+        ("a.edu, b.edu", "unrecorded", True),
+        ("a.edu", "save", False),
+        ("lab.edu", "earlier", True),
+    ]
+
+
 async def test_a_secret_says_that_it_was_set_replaced_or_removed_and_no_more(trail):
     answers = []
     for value in ("first-value", "second-value", None):

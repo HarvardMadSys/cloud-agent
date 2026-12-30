@@ -121,6 +121,8 @@ class Setting:
     entries: Literal["domain"] | None = None
     #: What an empty text means where the administrator should be warned of it.
     when_empty: str = ""
+    #: Where its changes are recorded that its history has no record of, in a sentence.
+    recorded_elsewhere: str = ""
     #: A text of several lines.
     multiline: bool = False
     secret: bool = False
