@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.provider_address import provider_address
-from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_accounts import CLOUDLAB_ADDRESS, account_of
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
@@ -20,26 +19,25 @@ if TYPE_CHECKING:
     from collections.abc import Collection
 
 
-class ConnectionsMixin(ComputeRepositoryBase, ComputeResourceRepository):
+class ConnectionsMixin(ComputeRepositoryBase):
     """Provider connections."""
 
-    @override
     async def list_connections(self) -> list[dict[str, Any]]:
+        """Return metadata only; ciphertext is restricted to trusted get_connection."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch("""SELECT id,name,provider_id,configuration,masked_summary,
                 status,entered_for,revision,observed_at,created_at,updated_at
                 FROM agent_compute_connections ORDER BY created_at""")
         return [account_of(_row(row)) for row in rows]
 
-    @override
     async def get_connection(self, connection_id: str) -> dict[str, Any] | None:
+        """Read the trusted connection record, including encrypted secret material."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT * FROM agent_compute_connections WHERE id=$1", connection_id
             )
         return None if row is None else account_of(_row(row))
 
-    @override
     async def save_connection(
         self,
         *,
@@ -53,6 +51,12 @@ class ConnectionsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         entered: bool = False,
         expected_revision: int | None = None,
     ) -> dict[str, Any]:
+        """Create or compare-and-swap encrypted connection metadata.
+
+        ``entered`` says that the credential was entered with this save. It is then for the saved
+        address, where the provider's address is a setting. ``status`` None leaves what the
+        provider last said.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             if expected_revision is not None and await conn.fetchval(
@@ -120,8 +124,12 @@ class ConnectionsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 raise StorageConflict(ConflictCode.REVISION_CONFLICT)
             return account_of(_row(row), address=address)
 
-    @override
     async def accounts_to_report(self, connection_ids: Collection[str]) -> list[dict[str, Any]]:
+        """The ``id`` and ``name`` of those that need their token for ``address``.
+
+        Each is listed until :meth:`account_reported`, and again after its token was for the
+        present address.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             address = provider_address(await saved_setting(conn, CLOUDLAB_ADDRESS))
             if not address:
@@ -145,8 +153,8 @@ class ConnectionsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     )
             return waiting
 
-    @override
     async def account_reported(self, *, connection_id: str, address: str) -> None:
+        """Keep that administrators were told that the account needs its token for ``address``."""
         async with self._pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_compute_connections SET reported_address=$2 WHERE id=$1",
@@ -154,8 +162,19 @@ class ConnectionsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 address,
             )
 
-    @override
     async def remove_connection(self, *, connection_id: str, expected_revision: int) -> None:
+        """Delete an account or SSH key nothing names, and its encrypted credential with it.
+
+        A server names its accounts until its records are removed, whether or
+        not it has ended, and the autoscaling policy names its account
+        whether or not it is enabled. Either keeps the account. The fence is
+        the one new servers and autoscaling changes take to name an account.
+        Server setup's saved request names the control-plane machine's SSH key,
+        which a setup that has not finished needs to resume; that keeps the
+        key too, and so does naming it as the SSH key every server signs in
+        with. Saving either takes the runner policy exclusively, so it waits
+        for this check, and this check for it.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             revision = await conn.fetchval(
@@ -190,12 +209,24 @@ class ConnectionsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 raise StorageConflict(ConflictCode.DEFAULTS_CONNECTION_IN_USE)
             await conn.execute("DELETE FROM agent_compute_connections WHERE id=$1", connection_id)
 
-    @override
     async def reject_connection(self, *, connection_id: str, revision: int) -> bool:
+        """Record that the provider refused the credential saved at ``revision``.
+
+        This is an observation, not an edit, so the revision stays: an
+        administrator already replacing the credential saves without a
+        conflict, and a credential saved since (a newer revision) is never
+        marked by its predecessor's failure.
+        """
         return await self._mark(connection_id, revision, rejected=True)
 
-    @override
     async def accept_connection(self, *, connection_id: str, revision: int) -> bool:
+        """Record that the provider accepted the rejected credential saved at ``revision``.
+
+        The refusal was passing (during a portal outage, for example), so the
+        account is verified again. Like a refusal this keeps the revision, and
+        only a rejected credential changes: an unverified one still waits for
+        its own check.
+        """
         return await self._mark(connection_id, revision, rejected=False)
 
     async def _mark(self, connection_id: str, revision: int, *, rejected: bool) -> bool:

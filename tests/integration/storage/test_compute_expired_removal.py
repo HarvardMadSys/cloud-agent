@@ -28,12 +28,14 @@ def _reconciler(store, hosts) -> ComputeReconciler:
     """The reconciler over the real store, with no provider to ask and nothing to deploy."""
     repo = store.compute_resources
     commands = ComputeCommands(
-        repository=repo,
+        store=partial_storage(compute_resources=repo),
         registry=ComputeProviderRegistry([]),
         secrets=ComputeSecretStore(repo, key="x" * 32),
     )
     return ComputeReconciler(
-        commands=commands, store=partial_storage(host_pool=hosts), bootstrap=SimpleNamespace()
+        commands=commands,
+        store=partial_storage(compute_resources=repo, host_pool=hosts),
+        bootstrap=SimpleNamespace(),
     )
 
 
