@@ -69,6 +69,10 @@ export const accountParityEn = english({
   'setup.siteSkip': 'Skip for now',
   'setup.siteRetry': 'Read the saved settings again',
   'setup.siteLoading': 'Reading the saved settings…',
+  'setup.siteChanged': '{who} saved {address} meanwhile. Save again to replace it with yours.',
+  'setup.siteRemoved': '{who} removed the saved address meanwhile. Save again to use yours.',
+  'setup.siteSomebody': 'Somebody else',
+  'setup.siteUseSaved': 'Use the saved address',
 
   'security.back': 'Back',
   'security.administrator': 'Administrator',

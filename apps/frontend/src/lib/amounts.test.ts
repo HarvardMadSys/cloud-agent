@@ -11,10 +11,11 @@ describe('amounts', () => {
     [86_400 * 14, 'seconds', '14 days'],
     [14, 'days', '14 days'],
     [90, 'minutes', '90 minutes'],
-    [8192, 'MiB', '8 GB'],
-    [1024 ** 2, 'MiB', '1 TB'],
-    [1536, 'MiB', '1,536 MB'],
-    [5 * 1024 ** 2, 'bytes', '5 MB'],
+    [8192, 'MiB', '8 GiB'],
+    [1024 ** 2, 'MiB', '1 TiB'],
+    [1536, 'MiB', '1,536 MiB'],
+    [5 * 1024 ** 2, 'bytes', '5 MiB'],
+    [64, 'KiB', '64 KiB'],
     [1, 'bytes', '1 byte'],
     [4000, 'millicores', '4 cores'],
     [500, 'millicores', '0.5 cores'],
@@ -30,7 +31,7 @@ describe('amounts', () => {
 
   it('offers no size smaller than the stored one', () => {
     expect(amountSizes('minutes').map(({ name }) => name)).toEqual(['minutes', 'hours', 'days']);
-    expect(amountSizes('MiB').map(({ name }) => name)).toEqual(['MB', 'GB', 'TB']);
+    expect(amountSizes('MiB').map(({ name }) => name)).toEqual(['MiB', 'GiB', 'TiB']);
     expect(amountSizes('count')).toEqual([]);
     expect(amountSizes('port')).toEqual([]);
   });
