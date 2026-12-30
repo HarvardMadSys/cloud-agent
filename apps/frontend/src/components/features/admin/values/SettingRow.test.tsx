@@ -325,6 +325,16 @@ describe('the notes of a setting', () => {
     }
   });
 
+  it('say what a server still uses until it has taken up the value', async () => {
+    const memory = field('memory', 'number', { label: 'Memory', unit: 'MiB', default: 4096 });
+    row(memory, { value: 8192, inUse: 4096 });
+    const notes = await about('Memory');
+    expect(within(notes).getByText('In use now').nextSibling).toHaveTextContent('4 GB');
+    cleanup();
+    row(memory, { value: 8192 });
+    expect(within(await about('Memory')).queryByText('In use now')).not.toBeInTheDocument();
+  });
+
   it('offer the default, a link and nothing that does not work', async () => {
     const turns = field('turns', 'number', { label: 'Running turns', default: 4 });
     const said = row(turns, { value: 6, link: 'https://agent.example.org/admin/settings#one' });

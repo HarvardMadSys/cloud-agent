@@ -8,7 +8,7 @@ import { useAction } from '@/lib/useAction';
 
 import { questionAt, type Question } from './conflicts';
 import { focusAfterToast } from './focusSetting';
-import { sayItIsSaved, sayWithWarning } from './savedMessage';
+import { sayWithWarning } from './saveWarning';
 import type {
   Change,
   Conflict,
@@ -25,8 +25,10 @@ import { useValueWords } from './valueWords';
 import {
   ANSWER_LOST,
   idOf,
+  inOneDocument,
   isChange,
   isShared,
+  refOf,
   refusalOf,
   saidInRow,
   sameValue,
@@ -36,6 +38,8 @@ import {
 
 /** What an administrator has entered and not saved. */
 interface Draft {
+  /** The setting as it was then, for when it is gone. */
+  field: SettingField;
   /** What was saved when they entered it. */
   from: SettingValue;
   /** Null for the default. A number that is none yet is NaN. */
@@ -63,7 +67,7 @@ export interface Unsaved {
   destinations: { field: SettingField; value: SettingValue }[];
 }
 
-/** An unsaved change that no save holds, since its setting cannot be changed any more. */
+/** An unsaved change that no save holds: its setting is gone, or cannot be changed any more. */
 export interface LeftOut {
   id: string;
   field: SettingField;
@@ -82,6 +86,8 @@ export interface ValueEditorOptions {
   applies?: (field: SettingField, valueOf: ValueReader) => boolean;
   /** The setting that keeps one from applying. */
   governor?: (field: SettingField, valueOf: ValueReader) => SettingField | null;
+  /** Why a setting that was changed is not in `fields` any more, as a sentence. */
+  whyGone?: (field: SettingField) => string | undefined;
   /** Refusals by a rule between settings, by the `idOf` the setting to correct. */
   check?: (changes: Change[]) => Record<string, string>;
   /** Reads again what is saved for a setting, for the page too. */
@@ -109,7 +115,7 @@ const brokenOf = (refusals: Refusal[], { fields, savedOf }: ValueEditorOptions) 
 /** The change that a refusal of `named`, which is not in the review, is about. */
 function otherHalf(named: Refusal, unsaved: Unsaved[], fields: readonly SettingField[]) {
   const about = fields.find((field) => idOf(field) === idOf(named));
-  const near = unsaved.filter(({ change }) => change.document === named.document);
+  const near = unsaved.filter(({ change }) => inOneDocument(change, named));
   return (
     // A saved secret is refused because of where it would be sent now.
     near.find(({ change }) => about?.sentTo?.includes(change.key)) ??
@@ -130,6 +136,15 @@ interface LostSave {
 /** A save that has not appeared by then is not coming. */
 const LOST_MS = 120_000;
 
+/**
+ * The new values are read before a save has ended: until then the review shows what was `sent`, and
+ * the bar has none of it.
+ */
+const shownWhile = (sent: Unsaved[] | null | false, waiting: Unsaved[], leftOut: LeftOut[]) =>
+  sent
+    ? { unsaved: sent, leftOut: leftOut.filter(({ id }) => !sent.some((one) => one.id === id)) }
+    : { unsaved: waiting, leftOut };
+
 /** Whether this is the field of a secret that is open and still empty. */
 const isOpened = (field: SettingField, draft: SettingValue | null) =>
   field.kind === 'secret' && draft === '';
@@ -142,7 +157,7 @@ const DISCARDED = 'settings-discarded';
  * editor is on screen, whichever part of it is shown.
  */
 export function useValueEditor(options: ValueEditorOptions) {
-  const { fields, savedOf, save, applies, governor, check } = options;
+  const { fields, savedOf, save, applies, governor, whyGone, check } = options;
   const words = useValueWords();
   const [drafts, setDrafts] = useState<Drafts>({});
   /** What the last save said about single values, until each is answered. */
@@ -152,10 +167,7 @@ export function useValueEditor(options: ValueEditorOptions) {
   const [lost, setLost] = useState<LostSave | null>(null);
   const sending = useAction();
   const sentNow = useRef<Unsaved[] | null>(null);
-  const latest = useRef<{ options: ValueEditorOptions; unsaved: Unsaved[] }>({
-    options,
-    unsaved: [],
-  });
+  const latest = useRef({ options, unsaved: [] as Unsaved[], onlyLeftOut: false });
 
   // A draft that is saved has done its work, whoever saved it. Kept, it would come back as a change
   // once somebody saves another value, with a revision at which the server sees no conflict.
@@ -191,13 +203,12 @@ export function useValueEditor(options: ValueEditorOptions) {
     if (!draft || field.readOnly !== undefined) return [];
     const saved = savedOf(field);
     if (!isChange(field, saved, draft.to)) return [];
-    const { document, host, key } = field;
     const savedAt = (place: ValueRef) => {
       const one = known.get(idOf(place));
       return one && savedOf(one);
     };
     const destinations = (draft.to === null ? [] : (field.sentTo ?? [])).flatMap((place) => {
-      const one = known.get(idOf({ document, host, key: place }));
+      const one = known.get(idOf({ ...refOf(field), key: place }));
       return one ? [{ field: one, value: valueOf(one) ?? one.default }] : [];
     });
     // Every server has got meanwhile what I entered for this one: there is nothing to ask.
@@ -207,14 +218,17 @@ export function useValueEditor(options: ValueEditorOptions) {
         id,
         field,
         saved,
-        change: { document, ...(host ? { host } : {}), key, ...draft },
+        change: { ...refOf(field), from: draft.from, to: draft.to, revision: draft.revision },
         after: draft.to ?? valueWithout(field, saved),
         conflict: questionAt(field, from, saved, conflicts[id], savedAt),
         destinations,
       },
     ];
   });
-  const leftOut = fields.flatMap((field): LeftOut[] => {
+  const gone = Object.entries(drafts)
+    .filter(([id, { field, to }]) => !known.has(id) && !isOpened(field, to))
+    .map(([id, { field }]) => ({ id, field, why: whyGone?.(field) ?? words.noLongerApplies }));
+  const idle = fields.flatMap((field): LeftOut[] => {
     const id = idOf(field);
     const draft = drafts[id];
     if (!draft || !isChange(field, savedOf(field), draft.to)) return [];
@@ -236,9 +250,10 @@ export function useValueEditor(options: ValueEditorOptions) {
     const at = otherHalf(refusal, waiting, fields);
     if (at) at.refusal ??= refusal.message;
   }
-  // The new values are read before the save has ended: until then the review shows what was sent.
-  const unsaved = sending.busy && sentNow.current ? sentNow.current : waiting;
-  latest.current = { options, unsaved };
+  const notSaved = [...idle, ...gone];
+  const { unsaved, leftOut } = shownWhile(sending.busy && sentNow.current, waiting, notSaved);
+  const onlyLeftOut = !waiting.length && notSaved.length > 0;
+  latest.current = { options, unsaved, onlyLeftOut };
 
   /** Every setting a rule refuses, one that is not changed itself included. */
   const refusalAt = (field: SettingField): string | undefined => {
@@ -301,7 +316,7 @@ export function useValueEditor(options: ValueEditorOptions) {
         // One that somebody else has saved meanwhile is no change, and this starts from theirs.
         const goesOn = draft && (field.kind === 'secret' || isNew(draft.to));
         const { from, revision } = goesOn ? draft : { from: saved.value, revision: saved.revision };
-        return { ...all, [id]: { from, to, revision } };
+        return { ...all, [id]: { field, from, to, revision } };
       });
       answered(id);
     },
@@ -316,7 +331,7 @@ export function useValueEditor(options: ValueEditorOptions) {
     (field: SettingField) => {
       const id = idOf(field);
       const { value, revision } = latest.current.options.savedOf(field);
-      setDrafts((all) => ({ ...all, [id]: { from: value, to: value, revision } }));
+      setDrafts((all) => ({ ...all, [id]: { field, from: value, to: value, revision } }));
       answered(id);
     },
     [answered],
@@ -350,9 +365,8 @@ export function useValueEditor(options: ValueEditorOptions) {
     const now = await readAgain(field).catch(() => null);
     const shownValue = conflict.value ?? valueWithout(field, now ?? { value: field.default });
     if (!now || sameValue(now.value, shownValue)) return true;
-    const { document, host, key } = change;
     const { value, revision } = now;
-    setConflicts((all) => ({ ...all, [id]: { document, host, key, value, revision } }));
+    setConflicts((all) => ({ ...all, [id]: { ...refOf(change), value, revision } }));
     return false;
   };
 
@@ -416,8 +430,13 @@ export function useValueEditor(options: ValueEditorOptions) {
           ),
         ),
       );
-      if (warning === undefined) sayItIsSaved(sent, saved, latest.current.options.save, words);
-      else sayWithWarning(warning);
+      if (warning !== undefined) {
+        sayWithWarning(warning);
+        return;
+      }
+      const { save: send } = latest.current.options;
+      // It is there: the review, which every save starts from, came with it.
+      void import('./savedMessage').then((said) => said.sayItIsSaved(sent, saved, send, words));
     },
     [words],
   );
@@ -457,6 +476,8 @@ export function useValueEditor(options: ValueEditorOptions) {
       );
       if ('failed' in outcome) {
         if (outcome.look) setLost({ sent, look: outcome.look, until: Date.now() + LOST_MS });
+        // The review closes with the last change that can be saved.
+        if (latest.current.onlyLeftOut) sayWithWarning(outcome.failed);
         throw new Error(outcome.failed);
       }
       if ('conflicts' in outcome) setConflicts(byId(outcome.conflicts));

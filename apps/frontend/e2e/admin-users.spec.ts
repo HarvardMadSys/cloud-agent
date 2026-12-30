@@ -590,9 +590,11 @@ test.describe('on a phone', () => {
     await asAdministrator(page, []);
     await page.goto('/admin/users?status=pending');
     await expect(page.getByRole('table')).toBeVisible();
-    // The label around a tick box is what a finger hits.
+    // The label around a tick box is what a finger hits. By its role, since the outline that fades
+    // over the list has the same head.
     for (const name of ['Select all', 'Select applicant@example.test']) {
-      const box = (await page.locator('label', { has: page.getByLabel(name) }).boundingBox())!;
+      const tick = page.getByRole('checkbox', { name });
+      const box = (await tick.locator('xpath=ancestor::label').boundingBox())!;
       expect(box.width, name).toBeGreaterThanOrEqual(44);
       expect(box.height, name).toBeGreaterThanOrEqual(44);
     }

@@ -10,6 +10,7 @@ import { onDemand, useLoadWhen, type Waiting } from '@/lib/onDemand';
 
 import { focusSetting } from './focusSetting';
 import { SaveBar } from './SaveBar';
+import type { Change } from './types';
 import { useLeaveGuard } from './useLeaveGuard';
 import type { ValueEditor } from './useValueEditor';
 import type { ConsequenceCounts } from './ValueReview';
@@ -32,7 +33,11 @@ function ReviewWaiting({ onClose, waiting }: { onClose: () => void; waiting: Wai
 }
 
 const ValueReview = onDemand(
-  () => import('./ValueReview').then((module) => module.ValueReview),
+  () =>
+    // With what says that it is saved, so that no save waits for that or goes without Undo.
+    Promise.all([import('./ValueReview'), import('./savedMessage')]).then(
+      ([module]) => module.ValueReview,
+    ),
   ({ editor }, waiting) => <ReviewWaiting onClose={editor.closeReview} waiting={waiting} />,
 );
 
@@ -107,15 +112,21 @@ export function ValueEditing({
   editor,
   counts,
   takesNote = false,
+  remark,
   inside,
+  onNoneShown,
 }: {
   editor: ValueEditor;
   /** How the consequences that name a count are counted. */
   counts?: ConsequenceCounts;
   /** Whether the save keeps a note with the change. */
   takesNote?: boolean;
+  /** What the review says of these changes together. */
+  remark?: (changes: Change[]) => string | null;
   /** Which other addresses this editor is on, so that a move to one leaves nothing behind. */
   inside?: (pathname: string) => boolean;
+  /** Takes the focus from the bar where none of the settings that were changed is shown. */
+  onNoneShown?: () => void;
 }) {
   const { unsaved, leftOut, blockedWhy } = editor;
   const { list } = useValueWords();
@@ -123,10 +134,12 @@ export function ValueEditing({
   useLoadWhen(count > 0, ValueReview);
   useReviewKey(count > 0, editor.review);
   const { leave, stay } = useLeaveGuard(count + leftOut.length > 0, inside);
-  const first = useRef<string>();
-  if (count) first.current = unsaved[0].id;
-  /** The first control that was changed, where its row is in view. */
-  const focusRow = () => focusSetting(first.current ?? '');
+  const changed = useRef<string[]>([]);
+  if (count) changed.current = unsaved.map(({ id }) => id);
+  /** To the first setting that was changed and is shown. */
+  const focusRow = () => {
+    if (!changed.current.some(focusSetting)) onNoneShown?.();
+  };
   return (
     <>
       <SaveBar
@@ -139,7 +152,12 @@ export function ValueEditing({
         onDown={focusRow}
       />
       {editor.reviewing ? (
-        <ValueReview editor={editor} counts={counts} takesNote={takesNote} />
+        <ValueReview
+          editor={editor}
+          counts={counts}
+          takesNote={takesNote}
+          remark={remark?.(unsaved.map(({ change }) => change))}
+        />
       ) : null}
       {leave ? <LeaveQuestion editor={editor} onStay={stay} onLeave={leave} /> : null}
     </>

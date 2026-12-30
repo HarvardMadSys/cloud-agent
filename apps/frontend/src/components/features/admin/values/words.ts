@@ -7,7 +7,20 @@ import { countOf, ENGLISH_VALUE_WORDS, type ValueWords } from './valueWords';
 export { countOf };
 
 /** One name for a value among all documents. */
-export const idOf = ({ document, host, key }: ValueRef) => [document, host ?? '', key].join('/');
+export const idOf = ({ document, host, allocation, key }: ValueRef) =>
+  [document, host ?? allocation ?? '', key].join('/');
+
+/** What names a value, without what else is known of it. */
+export const refOf = ({ document, host, allocation, key }: ValueRef): ValueRef => ({
+  document,
+  ...(host ? { host } : {}),
+  ...(allocation ? { allocation } : {}),
+  key,
+});
+
+/** Whether both are stored together: two servers have a document each. */
+export const inOneDocument = (one: Omit<ValueRef, 'key'>, other: Omit<ValueRef, 'key'>) =>
+  idOf({ ...one, key: '' }) === idOf({ ...other, key: '' });
 
 export function sameValue(first: SettingValue, second: SettingValue): boolean {
   if (Array.isArray(first) && Array.isArray(second)) {
