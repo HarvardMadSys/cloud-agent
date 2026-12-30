@@ -10,6 +10,7 @@ import {
   openWorkspace,
   taskActions,
 } from './fixture';
+import { STEPS } from './lookSteps';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 import { routeOwnerUsage } from './usageFixtures';
@@ -210,6 +211,79 @@ test('goes from a step to the trajectory, and from there to the chat', async ({ 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Source conversation');
   await expect(taskActions(page)).toBeFocused();
   expect(path(page)).toBe('/source');
+});
+
+test('closes a note in a step’s details, and stays on the step that was chosen last', async ({
+  page,
+  request,
+}) => {
+  // A measured time has a note on how it was measured.
+  const spans = STEPS.spans.map((span) => ({ ...span, clock: 'exact' }));
+  await configure(request, { attempts: [{ ...STEPS, spans }] });
+  await openTask(page);
+  await openView(page, 'trajectory');
+  await page
+    .locator('[data-side-pane="view"] [data-list-row]')
+    .filter({ hasText: 'None left' })
+    .first()
+    .tap();
+  const inspector = page.locator('#job-inspector-pane');
+  const title = inspector.getByRole('heading', { level: 2 });
+  const note = page.getByRole('dialog', { name: 'About Timing source' });
+  const openNote = async () => {
+    await inspector.getByRole('tab', { name: 'Timing' }).tap();
+    await inspector.getByRole('button', { name: 'About Timing source' }).tap();
+    await expect(note).toBeVisible();
+  };
+  await expect(title).toHaveText('Agent');
+  const hash = () => new URL(page.url()).hash;
+  const agent = hash();
+  await openNote();
+  await title.tap();
+  await expect(note).toBeHidden();
+
+  await inspector.getByRole('tab', { name: 'Summary' }).tap();
+  await inspector.getByRole('button', { name: /Grep/ }).tap();
+  await expect(title).toHaveText('Grep');
+  const grep = hash();
+  expect(grep).not.toBe(agent);
+  await openNote();
+  await page.goBack();
+  await expect(note).toBeHidden();
+  await settled(page.locator('body'));
+  await expect(title).toHaveText('Grep');
+  expect(hash()).toBe(grep);
+
+  await page.goBack();
+  await expect(inspector).toBeHidden();
+  expect(hash()).toBe('');
+});
+
+test('spends one press on all that was closed in a new tab, which has no page before', async ({
+  page,
+}) => {
+  await page.goto('/source');
+  await expect(messageBox(page)).toBeVisible();
+  const opened = page.waitForEvent('popup');
+  await page.evaluate(() => void window.open('/', '_blank'));
+  const tab = await opened;
+  await expect(tab.locator('#new-task-prompt')).toBeVisible();
+  expect(await tab.evaluate(() => window.history.length)).toBe(1);
+  await openList(tab);
+  await settled(tab.locator('body'));
+  await list(tab)
+    .getByRole('button', { name: /^Account menu/ })
+    .tap();
+  await tab.getByRole('menuitem', { name: 'Appearance' }).tap();
+  await expect(tab.getByRole('menu', { name: 'Appearance' })).toBeVisible();
+  // Both menus, and then the list.
+  await tab.touchscreen.tap(385, 300);
+  await expect(tab.getByRole('menu')).toHaveCount(0);
+  if (await list(tab).isVisible()) await tab.touchscreen.tap(385, 300);
+  await expect(list(tab)).toBeHidden();
+  await tab.evaluate(() => window.history.back());
+  await expect.poll(() => tab.evaluate(() => window.history.state.openOver.depth)).toBe(0);
+  expect(path(tab)).toBe('/');
 });
 
 test('does not go back to a task archived from the task list', async ({ page }) => {

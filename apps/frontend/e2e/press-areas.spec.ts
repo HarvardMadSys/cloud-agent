@@ -129,16 +129,23 @@ test.describe('signed out, with a finger', () => {
   });
 
   for (const locale of ['en', 'zh-CN'])
-    for (const [path, provider] of [
-      ['/login', true],
-      ['/signup', true],
-      ['/forgot-password', false],
-      ['/verify-email', false],
+    for (const [path, extra] of [
+      ['/login', 'provider'],
+      ['/login', 'phone'],
+      ['/signup', 'provider'],
+      ['/forgot-password', null],
+      ['/verify-email', null],
     ] as const)
-      test(`each way on from ${path} is 44px and covers nothing (${locale})`, async ({ page }) => {
+      test(`each way on from ${path}${extra ? ` with a ${extra}` : ''} is 44px and covers nothing (${locale})`, async ({
+        page,
+      }) => {
         await page.addInitScript((to) => localStorage.setItem('agents.locale', to), locale);
         const offered = { sign_in_provider: { name: 'Example Identity' } };
-        await routeSignedOut(page, { ...offered, provider_signup_enabled: true });
+        await routeSignedOut(page, {
+          ...offered,
+          provider_signup_enabled: true,
+          phone: { enabled: extra === 'phone', default_country_code: '1' },
+        });
         await page.route('**/api/v1/auth/config', (route) =>
           route.fulfill({ json: { signup_enabled: true, ...offered } }),
         );
@@ -148,8 +155,12 @@ test.describe('signed out, with a finger', () => {
         await page.goto(path);
         const form = page.locator('.account-form');
         await expect(form.getByRole('link').last()).toBeVisible();
-        if (provider)
+        if (extra === 'provider')
           await expect(form.getByRole('button', { name: /Example Identity/ })).toBeVisible();
+        if (extra === 'phone') {
+          await form.getByRole('tab').last().tap();
+          await expect(form.locator('#phone-login')).toBeVisible();
+        }
         await settled(page.locator('body'));
         expect(await small(form)).toEqual([]);
         // The eye stands in its field.

@@ -34,9 +34,10 @@ Whatever opens over a page says so with `useBackCloses(open, close)`
 dialog and every popup with `useTopLayerEscape` does already. Each open thing
 has an entry in the browser's history. One closed in another way leaves its
 entry behind, since taking it out would drop a page that is on its way. The
-next thing to open takes that entry over, and Back goes past it. On a wider
-screen Back closes only what asks for it with `backCloses`, such as the drawer
-with a setting's history.
+next thing to open takes that entry over, and Back goes past it. In a new tab,
+where no page is before this one, one press ends at the page's own entry
+instead, and the next leaves. On a wider screen Back closes only what asks for
+it with `backCloses`, such as the drawer with a setting's history.
 
 A phone is a window up to 639px wide, or one as low as a phone held on its side
 ([`phoneQuery.ts`](../../apps/frontend/src/lib/phoneQuery.ts)). Styles take it

@@ -281,7 +281,7 @@ export function LocalLogin({
             siteKey={options?.turnstile_site_key}
             maxAccounts={options?.max_accounts_per_browser}
           />
-          {canResetPassword && <ForgotPassword />}
+          {canResetPassword && <ForgotPassword alone />}
         </>
       ) : (
         <PasswordLogin

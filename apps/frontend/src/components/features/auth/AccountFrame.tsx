@@ -77,9 +77,11 @@ export function AccountNotice({ error, children }: { error?: boolean; children: 
 export const ACCOUNT_LINK =
   'ui-focus-ring rounded-sm font-medium ui-link [@media(pointer:coarse)]:-mx-2 [@media(pointer:coarse)]:px-2 [@media(pointer:coarse)]:py-[15px]';
 
-/** A link on a line of its own. Under a finger the line is 44px, straight under what is over it. */
-export const ACCOUNT_LINK_LINE =
-  'ui-focus-ring text-sm ui-link [@media(pointer:coarse)]:!mt-0 [@media(pointer:coarse)]:flex [@media(pointer:coarse)]:w-fit [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center';
+/** A link's own line: under a finger it is 44px, straight under what is over it. */
+const FINGER_LINE =
+  '[@media(pointer:coarse)]:!mt-0 [@media(pointer:coarse)]:flex [@media(pointer:coarse)]:w-fit [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center';
+
+export const ACCOUNT_LINK_LINE = `ui-focus-ring text-sm ui-link ${FINGER_LINE}`;
 
 export function BackToLogin() {
   const t = useT();
@@ -90,14 +92,14 @@ export function BackToLogin() {
   );
 }
 
-/** On the line of the password's label. Under a finger it ends where the field starts. */
-export function ForgotPassword() {
+/** On the line of the password's label, where under a finger it ends at the field, or `alone`. */
+export function ForgotPassword({ alone = false }: { alone?: boolean }) {
   const t = useT();
+  const place = alone
+    ? `ui-focus-ring rounded-sm font-medium ui-link ${FINGER_LINE}`
+    : `${ACCOUNT_LINK} [@media(pointer:coarse)]:-mb-1.5 [@media(pointer:coarse)]:-mt-[15px]`;
   return (
-    <Link
-      className={`${ACCOUNT_LINK} text-[13px] [@media(pointer:coarse)]:-mb-1.5 [@media(pointer:coarse)]:-mt-[15px]`}
-      href="/forgot-password"
-    >
+    <Link className={`${place} text-[13px]`} href="/forgot-password">
       {t('account.forgot')}
     </Link>
   );
