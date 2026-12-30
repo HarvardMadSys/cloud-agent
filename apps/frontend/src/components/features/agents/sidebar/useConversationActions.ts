@@ -1,5 +1,5 @@
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useT } from '@/components/providers';
 import { showActionToast, type ActionToastOptions } from '@/components/ui/ActionToast';
@@ -19,9 +19,9 @@ import type { useKnownConversations } from './knownConversations';
 import type { SidebarConversation } from './useConversationList';
 
 /**
- * The toasts of one account's archives. They are drawn outside the sidebar, so
- * they are taken away with it or with the account, and a request answered
- * after that shows none.
+ * The toasts of one account's archives and pins. They are drawn outside the
+ * sidebar, so they are taken away with it or with the account, and a request
+ * answered after that shows none.
  */
 function accountToasts() {
   const ids = new Set<string>();
@@ -43,12 +43,6 @@ function accountToasts() {
   };
 }
 
-/** Why an archive or a pin failed, and the title of its task. */
-interface ActionError {
-  message: Message;
-  subject: string;
-}
-
 /** Whether the control the reader just used was used from the keyboard. */
 function usedKeyboard(): boolean {
   try {
@@ -58,17 +52,19 @@ function usedKeyboard(): boolean {
   }
 }
 
-/** Gives focus to the row beside the focused one, once that one has gone. */
-function focusRowBeside(): () => void {
-  const row = document.activeElement?.closest('[aria-busy]');
+/** Gives focus back to the control in use now or, once its row has gone, to the row beside that. */
+function wayBack(): () => void {
+  const used = document.activeElement as HTMLElement | null;
+  const row = used?.closest('[aria-busy]');
   const links = [row?.nextElementSibling, row?.previousElementSibling].map((beside) =>
     beside?.querySelector('a'),
   );
+  const places = used === document.body ? links : [used, ...links];
   return () => {
-    const link =
-      links.find((candidate) => candidate?.isConnected) ??
+    const place =
+      places.find((candidate) => candidate?.isConnected) ??
       document.querySelector<HTMLElement>('#agents-sidebar a[href="/"]');
-    link?.focus();
+    place?.focus();
   };
 }
 
@@ -100,6 +96,7 @@ function usePageActions(
 /** Archive, pin and delete for the sidebar's rows, over the rows of the render that built them. */
 export function useConversationActions({
   userId,
+  pathname,
   activeKey,
   current,
   results,
@@ -107,9 +104,9 @@ export function useConversationActions({
   reload,
   reloadProjects,
   holdRows,
-  listShown,
 }: {
   userId: string | undefined;
+  pathname: string;
   activeKey: string | null;
   current: SidebarConversation | undefined;
   /** The rows a search found. */
@@ -120,8 +117,6 @@ export function useConversationActions({
   reloadProjects: () => void;
   /** Turns the rows' actions off while they move under a still pointer (`useRowGuard`). */
   holdRows: () => void;
-  /** Whether the reader sees the list, where a failure is said. */
-  listShown: boolean;
 }) {
   const t = useT();
   const router = useRouter();
@@ -129,7 +124,6 @@ export function useConversationActions({
   useEffect(() => toasts.attend(), [toasts]);
   // A row's key is there once for each archive or pin of it that is not answered yet.
   const [busyRows, setBusyRows] = useState<readonly string[]>([]);
-  const [error, setError] = useState<ActionError | null>(null);
   const [pendingDelete, setPendingDelete] = useState<SidebarConversation | null>(null);
   const deletion = useAction((cause) => {
     const code = cause instanceof APIError ? cause.code : undefined;
@@ -141,6 +135,16 @@ export function useConversationActions({
     return reason ? t(reason) : say(t, failure(cause, 'archive.deleteFailed'));
   });
 
+  const page = useRef({ activeKey, pathname });
+  page.current = { activeKey, pathname };
+  /** Leaves the page of a task that has gone, unless the reader left it before the answer. */
+  const leavePage = (key: string) => {
+    const now = page.current;
+    // The lists forget a row as its archive is announced: then the address tells.
+    const stays = now.activeKey === null ? now.pathname === pathname : now.activeKey === key;
+    if (activeKey === key && stays) router.replace('/');
+  };
+
   /** Holds the row until the returned function is called. */
   function markBusy(key: string): () => void {
     setBusyRows((rows) => [...rows, key]);
@@ -150,6 +154,23 @@ export function useConversationActions({
         return rows.filter((_, index) => index !== at);
       });
   }
+  /** Says what was not done to a task, with Retry. */
+  function sayFailed({
+    message,
+    retry,
+    ...notice
+  }: Pick<ActionToastOptions, 'id' | 'subject' | 'takeFocus' | 'returnFocus'> & {
+    message: Message;
+    retry: (keyboard: boolean) => Promise<void>;
+  }) {
+    toasts.show({
+      ...notice,
+      kind: 'error',
+      message: say(t, message),
+      action: { label: t('sidebar.retry'), run: (keyboard) => void retry(keyboard) },
+    });
+  }
+
   // Unarchiving is announced to every list (`agentSessionEvents.ts`), which
   // read again and show the row where it was.
   async function undoArchive(
@@ -162,15 +183,11 @@ export function useConversationActions({
     try {
       await restoreAgentJob(jobId);
     } catch (cause) {
-      toasts.show({
+      sayFailed({
         id: `archived:${key}`,
-        kind: 'error',
-        message: say(t, failure(cause, 'sessionArchive.restoreFailed')),
+        message: failure(cause, 'sessionArchive.restoreFailed'),
         subject,
-        action: {
-          label: t('sidebar.retry'),
-          run: (again) => void undoArchive(key, jobId, subject, returnFocus, again),
-        },
+        retry: (again) => undoArchive(key, jobId, subject, returnFocus, again),
         takeFocus: keyboard,
         returnFocus,
       });
@@ -178,19 +195,20 @@ export function useConversationActions({
   }
   /** `subject`, the task's title, tells the notices of two archives in a row apart. */
   async function archive(key: string, jobId: string, subject: string) {
+    const id = `archived:${key}`;
     const keyboard = usedKeyboard();
-    const returnFocus = focusRowBeside();
+    const returnFocus = wayBack();
     const answered = markBusy(key);
-    setError(null);
+    toast.dismiss(id);
     try {
       await archiveAgentJob(jobId);
       if (!keyboard) holdRows();
       hide(key);
       reload();
       reloadProjects();
-      if (activeKey === key) router.replace('/');
+      leavePage(key);
       toasts.show({
-        id: `archived:${key}`,
+        id,
         message: t('sidebar.taskArchived'),
         subject,
         action: {
@@ -201,19 +219,13 @@ export function useConversationActions({
         returnFocus,
       });
     } catch (cause) {
-      const message = failure(cause, 'sidebar.archiveFailed');
-      if (listShown) setError({ message, subject });
-      else
-        toasts.show({
-          id: `archived:${key}`,
-          kind: 'error',
-          message: say(t, message),
-          subject,
-          action: {
-            label: t('sidebar.retry'),
-            run: () => void archive(key, jobId, subject),
-          },
-        });
+      sayFailed({
+        id,
+        message: failure(cause, 'sidebar.archiveFailed'),
+        subject,
+        retry: () => archive(key, jobId, subject),
+        returnFocus,
+      });
     } finally {
       answered();
     }
@@ -231,13 +243,15 @@ export function useConversationActions({
       setPendingDelete(null);
       reload();
       reloadProjects();
-      if (activeKey === key) router.replace('/');
+      leavePage(key);
     });
   }
 
   async function setPinned(key: string, jobId: string, pinned: boolean, subject: string) {
+    const id = `pinned:${key}`;
+    const returnFocus = wayBack();
     const answered = markBusy(key);
-    setError(null);
+    toast.dismiss(id);
     // Read before the request: its answer is announced to the sidebar, which
     // forgets the row it knew until the lists are read again. Without the row
     // each list would move it when its own read came back, the project first
@@ -255,8 +269,13 @@ export function useConversationActions({
       }
       reloadProjects();
     } catch (cause) {
-      const message = failure(cause, pinned ? 'sidebar.pinFailed' : 'sidebar.unpinFailed');
-      setError({ message, subject });
+      sayFailed({
+        id,
+        message: failure(cause, pinned ? 'sidebar.pinFailed' : 'sidebar.unpinFailed'),
+        subject,
+        retry: () => setPinned(key, jobId, pinned, subject),
+        returnFocus,
+      });
     } finally {
       answered();
     }
@@ -264,7 +283,6 @@ export function useConversationActions({
   usePageActions(archive, requestDelete);
   return {
     busyRows,
-    error,
     archive,
     setPinned,
     requestDelete,

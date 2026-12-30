@@ -16,13 +16,16 @@ const api = vi.hoisted(() => ({
   archive: vi.fn(),
   pin: vi.fn(),
   restore: vi.fn(),
+  replace: vi.fn(),
+  get: vi.fn(),
   user: 'ada',
+  pathname: '/',
 }));
 vi.mock('./AccountMenu', () => ({ AccountMenu: () => null }));
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/',
+  usePathname: () => api.pathname,
   useSearchParams: () => new URLSearchParams(),
-  useRouter: () => ({ replace: vi.fn(), prefetch: vi.fn() }),
+  useRouter: () => ({ replace: api.replace, prefetch: vi.fn() }),
 }));
 vi.mock('@/components/providers', async () => {
   const { translate } = await import('@/lib/i18n/translate');
@@ -37,6 +40,8 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   archiveAgentJob: api.archive,
   pinAgentJob: api.pin,
   restoreAgentJob: api.restore,
+  getAgentJob: api.get,
+  getAgentJobThread: async () => null,
 }));
 vi.mock('@/lib/api/agents/readReceipts', () => ({
   listAgentReadReceipts: vi.fn(async () => ({ user_id: 'ada', receipts: [], next_cursor: null })),
@@ -72,12 +77,14 @@ beforeEach(() => {
   localStorage.clear();
   archived = [];
   api.user = 'ada';
+  api.pathname = '/';
   api.list.mockImplementation(async ({ pinned }: { pinned?: boolean }) => ({
     conversations: pinned
       ? []
       : ['a', 'b'].filter((id) => !archived.includes(id)).map(conversation),
     next_cursor: null,
   }));
+  api.get.mockImplementation(async (id: string) => conversation(id).job);
   api.projects.mockImplementation(async () => [
     {
       repo: 'owner/repo',
@@ -113,6 +120,13 @@ const page = (
     {toaster}
   </>
 );
+
+/** The words of each notice, the newest first. */
+const notices = () =>
+  screen
+    .queryAllByRole('status')
+    .map((notice) => notice.textContent)
+    .filter((words) => /(Retry|Undo)$/.test(words ?? ''));
 
 async function archiveFirst() {
   render(page);
@@ -202,11 +216,72 @@ it('holds each of two rows until its own archive is answered, and names the one 
   await first.refuse(new Error('refused'));
   expectReady(more('Task a'));
   expect(more('Task b')).toHaveAttribute('aria-disabled', 'true');
-  expect(screen.getByRole('alert')).toHaveTextContent('refusedTask a');
+  expect(notices()).toEqual(['refusedTask aRetry']);
 
   await second.answer();
   expect(screen.queryByRole('link', { name: 'Task b' })).toBeNull();
-  expect(screen.getByRole('alert')).toHaveTextContent('refusedTask a');
+  expect(notices()).toEqual(['Task archivedTask bUndo', 'refusedTask aRetry']);
+});
+
+it('says each of two failures by itself, in a list out of sight too, and tries the right one again', async () => {
+  const [first, second] = [held<void>(), held<void>()];
+  api.archive.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  const view = render(page);
+  await screen.findByRole('link', { name: 'Task a' });
+  chooseRowAction('Task a', 'Archive task');
+  chooseRowAction('Task b', 'Archive task');
+  view.rerender(
+    <>
+      <AgentsSidebar collapsed />
+      {toaster}
+    </>,
+  );
+  await first.refuse(new Error('refused'));
+  await second.refuse(new Error('refused'));
+  expect(notices()).toEqual(['refusedTask bRetry', 'refusedTask aRetry']);
+
+  const again = held<void>();
+  api.archive.mockReturnValueOnce(again.promise);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Retry' })[1]);
+  await waitFor(() => expect(notices()).toEqual(['refusedTask bRetry']));
+  expect(api.archive).toHaveBeenLastCalledWith('a');
+  await again.answer();
+  expect(notices()).toEqual(['Task archivedTask aUndo', 'refusedTask bRetry']);
+});
+
+it('takes a failure away as the row is archived again', async () => {
+  api.archive.mockRejectedValueOnce(new Error('refused'));
+  render(page);
+  await screen.findByRole('link', { name: 'Task a' });
+  chooseRowAction('Task a', 'Archive task');
+  await waitFor(() => expect(notices()).toEqual(['refusedTask aRetry']));
+  api.archive.mockReturnValueOnce(new Promise(() => {}));
+  chooseRowAction('Task a', 'Archive task');
+  await waitFor(() => expect(notices()).toEqual([]));
+});
+
+it.each([
+  { goesOn: false, says: 'leaves the page of the task that is archived' },
+  { goesOn: true, says: 'keeps a reader who went on to another task before it was archived' },
+])('$says', async ({ goesOn }) => {
+  api.pathname = '/a';
+  api.archive.mockRejectedValueOnce(new Error('refused'));
+  const view = render(page);
+  await screen.findByRole('link', { name: 'Task a' });
+  chooseRowAction('Task a', 'Archive task');
+  const retry = await screen.findByRole('button', { name: 'Retry' });
+  if (goesOn) {
+    api.pathname = '/b';
+    view.rerender(
+      <>
+        <AgentsSidebar />
+        {toaster}
+      </>,
+    );
+  }
+  fireEvent.click(retry);
+  await screen.findByText('Task archived');
+  expect(api.replace.mock.calls).toEqual(goesOn ? [] : [['/']]);
 });
 
 it('holds a row pinned here and archived from its page until both are answered', async () => {

@@ -445,6 +445,34 @@ test('from the keyboard, Undo has focus after an archive, and Escape goes back t
   ).toBe(true);
 });
 
+test('an archive that is refused is tried again from its notice, and focus stays with its row', async ({
+  page,
+}) => {
+  await twoProjects(page);
+  let refusals = 0;
+  await page.route('**/api/v1/agent/jobs/other/archive', (route) => {
+    refusals += 1;
+    if (refusals > 1) return route.fallback();
+    return route.fulfill({ status: 409, json: { detail: 'The task is still being saved.' } });
+  });
+  const sidebar = await openTask(page);
+  const more = sidebar.getByRole('button', { name: 'More actions for Other conversation' });
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Archive task' }).focus();
+  await page.keyboard.press('Enter');
+
+  const notice = page.locator('[data-toasts]').getByRole('status');
+  await expect(notice).toHaveText(/The task is still being saved\..*Other conversation.*Retry$/);
+  await expect(more).toBeFocused();
+  const retry = notice.getByRole('button', { name: 'Retry' });
+  await retry.focus();
+  await page.keyboard.press('Enter');
+  // Focus went back to the row, and the archive took it from there to Undo.
+  await expect(more).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeFocused();
+});
+
 test('the open task’s bar slides from one row to the next', async ({ page }) => {
   await twoProjects(page);
   await openTask(page);

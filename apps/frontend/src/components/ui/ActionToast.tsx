@@ -89,6 +89,9 @@ function ActionToastBody({
   );
 }
 
+/** How many were shown, which tells one from another that takes its `id` while it is leaving. */
+let count = 0;
+
 /**
  * Says what was done, with one button that answers it, such as Undo. It stays
  * for 8 s. The timer stops while the pointer is on the toasts, which the
@@ -99,6 +102,7 @@ function ActionToastBody({
 export function showActionToast(options: ActionToastOptions): void {
   const { id, kind = 'success', message, subject, action } = options;
   const { takeFocus = false, returnFocus } = options;
+  const key = (count += 1);
   let closed = false;
   const close = (keyboard: boolean) => {
     closed = true;
@@ -110,6 +114,7 @@ export function showActionToast(options: ActionToastOptions): void {
   };
   const body = (shown: Toast) => (
     <ActionToastBody
+      key={key}
       message={message}
       subject={subject}
       label={action.label}

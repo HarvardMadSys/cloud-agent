@@ -125,3 +125,10 @@ it('starts its time again when focus leaves, and does not take focus from elsewh
   expect(undo()).toBeNull();
   field.remove();
 });
+
+it('takes focus for a notice that replaces one still on its way out', () => {
+  show({ message: 'Not archived', action: { label: 'Retry', run: vi.fn() } });
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  show({ takeFocus: true });
+  expect(undo()).toHaveFocus();
+});

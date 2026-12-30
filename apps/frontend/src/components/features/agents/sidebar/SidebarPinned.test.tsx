@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import toast, { Toaster } from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentConversationApi, AgentJobApi } from '@/lib/api/agents';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
@@ -79,8 +80,16 @@ function pinned(title: string) {
       screen.getByRole('link', { name: new RegExp(`^${title}`) }),
     );
 }
+const page = (
+  <>
+    <AgentsSidebar />
+    <Toaster toastOptions={{ removeDelay: 0 }} />
+  </>
+);
 let rows: AgentConversationApi[];
 beforeEach(() => {
+  // The toaster asks it about reduced motion.
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
   localStorage.clear();
   api.pathname = '/';
   api.get.mockRejectedValue(new Error('No selection'));
@@ -116,7 +125,9 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  act(() => toast.remove());
   cleanup();
+  vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
 
@@ -262,7 +273,7 @@ describe('standalone pinned section', () => {
       const [first, second] = [held<unknown>(), held<unknown>()];
       const request = pins ? api.pin : api.unpin;
       request.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-      render(<AgentsSidebar />);
+      render(page);
       await screen.findByRole('link', { name: /First task/ });
       const more = (title: string) =>
         screen.getByRole('button', { name: `More actions for ${title}` });
@@ -275,7 +286,8 @@ describe('standalone pinned section', () => {
       await first.refuse(new Error(''));
       expectReady(more('First task'));
       expect(more('Second task')).toHaveAttribute('aria-disabled', 'true');
-      expect(screen.getByRole('alert')).toHaveTextContent(`${failure}First task`);
+      const notice = screen.getByText(failure).closest('[role="status"]');
+      expect(notice).toHaveTextContent(`${failure}First taskRetry`);
 
       const pinned_at = pins ? '2026-09-10T12:00:00Z' : null;
       rows[1].job.pinned_at = pinned_at;
@@ -290,7 +302,7 @@ describe('standalone pinned section', () => {
   it('leaves the open task alone, in name and in place, when another is pinned', async () => {
     rows.push(conversation('Open task', 'owner/recent', false));
     api.pathname = '/Open task';
-    render(<AgentsSidebar />);
+    render(page);
     await screen.findByRole('link', { name: /Regular task/ });
     // The sidebar forgets the row it knew, and the lists have not been read again.
     api.list.mockReturnValue(new Promise(() => {}));
@@ -298,11 +310,13 @@ describe('standalone pinned section', () => {
 
     api.pin.mockRejectedValueOnce(new Error('refused'));
     chooseRowAction('Regular task', 'Pin task');
-    expect(await screen.findByRole('alert')).toHaveTextContent(/^refusedRegular task$/);
+    const notice = (await screen.findByText('refused')).closest('[role="status"]');
+    expect(notice).toHaveTextContent(/^refusedRegular taskRetry$/);
 
     api.pin.mockResolvedValueOnce({ pinned_at: '2026-09-10T12:00:00Z' });
-    chooseRowAction('Regular task', 'Pin task');
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(api.pin).toHaveBeenLastCalledWith('Regular task');
+    await waitFor(() => expect(screen.queryByText('refused')).toBeNull());
     await waitFor(() =>
       expectReady(screen.getByRole('button', { name: 'More actions for Regular task' })),
     );
