@@ -55,7 +55,7 @@ The code behind §6 and §7 (paths under `apps/backend/`):
 
 | Module | What it owns |
 |---|---|
-| `cloud_agent/accounts/` (`agent_access.py`), `application/owner_termination.py` | The account system: sign-in, sessions, the waiting list, admission (`agent.use`, `agent.admin`), and stopping a revoked account's work ([guide](docs/developer/local-accounts.md)) |
+| `cloud_agent/accounts/` (`agent_access.py`), `application/accounts/owner_termination.py` | The account system: sign-in, sessions, the waiting list, admission (`agent.use`, `agent.admin`), and stopping a revoked account's work ([guide](docs/developer/local-accounts.md)) |
 | `cloud_agent/mcp/`, `api/mcp_connections.py`, `relays/mcp/` | Per-user MCP connections, hosting, authorization and the MCP relay |
 | `cloud_agent/source_control/`, `relays/github/` | The GitHub relay, its policy, and the GitHub and GitLab credentials behind it |
 | `cloud_agent/application/models/model_connection_service.py`, `owner_model_connections.py`, `operator_model_connections.py` | Checking, saving and ending the use of a model connection: the shared steps, and the saves of an owner's own and of the provided ones |

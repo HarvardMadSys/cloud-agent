@@ -185,6 +185,7 @@ a field of their listener's class in `workers/process_services.py`,
 | `application/workspace/` | Opening a chat's files and terminals for one request of its owner, which repositories the owner may still see, and the incidents of a chat's sandbox | Who may open a workspace or a terminal, or what a chat is told about its sandbox, changes |
 | `application/messages/` | Rewriting a draft, admitting a new task or message, sending waiting messages in order, and delivering one into a running turn | What a sent message must pass, or when it is delivered, changes |
 | `application/turns/` | Starting a chat's next turn, handing a claimed one to its host, stopping it, and native Forks | What starts, or what a turn is given at its claim, changes |
+| `application/accounts/` | Accounts and teams: sign-in, mail to owners, termination and erasure | What an account or a team may do, or what ends with it, changes |
 | `providers/` | External provider implementations, compute adapters in `compute/` | A provider's integration behavior changes |
 
 The other packages each own one feature or concern, which the flows and routes

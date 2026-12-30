@@ -19,8 +19,8 @@ from tests.support.services import use_services
 
 from cloud_agent.api import admin_accounts
 from cloud_agent.api.deps import verify_admin_access
-from cloud_agent.application import account_credentials
-from cloud_agent.application.account_credentials import connected_credentials
+from cloud_agent.application.accounts import account_credentials
+from cloud_agent.application.accounts.account_credentials import connected_credentials
 from cloud_agent_shared.ssh_access import host_key_fingerprint
 from cloud_agent_shared.subscriptions import subscription_source_id
 

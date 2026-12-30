@@ -648,6 +648,18 @@ msgid "What starts, or what a turn is given at its claim, changes"
 msgstr "启动什么，或轮次在认领时获得的内容发生变化"
 
 #: ../developer/code-structure.md
+msgid "`application/accounts/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Accounts and teams: sign-in, mail to owners, termination and erasure"
+msgstr "账户和团队：登录、发给所有者的邮件、终止和数据清除"
+
+#: ../developer/code-structure.md
+msgid "What an account or a team may do, or what ends with it, changes"
+msgstr "账户或团队可以做的事，或随其终止的内容发生变化"
+
+#: ../developer/code-structure.md
 msgid "`providers/`"
 msgstr ""
 

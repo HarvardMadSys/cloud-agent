@@ -129,7 +129,7 @@ async def act(storage: Storage, account_id: str, action: str, **kwargs: Any) -> 
 
 async def finish_termination(storage: Storage, account_id: str) -> None:
     """Run the real termination pass for the account's open record until it closes."""
-    from cloud_agent.application.owner_termination import terminate_owner_access
+    from cloud_agent.application.accounts.owner_termination import terminate_owner_access
 
     for account, generation in await storage.local_accounts.open_terminations(limit=50):
         if account == account_id:

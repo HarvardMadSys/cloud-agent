@@ -16,7 +16,8 @@ from tests.support.host_calls import HostOf
 from tests.support.log_ids import ids_now
 from tests.support.storage import partial_storage
 
-from cloud_agent.application import owner_termination, residency
+from cloud_agent.application import residency
+from cloud_agent.application.accounts import owner_termination
 from cloud_agent.application.compute import compute_retirement
 from cloud_agent.application.integrations import ssh_servers
 from cloud_agent.application.messages import send_now
