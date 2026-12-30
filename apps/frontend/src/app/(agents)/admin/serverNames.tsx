@@ -20,16 +20,17 @@ export function useServerNames(refreshKey = 0): Map<string, ServerName> {
 export function HostName({
   host,
   server,
-  className = '',
+  className = 'block truncate',
 }: {
   host: string;
   server: ServerName | undefined;
+  /** How a name is cut that has not the room, and its look. */
   className?: string;
 }) {
   return (
     <Link
       href={serverHref(server?.allocationId ?? host)}
-      className={`block truncate hover:underline ${className}`}
+      className={`hover:underline ${className}`}
       title={server ? `${server.name} · ${host}` : host}
     >
       {server?.name ?? host}

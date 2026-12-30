@@ -158,7 +158,7 @@ export function taskColumns(acts: RowActs): ListColumn<AdminConversationMatch>[]
 function RanOn({ names, hosts }: { names: string[]; hosts: string[] }) {
   if (names.length === 0) return <span className="text-muted">None yet</span>;
   return (
-    <span className="block truncate" title={serverTitle(names, hosts)}>
+    <span className="line-clamp-2 [overflow-wrap:anywhere]" title={serverTitle(names, hosts)}>
       {names.join(', ')}
     </span>
   );
@@ -206,7 +206,7 @@ const TURN_CELLS: ListColumn<AdminRun>[] = [
     key: 'user',
     label: 'User',
     folds: 'phone',
-    width: 'w-[14%] list-narrow:w-[15%]',
+    width: 'w-[15%]',
     bones: ['w-24'],
     cell: (run) => <AccountName id={run.user_id} />,
   },
@@ -214,14 +214,14 @@ const TURN_CELLS: ListColumn<AdminRun>[] = [
     key: 'result',
     label: 'Result',
     folds: 'phone',
-    width: 'w-[11%] list-narrow:w-[14%]',
+    width: 'w-[6.5rem] list-narrow:w-[14%]',
     cell: (run) => <RunStatus state={run.state} />,
   },
   {
     key: 'agent',
     label: 'Agent',
     folds: 'phone',
-    width: 'w-[13%] list-narrow:w-[17%]',
+    width: 'w-[12%] list-narrow:w-[17%]',
     bones: ['w-20', 'w-16'],
     cell: (run) => <Agent runtime={run.runtime} model={run.model} />,
   },
@@ -229,7 +229,7 @@ const TURN_CELLS: ListColumn<AdminRun>[] = [
     key: 'server',
     label: 'Server',
     folds: 'narrow',
-    width: 'w-[9%]',
+    width: 'w-[13%]',
     cell: (run) => <RanOn names={run.physical_hosts} hosts={run.hosts} />,
   },
   {
@@ -237,7 +237,7 @@ const TURN_CELLS: ListColumn<AdminRun>[] = [
     label: 'Tool calls',
     folds: 'phone',
     end: true,
-    width: 'w-[8%] list-narrow:w-[11%]',
+    width: 'w-[5rem] list-narrow:w-[11%]',
     bones: ['w-6'],
     cell: (run) => number(run.tool_calls),
   },
@@ -246,7 +246,7 @@ const TURN_CELLS: ListColumn<AdminRun>[] = [
     label: 'CPU, memory',
     folds: 'narrow',
     end: true,
-    width: 'w-[12%]',
+    width: 'w-[6.5rem]',
     bones: ['w-16', 'w-12'],
     cell: (run) => <Used of={run.resource_summary} />,
   },
@@ -254,7 +254,7 @@ const TURN_CELLS: ListColumn<AdminRun>[] = [
     key: 'created',
     label: 'Created',
     end: true,
-    width: 'w-[10%] list-narrow:w-[13%] list-phone:w-[30%]',
+    width: 'w-[5.25rem] list-narrow:w-[13%] list-phone:w-[30%]',
     cell: (run) => <Age at={run.created_at} />,
   },
 ];

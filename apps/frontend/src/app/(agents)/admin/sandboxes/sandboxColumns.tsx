@@ -112,11 +112,15 @@ export function sandboxColumns({
       key: 'host',
       label: 'Server',
       folds: 'phone',
-      width: 'w-[8%] list-narrow:w-[11%]',
+      width: 'w-[15%] list-narrow:w-[14%]',
       sorts: true,
       cell: (row) => (
         <>
-          <HostName host={row.sandbox.host} server={servers.get(row.sandbox.host)} />
+          <HostName
+            host={row.sandbox.host}
+            server={servers.get(row.sandbox.host)}
+            className="line-clamp-2 [overflow-wrap:anywhere]"
+          />
           <SilentServer observation={row} silent={silent} />
         </>
       ),
@@ -125,7 +129,7 @@ export function sandboxColumns({
       key: 'activity',
       label: 'State',
       folds: 'phone',
-      width: 'w-[17%] list-narrow:w-[20%]',
+      width: 'w-[8.5rem] list-narrow:w-[20%]',
       sorts: true,
       bones: ['w-24'],
       cell: state,
@@ -134,7 +138,7 @@ export function sandboxColumns({
       key: 'cpu',
       label: 'CPU',
       folds: 'narrow',
-      width: 'w-[15%]',
+      width: 'w-[7.5rem]',
       sorts: true,
       bones: ['w-24'],
       cell: (row) => <UsageCell observation={row} of="cpu" />,
@@ -143,7 +147,7 @@ export function sandboxColumns({
       key: 'memory',
       label: 'Memory',
       folds: 'phone',
-      width: 'w-[15%] list-narrow:w-[16%]',
+      width: 'w-[7.5rem] list-narrow:w-[min(5.75rem,15cqi)]',
       sorts: true,
       bones: ['w-24'],
       cell: (row) => <UsageCell observation={row} of="memory" />,

@@ -50,7 +50,7 @@ export function SandboxFacts({
           <HostName
             host={sandbox.host}
             server={servers.get(sandbox.host)}
-            className="text-accent"
+            className="text-accent [overflow-wrap:anywhere]"
           />
         </Fact>
         <Fact label="Repository">
