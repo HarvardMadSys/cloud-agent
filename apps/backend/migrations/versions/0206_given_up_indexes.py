@@ -17,16 +17,16 @@ the migration again drops it and builds it again. That control plane serves on t
 
 The downgrade drops the five, and refuses nothing.
 
-Revision ID: 0199_given_up_indexes
-Revises: 0198_drop_unused_tables
+Revision ID: 0206_given_up_indexes
+Revises: 0205_record_notes_index
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0199_given_up_indexes"
-down_revision = "0198_drop_unused_tables"
+revision = "0206_given_up_indexes"
+down_revision = "0205_record_notes_index"
 branch_labels = None
 depends_on = None
 
