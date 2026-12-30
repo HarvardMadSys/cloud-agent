@@ -195,7 +195,7 @@ function FileMeta({
             copiedLabel={t('workspaceFiles.copied')}
             said={t('workspaceFiles.contentsCopied')}
             onCopy={(copied) => setNotCopied(copied ? null : file)}
-            className="ui-button ui-button-ghost ui-button-compact"
+            className={buttonClass('ghost', 'compact')}
           />
         ) : null}
         {assets?.download ? (

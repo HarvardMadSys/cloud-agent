@@ -1203,6 +1203,13 @@ run in Admin read the new tables. For a turn from before the update they stay em
 until the worker has come to it, and so they do for one that runs during the update
 until it has ended.
 
+`0205_record_notes_index` indexes the notes in `agent_records`, which a page of a
+conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`:
+records go on being written, and the build waits for the transactions already
+running to finish. When it is interrupted, apply the revision again, which drops the
+invalid index and builds it anew. The control plane being replaced serves on it, and
+the downgrade drops the index.
+
 ### Hosts report whether their loops work
 
 `0197_host_loops` adds the column `agent_runner_hosts.host_loops`, empty at first.

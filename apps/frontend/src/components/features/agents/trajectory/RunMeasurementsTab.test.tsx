@@ -118,6 +118,7 @@ async function show(ids: number[], shown: Shown = {}) {
       attempts: ids.map((attempt_id, index) => ({
         attempt_id,
         attempt_no: index + 1,
+        status: 'finished',
         continuity_mode: null,
         context_status: null,
         started_at: null,
@@ -125,6 +126,7 @@ async function show(ids: number[], shown: Shown = {}) {
         duration_ms: 10_000,
         tool_time_ms: null,
         tool_timing_exact: false,
+        whole: true,
       })),
     })),
   }));
