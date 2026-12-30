@@ -6,9 +6,8 @@ from typing import Any
 
 import httpx
 import pytest
-from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fixture
+from tests.unit.test_agent_runner import (
     _configure_host,
-    _reset_profiling_cache,
     _stamp,
 )
 from tests.unit.test_runner_host_service import service as service

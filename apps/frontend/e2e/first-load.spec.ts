@@ -12,8 +12,8 @@ import { NO_SESSION } from './session';
 
 // In bytes, so that a limit can move by less than a kilobyte.
 for (const [name, page, limit] of [
-  ['New task', '/(agents)/page', 320_597],
-  ['a task', '/(agents)/[jobId]/page', 527_247],
+  ['New task', '/(agents)/page', 323_200],
+  ['a task', '/(agents)/[jobId]/page', 529_850],
   ['the sign-in page', '/login/page', 172_392],
 ] as const) {
   test(`${name} loads at most ${limit.toLocaleString('en-US')} bytes of scripts first`, () => {

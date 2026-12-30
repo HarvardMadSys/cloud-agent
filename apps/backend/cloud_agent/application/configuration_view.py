@@ -12,6 +12,7 @@ from cloud_agent.domain.audited_changes import (
     recorded_value,
     start_and_length,
 )
+from cloud_agent.domain.compute_forms import as_text
 from cloud_agent.schemas.audit import AdminAuditActor
 from cloud_agent.schemas.configuration import (
     CutText,
@@ -71,7 +72,7 @@ def _state(current: CurrentDocument, servers: Sequence[ServerReport]) -> Documen
                 problem=problems.get(key),
             )
             continue
-        value = values.get(key, setting.default)
+        value = as_text(values.get(key, setting.default))
         using = _using(key, value, servers) if isinstance(setting, HostSetting) else None
         states[key] = SettingState(
             value=value, read_only=reason, problem=problems.get(key), servers=using

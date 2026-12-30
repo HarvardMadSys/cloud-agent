@@ -16,19 +16,16 @@ from fastapi.testclient import TestClient
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.owners import residency_connection
 from tests.support.process_backend import ProcessBackend
-from tests.support.process_state import flush_profiling_sink, forget_profiling
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 from tests.support.supervisor_stand_ins import StandInManager
-from tests.support.turn_outcomes import completed_turn
 from tests.unit.test_agent_runner import (
     _JOB,
     _configure_host,
-    _enable_profiling,
-    _profiled_measurement,
     _run_shared_boundary_case,
 )
 from tests.unit.test_agent_sandbox_manager import _identity
 from tests.unit.test_runner_host_settings import _run_new_chat
+from tests.unit.test_runner_startup_stages import _startup, _to_the_prompt, _Told
 from tests.unit.test_shared_session_supervisor import (
     _members,
     _spec,
@@ -53,22 +50,12 @@ from cloud_agent_host.session_lifecycle import (
 from cloud_agent_host.supervisor import group_registration, shared_session_state
 from cloud_agent_host.supervisor.group_lifecycle import GroupLifecycle, Operation
 from cloud_agent_host.turn import acquire_retry, shared_live_attempt
-from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.contract.call import REFUSAL_HEADER
 from cloud_agent_shared.contract.manager_members import ContainerChange
 from cloud_agent_shared.contract.manager_start import ACQUIRE, SharedSandboxAcquireRequest
-from cloud_agent_shared.profiling.schema import ENV_PROFILING_SINK
 
 if TYPE_CHECKING:
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
-
-
-@pytest.fixture(autouse=True)
-def _reset_profiling_cache():
-    """Keep the profiler's process-wide cache from leaking into later tests."""
-    forget_profiling()
-    yield
-    forget_profiling()
 
 
 # ── the sandbox manager names its conflicts ────────────────────────────────
@@ -862,49 +849,6 @@ def test_a_lease_lost_during_the_pause_ends_the_attempt_as_lost(monkeypatch):
     finish.assert_not_called()
 
 
-def test_a_retried_acquire_owes_the_refused_requests_fragment(monkeypatch, tmp_path):
-    """Only the granted request answers with its breakdown; the refused one did work too."""
-    _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
-    measurement = _profiled_measurement()
-    assert measurement is not None
-    _fake_clock(monkeypatch)
-    calls: list[dict] = []
-    refuse = _refuse_first(_in_transition(), calls=calls)
-
-    def configure(control, supervisor, finish):
-        refuse(control, supervisor, finish)
-
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return completed_turn()
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    result, _control, _supervisor, _finish = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        container_action="reuse",
-        resident_action="reuse",
-    )
-
-    assert result == 0
-    refused_call, granted_call = (call["profiling"]["call_id"] for call in calls)
-    assert refused_call != granted_call
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    assert record["outcome"] == "dispatched"
-    assert record["collection_complete"] is False
-    assert record["missing_fragments"] == [f"sandbox_manager:{refused_call}:supervisor_acquire"]
-    assert record["producers"] == ["runner", "sandbox_manager"]
-
-
 @pytest.mark.parametrize("granted", ["reuse"])
 def test_a_new_chat_whose_refused_request_created_the_container_skips_the_marker_probe(
     monkeypatch, granted
@@ -1081,16 +1025,10 @@ def test_a_conflict_that_lasts_goes_back_to_the_queue_without_asking_again(
     ]
 
 
-def test_a_cold_start_that_was_asked_again_is_still_a_new_group(
-    monkeypatch, tmp_path, real_sandbox_manager
-):
-    """Create, refused as changed, then reuse: the record says what the user waited for."""
+def test_a_cold_start_that_was_asked_again_is_still_a_new_group(monkeypatch, real_sandbox_manager):
+    """Create, refused as changed, then reuse: the startup says what the user waited for."""
     _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
-    measurement = _profiled_measurement()
-    assert measurement is not None
+    told = _Told()
 
     def a_check_begins_and_ends(state, group):
         state.end_lifecycle_check_locked(state.begin_lifecycle_check_locked(group))
@@ -1108,19 +1046,13 @@ def test_a_cold_start_that_was_asked_again_is_still_a_new_group(
             **residency_connection("claude-code"),
         }
 
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return completed_turn()
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
     result, control, _harness_supervisor, finish = _run_shared_boundary_case(
         monkeypatch,
         code=0,
         frame={"kind": "result", "status": "completed", "exit_code": 0},
         runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
+        configure=_to_the_prompt(monkeypatch, configure),
+        startup=_startup(told),
         resident_action="new",
     )
 
@@ -1132,18 +1064,9 @@ def test_a_cold_start_that_was_asked_again_is_still_a_new_group(
     # The repeat found the container the refused request had created.
     assert repeat["container_action"] == "reuse"
     assert len(real.created) == 1
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    assert record["facts"]["container_action"] == "create"
-    assert record["facts"]["startup_path"] == "new_group"
-    assert record["outcome"] == "dispatched"
-    # The create's breakdown was in the refused request's answer, which was
-    # never given: a per-path sample would undercount it, so it is not one.
-    assert record["collection_complete"] is False
-    assert [fragment.split(":")[2] for fragment in record["missing_fragments"]] == [
-        "supervisor_acquire"
-    ]
-    assert record["producers"] == ["runner", "sandbox_manager"]
+    [startup] = [span for span in told.spans() if span.name == "startup"]
+    assert startup.facts["container_action"] == "create"
+    assert startup.facts["startup_path"] == "new_group"
 
 
 @pytest.mark.parametrize(

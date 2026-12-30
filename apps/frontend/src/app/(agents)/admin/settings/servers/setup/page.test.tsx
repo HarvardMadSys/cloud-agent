@@ -216,6 +216,21 @@ describe('Server setup', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('starts the first run from the values that were saved in Settings', async () => {
+    const { control, ...others } = parameters;
+    const { address, port, username } = control;
+    answer({
+      status: {
+        ...available,
+        machine_defaults: { ...others, slots: 5, control: { address, port, username } },
+      },
+    });
+    await open();
+    send();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toEqual({ ...parameters, slots: 5, request_id: expect.any(String) });
+  });
+
   it('starts from what the last run had, and says what servers in use keep', async () => {
     answer({ status: { ...available, defaults: parameters }, setups: [setup('one')] });
     const dialog = await open('Prepare again');
@@ -443,6 +458,30 @@ describe('Server setup', () => {
       await waitFor(() => expect(sent()).toHaveLength(2));
       expect(sent()[1]).toMatchObject({ dns_server: '9.9.9.9' });
       expect(sent()[1].request_id).not.toBe(sent()[0].request_id);
+    });
+
+    it('starts from what is saved also before the first run that arrived', async () => {
+      const { control, ...others } = parameters;
+      const { address, port, username } = control;
+      const savedWith = (dns: string) => ({
+        ...available,
+        machine_defaults: { ...others, dns_server: dns, control: { address, port, username } },
+      });
+      answer({ status: savedWith('8.8.8.8') });
+      vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(new Error('Timed out.'));
+      await open();
+      send();
+      await screen.findByRole('alert');
+      cleanup();
+
+      answer({ status: savedWith('9.9.9.9') });
+      const dialog = await open();
+      expect(screen.getByLabelText('DNS server')).toHaveValue('9.9.9.9');
+      expect(dialog).toHaveTextContent('The settings changed since the last run');
+      cleanup();
+
+      answer({ status: savedWith('8.8.8.8') });
+      expect(await open()).toHaveTextContent('The last run did not finish.');
     });
 
     it('takes the values of the run where they are asked for, and goes on with it', async () => {

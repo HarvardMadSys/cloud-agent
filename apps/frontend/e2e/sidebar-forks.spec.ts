@@ -125,6 +125,17 @@ test.describe('in a phone’s drawer', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
   test('the chevron folds under a finger, and the row still opens the task', async ({ page }) => {
+    // Read, so that no task is taken out of its family to be listed first.
+    await page.route('**/v1/agent/conversations/read-receipts**', async (route) => {
+      const answer = await route.fetch();
+      const receipts = Object.keys(JOBS).map((id) => ({
+        thread_id: `thread-${id}`,
+        job_id: id,
+        turn_no: 1,
+        attempt_id: 1,
+      }));
+      await route.fulfill({ json: { ...(await answer.json()), receipts } });
+    });
     await page.goto('/other');
     await page.locator('#agents-sidebar-toggle').tap();
     const fold = chevron(page, 'source');
@@ -133,10 +144,9 @@ test.describe('in a phone’s drawer', () => {
     const target = await box(fold);
     expect(target.width).toBeGreaterThanOrEqual(44);
     expect(target.height).toBeGreaterThanOrEqual(44);
-    const more = row(page, 'source')
-      .locator('..')
-      .getByRole('button', { name: /^More actions/ });
-    expect(target.x + target.width).toBeLessThanOrEqual((await box(more)).x + 1);
+    // Clear of the mark at the row's end.
+    const end = await box(row(page, 'source'));
+    expect(target.x + target.width).toBeLessThanOrEqual(end.x + end.width - 28 + 1);
     await fold.tap();
     await expect.poll(() => order(page)).toEqual(['source', 'other']);
     await expect(sidebar(page)).toBeVisible();

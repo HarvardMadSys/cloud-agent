@@ -619,6 +619,12 @@ class LoginEventsBeforeResponse(BaseModel):
     )
 
 
+class GitHubTokensResponse(BaseModel):
+    """The users whose saved GitHub token goes to the GitHub API address of the settings."""
+
+    users: int
+
+
 class PurgedResponse(BaseModel):
     """How many rows a purge deleted."""
 

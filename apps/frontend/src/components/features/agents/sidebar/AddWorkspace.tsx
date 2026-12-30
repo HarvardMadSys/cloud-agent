@@ -63,7 +63,8 @@ function LoadingChoices({
   );
 }
 
-const Choices = onDemand<ChoicesProps>(
+/** The projects to choose from, opened at `trigger`. */
+export const WorkspacePicker = onDemand<ChoicesProps>(
   () => import('./WorkspaceChoices').then((module) => module.WorkspaceChoices),
   ({ trigger, onClose }, waiting) => (
     <LoadingChoices trigger={trigger} onClose={onClose} waiting={waiting} />
@@ -84,7 +85,7 @@ export function AddWorkspace({
   const trigger = useRef<HTMLButtonElement>(null);
   const [openFor, setOpenFor] = useState<string | null>(null);
   const [near, setNear] = useState(false);
-  useLoadWhen(near, Choices);
+  useLoadWhen(near, WorkspacePicker);
   const open = Boolean(openFor && openFor === userId);
   const close = () => {
     setOpenFor(null);
@@ -113,7 +114,12 @@ export function AddWorkspace({
         </button>
       </Tooltip>
       {open ? (
-        <Choices existing={existing} trigger={trigger} onSelect={onSelect} onClose={close} />
+        <WorkspacePicker
+          existing={existing}
+          trigger={trigger}
+          onSelect={onSelect}
+          onClose={close}
+        />
       ) : null}
     </>
   );

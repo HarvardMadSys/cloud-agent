@@ -52,6 +52,7 @@ from cloud_agent.schemas.accounts import (
     ConnectedCredentialsResponse,
     EraseAccountRequest,
     EraseAccountResponse,
+    GitHubTokensResponse,
     LeftOnRemovedHost,
     ListedAdministratorsResponse,
     LoginEventEntry,
@@ -214,6 +215,15 @@ async def count_login_events(
     """How many sign-in events a purge with the same ``before`` deletes, unless some go earlier."""
     count, oldest = await local_accounts(request).login_events_before(_purge_before(before))
     return LoginEventsBeforeResponse(before=before, count=count, oldest_at=oldest)
+
+
+@router.get("/github-tokens", response_model=GitHubTokensResponse)
+async def github_tokens(
+    request: Request, _admin: str = Depends(verify_admin_access)
+) -> GitHubTokensResponse:
+    """How many users have a GitHub token saved, which follows a new API address. Read-only."""
+    users = await require_store(app_storage(request)).admin_account_impact.github_tokens()
+    return GitHubTokensResponse(users=users)
 
 
 @router.delete("/login-events", response_model=PurgedResponse)

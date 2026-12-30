@@ -1,6 +1,15 @@
 'use client';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { useAuth, useT } from '@/components/providers';
 import { useKeyboardShortcuts } from '@/lib/keyboardShortcutPreferences';
 import { SettingsSidebar } from '@/components/features/settings/SettingsSidebar';
@@ -8,7 +17,7 @@ import { DeferredAdminSidebar } from '@/components/features/admin/DeferredAdminS
 import { useSidebarRowMotion } from './useSidebarRowMotion';
 import { useSidebarScroll } from './useSidebarScroll';
 import { AccountMenu } from './AccountMenu';
-import { SidebarBrand, SIDEBAR_SECTION_LABEL } from './SidebarBrand';
+import { SidebarBrand } from './SidebarBrand';
 import { ArchivedTasksLink, NewTaskLink, ProjectsHeading } from './sidebarParts';
 import { SidebarSearchButton } from './SidebarSearchButton';
 import { say } from '@/lib/i18n/translate';
@@ -22,6 +31,8 @@ import { createSidebarReadQueue, createSidebarReads } from './sidebarReadQueue';
 import { sidebarFolders } from './sidebarFolders';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { DeferredGettingStarted } from './DeferredGettingStarted';
+import { useForYou, withoutForYou } from './forYou';
+import { PhoneListFoot } from './PhoneListFoot';
 import { PhoneListHead } from './PhoneListHead';
 import { PaneResizer } from '../PaneResizer';
 import { useSectionPath } from '../sectionOpening';
@@ -30,11 +41,16 @@ import { taskList } from '../taskList';
 import { useAgentProjects } from '../useAgentProjects';
 import { useSidebarRefresh } from './useSidebarRefresh';
 import { announcePaneResize, useResizablePane } from '../useResizablePane';
-import { useSidebarPreferences, manualOrder } from './sidebarPreferences';
+import { useSidebarPreferences, manualOrder, viewOn } from './sidebarPreferences';
 import { withNewProjects, withNewTasks, withViewOption } from './sidebarManualOrder';
 import { useSidebarReorder } from './useSidebarReorder';
 import { useForkOptions, useForkTree } from './useForkTree';
-import { useSearchResults, useSearchShortcut, useSearchState } from './useSidebarSearch';
+import {
+  useSearchClosesWithList,
+  useSearchResults,
+  useSearchShortcut,
+  useSearchState,
+} from './useSidebarSearch';
 import {
   conversationActions,
   useConversationActionState,
@@ -45,9 +61,10 @@ import {
   useSelectedConversation,
   type SelectedConversation,
 } from './useSelectedConversation';
-import { flatListRows, pinnedListRows, visibleRows } from './sidebarListRows';
+import { flatListRows, pinnedListRows } from './sidebarListRows';
 import { SidebarViewMenu, viewChanged } from './SidebarViewMenu';
 import { SearchControls } from './SearchControls';
+import { FlatTasks, PinnedTasks, SearchResults, TasksForYou } from './TaskSections';
 import { AddWorkspace } from './AddWorkspace';
 import { ActiveRowSlide, ROW_VIEW } from './ActiveRowBar';
 import { useRowGuard } from './useRowGuard';
@@ -57,7 +74,6 @@ import { useConversationReadState } from './useConversationReadState';
 import { useTasksAhead } from './useTasksAhead';
 import { useConversationList, type SidebarConversation } from './useConversationList';
 import {
-  TaskRow,
   ProjectFolder,
   ListStatus,
   reconcileSidebarPins,
@@ -67,7 +83,6 @@ import {
 import { ErrorText } from '@/components/ui/ErrorText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
-import { moveFocusAmong } from '@/components/ui/listKeys';
 
 /** What takes the task list's place on settings and admin pages. */
 function sidebarReplacement(settings?: { backHref: string }, admin?: { backHref: string }) {
@@ -75,18 +90,26 @@ function sidebarReplacement(settings?: { backHref: string }, admin?: { backHref:
   if (admin) return { Sidebar: DeferredAdminSidebar, backHref: admin.backHref };
   return null;
 }
-function ListHead({ phone, action }: { phone?: boolean; action: React.ReactNode }) {
-  return phone ? <PhoneListHead /> : <SidebarBrand action={action} />;
+function ListHead({
+  phone,
+  action,
+  ...head
+}: ComponentProps<typeof PhoneListHead> & { phone?: boolean; action: ReactNode }) {
+  return phone ? <PhoneListHead {...head} /> : <SidebarBrand action={action} />;
 }
 
-/** On a phone the list's head has the account menu. */
-function AccountFoot({ phone }: { phone?: boolean }) {
-  if (phone) return null;
+/** Under the list beside the page; a phone's list has both in its head. */
+function ListFoot({ atArchived, shown }: { atArchived: boolean; shown: boolean }) {
   return (
-    <>
-      <div aria-hidden="true" className="mx-2 my-2 h-px bg-border" />
-      <AccountMenu variant="sidebar" />
-    </>
+    <div className="shrink-0 px-2 pb-2">
+      <ArchivedTasksLink current={atArchived} />
+      {shown && (
+        <>
+          <div aria-hidden="true" className="mx-2 my-2 h-px bg-border" />
+          <AccountMenu variant="sidebar" />
+        </>
+      )}
+    </div>
   );
 }
 
@@ -98,7 +121,7 @@ export function AgentsSidebar({
   adminNavigation,
 }: {
   collapsed?: boolean;
-  headerAction?: React.ReactNode;
+  headerAction?: ReactNode;
   /** The list lies under the page, whose bar holds the toggle: it has a head of its own. */
   phone?: boolean;
   settingsNavigation?: { backHref: string };
@@ -119,8 +142,9 @@ export function AgentsSidebar({
   const router = useRouter();
   const t = useT();
   // The row menus are not portaled and reach over the task pane, so the dimmed list stands above
-  // the pane and its composer (z-10), under the notice (z-40).
-  const stale = useStaleFade('z-20');
+  // the pane and its composer (z-10), under the notice (z-40). On a phone the page slides over the
+  // list, which stands above it only while a menu is open.
+  const stale = useStaleFade(phone ? 'has-[[role=menu]]:z-20' : 'z-20');
   const wasDrawn = useWasDrawn(shown);
   const { state } = useAuth();
   const userId = state.user?.id;
@@ -128,7 +152,8 @@ export function AgentsSidebar({
   const sidebarRef = useRef<HTMLElement>(null);
   const scrollRef = useSidebarScroll(shown, userId);
   const reads = useAgentReads();
-  const [preferences, updatePreferences] = useSidebarPreferences(userId);
+  const [stored, updatePreferences] = useSidebarPreferences(userId);
+  const preferences = viewOn(phone, stored);
   const { isUnread, markRead, isReady } = useConversationReadState(userId);
   const knownRows = useMemo(
     () => ({ userId, rows: new Map<string, SidebarConversation>() }),
@@ -185,7 +210,8 @@ export function AgentsSidebar({
     refresh,
     reorder: activityMoved,
     pinned: false,
-    enabled: active && !searching && preferences.group === 'flat',
+    // A phone's list picks the tasks for the reader from it in every view.
+    enabled: active && !searching && (phone || preferences.group === 'flat'),
     readPage: listReads.conversations,
   });
   const pinnedList = useConversationList({
@@ -205,7 +231,6 @@ export function AgentsSidebar({
     [userId, listReads],
   );
   projectRefresh.observe(projects, refresh, activityMoved);
-  const [pinnedShown, setPinnedShown] = useState(15);
   const searchInput = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   const resultList = useRef<HTMLDivElement>(null);
@@ -238,9 +263,9 @@ export function AgentsSidebar({
   useEffect(() => {
     announcePaneResize();
   }, [collapsed]);
+  useSearchClosesWithList(searchState, phone && collapsed);
   useEffect(() => {
     setHiddenThreads(new Set());
-    setPinnedShown(15);
   }, [userId]);
   useEffect(
     () =>
@@ -358,6 +383,7 @@ export function AgentsSidebar({
     });
   usePageActions({ archiveConversation, requestDelete });
   const actions: RowActions = {
+    phone,
     activeKey,
     isUnread: (row) => isReady(row) && isUnread(row),
     onRead: markRead,
@@ -369,15 +395,55 @@ export function AgentsSidebar({
     onSetPinned: setConversationPinned,
     onDelete: requestDelete,
   };
+  const flat = preferences.group === 'flat';
   const flatRows = orderedRows(flatListRows(list, pinUpdates, current, hiddenThreads), 'flat');
-  const forks = useForkOptions(preferences, updatePreferences, pane.width, activeKey, pathname);
-  const flatTree = useForkTree(flatRows, forks, activeKey);
   const pinnedRows = orderedRows(
     pinnedListRows(pinnedList, pinUpdates, current, hiddenThreads),
     'pinned',
   );
-  const pinnedSelectedIndex = pinnedRows.findIndex((row) => row.key === activeKey);
-  const visiblePinned = pinnedRows.slice(0, Math.max(pinnedShown, pinnedSelectedIndex + 1));
+  const forYou = useForYou(
+    Boolean(phone),
+    [...pinnedRows, ...flatRows],
+    activeKey,
+    actions.isUnread,
+  );
+  const latest = withoutForYou(flatRows, forYou.rows);
+  const forks = useForkOptions(preferences, updatePreferences, pane.width, activeKey, pathname);
+  const flatTree = useForkTree(latest, forks, activeKey);
+  const setView = (field: 'group' | 'order', value: string) =>
+    updatePreferences((old) => withViewOption(old, field, value, knownRows, baseFolders));
+  const projectNames = baseFolders.map((folder) => folder.repo);
+  const addProject = (repo: string) => {
+    closeSearch();
+    if (isNamedProject(repo)) reloadProjects();
+    updatePreferences((old) => ({
+      ...old,
+      group: 'project',
+      groupChosen: true,
+      addedProjects: isNamedProject(repo)
+        ? old.addedProjects
+        : [...new Set([...old.addedProjects, repo])],
+      expanded: { ...old.expanded, [repo]: true },
+    }));
+  };
+  const searchProps = {
+    inputRef: searchInput,
+    query,
+    onQueryChange: setQuery,
+    scope,
+    onScopeChange: setScope,
+    activeRepo,
+    includeArchived,
+    onIncludeArchivedChange: setIncludeArchived,
+    onClose: closeSearch,
+    onInputKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
+      if (!['ArrowDown', 'Enter'].includes(event.key)) return;
+      event.preventDefault();
+      const first = resultList.current?.querySelector<HTMLAnchorElement>('[data-search-result]');
+      if (event.key === 'Enter') first?.click();
+      else first?.focus();
+    },
+  };
   return (
     <>
       {replacement && !collapsed && (
@@ -388,6 +454,7 @@ export function AgentsSidebar({
           backHref={replacement.backHref}
         />
       )}
+      {forYou.reads}
       <aside
         ref={sidebarRef}
         id={shown ? 'agents-sidebar' : undefined}
@@ -397,7 +464,17 @@ export function AgentsSidebar({
         className={`${!shown ? 'hidden' : wasDrawn ? 'flex' : 'md:ui-enter flex'} min-h-0 shrink-0 flex-col bg-surface-muted pb-safe-b ${stale}`}
       >
         <ActiveRowSlide on={marked} list={sidebarRef} />
-        {shown && <ListHead phone={phone} action={headerAction} />}
+        {shown && (
+          <ListHead
+            phone={phone}
+            action={headerAction}
+            view={preferences}
+            onViewChange={setView}
+            projects={projectNames}
+            onAddProject={addProject}
+            atArchived={marked === ARCHIVED_ROW}
+          />
+        )}
         <div
           ref={scrollRef}
           {...ROW_VIEW}
@@ -405,100 +482,46 @@ export function AgentsSidebar({
           // and a row that left can be drawn where it was (`useFlipRows`).
           className={`relative min-h-0 flex-1 px-2 pb-2 ${SCROLL_AREA}`}
         >
-          <NewTaskLink current={sectionPath === '/'} />
-
-          {!searching && (pinnedRows.length > 0 || pinnedList.error) && (
-            <section aria-labelledby="sidebar-pinned-heading" className="mt-5">
-              <h2
-                id="sidebar-pinned-heading"
-                className={`${SIDEBAR_SECTION_LABEL} flex min-h-8 items-center px-2`}
-              >
-                {t('sidebar.pinned')}
-              </h2>
-              <div className="space-y-px">
-                {(shown ? visiblePinned : []).map((row) => (
-                  <TaskRow
-                    key={row.key}
-                    row={row}
-                    flat
-                    {...actions}
-                    reorderProps={taskReorder(pinnedRows, row, 'pinned')}
-                  />
-                ))}
-                <ListStatus
-                  loading={pinnedList.showLoading}
-                  error={pinnedList.error}
-                  empty={false}
-                  more={pinnedRows.length > visiblePinned.length || Boolean(pinnedList.cursor)}
-                  onMore={() => {
-                    setPinnedShown((value) => value + 15);
-                    if (pinnedRows.length <= visiblePinned.length + 15) pinnedList.loadMore();
-                  }}
-                  onRetry={pinnedList.reload}
-                />
-              </div>
-            </section>
+          {phone ? null : <NewTaskLink current={sectionPath === '/'} />}
+          {!searching && (
+            <TasksForYou
+              rows={shown ? forYou.rows : []}
+              below={flat ? latest : undefined}
+              actions={actions}
+            />
           )}
+          <PinnedTasks
+            key={userId}
+            list={pinnedList}
+            rows={pinnedRows}
+            shown={shown}
+            searching={searching}
+            actions={actions}
+            reorder={(row) => taskReorder(pinnedRows, row, 'pinned')}
+          />
 
-          <ProjectsHeading>
-            <SidebarSearchButton
-              buttonRef={searchButton}
-              open={searchOpen}
-              viewChanged={viewChanged(preferences)}
-              shortcut={shortcuts.search}
-              onClick={() => {
-                if (searchOpen) closeSearch();
-                else setSearchOpen(true);
-              }}
-            />
-            <AddWorkspace
-              userId={userId}
-              existing={baseFolders.map((folder) => folder.repo)}
-              onSelect={(repo) => {
-                closeSearch();
-                if (isNamedProject(repo)) reloadProjects();
-                updatePreferences((old) => ({
-                  ...old,
-                  group: 'project',
-                  addedProjects: isNamedProject(repo)
-                    ? old.addedProjects
-                    : [...new Set([...old.addedProjects, repo])],
-                  expanded: { ...old.expanded, [repo]: true },
-                }));
-              }}
-            />
-          </ProjectsHeading>
-          {searchOpen && (
-            <SearchControls
-              inputRef={searchInput}
-              query={query}
-              onQueryChange={setQuery}
-              scope={scope}
-              onScopeChange={setScope}
-              activeRepo={activeRepo}
-              includeArchived={includeArchived}
-              onIncludeArchivedChange={setIncludeArchived}
-              onClose={closeSearch}
-              viewMenu={
-                <SidebarViewMenu
-                  value={preferences}
-                  onChange={(field, value) =>
-                    updatePreferences((old) =>
-                      withViewOption(old, field, value, knownRows, baseFolders),
-                    )
-                  }
+          {phone ? null : (
+            <>
+              <ProjectsHeading>
+                <SidebarSearchButton
+                  buttonRef={searchButton}
+                  open={searchOpen}
+                  viewChanged={viewChanged(preferences)}
+                  shortcut={shortcuts.search}
+                  onClick={() => {
+                    if (searchOpen) closeSearch();
+                    else setSearchOpen(true);
+                  }}
                 />
-              }
-              onInputKeyDown={(event) => {
-                if (['ArrowDown', 'Enter'].includes(event.key)) {
-                  event.preventDefault();
-                  const first =
-                    resultList.current?.querySelector<HTMLAnchorElement>('[data-search-result]');
-                  if (event.key === 'Enter') first?.click();
-                  else first?.focus();
-                }
-              }}
-            />
+                <AddWorkspace userId={userId} existing={projectNames} onSelect={addProject} />
+              </ProjectsHeading>
+              {searchOpen && (
+                <SearchControls
+                  {...searchProps}
+                  viewMenu={<SidebarViewMenu value={preferences} onChange={setView} />}
+                />
+              )}
+            </>
           )}
           {actionError && (
             <ErrorText role="alert" className="px-2 text-[12px]">
@@ -514,62 +537,28 @@ export function AgentsSidebar({
             />
           )}
           {searching ? (
-            <div
-              ref={resultList}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  closeSearch();
-                  return;
-                }
-                moveFocusAmong(
-                  event,
-                  event.currentTarget.querySelectorAll<HTMLElement>('[data-search-result]'),
-                  { field: searchInput.current },
-                );
-              }}
-            >
-              {shown &&
-                debounced === query.trim() &&
-                visibleRows(
-                  reconcileSidebarPins(search.rows, pinUpdates, search.loadedRefresh),
-                  hiddenThreads,
-                ).map((row) => (
-                  <TaskRow key={row.key} row={row} flat search query={debounced} {...actions} />
-                ))}
-              <ListStatus
-                loading={search.showLoading || debounced !== query.trim()}
-                error={search.error}
-                empty={!search.rows.length}
-                more={Boolean(search.cursor)}
-                onMore={search.loadMore}
-                onRetry={search.reload}
-                search
-              />
-            </div>
-          ) : preferences.group === 'flat' ? (
-            <div className="space-y-px">
-              {(shown ? flatTree : []).map((entry) => (
-                <TaskRow
-                  key={entry.row.key}
-                  row={entry.row}
-                  tree={entry}
-                  forks={forks}
-                  flat
-                  {...actions}
-                  reorderProps={treeReorder(entry, 'flat')}
-                />
-              ))}
-              <ListStatus
-                loading={list.showLoading}
-                error={list.error}
-                empty={!flatRows.length}
-                more={Boolean(list.cursor)}
-                onMore={list.loadMore}
-                onRetry={list.reload}
-              />
-            </div>
+            <SearchResults
+              search={search}
+              query={debounced}
+              settled={debounced === query.trim()}
+              shown={shown}
+              hiddenThreads={hiddenThreads}
+              pinUpdates={pinUpdates}
+              actions={actions}
+              field={searchInput}
+              resultList={resultList}
+              onClose={closeSearch}
+            />
+          ) : flat ? (
+            <FlatTasks
+              list={list}
+              tree={shown ? flatTree : []}
+              empty={!flatRows.length}
+              under={forYou.rows.length + pinnedRows.length > 0}
+              forks={forks}
+              actions={actions}
+              reorder={(entry) => treeReorder(entry, 'flat')}
+            />
           ) : (
             <div className="space-y-px">
               {folders.map((folder) => (
@@ -626,10 +615,16 @@ export function AgentsSidebar({
 
         {shown && <DeferredGettingStarted />}
 
-        <div className="shrink-0 px-2 pb-2">
-          <ArchivedTasksLink current={marked === ARCHIVED_ROW} />
-          {shown && <AccountFoot phone={phone} />}
-        </div>
+        {phone ? (
+          <PhoneListFoot
+            {...searchProps}
+            open={searchOpen}
+            onOpen={() => setSearchOpen(true)}
+            atNewTask={sectionPath === '/'}
+          />
+        ) : (
+          <ListFoot atArchived={marked === ARCHIVED_ROW} shown={shown} />
+        )}
       </aside>
       {shown && <PaneResizer pane={pane} label={t('sidebar.resize')} controls="agents-sidebar" />}
       {active && pendingDelete ? (

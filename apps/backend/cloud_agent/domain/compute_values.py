@@ -31,6 +31,14 @@ from cloud_agent.domain.compute import (
 )
 
 
+class UnfitValues(ValueError):
+    """Values that do not go together: a sentence why, for each that needs a change, by its path."""
+
+    def __init__(self, problems: dict[str, str]) -> None:
+        super().__init__(" ".join(problems.values()))
+        self.problems = problems
+
+
 class _ComputeValues(BaseModel):
     """Refuse a misspelled value rather than drop it."""
 
@@ -246,5 +254,7 @@ class AutomaticDeploymentSetup(_ComputeValues):
         """Reject configurations the unchanged Host network guard cannot install."""
         pool = ipaddress.IPv4Network(self.chat_network_pool)
         if ipaddress.IPv4Address(self.dns_server) in pool:
-            raise ValueError("The DNS resolver must be outside the sandbox network pool")
+            raise UnfitValues(
+                {"dns_server": "The DNS server must be outside the sandbox networks."}
+            )
         return self

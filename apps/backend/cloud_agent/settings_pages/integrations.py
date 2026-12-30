@@ -261,6 +261,7 @@ PAGE = SettingsPage(
                         "https:// only."
                     ),
                     guide="configuration.md#source-control",
+                    consequence=Consequence(count="github_tokens", when="set"),
                 ),
                 Setting(
                     "github_request_timeout_s",

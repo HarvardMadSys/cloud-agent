@@ -19,7 +19,6 @@ from tests.support.manager_starts import (
     LAUNCH,
     MEMBER,
     PLUGIN_LAUNCH,
-    PROFILING,
     SIGNED_IN_LAUNCH,
     SNAPSHOT,
     SPEC,
@@ -76,7 +75,6 @@ ACQUIRE = {
     "owner": "attempt:1",
     "activation_generation": 4,
     "has_settled_context": True,
-    "profiling": None,
     "start_seq": None,
     "restore": None,
     "environment_snapshot": None,
@@ -85,8 +83,7 @@ LEASE = (
     b'{"thread_id":"athr_source","origin_thread_id":"athr_source","sandbox_id":"asbx_shared",'
     b'"container_id":"container-shared","container_name":"%s","token":"lease",'
     b'"activation_generation":4,"process_generation":1,"context_status":"live",'
-    b'"resident_state":"live","resident_slot_id":0,"container_action":"reuse","stages":[],'
-    b'"profiling_call_id":null,"profiling_recorded":false,"profiling_truncated":false,'
+    b'"resident_state":"live","resident_slot_id":0,"container_action":"reuse",'
     b'"network_verified":false,"environment_snapshot_id":null,"environment_snapshot_failure":null}'
 ) % SPEC.container_name.encode()
 #: The stages of the two starts, as an answer has them.
@@ -250,8 +247,8 @@ def _refused(call: Callable[[], Any]) -> SandboxManagerError:
     [
         ({}, {}, TURN_S),
         (
-            {"conflict_wait_s": 2.5, "profiling": PROFILING, "start_seq": 9},
-            {"conflict_wait_s": 2.5, "profiling": PROFILING, "start_seq": 9},
+            {"conflict_wait_s": 2.5, "start_seq": 9},
+            {"conflict_wait_s": 2.5, "start_seq": 9},
             TURN_S,
         ),
         ({"conflict_wait_s": 0.0}, {"conflict_wait_s": 0.0}, TURN_S),
@@ -290,7 +287,6 @@ def test_an_acquire_and_its_answer(wire, supervisor, asked, sent, timeout_s):
         "activation_generation": 4,
         "has_settled_context": True,
         "expected_container_id": "container-shared",
-        "profiling": sent.get("profiling"),
         "start_seq": sent.get("start_seq"),
     }
 
@@ -312,9 +308,7 @@ def test_an_acquire_and_its_answer(wire, supervisor, asked, sent, timeout_s):
     ids=["connection", "plugins", "own sign-in"],
 )
 def test_a_resident_start_and_its_answer(wire, supervisor, launch, sent, timeout_s):
-    resident = wire.client.ensure_shared_resident(
-        "athr_source", token="lease", launch=launch, profiling=PROFILING
-    )
+    resident = wire.client.ensure_shared_resident("athr_source", token="lease", launch=launch)
 
     (exchange,) = wire.exchanges
     assert (exchange.method, exchange.path) == ("POST", "/shared-sandboxes/athr_source/resident")
@@ -322,7 +316,6 @@ def test_a_resident_start_and_its_answer(wire, supervisor, launch, sent, timeout
         "token": "lease",
         "borrow_only": False,
         "launch": sent,
-        "profiling": PROFILING,
     }
     assert (exchange.sent_as, exchange.timeout_s) == ("application/json", timeout_s)
     answered = _with(DESCRIBED, "startup_stages", RESIDENT_STAGES)
@@ -330,7 +323,7 @@ def test_a_resident_start_and_its_answer(wire, supervisor, launch, sent, timeout
     assert exchange.answered_as == {"content-type": "application/json"}
     assert resident == json.loads(answered)
     # The launch arrives as the runner built it, its credentials included.
-    assert supervisor.calls == [("resident", "athr_source", "lease", launch, PROFILING, False)]
+    assert supervisor.calls == [("resident", "athr_source", "lease", launch, False)]
 
 
 def test_a_probe_and_its_answer(wire, supervisor):
@@ -342,9 +335,8 @@ def test_a_probe_and_its_answer(wire, supervisor):
         "token": "lease",
         "borrow_only": True,
         "launch": LAUNCHED,
-        "profiling": None,
     }
-    assert supervisor.calls == [("resident", "athr_source", "lease", LAUNCH, None, True)]
+    assert supervisor.calls == [("resident", "athr_source", "lease", LAUNCH, True)]
     # What its turn masks for the process it borrows.
     answered = _with(
         _with(DESCRIBED, "startup_stages", RESIDENT_STAGES),

@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fixture
+from tests.unit.test_agent_runner import (
     _configure_host,
-    _reset_profiling_cache,
     _stamp,
 )
 

@@ -8,10 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fixture
-    _reset_profiling_cache,
-    _run_shared_boundary_case,
-)
+from tests.unit.test_agent_runner import _run_shared_boundary_case
 
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared.contract.manager_members import (

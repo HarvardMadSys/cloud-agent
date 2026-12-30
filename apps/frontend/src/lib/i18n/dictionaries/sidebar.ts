@@ -1,6 +1,8 @@
 export const sidebarEn = {
   'sidebar.pinned': 'Pinned',
   'sidebar.tasks': 'Tasks',
+  'sidebar.forYou': 'For you',
+  'sidebar.latest': 'Latest',
   'sidebar.projects': 'Projects',
   'sidebar.addWorkspace': 'New project',
   'sidebar.closeWorkspacePicker': 'Close project picker',
