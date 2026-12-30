@@ -1488,6 +1488,8 @@ def test_the_mcp_gateway_waits_out_a_start_that_fails(fake_paths, monkeypatch, t
     logged = re.search(r"chromium did not start in ([0-9.]+) s", capfd.readouterr().err)
     assert logged
     assert first < float(logged[1]) + LATE_S
+    # Logged to a tenth of a second.
+    assert float(logged[1]) >= browser.READY_TIMEOUT_S + browser.STOP_TIMEOUT_S - 0.05
     # The second waited for more than its own start and that start's stop...
     assert second > browser.READY_TIMEOUT_S + browser.STOP_TIMEOUT_S
     # ...and no longer than the worst case.
