@@ -51,7 +51,7 @@ export function OverviewTab({
       {allocation && (
         <SetupNeedsAttention
           allocation={allocation}
-          operations={inventory.operations}
+          inventory={inventory}
           onOperation={onOperation}
           onShowOperation={onShowOperation}
         />

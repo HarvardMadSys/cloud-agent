@@ -136,8 +136,17 @@ describe('a server whose creation is not done', () => {
       'Setup unconfirmed',
       'No answer came. A machine may exist at the provider: look at the operation before you remove the server.',
     ],
+    // At the provider, which has made no machine.
     [
-      creation('blocked', { blocked_reasons: [{ code: 'kvm', message: 'KVM is required.' }] }),
+      creation('blocked', { blocked_reasons: [{ code: 'rejected', message: 'Token refused.' }] }),
+      'Setup stopped',
+      'Token refused. Retry the setup once the reason is dealt with, or remove the server.',
+    ],
+    [
+      {
+        ...creation('blocked', { blocked_reasons: [{ code: 'kvm', message: 'KVM is required.' }] }),
+        nodes: allocation({}).nodes,
+      },
       'Setup stopped',
       'KVM is required. Fix the server, then retry the setup.',
     ],
@@ -159,12 +168,20 @@ describe('a server whose creation is not done', () => {
     expect(isBeingCreated(server, [])).toBe(true);
   });
 
-  it('goes by its hosts once one has reported, and not by one that is only written down', () => {
+  it('goes by its hosts once one of them takes sandboxes, whatever they did before', () => {
     const server = allocation({ creation: creation('blocked').creation });
-    const installing = host('compute-a', 'enrolling', { last_heartbeat_at: null });
-    expect(serverStatus(server, [installing])).toBe('Setup stopped');
-    expect(serverWarning(server, [installing])).toContain(REASON);
-    const online = host('compute-a', 'online', { last_heartbeat_at: '2026-12-29T00:00:00Z' });
+    const heard = { last_heartbeat_at: '2026-12-29T00:00:00Z' };
+    for (const silent of [
+      // Written down before the agent was installed.
+      host('compute-a', 'enrolling', { last_heartbeat_at: null }),
+      // It reported, and a later check of the setup failed.
+      host('compute-a', 'online', { ...heard, allows_new_groups: false }),
+      host('compute-a', 'offline', heard),
+    ]) {
+      expect(serverStatus(server, [silent])).toBe('Setup stopped');
+      expect(serverWarning(server, [silent])).toContain(REASON);
+    }
+    const online = host('compute-a', 'online', heard);
     expect(serverStatus(server, [online])).toBe('Online');
     expect(serverWarning(server, [online])).toBeUndefined();
   });
@@ -172,7 +189,7 @@ describe('a server whose creation is not done', () => {
   it('says that it goes once its release waits', () => {
     // The control plane sends no creation from then on.
     const server = { ...creation('failed'), creation: null, desired_state: 'absent' } as const;
-    expect(serverStatus(server, [])).toBe('Releasing');
+    expect(serverStatus(server, [])).toBe('Release requested');
     expect(isBeingCreated(server, [])).toBe(false);
   });
 });

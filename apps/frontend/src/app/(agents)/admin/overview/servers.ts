@@ -19,7 +19,7 @@ import { serverHref } from '../serverName';
 export interface OverviewServer extends ServerSummary {
   /** Null for a server added by hand. */
   allocation: ComputeAllocation | null;
-  /** Its creation, where that stopped before anything reported from the server. */
+  /** Its creation, where that stopped and nothing there takes sandboxes. */
   creation: ComputeAllocation['creation'];
   /** When any of its agents last reported in. */
   lastSeen: string | null;

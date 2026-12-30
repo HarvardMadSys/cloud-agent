@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AdminQueueStatus } from '@/lib/api/queueStatus';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
-import type { ComputeAllocation, ComputeOperation, ComputeServerSnapshot } from '@/lib/api/compute';
+import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
 import {
   allocation,
   OVERVIEW_NOW as NOW,
@@ -43,10 +43,9 @@ type Host = Partial<ComputeServerSnapshot['hosts'][number]> | null;
 
 /** Servers with one host each, online unless said otherwise; null for one without a host. */
 function servers(...items: [ComputeAllocation, Host?][]) {
-  const hosts = items.flatMap(([{ id }, over = {}]) => {
-    const own = { allocation_id: id, last_heartbeat_at: iso(NOW), ...over };
-    return over === null ? [] : [serverHost(`${id}-host`, 'online', own)];
-  });
+  const hosts = items.flatMap(([{ id }, over = {}]) =>
+    over === null ? [] : [serverHost(`${id}-host`, 'online', { allocation_id: id, ...over })],
+  );
   const inventory: ComputeServerSnapshot = {
     allocations: items.map(([item]) => item),
     hosts,
@@ -54,6 +53,13 @@ function servers(...items: [ComputeAllocation, Host?][]) {
     observed_at: iso(NOW),
   };
   return overviewServers(inventory, { pool: runnerPool(), readAtMs: 0 });
+}
+
+/** A server whose creation stopped, which it tells itself. */
+function neverCame(id: string): ComputeAllocation {
+  const said = { message: 'No free node.', blocked_reasons: [], can_retry: true };
+  const creation = { id: `${id}-acquire`, kind: 'acquire', state: 'failed', ...said } as const;
+  return allocation(id, { state: 'pending', nodes: [], creation });
 }
 
 function settings(setup: Partial<NonNullable<AgentAdminSettings['setup']>>): AgentAdminSettings {
@@ -286,10 +292,7 @@ describe('server operations that need attention', () => {
   it('says once why a server has not come up, and once that it is offline', () => {
     expect(
       said({
-        servers: servers(
-          [allocation('ash'), null],
-          [allocation('elm'), { status: 'offline', last_heartbeat_at: null }],
-        ),
+        servers: servers([allocation('ash'), null], [allocation('elm'), { status: 'offline' }]),
         operations: [
           serverOperation('ash', 'acquire', { state: 'blocked', message: 'Docker is missing.' }),
           serverOperation('elm', 'inspect', { state: 'failed', message: 'Timed out.' }),
@@ -299,15 +302,7 @@ describe('server operations that need attention', () => {
   });
 
   it('says the same of a creation that stopped so long ago that no list of operations has it', () => {
-    const creation = {
-      id: 'ash-acquire',
-      kind: 'acquire',
-      state: 'failed',
-      message: 'No free node.',
-      blocked_reasons: [] as ComputeOperation['blocked_reasons'],
-      can_retry: true,
-    } as const;
-    const ash = allocation('ash', { state: 'pending', nodes: [], creation });
+    const ash = neverCame('ash');
     const line = ['error: Adding ash stopped | No free node.'];
     const reads = { servers: servers([ash, null]) };
     expect(said({ ...reads, operations: [] })).toEqual(line);
@@ -406,6 +401,11 @@ describe('auto-scaling that waits for an administrator', () => {
     const ash = { servers: servers([allocation('ash'), null]), operations: operations.slice(0, 1) };
     expect(said({ ...ash, pool: stopped('failed_servers', { failed_servers }, 'ash') })).toEqual([
       'warning: Auto-scaling is stopped: 3 servers failed | Adding ash stopped: Docker is missing.',
+    ]);
+    // The server tells it where the list of operations does not have it.
+    const told = { servers: servers([neverCame('ash'), null]), operations: [] };
+    expect(said({ ...told, pool: stopped('acquire_blocked', {}, 'ash') })).toEqual([
+      'warning: Auto-scaling is stopped: needs a decision | Adding ash stopped: No free node.',
     ]);
     // It runs, so the servers have their own lines.
     const runs = { ...why, runtime: autoscalingPool().runtime };

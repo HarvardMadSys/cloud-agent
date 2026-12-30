@@ -293,24 +293,29 @@ msgstr ""
 
 #: ../developer/operations-compute.md
 msgid ""
-"Until a Host of the server has reported for the first time, the "
-"server's status says how its creation ended, and **Servers** says why:"
-msgstr "在服务器的 Host 第一次上报之前，服务器的状态会说明它的创建停在哪里，**Servers** 会说明原因："
+"As long as no Host of the server takes sandboxes, the server's status "
+"says how its creation ended, and **Servers** says why:"
+msgstr "只要服务器上还没有 Host 接收沙箱，服务器的状态就会说明它的创建停在哪里，**Servers** 会说明原因："
 
 #: ../developer/operations-compute.md
 msgid ""
-"**Setup stopped**: the provider had no machine, or a check on the machine"
-" failed. Retry the setup, or remove the server."
-msgstr "**Setup stopped**：服务商没有可用的机器，或者对机器的某项检查没有通过。请重试部署，或移除服务器。"
+"**Setup stopped**: the provider made no machine, or a check on the "
+"machine failed. Deal with the reason and retry the setup, or remove the "
+"server."
+msgstr "**Setup stopped**：服务商没有创建机器，或者对机器的某项检查没有通过。请先处理原因再重试部署，或移除服务器。"
 
 #: ../developer/operations-compute.md
 msgid ""
 "**Setup unconfirmed**: the provider did not confirm the create, so a "
 "machine may exist. **Show the operation** on the server's **Overview** "
-"leads to where you connect that machine or, once you have checked at the "
-"provider, press **Nothing was created**. A retry looks for the machine "
+"leads to where you connect that machine by its ID. For a server that "
+"auto-scaling did not add, you can press **Nothing was created** there "
+"once you have checked at the provider. A retry looks for the machine "
 "before it asks for another."
-msgstr "**Setup unconfirmed**：服务商没有确认创建，因此可能已经有一台机器。服务器 **Overview** 上的 **Show the operation** 会打开对应的操作，在那里可以连接这台机器，或者在服务商处确认没有机器后按 **Nothing was created**。重试会先查找这台机器，再决定是否另要一台。"
+msgstr ""
+"**Setup unconfirmed**：服务商没有确认创建，因此可能已经有一台机器。服务器 **Overview** 上的 **Show the "
+"operation** 会打开对应的操作，在那里可以用 ID 连接这台机器。如果服务器不是自动扩缩容添加的，在服务商处确认没有机器后，可以在那里按 "
+"**Nothing was created**。重试会先查找这台机器，再决定是否另要一台。"
 
 #: ../developer/operations-compute.md
 msgid ""

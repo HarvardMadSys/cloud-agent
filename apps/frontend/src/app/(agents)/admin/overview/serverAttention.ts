@@ -149,7 +149,8 @@ export function poolItems(
 }
 
 /** Not a fault: an administrator asked for it, or it is on its way. */
-const EXPECTED = /^(online|paused|updating|removing|releasing|enrolling|creating)( · .*)?$/i;
+const EXPECTED =
+  /^(online|paused|updating|removing|release requested|enrolling|creating)( · .*)?$/i;
 
 const STATE_WORDS: Record<string, { text: string; error?: boolean }> = {
   offline: { text: 'is offline', error: true },

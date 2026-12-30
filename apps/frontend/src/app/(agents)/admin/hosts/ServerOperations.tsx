@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import { StatusText } from '@/components/ui/StatusText';
 import {
   actOnComputeOperation,
@@ -12,9 +14,10 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
 
 import { Notice } from '../console';
+import { serverHref } from '../serverName';
 import { buttonClass, operationTone, WARNING_TEXT } from './compute-ui';
 import { OperationTime } from './OperationBody';
-import { operationState, operationTitle } from './operationWords';
+import { isInProgress, operationState, operationTitle } from './operationWords';
 import { ServerFixes } from './ServerCheckNotice';
 import { creationAdvice, creationName, creationStatus, needsAttention } from './serverStatus';
 import type { ServerInventory } from './useServerInventory';
@@ -25,19 +28,23 @@ import type { ServerInventory } from './useServerInventory';
 // moves the facts below as the operations are read.
 export function SetupNeedsAttention({
   allocation,
-  operations,
+  inventory: { operations, operationsRead },
   onOperation,
   onShowOperation,
 }: {
   allocation: ComputeAllocation;
-  operations: ComputeOperation[];
+  inventory: Pick<ServerInventory, 'operations' | 'operationsRead'>;
   onOperation: (operation: ComputeOperation) => void;
   onShowOperation: (id: string) => void;
 }) {
   const { creation } = allocation;
   const listed = operations.find(({ id }) => id === creation?.id);
-  // After a retry the operation is known to go on before the servers are read again.
-  if (!creation || !needsAttention(listed ?? creation)) return null;
+  // After a retry or a release the operations tell what goes on before the servers are read again.
+  const going = operations.some(
+    ({ allocation_id: id, kind, state }) =>
+      id === allocation.id && ['retire', 'discard'].includes(kind) && isInProgress(state),
+  );
+  if (!creation || going || !needsAttention(listed ?? creation)) return null;
   // Keyed by the operation, so a retry still running or refused for one
   // server never shows on the next server opened.
   return (
@@ -47,9 +54,12 @@ export function SetupNeedsAttention({
       creation={creation}
       onOperation={onOperation}
       onShow={listed && (() => onShowOperation(listed.id))}
+      waiting={operationsRead === 'waiting'}
     />
   );
 }
+
+const LINK = 'ui-focus-ring rounded underline underline-offset-2';
 
 /** Why the creation of a server stopped, and what can be done about it. */
 function Stopped({
@@ -57,12 +67,15 @@ function Stopped({
   creation,
   onOperation,
   onShow,
+  waiting,
 }: {
   allocation: ComputeAllocation;
   creation: NonNullable<ComputeAllocation['creation']>;
   onOperation: (operation: ComputeOperation) => void;
-  /** Opens the operation, once that is read. */
+  /** Opens the operation, where that is read. */
   onShow?: () => void;
+  /** The operations are not read so far. */
+  waiting: boolean;
 }) {
   const { busy, error, run } = useAction();
   const again = async () =>
@@ -75,7 +88,7 @@ function Stopped({
     <Section title={what} label={`${what} needs attention`}>
       <div className="space-y-3 pt-2 text-sm leading-6 text-foreground">
         <p className={`${WARNING_TEXT} font-medium`}>
-          {`${creationStatus(creation)}. ${creationAdvice(creation)}`}
+          {`${creationStatus(creation)}. ${creationAdvice(allocation, creation)}`}
         </p>
         {reasons.length ? (
           <ServerFixes
@@ -98,14 +111,20 @@ function Stopped({
               {`${verb} ${what.toLowerCase()}${busy ? '…' : ''}`}
             </button>
           )}
-          <button
-            type="button"
-            className={`ui-focus-ring rounded underline underline-offset-2 ${onShow ? '' : 'invisible'}`}
-            disabled={!onShow}
-            onClick={onShow}
-          >
-            Show the operation
-          </button>
+          {onShow || waiting ? (
+            <button
+              type="button"
+              className={`${LINK} ${onShow ? '' : 'invisible'}`}
+              disabled={!onShow}
+              onClick={onShow}
+            >
+              Show the operation
+            </button>
+          ) : (
+            <Link className={LINK} href={serverHref(allocation.id, 'history')}>
+              Show the operations
+            </Link>
+          )}
         </div>
         <Notice error className="my-3">
           {error}

@@ -60,15 +60,16 @@ export const needsAttention = ({ state }: Pick<ComputeOperation, 'state'>) =>
 type Creation = NonNullable<ComputeAllocation['creation']>;
 
 /**
- * The creation of a server that nothing has reported from, once it goes on no more without an
- * administrator. Its host is listed from before the agent is installed there.
+ * The creation of a server once it goes on no more without an administrator, for as long as no
+ * host there takes sandboxes. A host is listed from before the agent is installed, and may report
+ * before the last checks of a setup.
  */
 export function stoppedCreation(
   { creation }: ComputeAllocation,
   hosts: InventoryHost[],
 ): Creation | null {
   if (!creation || !needsAttention(creation)) return null;
-  return hosts.some((host) => host.last_heartbeat_at) ? null : creation;
+  return hosts.some(takesNewSandboxes) ? null : creation;
 }
 
 /** What it did, of which its status, what is wrong with it and what can be done speak. */
@@ -79,14 +80,18 @@ export const creationName = ({ kind }: { kind: string }) =>
 export const creationStatus = (creation: Creation) =>
   `${creationName(creation)} ${STOPPED_CREATION[creation.state]}`;
 
-/** What an administrator can do about a creation that stopped. */
-export function creationAdvice(creation: Creation): string {
+/** What an administrator can do about the creation of a server that stopped. */
+export function creationAdvice({ nodes }: ComputeAllocation, creation: Creation): string {
   const { kind, state, can_retry: canRetry, blocked_reasons: reasons } = creation;
   if (state === 'unknown' && kind !== 'import')
     return 'A machine may exist at the provider: look at the operation before you remove the server.';
   if (!canRetry) return 'Remove the server.';
-  const retry = `etry the ${creationName(creation).toLowerCase()}`;
-  return reasons.length ? `Fix the server, then r${retry}.` : `R${retry}, or remove the server.`;
+  const again = `etry the ${creationName(creation).toLowerCase()}`;
+  if (reasons.length === 0) return `R${again}, or remove the server.`;
+  // Without a machine the reason is at the provider or in the settings.
+  return nodes.length > 0
+    ? `Fix the server, then r${again}.`
+    : `R${again} once the reason is dealt with, or remove the server.`;
 }
 
 /** The provider has not reported it ready so far. */
@@ -108,7 +113,7 @@ export function serverWarning(
   if (!creation) return allocation.blocked_reasons[0]?.message;
   const [reason] = creation.blocked_reasons;
   const why = (reason ?? creation).message.trim().replace(/([^.!?])$/, '$1.');
-  return `${why} ${creationAdvice(creation)}`.trim();
+  return `${why} ${creationAdvice(allocation, creation)}`.trim();
 }
 
 /** Whether a host is up and takes new sandboxes. */
@@ -123,7 +128,8 @@ export function serverStatus(allocation: ComputeAllocation, hosts: InventoryHost
   if (allocation.state === 'terminated') return 'Released';
   const stopped = stoppedCreation(allocation, hosts);
   if (stopped) return creationStatus(stopped);
-  if (allocation.desired_state === 'absent' && isUnread(allocation)) return 'Releasing';
+  // Whether the release goes on is known from the operations alone.
+  if (allocation.desired_state === 'absent' && isUnread(allocation)) return 'Release requested';
   if (isBeingCreated(allocation, hosts))
     return allocation.created_at
       ? `Creating · started ${elapsedSince(allocation.created_at)} ago`

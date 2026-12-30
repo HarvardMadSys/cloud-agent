@@ -73,13 +73,14 @@ function renderNotice(
   operation: ComputeOperation,
   overrides: Partial<ComputeAllocation> = {},
   operations: ComputeOperation[] = [operation],
+  operationsRead: 'waiting' | 'failed' | 'read' = operations.length ? 'read' : 'waiting',
 ) {
   const onOperation = vi.fn();
   const onShowOperation = vi.fn();
   const element = (shown: ComputeAllocation, current: ComputeOperation[]) => (
     <SetupNeedsAttention
       allocation={shown}
-      operations={current}
+      inventory={{ operations: current, operationsRead }}
       onOperation={onOperation}
       onShowOperation={onShowOperation}
     />
@@ -206,14 +207,34 @@ describe('SetupNeedsAttention', () => {
     expect(notice()).not.toBeInTheDocument();
   });
 
+  it('says nothing of a retry once a release is asked for', () => {
+    const release = setup({ id: 'release-1', kind: 'retire', state: 'pending' });
+    renderNotice(setup(), {}, [release, setup()]);
+    expect(notice()).not.toBeInTheDocument();
+    cleanup();
+    // One that stopped has not taken the server away.
+    renderNotice(setup(), {}, [{ ...release, state: 'blocked' }, setup()]);
+    expect(notice()).toBeInTheDocument();
+  });
+
+  it('leads to the list of operations where its own could not be read', () => {
+    renderNotice(setup(), {}, [], 'failed');
+    expect(screen.queryByRole('button', { name: 'Show the operation' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Show the operations' })).toHaveAttribute(
+      'href',
+      '/admin/servers/pot/history',
+    );
+  });
+
   it('says it all before the operations are read, and only links to its own after that', () => {
-    const { unmount } = renderNotice(setup(), {}, []);
+    const machine = { nodes: [{ ...nodeAddress, id: 'node-1', name: 'pot', hosts: [] }] };
+    const { unmount } = renderNotice(setup(), machine, []);
     const before = notice()!.textContent;
     expect(before).toContain('Setup stopped. Fix the server, then retry the setup.');
     expect(before).toContain(dataPresent.message);
     expect(screen.getByRole('button', { name: 'Show the operation' })).toHaveClass('invisible');
     unmount();
-    renderNotice(setup());
+    renderNotice(setup(), machine);
     // The link had its place, so that nothing below the notice moves.
     expect(notice()!.textContent).toBe(before);
     expect(screen.getByRole('button', { name: 'Show the operation' })).not.toHaveClass('invisible');

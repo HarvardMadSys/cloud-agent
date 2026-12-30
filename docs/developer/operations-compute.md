@@ -155,15 +155,16 @@ If setup stops after a server is added, the server's **Overview** shows why,
 with the same commands, and **Retry setup**. The setup operation in the
 server's **History** has the same retry.
 
-Until a Host of the server has reported for the first time, the server's status
-says how its creation ended, and **Servers** says why:
+As long as no Host of the server takes sandboxes, the server's status says how its
+creation ended, and **Servers** says why:
 
-- **Setup stopped**: the provider had no machine, or a check on the machine
-  failed. Retry the setup, or remove the server.
+- **Setup stopped**: the provider made no machine, or a check on the machine
+  failed. Deal with the reason and retry the setup, or remove the server.
 - **Setup unconfirmed**: the provider did not confirm the create, so a machine
   may exist. **Show the operation** on the server's **Overview** leads to where you
-  connect that machine or, once you have checked at the provider, press **Nothing
-  was created**. A retry looks for the machine before it asks for another.
+  connect that machine by its ID. For a server that auto-scaling did not add, you can
+  press **Nothing was created** there once you have checked at the provider. A retry
+  looks for the machine before it asks for another.
 - **Import stopped**: the server was not read so far. The next read that finds it
   ready ends this.
 
