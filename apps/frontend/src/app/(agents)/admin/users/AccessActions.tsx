@@ -1,7 +1,8 @@
 'use client';
 // The actions on one account, at the head of its page. For an application that waits, Decline and
 // Approve access; for any other account one menu. Each asks once more before it applies.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers/LocaleProvider';
 import { Button } from '@/components/ui/Button';
 import { MenuButton } from '@/components/ui/MenuButton';
@@ -16,7 +17,7 @@ import { accountLabel } from './naming';
 export function AccessActions({
   account,
   own,
-  steps,
+  place,
   onDone,
   onChanged,
   onErased,
@@ -25,8 +26,11 @@ export function AccessActions({
   account: AccountEntry;
   /** It is the one of the administrator who looks at it. */
   own: boolean;
-  /** Before the buttons: the way to the others who wait for a decision. */
-  steps?: ReactNode;
+  /**
+   * Where the buttons stand, null until that is there; without it, right here. They may move from
+   * one place to another while a question is open, which keeps what is typed into it.
+   */
+  place?: HTMLElement | null;
   onDone: (action: AccountAction) => void;
   /** The account, or what erasing it waits for, is not as it was: it is to be read again. */
   onChanged: () => void;
@@ -64,9 +68,8 @@ export function AccessActions({
       destructive: true,
       separated: true,
     });
-  return (
+  const buttons = (
     <>
-      {steps}
       {deciding && (
         <>
           {actions.includes('reject') && (
@@ -86,8 +89,13 @@ export function AccessActions({
         </>
       )}
       {!deciding && items.length > 0 && (
-        <MenuButton label={t('adminAccounts.changeAccess')} items={items} />
+        <MenuButton label={t('adminAccounts.changeAccess')} items={items} iconOnPhone />
       )}
+    </>
+  );
+  return (
+    <>
+      {place === undefined ? buttons : place && createPortal(buttons, place)}
       {asked && asked.action !== 'erase' && (
         <DecisionDialog
           account={asked.account}

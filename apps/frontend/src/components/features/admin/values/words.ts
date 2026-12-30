@@ -163,6 +163,14 @@ export function refusalOf(
     : null;
 }
 
+/** What the control plane says of the value of `field`, without the name, which its row has. */
+export function saidInRow({ key }: Pick<SettingField, 'key'>, message: string): string {
+  const named = ` (${key})`;
+  const at = message.indexOf(named);
+  if (at < 0 || !message.startsWith('Invalid value for ')) return message;
+  return `Invalid value${message.slice(at + named.length)}`;
+}
+
 /** Whether the consequence of `field` follows from `change`. */
 export function hasConsequence(
   field: SettingField,
