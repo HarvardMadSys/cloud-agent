@@ -7,12 +7,12 @@ import { usePoll } from '@/lib/usePoll';
 import { useAdminView } from '../adminKept';
 import type { PoolRead } from '../hosts/AutoscalingDrawer';
 import { placementLabel, serverInventory } from '../hosts/format';
-import { computeSetups } from '../reads/connections';
 import {
   autoScaling,
   computeConnections,
   computeProviders,
   computeServers,
+  computeSetups,
   runnerPool,
 } from '../reads/servers';
 import { usePartRead } from '../useAdminRead';

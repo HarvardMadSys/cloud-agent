@@ -11,6 +11,7 @@ import {
   getComputeOperations,
   getComputeProviders,
   getComputeServers,
+  getComputeSetups,
   getRetirementImpact,
   type CloudLabAutoscalingSnapshot,
 } from '@/lib/api/compute';
@@ -33,6 +34,11 @@ export const computeProviders = adminKept('providers', () => getComputeProviders
 export const computeConnections = adminKept('connections', (signal) =>
   getComputeConnections(signal),
 );
+/** Every saved server setup, ready or not, and what uses it. */
+export const computeSetups = adminKept('setups', async (signal) => {
+  const { setups } = await getComputeSetups(signal);
+  return setups;
+});
 /** The node types worth asking CloudLab for, and how many of each are free now. */
 export const freeNodeTypes = adminKept('free-node-types', (signal) =>
   getCloudLabPreferredNodes(signal),
