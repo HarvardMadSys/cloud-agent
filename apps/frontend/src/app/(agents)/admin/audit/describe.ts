@@ -451,8 +451,8 @@ export function describeAuditEntry(
 }
 
 /** A setting's name, or the key of one that has none, read as words. */
-function fieldName(field: string, definitions: NamedSetting[]): string {
-  const name = changeField(field, definitions);
+function fieldName(field: string, fields: NamedSetting[], definitions: NamedSetting[]): string {
+  const name = changeField(field, fields, definitions);
   return name === field ? field.replace(/[._]/g, ' ') : name;
 }
 
@@ -477,7 +477,7 @@ export function recordedChanges(
     value === null && save?.cleared ? save.cleared : changeValue(value, field, fields, names);
   return auditChanges(entry.details).map(({ field, before, after: value, moved }) => ({
     key: field,
-    field: fieldName(field, fields),
+    field: fieldName(field, fields, definitions),
     before: show(before, field),
     after: show(value, field),
     moved,

@@ -75,7 +75,7 @@ function settingName(
   const whose = named?.default_from ? ' of auto-scaling' : '';
   const ofLease = [...servers.values()].find((one) => one.allocationId === allocation);
   const server = (host ? servers.get(host) : ofLease)?.name ?? host ?? allocation;
-  return `${changeField(key, alike)}${whose}${server ? ` on ${server}` : ''}`;
+  return `${changeField(key, alike, definitions)}${whose}${server ? ` on ${server}` : ''}`;
 }
 
 const openEntry = ({ entry }: AuditFilters) => (entry === null ? null : String(entry));

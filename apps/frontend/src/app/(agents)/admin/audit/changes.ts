@@ -151,23 +151,29 @@ const WHOSE: [part: string, name: string][] = [
   ['github', 'GitHub'],
   ['gitlab', 'GitLab'],
 ];
-const whoseIs = (key: string) => WHOSE.find(([part]) => key.includes(part))?.[1];
+const whoseIs = ({ key, document }: NamedSetting) =>
+  document === 'sandbox-archive' ? 'Archive' : WHOSE.find(([part]) => key.includes(part))?.[1];
 
 /**
  * The name the setting has now. Where others have the same, `CloudLab lease length` says whose it
- * is, or `Request timeout, MCP connections` where it stands.
+ * is, or `Request timeout, MCP connections` where it stands. `definitions` are those that `field`
+ * can be of, and `all` has the settings of other documents too.
  */
-export function changeField(field: string, definitions: NamedSetting[]): string {
+export function changeField(
+  field: string,
+  definitions: NamedSetting[],
+  all: NamedSetting[] = definitions,
+): string {
   const setting = definitions.find((item) => item.key === field);
   if (!setting && holdsConnection(field))
     return field === 'connection_id' ? 'Cloud account' : 'SSH key';
   if (!setting) return field;
   const { label, group } = setting;
-  const others = definitions.filter((item) => item.label === label && item.key !== field);
-  if (!others.length) return label;
-  const whose = whoseIs(field);
-  if (whose) return `${whose} ${inSentence(label)}`;
-  return group && others.some(({ key }) => !whoseIs(key)) ? `${label}, ${group}` : label;
+  const alike = (item: NamedSetting) => item.label === label && item.key !== field;
+  const whose = whoseIs(setting);
+  const others = definitions.filter(alike);
+  if (whose) return others.length || all.some(alike) ? `${whose} ${inSentence(label)}` : label;
+  return group && others.some((other) => !whoseIs(other)) ? `${label}, ${group}` : label;
 }
 
 /** What a value of a setting is called on its page, where that is not the value itself. */
