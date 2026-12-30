@@ -20,7 +20,7 @@ from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.providers.alert_webhook import deliver_event, webhook_saved
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.compute_resources import ComputeResourceRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 logger = get_logger(__name__)
@@ -74,8 +74,8 @@ async def _deliver(event: str, *, host: str, reason: str, effect: str = "") -> b
 class OperationSteps:
     """Checkpoint, finish, wait and alert under the operation's fence, and read its allocation."""
 
-    def __init__(self, repository: ComputeResourceRepository) -> None:
-        self.repository = repository
+    def __init__(self, store: Storage) -> None:
+        self.repository = store.compute_resources
 
     @staticmethod
     def fence(operation: dict[str, Any]) -> dict[str, Any]:
