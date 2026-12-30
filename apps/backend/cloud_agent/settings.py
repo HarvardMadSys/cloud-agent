@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCipherError
 from cloud_agent.crypto.domain_cipher import settings_root_key
+from cloud_agent.domain.execution_profiles import ExecutionProfile
 from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.logging_utils import apply_logging_settings, get_logger
 from cloud_agent.setting_definition import (
@@ -58,6 +59,8 @@ SETTINGS: tuple[Setting, ...] = tuple(
     for setting in group.settings
     if isinstance(setting, Setting) and setting.document == "application"
 )
+#: The variable of ``default_execution_profile``.
+ENV_DEFAULT_EXECUTION_PROFILE = "AGENT_DEFAULT_EXECUTION_PROFILE"
 #: What stored credentials are encrypted with: once saved, neither replaced nor cleared.
 KEPT_KEYS = ("source_control_encryption_key", "compute_encryption_key")
 #: Pairs of settings whose first may not exceed the second.
@@ -603,6 +606,68 @@ def settings_environment() -> dict[str, str]:
                 value = _values[setting.key]
                 result[env] = str(value).lower() if isinstance(value, bool) else str(value)
     return result
+
+
+def default_execution_profile() -> ExecutionProfile:
+    """Return the deployment policy for newly created root threads.
+
+    An invalid value refuses job creation instead of silently weakening to the trusted profile.
+    """
+    raw = (
+        settings_environment().get(ENV_DEFAULT_EXECUTION_PROFILE) or ExecutionProfile.TRUSTED_V1
+    ).strip()
+    try:
+        return ExecutionProfile(raw)
+    except ValueError as exc:
+        allowed = ", ".join(profile.value for profile in ExecutionProfile)
+        raise ValueError(
+            f"{ENV_DEFAULT_EXECUTION_PROFILE} must be one of: {allowed}; got {raw!r}"
+        ) from exc
+
+
+def attachment_max_files() -> int:
+    """Read how many files one message can carry."""
+    return integer_setting("attachments.max_files")
+
+
+def attachment_max_file_bytes() -> int:
+    """Read the per-file upload limit."""
+    return integer_setting("attachments.max_file_bytes")
+
+
+def attachment_max_total_bytes() -> int:
+    """Read the bytes that the files of one message can total."""
+    return integer_setting("attachments.max_total_bytes")
+
+
+def attachment_staged_retention_hours() -> int:
+    """Read how long an upload that no message took is kept."""
+    return integer_setting("attachments.staged_retention_hours")
+
+
+def attachment_max_user_bytes() -> int:
+    """Read the ceiling on everything one owner's uploads keep stored."""
+    return integer_setting("attachments.max_user_bytes")
+
+
+def skill_max_bytes() -> int:
+    """Read the active editor/import byte limit within the fixed schema cap."""
+    return integer_setting("skills.max_skill_bytes")
+
+
+def skill_max_selection_bytes() -> int:
+    """Read the combined instruction quota for one turn and account defaults."""
+    return integer_setting("skills.max_selection_bytes")
+
+
+def skill_max_selected() -> int:
+    """Read how many skills one turn may select."""
+    return integer_setting("skills.max_selected")
+
+
+def skill_max_library() -> int:
+    """Read the quota for live entries in an owner's library."""
+    return integer_setting("skills.max_library")
 
 
 def weak_credentials() -> list[str]:

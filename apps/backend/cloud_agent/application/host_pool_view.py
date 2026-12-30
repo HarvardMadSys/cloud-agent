@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.domain.execution_profiles import KATA_RUNTIME, default_execution_profile
+from cloud_agent.domain.execution_profiles import KATA_RUNTIME
 from cloud_agent.domain.host_pool import HOST_ONLINE
 from cloud_agent.schemas.admin_hosts import (
     AgentRunnerHost,
@@ -13,6 +13,7 @@ from cloud_agent.schemas.admin_hosts import (
     host_setting_definitions,
 )
 from cloud_agent.schemas.capacity_protocol import admin_capacity_view
+from cloud_agent.settings import default_execution_profile
 from cloud_agent_shared.host_settings import admin_values, reported_values
 
 if TYPE_CHECKING:

@@ -23,7 +23,7 @@ export function ActiveRowBar() {
       {...{ [BAR]: '' }}
       aria-hidden="true"
       // Over the rows it passes, which come later in the page.
-      className="pointer-events-none absolute inset-y-2 left-0 z-[1] w-0.5 origin-top rounded-full bg-accent"
+      className="pointer-events-none absolute inset-y-2 left-0 z-[1] w-0.5 origin-top rounded-full bg-accent forced-colors:bg-[Highlight]"
     />
   );
 }
