@@ -2,21 +2,29 @@ import { subjectAt } from './subjects';
 
 // The settings on screen move between their addresses themselves, so that what is not saved stays
 // and the setting in an address is shown again. What is drawn outside them asks for a move here.
+// Server setup does it for the addresses of its own fields.
 
-type Move = (href: string) => void;
-let move: Move | null = null;
+interface Mover {
+  /** Whether it goes to this address itself. */
+  takes: (to: URL) => boolean;
+  go: (href: string) => void;
+}
+let mover: Mover | null = null;
 
-/** While the settings are on screen. Returns what takes it back. */
-export function provideSettingsMove(go: Move): () => void {
-  move = go;
+const isOfSettings = ({ pathname }: URL) => subjectAt(pathname) !== undefined;
+
+/** While the page is on screen. Returns what takes it back. */
+export function provideSettingsMove(go: Mover['go'], takes: Mover['takes'] = isOfSettings) {
+  const mine = { go, takes };
+  mover = mine;
   return () => {
-    if (move === go) move = null;
+    if (mover === mine) mover = null;
   };
 }
 
-/** Whether the settings are on screen and have gone to `href`, one of their own addresses. */
+/** Whether the page on screen has gone to `href` itself. */
 export function moveInSettings(href: string): boolean {
-  if (!move || subjectAt(new URL(href, window.location.href).pathname) === undefined) return false;
-  move(href);
+  if (!mover?.takes(new URL(href, window.location.href))) return false;
+  mover.go(href);
   return true;
 }
