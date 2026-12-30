@@ -15,7 +15,7 @@ import {
 import { flushSync } from 'react-dom';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import type { Save, SettingField } from '@/components/features/admin/values/types';
+import type { Save, SettingField, ValueRef } from '@/components/features/admin/values/types';
 import { useValueEditor } from '@/components/features/admin/values/useValueEditor';
 import { ValueEditing } from '@/components/features/admin/values/ValueEditing';
 import { idOf } from '@/components/features/admin/values/words';
@@ -34,7 +34,7 @@ import { useUnfolded } from '../../settings/SubjectGroups';
 import type { Wanted } from '../../settings/useConfiguration';
 import { accessDenied } from '../../shared';
 import { useAdminRead } from '../../useAdminRead';
-import { refusedTogether } from './leaseRules';
+import { refusedTogether, SAVING_THE_LEASE } from './leaseRules';
 import type { OneServer, ServerNode } from './oneServer';
 import { NO_SETTINGS, settingsOf, type ServerSettings } from './serverSettings';
 import { TABS_LABEL } from './tabs';
@@ -199,6 +199,8 @@ function useServerValuesState(props: ServerValuesProps) {
   const found = useCallback(() => setWanted(null), []);
   return {
     ...settings,
+    /** Whether something of the lease is not saved. */
+    leaseChanged: editor.unsaved.some(({ change }) => isOfLease(change)),
     /** Why the settings are not here, or are from before. */
     failed: definitions.error,
     loading: configuration === null && definitions.error === null,
@@ -238,6 +240,8 @@ export function useServerValues(): ServerValuesState {
   return values;
 }
 
+const isOfLease = ({ document }: ValueRef) => document === 'lease';
+
 /** Gives the focus to the tab that is shown. */
 const focusTab = () =>
   document
@@ -262,6 +266,7 @@ export function ServerValues({ children, ...props }: ServerValuesProps & { child
         <ValueEditing
           editor={editor}
           takesNote
+          remark={(changes) => (changes.some(isOfLease) ? SAVING_THE_LEASE : null)}
           inside={(pathname) => SERVER_TABS.some((tab) => serverHref(address, tab) === pathname)}
           onNoneShown={focusTab}
         />

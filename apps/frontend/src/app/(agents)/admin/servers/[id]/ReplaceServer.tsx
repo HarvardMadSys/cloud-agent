@@ -7,6 +7,8 @@ import { Fact, Facts } from '@/components/ui/Facts';
 import type { ComputeAllocation } from '@/lib/api/compute';
 import { useAction } from '@/lib/useAction';
 
+import { useServerValues } from './ServerValues';
+
 /** What moving a server to another node does, and the node types it tries. */
 export function ReplaceServer({
   allocation: { name, policy },
@@ -20,6 +22,7 @@ export function ReplaceServer({
 }) {
   const { busy, error, run } = useAction();
   const sending = busy !== false;
+  const { leaseChanged } = useServerValues();
   return (
     <DialogFrame
       size="md"
@@ -47,6 +50,12 @@ export function ReplaceServer({
       <Facts look="plain" className="mt-4">
         <Fact label="Node types, in order">{policy.node_types.join(', ')}</Fact>
       </Facts>
+      {leaseChanged ? (
+        <p className="mt-4 text-sm leading-6">
+          The unsaved changes to this lease are not used, and cannot be saved once the server has
+          moved.
+        </p>
+      ) : null}
       {error ? (
         <ErrorText role="alert" className="mt-4 text-sm">
           {error}

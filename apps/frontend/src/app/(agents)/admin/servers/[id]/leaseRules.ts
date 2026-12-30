@@ -6,6 +6,9 @@ import { idOf } from '@/components/features/admin/values/words';
 
 import type { ServerSettings } from './serverSettings';
 
+export const SAVING_THE_LEASE =
+  'Saving asks the provider for nothing. The end of the lease moves once the provider confirms an extension.';
+
 /** Replacing the node takes longer than renewing its lease, so it starts earlier. */
 const LEAST_WITH_REPLACEMENT = { renew_before_seconds: 10_800, extend_to_horizon_seconds: 14_400 };
 

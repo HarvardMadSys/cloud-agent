@@ -11,13 +11,12 @@ import { HEAD_LINK } from '../../console';
 import { Outlined } from '../../outlines';
 import { AT_RULE, Rows, SubjectOutline, useReveal } from '../../settings/SubjectGroups';
 import { subjectHref } from '../../settings/subjects';
+import { SAVING_THE_LEASE } from './leaseRules';
 import { isAutoscaled } from './serverSettings';
 import { SettingsUnread } from './SettingsTab';
 import { useServerValues } from './ServerValues';
 
 const RENEWAL = 'Renewal';
-const ON_RENEWAL =
-  'Saving asks the provider for nothing. The end of the lease moves once the provider confirms an extension.';
 const REPLACEMENT = 'Replacement';
 
 /**
@@ -67,7 +66,7 @@ export function LeaseSettings({
             <Section
               key={title}
               title={title}
-              about={title === RENEWAL && ON_RENEWAL}
+              about={title === RENEWAL && SAVING_THE_LEASE}
               actions={
                 title === RENEWAL && isAutoscaled(allocation) ? (
                   <Link href={subjectHref('auto-scaling')} className={HEAD_LINK}>

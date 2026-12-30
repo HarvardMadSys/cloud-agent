@@ -113,10 +113,21 @@ describe('how a lease is renewed', () => {
     expect(screen.queryByLabelText('Replace a node after')).not.toBeInTheDocument();
   });
 
-  it('says that saving moves no end', async () => {
-    await openLease();
+  it('says that saving moves no end, in the review too where the lease changes', async () => {
+    const says = /^Saving asks the provider for nothing\. The end of the lease moves once/;
+    const { showTab } = await openLease();
     fireEvent.click(screen.getByRole('button', { name: 'About Renewal' }));
-    expect(await screen.findByText(/^Saving asks the provider for nothing\./)).toBeVisible();
+    expect(await screen.findByText(says)).toBeVisible();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+
+    showTab('settings');
+    type('Turns at once', '6');
+    const review = await openReview();
+    expect(within(review).queryByText(says)).not.toBeInTheDocument();
+    fireEvent.click(within(review).getByRole('button', { name: 'Cancel' }));
+    showTab('lease');
+    type('Reason given', 'Preserve evaluation');
+    expect(within(await openReview()).getByText(says)).toBeVisible();
   });
 
   it('saves the timing in seconds, over the revision it was read at, without asking for more time', async () => {
@@ -366,6 +377,49 @@ describe('the replacement of a node', () => {
     const [id, request] = vi.mocked(api.rotateComputeAllocation).mock.calls[0];
     expect([id, request.expected_revision]).toEqual(['resource-a', 2]);
     expect(api.getComputeOperations).toHaveBeenCalledWith(request.request_id);
+  });
+
+  it('by hand says that unsaved changes of the lease are not used', async () => {
+    const says = /^The unsaved changes to this lease are not used/;
+    const { showTab } = await openLease(
+      lease({ allowed_actions: ['policy', 'retire', 'rotate'] }, { node_types: ['r6615'] }),
+    );
+    showTab('settings');
+    type('Turns at once', '6');
+    showTab('lease');
+    const open = () => fireEvent.click(screen.getByRole('button', { name: 'Replace server' }));
+    open();
+    expect(screen.queryByText(says)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    type('Reason given', 'Preserve evaluation');
+    open();
+    expect(screen.getByText(says)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Start replacement' }));
+    expect(api.rotateComputeAllocation).toHaveBeenCalledOnce();
+  });
+
+  it('by hand is asked for once, and stays open while it is', async () => {
+    let refuse = (_: Error) => {};
+    vi.mocked(api.rotateComputeAllocation).mockReturnValue(
+      new Promise((_, reject) => (refuse = reject)),
+    );
+    await openLease(
+      lease({ allowed_actions: ['policy', 'retire', 'rotate'] }, { node_types: ['r6615'] }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Replace server' }));
+    const dialog = within(screen.getByRole('dialog', { name: `Replace ${NAME}` }));
+    const start = dialog.getByRole('button', { name: 'Start replacement' });
+    fireEvent.click(start);
+    fireEvent.click(start);
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: `Replace ${NAME}` })).toBeVisible();
+    await act(async () => refuse(new Error('Connection lost')));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Connection lost');
+    expect(api.rotateComputeAllocation).toHaveBeenCalledOnce();
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('by hand asks under the same request while the answer is not known', async () => {
