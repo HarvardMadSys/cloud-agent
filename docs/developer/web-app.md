@@ -2955,7 +2955,10 @@ The pages of Admin → Settings are drawn from what `GET /admin/agent/configurat
 publishes, so a new setting is declared on the server
 ([`settings_pages`](../../apps/backend/cloud_agent/settings_pages)) and needs
 nothing here. One layout draws every subject, with one editor, so a change that is
-not saved stays while the administrator goes from one subject to another.
+not saved stays while the administrator goes from one subject to another. The
+Settings and Lease tabs of a server draw the same rows, and
+[`ServerValues`](../../apps/frontend/src/app/(agents)/admin/servers/[id]/ServerValues.tsx)
+holds what is entered on both.
 
 What parts and pages do is shared too:
 
