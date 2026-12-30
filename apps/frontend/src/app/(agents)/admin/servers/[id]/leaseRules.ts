@@ -1,13 +1,29 @@
 // What goes together in the settings of a lease. The control plane checks the same rules; here they
 // are said while a value is entered.
 
-import type { Change, SettingField, SettingValue } from '@/components/features/admin/values/types';
+import type {
+  Change,
+  SettingField,
+  SettingValue,
+  ValueRef,
+} from '@/components/features/admin/values/types';
 import { idOf } from '@/components/features/admin/values/words';
 
 import type { ServerSettings } from './serverSettings';
 
 export const SAVING_THE_LEASE =
   'Saving asks the provider for nothing. The end of the lease moves once the provider confirms an extension.';
+
+/** What decides whether, when and for how long the provider is asked for more time. */
+const ABOUT_THE_END = new Set([
+  'management_mode',
+  'enabled',
+  'reason',
+  'renew_before_seconds',
+  'extend_to_horizon_seconds',
+]);
+export const isAboutTheEnd = ({ document, key }: ValueRef) =>
+  document === 'lease' && ABOUT_THE_END.has(key);
 
 /** Replacing the node takes longer than renewing its lease, so it starts earlier. */
 const LEAST_WITH_REPLACEMENT = { renew_before_seconds: 10_800, extend_to_horizon_seconds: 14_400 };

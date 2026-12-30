@@ -6,10 +6,13 @@ import { idOf, refOf, sameValue } from '@/components/features/admin/values/words
 
 import { changesWith } from './leaseRules';
 
-/** A setting that a change gave a value to, and the value that it had before. */
+/** What the editor has entered for a setting: null for its default, undefined for nothing. */
+type Draft = SettingValue | null | undefined;
+
+/** A setting that a change gave a value to, and what was entered for it before. */
 interface Brought {
   id: string;
-  before: SettingValue;
+  before: Draft;
 }
 
 /**
@@ -26,37 +29,49 @@ export function useLinkedEdits(
   /** By the setting whose change brought them. */
   const brought = useRef(new Map<string, Brought[]>());
 
-  const change = useCallback((field: SettingField, to: SettingValue, enter: () => void) => {
-    const { editor: now, fields: known } = latest.current;
+  const change = useCallback((field: SettingField, to: Draft) => {
+    const { editor: now, fields: known, savedOf: savedAt } = latest.current;
     const byId = (id: string) => known.find((one) => idOf(one) === id);
+    const isSaved = (one: SettingField, value: SettingValue) =>
+      sameValue(value, savedAt(one).value);
     /** What this change has entered so far, which the editor tells only once it is drawn again. */
-    const entered = new Map<string, SettingValue>();
-    const valueOf = (one: SettingField) => entered.get(idOf(one)) ?? now.valueOf(one);
+    const entered = new Map<string, { draft: Draft; value: SettingValue }>();
+    const at = (one: SettingField) =>
+      entered.get(idOf(one)) ?? { draft: now.draftOf(one), value: now.valueOf(one) };
 
-    const set = (one: SettingField, value: SettingValue, put = () => now.edit(one, value)) => {
-      const id = idOf(one);
-      const back = brought.current.get(id) ?? [];
-      brought.current.delete(id);
-      put();
-      entered.set(id, value);
-      for (const { id: other, before } of back) {
-        const at = byId(other);
-        if (at) set(at, before);
-      }
+    /** Enters what goes together with `one` at `value`, unless both are as they are saved. */
+    const bring = (one: SettingField, value: SettingValue) => {
       const sibling = (key: string) => byId(idOf({ ...refOf(one), key }));
       const along = changesWith(one, value, (key) => {
-        const at = sibling(key);
-        return at && valueOf(at);
+        const beside = sibling(key);
+        return beside && at(beside).value;
       });
       const taken: Brought[] = [];
       for (const [key, next] of Object.entries(along)) {
-        const at = sibling(key);
-        const before = at && valueOf(at);
-        if (!at || before === undefined || sameValue(before, next)) continue;
-        taken.push({ id: idOf(at), before });
-        set(at, next);
+        const beside = sibling(key);
+        const { draft: before, value: was } = beside ? at(beside) : {};
+        if (!beside || was === undefined || sameValue(was, next)) continue;
+        if (isSaved(one, value) && isSaved(beside, was)) continue;
+        taken.push({ id: idOf(beside), before });
+        set(beside, next);
       }
-      if (taken.length) brought.current.set(id, taken);
+      if (taken.length) brought.current.set(idOf(one), taken);
+    };
+
+    const set = (one: SettingField, draft: Draft, byHand = false) => {
+      const id = idOf(one);
+      const back = brought.current.get(id) ?? [];
+      brought.current.delete(id);
+      if (draft === undefined) now.undo(one);
+      else now.edit(one, draft);
+      const value = draft === undefined ? savedAt(one).value : (draft ?? one.default);
+      const goesBack = isSaved(one, value);
+      entered.set(id, { draft, value });
+      for (const { id: other, before } of back) {
+        const taken = byId(other);
+        if (taken) set(taken, before);
+      }
+      if (byHand || !goesBack) bring(one, value);
     };
 
     for (const [id, taken] of brought.current) {
@@ -69,18 +84,13 @@ export function useLinkedEdits(
           taken.filter((one) => one.id !== idOf(field)),
         );
     }
-    set(field, to, enter);
+    set(field, to, to !== undefined);
   }, []);
 
   const edit = useCallback(
-    (field: SettingField, to: SettingValue | null) =>
-      change(field, to ?? field.default, () => latest.current.editor.edit(field, to)),
+    (field: SettingField, to: SettingValue | null) => change(field, to),
     [change],
   );
-  const undo = useCallback(
-    (field: SettingField) =>
-      change(field, latest.current.savedOf(field).value, () => latest.current.editor.undo(field)),
-    [change],
-  );
+  const undo = useCallback((field: SettingField) => change(field, undefined), [change]);
   return { edit, undo };
 }

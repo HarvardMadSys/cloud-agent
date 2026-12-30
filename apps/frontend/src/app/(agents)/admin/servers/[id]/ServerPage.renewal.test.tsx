@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import toast from 'react-hot-toast';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { chooseOption } from '@/components/ui/__tests__/select';
@@ -128,6 +128,14 @@ describe('how a lease is renewed', () => {
     showTab('lease');
     type('Reason given', 'Preserve evaluation');
     expect(within(await openReview()).getByText(says)).toBeVisible();
+  });
+
+  it('says it of no change that has nothing to do with the end', async () => {
+    await openLease();
+    type('Node type parameter', 'hardware');
+    type('Refuse turns before the end', '10');
+    const review = await openReview();
+    expect(within(review).queryByText(/^Saving asks the provider/)).not.toBeInTheDocument();
   });
 
   it('saves the timing in seconds, over the revision it was read at, without asking for more time', async () => {
@@ -551,6 +559,43 @@ describe('what a change of the lease brings along', () => {
     turn('Renew automatically');
     expect(isOn('Renew automatically')).toBe(true);
     expect(isOn('Replace the node')).toBe(false);
+  });
+
+  it('is nothing where it goes back to what is saved, by Undo or by hand', async () => {
+    await openLease(lease({}, { ...REPLACED, renew_before_seconds: 3600 }));
+    turn('Replace the node');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo Replace the node' }));
+    expect(control('Ask before the end')).toHaveValue('1');
+    nothingUnsaved();
+    turn('Replace the node');
+    turn('Replace the node');
+    expect(control('Ask before the end')).toHaveValue('1');
+    nothingUnsaved();
+  });
+
+  it('leaves what was entered by hand to Undo', async () => {
+    await openLease(lease({}, { ...REPLACED, renew_before_seconds: 3600 }));
+    turn('Renew automatically');
+    type('Ask before the end', '2');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo Renew automatically' }));
+    expect(isOn('Replace the node')).toBe(true);
+    expect(control('Ask before the end')).toHaveValue('2');
+  });
+
+  it('goes back to what somebody else has saved meanwhile', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    const { servers } = await openLease(lease({}, SAVED));
+    turn('Replace the node');
+    expect(control('Ask before the end')).toHaveValue('3');
+    const [before] = servers.allocations;
+    const policy = renewalPolicy({ ...SAVED, renew_before_seconds: 7200 });
+    answerSettings({ allocations: [{ ...before, policy, policy_revision: 6 }] });
+    await act(() => vi.advanceTimersByTimeAsync(SERVERS_REFRESH_MS));
+    expect(await within(row('Ask before the end')).findByText('Was 2 hours')).toBeVisible();
+    turn('Replace the node');
+    expect(control('Ask before the end')).toHaveValue('2');
+    nothingUnsaved();
   });
 
   it('goes back with it after Discard was undone too', async () => {

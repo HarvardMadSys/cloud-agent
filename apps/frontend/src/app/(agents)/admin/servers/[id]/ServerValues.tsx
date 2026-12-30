@@ -34,7 +34,7 @@ import { useUnfolded } from '../../settings/SubjectGroups';
 import type { Wanted } from '../../settings/useConfiguration';
 import { accessDenied } from '../../shared';
 import { useAdminRead } from '../../useAdminRead';
-import { refusedTogether, SAVING_THE_LEASE } from './leaseRules';
+import { isAboutTheEnd, refusedTogether, SAVING_THE_LEASE } from './leaseRules';
 import type { OneServer, ServerNode } from './oneServer';
 import { NO_SETTINGS, settingsOf, type ServerSettings } from './serverSettings';
 import { TABS_LABEL } from './tabs';
@@ -111,8 +111,12 @@ function useServerSave(
 
 /** Why a setting that was changed is not one of the server's any more. */
 function whyGone({ host, allocation: lease }: SettingField, { server, nodes }: ServerValuesProps) {
-  if (host && !nodes.some((node) => node.host.host === host))
-    return `${host} is not part of this server any more.`;
+  if (host && !nodes.some((node) => node.host.host === host)) {
+    const machine = nodes.find(({ members }) => members.some((one) => one.host === host));
+    return machine
+      ? `This page has the settings of ${machine.host.host} now.`
+      : `${host} is not part of this server any more.`;
+  }
   if (!lease || lease === server.allocation?.id) return undefined;
   return server.allocation
     ? 'The server has another lease now.'
@@ -267,7 +271,7 @@ export function ServerValues({ children, ...props }: ServerValuesProps & { child
         <ValueEditing
           editor={editor}
           takesNote
-          remark={(changes) => (changes.some(isOfLease) ? SAVING_THE_LEASE : null)}
+          remark={(changes) => (changes.some(isAboutTheEnd) ? SAVING_THE_LEASE : null)}
           inside={(pathname) => SERVER_TABS.some((tab) => serverHref(address, tab) === pathname)}
           onNoneShown={focusTab}
         />

@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import toast from 'react-hot-toast';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { chooseOption } from '@/components/ui/__tests__/select';
@@ -11,6 +11,7 @@ import { APIError } from '@/lib/utils/errors';
 import { nodeAddress } from '@/test/compute';
 import { ADA, configurationOf } from '@/test/settings';
 
+import { POOL_REFRESH_MS } from '../../hosts/useRunnerPool';
 import { managed, mocked, pool, resetCalls } from '../poolTestFixtures';
 import { chooseAction, openServer, serverShown } from './serverPageTestFixtures';
 import { settingsOf } from './serverSettings';
@@ -368,6 +369,20 @@ describe('a server of several machines', () => {
       ),
     ).toBeVisible();
     expect(control('Turns at once')).toHaveValue('');
+  });
+
+  it('names the host that a machine runs on now, where it has another', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    const labels = { physical_host: 'elm' };
+    answerSettings({ hosts: [settledHost({ labels })] });
+    await openSettings();
+    type('Turns at once', '6');
+    const added = settledHost({ host: 'runner-new', labels });
+    answerSettings({ hosts: [settledHost({ labels, status: 'offline' }), added] });
+    await act(() => vi.advanceTimersByTimeAsync(POOL_REFRESH_MS));
+    const left = 'Turns at once will not be saved. This page has the settings of runner-new now.';
+    expect(await screen.findByText(left)).toBeVisible();
   });
 });
 
