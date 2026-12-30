@@ -9,7 +9,7 @@ import type {
   ValueRef,
 } from '@/components/features/admin/values/types';
 import type { ValueReader } from '@/components/features/admin/values/useValueEditor';
-import { idOf, refOf, sameValue } from '@/components/features/admin/values/words';
+import { idOf, refOf, saidInRow, sameValue } from '@/components/features/admin/values/words';
 import type { Configuration, SettingDefinition, SettingState } from '@/lib/api/adminConfiguration';
 
 import { settingsOfOneServer } from '../reads/settings';
@@ -39,6 +39,11 @@ export interface ServerChoices {
   names: ReadonlyMap<string, string>;
   /** Those that can take a new sandbox now. Null until they are read. */
   available: readonly string[] | null;
+  /**
+   * How many there are, as their page counts them, or how many report in where what the console
+   * has created cannot be read. Null until that is read, and left out where nothing can be.
+   */
+  count?: number | null;
 }
 
 export type When = Record<string, SettingValue>[];
@@ -254,7 +259,7 @@ export function savedIn(
   return {
     value: valueFrom(definition, definition.secret ? state?.configured : state?.value),
     revision,
-    problem: state?.problem ?? undefined,
+    problem: state?.problem ? saidInRow(field, state.problem) : undefined,
     ownOn: own.length
       ? own.map(([host, value]) => ({ server: nameOf(servers, host), value }))
       : undefined,

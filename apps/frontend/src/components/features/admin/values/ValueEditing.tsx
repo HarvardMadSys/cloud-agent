@@ -26,6 +26,8 @@ function ReviewWaiting({ onClose, waiting }: { onClose: () => void; waiting: Wai
       size="xl"
       sheet
       lang={lang}
+      // The room of the review's buttons, which come with it.
+      footer={<span aria-hidden="true" className="ui-button invisible" />}
     >
       <PartWaiting {...waiting} />
     </DialogFrame>
