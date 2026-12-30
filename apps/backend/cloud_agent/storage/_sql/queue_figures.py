@@ -5,7 +5,9 @@ Beside its claim, each queue's module lists the rows that wait and the rows that
 with the conditions the claim itself uses:
 
 - a row **waits** if the claim would take it now or later;
-- it is **due** if the claim would take it now, and its age counts from when that became true;
+- it is **due** if the claim would take it now. Its age counts from the time the work itself names:
+  its schedule, its next try, or the end of the last claim. So it includes time in which something
+  else held the work back, such as another operation on the server or its owner's limit;
 - it was **given up** if no pass goes on with its work unless a person asks again.
 
 A row that somebody works on, under a claim that still holds, neither waits nor is due. A Fork can
@@ -25,8 +27,8 @@ def queue_figures_sql(queue: BackgroundQueue, rows: str) -> str:
 
     Args:
         queue: The name the figures are reported under.
-        rows: A query with one row for each that waits or was given up. ``due_since`` is when it
-            became due, NULL while it is not, and ``given_up`` whether it was given up. It must
+        rows: A query with one row for each that waits or was given up. ``due_since`` is when its
+            age begins, NULL while it is not due, and ``given_up`` whether it was given up. It must
             reach both kinds through an index, since the finished rows of a queue are kept.
     """
     return f"""

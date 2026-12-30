@@ -13,7 +13,13 @@ is, so an update that could reuse its row's place (HOT) still can.
 No row changes. The control plane this release replaces keeps writing, so every index is built
 ``CONCURRENTLY``, in an autocommit block. A build reads its table twice and waits for the
 transactions already running to finish. One that is interrupted leaves an invalid index; running
-the migration again drops it and builds it again. That control plane serves on this revision.
+the migration again drops it and builds it again.
+
+That control plane serves on this revision if its claim of a server operation reads only the
+operations of one server for each due one (#3124). With an earlier claim, PostgreSQL may use
+``idx_compute_operations_stopped`` to read every open operation for each due one: at 20,000 due
+operations and statistics from before that backlog, one claim took over 20 s. So deploy a version
+with that claim first. Before going back to an earlier one, downgrade this revision too.
 
 The downgrade drops the five, and refuses nothing.
 

@@ -2060,8 +2060,8 @@
     {
       "id": 32,
       "type": "timeseries",
-      "title": "Longest due, by queue",
-      "description": "How long the work that has been due longest in each queue has been due. The dashed line is the sample alert's limit, one hour.",
+      "title": "Age of the oldest due work, by queue",
+      "description": "Age of the oldest due work in each queue, which can include time when something else held it back. The dashed line is the sample alert's limit, one hour.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

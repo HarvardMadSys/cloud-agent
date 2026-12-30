@@ -291,7 +291,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Work in the queue {{ $labels.queue }} has been due for {{ $value | humanizeDuration }}"
+          summary: "The oldest due work in the queue {{ $labels.queue }} has an age of {{ $value | humanizeDuration }}"
           description: >-
             Nothing takes it. Check the background loop of this queue, or for environment_runs
             and snapshot_deletions that a host is online and has free slots, and look for errors

@@ -23,7 +23,8 @@ def queue_gauges(queues: Iterable[QueueFigures]) -> Iterator[Metric]:
     )
     oldest_due = GaugeMetricFamily(
         "cloud_agent_background_queue_oldest_due_age_seconds",
-        "How long the work that has been due longest has been due; 0 when none is due.",
+        "Age of the oldest due work, which can include time when something else held it back; "
+        "0 when none is due.",
         labels=("queue",),
     )
     given_up = GaugeMetricFamily(

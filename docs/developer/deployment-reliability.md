@@ -456,7 +456,7 @@ A relay needs the same, with another port of the machine for each, such as
 | `cloud_agent_background_loop_restarts_total{loop}` | How often a loop was started again after a crash. |
 | `cloud_agent_background_loop_last_success_timestamp_seconds{loop}` | When a pass of the loop last ended without a failure, in seconds since 1970, or when the loop was first started if none has. |
 | `cloud_agent_background_queue_waiting{queue}` | Work in a [background queue](#background-queues) that nobody has taken up, due now or later. |
-| `cloud_agent_background_queue_oldest_due_age_seconds{queue}` | How long the work that has been due longest in the queue has been due; 0 when none is. |
+| `cloud_agent_background_queue_oldest_due_age_seconds{queue}` | Age of the oldest due work, which can include time when something else held it back; 0 when none is due. |
 | `cloud_agent_background_queue_given_up{queue}` | Work of the queue that is not tried again unless a person asks for it. |
 | `cloud_agent_github_relay_certificate_end_timestamp_seconds` | When the certificate that the GitHub relay serves ends, in seconds since 1970. Only that relay has it. |
 
@@ -577,8 +577,8 @@ without a successful pass. It leaves out three loops: `mcp_catalog_task` and
 pass can take an hour when an administrator writes to many accounts. The
 dashboard shows those too.
 
-`CloudAgentBackgroundQueueStuck` fires when work in a
-[background queue](#background-queues) has been due for an hour. It names the queue.
+`CloudAgentBackgroundQueueStuck` fires when the oldest due work in a
+[background queue](#background-queues) stays older than an hour. It names the queue.
 It cannot fire while the values are missing, which
 `CloudAgentBackgroundQueueMetricsMissing` reports.
 

@@ -66,7 +66,8 @@ class QueueFigures:
     queue: BackgroundQueue
     #: Rows that a pass would take now or later.
     waiting: int
-    #: How long the first of those has been one that a pass would take now; 0 when none is.
+    #: Age of the oldest that a pass would take now, which can include time when something else
+    #: held it back; 0 when there is none.
     oldest_due_age_s: float
     #: Rows that no pass goes on with unless a person asks again.
     given_up: int

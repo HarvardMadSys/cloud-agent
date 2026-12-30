@@ -1308,9 +1308,9 @@ msgstr ""
 
 #: ../developer/deployment-reliability.md
 msgid ""
-"How long the work that has been due longest in the queue has been due; 0 "
-"when none is."
-msgstr "队列中到期最久的工作已到期多长时间；没有到期的工作时为 0。"
+"Age of the oldest due work, which can include time when something else "
+"held it back; 0 when none is due."
+msgstr "最早到期的工作的到期时长，可能包括它被其他事情挡住的时间；没有到期的工作时为 0。"
 
 #: ../developer/deployment-reliability.md
 #, python-brace-format
@@ -1707,12 +1707,12 @@ msgstr ""
 
 #: ../developer/deployment-reliability.md:490
 msgid ""
-"`CloudAgentBackgroundQueueStuck` fires when work in a [background queue"
-"](#background-queues) has been due for an hour. It names the queue. It "
-"cannot fire while the values are missing, which "
+"`CloudAgentBackgroundQueueStuck` fires when the oldest due work in a "
+"[background queue](#background-queues) stays older than an hour. It names"
+" the queue. It cannot fire while the values are missing, which "
 "`CloudAgentBackgroundQueueMetricsMissing` reports."
 msgstr ""
-"[后台队列](#background-queues)中有工作到期满一小时时，`CloudAgentBackgroundQueueStuck` "
+"[后台队列](#background-queues)中最早到期的工作的到期时长持续超过一小时时，`CloudAgentBackgroundQueueStuck` "
 "会触发，并指出是哪个队列。缺少这些数值时它无法触发，这种情况由 "
 "`CloudAgentBackgroundQueueMetricsMissing` 报告。"
 

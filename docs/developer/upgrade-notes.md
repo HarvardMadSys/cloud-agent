@@ -231,8 +231,13 @@ being replaced serves on it. The downgrade drops the five.
 only the rows of work that was given up. It changes no row. Every index is built
 `CONCURRENTLY`: writes go on, and each build waits for the transactions already
 running to finish. When it is interrupted, apply the revision again, which drops
-an invalid index and builds it anew. The control plane being replaced serves on
-this revision, and the downgrade drops the five.
+an invalid index and builds it anew. The downgrade drops the five.
+
+The control plane being replaced serves on this revision only if it includes
+[#3124](https://github.com/HarvardMadSys/cloud-agent/pull/3124), so deploy a version
+with that change first. An earlier version can take over 20 seconds to claim a server
+operation when 20,000 are due. When you go back to such a version, downgrade this
+revision together with the image.
 
 ### Imported notes wait for their owner's approval
 
