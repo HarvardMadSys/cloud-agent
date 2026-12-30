@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from cloud_agent.application.compute_clock import now as _now
+from cloud_agent.application.compute.compute_clock import now as _now
 from cloud_agent.ports.external.compute_provider import (
     DIAGNOSTIC_OPERATIONS,
     DIAGNOSTIC_REASONS,

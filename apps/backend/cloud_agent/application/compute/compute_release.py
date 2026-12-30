@@ -6,15 +6,15 @@ import logging
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.compute_clock import moment as _moment, now as _now
-from cloud_agent.application.compute_gone import (
+from cloud_agent.application.compute.compute_clock import moment as _moment, now as _now
+from cloud_agent.application.compute.compute_gone import (
     NOT_FOUND_AFTER_DELETE,
     NOT_SHOWN,
     SHOWN_TO,
     gone_observation,
     shown_to,
 )
-from cloud_agent.application.compute_steps import name_at_provider
+from cloud_agent.application.compute.compute_steps import name_at_provider
 from cloud_agent.domain.compute import ADMINISTRATOR_STATED_GONE
 from cloud_agent.ports.external.compute_provider import (
     ProviderError,
@@ -25,10 +25,10 @@ from cloud_agent.ports.external.compute_provider import (
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 
 if TYPE_CHECKING:
-    from cloud_agent.application.compute_reconcile import ComputeReconciler
+    from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
     from cloud_agent.ports.external.compute_provider import ComputeProvider
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("cloud_agent.application.compute_release")
 
 #: The raw state of a resource taken as ended because its own lease ran out.
 EXPIRED_NOT_FOUND = "expired_not_found"

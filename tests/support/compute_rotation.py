@@ -20,8 +20,8 @@ from tests.support.deletions import OwningHost
 from tests.support.saved_settings import adopt_settings
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_reconcile import ComputeReconciler
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.external.compute_provider import (
@@ -357,7 +357,7 @@ async def rig(store, hosts, monkeypatch):
         "compute_rotation",
     ):
         monkeypatch.setattr(
-            f"cloud_agent.application.{module}.sandbox_manager_for_host",
+            f"cloud_agent.application.compute.{module}.sandbox_manager_for_host",
             lambda host: sandbox_manager,
         )
     reconciler = ComputeReconciler(

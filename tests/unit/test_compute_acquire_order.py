@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from tests.unit.test_compute_reconcile import NODE, NOW, PROFILE, REF, harness, observed
 
-from cloud_agent.application import compute_reconcile
+from cloud_agent.application.compute import compute_reconcile
 from cloud_agent.ports.external.compute_provider import (
     AcquisitionResolution,
     NodeObservation,

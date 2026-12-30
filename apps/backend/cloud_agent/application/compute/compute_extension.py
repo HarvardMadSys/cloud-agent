@@ -5,13 +5,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.compute_clock import moment, now as _now
-from cloud_agent.application.compute_renewal import CONFIRMATION, not_needed, repeats_now
+from cloud_agent.application.compute.compute_clock import moment, now as _now
+from cloud_agent.application.compute.compute_renewal import CONFIRMATION, not_needed, repeats_now
 from cloud_agent.ports.external.compute_provider import ExtendRequest, ProviderError
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 
 if TYPE_CHECKING:
-    from cloud_agent.application.compute_reconcile import ComputeReconciler
+    from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
     from cloud_agent.ports.external.compute_provider import ResourceObservation
 
 

@@ -29,8 +29,8 @@ from cryptography.x509.oid import NameOID
 
 from cloud_agent.accounts import captcha
 from cloud_agent.application import github_app_manifest, model_connection_check, model_sign_in
+from cloud_agent.application.compute.runtime_upgrades import RegistryClient
 from cloud_agent.application.model_sign_in import NoAnswer
-from cloud_agent.application.runtime_upgrades import RegistryClient
 from cloud_agent.domain.errors import Unavailable
 from cloud_agent.environments import environment_source
 from cloud_agent.mcp.package_pins import Releases

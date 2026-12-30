@@ -10,13 +10,13 @@ import pytest
 from tests.support.compute_snapshot import snapshot_repository
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_reconcile import ComputeReconciler
-from cloud_agent.application.compute_rotation import (
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_rotation import (
     ComputeRotation,
     classify_candidate_failure,
     next_node_type,
 )
-from cloud_agent.application.compute_steps import OperationSteps
+from cloud_agent.application.compute.compute_steps import OperationSteps
 from cloud_agent.domain.compute import refused_for_capacity
 from cloud_agent.domain.compute_values import RenewalPolicy, candidate_configuration
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
@@ -359,7 +359,7 @@ async def test_an_unfinished_move_alerts_once_in_the_final_hour(monkeypatch):
     async def deliver(event, details):
         delivered.append((event, details))
 
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
     active = {"id": "rotate-1", "kind": "rotate", "state": "waiting", "step": "draining"}
     mover = rotation()
     late = NOW + timedelta(minutes=50)

@@ -24,28 +24,28 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import SecretStr
 
-from cloud_agent.application.compute_archive_room import (
+from cloud_agent.application.compute.compute_archive_room import (
     archives_fit,
     last_copy,
     resume_claims,
 )
-from cloud_agent.application.compute_clock import moment as _moment, now as _now
-from cloud_agent.application.compute_creation_progress import UNLISTED_SINCE
-from cloud_agent.application.compute_drain import work_left
-from cloud_agent.application.compute_release import (
+from cloud_agent.application.compute.compute_clock import moment as _moment, now as _now
+from cloud_agent.application.compute.compute_creation_progress import UNLISTED_SINCE
+from cloud_agent.application.compute.compute_drain import work_left
+from cloud_agent.application.compute.compute_release import (
     NEVER_CREATED,
     recorded_evidence,
     release_evidence,
 )
-from cloud_agent.application.compute_rotation_ended import (
+from cloud_agent.application.compute.compute_rotation_ended import (
     DELETIONS_WAIT,
     ENDED,
     EndedSource,
     has_left,
 )
-from cloud_agent.application.compute_setup import load_control_plane_host_release
-from cloud_agent.application.compute_source_files import containers_to_keep
-from cloud_agent.application.host_commands import HostCommands
+from cloud_agent.application.compute.compute_setup import load_control_plane_host_release
+from cloud_agent.application.compute.compute_source_files import containers_to_keep
+from cloud_agent.application.compute.host_commands import HostCommands
 from cloud_agent.domain.compute import (
     CREDENTIAL_FAILURES,
     SOURCE_ENDED_COPY_KEPT,
@@ -74,10 +74,10 @@ from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from cloud_agent.application.compute_reconcile import ComputeReconciler
-    from cloud_agent.application.compute_setup import HostRelease
+    from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+    from cloud_agent.application.compute.compute_setup import HostRelease
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.compute_rotation")
 
 # A replacement that is not ready to take over within this time is abandoned.
 _CANDIDATE_TIMEOUT = timedelta(hours=2)

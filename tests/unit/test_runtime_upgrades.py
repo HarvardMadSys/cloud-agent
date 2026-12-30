@@ -10,8 +10,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from cloud_agent.application import runtime_upgrades
-from cloud_agent.application.runtime_upgrades import (
+from cloud_agent.application.compute import runtime_upgrades
+from cloud_agent.application.compute.runtime_upgrades import (
     REGISTRY_CACHE_S,
     STATE_DOWNLOADING,
     STATE_FAILED,

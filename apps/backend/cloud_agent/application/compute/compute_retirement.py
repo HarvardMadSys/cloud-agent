@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.compute_acquisition import registers_host_keys
-from cloud_agent.application.compute_release import recorded_evidence, release_evidence
-from cloud_agent.application.release_inventory import quiesce_and_scan
-from cloud_agent.application.superseded_removal import discard_container, superseded_refusal
+from cloud_agent.application.compute.compute_acquisition import registers_host_keys
+from cloud_agent.application.compute.compute_release import recorded_evidence, release_evidence
+from cloud_agent.application.compute.release_inventory import quiesce_and_scan
+from cloud_agent.application.compute.superseded_removal import discard_container, superseded_refusal
 from cloud_agent.domain.compute import (
     NOT_SET_UP_HERE_REASON,
     provider_resource_absent,
@@ -23,7 +23,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_
 from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
-    from cloud_agent.application.compute_reconcile import ComputeReconciler
+    from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
 
 logger = get_logger("cloud_agent.application.compute_reconcile")
 

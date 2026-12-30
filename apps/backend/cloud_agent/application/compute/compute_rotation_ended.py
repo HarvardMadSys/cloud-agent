@@ -10,8 +10,11 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.compute_clock import moment, now
-from cloud_agent.application.compute_source_files import missing_containers, source_holds_files
+from cloud_agent.application.compute.compute_clock import moment, now
+from cloud_agent.application.compute.compute_source_files import (
+    missing_containers,
+    source_holds_files,
+)
 from cloud_agent.domain.compute import (
     ENDING_A_COPY,
     SOURCE_ENDED_COPY_KEPT,
@@ -23,7 +26,7 @@ from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from cloud_agent.application.compute_rotation import ComputeRotation
+    from cloud_agent.application.compute.compute_rotation import ComputeRotation
     from cloud_agent.domain.compute_scheduling import ComputeSchedulingSnapshot
 
 ENDED = {"terminated", "absent"}
