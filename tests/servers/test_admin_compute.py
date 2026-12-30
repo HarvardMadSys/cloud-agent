@@ -683,8 +683,11 @@ async def test_cloudlab_autoscaling_put_is_canonical_revisioned_audited_and_paus
     assert response.status_code == 200, response.text
     saved = response.json()["policy"]
     assert saved["revision"] == 1
+    # Every server of the pool registers its host keys, so that is not stored as a choice.
+    chosen = dict(policy["configuration"])
+    del chosen["host_key_source"]
     assert saved["configuration"] == {
-        **policy["configuration"],
+        **chosen,
         "node_types": list(DEFAULT_CLOUDLAB_NODE_TYPES),
         "node_type_binding": "phystype",
     }

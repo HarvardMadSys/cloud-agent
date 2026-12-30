@@ -171,8 +171,8 @@ async def test_start_on_is_cleared_and_auto_scaling_turned_on_in_one_review(admi
     assert (shown["revision"], shown["cloudlab.duration"]) == (1, 4)
     form = (await admin.client.get(_FORM)).json()["policy"]
     assert form["configuration"]["node_types"] == ["c6525-25g", "r650"]
-    # What is no setting: a server of the pool registers its own host keys.
-    assert form["configuration"]["host_key_source"] == "registration"
+    # That a server of the pool registers its own host keys is no setting, so it is not stored.
+    assert "host_key_source" not in form["configuration"]
     reserved = await admin.store.compute_resources.list_reserved_deployment_profiles()
     assert reserved == ["route-a"]
     details = json.loads(
@@ -959,6 +959,38 @@ async def test_parameters_that_cannot_be_stored_are_refused(admin, parameters):
         _FORM, content=json.dumps(body), headers={"content-type": "application/json"}
     )
     assert answer.status_code == 422, answer.text
+
+
+async def test_the_first_turning_on_can_be_undone(admin):
+    """All that it stored besides can be saved again, also the defaults of new servers."""
+    assert (await admin.save(compute=(0, _CLOUDLAB_DEFAULTS))).status_code == 200
+    before = await admin.shown()
+    answer = await admin.save(autoscaling=(0, _FROM_THE_DEFAULTS))
+    assert answer.status_code == 200, answer.text
+    [saved] = answer.json()["documents"]
+    assert _CLOUDLAB_DEFAULTS.keys() < {one["key"] for one in saved["changes"]}
+    assert [one["key"] for one in saved["changes"] if one.get("final")] == []
+
+    back = {one["key"]: one.get("previous") for one in saved["changes"]}
+    answer = await admin.save(autoscaling=(1, back))
+
+    assert answer.status_code == 200, answer.text
+    assert {**await admin.shown(), "revision": 0} == before
+    assert await _configuration(admin) == {}
+
+
+async def test_what_an_earlier_release_stored_besides_is_no_change(admin):
+    await admin.save(autoscaling=(0, _POOL))
+    await admin.db.execute(
+        """UPDATE agent_cloudlab_autoscaling_policy
+           SET configuration=configuration||'{"host_key_source": "registration"}'"""
+    )
+    # Turned off, the pool asks nothing of its account.
+    await admin.db.execute("UPDATE agent_compute_connections SET status='unverified'")
+    answer = await admin.save(autoscaling=(1, {"enabled": False}))
+    assert answer.status_code == 200, answer.text
+    [saved] = answer.json()["documents"]
+    assert [one["key"] for one in saved["changes"]] == ["enabled"]
 
 
 async def test_a_save_keeps_what_is_no_setting_and_the_parameters(admin):

@@ -40,6 +40,7 @@ from cloud_agent.domain.compute import (
     SSH_KEY_REQUIRED,
     ComputeRefusal,
     bootstrap_reasons,
+    chosen_configuration,
     fingerprint,
     last_copy_reason,
     needs_token_reason,
@@ -188,7 +189,7 @@ def pool_configuration(
             status=422,
         )
     allowed = {field["key"] for field in entry.fields}
-    return {key: value for key, value in validated.items() if key in allowed}
+    return chosen_configuration({key: of for key, of in validated.items() if key in allowed})
 
 
 class ComputeCommands:
