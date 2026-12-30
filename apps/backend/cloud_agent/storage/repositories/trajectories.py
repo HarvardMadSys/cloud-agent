@@ -142,24 +142,32 @@ _TOLD_SPANS_SQL = f"""
                    FILTER (WHERE s.ended IS NULL OR note.seq < s.ended) AS before,
                JSONB_OBJECT_AGG(said.key, said.value ORDER BY note.seq)
                    FILTER (WHERE note.seq > s.ended) AS after
-        FROM agent_records note, JSONB_EACH(note.value->'data') AS said
-        WHERE note.attempt_id = s.attempt_id AND note.no = s.no AND note.record = 'note'
+        FROM (
+            SELECT seq, value FROM agent_records
+            WHERE attempt_id = s.attempt_id AND no = s.no AND record = 'note'
+            OFFSET 0
+        ) AS note, JSONB_EACH(note.value->'data') AS said
     ) AS noted ON TRUE
     ORDER BY s.attempt_id DESC, s.opened
 """
 
 #: The texts that grew piece by piece, each of a span that was open from one place of its log to
-#: another. A piece with ``reset`` takes the place of those before it.
+#: another. A piece with ``reset`` takes the place of those before it. ``OFFSET 0`` as in
+#: ``JOIN_LOG_SQL``.
 _GROWN_SQL = """
     SELECT attempt_id, no, TO_JSON(STRING_AGG(value->>'text', '' ORDER BY seq))::text AS output
     FROM (
-        SELECT piece.attempt_id, piece.no, piece.seq, piece.value,
+        SELECT s.attempt_id, s.no, piece.seq, piece.value,
                MAX(piece.seq) FILTER (WHERE piece.value ? 'reset')
-                   OVER (PARTITION BY piece.attempt_id, piece.no) AS reset_at
+                   OVER (PARTITION BY s.attempt_id, s.no) AS reset_at
         FROM UNNEST($1::bigint[], $2::integer[], $3::integer[], $4::integer[])
                  AS s(attempt_id, no, opened, ended)
-        JOIN agent_records piece ON piece.attempt_id = s.attempt_id AND piece.no = s.no
-            AND piece.seq > s.opened AND piece.seq <= s.ended AND piece.record = 'grow'
+        CROSS JOIN LATERAL (
+            SELECT seq, value FROM agent_records
+            WHERE attempt_id = s.attempt_id AND seq > s.opened AND seq <= s.ended
+                  AND no = s.no AND record = 'grow'
+            OFFSET 0
+        ) AS piece
     ) AS piece
     WHERE seq >= COALESCE(reset_at, 0)
     GROUP BY attempt_id, no
@@ -204,7 +212,9 @@ _NEWS_SQL = f"""
         ORDER BY own.attempt_id, own.seq
         LIMIT $5
     ) AS r ON TRUE
-    LEFT JOIN agent_spans s ON s.attempt_id = r.attempt_id AND s.no = r.no
+    LEFT JOIN LATERAL (
+        SELECT kind FROM agent_spans WHERE attempt_id = r.attempt_id AND no = r.no OFFSET 0
+    ) AS s ON TRUE
     ORDER BY r.attempt_id, r.seq
 """
 

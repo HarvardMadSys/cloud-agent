@@ -23,7 +23,6 @@ from tests.unit.test_runner_host_settings import _JOB, _PAYLOAD, _serve
 from tests.unit.test_runner_source_prefetch import Source, _run_turn
 
 from cloud_agent.domain.execution import ReportedEvent
-from cloud_agent.domain.trajectory_events import EventReader
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service import host_service
@@ -35,6 +34,7 @@ from cloud_agent_host.turn.startup_requests import HandBack
 from cloud_agent_host.turn.startup_stages import StartupStages
 from cloud_agent_shared.contract.manager_start import StagesHad
 from cloud_agent_shared.shared_protocol import SANDBOX_STOPPED
+from cloud_agent_shared.trajectory.events.reader import EventReader
 from cloud_agent_shared.trajectory.spans import fold
 from cloud_agent_shared.trajectory.stages import CLAIM, STAGE, StageLog
 

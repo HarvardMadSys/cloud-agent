@@ -88,10 +88,6 @@ class _SandboxManager(AnswersCalls):
     def with_start_fence(self, count_start: Any):
         return fenced(self, count_start)
 
-    async def register_shared_sandbox(self, _sandbox: dict[str, object]) -> None:
-        """Accept the manifest re-registration a workspace request performs."""
-        return None
-
     @answers(OPEN_PATH)
     async def files(self, asked: Asked):
         """Answer one read, filed by the kind the read found."""

@@ -10,10 +10,10 @@ from typing import Any
 
 import pytest
 
-from cloud_agent.domain.bridge_lines import bridge_event
-from cloud_agent.domain.codex_notifications import codex_event
 from cloud_agent.domain.execution import ReportedEvent
-from cloud_agent.domain.trajectory_events import EventReader, named_ids
+from cloud_agent_shared.trajectory.events.bridge_lines import bridge_event
+from cloud_agent_shared.trajectory.events.codex_notifications import codex_event
+from cloud_agent_shared.trajectory.events.reader import EventReader, named_ids
 from cloud_agent_shared.trajectory.records import Note, Open, read_record, write_record
 from cloud_agent_shared.trajectory.spans import contents, fold
 

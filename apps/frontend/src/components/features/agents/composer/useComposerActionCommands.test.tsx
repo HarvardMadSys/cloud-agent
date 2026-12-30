@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { ComposerCommandMenu } from '../composer/ComposerCommandMenu';
+import { ComposerCommandMenu } from './ComposerCommandMenu';
 import { useGoalCommand, type ComposerActions } from './useGoalCommand';
 
 afterEach(cleanup);

@@ -41,8 +41,6 @@ logger = logging.getLogger("cloud_agent_host.workspace_history")
 PROGRAM_DIRECTORY = "/usr/local/lib"
 PROGRAM_NAME = "cloud-agent-workspace-history.pyz"
 PROGRAM_PATH = f"{PROGRAM_DIRECTORY}/{PROGRAM_NAME}"
-#: What the program names a restore point.
-RESTORE_POINT = r"^[0-9a-f]{16}$"
 #: In the home of the sandbox user, as which no agent runs, and in the container's own layer, so
 #: that it moves with the chat.
 STORE_PATH = "/home/agent/.workspace-history"

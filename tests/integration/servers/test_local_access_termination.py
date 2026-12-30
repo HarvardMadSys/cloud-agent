@@ -25,7 +25,14 @@ from tests.integration.servers.test_pending_message_queue import (
     _claim_body,
     api as api,
 )
-from tests.support.host_calls import TERMINAL_LIMITS, AnswersCalls, Asked, answers, terminal
+from tests.support.host_calls import (
+    TERMINAL_LIMITS,
+    AnswersCalls,
+    Asked,
+    answers,
+    member_state,
+    terminal,
+)
 from tests.support.local_accounts import LOCAL_SECRET, act, make_account
 from tests.support.model_connections import (
     TEST_API_KEY,
@@ -51,6 +58,8 @@ from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.storage.repositories import session_fork
+from cloud_agent_shared.contract.manager_members import RESIDENCY_LOST
+from cloud_agent_shared.contract.manager_sessions import STOP_TURN
 from cloud_agent_shared.contract.manager_terminals import (
     CLOSE_TERMINAL,
     LIST_TERMINALS,
@@ -79,11 +88,15 @@ class _Manager(AnswersCalls):
         self.hold: asyncio.Event | None = None
         self.entered = asyncio.Event()
 
-    async def shared_residency_lost(self, thread_id: str, *, generation: int) -> None:
-        self.calls.append(("residency_lost", thread_id))
+    @answers(RESIDENCY_LOST)
+    async def close_residency(self, asked: Asked) -> dict[str, Any]:
+        self.calls.append(("residency_lost", asked.path["thread_id"]))
+        return member_state()
 
-    async def stop_shared_turn(self, thread_id: str, *, owner: str) -> None:
-        self.calls.append(("stop", thread_id, owner))
+    @answers(STOP_TURN)
+    async def stop_turn(self, asked: Asked) -> dict[str, Any]:
+        self.calls.append(("stop", asked.path["thread_id"], asked.request.owner))
+        return {"interrupted": True}
 
     @answers(SUSPEND_TERMINALS)
     async def suspend_terminals(self, asked: Asked) -> dict[str, Any]:

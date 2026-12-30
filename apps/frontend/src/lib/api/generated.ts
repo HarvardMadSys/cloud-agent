@@ -6855,6 +6855,8 @@ export interface ApiSchemas {
     lease_ttl_seconds?: number;
     /** Stable identifier of the claiming worker. */
     worker_id: string;
+    /** The host tells of the turn in records. One that does not sends events. */
+    writes_records?: boolean;
   };
   /** A claimed job plus the capability token scoped to this attempt. */
   WorkerClaimResponse: {
@@ -6931,6 +6933,8 @@ export interface ApiSchemas {
     repository_bases?: Record<string, unknown> | null;
     /** succeeded|failed|cancelled */
     state: string;
+    /** The number of the host's last upload of records, whether or not it arrived. */
+    uploads?: number | null;
   };
   /** Worker lease renewal. */
   WorkerHeartbeatRequest: {
@@ -6952,6 +6956,11 @@ export interface ApiSchemas {
   /** Whether to mark the chat's login with the copy's digest; ``false`` if another came first. */
   WorkerKeepLoginResponse: {
     kept: boolean;
+  };
+  /** The models a subscription offers, as its agent listed them. */
+  WorkerListedModels: {
+    models: unknown[];
+    runtime: string;
   };
   /** The notes a chat's agent keeps in its sandbox, as the turn left them. */
   WorkerNativeMemoriesRequest: {
@@ -6997,6 +7006,19 @@ export interface ApiSchemas {
     tgid: number;
     tool_call_seqs?: number[];
     uid: number;
+  };
+  /** The next records of a turn's log, in the order they were made. */
+  WorkerRecordsRequest: {
+    /** Counts the uploads of an attempt. One sent again is stored once. */
+    number: number;
+    /** One that cannot be read is noted in the log, and the others are stored. */
+    records?: unknown[];
+    turn?: ApiSchemas['WorkerTurnNews'];
+  };
+  /** The upload is stored. */
+  WorkerRecordsResponse: {
+    /** Whether the turn's owner asked it to stop, so the host learns before its heartbeat. */
+    cancel_requested: boolean;
   };
   /** A claimed turn handed back because it provably never began. */
   WorkerReleaseRequest: {
@@ -7201,6 +7223,22 @@ export interface ApiSchemas {
     timing_source?: 'message' | 'exact';
     tool_name: string;
     tool_use_id: string;
+  };
+  /**
+   * What the host knows of its turn and the control plane acts on.
+   *
+   * No record says it: records tell what an agent did, which it can make up.
+   */
+  WorkerTurnNews: {
+    /** The receipt of the environment's preparation. */
+    environment?: Record<string, unknown> | null;
+    listed_models?: ApiSchemas['WorkerListedModels'] | null;
+    /** The prompt was handed to the agent. */
+    prompt_delivered?: boolean;
+    /** The name the agent gave its session. */
+    session_title?: string | null;
+    /** Whether the turn waits for its owner to sign in. Null: as before. */
+    waiting_for_sign_in?: boolean | null;
   };
   /**
    * One cumulative ``member_execution_window`` snapshot for one attempt.

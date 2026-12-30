@@ -1,14 +1,19 @@
 'use client';
 
-import { Suspense } from 'react';
+import { lazy, Suspense } from 'react';
 import { useT } from '@/components/providers';
 import type { AgentConfigApi, AgentPluginInputApi } from '@/lib/api/agents';
 import type { SelectedSkillApi } from '@/lib/api/skills';
-import { PluginSelectionDialog } from '../job-detail/LazyPanels';
 import { SkillSelectionDialog } from '../skills/DeferredSkillPicker';
 import { DialogLoading } from '@/components/ui/DialogLoading';
 import { usePopupPart } from './popupParts';
 import type { OpenPopup } from './useOpenPopup';
+
+const PluginSelectionDialog = lazy(() =>
+  import('../plugins/PluginSelectionDialog').then((module) => ({
+    default: module.PluginSelectionDialog,
+  })),
+);
 
 export function NewTaskDialogs({
   popup,
