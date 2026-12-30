@@ -14,7 +14,9 @@ from tests.support.agent_jobs import (
     shared_claim_attestation as _shared_claim_attestation,
 )
 from tests.support.audit import BY_ADMIN
+from tests.support.configuration import save_settings
 from tests.support.follow_ups import append_follow_up
+from tests.support.host_pool import archive_settings
 from tests.support.queue_health import enrol_host as _host, owned_host as _owned_host
 from tests.support.sandbox_restores import covered
 
@@ -139,21 +141,7 @@ async def test_archive_policy_revision_is_part_of_queue_health_serving_capacity(
     await _create_job(job_store)
     await _age(job_pool)
     await _host(job_store)
-    policy = {
-        "enabled": True,
-        "region": "us-east-1",
-        "kms_key_arn": (
-            "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
-        ),
-        "expected_bucket_owner": "123456789012",
-        "max_archive_bytes": 2 * 1024**3,
-        "multipart_threshold_bytes": 8 * 1024**2,
-        "multipart_part_bytes": 8 * 1024**2,
-    }
-    first = await job_store.host_pool.set_sandbox_archive_settings(
-        expected_revision=0, settings=policy, **BY_ADMIN
-    )
-    assert first is not None and first["revision"] == 1
+    assert await save_settings(job_store, "sandbox-archive", archive_settings(), reviewed=0) == 1
     assert (
         await job_store.host_pool.queue_health(
             expected_deployment_sha="test-deployment", queue_alert_after_s=QUEUE_ALERT_AFTER_S
@@ -172,10 +160,8 @@ async def test_archive_policy_revision_is_part_of_queue_health_serving_capacity(
         )
     )["unavailable"] == 0
 
-    second = await job_store.host_pool.set_sandbox_archive_settings(
-        expected_revision=1, settings={**policy, "max_archive_bytes": 1024**3}, **BY_ADMIN
-    )
-    assert second is not None and second["revision"] == 2
+    smaller = {"max_archive_bytes": 1024**3}
+    assert await save_settings(job_store, "sandbox-archive", smaller, reviewed=1) == 2
     assert (
         await job_store.host_pool.queue_health(
             expected_deployment_sha="test-deployment", queue_alert_after_s=QUEUE_ALERT_AFTER_S
@@ -364,17 +350,13 @@ async def test_autoscaling_counts_a_host_that_applied_a_policy_with_an_access_ke
     )
     await _create_job(job_store, execution_profile="trusted-v1")
     await _host(job_store, slots=2, capabilities=[*_SHARED_HOST_CAPABILITIES])
-    saved = await job_store.host_pool.set_sandbox_archive_settings(
-        expected_revision=0,
-        settings={
-            "enabled": True,
-            "region": "us-east-1",
-            "aws_access_key_id": _ACCESS_KEY_ID,
-            "aws_secret_access_key": _SECRET_ACCESS_KEY,
-        },
-        **BY_ADMIN,
-    )
-    assert saved is not None and saved["revision"] == 1
+    policy = {
+        "enabled": True,
+        "region": "us-east-1",
+        "aws_access_key_id": _ACCESS_KEY_ID,
+        "aws_secret_access_key": _SECRET_ACCESS_KEY,
+    }
+    assert await save_settings(job_store, "sandbox-archive", policy, reviewed=0) == 1
     sealed = await job_pool.fetchval(
         "SELECT jsonb_typeof(sandbox_archive_settings->'aws_secret_access_key') "
         "FROM agent_runner_policy WHERE id"
