@@ -84,6 +84,8 @@ class _TerminalManager:
         self._sessions: dict[str, dict[str, _TerminalSession]] = {}
         self._suspended_workspaces: set[str] = set()
         self._workspace_suspensions: dict[str, set[str]] = {}
+        #: Suspended workspaces that nothing at work needs, whose resume ended before it was done.
+        self._partly_resumed: set[str] = set()
         self._lock = threading.RLock()
         # One workspace's suspensions, resumptions and creations run one at a time, under a
         # lock kept only while a caller holds or waits for it: all three wait on Docker, and
@@ -151,6 +153,7 @@ class _TerminalManager:
             self._sessions.clear()
             self._suspended_workspaces.clear()
             self._workspace_suspensions.clear()
+            self._partly_resumed.clear()
         closes = ThreadPoolExecutor(
             max_workers=MAX_CLOSES_AT_ONCE, thread_name_prefix="workspace-terminal-close"
         )
@@ -454,6 +457,7 @@ class _TerminalManager:
             with self._lock:
                 self._workspace_suspensions.setdefault(workspace_id, set()).add(job_id)
                 self._suspended_workspaces.add(workspace_id)
+                self._partly_resumed.discard(workspace_id)
                 sessions = list(self._sessions.get(workspace_id, {}).values())
             try:
                 with _input_hurried(sessions):
@@ -471,8 +475,8 @@ class _TerminalManager:
         """Release one turn token and resume PTYs only after the last release.
 
         ``go_on`` comes from a caller that knows of no work the suspension still protects. It is
-        asked before each PTY. Once it says no, or a PTY fails, those already resumed stay so, the
-        token stays, and a repeated request does the rest. Suspending them again would take an
+        asked before each PTY. Once it says no, or a PTY fails, those already resumed stay so and take input,
+        the token stays, and a repeated request does the rest. Suspending them again would take an
         exec for each while somebody waits for the workspace.
         """
         with self._serialized(workspace_id):
@@ -483,6 +487,7 @@ class _TerminalManager:
                 suspensions.remove(job_id)
                 if suspensions:
                     return {"ok": True, "resumed": 0}
+                self._partly_resumed.discard(workspace_id)
                 sessions = list(self._sessions.get(workspace_id, {}).values())
             attempted: list[_TerminalSession] = []
             try:
@@ -490,12 +495,14 @@ class _TerminalManager:
                     if go_on is not None and not go_on():
                         with self._lock:
                             suspensions.add(job_id)
+                            self._partly_resumed.add(workspace_id)
                         return {"ok": False, "resumed": len(attempted)}
                     attempted.append(session)
                     session.resume()
             except (SandboxError, OSError) as exc:
-                # Suspend every PTY already resumed: one shell could otherwise mutate the
-                # shared tree inside a quiescent capture.
+                # Suspend every PTY already resumed, and the one that failed, whose CONT may have
+                # worked: one shell could otherwise mutate the shared tree inside a quiescent
+                # capture.
                 again = attempted if go_on is None else []
                 with _input_hurried(again):
                     for session in again:
@@ -503,6 +510,8 @@ class _TerminalManager:
                             session.suspend()
                 with self._lock:
                     suspensions.add(job_id)
+                    if go_on is not None:
+                        self._partly_resumed.add(workspace_id)
                 raise Refused(
                     UNAVAILABLE, "terminal resume could not be confirmed; retry resume"
                 ) from exc
@@ -551,7 +560,7 @@ class _TerminalManager:
                 raise
             return receipt
         output = session.safe_output()
-        if session._suspended:
+        if session.suspended:
             output["state"] = "paused"
         return output
 
@@ -559,7 +568,8 @@ class _TerminalManager:
         """Resolve a terminal only while its workspace-level fence is open."""
         with self._lock:
             session = self._find_locked(workspace_id, terminal_id)
-            if workspace_id in self._suspended_workspaces:
+            runs = workspace_id in self._partly_resumed and not session.suspended
+            if workspace_id in self._suspended_workspaces and not runs:
                 raise Refused(CONFLICT, "terminal workspace is not ready")
             return session
 

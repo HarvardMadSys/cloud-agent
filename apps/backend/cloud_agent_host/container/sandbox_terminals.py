@@ -548,8 +548,6 @@ class _RetainedTerminalProcess(TerminalProcess):
         with self._state_lock, self._write_lock:
             if self._killed or self._process.poll() is not None:
                 return
-            if self._suspended is suspended:
-                return
             self._signal_tree("STOP" if suspended else "CONT")
             self._suspended = suspended
 
