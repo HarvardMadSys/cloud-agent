@@ -116,7 +116,8 @@ function lineUnder({
   }
   if (saved.everyServer !== undefined) {
     return (
-      <>
+      // On a phone the link goes under the value beside a control with a unit, not over its end.
+      <span className="flex min-w-0 items-baseline gap-x-1 max-[899px]:flex-wrap">
         <span className="min-w-0 truncate">
           {zero ? `${zero} · ` : null}
           {shared.is(valueInLine(field, saved.everyServer, words))}
@@ -125,7 +126,7 @@ function lineUnder({
         <button key="reset" type="button" onClick={onReset} className={link}>
           {shared.useHereToo}
         </button>
-      </>
+      </span>
     );
   }
   const usual = defaultInLine(field, saved.value, words);
