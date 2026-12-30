@@ -436,7 +436,7 @@ describe('Server setup', () => {
       await lose();
       answer({ status: { ...available, defaults: edited } });
       const dialog = await open();
-      expect(screen.queryByText('Not finished')).not.toBeInTheDocument();
+      expect(screen.getByText('Not finished')).toBeInTheDocument();
       expect(screen.getByLabelText('DNS server')).toHaveValue('9.9.9.9');
       expect(dialog).toHaveTextContent('The settings changed since the last run');
       send();
@@ -455,6 +455,34 @@ describe('Server setup', () => {
       send('Try again');
       await waitFor(() => expect(sent()).toHaveLength(2));
       expect(sent()[1]).toEqual(sent()[0]);
+    });
+
+    it('can go on with the run also where new servers have no key', async () => {
+      await lose();
+      answer({ status: { ...available, defaults: edited }, key: null });
+      const dialog = await open();
+      expect(dialog).toHaveTextContent('New servers have no SSH key to accept yet.');
+      const prepare = within(dialog).getByRole('button', { name: 'Prepare' });
+      expect(prepare).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Use that run’s values' }));
+      expect(dialog).not.toHaveTextContent('New servers have no SSH key');
+      send('Try again');
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[1]).toEqual(sent()[0]);
+    });
+
+    it('knows the run again after another one was tried', async () => {
+      await lose();
+      answer({ status: { ...available, defaults: edited } });
+      await open();
+      vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(new Error('Timed out.'));
+      send();
+      await screen.findByRole('alert');
+      type('DNS server', '1.1.1.1');
+      send('Try again');
+      await waitFor(() => expect(sent()).toHaveLength(3));
+      expect(sent()[1].request_id).not.toBe(sent()[0].request_id);
+      expect(sent()[2]).toEqual(sent()[0]);
     });
 
     it('keeps the values of the run until another one is sent', async () => {

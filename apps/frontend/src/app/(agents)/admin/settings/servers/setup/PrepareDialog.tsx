@@ -13,6 +13,7 @@ import { clearSetupDraft, keepSetupDraft } from '@/lib/serverSetupDraft';
 import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
 
+import { WARNING_TEXT } from '../../../console';
 import type { ServerSetup } from '../../../reads/connections';
 import { SetupKey, useSetupKey } from './HostKeys';
 import {
@@ -50,9 +51,15 @@ function startOf({ status }: ServerSetup, account: string | undefined) {
   return holds ? { ...run, kept: null } : { ...saved, kept: run };
 }
 
-/** Whether a prepare run began and did not finish, here or as the control plane knows it. */
-export const unfinishedRun = (setup: ServerSetup, account: string | undefined) =>
-  startOf(setup, account).unfinished !== null;
+/**
+ * A prepare run that began and did not finish, here or as the control plane knows it. The form
+ * goes on with it, or it was set aside and the form asks whether to.
+ */
+export function unfinishedRun(setup: ServerSetup, account: string | undefined) {
+  const { unfinished, kept } = startOf(setup, account);
+  if (unfinished) return 'resumed';
+  return kept ? 'aside' : null;
+}
 
 /** The key that new servers accept, with which a run signs in to the control plane's machine. */
 export function signInKey({ catalog, connections }: ServerSetup): ComputeConnection | undefined {
@@ -117,6 +124,10 @@ export function PrepareDialog({
     start.unfinished,
   );
   const [kept, setKept] = useState(start.kept);
+  /** The runs that may still be on their way: the same values again are the same run. */
+  const [begun, setBegun] = useState(() =>
+    [start.unfinished, start.kept?.unfinished].filter((one) => one != null),
+  );
   const [madeFrom] = useState(() => signatureOf(setup.status.defaults));
   const { busy, error, run, clear } = useAction();
   const sending = busy !== false;
@@ -143,9 +154,8 @@ export function PrepareDialog({
       slots: Number(fields.slots),
     };
     const signature = setupSignature(parameters);
-    // The run that was set aside may still be on its way, also where its values are typed again.
-    const begun = [unfinished, kept?.unfinished].find((one) => one?.signature === signature);
-    const requestId = begun?.requestId ?? crypto.randomUUID();
+    const requestId =
+      begun.find((one) => one.signature === signature)?.requestId ?? crypto.randomUUID();
     if (setup.status.deployment_sha)
       keepSetupDraft(account, {
         deployment_sha: setup.status.deployment_sha,
@@ -154,7 +164,9 @@ export function PrepareDialog({
         made_from: madeFrom,
       } satisfies SavedAutomaticSetup);
     setKept(null);
-    setUnfinished({ requestId, signature, keyId });
+    const sent = { requestId, signature, keyId };
+    setUnfinished(sent);
+    setBegun([...begun, sent]);
     const { profiles } = await createAutomaticComputeSetup({
       ...parameters,
       request_id: requestId,
@@ -207,6 +219,7 @@ export function PrepareDialog({
             action="Start over"
             onAction={() => {
               setUnfinished(null);
+              setBegun([]);
               clearSetupDraft(account);
               clear();
             }}
@@ -261,13 +274,18 @@ export function PrepareDialog({
               <input {...input('port')} type="number" min={1} max={65535} />
             </FormField>
           </div>
-          <SetupKey
-            setup={setup}
-            setupKey={setupKey}
-            first={!again}
-            machine={machine}
-            sending={sending}
-          />
+          {keyId ? (
+            <SetupKey
+              setup={setup}
+              setupKey={setupKey}
+              first={!again}
+              machine={machine}
+              sending={sending}
+            />
+          ) : (
+            // Only a run that was set aside opens the form without one.
+            <p className={WARNING_TEXT}>New servers have no SSH key to accept yet.</p>
+          )}
         </fieldset>
       </div>
       {error ? (
