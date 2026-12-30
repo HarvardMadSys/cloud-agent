@@ -7,6 +7,7 @@ import { CrossfadeLabel, useHeldState } from '@/components/ui/CrossfadeLabel';
 import { useNow } from '@/lib/useNow';
 import { connectionAgentName } from '@/components/features/agents/models/modelConnectionDisplay';
 import type { AgentJob, LiveNote, LiveTool } from '../types';
+import { runClock, wholeDuration } from '@/lib/metricFormat';
 import type { RunState } from '../runState';
 import { LatestOutputLine } from './LatestOutputLine';
 import { latestOutputLines } from './latestOutputLines';
@@ -48,13 +49,6 @@ export function ActivityTimer({ startedAt }: { startedAt?: string }) {
   const now = useNow(true);
 
   const recordedAt = Date.parse(startedAt ?? '');
-  const seconds = Math.max(
-    0,
-    Math.floor((now - (Number.isFinite(recordedAt) ? recordedAt : observedAt)) / 1000),
-  );
-  const minutes = Math.floor(seconds / 60);
-  const elapsed = minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
-
   return (
     <span
       role="timer"
@@ -62,7 +56,8 @@ export function ActivityTimer({ startedAt }: { startedAt?: string }) {
       aria-live="off"
       className="shrink-0 whitespace-nowrap tabular-nums"
     >
-      {elapsed}
+      {/* Whole: its step says no length before it ends. */}
+      {runClock(now - (Number.isFinite(recordedAt) ? recordedAt : observedAt), wholeDuration)}
     </span>
   );
 }

@@ -148,6 +148,7 @@ function toField(
     sentTo: given(definition.sent_to),
     appliesTo: given(definition.applies_to),
     consequence: consequenceOf(definition),
+    given: given(state?.deployment),
     readOnly: given(state?.read_only),
     creates: subject.key === KEYS_SUBJECT && definition.secret === true,
     warn: warningOf(definition, servers),
@@ -184,7 +185,7 @@ export function catalogueOf(configuration: Configuration, servers: ServerChoices
 }
 
 /** The address of a setting. */
-export function hrefIn({ subjects }: Catalogue, field: SettingField): string {
+export function hrefIn({ subjects }: Pick<Catalogue, 'subjects'>, field: SettingField): string {
   const subject = subjects.find(({ title }) => title === field.path[0]);
   if (!subject) return SETTINGS;
   const href = IN_FORMS.has(field.document) ? hrefInForms : subjectHref;
@@ -252,7 +253,7 @@ export function governorOf(catalogue: Catalogue, field: SettingField, valueOf: V
   const unmet = governorsOf(catalogue, field)
     .flat()
     .find((governor) => valueOf(governor) !== governor.value);
-  return catalogue.fields.find((one) => unmet && idOf(one) === idOf(unmet)) ?? null;
+  return catalogue.published.find((one) => unmet && idOf(one) === idOf(unmet)) ?? null;
 }
 
 /** `a`, `a and b`, `a, b and c`. */

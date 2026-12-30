@@ -40,11 +40,7 @@ const timed = (fields: Partial<AttemptLog> = {}): AttemptLog =>
 
 /** The breakdown of the turns `jobs`, of which the page has read `attempts`. */
 const Breakdown = ({ jobs, attempts = [] }: { jobs: AgentJobApi[]; attempts?: AttemptLog[] }) => (
-  <ConversationMetricsProvider
-    jobs={jobs}
-    trajectory={withRead(NO_TRAJECTORY, attempts)}
-    getSteps={() => []}
-  >
+  <ConversationMetricsProvider jobs={jobs} trajectory={withRead(NO_TRAJECTORY, attempts)}>
     <TrajectoryTimeBreakdown />
   </ConversationMetricsProvider>
 );
@@ -75,6 +71,18 @@ describe('TrajectoryTimeBreakdown', () => {
       ['1 / 1', '1m', '15s', '45s'],
       ['2 / 1', '1m', '15s', '45s'],
     ]);
+  });
+
+  it('says its totals to the second, and cuts the attempts, which run details say whole', () => {
+    const long = { duration_ms: 6_490_000, tool_time_ms: 6_130_000 };
+    show([job()], [timed({ attempt_id: 1, ...long }), timed({ attempt_no: 2, ...long })]);
+    expect(value('Elapsed')).toBe('3h 36m 20s');
+    expect(value('Using tools')).toBe('3h 24m 20s');
+    const row = screen.getByRole('rowheader', { name: '1 / 2' }).parentElement!;
+    const cells = within(row).getAllByRole('cell');
+    expect(cells.map((cell) => cell.textContent)).toEqual(['1h 48m', '1h 42m', '6m']);
+    expect(within(row).getByTitle('1h 48m 10s')).toHaveTextContent('1h 48m');
+    expect(within(row).getByTitle('1h 42m 10s')).toHaveTextContent('1h 42m');
   });
 
   it('includes a retried attempt whose tool time is not known', () => {

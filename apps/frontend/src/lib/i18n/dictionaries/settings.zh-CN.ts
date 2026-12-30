@@ -5,7 +5,8 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.shortcuts.navigation': '导航',
   'settings.shortcuts.recordingHelp':
     '点击快捷键，再按下 {modifier} 加字母，可同时按 Shift。按 Esc 取消。',
-  'settings.shortcuts.search': '搜索任务',
+  'settings.shortcuts.search': '搜索',
+  'settings.shortcuts.searchAbout': '搜索你的任务。在管理后台中，搜索的是管理后台的内容。',
   'settings.shortcuts.sidebar': '展开或收起任务列表',
   'settings.shortcuts.workspace': '打开或关闭工作区',
   'settings.shortcuts.change': '修改“{action}”的快捷键',

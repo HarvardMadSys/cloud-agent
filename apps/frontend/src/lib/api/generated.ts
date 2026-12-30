@@ -100,7 +100,7 @@ export interface ApiSchemas {
     /** Messages waiting in a conversation's queue. */
     waiting_messages: number;
   };
-  /** The accounts that exist among the ids asked for, so a page can name them. */
+  /** The accounts that exist among the ids asked for, or that a search found. */
   AccountLookupResponse: {
     accounts: ApiSchemas['AccountEntry'][];
   };
@@ -3271,6 +3271,13 @@ export interface ApiSchemas {
     key: string;
     version_id?: string | null;
   };
+  /** What the deployment itself has for a setting, outside of the saved settings. */
+  DeploymentValue: {
+    /** Where it is set, and how to use another one. */
+    source: string;
+    /** The value, or of a secret where it is. */
+    value: string;
+  };
   /**
    * Where to list model ids, with which key: the form's, before anything is saved.
    *
@@ -5562,24 +5569,6 @@ export interface ApiSchemas {
     /** How many other accounts have the name. */
     total: number;
   };
-  /** The revisioned archive policy stored for every sandbox host; the secret is write-only. */
-  SandboxArchiveSettingsResponse: {
-    aws_access_key_id?: string;
-    aws_secret_access_key_configured?: boolean;
-    /** Whether clean stops also store a restorable checkpoint; needs archives enabled. */
-    checkpoints_enabled?: boolean;
-    enabled?: boolean;
-    expected_bucket_owner?: string;
-    kms_key_arn?: string;
-    max_archive_bytes?: number;
-    multipart_part_bytes?: number;
-    multipart_threshold_bytes?: number;
-    region?: string;
-    revision?: number;
-    /** Where archives go: s3://<bucket>/cloud-agent/sandbox. Only the bucket is a setting. */
-    s3_uri?: string;
-    updated_at?: string | null;
-  };
   /** The latest restorable checkpoint a host stored for one retained group. */
   SandboxCheckpointBeat: {
     base_image: string;
@@ -5772,7 +5761,7 @@ export interface ApiSchemas {
     /** A host in the pool, or null to unpin. */
     host?: string | null;
   };
-  /** Set or clear runtime settings, for every server or for one. */
+  /** Set or clear runtime settings for one server. */
   SetHostSettingsRequest: {
     /** The settings to change, by key; null clears one. Settings not named are kept. */
     settings: Record<string, number | null>;
@@ -5788,24 +5777,6 @@ export interface ApiSchemas {
     runtime: string;
     /** A version some host offers, or null for the image default. Applies to new threads. */
     version?: string | null;
-  };
-  /** Replace the whole archive policy if the displayed revision is current. */
-  SetSandboxArchiveSettingsRequest: {
-    aws_access_key_id?: string;
-    aws_secret_access_key?: string;
-    /** Clear to skip checkpoints while archives stay enabled. */
-    checkpoints_enabled?: boolean;
-    enabled: boolean;
-    expected_bucket_owner?: string;
-    kms_key_arn?: string;
-    max_archive_bytes?: number;
-    multipart_part_bytes?: number;
-    multipart_threshold_bytes?: number;
-    region?: string;
-    /** Revision returned by the last GET. */
-    revision: number;
-    /** s3://<bucket>/cloud-agent/sandbox; omitted keeps it. The bucket is set once: a change is refused (409, archive_bucket_locked) while it holds anything still read. */
-    s3_uri?: string | null;
   };
   /** An owner may grant or revoke admin at the team's read revision. */
   SetTeamMemberRoleRequest: {
@@ -5933,6 +5904,8 @@ export interface ApiSchemas {
   SettingState: {
     /** Of a secret, whether it is set. */
     configured?: boolean | null;
+    /** What is used while nothing is saved, where that is not value. */
+    deployment?: ApiSchemas['DeploymentValue'] | null;
     /** Why the stored value cannot be used; value is then the default. */
     problem?: string | null;
     /** Why it cannot be changed now. */

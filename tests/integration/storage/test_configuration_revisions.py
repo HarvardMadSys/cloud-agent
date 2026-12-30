@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from tests.support.audit import BY_ADMIN
+from tests.support.configuration import save_settings
 from tests.support.host_pool import enrol
 from tests.support.storage import partial_storage
 
@@ -59,11 +60,12 @@ async def test_settings_for_every_server_and_the_server_for_new_sandboxes_share_
 ):
     await enrol(host_pool_store, "runner-a", hosts, slots_total=2)
 
-    await hosts.set_host_settings(changes={"agent_timeout_s": 9000}, **BY_ADMIN)
+    longer = {"agent_timeout_s": 9000}
+    assert await save_settings(host_pool_store, "servers", longer, reviewed=0) == 1
     await hosts.set_active_runner_host(host="runner-a", **BY_ADMIN)
     await hosts.set_active_runner_host(host="runner-a", **BY_ADMIN)
-    await hosts.set_host_settings(changes={"agent_timeout_s": 9000}, **BY_ADMIN)
-    await hosts.set_host_settings(changes={"agent_timeout_s": None}, **BY_ADMIN)
+    assert await save_settings(host_pool_store, "servers", longer, reviewed=2) == 2
+    assert await save_settings(host_pool_store, "servers", dict.fromkeys(longer), reviewed=2) == 3
     await hosts.set_active_runner_host(host=None, **BY_ADMIN)
 
     records = await _recorded(
@@ -118,7 +120,7 @@ async def test_clearing_a_setting_nobody_saved_changes_nothing(
     )
     before = await host_pool_db.fetchval(saved)
 
-    await hosts.set_host_settings(changes={"agent_timeout_s": None}, **BY_ADMIN)
+    await save_settings(host_pool_store, "servers", {"agent_timeout_s": None}, reviewed=0)
     assert await hosts.set_runner_host_settings(
         host="runner-a", changes={"agent_timeout_s": None}, **BY_ADMIN
     )
