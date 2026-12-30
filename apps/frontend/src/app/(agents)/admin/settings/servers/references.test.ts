@@ -48,9 +48,9 @@ describe('accountChoices', () => {
   it('lists those of the provider, and says why one cannot be chosen', () => {
     expect(accountChoices(saved, 'cloudlab', 'lab')).toEqual([
       { value: 'lab', label: 'lab' },
-      { value: 'new', label: 'new (not checked)', disabled: true },
-      { value: 'old', label: 'old (refused)', disabled: true },
-      { value: 'moved', label: 'moved (token needed)', disabled: true },
+      { value: 'new', label: 'new (not checked)', name: 'new', disabled: true },
+      { value: 'old', label: 'old (refused)', name: 'old', disabled: true },
+      { value: 'moved', label: 'moved (token needed)', name: 'moved', disabled: true },
     ]);
     expect(accountChoices(saved, 'chameleon', '').map(({ value }) => value)).toEqual(['testbed']);
   });
@@ -95,9 +95,19 @@ describe('setupChoices', () => {
     ];
     expect(setupChoices(setups, [])).toEqual([
       { value: 'one', label: 'Label of one' },
-      { value: 'two', label: 'Label of two (not ready)', disabled: true },
-      { value: 'three', label: 'Label of three (being prepared)', disabled: true },
-      { value: 'four', label: 'Label of four (used by willow)', disabled: true },
+      { value: 'two', label: 'Label of two (not ready)', name: 'Label of two', disabled: true },
+      {
+        value: 'three',
+        label: 'Label of three (being prepared)',
+        name: 'Label of three',
+        disabled: true,
+      },
+      {
+        value: 'four',
+        label: 'Label of four (used by willow)',
+        name: 'Label of four',
+        disabled: true,
+      },
       { value: 'five', label: 'Label of five' },
     ]);
   });
@@ -105,7 +115,7 @@ describe('setupChoices', () => {
   it('keeps those of the list that are gone, once the setups are read', () => {
     expect(setupChoices([setup('one')], ['one', 'gone'])).toEqual([
       { value: 'one', label: 'Label of one' },
-      { value: 'gone', label: 'gone (no longer saved)', disabled: true },
+      { value: 'gone', label: 'gone (no longer saved)', name: 'gone', disabled: true },
     ]);
     expect(setupChoices(null, ['one'])).toEqual([{ value: 'one', label: 'one' }]);
   });
