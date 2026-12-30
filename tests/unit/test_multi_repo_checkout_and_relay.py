@@ -201,6 +201,7 @@ async def test_github_relay_records_pull_requests_across_multiple_bound_reposito
                 del user_id
                 return {
                     "access_token_ciphertext": "ct",
+                    "connected_to": "https://api.github.com",
                     "access_expires_at": datetime.now(UTC) + timedelta(hours=1),
                 }
 

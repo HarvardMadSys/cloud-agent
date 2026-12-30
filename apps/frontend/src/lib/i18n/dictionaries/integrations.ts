@@ -27,6 +27,7 @@ export const integrationsEn = english({
   'integrations.withheld.signIn': 'Sign in to {organization}',
   'integrations.reading': 'still reading your repositories…',
   'integrations.accessEnded': 'Access to {name} has ended.',
+  'integrations.addressChanged': 'This site uses another address for {name} now.',
   'integrations.comingSoon': 'Coming soon',
   'integrations.adminSetup': 'Admin setup required',
   'integrations.connect': 'Connect',
@@ -41,6 +42,8 @@ export const integrationsEn = english({
   'integrations.cancel': 'Cancel',
   'integrations.connectedNotice': '{name} connected.',
   'integrations.disconnectedNotice': '{name} disconnected.',
+  'integrations.disconnectedHereNotice':
+    '{name} disconnected here. {name} still lists the authorization: remove it in your settings there.',
   'integrations.loadFailed': 'Could not load integrations.',
   'integrations.disconnectFailed': 'Could not disconnect {name}.',
   'integrations.disconnectIntegrationFailed': 'Could not disconnect the integration.',

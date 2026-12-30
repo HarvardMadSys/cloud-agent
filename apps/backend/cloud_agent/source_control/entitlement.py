@@ -33,7 +33,9 @@ from cloud_agent.source_control.github_app import (
 )
 from cloud_agent.source_control.github_refusals import Withheld, withheld_message
 from cloud_agent.source_control.github_user_token import (
+    ADDRESS_CHANGED,
     UserTokenStore,
+    address_changed,
     forget_revoked_token,
     user_access_token,
 )
@@ -327,6 +329,8 @@ async def _ask_for_repo(
     """Answer :func:`_connected_repo` from GitHub, for a user with these installations."""
     token = await user_access_token(user_id, store=store, app_credentials=app_credentials)
     if token is None:
+        if await address_changed(user_id, store=store, app_credentials=app_credentials):
+            raise GitHubReconnectRequired(ADDRESS_CHANGED)
         return False, True, True
     moved_to = app_credentials.cached_moved_repository(user_id, installation_ids, repo)
     if moved_to is not None:

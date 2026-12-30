@@ -26,6 +26,7 @@ export const integrationsZhCN: Record<keyof typeof integrationsEn, string> = {
   'integrations.withheld.signIn': '登录 {organization}',
   'integrations.reading': '仍在读取你的仓库…',
   'integrations.accessEnded': '{name} 的授权已失效。',
+  'integrations.addressChanged': '本站现在使用另一个 {name} 地址。',
   'integrations.comingSoon': '即将推出',
   'integrations.adminSetup': '需要管理员配置',
   'integrations.connect': '连接',
@@ -39,6 +40,8 @@ export const integrationsZhCN: Record<keyof typeof integrationsEn, string> = {
   'integrations.cancel': '取消',
   'integrations.connectedNotice': '已连接 {name}。',
   'integrations.disconnectedNotice': '已断开 {name}。',
+  'integrations.disconnectedHereNotice':
+    '已在本站断开 {name}。{name} 上的授权仍然存在，请在其设置中移除。',
   'integrations.loadFailed': '无法加载集成。',
   'integrations.disconnectFailed': '无法断开 {name}。',
   'integrations.disconnectIntegrationFailed': '无法断开此集成。',
