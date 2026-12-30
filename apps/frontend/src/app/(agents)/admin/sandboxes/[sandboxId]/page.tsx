@@ -163,7 +163,7 @@ function HeadActions({
         busy={busy}
         onClick={onRefresh}
         // First in its line under the title on a phone, it starts where the title does.
-        className={withStop ? '' : 'max-[480px]:-ml-3.5'}
+        className={withStop ? '' : 'max-[480px]:-ml-2 max-[480px]:[@media(pointer:coarse)]:-ml-3.5'}
       />
       {sandbox ? (
         <RowMenu

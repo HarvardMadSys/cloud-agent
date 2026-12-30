@@ -85,7 +85,7 @@ function Days({ days }: { days: AdminUsageDay[] }) {
                 style={{ height }}
               />
               <span className={`${DAY} tabular-nums text-muted`}>
-                <DayTick date={day.date} first={index === 0} />
+                <DayTick days={days} index={index} />
               </span>
             </Link>
           </li>

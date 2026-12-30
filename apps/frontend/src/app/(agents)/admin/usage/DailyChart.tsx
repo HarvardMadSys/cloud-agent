@@ -164,7 +164,7 @@ export function DailyChart({
               style={tickPosition(index, days.length)}
             >
               {few ? (
-                <DayTick date={day.date} first={index === 0} />
+                <DayTick days={days} index={index} />
               ) : (
                 utcDayName(day.date, { year: 'never' })
               )}

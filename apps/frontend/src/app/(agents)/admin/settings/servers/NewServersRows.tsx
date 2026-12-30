@@ -172,7 +172,7 @@ export function NewServersRows({
     onChanged();
   };
   const accounts = data?.connections.filter((one) => !isKey(one));
-  const waits = error === null ? <Bone className="h-2.5 w-24" /> : null;
+  const waits = error === null ? <Bone className="h-2.5 w-16 min-[360px]:w-24" /> : null;
   return (
     <>
       <ReadNotice error={error ?? unread} stale={stale} onRetry={changed} className="py-3" />

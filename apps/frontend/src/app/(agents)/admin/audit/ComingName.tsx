@@ -27,7 +27,7 @@ export function ComingName({
   keepsLines?: boolean;
   children: string;
 }) {
-  if (!coming) return keepsLines ? wholeIds(children) : children;
+  if (!coming) return wholeIds(children);
   if (keepsLines)
     return (
       <span className="relative block">
