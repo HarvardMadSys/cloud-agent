@@ -23,6 +23,11 @@ import { isActiveJobState } from './conversationJob';
 
 /** How a list re-reads while pushes flow: a backstop. */
 export const PUSH_FALLBACK_POLL_MS = 60_000;
+/**
+ * How often the questions of a conversation that is not on screen are read while no pushes flow:
+ * for a sidebar row, a notification.
+ */
+export const QUESTION_BACKGROUND_POLL_MS = 12_000;
 /** Changes that land together are delivered together, so a list reads once. */
 export const PUSH_BATCH_MS = 300;
 /**
