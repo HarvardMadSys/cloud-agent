@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { Button } from '@/components/ui/Button';
 import { Drawer } from '@/components/ui/Drawer';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { SearchField } from '@/components/ui/SearchField';
 import { useConfirm } from '@/components/ui/useConfirm';
 import {
   forgetAgentRunnerHost,
@@ -22,9 +24,12 @@ import { serverRemovals } from '../reads/removals';
 import { serverHref } from '../serverName';
 import { ADMIN_CONFIRM, ago, Time } from '../shared';
 import { useAdminRead } from '../useAdminRead';
-import { endOf, removedServerId, type RemovedServer } from './removedServers';
+import { endOf, matchingRemoved, removedServerId, type RemovedServer } from './removedServers';
 
 const ignoreDenied = () => undefined;
+
+/** Up to this many are found without a search, as on the page. */
+const FEW = 5;
 
 /** The servers out of use, why and since when, with the way to drop their records. */
 export function RemovedServersDrawer({
@@ -42,13 +47,26 @@ export function RemovedServersDrawer({
 }) {
   // Without it the list says why each one is out of use, only not by whom.
   const removals = useAdminRead(useAdminView(serverRemovals), 0, ignoreDenied).data ?? [];
+  const [search, setSearch] = useState('');
+  const shown = matchingRemoved(servers, removals, search);
   return (
     <Drawer title="Removed servers" onClose={onClose} lang="en">
-      {servers.length === 0 ? (
-        <EmptyState className="py-2 text-sm">No removed servers.</EmptyState>
+      {(servers.length > FEW || search !== '') && (
+        <SearchField
+          label="Search removed servers"
+          placeholder="Find a server…"
+          value={search}
+          onChange={setSearch}
+          className="mb-2 mt-1 w-full"
+        />
+      )}
+      {shown.length === 0 ? (
+        <EmptyState className="py-2 text-sm">
+          {servers.length === 0 ? 'No removed servers.' : 'No matching servers.'}
+        </EmptyState>
       ) : (
         <ul>
-          {servers.map((server) => (
+          {shown.map((server) => (
             <Row key={removedServerId(server)} {...{ server, removals, onPool, onForgotten }} />
           ))}
         </ul>

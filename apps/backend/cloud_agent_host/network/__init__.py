@@ -1,1 +1,1 @@
-"""The sandbox network: host rules, per-group bridges, and the workloads behind them."""
+"""The sandbox network: this deployment's host rules, and per-group bridges."""

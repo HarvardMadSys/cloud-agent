@@ -82,7 +82,20 @@ const { data, error, failures, loading, refreshing, stale, refresh, replace } =
 
 A resource is declared once with `keptRead`, which stays on react-query. The hook shows the last answer at once, reads again, keeps the answer when that fails, and clears at sign-out. A save calls `replace` or marks the resource outdated. It lives in `components/providers`, because it needs the signed-in account. That folder is in the platform layer, beside the query cache, so every part may use it. Tried on two real pages, all 128 of their tests pass unchanged and the pages lose 70 lines.
 
-Of the 121 hand-written reads, 90 are in open folders: 55 fit `useRead`, 12 need the hook for paged lists, and 23 fit neither (session, terminals, images, the event log). 8 of the 55 poll, and the hook must let a poll fail quietly before they move. Lint allows the read functions of `lib/api` only in resource files, with a list of 122 files that shrinks, 82 of them in open folders.
+Of the 121 hand-written reads, 90 were in open folders at the start. This plan first said that 55 of them fit `useRead`. That was too high: it counted every read that is not of the session, a terminal, an image or the event log. All of them were read again once settings, teams and the chats had moved:
+
+| Reads in open folders | Number | What happens to them |
+|---|---|---|
+| Of a list that the app already keeps | 4 | They use the kept list |
+| Of a chat's MCP and SSH choices | 2 | One hook, `useChatChoices`, on `useRead` |
+| Plain, with one reader | 11 | Stay: each would need a resource for one reader |
+| Page by page | 12 | Stay for now |
+| Polls | 8 | Stay |
+| Before sign-in | 8 | Stay: nothing is kept without an account |
+| Filling a form or a choice | 10 | Stay: a new answer must not overwrite what the reader has entered |
+| Asked for by a press, such as a check or a download, or with ways of their own: session, terminals, images, events, the file tree | 32 | Stay |
+
+That leaves 81. A paged form of `useRead` for the 12 is a possible later step; it waits because the paged hook there is serves only the admin console, which is closed to this work, and would have to change with it. Lint allows the read functions of `lib/api` only in resource files, with a list of the exceptions that only gets shorter.
 
 These reads were tried and stay by hand:
 
@@ -91,8 +104,8 @@ These reads were tried and stay by hand:
 | `teams/JoinTeamView.tsx` | It reads only when the reader presses "Check again", and an answer counts only for the link that was opened |
 | `teams/JoinRequestForm.tsx`, `settings/ProfileSettings.tsx` | They use the live profile that the account menu shares, the second with a draft in each field that a new answer must not overwrite |
 | `settings/MemoryScopePanel.tsx` | One signal ends its changes and its reads, and its archive is read page by page |
-| `settings/useConnectionList.ts` | It keeps its own list of operations on each connection |
-| `settings/modelSetup.ts` | A loop that asks until a setup ends |
+| `agents/models/useConnectionList.ts` | It keeps its own list of operations on each connection |
+| `agents/models/modelSetup.ts` | A loop that asks until a setup ends |
 
 ### Escape and the top layer
 
@@ -144,7 +157,7 @@ The files that cause most wrong-way imports move by script in three pull request
 |---|---|---|
 | **Elements** | `Button` and its use in `ui`; its sweep, by script; colours that equal a token; lint for each | Hand-written `ui-button` in open folders (256 of 408), raw palette colours there |
 | **Layers** | Escape; the top layer; the remaining listeners, of which `AccountAnchor` waits for admin; one `slide` for seven copies | Global key listeners (14), workarounds (5) |
-| **Data** | `useRead` with usage and SSH; settings; teams and the rest; the queue store. Lists read page by page wait until admin opens, and some reads stay by hand (see Reads) | Hand-written reads in open folders (102: 90 effects, of which 55 can go, and the 12 kept reads that usage, SSH, sign-ins and account wrap by hand) |
+| **Data** | `useRead` with usage and SSH; settings; teams and the rest; the queue store; lists that are already kept; a chat's MCP and SSH choices. The other reads stay by hand (see Reads) | Hand-written reads in open folders (90 to 81), kept reads that a page wraps by hand (16 to 7) |
 | **Loading and build** | VS Code out of the server's compile, then out of unaffected pull-request builds; the 14 parts that can wait; then text in two groups | Compile time (2.3 min cold), first load (New task 332 KB, a task 531 KB, `/login` 184 KB) |
 
 ### 3. The hard hooks

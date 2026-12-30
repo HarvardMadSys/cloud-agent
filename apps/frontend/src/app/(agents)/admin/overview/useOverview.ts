@@ -4,14 +4,14 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import type { AdminAuditLogResponse, HostSettingDefinition } from '@/lib/api/admin';
+import type { HostSettingDefinition } from '@/lib/api/admin';
 import type { AdminOverview } from '@/lib/api/adminOverview';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useAdminView, useBothViews } from '../adminKept';
 import { adminQueueQuery, adminSettingsQuery, settingsChanged } from '../adminReads';
-import { overviewSummary, recentChanges, securityChecks } from '../reads/overview';
+import { auditLosses, overviewSummary, securityChecks } from '../reads/overview';
 import { sandboxInventory } from '../reads/sandboxes';
 import { computeOperations, computeServers, runnerPool } from '../reads/servers';
 import { usage } from '../reads/usage';
@@ -27,9 +27,8 @@ import { overviewServers } from './servers';
 export type UsageRead = Awaited<ReturnType<typeof usage.read>>;
 
 export type OverviewReads = {
-  [Part in Exclude<keyof AttentionReads, 'audit'>]: PartRead<NonNullable<AttentionReads[Part]>>;
+  [Part in keyof AttentionReads]: PartRead<NonNullable<AttentionReads[Part]>>;
 } & {
-  audit: PartRead<AdminAuditLogResponse>;
   sandboxes: PartRead<SandboxInventorySnapshot>;
   week: PartRead<UsageRead>;
 };
@@ -136,7 +135,7 @@ export function useOverview(onDenied: () => void) {
   );
   const activity = usePartRead(useAdminView(computeOperations), refreshKey, onDenied);
   const security = usePartRead(useAdminView(securityChecks), refreshKey, onDenied);
-  const audit = usePartRead(useAdminView(recentChanges), refreshKey, onDenied);
+  const audit = usePartRead(useAdminView(auditLosses), refreshKey, onDenied);
   const sandboxes = usePartRead(
     useAdminView(sandboxInventory, 'running', false),
     refreshKey,
@@ -161,7 +160,7 @@ export function useOverview(onDenied: () => void) {
       age: () => computeOperations.age(account),
     },
     security: { ...security, age: () => securityChecks.age(account) },
-    audit: { ...audit, age: () => recentChanges.age(account) },
+    audit: { ...audit, age: () => auditLosses.age(account) },
     sandboxes: { ...sandboxes, age: () => sandboxInventory.age(account, 'running', false) },
     week: { ...used, retry: readWeek, age: () => usage.age(account, USAGE_DAYS, week, 'shown') },
   };

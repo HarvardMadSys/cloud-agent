@@ -1,15 +1,18 @@
 import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
 import { RowLine, RowName, type ListColumn } from '@/components/features/admin/list/ListTable';
+import { RowMenu, type RowMenuItem } from '@/components/ui/RowMenu';
 import { conversationHref, type AdminConversationMatch } from '@/lib/api/adminConversations';
-import type { AdminRun, AdminRunFilters } from '@/lib/api/adminRuns';
+import type { AdminRun } from '@/lib/api/adminRuns';
 import { LiveText } from '@/lib/liveClock';
 
 import { AccountName } from '../accountNames';
 import { serverTitle } from '../serverName';
+import { runResourceBrief } from '../runs/presentTurnResources';
 import { RunStatus } from '../runs/RunStatus';
 import { agentName } from '../agents/agentNames';
 import { ago, number, Time } from '../shared';
 import { workplaceName, workplaceTitle } from '../workplace';
+import { taskMenu, turnMenu, type RowActs } from './activityMenu';
 
 /** Admin reads never return prompt text, so a title taken from the prompt is not here either. */
 const UNTITLED =
@@ -44,6 +47,23 @@ export function Age({ at }: { at: string }) {
   );
 }
 
+/** What can be done with a row, at its end. */
+function menuColumn<Row extends { title?: string | null }>(
+  itemsOf: (row: Row) => RowMenuItem[],
+): ListColumn<Row> {
+  return {
+    key: 'actions',
+    label: 'Actions',
+    labelHidden: true,
+    end: true,
+    width: 'w-[4%] list-narrow:w-[6%] list-phone:w-[12%]',
+    bones: [],
+    cell: (row) => (
+      <RowMenu label={`Actions for ${row.title ?? 'Untitled'}`} items={itemsOf(row)} width={208} />
+    ),
+  };
+}
+
 /** How a task stands. One that rests has the result of its latest turn. */
 const taskState = ({ state, latest_turn_state }: AdminConversationMatch) =>
   state === 'idle' ? latest_turn_state : state;
@@ -69,8 +89,9 @@ function TaskResult({ task, asked = '' }: { task: AdminConversationMatch; asked?
   );
 }
 
-/** The columns of Tasks. `context` is the selection that a task's page is opened with. */
-export function taskColumns(context: AdminRunFilters): ListColumn<AdminConversationMatch>[] {
+/** The columns of Tasks. A task's page is opened with what the list is held to. */
+export function taskColumns(acts: RowActs): ListColumn<AdminConversationMatch>[] {
+  const context = acts.filters;
   return [
     {
       key: 'task',
@@ -131,6 +152,7 @@ export function taskColumns(context: AdminRunFilters): ListColumn<AdminConversat
       width: 'w-[12%] list-narrow:w-[13%] list-phone:w-[30%]',
       cell: (task) => <Age at={task.last_activity_at} />,
     },
+    menuColumn((task) => taskMenu(task, acts)),
   ];
 }
 
@@ -144,8 +166,25 @@ function RanOn({ names, hosts }: { names: string[]; hosts: string[] }) {
   );
 }
 
-/** The columns of Turns. */
-export const TURN_COLUMNS: ListColumn<AdminRun>[] = [
+/** What a turn used, for a heavy one to be found by looking down the list. */
+function Used({ of }: { of: AdminRun['resource_summary'] }) {
+  const { cpu, memory, short, title } = runResourceBrief(of);
+  if (cpu === null && memory === null)
+    return (
+      <span title={title} className="text-xs text-muted">
+        {short ?? 'Unavailable'}
+      </span>
+    );
+  return (
+    <span title={title} className="block text-xs leading-4 text-muted">
+      {cpu ?? 'CPU unavailable'}
+      <RowLine>{memory ?? 'Memory unavailable'}</RowLine>
+      {short ? <RowLine>{short}</RowLine> : null}
+    </span>
+  );
+}
+
+const TURN_CELLS: ListColumn<AdminRun>[] = [
   {
     key: 'turn',
     label: 'Turn',
@@ -168,7 +207,7 @@ export const TURN_COLUMNS: ListColumn<AdminRun>[] = [
     key: 'user',
     label: 'User',
     folds: 'phone',
-    width: 'w-[16%]',
+    width: 'w-[14%] list-narrow:w-[15%]',
     bones: ['w-24'],
     cell: (run) => <AccountName id={run.user_id} />,
   },
@@ -176,14 +215,14 @@ export const TURN_COLUMNS: ListColumn<AdminRun>[] = [
     key: 'result',
     label: 'Result',
     folds: 'phone',
-    width: 'w-[12%] list-narrow:w-[16%]',
+    width: 'w-[11%] list-narrow:w-[14%]',
     cell: (run) => <RunStatus state={run.state} />,
   },
   {
     key: 'agent',
     label: 'Agent',
     folds: 'phone',
-    width: 'w-[14%] list-narrow:w-[17%]',
+    width: 'w-[13%] list-narrow:w-[17%]',
     bones: ['w-20', 'w-16'],
     cell: (run) => <Agent runtime={run.runtime} model={run.model} />,
   },
@@ -199,15 +238,30 @@ export const TURN_COLUMNS: ListColumn<AdminRun>[] = [
     label: 'Tool calls',
     folds: 'phone',
     end: true,
-    width: 'w-[9%] list-narrow:w-[11%]',
+    width: 'w-[8%] list-narrow:w-[11%]',
     bones: ['w-6'],
     cell: (run) => number(run.tool_calls),
+  },
+  {
+    key: 'used',
+    label: 'CPU, memory',
+    folds: 'narrow',
+    end: true,
+    width: 'w-[12%]',
+    bones: ['w-16', 'w-12'],
+    cell: (run) => <Used of={run.resource_summary} />,
   },
   {
     key: 'created',
     label: 'Created',
     end: true,
-    width: 'w-[12%] list-narrow:w-[13%] list-phone:w-[30%]',
+    width: 'w-[10%] list-narrow:w-[13%] list-phone:w-[30%]',
     cell: (run) => <Age at={run.created_at} />,
   },
+];
+
+/** The columns of Turns. */
+export const turnColumns = (acts: RowActs): ListColumn<AdminRun>[] => [
+  ...TURN_CELLS,
+  menuColumn((run) => turnMenu(run, acts)),
 ];

@@ -1,5 +1,6 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/conversationPage';
 import { buttonClass } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';

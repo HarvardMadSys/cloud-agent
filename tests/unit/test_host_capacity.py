@@ -25,6 +25,23 @@ from typing import Any
 
 import pytest
 
+from cloud_agent_host.container.sandbox_inventory import (
+    INVENTORY_AVAILABLE,
+    INVENTORY_PARTIAL,
+    INVENTORY_UNAVAILABLE,
+    REASON_DOCKER_LINE_LIMIT,
+    REASON_DOCKER_MALFORMED_OUTPUT,
+    REASON_DOCKER_OUTPUT_LIMIT,
+    REASON_DOCKER_TIMEOUT,
+    REASON_DOCKER_UNAVAILABLE,
+    REASON_NAMESPACE_UNSET,
+    REASON_UNKNOWN_STATE,
+    CommandResult,
+    CommandStatus,
+    build_inventory,
+    parse_docker_rows,
+    run_bounded_command,
+)
 from cloud_agent_host.host_capacity import (
     CPU_MISSING_COUNTER_RESET,
     CPU_MISSING_INVALID_SAMPLE,
@@ -51,23 +68,6 @@ from cloud_agent_host.host_capacity import (
     parse_cpu_stat,
     parse_meminfo,
     parse_storage_verdict,
-)
-from cloud_agent_host.observe.sandbox_inventory import (
-    INVENTORY_AVAILABLE,
-    INVENTORY_PARTIAL,
-    INVENTORY_UNAVAILABLE,
-    REASON_DOCKER_LINE_LIMIT,
-    REASON_DOCKER_MALFORMED_OUTPUT,
-    REASON_DOCKER_OUTPUT_LIMIT,
-    REASON_DOCKER_TIMEOUT,
-    REASON_DOCKER_UNAVAILABLE,
-    REASON_NAMESPACE_UNSET,
-    REASON_UNKNOWN_STATE,
-    CommandResult,
-    CommandStatus,
-    build_inventory,
-    parse_docker_rows,
-    run_bounded_command,
 )
 from cloud_agent_shared.host_capacity import memory_usage, storage_usage
 

@@ -15,6 +15,7 @@ import { useComputeIntent } from '../../hosts/useComputeIntent';
 import { retirementImpact } from '../../reads/servers';
 import { useAdminRead } from '../../useAdminRead';
 import { NameDialog } from './NameDialog';
+import { releaseWaits } from './releaseWaits';
 import { moveHoldsRelease } from './ServerHead';
 import { onIt, ServerFacts } from './ServerFacts';
 
@@ -54,14 +55,6 @@ export function ReleaseServer(props: ReleaseProps) {
     </DialogFrame>
   );
 }
-
-// What the release waits for that its facts do not show. The rest it reads anew itself.
-const WAITS: Record<string, string> = {
-  unmanaged_scope: 'Not everything of this server is managed here.',
-  deployment_drain_active: 'A deployment is updating it.',
-  workspace_operations_present: 'A file operation in one of its sandboxes has not ended.',
-  forks_present: 'A Fork from one of its sandboxes has not ended.',
-};
 
 function Release({
   allocation,
@@ -147,7 +140,7 @@ function WhatFollows({
   reading: boolean;
 }) {
   const onServer = impact ? impact.retained_groups : sandboxes;
-  const waits = (impact?.blocked_reasons ?? []).flatMap(({ code }) => WAITS[code] ?? []);
+  const waits = impact ? releaseWaits(impact) : [];
   return (
     <>
       <p>

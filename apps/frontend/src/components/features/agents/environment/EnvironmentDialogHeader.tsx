@@ -5,7 +5,7 @@ import { useT } from '@/components/providers';
 import type { Translator } from '@/lib/i18n/translate';
 import { Select } from '@/components/ui/Select';
 import type { EnvironmentConfig, EnvironmentTeam } from '@/lib/api/environments';
-import { MAX_ENVIRONMENT_NAME } from './emptyEnvironment';
+import { MAX_ENVIRONMENT_NAME, stillOffered } from './emptyEnvironment';
 import { OwnerSelect } from './OwnerSelect';
 
 /** The dialog's title and the line under it: what is edited, its repository and its version. */
@@ -17,6 +17,18 @@ export function environmentHeading(t: Translator, value: EnvironmentConfig) {
     title: global ? t('environment.globalVariables') : named,
     description: [value.repo, version].filter(Boolean).join(' · ') || undefined,
   };
+}
+
+/** The form of a new environment, without a repository or team that a newer list no longer has. */
+export function withChoicesOffered(
+  value: EnvironmentConfig,
+  initial: EnvironmentConfig,
+  repos: string[],
+  teams: EnvironmentTeam[],
+): EnvironmentConfig {
+  if (value.id || value.repo === null) return value;
+  const team = teams.find(({ id }) => id === value.team?.id) ?? null;
+  return { ...value, repo: initial.repo || stillOffered(value.repo, repos), team };
 }
 
 /**

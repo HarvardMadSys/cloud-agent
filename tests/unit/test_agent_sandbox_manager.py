@@ -67,11 +67,11 @@ from cloud_agent_host.manager_api.terminals import _terminal_sse_frame
 from cloud_agent_host.manager_api.workspace_commands import _run_sandbox
 from cloud_agent_host.observe.guest_observer import GuestObservation, GuestProcess
 from cloud_agent_host.observe.tool_windows import ToolMark
+from cloud_agent_host.observe.turn_recorder import SharedTurnTelemetry
 from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
-from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
 from cloud_agent_host.terminal_session import (
     MAX_TERMINAL_BUFFER_BYTES,
     MAX_TERMINAL_BUFFER_EVENTS,

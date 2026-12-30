@@ -1,5 +1,7 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/trajectorySteps';
+import '@/lib/i18n/dictionaries/conversationPage';
 import { useEffect, useMemo, useState } from 'react';
 import type { StoredEvent } from '@/components/features/agents/trajectory/trajectorySteps';
 import { JobComposer } from './JobComposer';

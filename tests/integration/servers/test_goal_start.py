@@ -9,7 +9,7 @@ import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
 
 from cloud_agent.application.detached_work import finish_detached_work
-from cloud_agent.application.goals import controller
+from cloud_agent.application.goals import controller, start
 from cloud_agent.application.goals.controller import run_goal_wakeups
 
 if TYPE_CHECKING:
@@ -84,11 +84,11 @@ async def test_a_start_that_fails_is_left_to_the_pass(
 ) -> None:
     thread_id = await _idle_chat(api, write)
 
-    async def broken(**_kwargs: object) -> int:
+    async def broken(**_kwargs: object) -> list[object]:
         raise ConnectionError("no database")
 
     with monkeypatch.context() as failing:
-        failing.setattr(controller, "run_goal_wakeups", broken)
+        failing.setattr(api.store.goal_wakeups, "claim_wakeups", broken)
         await _ask(api, thread_id, write)
     assert await _waiting_rounds(api, thread_id) == 0
 
@@ -108,7 +108,7 @@ async def test_a_slow_access_check_does_not_hold_the_answer(
         return await real(*args, **kwargs)
 
     monkeypatch.setattr(controller, "_check_access", slow)
-    monkeypatch.setattr(controller, "START_WAIT_S", 0.05)
+    monkeypatch.setattr(start, "START_WAIT_S", 0.05)
 
     try:
         await asyncio.wait_for(_ask(api, thread_id, write), timeout=10)
@@ -138,22 +138,22 @@ async def test_writes_in_quick_succession_share_one_start(
     api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     thread_id = await _idle_chat(api, "resume")
-    may_look, real = asyncio.Event(), controller.run_goal_wakeups
+    may_look, real = asyncio.Event(), start.advance
     at_once: list[int] = []
     looking = 0
 
-    async def look(**kwargs: object) -> int:
+    async def look(*args: Any, **kwargs: Any) -> object:
         nonlocal looking
         looking += 1
         at_once.append(looking)
         try:
             await may_look.wait()
-            return await real(**kwargs)  # type: ignore[arg-type]
+            return await real(*args, **kwargs)
         finally:
             looking -= 1
 
-    monkeypatch.setattr(controller, "run_goal_wakeups", look)
-    monkeypatch.setattr(controller, "START_WAIT_S", 0.05)
+    monkeypatch.setattr(start, "advance", look)
+    monkeypatch.setattr(start, "START_WAIT_S", 0.05)
     try:
         for _ in range(3):
             await _write(api, thread_id, "resume")
@@ -187,16 +187,16 @@ async def test_a_goal_that_was_saved_is_the_answer_when_it_cannot_be_read_again(
     api: Api, write: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     thread_id = await _idle_chat(api, write)
-    real = controller.start_goal
+    real = start.start_goal
 
-    async def start(**kwargs: Any) -> None:
-        await real(**kwargs)
+    async def started(*args: Any, **kwargs: Any) -> None:
+        await real(*args, **kwargs)
 
         async def broken(**_kwargs: object) -> None:
             raise ConnectionError("no database")
 
         monkeypatch.setattr(api.store.goals, "get_goal", broken)
 
-    monkeypatch.setattr("cloud_agent.api.jobs.start_goal", start)
+    monkeypatch.setattr("cloud_agent.api.jobs.start_goal", started)
 
     await _ask(api, thread_id, write)

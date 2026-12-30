@@ -5,8 +5,8 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_shared.contract import manager_members, manager_start
+from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 
 if TYPE_CHECKING:

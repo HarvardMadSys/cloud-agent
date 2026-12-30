@@ -10,7 +10,7 @@ import contextlib
 import logging
 import secrets
 import time
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from cloud_agent_host.archive.archive_failure_diagnostics import _safe_error_type
@@ -37,6 +37,7 @@ from cloud_agent_host.observe.guest_observer import (
     GuestObservation,
     GuestObserverCursor,
 )
+from cloud_agent_host.observe.turn_recorder import SharedTurnTelemetry
 from cloud_agent_host.resident_probe import probe_refusal_message
 from cloud_agent_host.session_lifecycle import (
     CONTAINER_ACTION_NONE,
@@ -93,7 +94,6 @@ if TYPE_CHECKING:
     from cloud_agent_host.launch.facets import ResidentLaunch
     from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_host.observe.member_window_census import MemberWindow
-    from cloud_agent_host.observe.tool_windows import ToolMark
     from cloud_agent_host.resident_transport import ResidentTransport, ResidentTransportFactory
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
     from cloud_agent_host.supervisor.group_registration import GroupRegistration
@@ -101,16 +101,6 @@ if TYPE_CHECKING:
     from cloud_agent_shared.sandbox_manager_wire import ContextStatus
 
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
-
-
-@dataclass(frozen=True)
-class SharedTurnTelemetry:
-    """Kernel process events and exact hook marks closed at one turn boundary."""
-
-    observation: GuestObservation
-    tool_marks: tuple[ToolMark, ...] = ()
-    #: The whole-turn member execution window; None is "not measured here", never a zero.
-    turn_resources: dict[str, Any] | None = None
 
 
 class SharedTurnBoundaryError(SandboxError):

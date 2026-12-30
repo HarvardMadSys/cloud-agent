@@ -12,7 +12,8 @@ import { useSidebarBackgroundRefresh } from './useSidebarBackgroundRefresh';
  * A pushed change that adds, removes or alters a row reloads at once; one that
  * only moved activity reorders at most once per `SIDEBAR_ACTIVITY_REFRESH_MS`.
  * While a project has running tasks, a poll refreshes too, slower while the
- * push stream is live.
+ * push stream is live. It alone passes its turn while `awaited` says that a read
+ * is still out, whose answer the next one would drop.
  */
 export function useSidebarRefresh({
   active,
@@ -20,12 +21,14 @@ export function useSidebarRefresh({
   pathname,
   hasActiveProjects,
   reloadProjects,
+  awaited,
 }: {
   active: boolean;
   userId: string | undefined;
   pathname: string;
   hasActiveProjects: boolean;
   reloadProjects: () => void;
+  awaited: () => boolean;
 }) {
   const [refresh, setRefresh] = useState(0);
   const refreshRef = useRef(refresh);
@@ -73,9 +76,12 @@ export function useSidebarRefresh({
   const pushLive = useAgentPushLive();
   useEffect(() => {
     if (!active || !hasActiveProjects) return;
-    const timer = setInterval(refreshInBackground, pushLive ? PUSH_FALLBACK_POLL_MS : 10000);
+    const poll = () => {
+      if (!awaited()) refreshInBackground();
+    };
+    const timer = setInterval(poll, pushLive ? PUSH_FALLBACK_POLL_MS : 10000);
     return () => clearInterval(timer);
-  }, [active, hasActiveProjects, pushLive, refreshInBackground]);
+  }, [active, hasActiveProjects, pushLive, refreshInBackground, awaited]);
 
   return { refresh, refreshRef, reload, activityMoved };
 }

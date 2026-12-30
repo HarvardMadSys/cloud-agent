@@ -46,7 +46,7 @@ async def test_cancellation_mid_page_keeps_cursor_at_last_completed_queue(
             await asyncio.Event().wait()
         return SettleOutcome()
 
-    monkeypatch.setattr(pending_messages, "_settle_with", settle)
+    monkeypatch.setattr(pending_messages, "settle_queue_with", settle)
     sweep = QueueSweep()
     task = asyncio.create_task(
         settle_waiting_queues(store, owners=None, github_app=None, limit=3, sweep=sweep)
@@ -80,7 +80,7 @@ async def test_queues_that_met_the_limit_leave_the_pass_its_room_for_others(
         visited.append(thread_id)
         return SettleOutcome(over_limit=thread_id in {"a-2", "a-3"})
 
-    monkeypatch.setattr(pending_messages, "_settle_with", settle)
+    monkeypatch.setattr(pending_messages, "settle_queue_with", settle)
     store = SimpleNamespace(pending_messages=repository)
     sweep = QueueSweep()
 
