@@ -80,9 +80,6 @@ class FakeHostStore(AllCapabilities):
         if active:
             self.active_host = host
 
-    async def active_runner_host(self) -> str | None:
-        return self.active_host
-
     async def runner_pool(
         self,
     ) -> tuple[list[dict[str, Any]], str | None, dict[str, str], datetime]:
