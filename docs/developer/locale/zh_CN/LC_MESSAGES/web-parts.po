@@ -270,8 +270,7 @@ msgstr "由一行或一个按钮打开的内容"
 #: ../developer/web-parts.md
 msgid ""
 "[`Disclosing`, "
-"`DisclosingSlot`](../../apps/frontend/src/components/ui/Disclosing.tsx), "
-"[`TableDetailRow`](../../apps/frontend/src/components/ui/TableDetailRow.tsx)"
+"`DisclosingSlot`](../../apps/frontend/src/components/ui/Disclosing.tsx)"
 msgstr ""
 
 #: ../developer/web-parts.md
@@ -573,8 +572,10 @@ msgid ""
 msgstr ""
 
 #: ../developer/web-parts.md
-msgid "The box scrolls sideways and keeps the first column in view"
-msgstr "容器可横向滚动，第一列保持可见"
+msgid ""
+"The box scrolls sideways, and a button beside the headings goes on to the"
+" columns out of view"
+msgstr "容器可横向滚动，列标题旁的按钮会滚动到尚未显示的列"
 
 #: ../developer/web-parts.md
 msgid "The menu of a section, such as Settings and Admin"
@@ -687,16 +688,16 @@ msgid ""
 "An admin page is an "
 "[`AdminPage`](../../apps/frontend/src/app/(agents)/admin/AdminPage.tsx). "
 "A read of it that failed is a `ReadNotice`, which says so when the page "
-"still shows the answer from before. A list read page by page is a "
-"`CursorList`, or has an `OffsetPager` where the page is an offset into "
-"it. Its filters are kept in the address by `useQueryFilters`. Where a row"
-" opens in a drawer, its third argument names the open row, and Back then "
-"closes the drawer."
+"still shows the answer from before. A list read page by page is read by "
+"`useCursorPages` and ends with `LoadMore`, or has an `OffsetPager` where "
+"the page is an offset into it. Its filters are kept in the address by "
+"`useQueryFilters`. Where a row opens in a drawer, its third argument "
+"names the open row, and Back then closes the drawer."
 msgstr ""
 "管理后台的页面是一个 "
 "[`AdminPage`](../../apps/frontend/src/app/(agents)/admin/AdminPage.tsx)。读取失败时显示"
-" `ReadNotice`；如果页面仍在显示之前的应答，它会说明这一点。逐页读取的列表使用 `CursorList`；按偏移量分页的列表使用 "
-"`OffsetPager`。列表的筛选条件由 `useQueryFilters` "
+" `ReadNotice`；如果页面仍在显示之前的应答，它会说明这一点。逐页读取的列表由 `useCursorPages` "
+"读取，末尾是 `LoadMore`；按偏移量分页的列表使用 `OffsetPager`。列表的筛选条件由 `useQueryFilters` "
 "保存在地址中。如果一行在抽屉中打开，它的第三个参数给出打开的行，浏览器的后退按钮会关闭抽屉。"
 
 #: ../developer/web-parts.md:105

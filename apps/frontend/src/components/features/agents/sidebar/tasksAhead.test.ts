@@ -13,9 +13,11 @@ import {
 } from '@/test/turnReads';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJobApi } from '@/lib/api/agents';
-import { createAgentReadScope } from '@/lib/api/agentReadScope';
+import { getAgentJobThread } from '@/lib/api/agents';
+import { createAgentReadScope, type AgentReadScope } from '@/lib/api/agentReadScope';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import type { ShownTasks } from '@/lib/api/shownTasks';
+import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
 import { recordedJob } from '@/components/features/agents/adapt/recordedJob';
 import { createReadsPace, REFUSED_REST_MS } from './readsPace';
 import type { SidebarConversation } from './useConversationList';
@@ -61,6 +63,7 @@ function row(jobId: string, minute = 0): SidebarConversation {
   };
 }
 
+let reads: AgentReadScope;
 let shownTasks: ShownTasks;
 const keptTexts = (jobId: string) => {
   const kept = shownTasks.get(jobId);
@@ -78,7 +81,7 @@ async function read(rows: SidebarConversation[], openKey: string | null = null) 
 beforeEach(() => {
   vi.useFakeTimers();
   resetServer();
-  const reads = createAgentReadScope();
+  reads = createAgentReadScope();
   shownTasks = reads.shownTasks;
   ahead = createTasksAhead(reads);
 });
@@ -184,6 +187,85 @@ describe('the tasks read ahead', () => {
     forgetAsked();
     await read([row('a-1', 1)]);
     expect(server.requests).toEqual([]);
+  });
+});
+
+describe('a conversation with too many pages of steps', () => {
+  /** Has more than is read ahead, in attempts numbered from `from`. */
+  function saysTooMuch(jobId: string, from = 1): void {
+    server.pageSize = 1;
+    for (let id = from; id <= from + STEP_PAGES_MAX; id += 1) says(jobId, id, `Long ${id}`);
+  }
+  /** Its page has read all of it, and the reader leaves. */
+  async function leavePage(jobId: string): Promise<void> {
+    const thread = (await getAgentJobThread(jobId))!;
+    const trajectory = withRead(NO_TRAJECTORY, [...server.attempts].reverse());
+    shownTasks.keep({ job: jobOf(jobId), thread, trajectory, ended: true, prompts: new Map() });
+  }
+
+  it('is left alone when its turn goes on', async () => {
+    const steps: number[] = [];
+    for (const state of ['queued', 'running', 'succeeded'] as const) {
+      has('a-1', { state });
+      saysTooMuch('a-1');
+      forgetAsked();
+      await read([row('a-1')]);
+      steps.push(asked('steps').length);
+    }
+    has('a-2', { state: 'running' });
+    forgetAsked();
+    await read([row('a-2')]);
+    expect([...steps, server.requests.length]).toEqual([STEP_PAGES_MAX, 0, 0, 0]);
+  });
+
+  it('is left alone after the list was closed and opened, or it was renamed', async () => {
+    has('a-1');
+    saysTooMuch('a-1');
+    await read([row('a-1')]);
+    forgetAsked();
+    ahead.stop();
+    ahead = createTasksAhead(reads);
+    await read([row('a-1')]);
+    has('a-1', { title: 'Renamed' });
+    announceAgentSessionsChanged({ threadIds: ['thread-a'], title: 'Renamed' });
+    await read([row('a-1')]);
+    expect(server.requests).toEqual([]);
+  });
+
+  it('still goes on from the copy its page has left', async () => {
+    has('a-1');
+    saysTooMuch('a-1');
+    await read([row('a-1')]);
+    await leavePage('a-1');
+    has('a-2');
+    says('a-2', 9, 'New');
+    forgetAsked();
+    await read([row('a-2')]);
+    expect(asked('steps')[0]).toBe(`a-2 after=${STEP_PAGES_MAX}`);
+    expect(keptTexts('a-2')?.at(-1)).toBe('New');
+
+    // Too much was added since that copy: it stays, and is not gone on from again.
+    saysTooMuch('a-2', 10);
+    has('a-3', { state: 'running' });
+    forgetAsked();
+    await read([row('a-3')]);
+    expect(asked('steps')).toHaveLength(STEP_PAGES_MAX);
+    has('a-3');
+    forgetAsked();
+    await read([row('a-3')]);
+    expect(server.requests).toEqual([]);
+    expect(keptTexts('a-3')?.at(-1)).toBe('New');
+  });
+
+  it('is not remembered for another owner', async () => {
+    has('a-1');
+    saysTooMuch('a-1');
+    await read([row('a-1')]);
+    ahead.stop();
+    ahead = createTasksAhead(createAgentReadScope());
+    forgetAsked();
+    await read([row('a-1')]);
+    expect(asked('steps')).toHaveLength(STEP_PAGES_MAX);
   });
 });
 

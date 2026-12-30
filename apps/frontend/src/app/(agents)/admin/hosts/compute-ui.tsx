@@ -13,8 +13,6 @@ export { WARNING_TEXT } from '../console';
 export const inputClass = 'ui-input w-full disabled:cursor-not-allowed disabled:opacity-50';
 export const buttonClass = 'ui-button ui-button-secondary';
 export const primaryClass = 'ui-button ui-button-primary';
-/** Confirms something that can't be undone. */
-export const confirmDangerClass = 'ui-button ui-button-danger';
 
 /**
  * A form's `onInvalid`: open each collapsed section around a control the
