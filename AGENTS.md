@@ -704,21 +704,22 @@ operation on one object and for at most 5 minutes
 ([operations](docs/developer/operations.md#archive-requests)), and only for
 what the host is entitled to now:
 
-- lifecycle archives of sandboxes it holds, at the generation it holds them;
-  the namespace in their keys is a digest of the host's Compose project name,
-  which is not secret, so it is the sandbox check that keeps hosts apart;
 - checkpoints: written for groups it holds, and read only to restore the group
   assigned to it, from that exact object and version, under the attempt's live
   lease;
 - environment snapshots: written by the build it runs, under the build's live
   lease, read by a live attempt whose job may start from one, and deleted under
-  its deletion lease.
+  its deletion lease;
+- for hosts of earlier releases, lifecycle archives of sandboxes they hold, at the
+  generation they hold them. No host of this release takes them. The namespace in
+  their keys is a digest of the host's Compose project name, which is not secret, so
+  it is the sandbox check that keeps hosts apart.
 
 It refuses and logs (`archive_request_refused`) everything else, and a removed
 or revoked host's `aht.` credential signs nothing. Within that, a host can still
 write any number of checkpoints for a sandbox it holds, complete a multipart
 upload larger than its metadata declares (up to about 51 GiB), replace a
-sandbox's final lifecycle archive (versioning keeps the older versions), have
+sandbox's old final lifecycle archive (versioning keeps the older versions), have
 writes signed for up to a minute after bucket versioning is suspended (the
 control plane reuses an `Enabled` answer for 60 seconds), and use the URLs it
 was given for up to 5 minutes after it is removed or revoked. The

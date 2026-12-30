@@ -28,7 +28,6 @@ from cloud_agent_shared.logging_utils import JsonLogFormatter
 if TYPE_CHECKING:
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
-_FINAL = "sandbox_final_archive_failed"
 _RELEASE = "sandbox_final_network_release_failed"
 _PRIVATE = "synthetic-private-output"
 _HOST_SOURCE = Path(__file__).resolve().parents[2] / "apps/backend/cloud_agent_host"
@@ -52,24 +51,13 @@ class _ReleasingDocker(_Docker):
         )
 
 
-class SyntheticClientError(Exception):
-    """An S3 client error: its code and status are safe, its message is not."""
-
-    def __init__(self) -> None:
-        super().__init__(f"AccessDenied for {_PRIVATE}")
-        self.response = {
-            "Error": {"Code": "AccessDenied", "Message": _PRIVATE},
-            "ResponseMetadata": {"HTTPStatusCode": 403},
-        }
-
-
-def _group(archive) -> tuple[_ReleasingDocker, SharedChatSessionSupervisor]:
+def _group(checkpoint) -> tuple[_ReleasingDocker, SharedChatSessionSupervisor]:
     docker = _ReleasingDocker()
     spec = _spec()
     docker.items[spec.container_name] = replace(
         docker._inspection(spec, running=True), container_id=_CONTAINER
     )
-    supervisor = hooked_supervisor(docker, prepare_final=lambda *_args: None, stopped=archive)
+    supervisor = hooked_supervisor(docker, stopped=checkpoint)
     supervisor.register_manifest(spec, _members(), expected_container_id=_CONTAINER)
     return docker, supervisor
 
@@ -81,54 +69,10 @@ def _events(caplog, event: str):
 def _assert_kept(docker: _ReleasingDocker, supervisor, tmp_path) -> None:
     """The group stays fenced: its removal is refused and nothing is deleted."""
     service = SandboxDeletionBackupService(supervisor, state_dir=tmp_path)
-    with pytest.raises(SessionBusy, match="lifecycle archive must finish"):
+    with pytest.raises(SessionBusy, match="last operation must finish"):
         service.discard(_identity(), sandbox_id="asbx_shared")
     assert docker.removals == 0
     assert docker.items[_spec().container_name].networks == ("agent-net",)
-
-
-def test_a_failed_final_archive_names_its_phase_and_provider_code(tmp_path, caplog):
-    error = SyntheticClientError()
-
-    def archive(*_args) -> None:
-        raise error
-
-    docker, supervisor = _group(archive)
-
-    with pytest.raises(SyntheticClientError) as raised:
-        supervisor.stop_if_idle("athr_source", generation=1)
-
-    assert raised.value is error
-    (record,) = _events(caplog, _FINAL)
-    summary = (
-        "phase=final_archive sandbox_id=asbx_shared generation=1 container=0f1e2d3c4b5a "
-        "error=SyntheticClientError code=AccessDenied status=403"
-    )
-    assert record.getMessage() == f"stopped sandbox final archive failed: {summary}"
-    detail = (
-        "archive failure (phase=fail_stop_final, type=SyntheticClientError, "
-        "code=AccessDenied, status=403)"
-    )
-    # The text format adds what the summary leaves out: the event and the detail.
-    assert _as_text(record).endswith(
-        f" - ERROR - stopped sandbox final archive failed: {summary} "
-        f'event={_FINAL} detail="{detail}"'
-    )
-    rendered = _as_json(record)
-    assert (rendered["phase"], rendered["code"], rendered["status"]) == (
-        "final_archive",
-        "AccessDenied",
-        403,
-    )
-    assert rendered["detail"] == (
-        "archive failure (phase=fail_stop_final, type=SyntheticClientError, "
-        "code=AccessDenied, status=403)"
-    )
-    for output in (_as_text(record), JsonLogFormatter().format(record)):
-        assert _PRIVATE not in output
-    assert docker.releases == 0
-    assert _events(caplog, _RELEASE) == []
-    _assert_kept(docker, supervisor, tmp_path)
 
 
 def _caused(error: BaseException, cause: BaseException) -> BaseException:
@@ -196,19 +140,18 @@ def _caused(error: BaseException, cause: BaseException) -> BaseException:
     ],
     ids=lambda value: value if isinstance(value, str) else None,
 )
-def test_a_failed_bridge_release_after_the_archive_names_the_docker_step(
+def test_a_failed_bridge_release_after_the_checkpoint_names_the_docker_step(
     tmp_path, caplog, error, category, extra
 ):
-    archived = []
-    docker, supervisor = _group(lambda *args: archived.append(args))
+    checkpoints = []
+    docker, supervisor = _group(lambda *args: checkpoints.append(args))
     docker.release_error = error
 
     with pytest.raises(type(error)) as raised:
         supervisor.stop_if_idle("athr_source", generation=1)
 
     assert raised.value is error
-    assert len(archived) == 1
-    assert _events(caplog, _FINAL) == []
+    assert len(checkpoints) == 1
     (record,) = _events(caplog, _RELEASE)
     rendered = _as_json(record)
     assert rendered["phase"] == "network_release"
@@ -222,14 +165,14 @@ def test_a_failed_bridge_release_after_the_archive_names_the_docker_step(
     _assert_kept(docker, supervisor, tmp_path)
 
 
-def test_a_clean_stop_logs_neither_failure(caplog):
+def test_a_clean_stop_logs_no_failure(caplog):
     docker, supervisor = _group(lambda *_args: None)
 
     supervisor.stop_if_idle("athr_source", generation=1)
 
     assert docker.releases == 1
     assert docker.items[_spec().container_name].networks == ()
-    assert _events(caplog, _FINAL) == _events(caplog, _RELEASE) == []
+    assert _events(caplog, _RELEASE) == []
 
 
 def test_every_release_failure_read_is_one_the_host_writes():

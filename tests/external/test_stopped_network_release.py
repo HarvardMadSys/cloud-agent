@@ -90,7 +90,7 @@ def test_final_release_clears_stopped_network_intent(node: Node, monkeypatch, br
         node.docker("network", "rm", network_id)
     released = manager.stop(spec, expected_container_id=container_id, release_networks=True)
     assert not released.running
-    assert name not in released.networks, "a stale bridge name retriggers final-archive recovery"
+    assert name not in released.networks, "a stale bridge name starts the recovery again"
     # Re-read Docker; changing only the returned inspection cannot pass.
     assert name not in manager.exact.require_exact(spec, container_id).networks
     assert manager.stop(spec, expected_container_id=container_id) == released
@@ -113,23 +113,20 @@ def test_release_never_removes_a_same_name_replacement_or_its_peer(node: Node, m
 def test_repeated_listing_finishes_once_and_allows_discard(node: Node, monkeypatch):
     manager, spec, name, network_id, container_id = _stopped_group(node, monkeypatch)
     node.docker("network", "rm", network_id)
-    archived = []
-    monkeypatch.setattr(
-        manager.markers,
-        "read_stopped_final_archive_marker_optional",
-        lambda *_args, **_kwargs: b"completed",
-    )
+    left = []
     monkeypatch.setattr(manager.network, "prune_orphan_networks", lambda *_args: None)
-    # The completed-checkpoint hook is a no-op; Docker and recovery are real.
+    # The hook only counts; Docker and recovery are real.
     # A stale name must not keep reacquiring lifecycle reservations on listing.
-    supervisor = hooked_supervisor(manager, stopped=lambda *_args: archived.append(container_id))
+    supervisor = hooked_supervisor(
+        manager, leave_checkpoint=lambda *_args: left.append(container_id)
+    )
     for _ in range(3):
         supervisor.reconcile()
-    assert archived == [container_id]
+    assert left == [container_id]
     assert name not in manager.exact.require_exact(spec, container_id).networks
     group = supervisor.state.groups[spec.sandbox_id]
     assert group.life.check is None
-    assert not group.life.final_archive_pending
+    assert group.life.unfinished_stop is None
     supervisor.begin_archive(
         spec.thread_id,
         request_id="discard-1",

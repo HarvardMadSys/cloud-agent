@@ -1,7 +1,7 @@
 """Move the groups of a Host whose lease is ending to other Hosts, one at a time.
 
 The Host already claims nothing (the ``move_out`` admission hold). This sweep has
-it stop each idle group, whose final archive records a checkpoint, and hands each
+it stop each idle group, which records a checkpoint, and hands each
 covered group over as ``cold``, for any restore-capable Host to claim.
 """
 

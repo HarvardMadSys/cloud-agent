@@ -110,7 +110,6 @@ def test_a_snapshot_is_saved_loaded_and_extended_with_new_source(docker_ready, c
         with stored.open("wb") as out:
             shutil.copyfileobj(body, out)
         return SandboxArchiveReceipt(
-            phase="checkpoint",
             bucket="bucket",
             key=snapshot_object_key(owner, snapshot_id),
             size=size,
@@ -188,7 +187,6 @@ def test_a_tampered_object_never_reaches_docker_load(docker_ready, cleanup, tmp_
     def upload(*, owner, snapshot_id, body, size, sha256, deadline):
         stored.write_bytes(body.read())
         return SandboxArchiveReceipt(
-            phase="checkpoint",
             bucket="bucket",
             key=snapshot_object_key(owner, snapshot_id),
             size=size,

@@ -15,7 +15,11 @@ from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
-from cloud_agent_host.source_preparation import CheckoutTooLarge, RepositoryNotFetched
+from cloud_agent_host.source_preparation import (
+    CheckoutTooLarge,
+    RepositoryNotFetched,
+    WorkspaceUnreadable,
+)
 from cloud_agent_shared.errors import SourceRefused
 
 if TYPE_CHECKING:
@@ -31,6 +35,7 @@ _OWNER_READABLE = (
     SessionBusy,
     SessionLeaseLost,
     SourceRefused,
+    WorkspaceUnreadable,
 )
 #: The most of a hidden cause one log record holds.
 _LOGGED_CAUSE_CHARS = 2000
@@ -60,8 +65,9 @@ def log_hidden_cause(
     exc: BaseException, *, stage: str, job_id: str, redactor: SecretRedactor
 ) -> None:
     """Log what the owner is not told about a failure, if anything, on one line and masked."""
-    # The owner reads which fetch failed, and Git's own words are the cause.
-    hidden = exc.__cause__ if isinstance(exc, RepositoryNotFetched) else exc
+    # The owner reads which fetch failed, or that a repository is unreadable. What Git or the
+    # sandbox said is the cause.
+    hidden = exc.__cause__ if isinstance(exc, RepositoryNotFetched | WorkspaceUnreadable) else exc
     if hidden is None or owner_text(hidden) is not None:
         return
     log_hidden_text(

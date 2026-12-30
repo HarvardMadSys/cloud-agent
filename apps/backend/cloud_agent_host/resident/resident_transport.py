@@ -235,7 +235,7 @@ class ResidentTransport(Generic[_RuntimeT]):
 
         A turn's abort and a stop of its group can both close it. The second one waits for the
         first: two kills of one process can make each other fail, and a stop whose close fails
-        skips the final archive.
+        gets no checkpoint.
 
         Never under the supervisor's state lock: ending the commands is an exec in the sandbox.
         """

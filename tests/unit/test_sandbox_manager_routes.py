@@ -96,22 +96,6 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "SharedGroupIdentity",
         (),
     ),
-    (
-        "POST",
-        "/shared-sandboxes/{thread_id}/archive-initial/status",
-        "shared_initial_archive_status",
-        _ANY,
-        "SharedInitialArchiveStatusRequest",
-        (),
-    ),
-    (
-        "POST",
-        "/shared-sandboxes/{thread_id}/archive-initial",
-        "capture_shared_initial_archive",
-        _ANY,
-        "SharedInitialArchiveRequest",
-        (),
-    ),
     # Added after this list was frozen: a turn that empties the workspace installs into it again.
     (
         "POST",

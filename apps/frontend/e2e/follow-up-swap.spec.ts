@@ -171,7 +171,9 @@ async function watch(page: Page) {
       const look = () => {
         const region = document.querySelector<HTMLElement>('[data-conversation]')!;
         const text = region.textContent ?? '';
-        const sent = [...region.querySelectorAll('p')].find((line) => line.textContent === prompt);
+        const sent = [...region.querySelectorAll('[data-sent-text]')].find(
+          (message) => message.textContent === prompt,
+        );
         const above = [...region.querySelectorAll('button, a')].filter(
           (control) =>
             control.textContent === 'View execution' &&
@@ -327,6 +329,7 @@ for (const [turns, turn, level] of [
     const falls = frames.slice(1).map((frame, index) => frames[index].height - frame.height);
     expect(Math.max(...falls)).toBeLessThanOrEqual(footerHeight);
     expect(shifts).toBeLessThan(0.02);
+    expect(frames.filter((frame) => frame.gap !== null)).not.toEqual([]);
     expect(frames.filter((frame) => frame.gap !== null && frame.gap < 0)).toEqual([]);
     expect(frames.filter((frame) => frame.gap !== null && frame.pill === 'Done')).toEqual([]);
     // What the reader opened is still the same element, and still open.

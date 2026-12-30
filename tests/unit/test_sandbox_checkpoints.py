@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from cloud_agent_host.archive import sandbox_archives
-from cloud_agent_host.archive.sandbox_archive_bundle import BoundedDigestWriter
+from cloud_agent_host.archive.bounded_digest_writer import BoundedDigestWriter
 from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveReceipt
 from cloud_agent_host.archive.sandbox_archives import SCRATCH_DISK_RESERVE_BYTES, ArchiveNoSpace
 from cloud_agent_host.archive.sandbox_checkpoint_oci import (
@@ -487,7 +487,6 @@ def test_capture_commits_exports_uploads_and_records_the_receipt(tmp_path) -> No
         assert _digest(body) == kwargs["sha256"]
         uploads.append(kwargs | {"bytes": body})
         return SandboxArchiveReceipt(
-            phase="checkpoint",
             bucket="freeinference",
             key=checkpoint_object_key(
                 sandbox_id=kwargs["sandbox_id"],
@@ -1052,7 +1051,6 @@ def _recording_upload(uploads: list[bytes]) -> Any:
     def upload(**kwargs: Any) -> SandboxArchiveReceipt:
         uploads.append(kwargs["body"].read())
         return SandboxArchiveReceipt(
-            phase="checkpoint",
             bucket="freeinference",
             key=checkpoint_object_key(
                 sandbox_id=kwargs["sandbox_id"],

@@ -295,7 +295,7 @@ def test_a_sandbox_a_request_is_being_admitted_to_is_not_stopped(
     short: Server, monkeypatch: pytest.MonkeyPatch, request_of: Any
 ) -> None:
     """The longest idle chat is just the one its owner opens again."""
-    _sweep_after(short, monkeypatch, short.supervisor._lifecycle, "start_and_prove")
+    _sweep_after(short, monkeypatch, short.supervisor._lifecycle, "start_group")
     request_of(short)
     assert short.host.stopped == ["athr_b"]
     assert "athr_a" in short.running()
@@ -335,7 +335,7 @@ def test_an_admission_that_fails_leaves_its_sandbox_idle(
     def interrupted(*_args: Any, **_options: Any) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(short.supervisor._lifecycle, "start_and_prove", interrupted)
+    monkeypatch.setattr(short.supervisor._lifecycle, "start_group", interrupted)
     with pytest.raises(KeyboardInterrupt):
         _terminal(short)
     assert [stopped.thread_id for stopped in short.supervisor.sweep()] == ["athr_a"]

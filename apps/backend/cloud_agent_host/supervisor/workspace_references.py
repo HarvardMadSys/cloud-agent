@@ -61,7 +61,6 @@ class WorkspaceReferences:
         with self._state.lock:
             group, member = self._state.member(thread_id)
         with self._state.admitting(group.spec.sandbox_id):
-            self._lifecycle.recover_start_archive_completion(group)
             with self._state.lock:
                 self._state.wait_for_start_locked(group, retry_failed=True)
                 if not self._state.holds_locked(group, member):

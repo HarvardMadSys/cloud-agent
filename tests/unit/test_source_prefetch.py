@@ -241,12 +241,6 @@ def test_a_new_group_offered_a_snapshot_starts_while_its_archive_is_built(monkey
 
     supervisor = Mock()
     supervisor.acquire_shared.side_effect = acquire
-    supervisor.initial_archive_status.return_value = {
-        "enabled": False,
-        "prepared": False,
-        "stored": False,
-    }
-    supervisor.capture_initial_archive.return_value = {"enabled": False, "stored": False}
     supervisor.prepare_environment.return_value = {}
     supervisor.ensure_shared_resident.return_value = {
         "context_status": "new",
