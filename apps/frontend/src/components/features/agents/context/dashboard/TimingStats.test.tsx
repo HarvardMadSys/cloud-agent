@@ -49,7 +49,7 @@ const OLDER_TURN: Trajectory = new Map([['job-0', [attemptLog([], { job_id: 'job
 function show(jobs: AgentJobApi[], trajectory = NO_TRAJECTORY) {
   render(
     <LocaleProvider>
-      <ConversationMetricsProvider jobs={jobs} trajectory={trajectory} getSteps={() => []}>
+      <ConversationMetricsProvider jobs={jobs} trajectory={trajectory}>
         <TimingStats timing={TIMING} loading={false} />
       </ConversationMetricsProvider>
     </LocaleProvider>,
