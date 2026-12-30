@@ -16,6 +16,7 @@ import { APIError } from '@/lib/utils/errors';
 import { taskList } from '../taskList';
 import { SESSION_ERROR_KEYS } from './ArchiveControls';
 import type { useKnownConversations } from './knownConversations';
+import type { OpenTask } from './useActiveRowKey';
 import type { SidebarConversation } from './useConversationList';
 
 /**
@@ -100,7 +101,7 @@ function usePageActions(
 /** Archive, pin and delete for the sidebar's rows, over the rows of the render that built them. */
 export function useConversationActions({
   userId,
-  activeKey,
+  openTask,
   current,
   results,
   known: { knownRows, repin, hide },
@@ -110,7 +111,7 @@ export function useConversationActions({
   listShown,
 }: {
   userId: string | undefined;
-  activeKey: string | null;
+  openTask: OpenTask;
   current: SidebarConversation | undefined;
   /** The rows a search found. */
   results: SidebarConversation[];
@@ -188,7 +189,7 @@ export function useConversationActions({
       hide(key);
       reload();
       reloadProjects();
-      if (activeKey === key) router.replace('/');
+      if (openTask.current.key === key) router.replace('/');
       toasts.show({
         id: `archived:${key}`,
         message: t('sidebar.taskArchived'),
@@ -231,7 +232,7 @@ export function useConversationActions({
       setPendingDelete(null);
       reload();
       reloadProjects();
-      if (activeKey === key) router.replace('/');
+      if (openTask.current.key === key) router.replace('/');
     });
   }
 

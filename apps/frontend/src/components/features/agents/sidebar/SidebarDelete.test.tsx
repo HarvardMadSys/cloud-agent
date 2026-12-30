@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentConversationApi } from '@/lib/api/agents';
+import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { APIError } from '@/lib/utils/errors';
 import { jobRow } from '@/test/agentJobs';
-import { expectReady } from '@/test/heldRequest';
+import { expectReady, held } from '@/test/heldRequest';
+import { chooseRowAction } from '@/test/sidebarRows';
 
 // Permanent deletion is in a row's More menu, never a button of the row, and
 // nothing is sent before the owner confirms.
@@ -15,6 +17,7 @@ const api = vi.hoisted(() => ({
   projects: vi.fn(),
   get: vi.fn(),
   thread: vi.fn(),
+  archive: vi.fn(),
   deleteSessions: vi.fn(),
   replace: vi.fn(),
   pathname: '/',
@@ -44,7 +47,7 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getAgentConfig: vi.fn(),
   getAgentJob: api.get,
   getAgentJobThread: api.thread,
-  archiveAgentJob: vi.fn(),
+  archiveAgentJob: api.archive,
   deleteAgentSessions: api.deleteSessions,
   pinAgentJob: vi.fn(),
   unpinAgentJob: vi.fn(),
@@ -141,6 +144,45 @@ it('permanently deletes an unarchived conversation after confirmation', async ()
   expect(api.deleteSessions).toHaveBeenCalledWith(['thread-a']);
   await waitFor(() => expect(screen.queryByText('Task a')).not.toBeInTheDocument());
   expect(api.replace).toHaveBeenCalledWith('/');
+});
+
+describe.each(['archive', 'deletion'] as const)('an %s of the open task, answered late', (kind) => {
+  /** Asks for it on Task a's page, and goes to `next` before the answer. */
+  async function answeredAt(next: string, settings = false) {
+    const answer = held<void>();
+    api.archive.mockReturnValue(answer.promise);
+    api.deleteSessions.mockReturnValue(answer.promise);
+    api.pathname = '/a';
+    const view = render(<AgentsSidebar />);
+    await screen.findByText('Task a');
+    if (kind === 'archive') chooseRowAction('Task a', 'Archive task');
+    else {
+      chooseDelete('Task a');
+      fireEvent.click(await screen.findByRole('button', { name: 'Permanently delete 1 task' }));
+    }
+    api.pathname = next;
+    view.rerender(<AgentsSidebar settingsNavigation={settings ? { backHref: '/a' } : undefined} />);
+    // The API client announces it before its own promise settles.
+    api.list.mockResolvedValue({ conversations: [base[1]], next_cursor: null });
+    const change = kind === 'archive' ? { archived: true } : { deleted: true };
+    await act(async () => announceAgentSessionsChanged({ threadIds: ['thread-a'], ...change }));
+    if (!settings) await waitFor(() => expect(screen.queryByText('Task a')).toBeNull());
+    expect(api.replace).not.toHaveBeenCalled();
+    await answer.answer();
+  }
+
+  it('leaves the reader on the task opened meanwhile', async () => {
+    await answeredAt('/b');
+    expect(api.replace).not.toHaveBeenCalled();
+  });
+  it('leaves the reader on the settings opened meanwhile', async () => {
+    await answeredAt('/settings', true);
+    expect(api.replace).not.toHaveBeenCalled();
+  });
+  it('takes a reader still on it to New task', async () => {
+    await answeredAt('/a');
+    expect(api.replace.mock.calls).toEqual([['/']]);
+  });
 });
 
 // Where the files of a task without a repository are lost is the one place to

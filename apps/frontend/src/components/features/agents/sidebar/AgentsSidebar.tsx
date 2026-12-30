@@ -54,7 +54,7 @@ import { AddWorkspace } from './AddWorkspace';
 import { ActiveRowSlide, ROW_VIEW } from './ActiveRowBar';
 import { useRowGuard } from './useRowGuard';
 import { useRowPress } from './useRowPress';
-import { ARCHIVED_ROW, markedRow, useActiveRowKey } from './useActiveRowKey';
+import { ARCHIVED_ROW, markedRow, useActiveRowKey, useOpenTask } from './useActiveRowKey';
 import { useConversationReadState } from './useConversationReadState';
 import { useTasksAhead } from './useTasksAhead';
 import { useConversationList, type SidebarConversation } from './useConversationList';
@@ -200,6 +200,7 @@ export function AgentsSidebar({
   const { knownRows, pinUpdates, hiddenThreads, remember } = known;
   const current = currentConversation({ ...known, pathname, userId, pinnedList, list });
   const activeKey = useActiveRowKey(current?.key ?? null, pathname, knownRows);
+  const openTask = useOpenTask(activeKey, route, active);
   const marked = markedRow(activeKey, sectionPath);
   const readTasksAhead = useTasksAhead(shown, knownRows, activeKey);
   const activeRepo = pathname === '/' ? params.get('repo') : (current?.job.repo ?? null);
@@ -256,7 +257,7 @@ export function AgentsSidebar({
   const guard = useRowGuard(scrollRef);
   const { busyRows, error, archive, setPinned, requestDelete, deletion } = useConversationActions({
     userId,
-    activeKey,
+    openTask,
     current,
     results: results.rows,
     known,
