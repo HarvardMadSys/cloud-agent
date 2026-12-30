@@ -349,8 +349,12 @@ Git LFS download, whose answer is withheld if it holds more than signed
 addresses, and the list of Git LFS locks. A chat may have 32 requests at GitHub
 at once, and requests without a placeholder 500 together; past either, the
 relay answers 429 at once. A request counts from before any of its body is
-read, and a body the relay holds to check must arrive within a minute. Commits are authored as the owner; the owner's token and refresh
-token, and the App's private key, stay in the control plane. Nothing on the
+read, and a body the relay holds to check must arrive within a minute. A body
+that goes on as it comes ends once its sandbox has sent nothing for a minute, or
+kept the relay waiting for an hour in all, and an answer once its sandbox has
+read nothing of it for five minutes. Commits are authored as the owner; the
+owner's token and refresh token, and the App's private key, stay in the control
+plane. Nothing on the
 platform scans what goes through the relay: branch protection, GitHub's push
 protection and the repository's CI still apply
 ([operations](docs/developer/operations.md#the-github-relay)).

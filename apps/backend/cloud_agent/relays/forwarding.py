@@ -22,6 +22,10 @@ if TYPE_CHECKING:
 #: An answer can stream for minutes, and a push of a large repository take as long; a stalled
 #: connection still ends.
 UPSTREAM_TIMEOUT = httpx.Timeout(connect=15.0, read=600.0, write=600.0, pool=15.0)
+#: How long a sandbox may read nothing of its answer before the answer is cut, so that it does not
+#: keep its place. The kernel holds up to a few MiB for a reader and takes more only once a good
+#: part of that is read, so a shorter time would cut readers of a few KB/s.
+UNREAD_ANSWER_S = 300.0
 #: As many connections as requests admitted, so none waits for one. Few idle ones are kept
 #: (``relays.idle_connections``): httpcore 1.0's pool walks every connection per idle one, and
 #: keeping 150 made the next 150 requests take four seconds to dispatch on this one event loop.

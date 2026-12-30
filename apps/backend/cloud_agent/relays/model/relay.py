@@ -46,7 +46,12 @@ from cloud_agent.domain.operator_models import RelayQueryRefused, relay_query, r
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.outbound.clients import AddressPolicy
 from cloud_agent.relays.bodies import BODY_DEADLINE_S, BodyLate, BodyTooLarge, whole_body
-from cloud_agent.relays.forwarding import upstream_answer, upstream_client, upstream_request
+from cloud_agent.relays.forwarding import (
+    UNREAD_ANSWER_S,
+    upstream_answer,
+    upstream_client,
+    upstream_request,
+)
 from cloud_agent.relays.limits import RETRY_AFTER_S, RelayBusy
 from cloud_agent.relays.live_turn import NoRunningTurn, log_for, running_turn, turn_after_wait
 from cloud_agent.relays.model.admitted import Admitted, settling
@@ -585,6 +590,7 @@ async def _forward(
         status_code=answer.status_code,
         headers=_downstream_headers(answer),
         on_end=close,
+        unread_s=UNREAD_ANSWER_S,
     )
 
 
