@@ -146,6 +146,7 @@ PAGE = SettingsPage(
                     former_label="Request before expiry (minutes)",
                     applies_to=None,
                     unit="seconds",
+                    description="Longer than Refuse sandboxes before the end.",
                 ),
                 POOL.setting(
                     "renewal_policy.extend_to_horizon_seconds",
@@ -153,7 +154,7 @@ PAGE = SettingsPage(
                     former_label="Extend ahead of now (minutes)",
                     applies_to=None,
                     unit="seconds",
-                    description=EXTENDS_FROM_THE_REQUEST,
+                    description=f"{EXTENDS_FROM_THE_REQUEST} Longer than Ask before the end.",
                     costs=True,
                 ),
                 POOL.setting(
@@ -170,6 +171,7 @@ PAGE = SettingsPage(
                     former_label="Stop new sandboxes before expiry (minutes)",
                     applies_to=None,
                     unit="seconds",
+                    description="Shorter than Ask before the end.",
                 ),
                 POOL.setting(
                     "renewal_policy.stop_claims_before_seconds",
@@ -177,6 +179,7 @@ PAGE = SettingsPage(
                     former_label="Stop all new turns before expiry (minutes)",
                     applies_to=None,
                     unit="seconds",
+                    description="Not longer than Refuse sandboxes before the end.",
                 ),
             ),
         ),
