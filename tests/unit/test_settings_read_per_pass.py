@@ -13,7 +13,7 @@ from tests.support.storage import partial_storage
 
 from cloud_agent import settings
 from cloud_agent.api import worker
-from cloud_agent.application import compute_autoscale
+from cloud_agent.application.compute import compute_autoscale
 from cloud_agent.deployment import operational_health
 from cloud_agent.metrics import turns
 from cloud_agent.schemas.workers import WorkerClaimAttestation, WorkerClaimRequest

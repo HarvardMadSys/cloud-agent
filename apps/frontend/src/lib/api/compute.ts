@@ -13,18 +13,6 @@ export type ComputeProvider = ApiSchemas['ComputeProvider'];
 
 export type ComputeCatalog = ApiSchemas['ComputeCatalog'];
 
-/** The read sends every field, and a save sends them all back. */
-export type CloudLabDefaults = Required<ApiSchemas['CloudLabDefaults']>;
-
-/** The read sends every field, and a save sends them all back. */
-export type ChameleonDefaults = Required<ApiSchemas['ChameleonDefaults']>;
-
-/** A provider's defaults, and the revision a save of them says it started from. */
-export interface SavedDefaults<Defaults> {
-  revision: number;
-  defaults: Defaults;
-}
-
 export type ComputeHostKey = ApiSchemas['ComputeHostKey'];
 
 /** Only an SSH key sends its fingerprint and host keys. */
@@ -142,28 +130,6 @@ export async function createAutomaticComputeSetup(body: AutomaticComputeSetupReq
     return Array.isArray(settings) ? { settings } : undefined;
   });
 }
-export const setComputeSshKey = (sshConnectionId: string) =>
-  write<ApiSchemas['ComputeSignInKey']>(
-    '/compute-ssh-key',
-    { ssh_connection_id: sshConnectionId },
-    'PUT',
-  );
-export const getCloudLabDefaults = (signal?: AbortSignal) =>
-  get<SavedDefaults<CloudLabDefaults>>('/compute-defaults/cloudlab', signal);
-export const saveCloudLabDefaults = (defaults: CloudLabDefaults, expectedRevision: number) =>
-  write<SavedDefaults<CloudLabDefaults>>(
-    '/compute-defaults/cloudlab',
-    { ...defaults, expected_revision: expectedRevision },
-    'PUT',
-  );
-export const getChameleonDefaults = (signal?: AbortSignal) =>
-  get<SavedDefaults<ChameleonDefaults>>('/compute-defaults/chameleon', signal);
-export const saveChameleonDefaults = (defaults: ChameleonDefaults, expectedRevision: number) =>
-  write<SavedDefaults<ChameleonDefaults>>(
-    '/compute-defaults/chameleon',
-    { ...defaults, expected_revision: expectedRevision },
-    'PUT',
-  );
 
 export type ComputeServerSnapshot = Omit<ApiSchemas['ComputeServerSnapshot'], 'allocations'> & {
   allocations: ComputeAllocation[];
@@ -281,7 +247,7 @@ export const confirmComputeOperationAbsent = (id: string) =>
     {},
   );
 
-export interface CloudLabAutoscalingConfiguration {
+interface CloudLabAutoscalingConfiguration {
   project?: string;
   group?: string;
   profile_project?: string;
@@ -369,6 +335,8 @@ export interface CloudLabAutoscalingMember {
   latest_acquire_message: string | null;
   /** Why its provider or its setup failed. */
   latest_acquire_failure?: string | null;
+  /** Nothing is left of its server, whether or not anybody removed it here. */
+  ended?: boolean;
   /** The pool stopped setting it up, and deletes it. */
   given_up?: boolean;
   /** Its sandboxes are moving to other servers as its lease ends. */
@@ -393,15 +361,6 @@ export interface CloudLabAutoscalingSnapshot {
 
 export type CloudLabPreferredNodesSnapshot = ApiSchemas['CloudLabPreferredNodes'];
 
-type CloudLabAutoscalingPolicyWrite = Omit<CloudLabAutoscalingPolicy, 'revision'>;
-
-/**
- * `policy` is every field of the policy the page read, typed as the page reads it: the schema has
- * each optional and leaves `configuration` free-form.
- */
-type UpdateCloudLabAutoscalingRequest = Omit<ApiSchemas['UpdateCloudLabAutoscaling'], 'policy'> & {
-  policy: CloudLabAutoscalingPolicyWrite;
-};
 export const getCloudLabAutoscaling = (signal?: AbortSignal) =>
   get<CloudLabAutoscalingSnapshot>('/compute-autoscaling/cloudlab', signal);
 /** Lets the pool add servers again after so many failed that it stopped. */
@@ -409,5 +368,3 @@ export const retryAutoscaling = () =>
   requestJson<CloudLabAutoscalingSnapshot>(`${ROOT}/compute-autoscaling/retry`, { method: 'POST' });
 export const getCloudLabPreferredNodes = (signal?: AbortSignal) =>
   get<CloudLabPreferredNodesSnapshot>('/compute-availability/cloudlab', signal);
-export const updateCloudLabAutoscaling = (body: UpdateCloudLabAutoscalingRequest) =>
-  write<CloudLabAutoscalingSnapshot>('/compute-autoscaling/cloudlab', body, 'PUT');

@@ -20,9 +20,9 @@ from tests.support.services import use_services
 from tests.support.storage import partial_storage
 
 from cloud_agent.api import admin_compute
-from cloud_agent.application import compute_resources
-from cloud_agent.application.cloudlab_inventory import CloudLabInventoryUnavailable
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute import compute_resources
+from cloud_agent.application.compute.cloudlab_inventory import CloudLabInventoryUnavailable
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.domain.compute_values import (
@@ -123,8 +123,9 @@ class MemoryResources:
         first: dict[str, dict[str, Any]] = {}
         for row in (row for row in self.audit_rows if row["action"] == action):
             target = (row["details"] or {}).get("connection_id")
+            kind = "break_glass" if row["actor_id"] == "admin-token" else "admin"
             actor = {
-                "actor_type": "break_glass" if row["actor_id"] == "admin-token" else "admin",
+                "actor_type": kind,
                 "actor_label": None,
                 "actor_deleted": False,
                 "actor_erased": False,
@@ -136,11 +137,9 @@ class MemoryResources:
     async def provider_defaults(self, provider_id):
         return self.defaults.get(provider_id, {})
 
-    async def set_provider_defaults(self, provider_id, defaults, *, expected_revision=None, **by):
-        if expected_revision not in (None, len(self.recorded)):
-            raise StorageConflict(ConflictCode.REVISION_CONFLICT)
+    async def set_provider_defaults(self, provider_id, defaults, *, actor_id, admin_ip):
         self.defaults[provider_id] = defaults
-        self.recorded.append((f"{provider_id} defaults", by["actor_id"], by["admin_ip"]))
+        self.recorded.append((f"{provider_id} defaults", actor_id, admin_ip))
         return len(self.recorded)
 
     async def compute_defaults_revision(self):
@@ -1439,10 +1438,11 @@ async def test_concurrent_setup_selection_recovers_duplicate_before_capacity_ref
 
 
 @pytest.mark.asyncio
-async def test_automatic_server_setup_skips_live_profile(compute_api):
+@pytest.mark.parametrize("state", ["ready", "unknown"])
+async def test_automatic_server_setup_skips_live_profile(compute_api, state):
     client, repo, _app = compute_api
     body, existing = await allocation(client)
-    repo.allocations[existing["allocation_id"]]["observed_state"] = "unknown"
+    repo.allocations[existing["allocation_id"]]["observed_state"] = state
     repo.profiles["second"] = {**repo.profiles["kata"], "id": "second"}
     del body["deployment_profile"]
     body["request_id"] = "automatic-second"

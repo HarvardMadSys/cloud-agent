@@ -846,7 +846,7 @@ def public_inventory(value: Any) -> list[dict[str, Any]]:
     return scans
 
 
-#: Where a release's proof came from; see ``cloud_agent.application.compute_release``.
+#: Where a release's proof came from; see ``cloud_agent.application.compute.compute_release``.
 _RELEASE_EVIDENCE_SOURCES = {
     "delete_acknowledged",
     "provider_terminal",

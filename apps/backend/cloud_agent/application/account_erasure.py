@@ -11,7 +11,7 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.superseded_removal import discard_container
+from cloud_agent.application.compute.superseded_removal import discard_container
 from cloud_agent.domain.accounts import AccountTransitionRefused, SandboxCopiesHeld, listed
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_commands import held_sandboxes

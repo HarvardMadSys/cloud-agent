@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from cloud_agent.domain.compute_forms import SERVER_SETUP, SSH_KEY, flattened
-from cloud_agent.domain.configuration import ConfigurationChanged, Edit, SettingsRefused
+from cloud_agent.domain.configuration import Edit, SettingsRefused
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_document import ComputeDocument, setup_values
@@ -300,8 +300,7 @@ class ProfilesMixin(ComputeRepositoryBase):
     async def set_sign_in_key(self, connection_id: str, *, actor_id: str, admin_ip: str) -> int:
         """Name the saved SSH key every server signs in with; return the defaults' revision.
 
-        A change raises the revision and is recorded in the same transaction. Refuses one that
-        would undo what somebody else changed since ``expected_revision``, if that is given.
+        A change raises the revision and is recorded in the same transaction.
 
         A removal holds the runner policy shared while it checks that nothing
         names the key, so it either finishes first and this refuses, or sees
@@ -316,37 +315,18 @@ class ProfilesMixin(ComputeRepositoryBase):
         )
 
     async def set_provider_defaults(
-        self,
-        provider_id: str,
-        defaults: dict[str, Any],
-        *,
-        actor_id: str,
-        admin_ip: str,
-        expected_revision: int | None = None,
+        self, provider_id: str, defaults: dict[str, Any], *, actor_id: str, admin_ip: str
     ) -> int:
         """Replace one provider's defaults without disturbing others; return their revision.
 
         A change raises the revision and is recorded in the same transaction.
         """
         values = flattened(defaults, f"{provider_id}.")
-        try:
-            return await self._save_defaults(
-                values, reviewed_revision=expected_revision, actor_id=actor_id, admin_ip=admin_ip
-            )
-        except ConfigurationChanged:
-            raise StorageConflict(ConflictCode.REVISION_CONFLICT) from None
+        return await self._save_defaults(values, actor_id=actor_id, admin_ip=admin_ip)
 
-    async def _save_defaults(
-        self,
-        changes: dict[str, Any],
-        *,
-        actor_id: str,
-        admin_ip: str,
-        reviewed_revision: int | None = None,
-    ) -> int:
+    async def _save_defaults(self, changes: dict[str, Any], *, actor_id: str, admin_ip: str) -> int:
         async with self._pool.acquire() as conn, conn.transaction():
-            edit = Edit("compute", changes, reviewed_revision=reviewed_revision)
-            return await _save(conn, edit, actor_id=actor_id, admin_ip=admin_ip)
+            return await _save(conn, Edit("compute", changes), actor_id=actor_id, admin_ip=admin_ip)
 
     async def compare_setup_request(self, saved: dict[str, Any], *, reviewed_revision: int) -> None:
         """Refuse a request that ``save_setup_request`` would refuse for a change by somebody else.

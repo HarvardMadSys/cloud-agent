@@ -13,10 +13,10 @@ import {
 } from 'react';
 
 import { ValueEditing } from '@/components/features/admin/values/ValueEditing';
-import { rolloutInWords } from '@/components/features/admin/values/words';
+import type { SettingField } from '@/components/features/admin/values/types';
+import { idOf, rolloutInWords } from '@/components/features/admin/values/words';
 import { About } from '@/components/ui/About';
 import { Bone } from '@/components/ui/Bone';
-import { BelowRead } from '@/components/ui/BelowRead';
 import { BackLink } from '@/components/ui/BackLink';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -36,38 +36,26 @@ import { ReadNotice } from '../ReadNotice';
 import { useBackToAddServer } from '../servers/add/fromAddServer';
 import { AdminRequired, dateTime } from '../shared';
 import { AllSettings, Summary } from './AllSettings';
-import { rollout, rolloutOf, type ServerChoices, type Subject } from './catalogue';
-import type { ComputeSettingsProps } from './ComputeSettings';
-import { GitHubAddressConsequence } from './GitHubAddressImpact';
+import { fieldsOf, rollout, rolloutOf, type ServerChoices, type Subject } from './catalogue';
+import { COUNTS } from './counts';
 import { GitHubAppRow } from './GitHubAppRow';
-import { IssuerConsequence } from './IssuerChangeImpact';
 import { ListChips } from './ListChips';
+import { keepTheirs } from './poolRules';
 import { SettingHistoryProvider } from './SettingHistoryProvider';
 import { found, foundInWords, SettingResults } from './SettingResults';
 import type { Found } from './searchSettings';
-import { IN_ONE_FORM, type Addressed } from './settingsInForms';
 import { setupLeft, type SetupLeft } from './setupLeft';
 import { provideSettingsMove } from './moveInSettings';
 import { missingIn } from './SetupRequired';
+import type { ComputeGroupsProps } from './servers/ComputeGroups';
+import type { ComputeParts } from './servers/parts';
 import { SubjectGroups, SubjectOutline, type GroupParts } from './SubjectGroups';
-import {
-  EXPECTED_SUBJECTS,
-  SETTINGS,
-  subjectAt,
-  subjectHref,
-  subjectOfComputeSection,
-} from './subjects';
+import { EXPECTED_SUBJECTS, settingIn, SETTINGS, subjectAt, subjectHref } from './subjects';
 import { useTests } from './TestButtons';
 import { useConfiguration, type ConfigurationState } from './useConfiguration';
 import { provideValuesOnScreen } from './valuesOnScreen';
 import { useFindShortcut, useSearch } from './useSearch';
-import { useServerChoices } from './useServerChoices';
-
-/** The forms of the servers and of auto-scaling. No other subject needs their code. */
-const ComputeSettings = onDemand<ComputeSettingsProps>(
-  async () => (await import('./ComputeSettings')).default,
-  ({ subject }, waiting) => (subject ? <PartWaiting {...waiting} /> : null),
-);
+import { unreadInWords, useServerChoices, type Unread } from './useServerChoices';
 
 /** It has the names of accounts with it, and stands in the info icon of one group. */
 const LastSaved = onDemand(
@@ -75,9 +63,15 @@ const LastSaved = onDemand(
   (_props, { failed }) => <p>{failed ? 'Could not read when it was saved last.' : 'Loading…'}</p>,
 );
 
-const COUNTS = { provider_links: IssuerConsequence, github_tokens: GitHubAddressConsequence };
-
 type Listed = (typeof EXPECTED_SUBJECTS)[number];
+
+const ComputeGroups = onDemand<ComputeGroupsProps>(
+  () => import('./servers/ComputeGroups').then((module) => module.ComputeGroups),
+  (_, waiting) => (waiting.failed || waiting.retry ? <PartWaiting {...waiting} /> : OUTLINE),
+);
+const OUTLINE = <SubjectOutline />;
+/** The subjects that it draws. */
+const COMPUTE = ['servers', 'auto-scaling'];
 
 /** The subject of a setting that is still looked for. */
 const LOOKED_FOR: Listed = { key: '', title: '', section: '' };
@@ -176,44 +170,14 @@ function useHeadingFocus(
   return heading;
 }
 
-/** Brings the element `id` on screen, with the focus, once its list has been read and drawn. */
-function bringOnceDrawn(id: string): () => void {
-  const bring = () => {
-    const element = document.getElementById(id);
-    if (!element?.getClientRects().length) return false;
-    element.scrollIntoView?.({ block: 'start' });
-    const named = element.querySelector<HTMLElement>('h2, h3') ?? element;
-    if (named.tabIndex < 0) named.tabIndex = -1;
-    named.focus({ preventScroll: true });
-    return true;
-  };
-  if (bring()) return () => {};
-  const observer = new MutationObserver(() => {
-    if (bring()) observer.disconnect();
-  });
-  observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['hidden'] });
-  return () => observer.disconnect();
-}
-
-/** What stood before a setting's key in the addresses that the former pages gave. */
-const FORMER_IDS = /^(application|host|archive)-setting-/;
-const FORMER_KEYS: Record<string, string> = {
-  'archive-setting-checkpoints': 'checkpoints_enabled',
-  'archive-setting-s3_uri': 'bucket',
-};
-
-/**
- * Brings the setting in the address on screen, an address from before the subjects included. It
- * answers with it for the settings that have a form of their own.
- */
+/** Brings the setting in the address on screen, an address from before the subjects included. */
 function useAddressedSetting(
-  { subject, visits, setLooking, replaces }: ReturnType<typeof useSubjectAddress>,
+  { visits, setLooking, replaces }: ReturnType<typeof useSubjectAddress>,
   { configuration, reveal }: ConfigurationState,
 ) {
   const latest = useRef(reveal);
   latest.current = reveal;
   const ready = configuration !== null;
-  const [addressed, setAddressed] = useState<Addressed | null>(null);
   // What a redirect from one of the former tabs left in the address.
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -230,38 +194,21 @@ function useAddressedSetting(
       } catch {
         return;
       }
-      const at = subjectAt(window.location.pathname);
-      setAddressed(at && name ? { subject: at, key: name } : null);
       if (!name) return;
-      const compute = subjectOfComputeSection(name);
-      if (compute) {
-        if (compute !== at) {
-          const { search, hash } = window.location;
-          window.history.replaceState(null, '', `${subjectHref(compute)}${search}${hash}`);
-        }
-        stopLooking = bringOnceDrawn(name);
-      } else if (at !== IN_ONE_FORM) {
-        replaces.current = true;
-        latest.current(FORMER_KEYS[name] ?? name.replace(FORMER_IDS, ''), at);
-        replaces.current = false;
-      }
+      const { key, subject: of } = settingIn(name);
+      replaces.current = true;
+      latest.current(key, of ?? subjectAt(window.location.pathname));
+      replaces.current = false;
     };
-    let stopLooking = () => {};
     const again = () => {
-      stopLooking();
       show();
       // No setting has that name.
       if (isOfSetting(window.location)) setLooking(false);
     };
     again();
     window.addEventListener('hashchange', again);
-    return () => {
-      stopLooking();
-      window.removeEventListener('hashchange', again);
-    };
+    return () => window.removeEventListener('hashchange', again);
   }, [ready, visits, setLooking, replaces]);
-  // Not before its subject is on screen, since nothing else can take the focus.
-  return addressed?.subject === subject ? addressed : null;
 }
 
 const railLook = (current: boolean) =>
@@ -402,16 +349,37 @@ function StaleNotice({ failed, readAt, reading, retry }: ConfigurationState) {
   );
 }
 
+/** Why settings among `fields` show an ID in the place of a name. */
+function Unnamed({
+  fields,
+  settings: { catalogue },
+  unread,
+}: {
+  fields: SettingField[];
+  settings: ConfigurationState;
+  unread: Unread;
+}) {
+  const refer = fields.flatMap((field) => catalogue.definitions.get(idOf(field))?.refers_to ?? []);
+  return (
+    <ReadNotice
+      error={unreadInWords(unread, new Set(refer))}
+      onRetry={unread.retry}
+      className="mb-6"
+    />
+  );
+}
+
 /** The groups of one subject, with what stands beside some of them. */
 function SubjectBody({
   subject,
   settings,
   servers,
+  ...compute
 }: {
   subject: Subject;
   settings: ConfigurationState;
   servers: ServerChoices;
-}) {
+} & ComputeParts) {
   const { configuration, editor } = settings;
   const setup = configuration?.setup;
   const tests = useTests((group) =>
@@ -455,36 +423,40 @@ function SubjectBody({
       },
     },
   };
+  const groups = {
+    ...{ subject, settings, missing: missingIn(setup) },
+    address: `${window.location.origin}${subjectHref(subject.key)}`,
+  };
   return (
-    <SubjectGroups
-      key={subject.key}
-      subject={subject}
-      settings={settings}
-      missing={missingIn(setup)}
-      address={`${window.location.origin}${subjectHref(subject.key)}`}
-      parts={parts[subject.key]}
-    />
+    <>
+      {/* The rows of Servers say it themselves. */}
+      {subject.key === 'servers' ? null : (
+        <Unnamed fields={fieldsOf(subject)} settings={settings} unread={compute.unread} />
+      )}
+      {COMPUTE.includes(subject.key) ? (
+        <ComputeGroups key={subject.key} {...groups} servers={servers} compute={compute} />
+      ) : (
+        <SubjectGroups key={subject.key} {...groups} parts={parts[subject.key]} />
+      )}
+    </>
   );
 }
 
-/** Everything of the subject on screen. Forms that are saved another way stay mounted. */
+/** Everything of the subject on screen. */
 function SubjectContent({
   current,
-  addressed,
   listed,
   settings,
   servers,
   heading,
-  onDenied,
+  ...compute
 }: {
   current: string | null;
-  addressed: Addressed | null;
   listed: Listed | undefined;
   settings: ConfigurationState;
   servers: ServerChoices;
   heading: RefObject<HTMLHeadingElement>;
-  onDenied: (cause: unknown) => void;
-}) {
+} & ComputeParts) {
   const { configuration, catalogue, failed } = settings;
   const subject = catalogue.subjects.find(({ key }) => key === current);
   return (
@@ -502,20 +474,13 @@ function SubjectContent({
           name="admin:settings"
           loading={!subject}
           label="Loading settings…"
-          outline={<SubjectOutline />}
+          outline={OUTLINE}
         >
-          {subject ? <SubjectBody subject={subject} settings={settings} servers={servers} /> : null}
+          {subject ? (
+            <SubjectBody subject={subject} settings={settings} servers={servers} {...compute} />
+          ) : null}
         </Outlined>
       ) : null}
-      <BelowRead ready={configuration !== null || failed !== null}>
-        <div className={subject?.groups.length ? 'mt-9' : undefined}>
-          <ComputeSettings
-            subject={current === 'servers' || current === 'auto-scaling' ? current : null}
-            addressed={addressed}
-            onAccessDenied={onDenied}
-          />
-        </div>
-      </BelowRead>
     </>
   );
 }
@@ -653,6 +618,7 @@ function Overview({
   subjects,
   settings,
   servers,
+  unread,
   left,
   onShowAll,
 }: {
@@ -661,6 +627,7 @@ function Overview({
   subjects: readonly Listed[];
   settings: ConfigurationState;
   servers: ServerChoices;
+  unread: Unread;
   left: SetupLeft | null;
   onShowAll: () => void;
 }) {
@@ -670,6 +637,11 @@ function Overview({
       {chips ? (
         <ListChips only={search.only} settings={settings} left={left} onOnly={search.showOnly} />
       ) : null}
+      <Unnamed
+        fields={(hits ?? []).flatMap((hit) => ('field' in hit ? hit.field : []))}
+        settings={settings}
+        unread={unread}
+      />
       {search.searching ? (
         <SettingResults
           search={search}
@@ -688,6 +660,10 @@ function Overview({
   );
 }
 
+/** Whether a setting of auto-scaling is on screen, or may be. */
+const showsPool = (subject: string | null, { searching }: ReturnType<typeof useSearch>) =>
+  subject === 'auto-scaling' || searching;
+
 /** Whether one subject is on screen, or will be, and which of `subjects` that is. */
 function shownOf(
   subjects: readonly Listed[],
@@ -702,10 +678,10 @@ function shownOf(
 
 /** Unmounted once a read or a save says that admin access is gone, which stops every poll. */
 function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
-  const servers = useServerChoices();
   const address = useSubjectAddress();
   const { subject: current, go, follow } = address;
   const search = useSearch(current, address.visits, go);
+  const { servers, pool, unread, readAgain } = useServerChoices(showsPool(current, search));
   const { unsaved, denied } = useDenied(onDenied);
   const settings = useConfiguration({
     servers,
@@ -715,7 +691,8 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
       if (key !== subjectAt(window.location.pathname)) go(subjectHref(key));
     },
   });
-  const addressed = useAddressedSetting(address, settings);
+  useLoadWhen(true, ComputeGroups);
+  useAddressedSetting(address, settings);
   const heading = useHeadingFocus(address, search.searching);
   const { configuration, catalogue, editor, failed } = settings;
   unsaved.current = [...editor.unsaved, ...editor.leftOut].map(({ field }) => field.label);
@@ -765,6 +742,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
                   subjects={subjects}
                   settings={settings}
                   servers={servers}
+                  unread={unread}
                   left={left}
                   onShowAll={showAll}
                 />
@@ -772,15 +750,28 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
               {own && !configuration ? <Unread {...settings} /> : null}
               <SubjectContent
                 current={searching ? null : current}
-                addressed={addressed}
                 listed={listed}
                 settings={settings}
                 servers={servers}
                 heading={heading}
+                pool={pool}
+                unread={unread}
+                onChanged={() => {
+                  readAgain();
+                  void settings.retry();
+                }}
                 onDenied={denied}
               />
               {configuration && failed ? <StaleNotice {...settings} /> : null}
-              <ValueEditing editor={editor} counts={COUNTS} takesNote inside={isSettings} />
+              <ValueEditing
+                editor={editor}
+                counts={COUNTS}
+                takesNote
+                inside={isSettings}
+                remark={(changes) =>
+                  keepTheirs(changes, catalogue, (field) => settings.savedOf(field).followsDefault)
+                }
+              />
             </SettingHistoryProvider>
           </div>
         </div>

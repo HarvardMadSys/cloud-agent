@@ -40,14 +40,14 @@ export interface ServerSettings {
   nodes: ReadonlyMap<string, NodeSettings>;
   /** None where the control plane does not say how the lease is set. */
   lease: SettingGroup[];
-  catalogue: Pick<Catalogue, 'fields' | 'published' | 'when'>;
+  catalogue: Pick<Catalogue, 'fields' | 'when'>;
   saved: ReadonlyMap<string, SavedAt>;
 }
 
 export const NO_SETTINGS: ServerSettings = {
   nodes: new Map(),
   lease: [],
-  catalogue: { fields: [], published: [], when: new Map() },
+  catalogue: { fields: [], when: new Map() },
   saved: new Map(),
 };
 
@@ -203,7 +203,7 @@ export function settingsOf(
   return {
     nodes: byNode,
     lease: grouped(lease),
-    catalogue: { fields, published: fields, when },
+    catalogue: { fields, when },
     saved,
   };
 }

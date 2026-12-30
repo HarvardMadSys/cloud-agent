@@ -4,12 +4,11 @@ import '@testing-library/jest-dom/vitest';
 // Every test runs in a browser set to Chinese, whose own dates read 2026/12/10, and in New York,
 // five hours behind UTC in December.
 
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
-import type { CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { setBrowserLocale } from '@/test/browserLocale';
 import { LanguageMenu } from '@/test/locale';
@@ -17,7 +16,6 @@ import { inTimeZone } from '@/test/timeZone';
 
 import * as models from '@/lib/api/adminOperatorModels';
 
-import AutoscalingStatus from './hosts/AutoscalingStatus';
 import { ConnectionSection } from './models/ConnectionSection';
 import { providedConnection } from './models/modelsTestFixtures';
 import { ago, dateTime, Time, timeTitle, TimeWithUtc } from './shared';
@@ -43,7 +41,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  vi.useRealTimers();
 });
 
 function chooseChinese() {
@@ -97,39 +94,6 @@ describe('an English page', () => {
     expect(screen.getByText('Not observed')).not.toHaveAttribute('title');
     expect(timeTitle(null)).toBeUndefined();
     expect(dateTime(undefined)).toBe('Unavailable');
-  });
-
-  it("says the autoscaling pool's times in the viewer's zone, as every other page does", () => {
-    // A cooldown is said until it ends.
-    vi.useFakeTimers({ now: Date.parse(NOON) - 60_000 });
-    const snapshot = {
-      runtime: {
-        observed_at: NOON,
-        queue_pressure: 2,
-        pressure_since: NOON,
-        last_decision: { action: 'scale up' },
-        last_decision_at: NOON,
-        cooldown_until: NOON,
-      },
-      members: [],
-    } as unknown as CloudLabAutoscalingSnapshot;
-    render(
-      <AutoscalingStatus
-        snapshot={snapshot}
-        counts={{ ready: 1, provisioning: 0, retiring: 0 }}
-        slots={2}
-        blockedReasons={[]}
-      />,
-    );
-    const status = screen.getByRole('region', { name: 'Auto-scaling status' });
-    const times = within(status).getAllByText(ENGLISH_LOCAL);
-    expect(times).toHaveLength(4);
-    for (const time of times) {
-      expect(time).toHaveAttribute('title', expect.stringMatching(ENGLISH_HOVER));
-    }
-    // The controller keeps the time after it has passed.
-    act(() => vi.advanceTimersByTime(2 * 60_000));
-    expect(within(status).getByText('Cooldown').closest('div')).toHaveTextContent('CooldownNone');
   });
 });
 

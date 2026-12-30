@@ -17,7 +17,7 @@ import pytest
 from tests.integration.storage.test_compute_rotation_capacity import move, rig, settle
 from tests.support.compute_rotation import rotation_of
 
-from cloud_agent.application import compute_gone
+from cloud_agent.application.compute import compute_gone
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
 from cloud_agent.providers.compute.cloudlab import CloudLabProvider
@@ -174,7 +174,7 @@ async def test_a_server_taken_as_gone_by_mistake_is_found_reported_and_deleted(
         alerts.append(details["reason"])
 
     clock = [datetime.now(UTC)]
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
     r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     # It lives, although a read says 404 and the DELETE is refused.
     portal = Portal(["provisioning"], [400, 400, 204])
@@ -183,7 +183,7 @@ async def test_a_server_taken_as_gone_by_mistake_is_found_reported_and_deleted(
     rotation = await moved(r, host_pool_db)
     given_up = rotation["result"]["attempts"][0]["candidate"]
     monkeypatch.setattr(compute_gone, "_now", lambda: clock[0])
-    monkeypatch.setattr("cloud_agent.application.compute_reconcile._now", lambda: clock[0])
+    monkeypatch.setattr("cloud_agent.application.compute.compute_reconcile._now", lambda: clock[0])
 
     async def look(after: timedelta) -> tuple[str, list[str]]:
         """What the scheduler's next pass that much later has CloudLab asked."""
@@ -238,7 +238,9 @@ async def test_the_records_stay_until_an_hour_of_looks_found_nothing(
     for minutes in (3, 30, 61, 66):
         now = start + timedelta(minutes=minutes)
         monkeypatch.setattr(compute_gone, "_now", lambda now=now: now)
-        monkeypatch.setattr("cloud_agent.application.compute_reconcile._now", lambda now=now: now)
+        monkeypatch.setattr(
+            "cloud_agent.application.compute.compute_reconcile._now", lambda now=now: now
+        )
         portal.seen.clear()
         await r.worker.reconciler.schedule()
         await settle(r, host_pool_db)
@@ -254,7 +256,7 @@ def alerts(monkeypatch) -> list[str]:
     async def deliver(event, details):
         sent.append(details["reason"])
 
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
     return sent
 
 
@@ -406,7 +408,9 @@ async def test_a_watch_that_learns_nothing_alerts_and_keeps_the_records(
     for hours in (0.1, 1.5, 2.1, 2.3, 23.9, 24.1, 24.3):
         now = start + timedelta(hours=hours)
         monkeypatch.setattr(compute_gone, "_now", lambda now=now: now)
-        monkeypatch.setattr("cloud_agent.application.compute_reconcile._now", lambda now=now: now)
+        monkeypatch.setattr(
+            "cloud_agent.application.compute.compute_reconcile._now", lambda now=now: now
+        )
         row = await r.repo.get_allocation(given_up)
         if row is not None and hours < 24.2:
             with pytest.raises(StorageConflict) as refusal:
@@ -441,7 +445,9 @@ async def test_a_watch_that_starts_again_alerts_again_when_no_list_can_be_read(
     ):
         now = start + timedelta(hours=hours)
         monkeypatch.setattr(compute_gone, "_now", lambda now=now: now)
-        monkeypatch.setattr("cloud_agent.application.compute_reconcile._now", lambda now=now: now)
+        monkeypatch.setattr(
+            "cloud_agent.application.compute.compute_reconcile._now", lambda now=now: now
+        )
         portal.list_status, portal.listed = status, listed
         await r.worker.reconciler.schedule()
         await settle(r, host_pool_db)

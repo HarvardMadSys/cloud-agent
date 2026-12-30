@@ -19,8 +19,8 @@ from cloud_agent import settings
 from cloud_agent.api import admin_compute, admin_configuration
 from cloud_agent.api.deps import verify_admin_access
 from cloud_agent.api.errors import install_domain_errors
-from cloud_agent.application.autoscaling_save import with_prepared_pool
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.autoscaling_save import with_prepared_pool
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.configuration import Edit
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_registry import build_registry
@@ -1118,6 +1118,7 @@ async def test_the_default_that_is_shown_is_the_one_that_is_used(admin, provider
     shown = {key: one["default"] for key, one in declared.items() if one.get("default_from")}
     assert defaults[provider].items() <= shown.items()
     assert {key: values[key]["value"] for key in shown} == shown
+    assert {key for key, one in values.items() if one.get("follows_default")} >= shown.keys()
 
     account = {"cloudlab": "lab", "chameleon": "chi"}[provider]
     pool = {**_FROM_THE_DEFAULTS, "provider_id": provider, "connection_id": account}
@@ -1126,6 +1127,11 @@ async def test_the_default_that_is_shown_is_the_one_that_is_used(admin, provider
     assert answer.status_code == 200, answer.text
     used = await admin.shown()
     assert {key: used[key] for key in shown} == shown
+    values = (await admin.client.get(_URL)).json()["documents"]["autoscaling"]["settings"]
+    # An empty default is not stored.
+    assert {key for key in shown if values[key].get("follows_default")} == {
+        key for key, value in shown.items() if value == ""
+    }
 
     # What was reviewed stays, and null takes the default of the time.
     changes = {f"{provider}.duration": 24, f"{provider}.ssh_username": "other"}

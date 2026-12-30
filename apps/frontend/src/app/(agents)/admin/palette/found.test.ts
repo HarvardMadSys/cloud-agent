@@ -50,9 +50,9 @@ describe('the pages that the console’s search finds', () => {
     expect(names('s m')).not.toEqual([]);
   });
 
-  it('include a page of the settings by the words of its form', () => {
+  it('include a page of the settings by other words for it', () => {
     const page = { label: 'Auto-scaling settings', href: '/admin/settings/auto-scaling' };
-    expect(pagesFound('grow shrink')).toEqual([{ ...page, kind: 'Settings' }]);
+    expect(pagesFound('自动扩缩容')).toEqual([{ ...page, kind: 'Settings' }]);
     expect(names('auto-scaling')).toEqual([page.label]);
   });
 
@@ -83,6 +83,16 @@ describe('the settings that the console’s search finds', () => {
       label: 'Service name',
       former: 'Application name',
     });
+  });
+
+  it('are found by the names that the form of auto-scaling had', () => {
+    for (const asked of ['Minimum hosts', 'minimum'])
+      expect(rows(asked)[0], asked).toMatchObject({
+        label: 'Fewest servers',
+        former: 'Minimum hosts',
+        href: '/admin/settings/auto-scaling#min_hosts',
+      });
+    expect(rows('Maximum hosts')[0]).toMatchObject({ label: 'Most servers' });
   });
 
   it('are first those with a name that begins with what is typed', () => {
@@ -135,10 +145,10 @@ describe('the settings that the console’s search finds', () => {
       href: '/admin/settings/auto-scaling#enabled',
     });
     expect(found.filter(({ label }) => label.startsWith('Auto-scaling'))).toHaveLength(1);
-    expect(rows('grow shrink')).toEqual([]);
+    expect(rows('grow shrink')[0]).toMatchObject({ label: 'Auto-scaling' });
   });
 
-  it('lead to the form of a setting that has no row', () => {
+  it('lead to the settings of new servers', () => {
     const [found] = rows('Floating IP network');
     expect(found).toEqual({
       label: 'Floating IP network',
@@ -146,11 +156,11 @@ describe('the settings that the console’s search finds', () => {
       href: '/admin/settings/servers#chameleon.public_network',
     });
     expect(rows('blocked networks')[0].href).toBe(
-      '/admin/settings/servers/setup#server_setup.protected_cidrs',
+      '/admin/settings/servers#server_setup.protected_cidrs',
     );
   });
 
-  it('lead to a form for what it shows with the saved values, else to what to change first', () => {
+  it('lead to a setting that applies with the saved values, else to what to change first', () => {
     const at = '/admin/settings/auto-scaling';
     const hrefs = (asked: string, provider: string) =>
       rows(asked, { 'autoscaling/provider_id': { value: provider } })

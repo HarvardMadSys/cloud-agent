@@ -15,8 +15,8 @@ from uuid import uuid4
 from tests.support.deletions import OwningHost
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_reconcile import ComputeReconciler
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.external.compute_provider import (
     ComputeProvider,
@@ -116,7 +116,7 @@ async def rig(store, hosts, monkeypatch):
     sandbox_manager = OwningHost()
     for module in ("compute_reconcile", "compute_retirement"):
         monkeypatch.setattr(
-            f"cloud_agent.application.{module}.sandbox_manager_for_host",
+            f"cloud_agent.application.compute.{module}.sandbox_manager_for_host",
             lambda host: sandbox_manager,
         )
     reconciler = ComputeReconciler(

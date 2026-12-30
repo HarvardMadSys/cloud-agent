@@ -15,8 +15,8 @@ from tests.support.compute_resources import (
 from tests.support.compute_workflow import rig, run_next
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_reconcile import ComputeReconciler
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
@@ -168,7 +168,7 @@ async def test_a_release_its_provider_rejected_reads_as_done_once_the_server_is_
 ):
     """The committed release stays blocked: nothing runs it again once the lease ran out."""
     monkeypatch.setattr(
-        "cloud_agent.application.compute_reconcile.load_control_plane_host_release",
+        "cloud_agent.application.compute.compute_reconcile.load_control_plane_host_release",
         lambda: None,
     )
     r = await rig(host_pool_store, hosts, monkeypatch)

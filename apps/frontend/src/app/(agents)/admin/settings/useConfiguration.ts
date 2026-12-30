@@ -5,10 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useReadSiteAgain } from '@/components/providers/SiteConfigProvider';
 import type { Change, Save, SettingField } from '@/components/features/admin/values/types';
-import {
-  useValueEditor,
-  type ValueReader,
-} from '@/components/features/admin/values/useValueEditor';
+import { useValueEditor } from '@/components/features/admin/values/useValueEditor';
 import { idOf } from '@/components/features/admin/values/words';
 import { saveConfiguration, type Configuration } from '@/lib/api/adminConfiguration';
 import { useLoadWhen } from '@/lib/onDemand';
@@ -33,6 +30,7 @@ import {
 } from './catalogue';
 import type { ConfigurationStore } from './configurationSave';
 import { domainsRefused } from './domainEntries';
+import { accountWith, keepsDefaults, poolField, unfitPool } from './poolRules';
 import { setupConfiguration } from './setupReads';
 
 const POLL_MS = 30_000;
@@ -41,10 +39,10 @@ const LOOKED_THROUGH = 10;
 const NOTHING: Catalogue = {
   subjects: [],
   fields: [],
-  published: [],
   ofOneServer: [],
   definitions: new Map(),
   when: new Map(),
+  defaultsIn: new Map(),
 };
 
 /** What sends a save and reads its answer. It comes with the first change, as the review does. */
@@ -229,7 +227,7 @@ export function useConfiguration({
   const saved = useMemo(
     () =>
       new Map(
-        catalogue.published.map((field) => [
+        catalogue.fields.map((field) => [
           idOf(field),
           savedIn(configuration!, catalogue, servers, field),
         ]),
@@ -240,35 +238,43 @@ export function useConfiguration({
     (field: SettingField) => saved.get(idOf(field)) ?? { value: field.default, revision: 0 },
     [saved],
   );
+  const resolve = useMemo(
+    () => poolField(catalogue, servers, (field) => savedOf(field).value),
+    [catalogue, servers, savedOf],
+  );
   const [wanted, setWanted] = useState<Wanted | null>(null);
   const show = (field: SettingField) => {
-    const subject = catalogue.subjects.find((one) => fieldsOf(one).includes(field));
+    const holds = (one: Subject) => fieldsOf(one).some((other) => idOf(other) === idOf(field));
+    const subject = catalogue.subjects.find(holds);
     if (!subject) return;
     onSubject(subject);
     setWanted(field);
   };
-  // One that cannot be used is shown wherever it is, since it has to be replaced.
-  const applies = (field: SettingField, valueOf: ValueReader) =>
-    savedOf(field).problem !== undefined || appliesIn(catalogue, field, valueOf);
   const editor = useValueEditor({
     fields: catalogue.fields,
     savedOf,
     save,
     readAgain: async (field) => savedIn(await read.readAgain(), catalogue, servers, field),
-    applies,
+    // One that cannot be used is shown wherever it is, since it has to be replaced.
+    applies: (field, valueOf) =>
+      savedOf(field).problem !== undefined || appliesIn(catalogue, field, valueOf),
+    resolve,
+    keeper: keepsDefaults,
+    along: (field, to) => accountWith(catalogue, (one) => savedOf(one).value, field, to),
     governor: (field, valueOf) => governorOf(catalogue, field, valueOf),
-    check: (changes: Change[]) => ({
+    check: (changes: Change[], valueOf) => ({
       ...domainsRefused(changes, catalogue),
       ...(configuration &&
         secretsToEnterAgain(new Set(changes.map(idOf)), configuration, catalogue)),
+      ...unfitPool(changes, valueOf),
     }),
     onShow: show,
   });
   useLoadWhen(editor.unsaved.length > 0, SAVING);
 
   /**
-   * Shows the setting `key`, or what it depends on where it does not apply. Two subjects may each
-   * have one of that name: the one of `subject` comes first.
+   * Shows the setting `key`, or what it depends on where it does not apply. Auto-scaling has some
+   * of the settings of new servers again: the one of `subject` comes before the others.
    */
   const reveal = (key: string, subject?: string | null) => {
     const named = catalogue.fields.filter((one) => one.key === key);
@@ -278,12 +284,10 @@ export function useConfiguration({
   };
   const found = useCallback(() => setWanted(null), []);
 
-  // The editor has the settings with a row. The others are changed in forms, and count as saved.
-  const valueOf: ValueReader = (setting) =>
-    editor.valueOf(setting) ?? saved.get(idOf(setting))?.value;
+  const applying = new Map(editor.fields.map((field) => [idOf(field), field]));
   /** The setting to show for `field`: itself while it applies, else what to change first. */
   const insteadOf = (field: SettingField) =>
-    applies(field, valueOf) ? field : governorOf(catalogue, field, valueOf);
+    applying.get(idOf(field)) ?? governorOf(catalogue, field, editor.valueOf);
 
   return { ...read, catalogue, savedOf, editor, insteadOf, reveal, wanted, found };
 }

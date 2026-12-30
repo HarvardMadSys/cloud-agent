@@ -68,6 +68,11 @@ def test_a_record_is_the_same_however_it_arrives(piece):
     assert kept == {**record, "file": OMITTED, SHORTENED: True}
 
 
+#: Seeds of :func:`test_whatever_is_kept_is_whole` whose records, the smallest, also arrive five
+#: characters at a time, which takes seconds for a larger one. They cover both of ``first_to_go``.
+_IN_SMALL_PIECES = {12, 14, 16}
+
+
 @pytest.mark.parametrize("seed", range(20))
 def test_whatever_is_kept_is_whole(seed):
     """Each text is the record's own or the notice, so none ends inside a secret."""
@@ -97,9 +102,8 @@ def test_whatever_is_kept_is_whole(seed):
 
     record = {"id": "t1", "a": [value(0) for _ in range(20)], "b": value(0), "last": "kept"}
     first_to_go = rng.choice([None, "k1"])
-    [shortened] = {
-        _shortened(_compact(record), piece, first_to_go) for piece in (5, 100, 9999, None)
-    }
+    pieces = (100, 9999, None, *([5] if seed in _IN_SMALL_PIECES else []))
+    [shortened] = {_shortened(_compact(record), piece, first_to_go) for piece in pieces}
     kept = json.loads(shortened)
     assert kept.pop(SHORTENED) is True
     kept.pop(LISTS_CUT, None)
