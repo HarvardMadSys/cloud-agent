@@ -2,6 +2,7 @@
 // settings that a change needs or keeps without naming them.
 import type {
   Change,
+  Needed,
   Refusal,
   SavedAt,
   SettingField,
@@ -63,24 +64,23 @@ export function keptWith(
         inOneDocument(field, keeper) &&
         !changed.has(idOf(field)) &&
         savedOf(field).followsDefault === true &&
-        // An empty one is not stored.
-        !isEmpty(field.default),
+        // An empty text is not stored. An empty list is, and says that any will do.
+        (field.kind === 'list' || !isEmpty(field.default)),
     )
     .map((field) => ({ field, value: field.default }));
-}
-
-/** A setting outside the review that a change of it needs. */
-export interface Needed {
-  id: string;
-  /** Undefined for one that the page does not show. */
-  field?: SettingField;
-  message: string;
 }
 
 interface Reviewed {
   id: string;
   field: SettingField;
   change: Change;
+}
+
+/** `needs` with one that the server has named, in the place of what this page knew of it. */
+export function neededWith(needs: Needed[], named: Needed): Needed[] {
+  const known = needs.find(({ id }) => id === named.id);
+  if (!known) return [...needs, named];
+  return needs.map((one) => (one === known ? { ...named, place: known.place } : one));
 }
 
 /** The change that a refusal of `named`, which is not in the review, is about. */

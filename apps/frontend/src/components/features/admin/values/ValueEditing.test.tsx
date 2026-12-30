@@ -231,6 +231,24 @@ describe('the review', () => {
     expect(await enter('Add Server signing key')).not.toHaveTextContent('Running turns end');
   });
 
+  it('says of a change what it does together with the others', async () => {
+    const provider = field('provider', 'text', {
+      label: 'Provider',
+      warn: () => 'Said under the row.',
+      warnInReview: (valueOf) =>
+        valueOf({ document: 'settings', key: 'on' }) ? 'The old settings do not carry over.' : null,
+    });
+    const on = field('on', 'boolean', { label: 'Pool' });
+    render(<Editor fields={[provider, on]} initial={{ on: true }} server={saver()} />);
+    fireEvent.change(document.getElementById('control-provider')!, { target: { value: 'b' } });
+    const dialog = await openReview();
+    expect(dialog).toHaveTextContent('The old settings do not carry over.');
+    expect(dialog).not.toHaveTextContent('Said under the row.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close review' }));
+    fireEvent.click(document.getElementById('control-on')!);
+    expect(await openReview()).toHaveTextContent('Said under the row.');
+  });
+
   it('leaves one out, and closes with the last', async () => {
     editor();
     type('Running turns', '8');

@@ -6,13 +6,14 @@ import toast from 'react-hot-toast';
 import { showActionToast } from '@/components/ui/ActionToast';
 import { useAction } from '@/lib/useAction';
 
-import { changeAbout, keptWith, resolvedWith, type Needed, type Resolve } from './besides';
+import { changeAbout, keptWith, neededWith, resolvedWith, type Resolve } from './besides';
 import { questionAt, type Question } from './conflicts';
 import { focusAfterToast } from './focusSetting';
 import { sayItIsSaved, sayWithWarning } from './savedMessage';
 import type {
   Change,
   Conflict,
+  Needed,
   Refusal,
   Save,
   SavedAt,
@@ -63,7 +64,7 @@ export interface Unsaved {
   /** The value it leaves the setting at. */
   after: SettingValue;
   refusal: string | null;
-  /** The settings it needs that are not in the review themselves, as the last save said. */
+  /** What it needs that is not in the review itself, as the page knows or the last save said. */
   needs: Needed[];
   /** The settings without a value whose defaults it stores with it, so that they stay. */
   keeps: { field: SettingField; value: SettingValue }[];
@@ -125,7 +126,8 @@ const brokenOf = (refusals: Refusal[], { fields, savedOf }: ValueEditorOptions) 
   );
 
 /** Whether something has to be entered before it can be saved, here or for another setting. */
-export const isRefused = ({ refusal, needs }: Unsaved) => refusal !== null || needs.length > 0;
+export const isRefused = ({ refusal, needs }: Unsaved) =>
+  refusal !== null || needs.some(({ unsure }) => !unsure);
 
 /** Whether this is the field of a secret that is open and still empty. */
 const isOpened = (field: SettingField, draft: SettingValue | null) =>
@@ -202,10 +204,11 @@ export function useValueEditor(options: ValueEditorOptions) {
       },
     ];
   });
-  const leftOut = fields.flatMap((field): LeftOut[] => {
+  const leftOut = fields.flatMap((plain): LeftOut[] => {
+    const field = fieldOf(plain) ?? plain;
     const id = idOf(field);
     const draft = drafts[id];
-    if (!draft || !isChange(fieldOf(field) ?? field, savedOf(field), draft.to)) return [];
+    if (!draft || !isChange(field, savedOf(field), draft.to)) return [];
     if (entered.some((one) => one.id === id)) return [];
     const by = governor?.(field, valueOf);
     const now = by && words.isNow(by.label, valueInWords(by, valueOf(by) ?? by.default, words));
@@ -220,7 +223,7 @@ export function useValueEditor(options: ValueEditorOptions) {
     return {
       ...one,
       refusal: own ?? refused[one.id]?.message ?? null,
-      needs: [],
+      needs: (one.change.to === true && one.field.needs) || [],
       keeps: keeps && idOf(keeps) === one.id ? kept : [],
     };
   });
@@ -233,7 +236,7 @@ export function useValueEditor(options: ValueEditorOptions) {
     // What another choice has made needless is not missing any more.
     if (field && applies && !applies(field, valueOf)) continue;
     const at = changeAbout(refusal, waiting, field, keeps);
-    at?.needs.push({ id, field, message: refusal.message });
+    if (at) at.needs = neededWith(at.needs, { id, field, message: refusal.message });
   }
   // The new values are read before the save has ended: until then the review shows what was sent.
   const unsaved = sending.busy && sentNow.current ? sentNow.current : waiting;
@@ -259,8 +262,10 @@ export function useValueEditor(options: ValueEditorOptions) {
       const { unsaved: others } = latest.current;
       // What another change still needs is listed with it until it is entered.
       const needed = others.flatMap((one) => (one.id === id ? [] : one.needs));
-      const still = needed.map((one) => one.id).filter((one) => one !== id);
-      setRefused((all) => Object.fromEntries(still.map((one) => [one, all[one]])));
+      const still = new Set(needed.map((one) => one.id).filter((one) => one !== id));
+      setRefused((all) =>
+        Object.fromEntries(Object.entries(all).filter(([one]) => still.has(one))),
+      );
       setConflicts((all) => without(all, [id]));
       clear();
     },
@@ -462,7 +467,7 @@ export function useValueEditor(options: ValueEditorOptions) {
     blocked,
     draftOf: (field: SettingField) => drafts[idOf(field)]?.to,
     refusalAt,
-    /** What the setting needs from others, as the last save said. */
+    /** What the unsaved value of the setting needs from elsewhere. */
     needsAt: (field: SettingField) => {
       const needs = unsaved.find((one) => one.id === idOf(field))?.needs;
       return needs?.length ? needs : undefined;

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview } from './editingTestHelpers';
 import { Editor, field, saver, type Values } from './editorTestFixture';
-import type { SaveOutcome, SettingField } from './types';
+import type { Needed, SaveOutcome, SettingField } from './types';
 import type { ValueEditorOptions } from './useValueEditor';
 
 afterEach(() => {
@@ -106,6 +106,22 @@ describe('A change that keeps the defaults of now', () => {
     const kept = dialog.getByLabelText('Takes the values of new servers');
     expect(kept).toHaveTextContent('Pool lease7 days');
     expect(kept).not.toHaveTextContent('SSH user');
+  });
+
+  it('names an empty list, which is kept too and says that any will do', async () => {
+    const types = field('types', 'list', {
+      document: 'pool',
+      label: 'Node types',
+      default: [],
+      defaultOf: 'new servers',
+      unset: 'Any type',
+    });
+    editor([], {}, { fields: [...FIELDS, types] });
+    turnOn();
+    const dialog = await review();
+    expect(dialog.getByLabelText('Takes the values of new servers')).toHaveTextContent(
+      'Pool lease7 daysNode typesAny type',
+    );
   });
 
   it('names none that is in the review itself', async () => {
@@ -244,6 +260,70 @@ describe('Settings that a change needs', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Close review' }));
     enter('user', 'ada');
     expect(rowOf('enabled')).not.toHaveTextContent('Choose an account.');
+  });
+});
+
+describe('What the page knows that a switch needs', () => {
+  const ACCOUNT = { id: 'pool//account', message: 'Choose an account.' };
+  const CHECK = {
+    id: 'compute//ssh',
+    message: 'Check my key first.',
+    place: { label: 'SSH keys', href: '/admin/settings/servers/ssh-keys' },
+    unsure: true,
+  };
+  const needing = (...needs: Needed[]) => ({
+    resolve: (one: SettingField): SettingField =>
+      one.key === 'enabled'
+        ? { ...one, needs: needs.map((need) => ({ ...need, field: FIELDS[2] })) }
+        : one,
+  });
+  const save = (dialog: Awaited<ReturnType<typeof review>>) =>
+    dialog.getByRole('button', { name: 'Save' });
+
+  it('is said while the switch is off, and holds the save once it is on', async () => {
+    const server = editor([], {}, needing(ACCOUNT));
+    expect(rowOf('enabled')).toHaveTextContent('Account: Choose an account.');
+    expect(within(rowOf('enabled')).queryByRole('alert')).toBeNull();
+    expect(document.getElementById('control-enabled')).not.toHaveAttribute('aria-invalid');
+    turnOn();
+    expect(within(rowOf('enabled')).getByRole('alert')).toHaveTextContent('Choose an account.');
+    const dialog = await review();
+    expect(dialog.getByRole('alert')).toHaveTextContent('Account: Choose an account.');
+    expect(save(dialog)).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(save(dialog));
+    expect(server.save).not.toHaveBeenCalled();
+  });
+
+  it('is not said of a switch that is on', () => {
+    editor([], { enabled: true }, needing(ACCOUNT));
+    expect(rowOf('enabled')).not.toHaveTextContent('Choose an account.');
+    turnOn();
+    expect(rowOf('enabled')).not.toHaveTextContent('Choose an account.');
+  });
+
+  it('holds nothing where it may be solved by now, and leads to its page', async () => {
+    const server = editor([], {}, needing(CHECK));
+    turnOn();
+    const dialog = await review();
+    expect(dialog.getByRole('link', { name: 'SSH keys' })).toHaveAttribute(
+      'href',
+      CHECK.place.href,
+    );
+    fireEvent.click(save(dialog));
+    await waitFor(() => expect(server.save).toHaveBeenCalled());
+  });
+
+  it('is what the service says of it, once that has refused it', async () => {
+    const message = 'my key was refused by its check.';
+    const refused = [{ document: 'compute', key: 'ssh', message }];
+    editor([{ refused }], {}, needing(CHECK));
+    turnOn();
+    const dialog = await review();
+    fireEvent.click(save(dialog));
+    await waitFor(() => expect(dialog.getByRole('alert')).toHaveTextContent(message));
+    expect(dialog.queryByText(/Check my key first/)).toBeNull();
+    expect(dialog.getByRole('link', { name: 'SSH keys' })).toBeVisible();
+    expect(save(dialog)).toHaveAttribute('aria-disabled', 'true');
   });
 });
 

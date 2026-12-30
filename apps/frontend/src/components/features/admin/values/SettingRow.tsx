@@ -6,12 +6,11 @@ import { memo, type KeyboardEvent, type ReactNode } from 'react';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 
-import type { Needed } from './besides';
 import { NeededSettings } from './NeededSettings';
 import { SettingControl } from './SettingControl';
 import { SettingInfo } from './SettingInfo';
 import { SETTING_FIELD_ROW, SETTING_ROW_BOX } from './SettingRowsOutline';
-import type { Rollout, Saved, SettingField, SettingValue } from './types';
+import type { Needed, Rollout, Saved, SettingField, SettingValue } from './types';
 import { useValueWords, type ValueWords } from './valueWords';
 import {
   defaultInLine,
@@ -166,7 +165,7 @@ export interface SettingRowProps {
   draft?: SettingValue | null;
   /** Why the value is not accepted. */
   refusal?: string;
-  /** What it needs from other settings, and the way to each. */
+  /** What the entered value needs from elsewhere, and the way to each. */
   needs?: Needed[];
   onGo?: (field: SettingField) => void;
   /** Something does not work until it is set. */
@@ -358,6 +357,10 @@ function warningAt(
   return field.warn?.(shown) ?? null;
 }
 
+/** What a switch needs before it can be on, said quietly while it is off. */
+const neededFirst = ({ needs }: SettingField, { value }: Saved, shown: SettingValue) =>
+  needs?.length && value === false && shown === false ? needs : undefined;
+
 /** The ids of what there is to say of a control. */
 const describedBy = (id: string, parts: Record<string, unknown>) =>
   Object.keys(parts)
@@ -366,7 +369,7 @@ const describedBy = (id: string, parts: Record<string, unknown>) =>
     .join(' ') || undefined;
 
 function Row(props: SettingRowProps) {
-  const { field, refusal, needs, missing = false, id, draft } = props;
+  const { field, refusal, missing = false, id, draft } = props;
   const words = useValueWords();
   const { saved, unsaved, shown, change, undo, escape } = useRow(props);
   const reset = () => change(null);
@@ -376,6 +379,8 @@ function Row(props: SettingRowProps) {
     document.getElementById(id)?.focus();
   };
   const warning = warningAt(props, saved, unsaved, shown);
+  const needs = props.needs ?? neededFirst(field, saved, shown);
+  const note = field.note?.(shown);
   const layout = field.kind === 'boolean' || field.kind === 'number' ? BESIDE : UNDER;
   const over = layout === UNDER;
   const line = lineUnder({
@@ -392,6 +397,7 @@ function Row(props: SettingRowProps) {
     place: props.href,
     line,
     warning,
+    note,
     error: refusal,
     needs,
   });
@@ -418,7 +424,7 @@ function Row(props: SettingRowProps) {
               onUndo={undo}
               id={id}
               aria-describedby={said}
-              aria-invalid={refusal || needs ? true : undefined}
+              aria-invalid={refusal || props.needs ? true : undefined}
             />
           ) : (
             <FixedValue id={id} aria-describedby={said}>
@@ -432,6 +438,7 @@ function Row(props: SettingRowProps) {
         <NeededSettings
           id={`${id}-needs`}
           needs={needs}
+          quiet={!props.needs}
           onGo={props.onGo}
           className="col-span-full mt-1.5 space-y-0.5 text-right text-xs leading-4 max-[899px]:text-left"
         />
@@ -442,6 +449,14 @@ function Row(props: SettingRowProps) {
           className="col-span-full mt-1 break-words text-right text-xs leading-4 text-status-warning max-[899px]:mt-0 max-[899px]:text-left"
         >
           {warning}
+        </p>
+      ) : null}
+      {note ? (
+        <p
+          id={`${id}-note`}
+          className="col-span-full mt-1 break-words text-right text-xs leading-4 text-muted max-[899px]:mt-0 max-[899px]:text-left"
+        >
+          {note}
         </p>
       ) : null}
     </div>

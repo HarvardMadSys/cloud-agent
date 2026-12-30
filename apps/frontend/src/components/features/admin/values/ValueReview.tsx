@@ -304,10 +304,12 @@ function ConflictQuestion({
 /** What follows from a change, as far as it is known before it is saved. */
 function Consequences({
   unsaved,
+  editor,
   counts,
   onCounted,
 }: {
   unsaved: Unsaved;
+  editor: ValueEditor;
   counts: ConsequenceCounts;
   onCounted: (unsaved: Unsaved) => void;
 }) {
@@ -316,7 +318,8 @@ function Consequences({
   const follows = hasConsequence(field, change, after) ? field.consequence : undefined;
   const Count = follows?.count ? counts[follows.count] : undefined;
   const chosen = field.choices?.find(({ value }) => value === after)?.consequence;
-  const warning = change.to === null ? null : (field.warn?.(after) ?? null);
+  const alone = change.to === null ? undefined : field.warn?.(after);
+  const warning = field.warnInReview?.(editor.valueOf) ?? alone;
   return (
     <>
       {Count ? (
@@ -373,7 +376,7 @@ function ReviewedChange({
       <OldAndNew unsaved={unsaved} />
       <Destinations of={unsaved.destinations} />
       <KeptDefaults of={unsaved.keeps} />
-      <Consequences unsaved={unsaved} counts={counts} onCounted={onCounted} />
+      <Consequences unsaved={unsaved} editor={editor} counts={counts} onCounted={onCounted} />
       {refusal ? (
         <ErrorText role="alert" className="mt-1 break-words text-[13px]">
           {refusal}

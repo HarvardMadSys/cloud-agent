@@ -101,6 +101,19 @@ export type SaveOutcome =
  */
 export type Save = (changes: Change[], note: string) => Promise<SaveOutcome>;
 
+/** What a change waits for: another setting, or something that is done on a page of its own. */
+export interface Needed {
+  /** The `idOf` the setting to change, also where `place` says where. */
+  id: string;
+  /** Undefined for one that the page does not show. */
+  field?: SettingField;
+  /** Where it is solved, if not at the setting. */
+  place?: { label: string; href: string };
+  message: string;
+  /** It may be solved by now, which only the server knows, so it holds no save back. */
+  unsure?: boolean;
+}
+
 /** What follows from a change, said in its review. */
 export interface Consequence {
   /** One short sentence. Left out where `count` writes it. */
@@ -164,6 +177,15 @@ export interface SettingField extends ValueRef {
   creates?: boolean;
   /** What to know about a value that is allowed all the same. */
   warn?: (value: SettingValue) => string | null;
+  /**
+   * What to know about its change together with the other settings, as they will be. Said in the
+   * review, in the place of `warn`.
+   */
+  warnInReview?: (valueOf: (setting: ValueRef) => SettingValue | undefined) => string | null;
+  /** What stands under its control and warns of nothing, such as how many entries are needed. */
+  note?: (value: SettingValue) => string | null;
+  /** Of a switch that is off, what it needs before it can be on, as far as this page knows. */
+  needs?: Needed[];
 }
 
 /** The servers that use a value, and the names of those that should and do not yet. */
