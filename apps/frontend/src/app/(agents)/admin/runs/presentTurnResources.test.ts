@@ -192,6 +192,8 @@ describe('turn states that are not a final total', () => {
     expect(interruptedSentence(130_000)).toBe(
       'Collection interrupted: data reached 2m 10s of the turn, and this is not the turn\u2019s total.',
     );
+    // To the second, since nothing else on the page says it.
+    expect(interruptedSentence(6_490_000)).toContain('data reached 1h 48m 10s of the turn');
     expect(interruptedSentence(null)).toContain('cut-off is not reported');
     // No cut-off is ever rendered as a zero.
     expect(interruptedSentence(null)).not.toContain('0ms');
@@ -206,6 +208,7 @@ describe('turn states that are not a final total', () => {
     expect(collectingSentence(90_000)).toBe(
       'Collection is still running: data has reached 1m 30s, and this is a snapshot, not the turn\u2019s total.',
     );
+    expect(collectingSentence(6_490_000)).toContain('data has reached 1h 48m 10s,');
   });
 
   it('says a finished window is over without calling it complete on its own', () => {

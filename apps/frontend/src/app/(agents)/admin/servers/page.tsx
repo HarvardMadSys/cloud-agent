@@ -14,7 +14,6 @@ import { AdminPage } from '../AdminPage';
 import ComputeResources from '../hosts/ComputeResources';
 import { placementHosts } from '../hosts/format';
 import HostsBanners from '../hosts/HostsBanners';
-import { ServerDefaultsNote } from '../hosts/HostSettings';
 import PlacementControl from '../hosts/PlacementControl';
 import { serverLoad } from '../hosts/serverLoad';
 import { ServersFigures } from '../hosts/ServersFigures';
@@ -73,10 +72,7 @@ function ServersView() {
         showOperations={showOperations}
         onOperationsClosed={onClosed}
         header={(headActions) => (
-          <>
-            <PageHeader titleRef={title} title="Servers" actions={headActions} />
-            <ServerDefaultsNote />
-          </>
+          <PageHeader titleRef={title} title="Servers" actions={headActions} />
         )}
         banners={
           <>

@@ -11,7 +11,7 @@ import { useMemo, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import type { ThreadTimingApi, TimingKind } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { formatDuration } from '@/lib/metricFormat';
+import { formatDuration, wholeDuration } from '@/lib/metricFormat';
 import { attemptSum, attemptTotal, leavesOutRuns } from '../../trajectory/attemptTimings';
 import { useConversationAttempts } from '../../trajectory/conversationAttempts';
 import { elapsedNote } from '../../trajectory/useTimeBreakdown';
@@ -44,7 +44,7 @@ const TIP: Partial<Record<TimingKind, TranslationKey>> = {
 function useElapsed(timing: ThreadTimingApi | null) {
   const conversation = useConversationAttempts();
   if (!conversation || conversation.attempts.length === 0)
-    return { text: '—', overheadMs: null, leftOut: false };
+    return { text: '—', whole: '—', overheadMs: null, leftOut: false };
   const { attempts, partial, live } = conversation;
   const elapsedMs = partial || live ? null : attemptSum(attempts, 'durationMs');
   const overheadMs =
@@ -53,6 +53,8 @@ function useElapsed(timing: ThreadTimingApi | null) {
       : null;
   return {
     text: attemptTotal(attempts, 'durationMs'),
+    /** The same to the second. */
+    whole: attemptTotal(attempts, 'durationMs', wholeDuration),
     overheadMs,
     leftOut: leavesOutRuns(attempts, 'durationMs', partial),
   };
@@ -87,7 +89,7 @@ export function timingRows(
       key: kind,
       bg: TIMING_SWATCH[kind].bg,
       label: t(LABEL[kind]),
-      count: formatDuration(ms) ?? '—',
+      count: wholeDuration(ms) ?? '—',
       pct: shareText(ms, whole),
       tip: tip && t(tip),
     });
@@ -97,7 +99,7 @@ export function timingRows(
       key: 'overhead',
       bg: TIMING_SWATCH.overhead.bg,
       label: t('dashboard.timing.overhead'),
-      count: formatDuration(overheadMs) ?? '—',
+      count: wholeDuration(overheadMs) ?? '—',
       pct: shareText(overheadMs, whole),
       tip: t('dashboard.timing.overheadTip'),
     });
@@ -134,9 +136,11 @@ export function TimingStats({
   const recorded = timing !== null && timing.active_ms > 0;
   const late = useLateContent<HTMLDivElement>(recorded);
   const note = elapsedNote(elapsed.text, elapsed.leftOut);
-  const elapsedTip = note
-    ? `${t('metric.recordedExecution')} ${t(note)}`
-    : t('metric.recordedExecution');
+  const elapsedTip = [
+    ...(elapsed.whole === elapsed.text ? [] : [`${elapsed.whole} ·`]),
+    t('metric.recordedExecution'),
+    ...(note ? [t(note)] : []),
+  ].join(' ');
   const notes = timingNotes(timing, elapsed.overheadMs !== null, t);
   notes.unshift({ term: t('dashboard.timing.elapsed'), text: elapsedTip });
   if (!timing || timing.active_ms <= 0) {
@@ -222,7 +226,7 @@ function TimingStrip({
   const hovered = hover as TimingKind | null;
   const band = tip !== null ? model.bands[tip] : null;
   const words = band
-    ? `${t(LABEL[band.kind])} ${formatDuration(band.ms) ?? ''} · ${new Date(band.start).toLocaleTimeString(locale)}`
+    ? `${t(LABEL[band.kind])} ${wholeDuration(band.ms) ?? ''} · ${new Date(band.start).toLocaleTimeString(locale)}`
     : '';
   // No mark at the end: the strip's length is the recorded spans, not Elapsed.
   const ticks = [0, 0.25, 0.5, 0.75];

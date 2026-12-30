@@ -64,7 +64,7 @@ export function OverviewStrip({
   onOpen: () => void;
 }) {
   const t = useT();
-  const { execution, tools, other, approximate, leftOut, live } = useTimeBreakdown();
+  const { execution, tools, other, whole, approximate, leftOut, live } = useTimeBreakdown();
   const note = elapsedNote(execution, leftOut.execution);
   const partMissing = execution !== '—' && (tools === '—' || other === '—');
   const label = t('trajectory.time.execution');
@@ -76,9 +76,9 @@ export function OverviewStrip({
       <dl className="flex shrink-0 items-baseline text-[15px] font-semibold tabular-nums tracking-[-0.01em] text-foreground">
         <div
           title={[
-            `${label}: ${execution}`,
+            `${label}: ${whole.execution}`,
             ...(note ? [t(note)] : []),
-            t('trajectory.time.split', { tools, other }),
+            t('trajectory.time.split', { tools: whole.tools, other: whole.other }),
             ...(partMissing ? [t('trajectory.time.unavailable')] : []),
             t('metric.recordedExecution'),
             ...(approximate ? [t('trajectory.time.approximate')] : []),
