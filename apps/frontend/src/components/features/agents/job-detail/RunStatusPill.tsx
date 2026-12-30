@@ -1,9 +1,10 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { TONE_FILL, TONE_GROUND } from '@/design/colors/states';
 import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
 import type { RunState, RunTimeJob } from '../runState';
-import { RUN_STATE_TONES, TONE_FILL, TONE_GROUND } from '../stateTones';
+import { RUN_STATE_TONES } from '../stateTones';
 import { useFirstSeen, useRunStatus } from './useRunStatus';
 
 /**

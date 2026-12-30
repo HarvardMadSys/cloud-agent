@@ -1307,24 +1307,30 @@ async def test_a_scan_in_progress_leaves_the_collector_almost_nothing_to_walk():
     from cloud_agent.mcp import catalog as catalog_module
 
     remotes = [{"type": "streamable-http", "url": "https://docs.example.com/mcp"}]
+    scan = 0
 
     def handle(request):
         page = int(request.url.params.get("cursor") or 0)
         if page == 20:
             raise httpx.ReadTimeout("transient Registry timeout", request=request)
-        servers = [record(f"com.example/{page}-{index}", remotes=remotes) for index in range(100)]
+        servers = [
+            record(f"com.example/{scan}-{page}-{index}", remotes=remotes) for index in range(100)
+        ]
         return httpx.Response(
             200, json={"servers": servers, "metadata": {"nextCursor": str(page + 1)}}
         )
 
-    checkpoint = catalog_module._CatalogFetchCheckpoint(catalog_module.REGISTRY_URL)
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
-        gc.collect()
-        before = len(gc.get_objects())
-        with pytest.raises(httpx.ReadTimeout):
-            await fetch_catalog(client, checkpoint=checkpoint)
-        gc.collect()
-        added = len(gc.get_objects()) - before
+        # Only the second scan counts: the first one of a process also fills caches that stay.
+        for _ in range(2):
+            scan += 1
+            checkpoint = catalog_module._CatalogFetchCheckpoint(catalog_module.REGISTRY_URL)
+            gc.collect()
+            before = len(gc.get_objects())
+            with pytest.raises(httpx.ReadTimeout):
+                await fetch_catalog(client, checkpoint=checkpoint)
+            gc.collect()
+            added = len(gc.get_objects()) - before
 
     assert (checkpoint.pages, len(checkpoint.entries)) == (20, 2_000)
     # As dictionaries, the retained entries alone would add two objects each.

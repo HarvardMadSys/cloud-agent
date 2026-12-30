@@ -194,7 +194,7 @@ export interface ApiSchemas {
     started_at: string;
     status: string;
   };
-  /** An attempt's tool calls and processes, and what the sandbox measured of them together. */
+  /** An attempt with the spans asked for, and what the sandbox measured of its processes. */
   AdminAttemptTrajectory: {
     attempt_id: number;
     attempt_no: number;
@@ -294,6 +294,8 @@ export interface ApiSchemas {
     conversation: ApiSchemas['AdminConversation'];
     next_cursor?: string | null;
     turns: ApiSchemas['AdminConversationTurn'][];
+    /** Why the newest turn has not begun, as its own page says it. Null when it does not wait, and on every page of turns but the first. */
+    wait?: ApiSchemas['AdminTurnWait'] | null;
   };
   /** Conversations ordered by their newest matching turn, then identity. */
   AdminConversationList: {
@@ -353,6 +355,12 @@ export interface ApiSchemas {
     turn_no: number;
     updated_at: string;
     user_id: string;
+  };
+  /** The unfinished turn of the same task that runs first. */
+  AdminEarlierTurn: {
+    id: string;
+    state: string;
+    turn_no: number;
   };
   /** The admin Overview's counts. */
   AdminOverview: {
@@ -428,6 +436,8 @@ export interface ApiSchemas {
     sandbox_id?: string | null;
     session_statistics?: ApiSchemas['SessionStatistics'] | null;
     usage: ApiSchemas['JobUsageResponse'];
+    /** Why the turn has not begun; null once its agent has the message, or it ended. */
+    wait?: ApiSchemas['AdminTurnWait'] | null;
   };
   /** Why a failed turn ended, as a fixed reason, never the stored message, which can quote content. */
   AdminRunFailure: {
@@ -646,6 +656,110 @@ export interface ApiSchemas {
     checks: (ApiSchemas['SignupSecurityCheck'] | ApiSchemas['CaptchaSecurityCheck'] | ApiSchemas['SettingSecurityCheck'] | ApiSchemas['AdminTokenSecurityCheck'] | ApiSchemas['WeakCredentialsSecurityCheck'])[];
     generated_at: string;
   };
+  /** The startup of one attempt of a turn. */
+  AdminStartup: {
+    attempt_id: number;
+    attempt_no: number;
+    container_action: string | null;
+    /** Null for one that did not end. */
+    duration_ms: number | null;
+    execution_profile: string;
+    host: string | null;
+    job_id: string;
+    path: string | null;
+    /** The host's physical server name, else its ID; null when no host claimed it. */
+    physical_host: string | null;
+    resident_action: string | null;
+    runtime: string;
+    runtime_version: string | null;
+    /** When the turn was claimed. */
+    started_at: string;
+    /** `open` is still under way. `lost` was cut off with its attempt. */
+    state: 'open' | 'done' | 'failed' | 'stopped' | 'lost';
+    thread_id: string;
+    turn_no: number;
+    workspace_action: string | null;
+  };
+  /** The startups of one agent version, in one execution profile, that took one path. */
+  AdminStartupGroup: {
+    count: number;
+    execution_profile: string;
+    failed: number;
+    /** Of those that are done; null when none is. */
+    max_ms: number | null;
+    /** Of those that are done; null when none is. */
+    min_ms: number | null;
+    /** Of those that are done; null when none is. */
+    p50_ms: number | null;
+    /** Of those that are done; null when none is. */
+    p95_ms: number | null;
+    /** What the start had to do for a running agent, from `new_group` to `reuse_live`. Null when it ended before that was known. */
+    path: string | null;
+    runtime: string;
+    /** Null when it was not recorded. */
+    runtime_version: string | null;
+  };
+  /** A stable window of startups, newest first, and a keyset page within it. */
+  AdminStartupList: {
+    /** Null on the last page. One page looks at a bounded number of attempts, so it can have fewer startups than asked for, or none, and still have a next one. */
+    next_cursor?: string | null;
+    /** Null when all of a turn's startups are listed. */
+    since: string | null;
+    startups: ApiSchemas['AdminStartup'][];
+    until: string;
+  };
+  /** One stage of the startups. Stages can overlap, so they add up to nothing. */
+  AdminStartupStage: {
+    count: number;
+    failed: number;
+    /** Null for a stage that this release does not know. */
+    name: string | null;
+    /** Of those that are done; null when none is. */
+    p50_ms: number | null;
+    /** Of those that are done; null when none is. */
+    p95_ms: number | null;
+    /** Which part of a host ran it. */
+    part: 'runner' | 'sandbox_manager';
+    /** The runner's stage it ran inside, if any. */
+    within: string | null;
+  };
+  /** How the turns of a time window started. */
+  AdminStartupSummary: {
+    /** The attempts of turns in the window, whatever the filters, since stages are recorded. */
+    attempts: number;
+    /** Those with most startups first. */
+    groups: ApiSchemas['AdminStartupGroup'][];
+    /** Attempts that ended without a startup, since their process never started. `attempts` counts them too, and no other figure does. */
+    never_started: number;
+    /** When stages were first recorded; null if none are. Nothing is counted from before then. */
+    recorded_since: string | null;
+    since: string;
+    /** In about the order they run, each followed by those that ran inside it. */
+    stages: ApiSchemas['AdminStartupStage'][];
+    /** The stages are those of one startup in this many. 1 means every startup, as for all but very many. Every other figure is of them all. */
+    stages_one_in: number;
+    startups: ApiSchemas['AdminStartupTotals'];
+    until: string;
+  };
+  /** All the startups, by how each stands. */
+  AdminStartupTotals: {
+    count: number;
+    done: number;
+    failed: number;
+    /** Cut off with its attempt: a process died or a lease ran out. */
+    lost: number;
+    /** Of those that are done; null when none is. */
+    max_ms: number | null;
+    /** Of those that are done; null when none is. */
+    min_ms: number | null;
+    /** Still under way. */
+    open: number;
+    /** Of those that are done; null when none is. */
+    p50_ms: number | null;
+    /** Of those that are done; null when none is. */
+    p95_ms: number | null;
+    stopped: number;
+  };
   /** One audit event with the people it names. */
   AdminTeamAuditEvent: {
     action: 'team_created' | 'team_renamed' | 'team_deleted' | 'invitation_created' | 'invitation_revoked' | 'join_requested' | 'join_approved' | 'join_declined' | 'member_left' | 'member_removed' | 'member_role_changed' | 'ownership_transferred' | 'environment_created' | 'environment_updated' | 'environment_archived';
@@ -766,6 +880,35 @@ export interface ApiSchemas {
     status: 'passed' | 'warning' | 'failed';
     /** The deployment's environment sets ``ADMIN_TOKEN``. */
     token_set: boolean;
+  };
+  /** The one cause a turn that has not begun waits for, and what it is about. */
+  AdminTurnWait: {
+    /** The first cause in the order that servers are handed turns; `said_of` says which servers a cause about servers means. `unknown` when nothing that is known keeps it, or that could not be read. */
+    cause: 'not_set_up' | 'account_out_of_use' | 'handed_back' | 'earlier_turn' | 'account_limit' | 'server_removed' | 'server_without_isolation' | 'server_offline' | 'server_outdated' | 'server_held' | 'server_provider_not_ready' | 'server_provider_not_read' | 'server_draining' | 'server_not_ready' | 'server_short_of_room' | 'server_full' | 'sandbox_left_server' | 'sandbox_busy' | 'archives_off' | 'restore_failed' | 'sign_in' | 'restoring' | 'starting' | 'unknown';
+    /** With `earlier_turn`: that turn. */
+    earlier: ApiSchemas['AdminEarlierTurn'] | null;
+    /** The server it waits for, that starts it, that had it when it was given back, or that its sandbox left. */
+    host: string | null;
+    /** With `account_limit`: whether the limit was set for this account alone. */
+    own_limit: boolean | null;
+    /** That server's physical server name, else its ID. */
+    physical_host: string | null;
+    /** With `handed_back`: the code of the reason, which a server or the control plane gave. */
+    reason: string | null;
+    /** With `handed_back`: when it is offered to a server again, if not yet. */
+    retry_at: string | null;
+    /** With `account_limit`: how many turns the account runs. */
+    running_turns: number | null;
+    /** Which servers the cause is about: `host`, the `only` one that can run the turn; `every` one that could; or, where their causes differ, `host`, the `nearest` to taking it. */
+    said_of: 'only' | 'every' | 'nearest' | null;
+    /** The turn's sandbox, with `sandbox_busy`, `sandbox_left_server`, `archives_off`, `restore_failed` and `restoring`. */
+    sandbox_id: string | null;
+    /** With `server_full`: how many slots there are. */
+    slots: number | null;
+    /** With `server_full`: the slots in use on that server, or on all of them. */
+    slots_used: number | null;
+    /** With `account_limit`: how many it may run at once. */
+    turn_limit: number | null;
   };
   /** The two states of an account a user breakdown ranks, as People shows them. */
   AdminUsageAccount: {

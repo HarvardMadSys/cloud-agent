@@ -3013,12 +3013,9 @@ msgstr "每次启动的各个阶段"
 #: ../developer/operations.md:1144
 msgid ""
 "Every turn records the stages of its startup, whether or not measurement "
-"is on. The page above does not read them. A runner reports them as events"
-" of the type `stage`, if the claim says that the control plane reads "
-"them:"
-msgstr ""
-"无论测量是否开启，每一轮都会记录其启动的各个阶段。上面的页面不读取它们。如果认领的应答说明控制平面会读取这些阶段，runner 就以 "
-"`stage` 类型的事件上报它们："
+"is on. A runner reports them as events of the type `stage`, if the claim "
+"says that the control plane reads them:"
+msgstr "无论测量是否开启，每一轮都会记录其启动的各个阶段。如果认领的应答说明控制平面会读取这些阶段，runner 就以 `stage` 类型的事件上报它们："
 
 #: ../developer/operations.md
 msgid "Field"
@@ -3091,6 +3088,66 @@ msgid ""
 msgstr ""
 "这些事件不会在提示词之前增加上传，也没有任何步骤等待它们：它们随这一轮的下一个事件一起发送，或在五秒后单独发送。各阶段的名称在 "
 "`cloud_agent_shared/trajectory/stages.py` 中。"
+
+#: ../developer/operations.md
+msgid "The page above does not show them yet. Three admin routes read them:"
+msgstr "上面的页面还不显示它们。有三个管理路由读取它们："
+
+#: ../developer/operations.md
+msgid "Answer"
+msgstr "回答"
+
+#: ../developer/operations.md
+msgid "`GET /admin/agent/startups/summary`"
+msgstr "`GET /admin/agent/startups/summary`"
+
+#: ../developer/operations.md
+msgid ""
+"The startups of a period: how many there were and how each ended, and the"
+" median, 95th percentile, shortest and longest of those that are done, "
+"together and by agent, agent version, execution profile and path. Then "
+"each stage, with the part that ran it"
+msgstr ""
+"一段时间内的启动：共有多少次、各自如何结束，以及已完成的启动的中位数、第 95 百分位数、最短和最长耗时；既有总计，也按 agent、agent "
+"版本、执行配置和路径分组。然后是每个阶段，以及由哪个部分运行"
+
+#: ../developer/operations.md
+msgid "`GET /admin/agent/startups`"
+msgstr "`GET /admin/agent/startups`"
+
+#: ../developer/operations.md
+msgid ""
+"The startups themselves, newest first. With `job_id`, `thread_id` or "
+"`attempt_id` and no `since`, those from any time"
+msgstr "启动本身，最新的在前。带有 `job_id`、`thread_id` 或 `attempt_id` 而没有 `since` 时，列出任何时间的启动"
+
+#: ../developer/operations.md
+#, python-brace-format
+msgid ""
+"`GET "
+"/admin/agent/runs/{job_id}/attempts/{attempt_id}/trajectory?kind=stage`"
+msgstr ""
+"`GET "
+"/admin/agent/runs/{job_id}/attempts/{attempt_id}/trajectory?kind=stage`"
+
+#: ../developer/operations.md
+msgid "One startup with its stages"
+msgstr "一次启动及其各个阶段"
+
+#: ../developer/operations.md
+msgid ""
+"A startup that was still open when its attempt ended is `lost`. An "
+"attempt whose process never started has no stages, and is counted as "
+"`never_started`. A summary counts nothing from before stages were first "
+"recorded, which is its `recorded_since`. Above 3,000 startups its stages "
+"are those of one startup in `stages_one_in`, and every other figure is "
+"still of them all. A period with too many startups to sum up within five "
+"seconds is refused."
+msgstr ""
+"尝试结束时仍未结束的启动为 `lost`。进程从未启动的尝试没有任何阶段，计入 "
+"`never_started`。汇总不计入首次记录阶段之前的任何内容，这个时间就是它的 `recorded_since`。启动超过 3,000 "
+"次时，其中的阶段只取自每 `stages_one_in` "
+"次启动中的一次，其他数字仍然涵盖全部启动。如果一段时间内的启动太多，无法在五秒内汇总，请求会被拒绝。"
 
 #: ../developer/operations.md:1151
 msgid "Reading a task's recorded events"
@@ -7879,6 +7936,81 @@ msgstr ""
 "已经接收该轮，退回会被拒绝，因此提示词绝不会执行两次。连续的启动失败会让认领暂停并退避，并显示在服务器的页面上。每台主机只运行一个 runner "
 "容器：扩容会让同一台主机注册两次。队列是全局先进先出：主机能接的轮次里，最早排队的先开始，不管属于哪个用户。[每个用户同时运行的轮次数"
 "](#running-turns-per-user)可以限制一个用户同时运行多少个轮次。"
+
+#: ../developer/operations.md:3460
+msgid ""
+"The page of a turn that has not begun says why, and links to what causes "
+"it. The page of a task says it for its newest turn. The answer comes from"
+" what a claim reads, in the order a claim decides, and only the first "
+"cause that applies is shown:"
+msgstr "尚未开始的轮次，其页面会说明原因，并链接到造成等待的对象。任务页面会说明其最新轮次的原因。答案来自认领时读取的内容，按认领判断的顺序排列，只显示第一个成立的原因："
+
+#: ../developer/operations.md:3465
+msgid "The server signing key is empty, so no turn starts."
+msgstr "服务器签名密钥为空，因此没有轮次会开始。"
+
+#: ../developer/operations.md:3441
+msgid "The user may not use agents any more, and the turn will be cancelled."
+msgstr "用户已不能再使用智能体，该轮次将被取消。"
+
+#: ../developer/operations.md:3486
+msgid ""
+"A server gave the turn back before it began, for example because it had "
+"no disk space, or the control plane did, for example because GitHub gave "
+"it no credential."
+msgstr "服务器在轮次开始前把它退回，例如因为磁盘空间不足；或者由控制平面退回，例如因为 GitHub 没有给出凭据。"
+
+#: ../developer/operations.md:3444
+msgid "An earlier turn of the same task has not ended."
+msgstr "同一任务中更早的轮次尚未结束。"
+
+#: ../developer/operations.md:3445
+msgid "The user is at their limit of running turns."
+msgstr "用户同时运行的轮次已达上限。"
+
+#: ../developer/operations.md:3491
+msgid ""
+"The turn's sandbox is only in its S3 checkpoint, and [archives](#sandbox-"
+"archives) are off or the last restore failed and the next one is not due."
+msgstr "该轮次的沙箱只存在于 S3 检查点中，而[归档](#sandbox-archives)已关闭，或上一次恢复失败且下一次尚未到时间。"
+
+#: ../developer/operations.md:3521
+msgid ""
+"Its server was removed, has no virtual machine isolation for a turn that "
+"needs it, is offline, has to be updated, is held by its lease or an "
+"operation, is not ready at its cloud provider, takes no new sandbox "
+"because its state there was not read in the last five minutes or not in "
+"full, takes no new turns, is not ready, is short of storage or memory, or"
+" is full. When several servers could run the turn and the same thing "
+"keeps all of them from it, the page says so of every server. Otherwise it"
+" names the one nearest to taking the turn."
+msgstr "它的服务器已被移除、没有该轮次所需的虚拟机隔离、离线、需要更新、因租约或某项操作而暂不接新轮次、在云服务商处尚未就绪、因最近五分钟内没有（完整）读取其在云服务商处的状态而不接新沙箱、已停止接收新轮次、尚未就绪、存储或内存不足，或已满。如果有多台服务器可以运行该轮次，而它们受阻的原因相同，页面会说明所有服务器都是如此；否则只说明最接近能接它的那一台。"
+
+#: ../developer/operations.md:3528
+msgid ""
+"Its sandbox was moved away from its server, which cannot take it back, "
+"and no other server could run the turn."
+msgstr "它的沙箱已从原服务器移走，原服务器无法收回它，也没有其他服务器可以运行该轮次。"
+
+#: ../developer/operations.md:3500
+msgid ""
+"Its sandbox is being stopped, deleted, copied or restored for another "
+"chat."
+msgstr "它的沙箱正在停止、删除、复制，或正在为另一个对话恢复。"
+
+#: ../developer/operations.md:3479
+msgid ""
+"A turn that a server has taken shows that it is starting, that its "
+"sandbox is being restored, or that its user has to sign in to the agent "
+"first. Two causes are not known to the page, which then shows only "
+"\"Waiting\": the limit on restores at once, and a server that ran short "
+"of storage after its last heartbeat. The answer is `wait` in `GET "
+"/v1/admin/agent/runs/<job>`, and in `GET "
+"/v1/admin/agent/conversations/<thread>` for the newest turn."
+msgstr ""
+"已被服务器接走的轮次会显示正在启动、正在恢复沙箱，或用户需要先登录智能体。有两种原因页面无法得知，此时只显示“Waiting”：同时恢复的数量上限，以及服务器在上一次心跳之后才出现的存储不足。答案是"
+" `GET /v1/admin/agent/runs/<job>` 中的 `wait`；最新轮次的答案也在 `GET "
+"/v1/admin/agent/conversations/<thread>` 中。"
 
 #: ../developer/operations.md:3306
 msgid "Running turns per user"

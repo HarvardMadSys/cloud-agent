@@ -65,10 +65,15 @@ export type AdminRunFailureReason = AdminRunFailure['reason'];
 
 export type AdminRunFailure = Sent<ApiSchemas['AdminRunFailure']>;
 
+/** Why a turn has not begun, and what that is about. */
+export type AdminTurnWait = Sent<ApiSchemas['AdminTurnWait']>;
+
 /** The usage is read as a turn's is. */
-export type AdminRunDetail = Omit<Sent<ApiSchemas['AdminRunDetail']>, 'run' | 'usage'> & {
+export type AdminRunDetail = Omit<Sent<ApiSchemas['AdminRunDetail']>, 'run' | 'usage' | 'wait'> & {
   run: AdminRun;
   usage: AgentJobUsageApi;
+  /** `null` for a turn that does not wait; missing while a back end without it serves the page. */
+  wait?: AdminTurnWait | null;
 };
 
 /** `member_window`: what the sandbox measured of all the attempt's processes together. */

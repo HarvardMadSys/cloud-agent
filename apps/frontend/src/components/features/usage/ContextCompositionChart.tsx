@@ -5,9 +5,10 @@
 
 import { useLocale } from '@/components/providers';
 import { About } from '@/components/ui/About';
+import { CATEGORY_COLOR } from '@/design/colors/context';
 import type { ContextComposition } from '@/lib/api/ownerUsage';
 import { compactCount } from '@/lib/metricFormat';
-import { CATEGORY_COLOR, categoryLabel } from '../agents/context/requestPresent';
+import { categoryLabel } from '../agents/context/requestPresent';
 import { recordedSlices, type CompositionSlice } from './contextInsightsPresent';
 import { formatShare } from '@/lib/api/usagePresent';
 

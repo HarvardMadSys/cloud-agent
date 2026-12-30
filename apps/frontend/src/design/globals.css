@@ -8,64 +8,67 @@
  */
 
 /* The typefaces, but for the one the root layout preloads. */
-@import './fonts.css';
+@import './styles/fonts.css';
 
 /* What the browser's top layer holds looks as its classes say. */
-@import './top-layer.css';
+@import './styles/top-layer.css';
 
-/* The colours, shadows, durations and easings, light and dark. */
-@import './tokens.css';
+/* The values everything else is made of: colours and shadows, light and dark, motion, and the edges. */
+@import './tokens/colors.css';
+@import './tokens/shadows.css';
+@import './tokens/motion.css';
+@import './tokens/edges.css';
 
 /* HTML elements that carry no class: text, selection, scrollbars, tick boxes. */
-@import './elements.css';
+@import './styles/elements.css';
 
 /* The focus ring and the press, buttons, links, cards and tabs. */
-@import './controls.css';
+@import './styles/controls.css';
 
 /* Text fields and pickers. */
-@import './fields.css';
+@import './styles/fields.css';
 
 /* The message box and the row of controls in it. */
-@import './composer.css';
+@import './styles/composer.css';
 
 /* What moves as it opens: menus, dialogs, drawers, a label that changes. */
-@import './motion.css';
+@import './styles/motion.css';
 
 /* The New task page's light, column and avatar. */
-@import './new-task.css';
+@import './styles/new-task.css';
 
 /* The mascot: its moods, its weather and its tricks. */
-@import './nimbo.css';
+@import './styles/nimbo.css';
 
 /* What arrives, runs or is done: setup steps, the pulse, reasoning, toasts, outlines. */
-@import './progress.css';
+@import './styles/progress.css';
 
 /* Sizes for a finger. */
-@import './touch.css';
+@import './styles/touch.css';
 
 /* What is left of the motion for a reader who asked for less. */
-@import './reduced-motion.css';
+@import './styles/reduced-motion.css';
 
 /* The admin console. */
-@import './admin.css';
+@import './styles/admin.css';
 
 /* A task's header: its two rows, and what gives way as it narrows. */
-@import './task-header.css';
+@import './styles/task-header.css';
 
 /* The current tab in the system's own colours. */
-@import './forced-colors.css';
+@import './styles/forced-colors.css';
 
 /* The workspace beside a task: Changes and the pane's tabs. */
-@import './workspace.css';
+@import './styles/workspace.css';
 
 /* The Trajectory's strip and toolbar. */
-@import './trajectory.css';
+@import './styles/trajectory.css';
 
 /* What is cut off, or not, while parts of a page glide. */
-@import './gliding.css';
+@import './styles/gliding.css';
 
 /* Strips and cells of headline figures. */
-@import './stats.css';
+@import './styles/stats.css';
 
 /* The Context tab: the category pointed at. */
-@import './context.css';
+@import './styles/context.css';

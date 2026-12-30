@@ -5,10 +5,11 @@ import Link from 'next/link';
 import { Bone } from '@/components/ui/Bone';
 import { EmptyState } from '@/components/ui/EmptyState';
 import type { AdminUsageDay } from '@/lib/api/adminUsage';
+import { dayBar } from '@/design/colors/charts';
 
 import { countOf, number } from '../shared';
 import type { PartRead } from '../useAdminRead';
-import { dayBarClass, isPartialDay, shortDay } from '../usage/dashboard';
+import { isPartialDay, shortDay } from '../usage/dashboard';
 import { OverviewPart } from './OverviewPart';
 import { dayTurnsHref, USAGE_DAYS, usageHref } from './present';
 import type { UsageRead } from './useOverview';
@@ -92,7 +93,7 @@ function Days({ days }: { days: AdminUsageDay[] }) {
                 {number(turns)}
               </span>
               <span
-                className={`${BAR} transition-colors ${dayBarClass(index === days.length - 1, partial, height)}`}
+                className={`${BAR} transition-colors ${dayBar(index === days.length - 1, partial, height)}`}
                 style={{ height }}
               />
               <DayName date={day.date} first={index === 0} />

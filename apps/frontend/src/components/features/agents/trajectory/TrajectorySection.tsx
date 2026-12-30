@@ -56,7 +56,7 @@ export function SectionHeader({
       aria-controls={open ? sectionRowsId(section) : undefined}
       onClick={onToggle}
       className={`ui-focus-ring flex w-full scroll-mb-52 items-center gap-2 py-1.5 pl-2 pr-3 text-left text-[12px] transition-colors hover:bg-surface-hover ${
-        failed > 0 ? 'shadow-[inset_3px_0_0_0_theme(colors.rose.500)]' : ''
+        failed > 0 ? 'shadow-[inset_3px_0_0_0_rgb(var(--ui-status-error-mark))]' : ''
       } ${range === 'outside' ? 'opacity-25' : tone}`}
     >
       <DisclosureChevron open={open} className="text-muted" />

@@ -5,7 +5,7 @@
    are paced with the beats of demoScript.ts and useDemoPlayer.ts, and a
    stage's bar runs for the stage's length, so these are their own. The
    controls under the window move as the app's controls do, on the motion
-   tokens (styles/motionTokens.test.ts). */
+   tokens (design/tests/motionTokens.test.ts). */
 
 .scene {
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -179,10 +179,15 @@
   padding: 0 8px;
   border: 1px solid rgb(var(--ui-border));
   border-radius: 999px;
-  background: rgb(var(--ui-surface-muted));
+  background: rgb(var(--ui-status-info-tint));
   color: rgb(var(--ui-foreground));
   font-size: 11px;
   font-weight: 500;
+  transition: background-color 0.3s ease;
+}
+
+.state:has([data-done='true']) {
+  background: rgb(var(--ui-status-success-tint));
 }
 
 .statusDot {
@@ -195,7 +200,7 @@
 }
 
 .statusDot[data-done='true'] {
-  background: rgb(var(--ui-status-success));
+  background: rgb(var(--ui-status-success-mark));
 }
 
 .stop {
@@ -582,7 +587,11 @@
   overflow: hidden;
   border: 1px solid rgb(var(--ui-border));
   border-radius: 13px;
-  background: linear-gradient(165deg, rgb(55 121 104 / 0.12), rgb(55 121 104 / 0.34));
+  background: linear-gradient(
+    165deg,
+    rgb(var(--ui-context-user) / 0.12),
+    rgb(var(--ui-context-user) / 0.34)
+  );
 }
 
 .companion {
@@ -616,7 +625,7 @@
   justify-content: center;
   border: 1.5px solid rgb(var(--ui-surface));
   border-radius: 999px;
-  color: #fff;
+  color: white;
 }
 
 .portraitBadge[data-area='testing'] {
@@ -822,7 +831,7 @@
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  background: #3b82f6;
+  background: rgb(var(--ui-status-info));
   animation: live 2s ease-in-out infinite;
 }
 
@@ -1581,10 +1590,10 @@ button.tab {
 
 /* The terminal, in a card of its own with its bar, in the app's light and dark colours. */
 .terminalCard {
-  --term-ink: #202124;
-  --term-bad: #b42318;
-  --term-ok: #34766f;
-  --term-dim: #6e7781;
+  --term-ink: rgb(var(--ui-foreground));
+  --term-bad: rgb(var(--ui-status-error));
+  --term-ok: rgb(var(--ui-status-success));
+  --term-dim: rgb(var(--ui-muted));
   display: flex;
   min-height: 0;
   flex: 1;
@@ -1593,16 +1602,8 @@ button.tab {
   margin: 10px;
   border: 1px solid rgb(var(--ui-border));
   border-radius: 10px;
-  background: #fff;
+  background: rgb(var(--ui-terminal));
   box-shadow: var(--ui-shadow-xs);
-}
-
-:global(.dark) .terminalCard {
-  --term-ink: #e5e7eb;
-  --term-bad: #ff7b72;
-  --term-ok: #3fb950;
-  --term-dim: #8b949e;
-  background: #111827;
 }
 
 .terminalBar {
@@ -1816,12 +1817,12 @@ button.tab {
 }
 
 .added {
-  background: rgb(var(--ui-status-success) / 0.1);
+  background: rgb(var(--ui-status-success-tint));
   color: rgb(var(--ui-status-success)) !important;
 }
 
 .removed {
-  background: rgb(var(--ui-status-error) / 0.08);
+  background: rgb(var(--ui-status-error-tint));
   color: rgb(var(--ui-status-error)) !important;
 }
 

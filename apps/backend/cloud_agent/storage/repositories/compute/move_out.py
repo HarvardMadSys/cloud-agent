@@ -21,10 +21,7 @@ from cloud_agent.storage._sql.hosts import (
     authorize_superseded_removals,
     release_covered_sandboxes,
 )
-from cloud_agent.storage._sql.jobs import (
-    fail_unrunnable_follow_ups,
-    try_lock_queued_turns,
-)
+from cloud_agent.storage._sql.jobs import try_lock_queued_turns
 from cloud_agent.storage._sql.move_out import (
     UNMOVABLE_GROUP_SQL,
     UNMOVED_GROUP_SQL,
@@ -34,6 +31,7 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     LOSE_GROUP_MEMBERS_SQL,
     LOSE_RECLAIMED_GROUP_SQL,
 )
+from cloud_agent.storage._sql.turn_ledger import ContextLost, end_turns
 from cloud_agent.storage.repositories.compute._common import (
     ComputeRepositoryBase,
     _allocation_hosts,
@@ -385,9 +383,7 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 json.dumps({"allocation_id": allocation_id, "host": group["host"]}),
             )
             for member in members:
-                await fail_unrunnable_follow_ups(
-                    conn, thread_id=member["thread_id"], cause=_RECLAIMED_CAUSE
-                )
+                await end_turns(conn, ContextLost(member["thread_id"], _RECLAIMED_CAUSE))
         return True
 
     @override

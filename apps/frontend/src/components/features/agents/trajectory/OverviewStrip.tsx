@@ -7,25 +7,13 @@ import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import type { Ref } from 'react';
 
 import { useT } from '@/components/providers';
+import { LANE_TONE } from '@/design/colors/trajectory';
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { TrajectoryLane } from './trajectory';
 import type { TimelineModel } from './trajectoryTimeline';
 import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
 
-/**
- * The lanes' tones, for every drawing of them: the colours the list's rows name their steps in
- * (`ACTOR_INK`). Red is left for a failed step alone.
- */
-export const LANE_TONE: Record<TrajectoryLane, string> = {
-  input: 'bg-sky-400',
-  model: 'bg-violet-400',
-  tools: 'bg-amber-400',
-  other: 'bg-gray-300 dark:bg-gray-600',
-};
 const LANE_ORDER: TrajectoryLane[] = ['input', 'model', 'tools', 'other'];
-
-/** The swatch beside a time breakdown number: the lane its time is spent on. */
-export const TIME_SWATCH = { tools: LANE_TONE.tools, other: LANE_TONE.model } as const;
 
 /** Marks a number that is still counting up. */
 export function LiveDot() {

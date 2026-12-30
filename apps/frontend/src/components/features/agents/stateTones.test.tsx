@@ -3,10 +3,11 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { contrast, NON_TEXT, THEMES, themeColor } from '@/styles/colorTestSupport';
+import { contrast, NON_TEXT, THEMES, themeColor } from '@/design/tests/colorTestSupport';
 import { RunStatusPill } from './job-detail/RunStatusPill';
 import { runState } from './runState';
-import { RUN_STATE_TONES, TONE_FILL, TONE_GROUND } from './stateTones';
+import { TONE_FILL, TONE_GROUND } from '@/design/colors/states';
+import { RUN_STATE_TONES } from './stateTones';
 import { RowMark } from '@/test/rowMark';
 import type { AgentJob } from './types';
 

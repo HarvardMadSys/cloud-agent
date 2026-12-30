@@ -1,6 +1,6 @@
 import postcss, { type Root } from 'postcss';
 import { describe, expect, it } from 'vitest';
-import config from '../../tailwind.config';
+import config from '../../../tailwind.config';
 import {
   compiled,
   read,
@@ -17,7 +17,7 @@ import {
   THEMES,
   withoutComments,
 } from './colorTestSupport';
-import { ERROR_SCALE } from './errorPalette';
+import { ERROR_SCALE } from '../tokens/errorPalette';
 
 /**
  * Keeps focus, links and errors apart from the crimson accent, which marks the primary action:

@@ -17,6 +17,14 @@ if TYPE_CHECKING:
 #: How a span stands. One still open when its attempt ended is ``left``, such as a background
 #: command, or ``lost`` if the attempt itself was cut off.
 type Standing = State | Literal["left", "lost"]
+#: How a stage of a startup stands. Nothing of a startup goes on after its attempt, so one that was
+#: still open then is ``lost``.
+type StageStanding = State | Literal["lost"]
+
+
+def stage_standing(state: State, attempt_status: str) -> StageStanding:
+    """How a stage stands that was recorded as ``state``, now that its attempt has this status."""
+    return "lost" if state == "open" and attempt_status != "running" else state
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -75,6 +83,8 @@ class AttemptTrajectory:
 
     def standing(self, span: Span) -> Standing:
         """How ``span`` stands, now that the attempt runs or has ended."""
+        if span.kind == "stage":
+            return stage_standing(span.state, self.attempt.status)
         if span.state != "open" or self.attempt.status == "running":
             return span.state
         if self.attempt.status != "finished":

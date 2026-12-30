@@ -667,13 +667,13 @@ describe('admin usage page', () => {
         .map((link) => link.getAttribute('aria-label'));
     // The latest day is read out until another is pointed at, and outlined as only part of a day so
     // far.
-    expect(bar(/^Sep 4 \(part of the day\)/)).toHaveClass('outline-2', 'outline-foreground');
+    expect(bar(/^Sep 4 \(part of the day\)/)).toHaveClass('outline-2', 'outline-ramp-6');
     expect(shown()).toEqual([expect.stringMatching(/^Sep 4/)]);
-    expect(bar(/^Sep 3/)).toHaveClass('bg-muted');
+    expect(bar(/^Sep 3/)).toHaveClass('bg-data-turns');
     fireEvent.mouseEnter(within(chart).getByRole('link', { name: /^Sep 3/ }));
     expect(shown()).toEqual([expect.stringMatching(/^Sep 3/)]);
-    expect(bar(/^Sep 3/)).toHaveClass('bg-foreground');
-    expect(bar(/^Sep 4/)).toHaveClass('outline-2', 'outline-muted');
+    expect(bar(/^Sep 3/)).toHaveClass('bg-ramp-6');
+    expect(bar(/^Sep 4/)).toHaveClass('outline-2', 'outline-data-turns');
   });
 
   it('draws no bar for a part of a day without tokens, and a bar for one with a few', async () => {
@@ -695,7 +695,7 @@ describe('admin usage page', () => {
     // A few tokens still draw the smallest bar, its outline inside its edge.
     const few = bar(/^Sep 2 \(part of the day\)/);
     expect(few.style.height).toBe('2%');
-    expect(few).toHaveClass('outline-2', '-outline-offset-2', 'outline-muted');
+    expect(few).toHaveClass('outline-2', '-outline-offset-2', 'outline-data-turns');
     expect(few.className).not.toMatch(/(?:^|\s)border/);
   });
 

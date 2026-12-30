@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { AA, contrast, NON_TEXT, surfaces, themeColor, THEMES } from './colorTestSupport';
 
 /**
- * The four states of `tokens.css`: the ink reads at AA on its own tint and on every surface, and so
- * do the page's inks on the tint; a mark shows at 3:1.
+ * The four states of `tokens/colors.css`: the ink reads at AA on its own tint and on every surface,
+ * and so do the page's inks on the tint; a mark shows at 3:1.
  */
 
 const STATES = ['success', 'error', 'warning', 'info'] as const;

@@ -3,6 +3,7 @@
 import { memo } from 'react';
 
 import { useT } from '@/components/providers';
+import { ACTOR_INK, SUBAGENT_INK, TOOL_INK } from '@/design/colors/trajectory';
 import { formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
 import { ToolCallRowText } from '../conversation/ToolCallReadingView';
@@ -154,21 +155,6 @@ function frameTone(grouped: boolean, range?: 'inside' | 'outside'): string {
 }
 
 /**
- * Each clears AA on the page and on a hovered row, which amber-700 does not: a tool's name is
- * orange-700.
- */
-const ACTOR_INK: Record<TrajectoryStep['actor'], string> = {
-  user: 'text-sky-700 dark:text-sky-400',
-  assistant: 'text-violet-700 dark:text-violet-400',
-  tool: 'text-orange-700 dark:text-amber-400',
-  system: 'text-muted',
-  runtime: 'text-muted',
-  workspace: 'text-muted',
-};
-
-export const TOOL_INK = ACTOR_INK.tool;
-
-/**
  * A call is named by its tool, so its role is for screen readers and the column stays empty: calls
  * read as indented under the message that made them.
  */
@@ -198,7 +184,7 @@ function StepName({ step }: { step: TrajectoryStep }) {
       <SteerBadge steer={step.steer} shrinks />
       {step.delegationParentKey ? (
         <span
-          className="shrink-0 text-[12px] text-violet-700 dark:text-violet-300"
+          className={`shrink-0 text-[12px] ${SUBAGENT_INK}`}
           title={t('trajectory.delegatedTitle')}
         >
           {t('trajectory.delegated')}

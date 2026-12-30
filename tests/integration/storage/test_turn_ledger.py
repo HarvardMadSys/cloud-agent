@@ -2,29 +2,40 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
 import pytest
 import pytest_asyncio
-from tests.integration.storage.test_turn_endings import _DELAYS_S, _Scene
+from tests.integration.storage.test_turn_endings import _DELAYS_S, _SANDBOX, _Scene
 from tests.support.follow_ups import append_follow_up
+from tests.support.held_claims import HeldPool
 from tests.support.row_records import recorder
 
 from cloud_agent.storage._sql.jobs import lock_conversation_by_job
 from cloud_agent.storage._sql.turn_ledger import (
     RUNNING_TURN_SQL,
+    AccessEnded,
+    ChangedTurn,
+    ChatsDeleted,
+    ContextFoundLost,
+    ContextLost,
     Ended,
     Finished,
     HandedBack,
     LeaseExpired,
+    QueuedCause,
+    RoundsWithdrawn,
+    StoppedInQueue,
     end_attempt,
     end_turns,
     running_turn,
 )
+from cloud_agent.storage.assembly import Storage
 from cloud_agent_shared.sandbox_restore import CHECKPOINT_INVALID_RELEASE_REASON
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Sequence
 
 _TURN = ("cancel_requested", "stop_reason", "detail", "settled_outcome")
 
@@ -48,13 +59,26 @@ async def _ends(scene: _Scene, end: Callable[[Any], Awaitable[Ended | None]]) ->
     before = await _states(scene)
     async with scene.pool.acquire() as conn, conn.transaction():
         ended = await end(conn)
-    after = await _states(scene)
-    said = {} if ended is None else {turn.job_id: turn for turn in ended.turns}
-    assert ended is None or len(said) == len(ended.turns)
-    assert {job_id: (turn.thread_id, turn.state) for job_id, turn in said.items()} == {
-        job_id: row for job_id, row in after.items() if row != before[job_id]
-    }
+    await _assert_changed(scene, before, () if ended is None else ended.turns)
     return ended
+
+
+async def _assert_changed(
+    scene: _Scene, before: dict[str, tuple[str, str]], turns: Sequence[ChangedTurn]
+) -> None:
+    said = {turn.job_id: (turn.thread_id, turn.state) for turn in turns}
+    assert len(said) == len(turns)
+    after = await _states(scene)
+    assert said == {job_id: row for job_id, row in after.items() if row != before[job_id]}
+
+
+async def _ends_queued(scene: _Scene, cause: QueuedCause) -> dict[str, str]:
+    """End queued turns, compare what is said with the rows, and return the states by turn."""
+    before = await _states(scene)
+    async with scene.pool.acquire() as conn, conn.transaction():
+        turns = await end_turns(conn, cause)
+    await _assert_changed(scene, before, turns)
+    return {turn.job_id: turn.state for turn in turns}
 
 
 async def _two_behind(scene: _Scene) -> list[str]:
@@ -241,3 +265,113 @@ async def test_a_wakeup_that_waited_for_an_expired_turn_can_be_claimed_at_once(
     await scene.expire()
     await scene.reap("failed")
     assert [free["id"] for free in await wakeups.claim_wakeups(thread_id=scene.chat)] == [wakeup_id]
+
+
+# -- turns that wait in the queue ---------------------------------------------
+
+
+async def _another_chat(scene: _Scene) -> list[str]:
+    """The queued turns of a second chat. The first one stays the scene's."""
+    first = scene.turn
+    await scene.first_turn()
+    others = [scene.turn["id"], *await _two_behind(scene)]
+    scene.turn = first
+    return others
+
+
+@pytest.mark.parametrize("lost", [False, True])
+async def test_a_stop_in_the_queue_names_the_turns_behind_it_that_cannot_run(
+    scene: _Scene, lost: bool
+) -> None:
+    await scene.later_turn()
+    behind = await _two_behind(scene)
+    await _another_chat(scene)
+    if lost:
+        await scene.sandbox_lost()
+    stopped = scene.turn["id"]
+    ended = await _ends_queued(scene, StoppedInQueue(stopped, scene.chat))
+    assert ended == {stopped: "cancelled"} | (dict.fromkeys(behind, "failed") if lost else {})
+
+
+async def test_deleted_chats_name_their_queued_turns(scene: _Scene) -> None:
+    await scene.later_turn("admitted")
+    behind = await _two_behind(scene)
+    await _another_chat(scene)
+    ended = await _ends_queued(scene, ChatsDeleted([scene.chat]))
+    assert ended == dict.fromkeys(behind, "cancelled")
+
+
+async def test_ended_access_names_every_queued_turn_of_the_owner(scene: _Scene) -> None:
+    await scene.later_turn("admitted")
+    behind = await _two_behind(scene)
+    others = await _another_chat(scene)
+    assert await _ends_queued(scene, AccessEnded("user-2")) == {}
+    ended = await _ends_queued(scene, AccessEnded("user-1"))
+    assert ended == dict.fromkeys([*behind, *others], "cancelled")
+
+
+async def test_a_withdrawn_round_is_the_only_turn_that_ends(scene: _Scene) -> None:
+    await scene.goal_round()
+    await _two_behind(scene)
+    await _another_chat(scene)
+    ended = await _ends_queued(scene, RoundsWithdrawn([scene.chat]))
+    assert ended == {scene.turn["id"]: "cancelled"}
+
+
+async def test_a_lost_context_names_the_queued_turns_of_its_chat(scene: _Scene) -> None:
+    await scene.later_turn("admitted")
+    behind = await _two_behind(scene)
+    await _another_chat(scene)
+    ended = await _ends_queued(scene, ContextLost(scene.chat))
+    assert ended == dict.fromkeys(behind, "failed")
+
+
+@pytest.mark.parametrize("scoped", [False, True])
+async def test_a_context_found_lost_names_the_queued_turns_of_its_chat(
+    scene: _Scene, scoped: bool
+) -> None:
+    await scene.later_turn("admitted")
+    behind = await _two_behind(scene)
+    await _another_chat(scene)
+    await scene.sandbox_lost()
+    cause = ContextFoundLost(scene.turn["id"]) if scoped else ContextFoundLost()
+    assert await _ends_queued(scene, cause) == dict.fromkeys(behind, "failed")
+    assert await _ends_queued(scene, cause) == {}
+
+
+async def _return_to_checkpoint(scene: _Scene) -> str:
+    """An administrator lets the lost sandbox be restored again."""
+    async with scene.pool.acquire() as conn:
+        group = await conn.fetchrow("SELECT * FROM agent_sandboxes WHERE id = $1", _SANDBOX)
+    return await scene.store.sandbox.return_lost_to_checkpoint(
+        sandbox_id=_SANDBOX,
+        checkpoint_id=group["restore_checkpoint_id"],
+        generation=group["generation"],
+        container_id=group["container_id"],
+        last_activity_at=group["last_activity_at"],
+        actor_id="admin:operator",
+        admin_ip="127.0.0.1",
+    )
+
+
+async def test_a_chat_that_can_go_on_again_by_the_time_it_is_locked_keeps_its_turns(
+    scene: _Scene,
+) -> None:
+    """The sweep has chosen the chat as an administrator returns its sandbox to its checkpoint."""
+    await scene.in_checkpoint()
+    scene.turn = await scene.message_behind()
+    await scene.set_goal()
+    # The first claim leaves the sandbox without its old container.
+    await scene.take()
+    assert await scene.release("sandbox_busy", 0)
+    await scene.sandbox_lost()
+    held = HeldPool(scene.pool, "FOR NO KEY UPDATE SKIP LOCKED")
+    sweep = asyncio.create_task(Storage(held).attempt_commands.sweep_queued_follow_ups())
+    try:
+        await asyncio.wait_for(held.reached.wait(), timeout=10)
+        assert await _return_to_checkpoint(scene) == "accepted"
+    finally:
+        held.go_on.set()
+        await asyncio.wait_for(sweep, timeout=10)
+    assert (await scene.goal())["state"] == "active"
+    await scene.take()

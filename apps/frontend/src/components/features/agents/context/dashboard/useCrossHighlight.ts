@@ -5,7 +5,7 @@
 // component again.
 
 import { useMemo, type RefObject } from 'react';
-import { PALETTE } from './palette';
+import { PALETTE } from '@/design/colors/context';
 
 function partAt(target: EventTarget | null): string | null {
   // The chart answers the pointer by column, and only shows what is pointed at elsewhere.

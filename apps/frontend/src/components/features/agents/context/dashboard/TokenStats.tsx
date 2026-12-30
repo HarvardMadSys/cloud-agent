@@ -19,7 +19,8 @@ import { DashCard, shareText } from './DashCard';
 import type { BarPart } from './PartsBar';
 import { ShareBar } from './ShareBar';
 import { SliceList, type SliceRow } from './SliceList';
-import { BILLING_SWATCH, labelOf, swatchOf } from './palette';
+import { BILLING_SWATCH } from '@/design/colors/context';
+import { labelOf, swatchOf } from './palette';
 
 type Basis = 'recorded' | 'provider';
 
