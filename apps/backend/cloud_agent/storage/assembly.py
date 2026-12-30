@@ -59,6 +59,7 @@ from cloud_agent.storage.repositories import (
     PostgresTeamAdminQueries,
     PostgresTeamRepository,
     PostgresToolCalls,
+    PostgresTrajectoryCheck,
     PostgresTrajectoryConversion,
     PostgresTrajectoryRepository,
     PostgresUserProfileRepository,
@@ -153,10 +154,11 @@ class Storage:
         self.owner_work = PostgresOwnerWorkRepository(pool)
 
     def _trajectories(self, pool: asyncpg.Pool) -> None:
-        """What the runs of a turn did, and what makes it from the events of their hosts."""
+        """What the runs of a turn did, what makes it from their hosts' events, and its check."""
         self.tool_calls = PostgresToolCalls(pool)
         self.trajectories = PostgresTrajectoryRepository(pool)
         self.trajectory_conversion = PostgresTrajectoryConversion(pool)
+        self.trajectory_check = PostgresTrajectoryCheck(pool)
 
     def _conversations(self, pool: asyncpg.Pool) -> None:
         """Conversations, their waiting messages, and the named projects that group them."""

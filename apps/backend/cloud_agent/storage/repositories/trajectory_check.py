@@ -7,10 +7,7 @@ the stored ones from a connection that may write to nothing else. It goes with
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, NamedTuple
-
-import asyncpg
 
 from cloud_agent.storage._sql.trajectory import read_records, read_spans
 from cloud_agent.storage.repositories.trajectory_conversion import (
@@ -23,6 +20,8 @@ from cloud_agent_shared.trajectory.spans import fold, grown
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Sequence
+
+    import asyncpg
 
     from cloud_agent_shared.trajectory.records import Record
 
@@ -57,29 +56,30 @@ class CheckedLog(NamedTuple):
     differences: list[str]
 
 
-async def check_logs(dsn: str, *, after: int = 0) -> AsyncIterator[CheckedLog]:
-    """Compare the logs of the attempts with an id past ``after``, in the order of their ids."""
-    async with _connected(dsn) as stored, _connected(dsn) as again:
-        await again.execute(_HIDE_SQL)
-        while rows := await stored.fetch(_ENDED_SQL, after, _ATTEMPTS):
-            for row in rows:
-                after = row["id"]
-                yield CheckedLog(
-                    attempt_id=after,
-                    whole=not row["lacks"],
-                    differences=[]
-                    if row["lacks"]
-                    else await _differences(stored, again, after, row["runtime"]),
-                )
+class PostgresTrajectoryCheck:
+    """Compares the logs of ended attempts with what they were made of."""
 
+    def __init__(self, pool: asyncpg.Pool) -> None:
+        """Share the existing pool, of which a check holds two connections."""
+        self._pool = pool
 
-@asynccontextmanager
-async def _connected(dsn: str) -> AsyncIterator[Any]:
-    conn = await asyncpg.connect(dsn)
-    try:
-        yield conn
-    finally:
-        await conn.close()
+    async def check_logs(self, *, after: int = 0) -> AsyncIterator[CheckedLog]:
+        """Compare those of the attempts with an id past ``after``, in the order of their ids."""
+        async with self._pool.acquire() as stored, self._pool.acquire() as again:
+            try:
+                await again.execute(_HIDE_SQL)
+                while rows := await stored.fetch(_ENDED_SQL, after, _ATTEMPTS):
+                    for row in rows:
+                        after, lacks = row["id"], row["lacks"]
+                        differences = (
+                            []
+                            if lacks
+                            else await _differences(stored, again, after, row["runtime"])
+                        )
+                        yield CheckedLog(after, whole=not lacks, differences=differences)
+            finally:
+                # The stored tables stay hidden from it, so nobody may get it from the pool.
+                again.terminate()
 
 
 async def _differences(stored: Any, again: Any, attempt_id: int, runtime: str) -> list[str]:

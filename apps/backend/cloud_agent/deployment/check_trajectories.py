@@ -14,17 +14,19 @@ import asyncio
 import os
 import sys
 
-from cloud_agent.storage.trajectory_check import check_logs
+import asyncpg
+
+from cloud_agent.storage.assembly import Storage
 
 ENV_DATABASE_URL = "AGENT_DATABASE_URL"
 #: Lines about one attempt. One wrong rule can change every span of it.
 _MOST_LINES = 5
 
 
-async def check(dsn: str, *, after: int = 0) -> bool:
+async def check(store: Storage, *, after: int = 0) -> bool:
     """Print what differs, then the sums. Whether every log says what its events say."""
     same = missing = different = 0
-    async for log in check_logs(dsn, after=after):
+    async for log in store.trajectory_check.check_logs(after=after):
         if not log.whole:
             missing += 1
             print(f"attempt {log.attempt_id}: its log is still to be made")
@@ -40,6 +42,11 @@ async def check(dsn: str, *, after: int = 0) -> bool:
     return not missing and not different
 
 
+async def _check_database(dsn: str, *, after: int) -> bool:
+    async with asyncpg.create_pool(dsn, min_size=2, max_size=2) as pool:
+        return await check(Storage(pool), after=after)
+
+
 def main() -> None:
     """Check the logs of the database that ``AGENT_DATABASE_URL`` names."""
     parser = argparse.ArgumentParser(description="Compare each attempt's log with its events.")
@@ -50,7 +57,7 @@ def main() -> None:
     dsn = os.environ.get(ENV_DATABASE_URL)
     if not dsn:
         sys.exit(f"{ENV_DATABASE_URL} must be set.")
-    if not asyncio.run(check(dsn, after=args.after)):
+    if not asyncio.run(_check_database(dsn, after=args.after)):
         sys.exit(1)
 
 

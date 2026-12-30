@@ -7,16 +7,11 @@ import json
 import pytest
 from tests.integration.storage.test_recorded_events import TURNS, _events, _fence
 from tests.integration.storage.test_trajectory_conversion import _call, _end, _process, _report
-from tests.support.db import db_config
 
 from cloud_agent.deployment import check_trajectories
 from cloud_agent_shared.trajectory.events.reader import EventReader
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
-
-
-def _dsn() -> str:
-    return "postgresql://{user}:{password}@{host}:{port}/{database}".format(**db_config())
 
 
 async def _ended_turn(job_store, job_pool, path) -> int:
@@ -47,7 +42,7 @@ async def test_a_log_that_says_what_its_events_say_is_found_the_same(
     await _ended_turn(job_store, job_pool, path)
     before = await _stored(job_pool)
 
-    assert await check_trajectories.check(_dsn())
+    assert await check_trajectories.check(job_store)
 
     assert capsys.readouterr().out == "the same: 1, different: 0, still to be made: 0\n"
     assert await _stored(job_pool) == before
@@ -66,21 +61,21 @@ async def test_a_difference_is_told_by_its_place_and_not_by_its_words(
     )
     await job_pool.execute("UPDATE agent_spans SET duration_ms = 1 WHERE no = 0")
 
-    assert not await check_trajectories.check(_dsn())
+    assert not await check_trajectories.check(job_store)
 
     assert capsys.readouterr().out.splitlines() == [
         f"attempt {attempt}: span 0: its row is not what its records add up to",
         f"attempt {attempt}: span {no} (tool): output",
         "the same: 0, different: 1, still to be made: 0",
     ]
-    assert await check_trajectories.check(_dsn(), after=attempt)
+    assert await check_trajectories.check(job_store, after=attempt)
 
 
 async def test_an_attempt_without_a_log_keeps_the_events(job_store, job_pool, capsys) -> None:
     attempt = await _ended_turn(job_store, job_pool, TURNS[0])
     await job_pool.execute("DELETE FROM agent_records")
 
-    assert not await check_trajectories.check(_dsn())
+    assert not await check_trajectories.check(job_store)
 
     assert capsys.readouterr().out.splitlines() == [
         f"attempt {attempt}: its log is still to be made",
@@ -94,6 +89,6 @@ async def test_an_event_that_leaves_no_record_is_told_of(
     attempt = await _ended_turn(job_store, job_pool, TURNS[0])
     monkeypatch.setattr(EventReader, "read_or_keep", lambda *_args, **_more: None)
 
-    assert not await check_trajectories.check(_dsn())
+    assert not await check_trajectories.check(job_store)
 
     assert f"attempt {attempt}: event 1: it leaves no record" in capsys.readouterr().out
