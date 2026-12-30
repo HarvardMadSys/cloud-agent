@@ -13,12 +13,12 @@ from tests.unit.test_environment_snapshots import _ref
 from tests.unit.test_runner_host_settings import _JOB, _stamp
 from tests.unit.test_runner_source_prefetch import Source, _run_turn
 
-from cloud_agent_host import control_plane_client
+from cloud_agent_host import control_plane_client, source_preparation
 from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError, sandbox_manager_from_env
 from cloud_agent_host.session_lifecycle import ARCHIVE_OPERATION_TIMEOUT_S
-from cloud_agent_host.turn import group_reservation, shared_live_attempt, source_preparation
+from cloud_agent_host.turn import group_reservation, shared_live_attempt
 from cloud_agent_shared.contract.manager_start import RESTORE_FAILED, CheckpointRead
 from cloud_agent_shared.secret_redaction import SecretRedactor
 

@@ -18,7 +18,7 @@ from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
-from cloud_agent_host.turn.source_preparation import (
+from cloud_agent_host.source_preparation import (
     CheckoutTooLarge,
     RepositoryNotFetched,
     SandboxGitError,

@@ -27,7 +27,7 @@ from cloud_agent_host.project_repositories import (
     starting_commits,
     starting_commits_script,
 )
-from cloud_agent_host.turn.source_prefetch import SourcePrefetch
+from cloud_agent_host.source_prefetch import SourcePrefetch
 from cloud_agent_shared.environment_snapshots import (
     MAX_LOCKFILES,
     EnvironmentSnapshotRef,

@@ -50,6 +50,16 @@ from cloud_agent_host.service.attempt_lease import (
     send_finish,
 )
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
+from cloud_agent_host.source_preparation import (
+    GitSourcePrefetch,
+    SourceRequest,
+    WorktreeError,
+    _choose_environment_snapshot,
+    _resident_base_ready,
+    _retained_head,
+    import_retained_base,
+    missing_repository_bases,
+)
 from cloud_agent_host.turn import prepared_workspace
 from cloud_agent_host.turn.acquire_retry import (
     AcquireStopped,
@@ -88,16 +98,6 @@ from cloud_agent_host.turn.run_failure import (
 )
 from cloud_agent_host.turn.sandbox_room import SandboxRoom, sandbox_room
 from cloud_agent_host.turn.sign_in_wait import open_resident_signed_in
-from cloud_agent_host.turn.source_preparation import (
-    GitSourcePrefetch,
-    SourceRequest,
-    WorktreeError,
-    _choose_environment_snapshot,
-    _resident_base_ready,
-    _retained_head,
-    import_retained_base,
-    missing_repository_bases,
-)
 from cloud_agent_host.turn.startup_requests import (
     HandBack,
     ask_control_plane,

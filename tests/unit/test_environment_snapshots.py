@@ -40,8 +40,8 @@ from cloud_agent_host.container.sandbox import (
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.environment_tests import _remove_orphans, environment_run_spec
 from cloud_agent_host.manager_api.snapshots import SnapshotRoutes
+from cloud_agent_host.source_preparation import SANDBOX_GIT_ENV
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
-from cloud_agent_host.turn.source_preparation import SANDBOX_GIT_ENV
 from cloud_agent_shared.contract.manager_snapshots import EnvironmentSnapshotCaptureRequest
 from cloud_agent_shared.environment import (
     BoundEnvironment,
@@ -346,7 +346,7 @@ def _job(snapshot=None):
 def test_a_new_workspace_starts_from_a_snapshot_only_when_everything_matches(
     snapshot, image, lockfiles, new_group, expected
 ):
-    from cloud_agent_host.turn.source_preparation import _choose_environment_snapshot
+    from cloud_agent_host.source_preparation import _choose_environment_snapshot
 
     chosen, outcome = _choose_environment_snapshot(
         _job(snapshot),
@@ -359,7 +359,7 @@ def test_a_new_workspace_starts_from_a_snapshot_only_when_everything_matches(
 
 
 def test_lockfiles_are_fingerprinted_by_git_object(tmp_path):
-    from cloud_agent_host.turn.source_preparation import tracked_lockfiles
+    from cloud_agent_host.source_preparation import tracked_lockfiles
 
     git = ["git", "-C", str(tmp_path), "-c", "user.email=a@b", "-c", "user.name=t"]
     subprocess.run([*git, "init", "-q"], check=True)
@@ -382,7 +382,7 @@ def test_lockfiles_are_fingerprinted_by_git_object(tmp_path):
 
 @pytest.mark.skipif(sys.platform != "linux", reason="other filesystems refuse non-UTF-8 names")
 def test_lockfiles_are_found_beside_names_that_are_not_utf8(tmp_path):
-    from cloud_agent_host.turn.source_preparation import tracked_lockfiles
+    from cloud_agent_host.source_preparation import tracked_lockfiles
 
     git = ["git", "-C", str(tmp_path), "-c", "user.email=a@b", "-c", "user.name=t"]
     subprocess.run([*git, "init", "-q"], check=True)

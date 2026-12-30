@@ -33,7 +33,7 @@ from cloud_agent_host.sandbox_manager_client import (
     sandbox_manager_from_env,
 )
 from cloud_agent_host.service.host_capabilities import claim_attestation
-from cloud_agent_host.turn.source_preparation import (
+from cloud_agent_host.source_preparation import (
     SANDBOX_GIT_ENV,
     GitSourcePrefetch,
     SourceRequest,

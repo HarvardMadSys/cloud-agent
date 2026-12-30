@@ -84,7 +84,7 @@ HOST  cloud_agent_host/
                 manager_api  question_change_signals  runner  runtime_downloads  runtime_probe
                 runtime_probe_model  sandbox_incident_routes  sandbox_manager
                 sandbox_manager_client  sandbox_manager_profiling_policy  service
-                terminal_session  turn
+                source_prefetch  source_preparation  terminal_session  turn
   supervisor    archive  member_manifest  supervisor
   sessions      cli_connection  drivers  environment_preparation  kept_logins  launch
                 launch_record  loopback_service  member_setup  model_passthrough
