@@ -1822,7 +1822,7 @@ message that says so.
   selection an omitted capability is denied, including one the server adds
   later.
 - **Nothing waits for the owner.** Agents run in dangerous mode
-  ([Tool calls](web-app.md#tool-calls)): a call is dispatched at once unless it
+  ([Tool calls](web-chat-steps.md#tool-calls)): a call is dispatched at once unless it
   is refused, including a `confirm` rule saved before, a tool whose description
   or schema changed, and a connection edited since the conversation chose it.
 - **Credentials fail closed.** A missing encryption key, unreadable ciphertext,
@@ -2906,7 +2906,7 @@ the same program ends every process of the member except those under a command
 that the host itself runs as the member, such as a sign-in in the Terminal. If
 that fails, the host logs `shared_member_left_commands_cleanup_failed`, and the
 member's next launch ends them. See [Commands left in the
-background](web-app.md#commands-left-in-the-background).
+background](web-task-control.md#commands-left-in-the-background).
 
 #### Fork compatibility and turn ordering
 
@@ -3892,7 +3892,7 @@ On a host, activation:
 
 The update stops every running sandbox and keeps its files. Every process in it ends,
 including open terminals and each [command that an agent left in the
-background](web-app.md#commands-left-in-the-background), such as a training run or a
+background](web-task-control.md#commands-left-in-the-background), such as a training run or a
 development server. The update does not wait for these commands; the note under the
 turn then says that the sandbox has stopped. A server that the control plane installed
 is updated after every release. Tell the owners before you update one on which they run

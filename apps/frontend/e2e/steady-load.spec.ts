@@ -2,7 +2,7 @@
 // read that confirms them when the reader comes back moves nothing.
 import { type Page } from '@playwright/test';
 import { chooseLevel, stepRow, workLines, type Level } from './chatLevels';
-import { ago, box, configure, listButton, noUnknownCalls, view } from './fixture';
+import { ago, box, configure, listButton, noUnknownCalls, readNothingAhead, view } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 import { at, attempt, call, happened, text } from './turns';
@@ -79,6 +79,8 @@ for (const size of [
           jobs: { source: { current_attempt_id: 1, started_at: ago(120), finished_at: ago(19) } },
           attempts: [attempt([...TURN, text(REPLY, at(20))])],
         });
+        // The list would read the task ahead from the page before, and take the first read below.
+        await readNothingAhead(page);
         // The level is the account's, so the task opens at it.
         await page.goto('/other');
         await chooseLevel(page, level);

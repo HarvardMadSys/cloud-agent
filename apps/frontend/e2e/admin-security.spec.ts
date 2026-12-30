@@ -13,7 +13,7 @@ test('a late read finds its place kept, and the section the address names stays 
 }) => {
   await page.setViewportSize({ width: 1440, height: 420 });
   const reads = await heldAdministrator(page, 'none');
-  for (const read of ['queue', 'settings', 'tokens'] as Read[]) await reads.answer(read);
+  for (const read of ['queue', 'configuration', 'tokens'] as Read[]) await reads.answer(read);
   await page.goto('/admin/security#admin-tokens');
   const section = page.locator('#admin-tokens');
   const top = async () => (await section.boundingBox())!.y;
@@ -40,7 +40,7 @@ test('the section the address names is brought back once longer lists above it a
 }) => {
   await page.setViewportSize({ width: 1440, height: 420 });
   const reads = await heldAdministrator(page, 'many');
-  for (const read of ['queue', 'settings', 'tokens'] as Read[]) await reads.answer(read);
+  for (const read of ['queue', 'configuration', 'tokens'] as Read[]) await reads.answer(read);
   await page.goto('/admin/security#admin-tokens');
   const section = page.locator('#admin-tokens');
   await expect(section.getByRole('button', { name: 'Create token' })).toBeVisible(WAITED);
@@ -79,7 +79,7 @@ test('the old address leads to the sign-in records, which go by the day the ques
     route.fulfill({ json: { domains: [], approval_policy: 'manual' } }),
   );
   const asked = await signInRecords(page);
-  for (const read of ['queue', 'settings'] as Read[]) await reads.answer(read);
+  for (const read of ['queue', 'configuration'] as Read[]) await reads.answer(read);
   await page.goto('/admin/users/policy#signin-records');
   await page.getByRole('link', { name: 'Delete old sign-in records on the Security page' }).click();
   await expect(page).toHaveURL(/\/admin\/security#sign-in-records$/);
@@ -185,7 +185,7 @@ test.describe('under a finger', () => {
     const reads = await heldAdministrator(page, 'many');
     for (const read of [
       'queue',
-      'settings',
+      'configuration',
       'security',
       'administrators',
       'listed',
