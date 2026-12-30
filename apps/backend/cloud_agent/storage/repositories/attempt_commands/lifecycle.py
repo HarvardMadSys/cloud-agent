@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.execution import CANCELLED, QUEUED, RUNNING
 from cloud_agent.domain.pending_messages import QUEUE_PAUSED_STOPPED
-from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.goals import arm_stopped_turn_wakeup
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
@@ -19,10 +18,9 @@ if TYPE_CHECKING:
     from cloud_agent.domain.goals import GoalReportEnvelope
 
 
-class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
+class LifecycleMixin(AttemptCommandsBase):
     """Heartbeat, transition and cancel attempts."""
 
-    @override
     async def heartbeat(
         self,
         *,
@@ -30,6 +28,18 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
         lease_generation: int,
         lease_ttl_seconds: float,
     ) -> dict[str, Any]:
+        """Extend a live lease and report cancellation, fenced by generation.
+
+        Returns ``{"ok": False}`` when the attempt is no longer the owner
+        (superseded, finished, or generation mismatch) — the worker must stop
+        immediately. On success also returns ``cancel_requested`` so workers
+        learn about cancellation without extra polling.
+
+        The machine the attempt runs on must also still be enrolled. The
+        worker token proves only the fence, and outlives the host credential
+        it was issued under; without this predicate a removed host could keep
+        its leases — and with them everything they renew — alive forever.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             if not await self._lock_live_attempt(conn, attempt_id, lease_generation):
                 return {"ok": False}
@@ -57,7 +67,6 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
             "cancel_requested": row["cancel_requested"],
         }
 
-    @override
     async def transition(
         self,
         *,
@@ -71,6 +80,32 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
         goal_envelope: GoalReportEnvelope | None = None,
         terminals_left: bool = False,
     ) -> bool:
+        """End a job and close its attempt (``finished``), fenced by its live lease.
+
+        ``to_state`` is terminal, or this raises ``ValueError``. Returns False
+        when the caller lost the lease or the job no longer runs under it —
+        the caller must stop.
+
+        ``goal_envelope`` is how the turn's final message read, and it is
+        stored with the terminal state *and* the scheduling obligation it
+        implies, in one transaction: either the turn ended and the goal was told
+        to look at itself, or neither happened and the finish is retried.
+
+        ``uploads`` is the number of the host's last upload of records: the log
+        says so if that one never came.
+
+        ``terminals_left`` says that the turn's terminals could not be resumed:
+        the terminal replay does it later.
+
+        ``base_sha`` fills in the commit the worker resolved, and only when the
+        job does not already have one: an owner who pinned a commit must get a
+        patch against *that* commit, so a worker may report the base it used
+        but never overwrite the base it was given.
+
+        Raises :class:`~cloud_agent.domain.conversation_refusals.TurnNotSettled`
+        for a ``succeeded`` transition on a turn that never settled its native
+        context: the schema refuses the row, and nothing is written.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             # Attempt, conversation, jobs: the end of the turn can pause this conversation's goal.
             # Without the explicit first lock, a concurrent abort and the job UPDATE can each hold
@@ -94,8 +129,20 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
             )
         return ended is not None
 
-    @override
     async def request_cancel(self, *, job_id: str, user_id: str | None = None) -> str | None:
+        """Request cancellation; returns the job's resulting state.
+
+        Queued jobs cancel immediately. Running jobs get the flag
+        set — the worker observes it on its next event upload or heartbeat,
+        whichever answers first, and performs the fenced transition. Terminal
+        jobs are a no-op. ``user_id`` scopes the cancel to the owner. Returns
+        ``None`` for an unknown job.
+
+        Cancelling a queued or running turn also pauses the conversation's
+        pending messages, if it has any, with the reason ``stopped``. An active
+        goal pauses once the turn has ended, unless its owner writes or resumes
+        it after this call.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             # Conversation first: cancelling a queued automatic round pauses its goal, which
             # writes ``agent_threads``.
