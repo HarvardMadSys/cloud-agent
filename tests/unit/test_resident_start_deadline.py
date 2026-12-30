@@ -22,10 +22,11 @@ from tests.unit.test_live_sessions import _live, _LiveProcess
 from tests.unit.test_plugin_installation import _PLUGINS
 from tests.unit.test_shared_session_supervisor import _launch, _members, _spec
 
-from cloud_agent_host import resident_transport, session_lifecycle
+from cloud_agent_host import session_lifecycle
 from cloud_agent_host.cli_connection import SubscriptionBaseUrl
 from cloud_agent_host.drivers import DriverError
-from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.resident import resident_transport
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.live import get_driver
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.session_lifecycle import SessionBusy, resident_start_deadline

@@ -12,8 +12,8 @@ import pytest
 from fastapi import HTTPException
 from tests.unit.test_workspace_git_view import _git, _planted, _repo, backend  # noqa: F401
 
-from cloud_agent_host import workspace_git
-from cloud_agent_host.workspace_git import run_git, run_git_metadata
+from cloud_agent_host.workspace import workspace_git
+from cloud_agent_host.workspace.workspace_git import run_git, run_git_metadata
 
 if TYPE_CHECKING:
     from pathlib import Path

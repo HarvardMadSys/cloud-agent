@@ -7,7 +7,11 @@ import os
 
 import pytest
 
-from cloud_agent_host.loopback_service import MAX_PENDING_RECORDS, PrefixMeter, RecordWriter
+from cloud_agent_host.loopback.loopback_service import (
+    MAX_PENDING_RECORDS,
+    PrefixMeter,
+    RecordWriter,
+)
 from cloud_agent_shared.request_prefix import (
     MAX_RECORD_BYTES,
     MAX_TOOL_ENTRIES,

@@ -24,7 +24,7 @@ from tests.unit.test_shared_session_supervisor import _members, _spec
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.manager_api import turns
-from cloud_agent_host.resident_transport import ResidentTransport
+from cloud_agent_host.resident.resident_transport import ResidentTransport
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
 from cloud_agent_host.turn.run_failure import SANDBOX_FAILED
 from cloud_agent_shared.contract.manager_members import (

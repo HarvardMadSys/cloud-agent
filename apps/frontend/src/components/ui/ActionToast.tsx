@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import toast, { type Toast } from 'react-hot-toast';
 
 /** Long enough to read what happened, decide, and get to the button. */
@@ -60,6 +60,15 @@ function ActionToastBody({
       button.current?.focus();
     }
   }, []);
+  // Its time runs while the page is seen and the button has no focus.
+  const keepTime = useCallback(() => {
+    if (visible) onHold(document.hidden || document.activeElement === button.current);
+  }, [visible, onHold]);
+  useEffect(() => {
+    keepTime();
+    document.addEventListener('visibilitychange', keepTime);
+    return () => document.removeEventListener('visibilitychange', keepTime);
+  }, [keepTime]);
   return (
     <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <span className="min-w-0">
@@ -73,15 +82,15 @@ function ActionToastBody({
         type="button"
         // A click made with a key, or by a screen reader, counts no presses.
         onClick={(event) => onAct(event.detail === 0)}
-        onFocus={() => visible && onHold(true)}
-        onBlur={() => visible && onHold(false)}
+        onFocus={keepTime}
+        onBlur={keepTime}
         onKeyDown={(event) => {
           if (event.key !== 'Escape') return;
           event.preventDefault();
           event.stopPropagation();
           onClose();
         }}
-        className="ui-focus-ring ui-press ui-link rounded-sm [@media(pointer:coarse)]:min-h-11"
+        className="ui-focus-ring ui-press ui-link rounded-sm [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:min-h-11"
       >
         {label}
       </button>
@@ -89,16 +98,23 @@ function ActionToastBody({
   );
 }
 
+/** A new polite region is often not read out with the words it comes with; a new alert is. */
+const ALERT = { role: 'alert', 'aria-live': 'assertive' } as const;
+
+/** How many were shown, which tells one from another that takes its `id` while it is leaving. */
+let count = 0;
+
 /**
  * Says what was done, with one button that answers it, such as Undo. It stays
  * for 8 s. The timer stops while the pointer is on the toasts, which the
- * toaster does for every toast, and while the button has focus; when focus
- * leaves, the 8 s start again. Escape on the button closes it. The action runs
- * once, and not from a toast that is already leaving.
+ * toaster does for every toast, while the button has focus and while the page
+ * is hidden; after the last two, the 8 s start again. Escape on the button
+ * closes it. The action runs once, and not from a toast that is already leaving.
  */
 export function showActionToast(options: ActionToastOptions): void {
   const { id, kind = 'success', message, subject, action } = options;
   const { takeFocus = false, returnFocus } = options;
+  const key = (count += 1);
   let closed = false;
   const close = (keyboard: boolean) => {
     closed = true;
@@ -106,10 +122,12 @@ export function showActionToast(options: ActionToastOptions): void {
     if (keyboard) returnFocus?.();
   };
   const show = (duration: number) => {
-    if (!closed) toast[kind](body, { id, duration });
+    if (!closed) toast[kind](body, { id, duration, ...(kind === 'error' && { ariaProps: ALERT }) });
   };
+  const hold = (held: boolean) => show(held ? Infinity : ACTION_TOAST_MS);
   const body = (shown: Toast) => (
     <ActionToastBody
+      key={key}
       message={message}
       subject={subject}
       label={action.label}
@@ -120,7 +138,7 @@ export function showActionToast(options: ActionToastOptions): void {
         close(keyboard);
         action.run(keyboard);
       }}
-      onHold={(held) => show(held ? Infinity : ACTION_TOAST_MS)}
+      onHold={hold}
       onClose={() => close(true)}
     />
   );
