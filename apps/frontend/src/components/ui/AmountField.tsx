@@ -28,10 +28,10 @@ const OTHER = 'other';
 const written = (value: number | null, size: AmountSize | undefined) =>
   value === null || Number.isNaN(value) ? '' : String(amountIn(value, size));
 
-/** `before` keeps its size where the new value is no number to choose one by. */
-function shownFor(value: number | null, sizes: AmountSize[], before?: Shown): Shown {
+/** `last` is the size where the value is no number to choose one by. */
+function shownFor(value: number | null, sizes: AmountSize[], last?: AmountSize): Shown {
   const known = value !== null && !Number.isNaN(value);
-  const size = known ? fittingSize(value, sizes) : (before?.size ?? sizes[0]);
+  const size = known ? fittingSize(value, sizes) : (last ?? sizes[0]);
   return { value, text: written(value, size), size };
 }
 
@@ -50,6 +50,7 @@ export function AmountField({
   minimum = Number.NEGATIVE_INFINITY,
   maximum = Number.POSITIVE_INFINITY,
   label,
+  emptyIn,
   other,
   ...input
 }: {
@@ -63,6 +64,8 @@ export function AmountField({
   maximum?: number;
   /** What the amount is, for the name of the menu of units. */
   label: string;
+  /** The size that the menu shows for a field that opens empty, such as `days`. */
+  emptyIn?: string;
   /** A last choice in the menu that is no amount, such as a date, with the field it is typed in. */
   other?: { name: string; chosen: boolean; onChoose: (chosen: boolean) => void; field: ReactNode };
   id?: string;
@@ -71,9 +74,12 @@ export function AmountField({
   'aria-invalid'?: boolean;
 }) {
   const sizes = amountSizes(unit);
-  const [shown, setShown] = useState(() => shownFor(value, sizes));
+  const [shown, setShown] = useState(() => {
+    const opening = sizes.find(({ name }) => name === emptyIn);
+    return shownFor(value, sizes, opening);
+  });
   // Another value than the one typed: a refresh, or an edit taken back.
-  if (!Object.is(shown.value, value)) setShown(shownFor(value, sizes, shown));
+  if (!Object.is(shown.value, value)) setShown(shownFor(value, sizes, shown.size));
 
   const show = (text: string, size: AmountSize | undefined) => {
     const typed = typedNumber(text);
@@ -97,7 +103,9 @@ export function AmountField({
 
   const digits = shown.text.length;
   return (
-    <div className="flex min-w-0 max-w-full items-center justify-end gap-2">
+    <div
+      className={`flex min-w-0 max-w-full items-center gap-2 ${other?.chosen ? 'max-[899px]:flex-wrap' : 'justify-end'}`}
+    >
       {other?.chosen ? (
         other.field
       ) : (
@@ -119,7 +127,7 @@ export function AmountField({
         />
       )}
       {sizes.length > 1 ? (
-        <div className="w-[108px] shrink-0 max-[899px]:w-[104px]">
+        <div className={`shrink-0 ${other ? 'w-[128px]' : 'w-[108px] max-[899px]:w-[104px]'}`}>
           <Select
             aria-label={`Unit of ${label}`}
             value={other?.chosen ? OTHER : (shown.size?.name ?? '')}

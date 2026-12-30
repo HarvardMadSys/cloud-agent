@@ -148,6 +148,7 @@ function NewEnd({
             label="the extension"
             unit="hours"
             minimum={1}
+            emptyIn="days"
             value={hours}
             onChange={(next) => onEdit({ hours: next, until: null })}
             other={{
@@ -158,7 +159,7 @@ function NewEnd({
                 <input
                   {...control}
                   type="datetime-local"
-                  className="ui-input min-w-0"
+                  className="ui-input min-w-0 max-[899px]:w-full"
                   min={localMinute(Math.max(Date.parse(end ?? '') || 0, now))}
                   value={until ?? ''}
                   onChange={(event) => onEdit({ until: event.target.value })}
@@ -244,7 +245,9 @@ function Recent({ operation }: { operation: ComputeOperation }) {
           <Time value={extension.target_expires_at} />
         </>
       )}{' '}
-      <StatusText tone={operationTone(operation.state)}>{operationState(operation)}</StatusText>
+      <StatusText tone={operationTone(operation.state)} className="ml-1">
+        {operationState(operation)}
+      </StatusText>
     </>
   );
 }

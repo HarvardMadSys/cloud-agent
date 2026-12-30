@@ -40,6 +40,18 @@ const unit = () => screen.getByRole('combobox', { name: 'Unit of Longest turn' }
 const type = (text: string) => fireEvent.change(number(), { target: { value: text } });
 
 describe('AmountField', () => {
+  it('opens empty in the size it is told', () => {
+    const { unmount } = render(<Harness value={null} emptyIn="hours" />);
+    expect(unit()).toHaveTextContent('hours');
+    unmount();
+    render(<Harness value={null} />);
+    expect(unit()).toHaveTextContent('seconds');
+    cleanup();
+    // A number still chooses its own.
+    render(<Harness emptyIn="minutes" />);
+    expect(unit()).toHaveTextContent('hours');
+  });
+
   it('offers a last choice that is no amount, with a field of its own', async () => {
     function WithDate({ onChoose }: { onChoose: (chosen: boolean) => void }) {
       const [chosen, setChosen] = useState(false);

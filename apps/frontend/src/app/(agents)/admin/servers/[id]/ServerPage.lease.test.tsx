@@ -59,7 +59,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function openLease(over: Partial<ComputeAllocation> = {}) {
+async function openLease(over: Partial<ComputeAllocation> = {}, page = 'resource-a') {
   answerPool(pool([host()]), [
     managed({
       expires_at: iso(ENDS),
@@ -67,9 +67,9 @@ async function openLease(over: Partial<ComputeAllocation> = {}) {
       ...over,
     }),
   ]);
-  const page = openServer('resource-a', 'lease');
+  const shown = openServer(page, 'lease');
   await serverShown(NAME);
-  return page;
+  return shown;
 }
 
 const fact = (label: string) =>
@@ -111,6 +111,7 @@ describe('the facts of a lease', () => {
   ])('say why a lease that renews itself is not asked for: %s', async (why, over) => {
     await openLease({ ...automatic, ...over });
     expect(fact('Renewal')).toHaveTextContent(`Paused, ${why}`);
+    expect(fact('Renewal')).toHaveClass('text-status-warning');
     cleanup();
     // Nothing would be asked for this one anyway.
     await openLease(over);
@@ -180,8 +181,8 @@ describe('the facts of a lease', () => {
 });
 
 describe('Extend now', () => {
-  async function openDialog(over?: Partial<ComputeAllocation>) {
-    await openLease(over);
+  async function openDialog(over?: Partial<ComputeAllocation>, page?: string) {
+    await openLease(over, page);
     fireEvent.click(screen.getByRole('button', { name: 'Extend now' }));
     return within(screen.getByRole('dialog', { name: `Extend the lease of ${NAME}` }));
   }
@@ -288,9 +289,9 @@ describe('Extend now', () => {
   };
 
   describe('after an answer that was lost', () => {
-    async function loseTheAnswer(over?: Partial<ComputeAllocation>) {
+    async function loseTheAnswer(over?: Partial<ComputeAllocation>, page?: string) {
       extend.mockRejectedValueOnce(new APIError('NETWORK_ERROR', 'Failed to fetch'));
-      const dialog = await openDialog(over);
+      const dialog = await openDialog(over, page);
       type(dialog, 'By', '3');
       ask(dialog);
       await dialog.findByRole('alert');
@@ -301,6 +302,8 @@ describe('Extend now', () => {
     it('repeats the same request, and makes a new one once something is changed', async () => {
       extend.mockRejectedValue(new APIError('NETWORK_ERROR', 'Failed to fetch'));
       const dialog = await loseTheAnswer();
+      // The error says it already.
+      expect(dialog.queryByText(/^No answer came/)).not.toBeInTheDocument();
       ask(dialog);
       await waitFor(() => expect(extend).toHaveBeenCalledTimes(2));
       expect(extend.mock.calls[1]).toEqual(extend.mock.calls[0]);
@@ -326,7 +329,9 @@ describe('Extend now', () => {
       expect(dialog.getByLabelText('By')).toHaveValue('');
       expect(dialog.getByLabelText('Reason')).toHaveValue('Another course');
       expect(button(dialog)).toBeDisabled();
-      fireEvent.submit(dialog.getByLabelText('By').closest('form') as HTMLFormElement);
+      // The first press after a change sends nothing in any case.
+      for (let press = 0; press < 2; press += 1)
+        fireEvent.submit(dialog.getByLabelText('By').closest('form') as HTMLFormElement);
       expect(extend).toHaveBeenCalledOnce();
       // More of it is another choice.
       type(dialog, 'By', '1');
@@ -367,6 +372,16 @@ describe('Extend now', () => {
       expect(extend.mock.calls[1]).toEqual(extend.mock.calls[0]);
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
       expect(reopen().queryByText(/^No answer came/)).not.toBeInTheDocument();
+    });
+
+    it('forgets the request once the server is on another node, with a lease of its own', async () => {
+      // The page of a Host stays with it through a replacement.
+      close(await loseTheAnswer({}, 'runner-a'));
+      await endMovesTo(ENDS + 9 * DAY, { id: 'resource-b' });
+      const again = reopen();
+      expect(again.getByRole('status')).toBeEmptyDOMElement();
+      expect(again.queryByText(/^No answer came/)).not.toBeInTheDocument();
+      expect(again.getByLabelText('By')).toHaveValue('7');
     });
 
     it('counts from the same moment again where the lease has no known end', async () => {
@@ -534,6 +549,10 @@ describe('Extend now', () => {
         `2d ago by Shared recovery token, until ${dateTime(iso(ENDS + 5 * DAY))} Waiting`,
       );
       expect(dialog.getByLabelText('By')).toHaveValue('');
+      // Seven stays seven days for a reader used to the field.
+      expect(dialog.getByRole('combobox', { name: 'Unit of the extension' })).toHaveTextContent(
+        'days',
+      );
     });
 
     it('shows one that was just granted, and starts with no amount', async () => {
