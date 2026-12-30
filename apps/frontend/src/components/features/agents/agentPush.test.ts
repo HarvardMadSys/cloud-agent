@@ -4,6 +4,8 @@ import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentJobApi, AgentJobUsageApi } from '@/lib/api/agents';
+import { fetchWithAuth, jsonOrThrow } from '@/lib/api/client';
+import { OPENING_READ_LOST_MS, resetOpeningReads } from '@/lib/api/openingReads';
 import { streamAgentChanges, type StreamAgentChangesOptions } from '@/lib/api/agentChanges';
 import { deferred } from '@/test/deferred';
 
@@ -362,18 +364,159 @@ describe('the tab stream', () => {
     act(() => vi.advanceTimersByTime(PUSH_BATCH_MS));
     expect(seen).toEqual([]);
 
+    resetOpeningReads();
     vi.setSystemTime(performance.timeOrigin + 4_000);
     act(() => options.onSync(true, 4_000));
     act(() => vi.advanceTimersByTime(PUSH_BATCH_MS));
     expect(seen.map((change) => change.resync)).toEqual([true]);
 
     // A clock set back shows less too.
+    resetOpeningReads();
     vi.spyOn(performance, 'now').mockReturnValue(5_000);
     vi.setSystemTime(performance.timeOrigin);
     act(() => options.onSync(true, 4_001));
     act(() => vi.advanceTimersByTime(PUSH_BATCH_MS));
     expect(seen).toHaveLength(2);
     vi.mocked(performance.now).mockRestore();
+  });
+
+  describe('when nothing changed since the page was opened', () => {
+    const QUIET = Number.MAX_SAFE_INTEGER;
+    const answer = (status: number) => new Response('{}', { status });
+    const sent = vi.fn<typeof fetch>();
+    beforeEach(() => {
+      sent.mockReset();
+      vi.stubGlobal('fetch', sent);
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    const read = (path: string, signal?: AbortSignal) =>
+      void fetchWithAuth(path, { signal })
+        .then(jsonOrThrow)
+        .catch(() => undefined);
+    const later = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+
+    /** What each listener for changes that may have been missed reads again. */
+    const READS = [
+      '/v1/agent/projects',
+      '/v1/agent/conversations?limit=50&pinned=true',
+      '/v1/agent/notifications/state',
+      '/v1/agent/jobs/ajob_1',
+      '/v1/agent/jobs/ajob_1/usage',
+      '/v1/agent/jobs/ajob_1/thread?anchor=true',
+      '/v1/agent/threads/athr_1/messages',
+      '/v1/agent/threads/athr_1/questions',
+    ];
+
+    it.each(READS)('resyncs once if the read of %s failed before hello', async (path) => {
+      const seen = collect();
+      const { options } = holdStream();
+      sent.mockResolvedValueOnce(answer(500)).mockResolvedValue(answer(200));
+      read(path);
+      read('/v1/agent/projects?other');
+      await later(0);
+      act(() => options.onSync(true, QUIET));
+      await later(2 * OPENING_READ_LOST_MS);
+      expect(seen.map((change) => change.resync)).toEqual([true]);
+    });
+
+    it.each([
+      ['fails', () => Promise.resolve(answer(503))],
+      ['gets no answer', () => Promise.reject(new TypeError('network'))],
+      [
+        'breaks off in its content',
+        () =>
+          Promise.resolve(
+            new Response(
+              new ReadableStream({ start: (body) => body.error(new TypeError('terminated')) }),
+            ),
+          ),
+      ],
+    ])('resyncs once a read under way at hello %s', async (_, outcome) => {
+      const seen = collect();
+      const { options } = holdStream();
+      const held = deferred<void>();
+      sent.mockImplementationOnce(() => held.promise.then(outcome));
+      read('/v1/agent/projects');
+      act(() => options.onSync(true, QUIET));
+      await later(PUSH_BATCH_MS);
+      expect(seen).toEqual([]);
+      held.resolve();
+      await later(2 * OPENING_READ_LOST_MS);
+      expect(seen.map((change) => change.resync)).toEqual([true]);
+    });
+
+    it('leaves a slow read alone, and resyncs for one that hangs', async () => {
+      const seen = collect();
+      const { options } = holdStream();
+      const slow = deferred<Response>();
+      sent.mockReturnValueOnce(slow.promise).mockReturnValueOnce(new Promise(() => undefined));
+      read('/v1/agent/projects');
+      read('/v1/agent/conversations?limit=50');
+      act(() => options.onSync(true, QUIET));
+      await later(OPENING_READ_LOST_MS - 1);
+      slow.resolve(answer(200));
+      await later(0);
+      expect(seen).toEqual([]);
+      await later(1 + PUSH_BATCH_MS);
+      expect(seen.map((change) => change.resync)).toEqual([true]);
+    });
+
+    it('keeps what was read when each read was answered, taken back or made good', async () => {
+      const seen = collect();
+      const { options, unmount } = holdStream();
+      const slow = deferred<Response>();
+      sent
+        .mockResolvedValueOnce(answer(500))
+        .mockResolvedValueOnce(answer(200))
+        .mockResolvedValueOnce(answer(404))
+        .mockResolvedValueOnce(answer(500))
+        .mockReturnValueOnce(slow.promise)
+        .mockImplementationOnce(
+          (_, init) =>
+            new Promise((_resolve, reject) =>
+              init!.signal!.addEventListener('abort', () =>
+                reject(new DOMException('aborted', 'AbortError')),
+              ),
+            ),
+        );
+      read('/v1/agent/projects');
+      await later(0);
+      read('/v1/agent/projects');
+      read('/v1/agent/jobs/ajob_gone');
+      // No resync reads this again.
+      read('/v1/agent/weather');
+      read('/v1/agent/jobs/ajob_1');
+      const left = new AbortController();
+      read('/v1/agent/jobs/ajob_2', left.signal);
+      await later(0);
+      act(() => options.onSync(true, QUIET));
+      left.abort();
+      slow.resolve(answer(200));
+      await later(0);
+      expect(vi.getTimerCount()).toBe(0);
+      await later(2 * OPENING_READ_LOST_MS);
+      expect(seen).toEqual([]);
+      unmount();
+    });
+
+    it('waits for no read once the page is left or was told to read everything', async () => {
+      const seen = collect();
+      const { options, unmount } = holdStream();
+      sent.mockReturnValue(new Promise(() => undefined));
+      read('/v1/agent/projects');
+      act(() => options.onSync(true, QUIET));
+      act(() => options.onSync(true));
+      await later(2 * OPENING_READ_LOST_MS);
+      expect(seen.map((change) => change.resync)).toEqual([true]);
+
+      resetOpeningReads();
+      read('/v1/agent/projects');
+      act(() => options.onSync(true, QUIET));
+      expect(vi.getTimerCount()).toBe(1);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
   it('stays live through a reconnect that says hello within the grace, and resyncs once', () => {

@@ -12,6 +12,7 @@ import type {
   AgentThreadChangeApi,
 } from '@/lib/api/agentChanges';
 import { streamAgentChanges } from '@/lib/api/agentChanges';
+import { dropOpeningReads, endOpening, onOpeningReadLost } from '@/lib/api/openingReads';
 
 import {
   type AccountLink,
@@ -200,10 +201,18 @@ function pageAgeMs(): number {
 /**
  * The stream is up, or changes were missed: everything is read again. Not when nothing changed for
  * the last `quietMs` and the page was opened within them: its first reads are then still right, and
- * later changes are pushed.
+ * later changes are pushed. If one of those reads is lost, everything is read again after all.
  */
 export function receiveSync(quietMs = 0): void {
-  if (pageAgeMs() < quietMs) return;
+  if (endOpening() && pageAgeMs() < quietMs) {
+    onOpeningReadLost(resync);
+    return;
+  }
+  dropOpeningReads();
+  resync();
+}
+
+function resync(): void {
   // Pushes may have been missed, so the next one is compared with nothing.
   shownThreads.clear();
   queue((batch) => {
@@ -271,6 +280,7 @@ export function resetAgentPush(): void {
   latestJobs.clear();
   latestThreads.clear();
   shownThreads.clear();
+  dropOpeningReads();
   setAgentPushLive(false);
 }
 
