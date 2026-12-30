@@ -1,4 +1,3 @@
-import { dateTime, timeTitle } from '@/components/features/admin/dates';
 import { number } from '../shared';
 
 /** One line of "Needs attention": one thing, said once, and the button that leads to it. */
@@ -35,13 +34,8 @@ export function namesOf(names: string[], total = names.length): string {
   return rest > 0 ? `${shown.join(', ')} and ${number(rest)} more` : shown.join(', ');
 }
 
-/** An instant as every hover of the console has it, but once where the reader's time is UTC. */
-export function whenExactly(value: string | null | undefined): string {
-  return [...new Set(timeTitle(value)?.split('\n'))].join('\n');
-}
-
-export const countedOver = ({ since, until }: { since: string; until: string }) =>
-  `from ${dateTime(since)} to ${dateTime(until)}`;
+/** What `timeTitle` or `windowTitle` has, but once where the reader's time is UTC. */
+export const saidOnce = (title: string) => [...new Set(title.split('\n'))].join('\n');
 
 /** One line each while they are few, else one for them all. */
 export function oneOrAll<T>(

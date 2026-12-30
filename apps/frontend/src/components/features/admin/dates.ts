@@ -23,8 +23,11 @@ export function readable(value: string | null | undefined): value is string {
   return Boolean(value) && Number.isFinite(Date.parse(value ?? ''));
 }
 
+const isTime = (at: Date) => Number.isFinite(at.getTime());
+
 /** `23:46`, or `23:46:12`. */
 function clockOf(at: Date, { utc = false, seconds = false } = {}): string {
+  if (!isTime(at)) return ENGLISH.unavailable;
   const clock = utc
     ? [at.getUTCHours(), at.getUTCMinutes(), at.getUTCSeconds()]
     : [at.getHours(), at.getMinutes(), at.getSeconds()];
@@ -45,19 +48,23 @@ const dayOf = (at: Date, back = 0) =>
   new Date(at.getFullYear(), at.getMonth(), at.getDate() - back).getTime();
 
 /**
- * Whether a list says the year of a day: one of another year, six months away or more. In January
- * `28 Dec` can only be the last one.
+ * Whether a list says the year of a day: one six months away or more, before or after today. So no
+ * two days read alike, and `28 Dec` is the one that is near.
  */
 export function saysYear(at: Date, now = Date.now()): boolean {
   const today = new Date(now);
-  if (at.getFullYear() === today.getFullYear()) return false;
-  const away = (months: number) =>
-    new Date(today.getFullYear(), today.getMonth() + months, today.getDate()).getTime();
+  const away = (months: number) => {
+    const [year, month] = [today.getFullYear(), today.getMonth() + months];
+    // Six months from the 31st is the last day of a month that has no 31st.
+    const last = new Date(year, month + 1, 0).getDate();
+    return new Date(year, month, Math.min(today.getDate(), last)).getTime();
+  };
   const day = dayOf(at);
   return day <= away(-6) || day >= away(6);
 }
 
 function dayName(at: Date, year: boolean, locale: Locale = 'en'): string {
+  if (!isTime(at)) return ENGLISH.unavailable;
   if (locale !== 'en')
     return cachedDateTimeFormat(locale, year ? 'list-day-year' : 'list-day', {
       year: year ? 'numeric' : undefined,
@@ -83,7 +90,7 @@ export function fullMoment(value: string, locale?: Locale): string {
 /** A time in its two parts, the day null for today; null for a time that is missing. */
 function parts(value: string | number | null | undefined, now: number, locale: Locale) {
   const at = new Date(value ?? NaN);
-  if (!Number.isFinite(at.getTime())) return null;
+  if (!isTime(at)) return null;
   const today = new Date(now);
   const clock = clockOf(at);
   if (dayOf(at) === dayOf(today)) return { day: null, clock };
@@ -157,11 +164,31 @@ export function utcTime(
   return `${join(utcDayName(value, { locale, year: 'always' }), clock, locale)} UTC`;
 }
 
-/** What hovering a time shows: to the second with its zone, and the same instant in UTC below. */
-export function timeTitle(value: string | null | undefined, locale?: Locale): string | undefined {
-  if (!readable(value)) return undefined;
+/**
+ * What hovering a time shows: to the second with its zone, and the same instant in UTC below.
+ * Nothing where there is no time.
+ */
+export function timeTitle(value: string, locale?: Locale): string;
+export function timeTitle(value: string | null | undefined, locale?: Locale): string | undefined;
+export function timeTitle(value: string | null | undefined, locale?: Locale) {
+  if (value === null || value === undefined) return undefined;
+  if (!readable(value)) return ENGLISH.unavailable;
   const local = dateTime(value, { locale, seconds: true, zone: true });
   return `${local}\n${utcTime(value, { locale, seconds: true })}`;
+}
+
+/** The same for a window, each line from its start to its end. */
+export function windowTitle({
+  since,
+  until,
+}: {
+  since?: string | null;
+  until?: string | null;
+}): string {
+  const ends = [since, until];
+  const local = ends.map((end) => dateTime(end, { seconds: true, zone: true }));
+  const utc = ends.map((end) => utcTime(end, { seconds: true }));
+  return `${local.join(' to ')}\n${utc.join(' to ')}`;
 }
 
 /** `04:46`, in UTC. */
@@ -176,7 +203,6 @@ export function utcDayName(
   { locale, year }: { locale?: Locale; year?: 'always' | 'never' } = {},
 ): string {
   const at = new Date(value ?? NaN);
-  if (!Number.isFinite(at.getTime())) return '—';
   const day = new Date(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
   return dayName(day, year ? year === 'always' : saysYear(day), locale);
 }

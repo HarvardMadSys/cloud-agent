@@ -9,29 +9,44 @@ const SOURCE = join(__dirname, '..');
 const DATES = 'components/features/admin/dates.ts';
 
 /** A date taken apart or formatted, which is how one is written. */
-const BY_HAND =
-  /DateTimeFormat\b|\.toLocale(?:Date|Time)String\(|\.get(?:UTC)?Month\(|\.toISOString\(\)\.slice\(/;
+const BY_HAND = new RegExp(
+  [
+    /DateTimeFormat\b/,
+    /\.get(?:UTC)?(?:Month|Day)\(/,
+    /\.to(?:Locale)?(?:Date|Time)String\(/,
+    /\.to(?:UTC|GMT)String\(/,
+    // A number has it too, but not after `new Date(…)`, without a language or with parts of a date.
+    /\bDate\([^;\n]*\)\s*\.toLocaleString\(/,
+    /\.toLocaleString\((?:\)|undefined|\[\])/,
+    /\.toLocaleString\([^)]*\b(?:dateStyle|timeStyle|weekday|year|month|day|hour|minute|timeZone)\b/,
+    // A part of what the server sends or `toISOString` gives.
+    /(?:\.toISOString\(\)|\b\w+(?:_at|At)\b!?|\b(?:since|until)\b!?)\s*\??\.\s*(?:slice|substr(?:ing)?|split|replace(?:All)?)\(/,
+    /\.(?:slice|substr(?:ing)?)\((?:0, (?:10|16|19)|5, (?:5|10|11|16)|11, (?:5|8|16|19))\)/,
+  ]
+    .map(({ source }) => source)
+    .join('|'),
+  'g',
+);
 
 /** Measurements keeps the seconds, by what `shared` has for it. */
 const FOR_MEASUREMENTS =
   /import \{[^}]*\b(?:dateTime|timeTitle|TimeWithUtc)\b[^}]*\} from '[./]+shared'|\bform: '(?:short|time)'/;
 
-/** Files that write one themselves, and why. */
-const ALLOWED: Record<string, string> = {
-  [DATES]: 'the functions',
+/** How often another file writes one, and why. */
+const ALLOWED: Record<string, [times: number, why: string]> = {
   // What a date field of the browser holds, which the browser writes in its own form.
-  'app/(agents)/admin/audit/filters.ts': 'the days of the filter',
-  'app/(agents)/admin/models/connectionForm.ts': 'the days asked for',
-  'app/(agents)/admin/servers/[id]/extension.ts': 'the end of a lease',
-  'app/(agents)/admin/usage/present.ts': 'the days asked for',
-  'app/(agents)/admin/users/announcements/message.ts': 'when a mail goes out',
+  'app/(agents)/admin/audit/filters.ts': [1, 'the days of the filter'],
+  'app/(agents)/admin/models/connectionForm.ts': [1, 'the days asked for'],
+  'app/(agents)/admin/servers/[id]/extension.ts': [1, 'the end of a lease'],
+  'app/(agents)/admin/usage/present.ts': [1, 'the days asked for'],
+  'app/(agents)/admin/users/announcements/message.ts': [1, 'when a mail goes out'],
   // In the name of a file.
-  'app/(agents)/admin/audit/exportRows.ts': 'the export',
-  'app/(agents)/admin/usage/rows.ts': 'the export',
+  'app/(agents)/admin/audit/exportRows.ts': [1, 'the export'],
+  'app/(agents)/admin/usage/rows.ts': [1, 'the export'],
   // Not for a reader.
-  'app/(agents)/admin/overview/security.ts': 'a day in a link',
-  'app/(agents)/admin/security/SignInRecords.tsx': 'the start of a day, to compare with',
-  'app/(agents)/admin/usage/chartDays.ts': 'the day of the read, to compare with',
+  'app/(agents)/admin/overview/security.ts': [1, 'a day in a link'],
+  'app/(agents)/admin/security/SignInRecords.tsx': [1, 'the start of a day, to compare with'],
+  'app/(agents)/admin/usage/chartDays.ts': [1, 'the day of the read, to compare with'],
 };
 
 function sources(folder: string): string[] {
@@ -47,54 +62,71 @@ describe('dates in the admin pages', () => {
   const files = ['app/(agents)/admin', 'components/features/admin']
     .flatMap((folder) => sources(join(SOURCE, folder)))
     .map((path) => ({ name: relative(SOURCE, path), source: readFileSync(path, 'utf8') }));
-  const having = (pattern: RegExp) =>
-    files.filter(({ source }) => pattern.test(source)).map(({ name }) => name);
+  const written = (source: string) => source.match(BY_HAND) ?? [];
 
   it('are written by one module', () => {
-    const written = having(BY_HAND);
-    expect(
-      written.filter((name) => !(name in ALLOWED)),
-      `use ${DATES}`,
-    ).toEqual([]);
+    const others = files
+      .filter(({ name }) => name !== DATES)
+      .map(({ name, source }) => [name, written(source).length] as const)
+      .filter(([, times]) => times > 0);
+    const allowed = Object.entries(ALLOWED).map(([name, [times]]) => [name, times]);
     // An exception that is no longer one goes.
-    expect(written).toEqual(expect.arrayContaining(Object.keys(ALLOWED)));
+    expect(Object.fromEntries(others), `use ${DATES}`).toEqual(Object.fromEntries(allowed));
   });
 
   it('have seconds by default only in Measurements', () => {
+    const having = files
+      .filter(({ source }) => FOR_MEASUREMENTS.test(source))
+      .map(({ name }) => name);
     expect(
-      having(FOR_MEASUREMENTS).filter((name) => !name.includes('admin/measurements/')),
+      having.filter((name) => !name.includes('admin/measurements/')),
       `use ${DATES} and admin/Time`,
     ).toEqual([]);
   });
 
-  it.each<[string, RegExp, string[]]>([
-    [
-      'a date written by hand',
-      BY_HAND,
-      [
-        "new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' })",
-        "cachedDateTimeFormat(locale, 'day', { month: 'short' })",
-        "at.toLocaleDateString('en-US')",
-        '`${at.getDate()} ${MONTHS[at.getMonth()]}`',
-        'new Date(value).toISOString().slice(0, 10)',
-      ],
-    ],
-    [
-      'what is for Measurements',
-      FOR_MEASUREMENTS,
-      [
-        "import { ago, dateTime } from '../shared';",
-        "import {\n  number,\n  TimeWithUtc,\n} from '../../shared';",
-        "dateTime(value, { form: 'short' })",
-      ],
-    ],
-  ])('finds %s', (_kind, pattern, lines) => {
-    expect(lines.filter((line) => !pattern.test(line))).toEqual([]);
+  it.each([
+    "new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' })",
+    "cachedDateTimeFormat(locale, 'day', { month: 'short' })",
+    "at.toLocaleDateString('en-US')",
+    "new Date(value).toLocaleString('en-US')",
+    'at.toLocaleString()',
+    "at.toLocaleString('en-US', { dateStyle: 'medium' })",
+    "at.toLocaleString(locale, {\n  day: 'numeric',\n})",
+    'at.toDateString()',
+    'at.toTimeString()',
+    'new Date(value).toUTCString()',
+    '`${at.getDate()} ${MONTHS[at.getMonth()]}`',
+    'WEEKDAYS[at.getDay()]',
+    'new Date(value).toISOString().slice(0, 10)',
+    'at.toISOString().substring(0, 10)',
+    "at.toISOString().replace('T', ' ')",
+    "at.toISOString().split('T')[0]",
+    'run.created_at.slice(0, 10)',
+    'run.stopped_at?.slice(0, 7)',
+    'value.slice(0, 10)',
+  ])('finds %s', (line) => {
+    expect(written(line)).toHaveLength(1);
   });
 
-  it('leaves other text alone', () => {
-    expect(BY_HAND.test("count.toLocaleString('en-US')")).toBe(false);
-    expect(BY_HAND.test('since: new Date(now).toISOString(),')).toBe(false);
+  it.each([
+    "import { ago, dateTime } from '../shared';",
+    "import {\n  number,\n  TimeWithUtc,\n} from '../../shared';",
+    "dateTime(value, { form: 'short' })",
+  ])('finds what is for Measurements in %s', (line) => {
+    expect(FOR_MEASUREMENTS.test(line)).toBe(true);
+  });
+
+  it.each([
+    "count.toLocaleString('en-US')",
+    "result.elapsed_ms.toLocaleString('en-US', { maximumFractionDigits: 1 })",
+    'since: new Date(now).toISOString(),',
+    'const short = (sha: string) => sha.slice(0, 7);',
+    'names.slice(0, NAMED)',
+  ])('leaves %s alone', (line) => {
+    expect(written(line)).toEqual([]);
+  });
+
+  it('leaves other imports from shared alone', () => {
     expect(FOR_MEASUREMENTS.test("import { Time } from '../shared';")).toBe(false);
   });
 });

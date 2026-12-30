@@ -1,4 +1,4 @@
-import { dateTime, utcDayName, utcTime } from '@/components/features/admin/dates';
+import { utcDayName, windowTitle } from '@/components/features/admin/dates';
 import { Select } from '@/components/ui/Select';
 
 /** The periods that end now, by their length in days. */
@@ -22,14 +22,6 @@ export function windowDays({ since, until }: PeriodWindow): string {
     utcDayName(day),
   );
   return first === last ? first : `${first} to ${last}`;
-}
-
-/** The ends of a window as `timeTitle` has a time, local and then UTC. */
-function windowEnds({ since, until }: PeriodWindow): string {
-  const ends = [since, until];
-  const local = ends.map((end) => dateTime(end, { seconds: true, zone: true }));
-  const utc = ends.map((end) => utcTime(end, { seconds: true }));
-  return `${local.join(' to ')}\n${utc.join(' to ')}`;
 }
 
 /** `in the last 7 days`, or `from 20 Dec to 26 Dec`, inside a sentence. */
@@ -60,7 +52,7 @@ export function Period({
   return (
     <Select
       aria-label="Period"
-      title={linked ? windowEnds(window) : title}
+      title={linked ? windowTitle(window) : title}
       value={linked ? 'linked' : String(days)}
       onValueChange={(next) => {
         if (next !== 'linked') onChange(Number(next));

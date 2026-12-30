@@ -13,6 +13,7 @@ import {
   utcClock,
   utcDayName,
   utcTime,
+  windowTitle,
 } from './dates';
 
 describe('the time of a row, in New York', () => {
@@ -64,11 +65,11 @@ describe('the time of a row, in New York', () => {
   });
 
   it.each([
-    // The same year, however long ago.
-    ['2026-12-28', '2026-01-02T05:00:00Z', '2 Jan'],
-    ['2026-12-28', '2025-11-01T04:00:00Z', '1 Nov 2025'],
-    // Another year, just less than six months before, and six months before.
     ['2027-01-05', '2026-12-29T04:59:00Z', '28 Dec'],
+    ['2026-12-28', '2025-11-01T04:00:00Z', '1 Nov 2025'],
+    // Just less than six months before, and six months before, in the same year or another.
+    ['2026-12-28', '2026-06-29T04:00:00Z', '29 Jun'],
+    ['2026-12-28', '2026-06-29T03:59:00Z', '28 Jun 2026'],
     ['2027-01-05', '2026-07-06T04:00:00Z', '6 Jul'],
     ['2027-01-05', '2026-07-06T03:59:00Z', '5 Jul 2026'],
     // And after, such as the end of a lease.
@@ -80,6 +81,21 @@ describe('the time of a row, in New York', () => {
     expect(listDay(new Date(value), noon)).toBe(words);
     expect(listTime(value, noon)).toMatch(new RegExp(`^${words}, `));
     expect(clockTime(value, noon)).toMatch(new RegExp(`^${words}, `));
+  });
+
+  it('names no two days alike without their year', () => {
+    // Four years have a 29 February, and each day that a shorter month does not have.
+    for (let today = new Date(2026, 0, 1, 12); today.getFullYear() < 2030; ) {
+      const names = Array.from({ length: 401 }, (_, day) =>
+        listDay(
+          new Date(today.getFullYear(), today.getMonth(), today.getDate() + day - 200),
+          +today,
+        ),
+      ).filter((name) => !/ \d{4}$/.test(name));
+      expect(new Set(names).size, today.toISOString()).toBe(names.length);
+      expect(names.length, today.toISOString()).toBeGreaterThan(360);
+      today = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1, 12);
+    }
   });
 
   it('is in full where it is a fact or on hover, also last week', () => {
@@ -124,7 +140,31 @@ describe('a moment', () => {
   it('has its zone and UTC on hover, to the second', () => {
     expect(timeTitle(moment)).toBe('28 Dec 2026, 23:46:12 EST\n29 Dec 2026, 04:46:12 UTC');
     expect(timeTitle('2026-09-28T12:00:00Z')).toMatch(/^28 Sep 2026, 08:00:00 EDT\n/);
-    expect(timeTitle('not a time')).toBeUndefined();
+  });
+
+  it('has both ends of a window on hover', () => {
+    expect(windowTitle({ since: '2026-07-01T04:00:00Z', until: moment })).toBe(
+      '1 Jul 2026, 00:00:00 EDT to 28 Dec 2026, 23:46:12 EST\n' +
+        '1 Jul 2026, 04:00:00 UTC to 29 Dec 2026, 04:46:12 UTC',
+    );
+  });
+
+  it.each(['en', 'zh-CN'] as const)('that nobody can read is said so, in %s', (locale) => {
+    const broken = 'not a time';
+    const at = new Date(broken);
+    const said = [
+      dateTime(broken, { locale }),
+      utcTime(broken, { locale }),
+      timeTitle(broken, locale),
+      fullMoment(broken, locale),
+      fullDay(at, locale),
+      listDay(at, undefined, locale),
+      utcDayName(broken, { locale }),
+      utcClock(broken),
+    ];
+    expect(new Set(said)).toEqual(new Set(['Unavailable']));
+    // Nothing to hover where there is no time at all.
+    expect(timeTitle(null, locale)).toBeUndefined();
   });
 
   it('formats a list with one formatter, not one per row', () => {
@@ -158,7 +198,7 @@ describe('a moment', () => {
 describe('a UTC day', () => {
   inTimeZone('America/New_York');
 
-  it('is that of UTC, with its year only when that is another one and far', () => {
+  it('is that of UTC, with its year only when it is far', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-30T12:00:00Z') });
     onTestFinished(() => void vi.useRealTimers());
     expect(utcDayName('2026-09-23')).toBe('23 Sep');
@@ -170,6 +210,5 @@ describe('a UTC day', () => {
     expect(utcDayName('2026-09-23', { year: 'always' })).toBe('23 Sep 2026');
     expect(utcDayName('2026-09-23', { locale: 'zh-CN' })).toBe('9月23日');
     expect(utcDayName('2025-09-23', { locale: 'zh-CN' })).toBe('2025年9月23日');
-    expect(utcDayName('soon')).toBe('—');
   });
 });

@@ -412,6 +412,9 @@ describe('the admin Overview', () => {
     expect(unknown).toHaveTextContent('Unknown user1 turn—');
     fireEvent.click(within(users).getByRole('button', { name: 'About Most active users' }));
     expect(await screen.findByText(/Not final: 2 turns queued or running/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/^14 Dec 2026, 12:00:00 UTC to 21 Dec 2026, 12:00:00 UTC$/),
+    ).toBeVisible();
   });
 
   it('lists the leases that end first on one axis, each opening its server', async () => {
