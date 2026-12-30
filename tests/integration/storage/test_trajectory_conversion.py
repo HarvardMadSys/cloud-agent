@@ -8,8 +8,10 @@ from typing import Any
 
 import pytest
 from tests.integration.storage.test_recorded_events import NOON, TURNS, _events, _fence, _log
+from tests.support.agent_jobs import claim_job, create_job
 
 from cloud_agent.domain.execution import ReportedEvent
+from cloud_agent.domain.record_uploads import RecordUpload
 from cloud_agent.schemas.resources import WorkerResourcesRequest
 from cloud_agent.storage._sql import events as events_sql, trajectory
 from cloud_agent.storage._sql.trajectory_events import record_end
@@ -126,6 +128,29 @@ async def test_a_log_of_an_earlier_release_is_made_again_and_stays_until_then(
     ]
     assert (await _log(job_pool, fence["attempt_id"]))[1] == made[1]
     assert (await _settle(job_store)).attempts == 0
+
+
+async def test_a_log_that_a_host_wrote_is_never_made_again(job_store, job_pool) -> None:
+    """It is the only copy, whatever else is stored of the turn."""
+    await create_job(job_store)
+    claim = await claim_job(job_store, worker_id="w1", lease_ttl_seconds=600, writes_records=True)
+    said = Open(no=1, kind="text", at=NOON, state="done", output="Hello.")
+    await job_store.attempt_commands.store_upload(
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        upload=RecordUpload(number=1, records=(said,)),
+    )
+    await _end(job_pool)
+    await job_pool.execute("DELETE FROM agent_attempt_totals")
+    await job_pool.execute(
+        "INSERT INTO agent_job_events (job_id, attempt_id, seq, event_type) VALUES ($1, $2, 1, 'x')",
+        claim["id"],
+        claim["attempt_id"],
+    )
+    written = await _log(job_pool, claim["attempt_id"])
+
+    assert (await _settle(job_store)).attempts == 0
+    assert await _log(job_pool, claim["attempt_id"]) == written
 
 
 async def test_a_long_turn_is_summed_up_once(job_store, job_pool, monkeypatch) -> None:
