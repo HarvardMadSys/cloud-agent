@@ -768,6 +768,7 @@ async def test_automatic_setup_readiness_is_awaited_and_not_audited(compute_api)
             mode="json", exclude={"request_id"}
         ),
         "pending_request_id": "automatic-setup-once",
+        "finished_request_ids": ["an-earlier-setup"],
     }
     service = SimpleNamespace(read_status=AsyncMock(return_value=status), create=AsyncMock())
     app.state.services.compute_commands.automatic_setup = service

@@ -253,20 +253,24 @@ class AutomaticComputeSetup:
             }
             return status
         defaults = {key: value for key, value in request.items() if key != "request_id"}
-        status["defaults"] = defaults
-        status["pending_request_id"] = None
+        request_id = request.get("request_id")
+        slots = [
+            row["configuration"].get("automatic_setup", {})
+            for row in await self.repository.list_deployment_profiles()
+        ]
+        # The slots of a run become ready together, so one of them tells that it finished.
+        finished = {slot["request_id"] for slot in slots if slot.get("ready")}
+        pending = None
         # A finished setup stays finished when one of its slots is removed later.
-        if saved.get("source_commit") == status["deployment_sha"] and not saved.get("completed"):
-            request_id = request.get("request_id")
-            rows = [
-                row
-                for row in await self.repository.list_deployment_profiles()
-                if row["configuration"].get("automatic_setup", {}).get("request_id") == request_id
-            ]
-            if len(rows) != defaults.get("slots") or not all(
-                row["configuration"]["automatic_setup"].get("ready") for row in rows
-            ):
-                status["pending_request_id"] = request_id
+        if saved.get("completed"):
+            finished.add(request_id)
+        elif saved.get("source_commit") == status["deployment_sha"]:
+            own = [slot for slot in slots if slot.get("request_id") == request_id]
+            if len(own) != defaults.get("slots") or not all(slot.get("ready") for slot in own):
+                pending = request_id
+        status["defaults"] = defaults
+        status["pending_request_id"] = pending
+        status["finished_request_ids"] = sorted(finished - {pending})
         return status
 
     async def _connection(self, machine: SetupMachine) -> SshConnection:

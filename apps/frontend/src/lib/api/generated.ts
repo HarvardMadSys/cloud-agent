@@ -2643,14 +2643,15 @@ export interface ApiSchemas {
   /**
    * Whether automatic server setup can run, and the inputs of one already asked for.
    *
-   * ``machine_defaults`` is sent before any setup was asked for; ``defaults`` and
-   * ``pending_request_id`` after.
+   * ``machine_defaults`` is sent before any setup was asked for; ``defaults``,
+   * ``pending_request_id`` and ``finished_request_ids`` after.
    */
   ComputeAutomaticSetupStatus: {
     available: boolean;
     blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
     defaults?: Record<string, unknown>;
     deployment_sha: string | null;
+    finished_request_ids?: string[];
     machine_defaults?: ApiSchemas['ComputeAutomaticSetupMachineDefaults'];
     pending_request_id?: string | null;
     /** Raised by one with each change of a provider's defaults, the SSH key or the Server setup values. */

@@ -185,8 +185,8 @@ class ComputeAutomaticSetupMachineDefaults(BaseModel):
 class ComputeAutomaticSetupStatus(BaseModel):
     """Whether automatic server setup can run, and the inputs of one already asked for.
 
-    ``machine_defaults`` is sent before any setup was asked for; ``defaults`` and
-    ``pending_request_id`` after.
+    ``machine_defaults`` is sent before any setup was asked for; ``defaults``,
+    ``pending_request_id`` and ``finished_request_ids`` after.
     """
 
     revision: ComputeDefaultsRevision
@@ -196,6 +196,8 @@ class ComputeAutomaticSetupStatus(BaseModel):
     machine_defaults: ComputeAutomaticSetupMachineDefaults | Omitted = None
     defaults: dict[str, Any] | Omitted = None
     pending_request_id: str | None = None
+    #: The runs known to have finished: the last one, and every one that still has a setup.
+    finished_request_ids: list[str] | Omitted = None
 
 
 class ComputeAutomaticSetupResponse(BaseModel):
