@@ -69,26 +69,22 @@ def test_there_are_examples() -> None:
     assert len(EXAMPLES) >= 7
 
 
-@pytest.mark.parametrize("path", EXAMPLES, ids=lambda path: path.stem)
-def test_a_record_reads_back_as_it_was_written(path: Path) -> None:
-    for value in json.loads(path.read_text())["records"]:
-        record = read_record(value)
-        assert read_record(json.loads(json.dumps(write_record(record)))) == record
+def test_a_record_reads_back_as_it_was_written() -> None:
+    values = [value for path in EXAMPLES for value in json.loads(path.read_text())["records"]]
+    records = [read_record(value) for value in values]
+    assert [read_record(json.loads(json.dumps(write_record(r)))) for r in records] == records
 
 
-@pytest.mark.parametrize(
-    "record",
-    [
+def test_empty_and_zero_are_not_nothing() -> None:
+    records = [
         Open(no=3, kind="tool", at=NOON, input={}, facts={"exit_code": 0}),
         Open(no=3, kind="event", state="done", duration_ms=0, output=""),
         Open(no=-1, kind="event", name="sandbox_incident", state="done"),
         Grow(no=3, text=""),
         Note(no=0, window=Window(NOON, 0)),
         End(no=3, output=False),
-    ],
-)
-def test_empty_and_zero_are_not_nothing(record: Any) -> None:
-    assert read_record(write_record(record)) == record
+    ]
+    assert [read_record(write_record(record)) for record in records] == records
 
 
 @pytest.mark.parametrize(

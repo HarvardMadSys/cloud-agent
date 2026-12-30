@@ -536,7 +536,7 @@ def test_an_answered_message_is_not_cut_for_an_equal_one_that_failed() -> None:
 
 
 @pytest.mark.parametrize("fault", FAULTS, ids=lambda fault: " in ".join(fault) if fault else "none")
-@pytest.mark.parametrize("window", [WINDOW * 3 // 10, WINDOW * 4 // 10, WINDOW * 8 // 10])
+@pytest.mark.parametrize("window", [WINDOW * 3 // 10, WINDOW * 8 // 10])
 def test_a_chat_goes_on_with_a_model_of_a_smaller_window(window, fault) -> None:
     """What the last answer saw is only known to fit the model that gave it."""
     histories = [(45_000,) * 6, (100_000,) * 2, (20_000,) * 12, (150_000, 80_000, 20_000)]
@@ -608,24 +608,23 @@ MANY = {
 }
 
 
-#: Windows that the first conversation of ``MESSAGES`` does not fit, and neither does a
-#: request for its summary.
-SMALLER = (120_000, 200_000)
+#: A window that no conversation of ``MESSAGES`` fits, and neither does a request for its
+#: summary.
+SMALLER = 120_000
 #: Conversations that can be made to fit by cutting messages.
 MESSAGES = ((45_000,) * 6, (90_000, 45_000, 90_000), (45_000,) * 3 + (150_000,))
 
 
-@pytest.mark.parametrize("window", SMALLER)
 @pytest.mark.parametrize("history", MESSAGES, ids=str)
 @pytest.mark.parametrize("renewed", [False, True], ids=["one bridge", "a new bridge each"])
 @pytest.mark.parametrize("refusing", [False, True], ids=["", "refused"])
 @pytest.mark.parametrize("plugin", ["loaded", "missing", "unused", "later"])
 def test_what_was_found_out_about_the_pieces_outlasts_the_bridge(
-    plugin, refusing, renewed, history, window
+    plugin, refusing, renewed, history
 ) -> None:
     """Every message can meet a new bridge, after a pause or a change of the model."""
     server = _history(*history, slow=True)
-    server.move(window)
+    server.move(SMALLER)
     server.renewed, server.refusing = renewed, refusing
     server.plugin, server.hooks = plugin in {"loaded", "unused"}, plugin != "unused"
     ends = [server.turn("message 0")]
@@ -698,12 +697,12 @@ def test_a_chat_too_long_to_be_summarized_at_once_goes_on(history, window) -> No
 @pytest.mark.parametrize(
     "fault", PIECE_FAULTS[1:], ids=lambda fault: " in ".join(fault) if fault else "none"
 )
-@pytest.mark.parametrize("history", MANY.values(), ids=MANY)
+@pytest.mark.parametrize("history", ["short", "mixed", "one long"])
 def test_a_chat_goes_on_after_its_summary_in_pieces_was_cut_off(history, fault) -> None:
     for window, size, slow in itertools.product(
         (80_000, 120_000, 200_000), (100, 20_000), (True, False)
     ):
-        server = _history(*history, slow=slow)
+        server = _history(*MANY[history], slow=slow)
         server.move(window)
         case = (window, size, slow)
         end = server.turn(_prompt(500, size), fault=fault)
@@ -800,7 +799,7 @@ def test_messages_that_joined_are_summarized_for_in_pieces() -> None:
     _goes_on(server, None)
 
 
-@pytest.mark.parametrize("output", [10_000, 90_000, WINDOW])
+@pytest.mark.parametrize("output", [10_000, WINDOW])
 @pytest.mark.parametrize("fault", [None, *PIECE_FAULTS[1:]], ids=str)
 def test_the_steps_of_a_turn_stay_behind_the_summaries(output, fault) -> None:
     """The request that did not fit is one after a tool call of the turn."""

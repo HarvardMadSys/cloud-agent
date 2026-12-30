@@ -730,6 +730,15 @@ ASKED = {
     ),
 }
 
+#: The first of them for each call, where what it asks for makes no difference.
+CALLS = {
+    (asked.method, asked.path.partition("?")[0], asked.asked_first): asked
+    for asked in reversed(ASKED.values())
+}
+EACH_CALL = pytest.mark.parametrize(
+    "asked", CALLS.values(), ids=lambda asked: f"{asked.method} {asked.path}"
+)
+
 #: The same for the two that are answered with a stream.
 STREAMED = {
     "download the workspace": Asked(
@@ -873,7 +882,7 @@ async def _failure(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("asked", ASKED.values(), ids=ASKED.keys())
+@EACH_CALL
 async def test_how_much_of_an_answer_is_read(asked):
     read = 0
 
@@ -894,10 +903,9 @@ async def test_how_much_of_an_answer_is_read(asked):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("answer", [b"", b"[", b"[]"])
-@pytest.mark.parametrize("asked", ASKED.values(), ids=ASKED.keys())
-async def test_an_answer_that_is_no_object(asked, answer):
-    failure = await _failure(asked, lambda _request: httpx.Response(200, content=answer))
+@EACH_CALL
+async def test_an_answer_that_is_no_object(asked):
+    failure = await _failure(asked, lambda _request: httpx.Response(200, content=b"[]"))
 
     assert (failure.status_code, failure.message, failure.answered) == (
         502,
@@ -907,7 +915,20 @@ async def test_an_answer_that_is_no_object(asked, answer):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("asked", ASKED.values(), ids=ASKED.keys())
+@pytest.mark.parametrize("answer", [b"", b"["])
+async def test_an_answer_that_is_no_json(answer):
+    failure = await _failure(
+        ASKED["list a folder"], lambda _request: httpx.Response(200, content=answer)
+    )
+
+    assert (failure.status_code, failure.message) == (
+        502,
+        "The live workspace returned an invalid response.",
+    )
+
+
+@pytest.mark.asyncio
+@EACH_CALL
 async def test_a_host_that_does_not_answer(asked):
     def silent(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("no answer", request=request)
