@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import type { AgentRunnerHost } from '@/lib/api/admin';
 import * as api from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 import { typeServerName } from '@/test/compute';
@@ -11,18 +12,21 @@ import { expectReady } from '@/test/heldRequest';
 import { catalog, cloudLabSshKey, connections, operation } from '../../hosts/computeTestFixtures';
 import { answerPool, host, managed, mocked, pool, resetCalls } from '../poolTestFixtures';
 import { chooseAction, openServer, serverShown } from './serverPageTestFixtures';
+import { answerSettings } from './serverSettingsTestFixtures';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
-const toast = vi.hoisted(() => ({ success: vi.fn() }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), remove: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
-vi.mock('@/components/providers', () => ({
+vi.mock('@/components/providers', async (original) => ({
+  ...(await original<typeof import('@/components/providers')>()),
   useAuth: () => ({ state: { user: { id: 'admin' } } }),
 }));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
 }));
 vi.mock('@/lib/api/admin', { spy: true });
+vi.mock('@/lib/api/adminConfiguration', { spy: true });
 vi.mock('@/lib/api/compute', { spy: true });
 
 const NAME = 'CloudLab experiment';
@@ -41,7 +45,7 @@ beforeEach(() => {
     vi.mocked(change).mockReset().mockRejectedValue(new Error('This test answers no such request'));
   vi.mocked(api.getComputeProviders).mockResolvedValue(catalog);
   vi.mocked(api.getComputeConnections).mockResolvedValue({ connections });
-  answerPool(pool([host()]), [managed()]);
+  answerSettings({ hosts: [host() as unknown as AgentRunnerHost], allocations: [managed()] });
 });
 afterEach(cleanup);
 
@@ -101,6 +105,15 @@ describe('a managed server', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Release server' }));
     const dialog = within(screen.getByRole('dialog', { name: `Release ${NAME}?` }));
     expect(dialog.getByText('Cloud Agent stops using it.', { exact: false })).toBeInTheDocument();
+  });
+
+  it('says on Settings that no agent reports, where the providers cannot be read either', async () => {
+    vi.mocked(api.getComputeProviders).mockRejectedValue(new Error('Gateway down'));
+    answerPool(pool([]), [managed()]);
+    openServer('resource-a', 'settings');
+    await serverShown(NAME);
+    const said = screen.getAllByText('No agent reports from this server.');
+    expect(said.filter((one) => !one.closest('[hidden]'))).toHaveLength(1);
   });
 
   it('confirms permanent cleanup of a pending server, then leaves for the list', async () => {

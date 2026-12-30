@@ -200,8 +200,6 @@ export const mocked = {
   undrain: call(admin.undrainAgentRunnerHost),
   forget: call(admin.forgetAgentRunnerHost),
   remove: call(admin.removeAgentRunnerHost),
-  slots: call(admin.setAgentRunnerHostSlots),
-  serverSettings: call(admin.setAgentRunnerHostSettings),
 };
 
 /** Reads `answer` as the pool from now on, on the servers the inventory then lists. */

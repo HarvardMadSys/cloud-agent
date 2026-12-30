@@ -10,7 +10,6 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/hosts/HostSettings.tsx",
         "src/components/features/agents/conversation/NativeQuestionPrompt.tsx",
         "src/components/features/agents/conversation/useNativeQuestions.ts"
       ],

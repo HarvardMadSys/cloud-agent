@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 
 import { BackLink } from '@/components/ui/BackLink';
@@ -24,7 +24,7 @@ import { useRunnerPool, type RunnerPool } from '../../hosts/useRunnerPool';
 import { useServerInventory, type ServerInventory } from '../../hosts/useServerInventory';
 import { GroupOutline, Outlined } from '../../outlines';
 import { ReadNotice } from '../../ReadNotice';
-import { SERVERS_HREF, serverHref, type ServerTab } from '../../serverName';
+import { SERVER_TABS, SERVERS_HREF, serverHref, type ServerTab } from '../../serverName';
 import { AdminRequired } from '../../shared';
 import { HistoryTab } from './HistoryTab';
 import { LeaseTab } from './LeaseTab';
@@ -33,6 +33,7 @@ import { findServer, namesOf, serverNodes, withPool, type OneServer } from './on
 import { OverviewTab } from './OverviewTab';
 import { ServerDialogs, type ServerDialog } from './ServerDialogs';
 import { ServerHead } from './ServerHead';
+import { ServerValues } from './ServerValues';
 import { SettingsTab } from './SettingsTab';
 
 /** Whether the server's lease can be changed, and so has a tab. */
@@ -45,11 +46,17 @@ function hasLease(allocation: ComputeAllocation | null): boolean {
 /** The server that the address names, or that it named when the page last showed it. */
 function useServer(id: string, pool: RunnerPool, inventory: ServerInventory): OneServer | null {
   const before = useRef<OneServer | null>(null);
-  const servers = withPool(inventory.inventory, pool.hosts);
+  const { hosts } = pool;
+  const { inventory: read } = inventory;
   const groups = pool.pool === null ? undefined : pool.servers;
-  let server: OneServer | null = null;
-  for (const name of namesOf(id, before.current, pool.hosts))
-    server ??= findServer(name, servers, groups);
+  // The same object until something is read, for what is worked out from it.
+  const server = useMemo(() => {
+    const servers = withPool(read, hosts);
+    let found: OneServer | null = null;
+    for (const name of namesOf(id, before.current, hosts))
+      found ??= findServer(name, servers, groups);
+    return found;
+  }, [id, read, hosts, groups]);
   useEffect(() => {
     before.current = server ?? before.current;
   });
@@ -197,16 +204,20 @@ function FoundServer({
   useEffect(() => {
     if (address !== id) window.history.replaceState(null, '', serverHref(address, tab));
   }, [address, id, tab]);
-  const nodes = serverNodes(server, pool.hosts, pool.executionProfile);
+  const { hosts, executionProfile } = pool;
+  const nodes = useMemo(
+    () => serverNodes(server, hosts, executionProfile),
+    [server, hosts, executionProfile],
+  );
   // The machine picked here, else the one the address names by a host on it.
   const node =
     nodes.find((item) => item.name === picked) ??
     nodes.find((item) => item.members.some((member) => member.host === id)) ??
     nodes[0];
   const lease = hasLease(allocation);
-  const tabs = (['overview', 'settings', 'lease', 'history'] as const).filter(
-    (item) => item !== 'lease' || lease,
-  );
+  const tabs = SERVER_TABS.filter((item) => item !== 'lease' || lease);
+  const linkTo = (place: string, item: ServerTab) =>
+    `${window.location.origin}${serverHref(place, item)}`;
 
   /** Shows an operation this page has started, or that was asked for. */
   const follow = (operation: ComputeOperation) => {
@@ -225,7 +236,16 @@ function FoundServer({
   );
 
   return (
-    <>
+    <ServerValues
+      server={server}
+      nodes={nodes}
+      node={node}
+      onNode={setPicked}
+      address={address}
+      tab={tab}
+      pool={pool}
+      inventory={inventory}
+    >
       <ServerHead
         back={BACK}
         server={server}
@@ -266,12 +286,13 @@ function FoundServer({
       <TabPanel shown={tab === 'settings'}>
         {nodeBar}
         <SettingsTab
+          shown={tab === 'settings'}
           server={server}
-          nodes={nodes}
           node={node}
+          // Of several machines, the address by its host leads to this one.
+          address={linkTo(nodes.length > 1 && node ? node.host.host : address, 'settings')}
           pool={pool}
           inventory={inventory}
-          actions={actions}
         />
       </TabPanel>
       <TabPanel shown={tab === 'lease'}>
@@ -314,7 +335,7 @@ function FoundServer({
         }}
         onGone={() => router.replace(SERVERS_HREF)}
       />
-    </>
+    </ServerValues>
   );
 }
 
