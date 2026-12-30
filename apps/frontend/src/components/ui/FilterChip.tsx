@@ -18,9 +18,9 @@ const SIZES = {
 };
 
 /**
- * One filter of a list, pressed while it applies. It has no fill until then, and its words keep one
- * weight, so it keeps its width. The hairline tells the pressed one from a hovered one, and
- * `ui-segment` marks it in forced colours, which draw neither.
+ * One filter of a list, pressed while it applies. It has no fill until then, under the pointer
+ * either, or one that was just turned off would still look on. Its words keep one weight, so it
+ * keeps its width. `ui-segment` marks the pressed one in forced colours, which draw no fill.
  */
 export function FilterChip({
   pressed,
@@ -44,7 +44,7 @@ export function FilterChip({
       {...button}
       type="button"
       aria-pressed={pressed}
-      className={`ui-segment ui-focus-ring ui-press-wide inline-flex items-center whitespace-nowrap font-medium ready:hover:bg-surface-hover ready:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 ${SIZES[size]} ${
+      className={`ui-segment ui-focus-ring ui-press-wide inline-flex items-center whitespace-nowrap font-medium ready:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 ${SIZES[size]} ${
         pressed
           ? 'bg-surface-hover text-foreground ring-1 ring-inset ring-border'
           : 'text-secondary'

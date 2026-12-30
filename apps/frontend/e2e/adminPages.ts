@@ -660,6 +660,11 @@ const READS = {
   accounts: ['**/api/v1/admin/accounts?*', accounts],
   administrators: ['**/api/v1/admin/accounts?*admin=true*', administrators],
   listed: ['**/api/v1/admin/accounts/listed-administrators', listedAdministrators],
+  /** Whom the search of the console finds. */
+  found: [
+    '**/api/v1/admin/accounts/lookup?q=*',
+    (size: Size) => ({ accounts: accounts(size).accounts.slice(0, 6) }),
+  ],
   overview: [`${ADMIN}/overview`, overview],
   week: [`${ADMIN}/usage?*`, week],
   audit: [`${ADMIN}/audit-log*`, auditLog],
@@ -785,6 +790,35 @@ export async function heldAdministrator(
       await Promise.all(held.get(read)!);
     },
   };
+}
+
+const COMPUTE_DEFAULTS = {
+  cloudlab: {
+    project: 'example-lab',
+    duration: 24,
+    node_types: ['xl170'],
+    profile_project: 'example-lab',
+    profile_name: 'agent-server',
+    node_type_binding: 'phystype',
+    ssh_username: 'operator',
+  },
+  chameleon: {
+    duration: 72,
+    node_types: ['compute_zen3'],
+    image: 'CC-Ubuntu24.04',
+    flavor: 'baremetal',
+    network: 'sharednet1',
+    public_network: 'public',
+    ssh_username: 'cc',
+  },
+};
+
+/** Answers what new servers start from, after `heldAdministrator`, which refuses to say it. */
+export async function computeDefaults(page: Page) {
+  for (const [provider, defaults] of Object.entries(COMPUTE_DEFAULTS))
+    await page.route(`${ADMIN}/compute-defaults/${provider}`, (route) =>
+      route.fulfill({ json: { defaults } }),
+    );
 }
 
 export interface Shift {

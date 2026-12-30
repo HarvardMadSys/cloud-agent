@@ -13,6 +13,7 @@ import { SETTINGS_PAGES, settingsServer } from '@/test/settings';
 
 import { emptyAdminAnswers } from '../adminKept';
 import { catalogueOf, hrefIn } from './catalogue';
+import { moveInSettings } from './moveInSettings';
 import ServerSetupPage from './servers/setup/page';
 import { IN_FORMS } from './settingsInForms';
 import { SettingsPages } from './SettingsPages';
@@ -304,6 +305,24 @@ describe('a link to a setting that has a form of its own', () => {
     await waitFor(() =>
       expect(document.activeElement).toHaveTextContent(/^Enable CloudLab auto-scaling$/),
     );
+  });
+
+  it('opens the form of Server setup from that page too, each time', async () => {
+    await follow('/admin/settings/servers/setup');
+    expect(await screen.findByRole('button', { name: 'Prepare' })).toBeEnabled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const dns = '/admin/settings/servers/setup#server_setup.dns_server';
+    for (const name of ['DNS server', 'DNS server', 'Blocked networks']) {
+      const href = name === 'DNS server' ? dns : dns.replace('dns_server', 'protected_cidrs');
+      act(() => expect(moveInSettings(href)).toBe(true));
+      expect(window.location.hash).toBe(new URL(href, window.location.href).hash);
+      await waitFor(() => expect(screen.getByLabelText(name)).toHaveFocus());
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
+    // The page itself, and any other, are for Next.js to open.
+    expect(moveInSettings('/admin/settings/servers/setup')).toBe(false);
+    expect(moveInSettings('/admin/settings/servers#cloudlab.project')).toBe(false);
   });
 
   it('opens nothing where servers cannot be prepared yet', async () => {
