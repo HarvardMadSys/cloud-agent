@@ -37,6 +37,7 @@ import { useAdminRead } from '../../useAdminRead';
 import { refusedTogether } from './leaseRules';
 import type { OneServer, ServerNode } from './oneServer';
 import { NO_SETTINGS, settingsOf, type ServerSettings } from './serverSettings';
+import { TABS_LABEL } from './tabs';
 import { useLinkedEdits } from './useLinkedEdits';
 
 export interface ServerValuesProps {
@@ -237,6 +238,12 @@ export function useServerValues(): ServerValuesState {
   return values;
 }
 
+/** Gives the focus to the tab that is shown. */
+const focusTab = () =>
+  document
+    .querySelector<HTMLElement>(`nav[aria-label="${TABS_LABEL}"] [aria-current="page"]`)
+    ?.focus({ preventScroll: true });
+
 /**
  * Holds what is entered on the tabs of one server, with the bar that saves it. The tabs are its
  * children, which are not drawn again as something is typed.
@@ -256,6 +263,7 @@ export function ServerValues({ children, ...props }: ServerValuesProps & { child
           editor={editor}
           takesNote
           inside={(pathname) => SERVER_TABS.some((tab) => serverHref(address, tab) === pathname)}
+          onNoneShown={focusTab}
         />
       </div>
     </Values.Provider>

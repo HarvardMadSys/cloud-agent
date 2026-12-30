@@ -108,6 +108,7 @@ export function ValueEditing({
   counts,
   takesNote = false,
   inside,
+  onNoneShown,
 }: {
   editor: ValueEditor;
   /** How the consequences that name a count are counted. */
@@ -116,6 +117,8 @@ export function ValueEditing({
   takesNote?: boolean;
   /** Which other addresses this editor is on, so that a move to one leaves nothing behind. */
   inside?: (pathname: string) => boolean;
+  /** Takes the focus from the bar where none of the settings that were changed is shown. */
+  onNoneShown?: () => void;
 }) {
   const { unsaved, leftOut, blocked } = editor;
   const { list } = useValueWords();
@@ -123,10 +126,12 @@ export function ValueEditing({
   useLoadWhen(count > 0, ValueReview);
   useReviewKey(count > 0, editor.review);
   const { leave, stay } = useLeaveGuard(count + leftOut.length > 0, inside);
-  const first = useRef<string>();
-  if (count) first.current = unsaved[0].id;
-  /** The first control that was changed, where its row is in view. */
-  const focusRow = () => focusSetting(first.current ?? '');
+  const changed = useRef<string[]>([]);
+  if (count) changed.current = unsaved.map(({ id }) => id);
+  /** To the first setting that was changed and is shown. */
+  const focusRow = () => {
+    if (!changed.current.some(focusSetting)) onNoneShown?.();
+  };
   return (
     <>
       <SaveBar

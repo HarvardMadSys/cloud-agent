@@ -181,6 +181,20 @@ describe('how a lease is renewed', () => {
     ]);
   });
 
+  it('is saved from any tab, with the focus on what is shown there then', async () => {
+    const { showTab } = await openLease();
+    showTab('settings');
+    type('Turns at once', '6');
+    showTab('lease');
+    type('Reason given', 'Preserve evaluation');
+    await saved();
+    await waitFor(() => expect(control('Reason given')).toHaveFocus());
+    type('Reason given', 'Another one');
+    showTab('history');
+    saveIn(await openReview());
+    await waitFor(() => expect(screen.getByRole('link', { name: 'History' })).toHaveFocus());
+  });
+
   it('says what managing a watched lease authorizes, and asks nothing of the provider', async () => {
     await openLease(lease({ management_mode: 'observe' }));
     chooseOption(screen.getByRole('combobox', { name: 'This deployment' }), 'Manages the lease');

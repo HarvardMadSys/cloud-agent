@@ -41,6 +41,7 @@ import { OverviewTab } from './OverviewTab';
 import { ServerDialogs, type ServerDialog } from './ServerDialogs';
 import { ServerHead } from './ServerHead';
 import { TabPanel } from './TabPanel';
+import { TABS_LABEL } from './tabs';
 
 /** The server that the address names, or that it named when the page last showed it. */
 function useServer(id: string, pool: RunnerPool, inventory: ServerInventory): OneServer | null {
@@ -269,7 +270,7 @@ function FoundServer({
       </div>
       <TabStrip
         kind="link"
-        label="Server sections"
+        label={TABS_LABEL}
         current={tab}
         items={tabs.map((value) => ({
           value,
