@@ -59,7 +59,7 @@ from cloud_agent.application.compute_update_recovery import (
 )
 from cloud_agent.domain.backoff import doubling_backoff
 from cloud_agent.domain.compute import (
-    CONNECTION_REJECTED,
+    CONNECTION_UNUSABLE,
     RECLAIMED_QUIET_SECONDS,
     ComputeRefusal,
     bootstrap_reasons,
@@ -274,6 +274,7 @@ class ComputeReconciler:
         await self.rotation.ended_source.remind_of_kept(snapshot, now)
         self._ended_tries = 0
         looked_for = await self.gone.queue_looks(snapshot, now)
+        await self.renewal.report_accounts(snapshot.allocations, now)
         for row in snapshot.allocations:
             if row.get("observed_state") == "terminated":
                 await self._lose_reclaimed_groups(row)
@@ -285,9 +286,10 @@ class ComputeReconciler:
             lease_end = _moment(row.get("expires_at"))
             # A read that names no end keeps the last one known, which is only reported on.
             expires = lease_end if row.get("expiration_known") else None
-            # A rejected credential is most likely refused again: read less often. An answered
-            # read clears the refusal, and saving a new credential queues one at once.
-            rejected = row.get("connection_status") == CONNECTION_REJECTED
+            # A rejected credential is most likely refused again, and one for another address is not
+            # sent: read less often. An answered read clears the refusal, and saving a new
+            # credential queues one at once.
+            rejected = row.get("connection_status") in CONNECTION_UNUSABLE
             if row.get("external_id"):
                 await self._queue_due_inspection(
                     row,
