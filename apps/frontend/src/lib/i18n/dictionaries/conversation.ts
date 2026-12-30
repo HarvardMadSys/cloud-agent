@@ -10,6 +10,7 @@ export const conversationEn = {
   'conversation.viewingExecution': 'Viewing execution {number}',
   'conversation.markdownImage': 'Image: {alt}',
   'conversation.markdownImageUntitled': 'Image',
+  'conversation.markdownTaskDone': 'Done',
   'runState.queued': 'Queued',
   'runState.settingUp': 'Setting up',
   'runState.starting': 'Starting agent',
