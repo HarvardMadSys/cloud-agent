@@ -30,7 +30,7 @@ from cloud_agent.api.errors import typed_error
 from cloud_agent.api.worker import _lease_lost, _worker_claims
 from cloud_agent.api.workspace_errors import sandbox_manager_status
 from cloud_agent.application.detached_work import start_detached
-from cloud_agent.application.kept_logins import (
+from cloud_agent.application.models.kept_logins import (
     keep_chat_login,
     keep_new_sign_in,
     keeps_sign_in,

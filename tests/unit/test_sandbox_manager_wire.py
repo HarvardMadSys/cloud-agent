@@ -13,7 +13,7 @@ import pytest
 from tests.support.owners import CONNECTION_ID, connection_row
 from tests.support.session_requests import fork_receipt
 
-from cloud_agent.application import session_fork
+from cloud_agent.application.turns import session_fork
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,
     identity_from_row,

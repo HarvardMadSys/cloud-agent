@@ -553,6 +553,15 @@ class SandboxArchiveController:
         finally:
             self._release(slot)
 
+    def initial_off(self) -> dict[str, object] | None:
+        """The answer of :meth:`capture_initial` without a marker while archives are off.
+
+        ``None`` while they are on, and an error until a policy has been delivered.
+        """
+        with self._condition:
+            self._running_policy_locked()
+            return {"enabled": False, "stored": False} if self._current is None else None
+
     def capture_initial(
         self,
         backend: RetainedChatBackend,

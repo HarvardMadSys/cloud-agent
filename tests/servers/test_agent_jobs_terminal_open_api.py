@@ -37,8 +37,8 @@ from tests.support.owners import account_record
 from tests.support.services import application
 
 from cloud_agent.api import workspace as agent_workspace
-from cloud_agent.application.chat_workspace import ChatWorkspace
-from cloud_agent.application.workspace_repositories import every_repository
+from cloud_agent.application.workspace.chat_workspace import ChatWorkspace
+from cloud_agent.application.workspace.workspace_repositories import every_repository
 from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.errors import Unavailable
 from cloud_agent.sandbox_manager import sandbox_manager_routing

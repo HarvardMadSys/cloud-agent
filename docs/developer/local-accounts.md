@@ -1002,7 +1002,7 @@ transaction. From that commit, every new owner request, claim, goal round,
 waiting message, residency establishment and residency heartbeat is refused,
 so an attempt admitted earlier cannot start or extend a residency.
 
-`terminate_owner_access` (`application/owner_termination.py`) then stops the
+`terminate_owner_access` (`application/accounts/owner_termination.py`) then stops the
 running work through the paths that already end work safely. It cancels
 queued turns, asks running turns to stop, pauses waiting messages and active
 goals, cancels environment tests and prebuilds, stops environment actions,
@@ -1051,7 +1051,7 @@ Bring that server back, correct its address, or remove it.
 An account's page lists every stored credential the account holds, so an
 administrator can see what a suspended or withdrawn account could still use if
 it got access back. `GET /v1/admin/accounts/{id}/credentials`
-([`application/account_credentials.py`](../../apps/backend/cloud_agent/application/account_credentials.py))
+([`application/accounts/account_credentials.py`](../../apps/backend/cloud_agent/application/accounts/account_credentials.py))
 answers administrators only, like the other account routes, and writes no
 audit row, as no other read of an account does. Its read selects no secret
 column, and nothing on the page uses, changes or revokes a credential.
@@ -1208,7 +1208,7 @@ no level. The level is part of a member process's launch identity, so a turn
 at another level starts a new one.
 
 Code: [`domain/model_efforts.py`](../../apps/backend/cloud_agent/domain/model_efforts.py),
-[`application/model_connection_efforts.py`](../../apps/backend/cloud_agent/application/model_connection_efforts.py)
+[`application/models/model_connection_efforts.py`](../../apps/backend/cloud_agent/application/models/model_connection_efforts.py)
 and [`protocol_compat/gate.py`](../../apps/backend/cloud_agent_shared/protocol_compat/gate.py).
 
 ## Data model and tests

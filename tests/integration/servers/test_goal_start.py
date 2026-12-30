@@ -10,7 +10,8 @@ from tests.integration.servers.test_pending_message_queue import api as api
 from tests.support.due_chats import advance_due
 
 from cloud_agent.application.detached_work import finish_detached_work
-from cloud_agent.application.goals import controller, start
+from cloud_agent.application.goals import controller
+from cloud_agent.application.turns import goal_start as start
 
 if TYPE_CHECKING:
     from tests.integration.servers.test_pending_message_queue import Api

@@ -15,7 +15,7 @@ from tests.support.services import use_services
 
 from cloud_agent.accounts import config, delivery, tokens
 from cloud_agent.api import admin_account_mail
-from cloud_agent.application.account_broadcasts import send_due_broadcasts
+from cloud_agent.application.accounts.account_broadcasts import send_due_broadcasts
 from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]

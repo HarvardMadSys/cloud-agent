@@ -38,15 +38,13 @@ from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._pre_task_sign_in import PRE_TASK_SIGN_INS
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.api.errors import install_domain_errors
-from cloud_agent.application import (
-    chat_terminals,
-    kept_logins as chat_logins,
-    owner_termination,
-    session_fork,
-    ssh_servers,
-)
-from cloud_agent.application.chat_workspace import ChatWorkspace
-from cloud_agent.application.terminal_coordination import resume_settled_terminal
+from cloud_agent.application.accounts import owner_termination
+from cloud_agent.application.integrations import ssh_servers
+from cloud_agent.application.models import kept_logins as chat_logins
+from cloud_agent.application.turns import session_fork
+from cloud_agent.application.workspace import chat_terminals
+from cloud_agent.application.workspace.chat_workspace import ChatWorkspace
+from cloud_agent.application.workspace.terminal_coordination import resume_settled_terminal
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_commands import prepare_environment
 from cloud_agent.sandbox_manager.sandbox_manager_client import (

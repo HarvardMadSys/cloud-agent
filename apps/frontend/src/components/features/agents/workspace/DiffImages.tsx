@@ -9,8 +9,9 @@ import { downloadAgentJobBaseFile, downloadAgentJobFile, getAgentJobImage } from
 
 import type { AgentDiffFile } from '../types';
 import { diffDisplay } from './diffDisplay';
+import { FittedImage } from './FittedImage';
 import { svgDataUrl, svgHasWidth } from './imageData';
-import { FittedImage, looksLikeImage } from './WorkspaceImage';
+import { looksLikeImage } from './WorkspaceImage';
 
 /** Where a changed picture was and is. Null on the side that has none. */
 export interface ChangedPicture {

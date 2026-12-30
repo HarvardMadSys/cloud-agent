@@ -20,8 +20,8 @@ from tests.servers.test_model_connections_api import (  # noqa: F401 -- autouse 
     _Store,
 )
 
-from cloud_agent.application import model_connection_check as check
-from cloud_agent.application.model_connection_save import rechecked_entry
+from cloud_agent.application.models import model_connection_check as check
+from cloud_agent.application.models.model_connection_save import rechecked_entry
 
 
 @pytest.fixture(autouse=True)

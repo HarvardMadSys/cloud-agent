@@ -30,7 +30,7 @@ from tests.support.session_requests import REGISTERED
 from tests.support.storage import partial_storage
 
 from cloud_agent.app import lifespan
-from cloud_agent.application.chat_workspace import registered_host
+from cloud_agent.application.workspace.chat_workspace import registered_host
 from cloud_agent.domain.sandbox_group import TerminalControlRoute
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.source_control.github_app import AppConfig, GitHubAppCredentials

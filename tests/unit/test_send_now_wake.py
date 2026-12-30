@@ -10,7 +10,7 @@ import pytest
 from tests.support.observers import subscribers
 
 from cloud_agent.api import turns
-from cloud_agent.application import send_now as send_now_delivery
+from cloud_agent.application.messages import send_now as send_now_delivery
 from cloud_agent.workers.job_event_signal import JobEventSignal
 
 JOB = "ajob_1"
