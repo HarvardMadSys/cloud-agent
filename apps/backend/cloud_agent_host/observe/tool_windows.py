@@ -15,7 +15,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from cloud_agent_host.harness_event import LINE, STARTING_CALL
+from cloud_agent_host.cli_events.harness_event import LINE, STARTING_CALL
 from cloud_agent_shared.event_payloads import TRUNCATION_NOTICE
 
 if TYPE_CHECKING:

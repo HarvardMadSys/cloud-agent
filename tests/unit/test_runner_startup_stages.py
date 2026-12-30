@@ -12,18 +12,18 @@ from unittest.mock import Mock
 import httpx
 import pytest
 from tests.support.process_backend import ProcessBackend
+from tests.support.record_plane import RecordPlane, client_of
 from tests.support.runner_fakes import lease_heart
 from tests.unit.test_agent_runner import (
     _configure_host,
     _run_shared_boundary_case,
     _Supervisor,
 )
-from tests.unit.test_event_sender import _control, _Plane
 from tests.unit.test_runner_host_settings import _JOB, _PAYLOAD, _serve
 from tests.unit.test_runner_source_prefetch import Source, _run_turn
 
 from cloud_agent.domain.execution import ReportedEvent
-from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
+from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service import host_service
 from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult
@@ -41,7 +41,7 @@ from cloud_agent_shared.trajectory.stages import CLAIM, STAGE, StageLog
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from cloud_agent_host.normalized_event import NormalizedEvent
+    from cloud_agent_host.cli_events.normalized_event import NormalizedEvent
 
 _FOLLOW_UP = [
     "validate",
@@ -93,9 +93,9 @@ class _Told:
         return {span.name: span.state for span in self.spans()}
 
 
-def _startup(told: _Told, *, reads: bool = True, **options: Any) -> StartupStages:
+def _startup(told: _Told, **options: Any) -> StartupStages:
     startup = StartupStages(**options)
-    startup.send_with(told, replace(_JOB, reads_stages=reads))  # type: ignore[arg-type]
+    startup.send_with(told)  # type: ignore[arg-type]
     return startup
 
 
@@ -253,7 +253,7 @@ def test_a_startup_is_over_before_the_agents_first_event(monkeypatch) -> None:
     )
 
     def watch(control: Any, _supervisor: Any, _finish: Any) -> None:
-        control.append_event.side_effect = lambda event: order.append(
+        control.append_event.side_effect = lambda event, **_news: order.append(
             str(event.payload.get("phase") or event.event_type)
         )
 
@@ -496,24 +496,6 @@ def test_a_failure_to_record_changes_nothing_for_the_turn(monkeypatch) -> None:
     control.settle_chat_sandbox.assert_called_once()
 
 
-# ── the control plane and the host of two releases ────────────────────
-
-
-def test_a_control_plane_that_does_not_read_stages_is_sent_none(monkeypatch) -> None:
-    told = _Told()
-    result, *_ = _follow_up(monkeypatch, startup=_startup(told, reads=False))
-
-    assert result == 0
-    assert told.events == []
-
-
-@pytest.mark.parametrize(
-    ("said", "reads"), [({}, False), ({"reads_stages": True}, True), ({"reads_stages": 1}, False)]
-)
-def test_a_claim_of_an_earlier_release_reads_no_stages(said, reads) -> None:
-    assert ClaimedJob.from_response({**_PAYLOAD, **said}).reads_stages is reads
-
-
 # ── before the attempt ────────────────────────────────────────────────
 
 
@@ -528,9 +510,9 @@ def _claimed(ago_s: float, took_ms: int) -> dict[str, Any]:
 
 def test_a_startup_begins_with_the_claim_that_the_host_service_made(monkeypatch) -> None:
     claimed = _claimed(3, 250)
-    kwargs = _serve(monkeypatch, {**_PAYLOAD, "reads_stages": True, CLAIM_KEY: claimed})
+    kwargs = _serve(monkeypatch, {**_PAYLOAD, CLAIM_KEY: claimed})
     told = _Told()
-    kwargs["startup"].send_with(told, replace(_JOB, reads_stages=True))
+    kwargs["startup"].send_with(told)
     kwargs["startup"].mark("validate")
 
     assert told.tree() == {
@@ -593,7 +575,7 @@ def test_a_turn_that_fails_before_its_attempt_ends_its_startup(monkeypatch, fail
         )
 
     turn_child.run_turn(
-        replace(_JOB, reads_stages=True, runtime="none" if fails_at == "runtime" else _JOB.runtime),
+        replace(_JOB, runtime="none" if fails_at == "runtime" else _JOB.runtime),
         base_url="http://control",
         worker_id="runner-a",
         backend=ProcessBackend(acknowledged_unsafe=True),
@@ -607,39 +589,30 @@ def test_a_turn_that_fails_before_its_attempt_ends_its_startup(monkeypatch, fail
 
 
 def test_the_stages_of_a_startup_add_no_upload_before_its_prompt(monkeypatch) -> None:
-    """Over the real client: every upload on the wire also carries an event that is sent anyway."""
-    uploads: dict[bool, list[list[str]]] = {}
-    for reads in (False, True):
-        plane = _Plane()
-        control = _control(plane)
-        startup = StartupStages(claimed=_claimed(1, 20))
-        startup.send_with(control, replace(_JOB, reads_stages=reads))
+    """Over the real client: every upload on the wire also carries what is sent anyway."""
+    plane = RecordPlane()
+    control = client_of(plane)
+    startup = StartupStages(claimed=_claimed(1, 20))
+    startup.send_with(control)
 
-        def wire(stand_in: Any, _supervisor: Any, _finish: Any, control: Any = control) -> None:
-            stand_in.append_event.side_effect = control.append_event
-            for write in ("suspend_terminals", "resume_terminals"):
-                getattr(stand_in, write).side_effect = lambda *_args, to=control: to.flush()
+    def wire(stand_in: Any, _supervisor: Any, _finish: Any) -> None:
+        stand_in.append_event.side_effect = control.append_event
+        for write in ("suspend_terminals", "resume_terminals"):
+            getattr(stand_in, write).side_effect = lambda *_args: control.flush()
 
-        try:
-            result, *_ = _follow_up(
-                monkeypatch, startup=startup, configure=_to_the_prompt(monkeypatch, wire)
-            )
-            assert result == 0
-            control.flush()
-        finally:
-            control.close()
-        uploads[reads] = [
-            [event["event_type"] for event in body["events"]]
-            for endpoint, body in plane.requests
-            if endpoint == "events:batch"
-        ]
+    try:
+        result, *_ = _follow_up(
+            monkeypatch, startup=startup, configure=_to_the_prompt(monkeypatch, wire)
+        )
+        assert result == 0
+        control.flush()
+    finally:
+        control.close()
 
-    assert any(STAGE in upload for upload in uploads[True])
-    without = [[kind for kind in upload if kind != STAGE] for upload in uploads[True]]
-    assert [kind for upload in without for kind in upload] == [
-        kind for upload in uploads[False] for kind in upload
-    ]
-    assert all(without), "no upload held stages alone"
+    stages = {span.no for span in plane.spans() if span.kind == "stage"}
+    assert stages
+    for upload in plane.uploads():
+        assert {record["no"] for record in upload["records"]} - stages, "an upload of stages alone"
 
 
 def test_the_stages_of_two_threads_keep_their_order() -> None:

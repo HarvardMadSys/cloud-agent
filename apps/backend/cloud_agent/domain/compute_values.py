@@ -237,9 +237,7 @@ class CloudLabAutoscalingPolicy(_ComputeValues):
 
     @model_validator(mode="after")
     def validate_capacity(self) -> Self:
-        """Keep capacity, profile reservations and v1 renewal features coherent."""
-        if self.renewal_policy.rotation_enabled:
-            raise ValueError("automatic node rotation is not supported by autoscaling v1")
+        """Keep capacity and profile reservations coherent."""
         if unfit := unfit_pool(self.model_dump()):
             raise UnfitValues(unfit)
         return self

@@ -99,7 +99,14 @@ def claim_payload(
     The child that runs the turn parses it, in the process that uses the
     credentials it carries.
     """
-    payload = {"worker_id": worker_id, "lease_ttl_seconds": lease_ttl, "attestation": attestation}
+    payload = {
+        "worker_id": worker_id,
+        "lease_ttl_seconds": lease_ttl,
+        "attestation": attestation,
+        # A control plane that takes no records refuses the claim, and gives no turn that it could
+        # not keep the log of.
+        "writes_records": True,
+    }
     try:
         response = client.post(
             f"{base_url.rstrip('/')}/v1/agent/worker/claim",

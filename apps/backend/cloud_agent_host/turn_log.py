@@ -9,8 +9,8 @@ import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.cli_events.stream_redaction import Row
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.stream_redaction import Row
 from cloud_agent_shared.event_payloads import NUMBER_NOTICE, encode_event_payload
 from cloud_agent_shared.storable_text import finite_json, storable_json
 from cloud_agent_shared.trajectory.events.reader import EventReader

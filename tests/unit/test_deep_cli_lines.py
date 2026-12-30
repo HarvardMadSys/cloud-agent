@@ -29,8 +29,8 @@ from tests.unit.test_claude_turn_settlement import (
 from tests.unit.test_live_sessions import _live, _LiveProcess, _turn_lines
 from tests.unit.test_native_questions import _plan_turn, _turn as _question_turn
 
+from cloud_agent_host.cli_events.normalized_event import LIFECYCLE, MESSAGE, TOOL_RESULT, TOOL_USE
 from cloud_agent_host.drivers import TURN_COMPLETED, TURN_STARTED, JsonResidentSession, TurnInput
-from cloud_agent_host.normalized_event import LIFECYCLE, MESSAGE, TOOL_RESULT, TOOL_USE
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime, get_runtime
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_shared.event_payloads import (

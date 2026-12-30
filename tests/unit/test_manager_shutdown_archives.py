@@ -39,8 +39,8 @@ from cloud_agent_host.archive.sandbox_archive_runtime import (
     SandboxArchiveController,
     _FinalArchiveMarker,
 )
+from cloud_agent_host.cli_events.harness_event import HarnessEvent
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.manager_api import terminal_manager
 from cloud_agent_host.resident.resident_transport import ResidentTransport
 

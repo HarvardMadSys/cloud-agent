@@ -16,6 +16,7 @@ from tests.support.model_urls import connection_url
 from tests.support.pi_process import PiProcess, pi_answer
 
 from cloud_agent_host.cli_connection import EMPTY_RUNTIME_MCP_CONFIG, SubscriptionBaseUrl
+from cloud_agent_host.cli_events.normalized_event import ERROR
 from cloud_agent_host.driver_errors import ForkPointTooFar, ForkPointUnknown, NativeSessionGone
 from cloud_agent_host.drivers import (
     TURN_COMPLETED,
@@ -25,7 +26,6 @@ from cloud_agent_host.drivers import (
     LaunchContext,
     TurnInput,
 )
-from cloud_agent_host.normalized_event import ERROR
 from cloud_agent_host.runtimes import (
     ClaudeCodeRuntime,
     CodexRuntime,

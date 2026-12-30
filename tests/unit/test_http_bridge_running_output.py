@@ -14,14 +14,14 @@ import pytest
 from tests.unit.test_live_sessions import _turn_lines
 from tests.unit.test_runtime_context_events import _bridge_turn, _event
 
-from cloud_agent_host.normalized_event import RAW, RAW_TEXT_CHARS, TOOL_RESULT
+from cloud_agent_host.cli_events.normalized_event import RAW, RAW_TEXT_CHARS, TOOL_RESULT
 from cloud_agent_host.runtimes import KiloRuntime, OpencodeRuntime
 from cloud_agent_host.runtimes.http_bridge import parts
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from cloud_agent_host.harness_event import HarnessEvent
+    from cloud_agent_host.cli_events.harness_event import HarnessEvent
 
 BOTH = pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
 

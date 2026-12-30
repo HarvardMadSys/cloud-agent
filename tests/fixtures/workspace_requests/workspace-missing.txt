@@ -99,6 +99,7 @@ store sandbox.fence_workspace_start of runner-a, generation 3
 host GET /workspaces/{chat}/git, start 27, for 130 s
   asks {"metadata": "true", "mounts": "[{\"repo\":\"owner/api\",\"mount_path\":\"api\",\"base_sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"repo\":\"owner/web\",\"mount_path\":\"web\",\"base_sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]", "changes_limit": "9"}
 answer 200 {"available":false,"revision":null,"branch":"","changes":[],"change_count":0,"changes_omitted":false,"too_large":false}
+  with {"cache-control": "no-store"}
 
 == show the changes
 store conversation_queries.get_job
@@ -110,6 +111,7 @@ store sandbox.fence_workspace_start of runner-a, generation 3
 host GET /workspaces/{chat}/git, start 27, for 130 s
   asks {"mounts": "[{\"repo\":\"owner/api\",\"mount_path\":\"api\",\"base_sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"repo\":\"owner/web\",\"mount_path\":\"web\",\"base_sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]"}
 answer 200 {"available":false,"revision":null,"branch":"","changes":[],"change_count":0,"patch":"","left_out":[],"commits":[]}
+  with {"cache-control": "no-store"}
 
 == download a file as it was
 store conversation_queries.get_job
@@ -343,3 +345,4 @@ host POST /workspaces/{chat}/terminals/resume, for 60 s
 store sandbox.mark_terminal_resume_complete
 store conversation_queries.get_job
 answer 200 {"id":"{job}","state":"succeeded","cancel_requested":true}
+  with {"cache-control": "no-store"}

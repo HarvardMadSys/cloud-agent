@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useState, type ComponentProps } from 'react';
 
+import { clockTime } from '@/components/features/admin/dates';
 import { ListArea, ListStale } from '@/components/features/admin/list/ListHead';
 import { ListTable } from '@/components/features/admin/list/ListTable';
 import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
@@ -258,7 +259,7 @@ function WriteFailures({ failures }: { failures: AdminAuditLogResponse['write_fa
       not be recorded here; they went ahead anyway
       {failures.latest_at && (
         <>
-          , most recently <Time value={failures.latest_at} />
+          , most recently <Time value={failures.latest_at}>{clockTime(failures.latest_at)}</Time>
         </>
       )}
       . The control plane’s log has each one as <code>agent_admin_audit_write_failed</code>.

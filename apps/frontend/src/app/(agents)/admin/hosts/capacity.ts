@@ -22,6 +22,7 @@
 // in these modules differs from that module it is deliberate (the chart's
 // `value` is the percentage the curve plots, not the raw field).
 
+import { readable, utcClock, utcDayName } from '@/components/features/admin/dates';
 import type { AgentHostCapacity, AgentRunnerHost, CapacityRange } from '@/lib/api/admin';
 
 import type { HostState } from './hostState';
@@ -608,45 +609,11 @@ export function liveAgeSeconds(sampleAgeSeconds: number, elapsedMs: number): num
 
 // ── UTC time ───────────────────────────────────────────────────────────
 
-function pad(value: number): string {
-  return String(value).padStart(2, '0');
-}
-
-interface UtcParts {
-  date: string;
-  time: string;
-}
-
-/** UTC calendar parts, or null for an absent or unparsable instant. */
-function utcParts(iso: string | null): UtcParts | null {
-  if (!iso) return null;
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return null;
-  const at = new Date(ms);
-  return {
-    date: `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}`,
-    time: `${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())}`,
-  };
-}
-
-/**
- * `2026-09-11 12:34 UTC`.
- *
- * Formatted from the instant's UTC parts rather than sliced out of the string:
- * the server may spell the same moment with a `Z` or a `+00:00` offset, and
- * only one of those survives a `slice`. The zone is always spelled out — an
- * admin comparing this page with a machine's own logs must not have to guess.
- */
-export function formatUtcTimestamp(iso: string | null): string {
-  const parts = utcParts(iso);
-  return parts === null ? '' : `${parts.date} ${parts.time} UTC`;
-}
-
-/** Axis tick: `12:34` for an hour, `09-11 12:34` for the longer windows. */
+/** Axis tick: `12:34` for an hour, `11 Sep, 12:34` for the longer windows. */
 export function formatUtcAxisTick(iso: string, range: CapacityRange): string {
-  const parts = utcParts(iso);
-  if (parts === null) return '';
-  return range === '1h' ? parts.time : `${parts.date.slice(5)} ${parts.time}`;
+  if (!readable(iso)) return '';
+  const clock = utcClock(iso);
+  return range === '1h' ? clock : `${utcDayName(iso, { year: 'never' })}, ${clock}`;
 }
 
 /** The selector's label for a range. */

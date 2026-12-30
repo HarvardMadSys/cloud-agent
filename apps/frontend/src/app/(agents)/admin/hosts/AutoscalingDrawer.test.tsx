@@ -111,9 +111,9 @@ describe('the drawer of auto-scaling', () => {
     expect(fact('Servers')).toHaveTextContent('2 ready, 1 being added');
     expect(fact('Servers allowed')).toHaveTextContent('2 to 6');
     expect(fact('Turns at once')).toHaveTextContent('10');
-    expect(fact('Turns for a new server')).toHaveTextContent(/^3 waiting, since Oct/);
-    expect(fact('Last decision')).toHaveTextContent(/^No new server yetOct/);
-    expect(fact('Cooldown')).toHaveTextContent(/^Until Oct/);
+    expect(fact('Turns for a new server')).toHaveTextContent(/^3 waiting, since \d\d:00$/);
+    expect(fact('Last decision')).toHaveTextContent(/^No new server yet\d\d:00$/);
+    expect(fact('Cooldown')).toHaveTextContent(/^Until \d\d:05$/);
     // The controller keeps the time after it has passed.
     act(() => vi.advanceTimersByTime(5 * 60_000));
     expect(fact('Cooldown')).toHaveTextContent(/^None$/);
@@ -243,7 +243,7 @@ describe('the drawer of auto-scaling', () => {
     });
     expect(fact('Servers')).toHaveTextContent('1 given up');
     expect(server('cedar')).toHaveTextContent('Given upprofile-aNo SSH keys.Deleting it.');
-    expect(fact('Failed servers')).toHaveTextContent(/^2 in a rowNo SSH keys\.Oct/);
+    expect(fact('Failed servers')).toHaveTextContent(/^2 in a rowNo SSH keys\.\d\d:00$/);
     expect(fact('No node placed')).toHaveTextContent('1 in a row');
     cleanup();
 
@@ -260,7 +260,7 @@ describe('the drawer of auto-scaling', () => {
     );
     expect(screen.getByText('Stopped')).toBeInTheDocument();
     expect(screen.getAllByText(/No SSH keys/)).toHaveLength(1);
-    expect(fact('Failed servers')).toHaveTextContent(/^3 in a rowOct/);
+    expect(fact('Failed servers')).toHaveTextContent(/^3 in a row\d\d:00$/);
     expect(fact('Last decision')).toHaveTextContent('No new server');
   });
 

@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react';
 
+import { utcDayName } from '@/components/features/admin/dates';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import { useT } from '@/components/providers/LocaleProvider';
+import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { About } from '@/components/ui/About';
 import { Button } from '@/components/ui/Button';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
@@ -47,12 +48,14 @@ function CountCell({ value, note }: { value: number; note?: string }) {
 }
 
 function UsageRow({ row }: { row: OperatorModelUsageRow }) {
-  const t = useT();
+  const { locale, t } = useLocale();
   const estimated = row.estimated_requests > 0;
   const written = row.cache_write_tokens > 0;
   return (
     <tr className={DATA_ROW}>
-      <td className={`${cell} whitespace-nowrap tabular-nums`}>{row.day}</td>
+      <td className={`${cell} whitespace-nowrap tabular-nums`}>
+        {utcDayName(row.day, { locale, year: 'always' })}
+      </td>
       <td className={`${cell} max-w-64`}>
         <AccountName id={row.account_id} recorded={row.email || null} localized />
       </td>
