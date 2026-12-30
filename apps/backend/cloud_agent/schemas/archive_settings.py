@@ -1,34 +1,18 @@
-"""Revisioned sandbox archive policies for administrators and host brokers."""
+"""The revisioned sandbox archive policy, as host brokers receive it."""
 
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import TYPE_CHECKING, Any
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    StrictBool,
-    StrictInt,
-    model_serializer,
-    model_validator,
-)
+from pydantic import BaseModel, Field, model_serializer
 
 from cloud_agent_shared.sandbox_archive_settings import (
     DEFAULT_MAX_ARCHIVE_BYTES,
     DEFAULT_MULTIPART_PART_BYTES,
     DEFAULT_MULTIPART_THRESHOLD_BYTES,
-    MAX_ARCHIVE_BYTES,
-    MAX_MULTIPART_PART_BYTES,
-    MAX_SINGLE_UPLOAD_BYTES,
-    MIN_MULTIPART_PART_BYTES,
     SANDBOX_ARCHIVE_S3_URI,
-    SandboxArchivePolicy,
-    SandboxArchivePolicyError,
-    archive_bucket,
 )
-from cloud_agent_shared.storable_fields import BIGINT_MAX
 
 if TYPE_CHECKING:
     from pydantic import GetJsonSchemaHandler
@@ -104,76 +88,3 @@ class HostSandboxArchiveSettings(SandboxArchiveSettingsResponse):
             ),
             "properties": properties,
         }
-
-
-class SetSandboxArchiveSettingsRequest(BaseModel):
-    """Replace the whole archive policy if the displayed revision is current."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: StrictBool
-    s3_uri: str | None = Field(
-        None,
-        max_length=128,
-        description=(
-            "s3://<bucket>/cloud-agent/sandbox; omitted keeps it. The bucket is set once: a "
-            "change is refused (409, archive_bucket_locked) while it holds anything still read."
-        ),
-    )
-    region: str = Field("", max_length=128)
-    kms_key_arn: str = Field("", max_length=2048)
-    expected_bucket_owner: str = Field("", max_length=12)
-    aws_access_key_id: str = Field("", max_length=128)
-    aws_secret_access_key: str = Field("", max_length=256)
-    max_archive_bytes: StrictInt = Field(DEFAULT_MAX_ARCHIVE_BYTES, ge=1, le=MAX_ARCHIVE_BYTES)
-    multipart_threshold_bytes: StrictInt = Field(
-        DEFAULT_MULTIPART_THRESHOLD_BYTES, ge=1, le=MAX_SINGLE_UPLOAD_BYTES
-    )
-    multipart_part_bytes: StrictInt = Field(
-        DEFAULT_MULTIPART_PART_BYTES, ge=MIN_MULTIPART_PART_BYTES, le=MAX_MULTIPART_PART_BYTES
-    )
-    revision: StrictInt = Field(
-        ..., ge=0, le=BIGINT_MAX, description="Revision returned by the last GET."
-    )
-    checkpoints_enabled: StrictBool = Field(
-        True, description="Clear to skip checkpoints while archives stay enabled."
-    )
-
-    @model_validator(mode="before")
-    @classmethod
-    def _default_optional_limits(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        values = dict(data)
-        for key, default in (
-            ("max_archive_bytes", DEFAULT_MAX_ARCHIVE_BYTES),
-            ("multipart_threshold_bytes", DEFAULT_MULTIPART_THRESHOLD_BYTES),
-            ("multipart_part_bytes", DEFAULT_MULTIPART_PART_BYTES),
-        ):
-            if values.get(key) is None:
-                values[key] = default
-        return values
-
-    @model_validator(mode="after")
-    def _safe_archive_policy(self) -> SetSandboxArchiveSettingsRequest:
-        # A blank secret can mean "keep the stored one"; the route merges it and validates again.
-        if self.aws_access_key_id and not self.aws_secret_access_key:
-            return self
-        try:
-            SandboxArchivePolicy(
-                enabled=self.enabled,
-                bucket=archive_bucket(self.s3_uri or SANDBOX_ARCHIVE_S3_URI),
-                region=self.region,
-                kms_key_arn=self.kms_key_arn,
-                expected_bucket_owner=self.expected_bucket_owner,
-                aws_access_key_id=self.aws_access_key_id,
-                aws_secret_access_key=self.aws_secret_access_key,
-                max_archive_bytes=self.max_archive_bytes,
-                multipart_threshold_bytes=self.multipart_threshold_bytes,
-                multipart_part_bytes=self.multipart_part_bytes,
-                revision=self.revision,
-                checkpoints_enabled=self.checkpoints_enabled,
-            )
-        except SandboxArchivePolicyError as exc:
-            raise ValueError(str(exc)) from exc
-        return self
