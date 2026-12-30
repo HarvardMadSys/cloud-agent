@@ -16,11 +16,11 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.accounts import tokens
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.application.model_connections import model_connection_cipher
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.accounts import AccountRecord
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.ports.accounts import BrowserAccount, BrowserState
 from cloud_agent_shared.model_connections import (
     PROTOCOLS,

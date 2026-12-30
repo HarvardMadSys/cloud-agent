@@ -25,14 +25,14 @@ from tests.unit.test_shared_session_supervisor import (
 )
 
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
-from cloud_agent_host.launch import inference
-from cloud_agent_host.member_setup.member_homes import member_state_dir
-from cloud_agent_host.member_setup.member_preparation import (
+from cloud_agent_host.container.member_preparation import (
     REQUEST_ENV,
     RUNNER,
     MemberPreparation,
     MemberStep,
 )
+from cloud_agent_host.launch import inference
+from cloud_agent_host.member_setup.member_homes import member_state_dir
 from cloud_agent_host.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.codex import moved_connection
 from cloud_agent_host.runtimes.codex.adapter import CodexRuntime

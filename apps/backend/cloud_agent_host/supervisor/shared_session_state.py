@@ -23,6 +23,7 @@ from cloud_agent_host.container.chat_sandbox import (
     RetainedChatLost,
 )
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.session_lifecycle import (
     ActivationUnknown,
     SessionBusy,
@@ -71,21 +72,6 @@ def container_has_ended(ran: ChatSandboxInspection, now: ChatSandboxInspection |
     if now.status in (ChatSandboxStatus.STOPPED, ChatSandboxStatus.DEAD):
         return True
     return now.running and bool(ran.started_at) and now.started_at not in ("", ran.started_at)
-
-
-@dataclass(frozen=True)
-class SharedMemberManifest:
-    """Durable fields needed to reconstruct one group membership: the wire's ``SharedMember``."""
-
-    thread_id: str
-    native_session_id: str | None = None
-    context_status: ContextStatus = "new"
-    activation_generation: int = 0
-    process_generation: int = 0
-    residency_generation: int = 0
-    resident_state: ResidentState = "stopped"
-    resident_slot_id: int | None = None
-    last_settled_job_id: str | None = None
 
 
 @dataclass(frozen=True)

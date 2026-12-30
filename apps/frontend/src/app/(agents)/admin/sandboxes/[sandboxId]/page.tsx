@@ -15,7 +15,6 @@ import { RowMenu } from '@/components/ui/RowMenu';
 import { StatusText } from '@/components/ui/StatusText';
 import type { AdminSandbox, AdminSandboxHistory } from '@/lib/api/adminSandboxes';
 import { useLiveClock } from '@/lib/liveClock';
-import { usePoll } from '@/lib/usePoll';
 
 import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
@@ -25,6 +24,7 @@ import { sandboxDetail } from '../../reads/sandboxes';
 import { useServerNames } from '../../serverNames';
 import { AdminRequired, Time } from '../../shared';
 import { useAdminRead } from '../../useAdminRead';
+import { useReadPoll } from '../../useReadPoll';
 import { silentFor } from '../liveReadings';
 import type { SandboxObservation } from '../present';
 import { SandboxActionDialog, type SandboxAsk } from '../SandboxActionDialog';
@@ -55,10 +55,8 @@ export default function AdminSandboxPage() {
 
 /** The sandbox as it is now, read every 30 seconds: its readings, and its deletion's attempts. */
 function useSandboxNow(sandboxId: string, onDenied: () => void) {
-  const [polled, setPolled] = useState(0);
-  const again = useCallback(() => setPolled((value) => value + 1), []);
-  usePoll(again, REFRESH_MS);
-  return { ...useAdminRead(useAdminView(sandboxDetail, sandboxId), polled, onDenied), again };
+  const read = useAdminRead(useAdminView(sandboxDetail, sandboxId), 0, onDenied);
+  return { ...read, retry: useReadPoll(read, REFRESH_MS) };
 }
 
 type Detail = ReturnType<typeof useSandboxNow>['data'];
@@ -263,7 +261,7 @@ function SandboxView({ sandboxId }: { sandboxId: string }) {
             onAsk={setAsk}
             onRefresh={() => {
               setRevision((value) => value + 1);
-              now.again();
+              now.retry();
             }}
           />
         }
@@ -303,7 +301,7 @@ function SandboxView({ sandboxId }: { sandboxId: string }) {
           onDenied={onDenied}
           onDone={() => {
             retry();
-            now.again();
+            now.retry();
           }}
           onClose={() => setAsk(null)}
         />

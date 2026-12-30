@@ -47,12 +47,12 @@ from cloud_agent_host.archive.sandbox_checkpoints import (
     SandboxCheckpointReceipt,
     SandboxCheckpointStore,
 )
-from cloud_agent_host.archive.sandbox_deletion_backup import (
+from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
+from cloud_agent_host.member_manifest import SharedMemberManifest
+from cloud_agent_host.supervisor.sandbox_deletion_backup import (
     ArchiveIdentity,
     SandboxDeletionBackupService,
 )
-from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_shared.sandbox_restore import INVALID_REPORTS_OF_ONE_HOST, RESTORE_RETRY_DELAYS_S
 
 if TYPE_CHECKING:

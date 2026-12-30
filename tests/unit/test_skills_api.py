@@ -17,9 +17,10 @@ from cloud_agent.api import skills
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.api.errors import install_domain_errors
-from cloud_agent.skills import imports, models
+from cloud_agent.domain.skills import SkillConflict, SkillError
+from cloud_agent.schemas import skills as skill_schemas
+from cloud_agent.skills import imports
 from cloud_agent.skills.imports import SkillImportNotFound
-from cloud_agent.skills.models import SkillConflict, SkillError
 
 NOW = datetime.now(UTC)
 ROW = {
@@ -132,7 +133,7 @@ def test_stale_edits_and_removals_are_conflicts(api):
 
 def test_a_default_can_be_switched_after_the_size_limit_was_lowered(api, monkeypatch):
     client, repository, _ = api
-    monkeypatch.setattr(models, "skill_max_bytes", lambda: 4)
+    monkeypatch.setattr(skill_schemas, "skill_max_bytes", lambda: 4)
 
     for enabled in (False, True):
         response = client.patch(

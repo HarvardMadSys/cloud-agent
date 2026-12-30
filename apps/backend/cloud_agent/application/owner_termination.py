@@ -24,6 +24,7 @@ from cloud_agent.application.residency import close_released_residencies
 from cloud_agent.domain.accounts import permissions_for
 from cloud_agent.domain.host_pool import HOST_DISABLED
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.providers.alert_webhook import deliver_event
 from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
@@ -202,8 +203,6 @@ def _alert_when_stalled(
 async def _deliver_stalled(
     storage: Storage, user_id: str, generation: int, details: dict[str, str]
 ) -> None:
-    from cloud_agent.deployment.operational_health import deliver_event
-
     try:
         await deliver_event(STALLED_EVENT, details)
         await storage.local_accounts.note_termination_reported(

@@ -20,8 +20,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.container.member_preparation import MemberStep
 from cloud_agent_host.drivers import DriverError
-from cloud_agent_host.member_setup.member_preparation import MemberStep
 
 if TYPE_CHECKING:
     from cloud_agent_host.launch_record import LaunchRecord

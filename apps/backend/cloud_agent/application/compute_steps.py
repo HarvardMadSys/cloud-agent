@@ -15,9 +15,9 @@ from cloud_agent.application.compute_creation_progress import (
     provider_name,
 )
 from cloud_agent.application.compute_passing_errors import PASSING_ERRORS
-from cloud_agent.deployment.operational_health import deliver_event
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
+from cloud_agent.providers.alert_webhook import deliver_event
 
 if TYPE_CHECKING:
     from cloud_agent.ports.compute_resources import ComputeResourceRepository

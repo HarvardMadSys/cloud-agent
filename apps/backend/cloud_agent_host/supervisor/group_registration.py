@@ -36,7 +36,6 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.supervisor.group_lifecycle import Blocker, Operation
 from cloud_agent_host.supervisor.shared_session_state import (
-    SharedMemberManifest,
     SharedSessionDescriptor,
     SharedSessionState,
     _Group,
@@ -47,6 +46,7 @@ if TYPE_CHECKING:
     import builtins
     from collections.abc import Callable, Iterator
 
+    from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
     from cloud_agent_shared.operation_profiling import (
         StageObserver,

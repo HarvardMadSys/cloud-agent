@@ -31,6 +31,11 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
 )
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_TMPFS_ROOT, MEMBER_UID_BASE
+from cloud_agent_host.container.member_preparation import (
+    MemberPreparation,
+    MemberStep,
+    run_member_steps,
+)
 from cloud_agent_host.container.sandbox import (
     SANDBOX_PATH,
     SandboxError,
@@ -73,11 +78,6 @@ from cloud_agent_host.member_setup.member_homes import (
     member_state_dir,
     member_tmpdir,
     remove_member_homes,
-)
-from cloud_agent_host.member_setup.member_preparation import (
-    MemberPreparation,
-    MemberStep,
-    run_member_steps,
 )
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.runtimes.codex import member as codex_member

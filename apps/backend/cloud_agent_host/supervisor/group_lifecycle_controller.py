@@ -61,7 +61,6 @@ from cloud_agent_host.supervisor.group_stop import (
 )
 from cloud_agent_host.supervisor.shared_session_state import (
     _SAME_RUN,
-    SharedMemberManifest,
     SharedSessionDescriptor,
     SharedSessionState,
     _Group,
@@ -76,6 +75,7 @@ if TYPE_CHECKING:
     import builtins
     from collections.abc import Callable
 
+    from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_shared.operation_profiling import StageObserver
 
 

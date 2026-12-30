@@ -22,6 +22,7 @@ import { isActiveConversationState } from '../conversationJob';
 import { projectLabel, projectTitle } from './conversations';
 import { CONVERSATION_STATE_KEYS } from './conversationState';
 import { ARCHIVE_FOCUS, ArchiveProjectMenu } from './ArchiveControls';
+import { startArchiveRead, type ArchiveReads } from './archiveReads';
 import { ARCHIVE_LOAD, ArchiveRowsSkeleton, SKELETON_ROWS } from './ArchiveSkeleton';
 import { SessionReviewBadge } from './SessionReviewBadge';
 import { useSessionReview } from './useSessionReview';
@@ -227,6 +228,7 @@ export function ArchiveProjectSection({
   project,
   filters,
   revision,
+  reads,
   removed,
   held,
   busy,
@@ -240,6 +242,7 @@ export function ArchiveProjectSection({
   project: ArchiveProject;
   filters: AgentSessionListOptions;
   revision: number;
+  reads: ArchiveReads;
   removed: Set<string>;
   /** While the list is read or changed, its buttons wait. */
   held: boolean;
@@ -271,7 +274,7 @@ export function ArchiveProjectSection({
     });
   useEffect(() => {
     activeRequest.current?.abort();
-    const controller = new AbortController();
+    const controller = startArchiveRead(reads);
     activeRequest.current = controller;
     setLoading(true);
     setError(false);
@@ -309,9 +312,10 @@ export function ArchiveProjectSection({
         if (controller.signal.aborted) return;
         setError(true);
         setLoading(false);
-      });
+      })
+      .finally(() => reads.delete(controller));
     return () => activeRequest.current?.abort();
-  }, [filters, project.repo, revision, retry]);
+  }, [filters, project.repo, revision, reads, retry]);
 
   useEffect(() => {
     onShownCount(project.repo, collapsed ? 0 : visible.length);
@@ -324,7 +328,7 @@ export function ArchiveProjectSection({
 
   const loadMore = useCallback(async () => {
     if (!cursor || loading) return;
-    const controller = new AbortController();
+    const controller = startArchiveRead(reads);
     activeRequest.current?.abort();
     activeRequest.current = controller;
     setLoading(true);
@@ -346,10 +350,11 @@ export function ArchiveProjectSection({
     } catch {
       if (!controller.signal.aborted) setError(true);
     } finally {
+      reads.delete(controller);
       setLoadingMore(false);
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [cursor, loading, filters, project.repo]);
+  }, [cursor, loading, filters, project.repo, reads]);
 
   return (
     <Disclosing

@@ -1290,6 +1290,15 @@ interrupted, apply it again, which drops an invalid index and builds it anew. Th
 control plane being replaced serves on this revision, and the downgrade drops the
 three.
 
+### Two account commands have new names
+
+`python -m cloud_agent.accounts.bootstrap_admin` is now
+`python -m cloud_agent.deployment.bootstrap_admin`, and
+`python -m cloud_agent.accounts.import_accounts` is now
+`python -m cloud_agent.deployment.import_accounts`. The old names are gone. The
+arguments, the output and what each writes are the same. No deployment script of
+this repository runs either; change the name in your own scripts.
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older

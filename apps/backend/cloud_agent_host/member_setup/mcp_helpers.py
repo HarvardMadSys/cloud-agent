@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.member_setup.install_locks import install_lock
+from cloud_agent_host.container.install_locks import install_lock
 from cloud_agent_host.member_setup.trusted_files import install_trusted_file
 from cloud_agent_shared.shared_protocol import FORK_HELPER
 

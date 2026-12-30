@@ -51,22 +51,22 @@ from cloud_agent.sandbox_archive.sandbox_archive import (
 )
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent.workers import sandbox_deletion as worker
-from cloud_agent_host.archive import sandbox_deletion_backup as deletion_backup
 from cloud_agent_host.archive.deletion_upload import archive_checksums, send_parts
 from cloud_agent_host.archive.sandbox_archives import SCRATCH_DISK_RESERVE_BYTES
-from cloud_agent_host.archive.sandbox_deletion_backup import (
-    ArchiveIdentity,
-    SandboxDeletionBackupService,
-)
 from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxInspection,
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.sandbox_manager import _shut_down, create_app
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+from cloud_agent_host.supervisor import sandbox_deletion_backup as deletion_backup
+from cloud_agent_host.supervisor.sandbox_deletion_backup import (
+    ArchiveIdentity,
+    SandboxDeletionBackupService,
+)
 from cloud_agent_shared.sandbox_archive_settings import GIB, SandboxArchivePolicy
 
 PART_BYTES = 1024

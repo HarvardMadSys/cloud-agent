@@ -21,7 +21,7 @@ from tests.support.goal_wakeups import (
 )
 from tests.support.session_forks import forked, materialized
 
-from cloud_agent.accounts.agent_access import AgentAccess
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.goals import GoalAction, GoalConflict, GoalReportEnvelope
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.settings import integer_setting, number_setting
