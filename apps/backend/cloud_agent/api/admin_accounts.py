@@ -31,7 +31,7 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application.accounts import account_erasure
 from cloud_agent.application.accounts.account_credentials import connected_credentials
-from cloud_agent.application.accounts.owner_termination import terminate_owner_access
+from cloud_agent.application.accounts.owner_termination import terminate_or_defer
 from cloud_agent.application.configuration import use_saved_settings
 from cloud_agent.application.running_turn_exceptions import running_turn_exception_saved
 from cloud_agent.domain.accounts import AccountNotFound
@@ -426,7 +426,7 @@ async def change_account(
     if result.edit.ends_access:
         # Committed already; the enforcement pass repeats whatever this leaves undone.
         background.add_task(
-            _terminate,
+            terminate_or_defer,
             require_store(app_storage(request)),
             account_id,
             result.account.version,
@@ -591,14 +591,3 @@ async def transfer_team(
         admin_ip=get_client_ip(request),
     )
     return OwnedTeamsResponse(teams=[OwnedTeamEntry(**team) for team in teams])
-
-
-async def _terminate(storage: Any, account_id: str, generation: int) -> None:
-    try:
-        await terminate_owner_access(storage, account_id, generation=generation)
-    except Exception:
-        logger.warning(
-            "agent_owner_access_termination_deferred",
-            exc_info=True,
-            extra={"event": "agent_owner_access_termination_deferred", "user_id": account_id},
-        )

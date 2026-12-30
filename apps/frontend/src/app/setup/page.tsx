@@ -3,15 +3,18 @@
 import Link from 'next/link';
 import { useState } from 'react';
 
+import { useT } from '@/components/providers/LocaleProvider';
 import { FormField } from '@/components/ui/FormField';
 import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { ConfigurationSetup } from '../(agents)/admin/settings/ConfigurationSetup';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { PageHeader } from '@/components/ui/PageHeader';
+import '@/lib/i18n/dictionaries/setupRecovery';
 
 export default function SetupPage() {
-  useDocumentTitle({ key: 'pageTitle.setup' });
+  const t = useT();
+  useDocumentTitle({ key: 'setupRecovery.title' });
   const [draft, setDraft] = useState('');
   const [token, setToken] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -24,16 +27,13 @@ export default function SetupPage() {
 
   return (
     <main className={`mx-auto w-full px-4 py-6 sm:px-5 ${token ? 'max-w-5xl' : 'max-w-3xl'}`}>
-      <PageHeader
-        title="Administrator setup"
-        description="Use the recovery token supplied when this service was deployed."
-      />
+      <PageHeader title={t('setupRecovery.title')} description={t('setupRecovery.description')} />
       {token ? (
         <>
           <div className="mt-5 flex flex-wrap items-center gap-3 text-sm">
-            <Button onClick={lock}>Lock setup</Button>
+            <Button onClick={lock}>{t('setupRecovery.lock')}</Button>
             <Link href="/login" className={buttonClass('ghost')}>
-              Go to sign-in
+              {t('setupRecovery.signIn')}
             </Link>
           </div>
           <ConfigurationSetup
@@ -57,10 +57,7 @@ export default function SetupPage() {
             setDenied(false);
           }}
         >
-          <FormField
-            label="Administrator recovery token"
-            about="The token is kept only while this page is open. Reloading or locking setup clears it."
-          >
+          <FormField label={t('setupRecovery.token')} about={t('setupRecovery.tokenAbout')}>
             <input
               id="recovery-token"
               type="password"
@@ -72,11 +69,11 @@ export default function SetupPage() {
             />
           </FormField>
           <Button type="submit" look="primary" className="mt-4 w-full sm:w-auto">
-            Unlock setup
+            {t('setupRecovery.unlock')}
           </Button>
           {denied && (
             <ErrorText role="alert" className="mt-3 text-sm">
-              The recovery token was not accepted.
+              {t('setupRecovery.denied')}
             </ErrorText>
           )}
         </form>

@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  AppRouterContext,
+  type AppRouterInstance,
+} from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import { RouterContext } from 'next/dist/shared/lib/router-context.shared-runtime';
+import type { NextRouter } from 'next/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import {
@@ -472,6 +478,59 @@ it('dates a version in the app’s language, not the browser’s', async () => {
   vi.restoreAllMocks();
 });
 
+describe('a history longer than the versions the server answers with', () => {
+  const versions = (...revisions: number[]) => ({
+    versions: revisions.map((revision) => ({
+      ...config,
+      changes: [],
+      created_at: config.updated_at,
+      revision,
+    })),
+  });
+  const olderButton = () => screen.queryByRole('button', { name: 'environment.olderVersions' });
+  const openHistory = async (initial: Partial<EnvironmentConfig>) => {
+    open({ ...config, revision: 5, ...initial });
+    fireEvent.click(screen.getByRole('tab', { name: 'environment.tab.history' }));
+    await waitFor(() => expect(olderButton()).toBeInTheDocument());
+  };
+
+  it('shows the older ones when asked, down to the first', async () => {
+    vi.mocked(getEnvironmentHistory)
+      .mockResolvedValueOnce(versions(5, 4))
+      .mockResolvedValueOnce(versions(3, 2))
+      .mockResolvedValueOnce(versions(1));
+    await openHistory({});
+    fireEvent.click(olderButton()!);
+    await waitFor(() => expect(screen.getAllByText('environment.versionLabel')).toHaveLength(4));
+    expect(getEnvironmentHistory).toHaveBeenLastCalledWith('env', false, 4);
+    fireEvent.click(olderButton()!);
+    await waitFor(() => expect(screen.getAllByText('environment.versionLabel')).toHaveLength(5));
+    expect(getEnvironmentHistory).toHaveBeenLastCalledWith('env', false, 2);
+    expect(olderButton()).toBeNull();
+  });
+
+  it('keeps what it shows and says why when the older ones cannot be read', async () => {
+    vi.mocked(getEnvironmentHistory)
+      .mockResolvedValueOnce(versions(5, 4))
+      .mockRejectedValueOnce(new APIError('unavailable', 'Try again', 503));
+    await openHistory({});
+    fireEvent.click(olderButton()!);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try again');
+    expect(screen.getAllByText('environment.versionLabel')).toHaveLength(2);
+    expectReady(olderButton()!);
+  });
+
+  it('shows them to a member who may not change the environment, and restores none', async () => {
+    vi.mocked(getEnvironmentHistory)
+      .mockResolvedValueOnce(versions(5, 4))
+      .mockResolvedValueOnce(versions(3));
+    await openHistory({ team: platform, can_edit: false });
+    expect(olderButton()).toBeEnabled();
+    for (const restore of screen.getAllByText('environment.restore'))
+      expect(restore.closest('button')).toBeDisabled();
+  });
+});
+
 describe('typing while a request is out', () => {
   const name = () => screen.getByPlaceholderText('environment.namePlaceholder');
   const type = (value: string) => fireEvent.change(name(), { target: { value } });
@@ -646,6 +705,103 @@ describe('typing while a request is out', () => {
     const other = screen.getByRole('button', { name: 'environment.confirmRestore' });
     expect(other).toHaveAttribute('aria-disabled', 'true');
     expect(other).toHaveAttribute('aria-busy', 'false');
+  });
+});
+
+describe('a new environment without GitHub', () => {
+  const connect = () => screen.getByRole('link', { name: 'temporaryWorkspace.connect' });
+  const push = vi.fn();
+  const onClose = vi.fn();
+  const router = { push, prefetch: () => Promise.resolve() };
+  // Outside the app a link finds its router in the one context, and `useRouter` in the other.
+  const openNew = (props: { repos?: string[]; githubConnected?: boolean }) =>
+    render(
+      <RouterContext.Provider value={router as unknown as NextRouter}>
+        <AppRouterContext.Provider value={router as unknown as AppRouterInstance}>
+          <EnvironmentDialog
+            initial={{ ...config, id: null, repo: '', name: '', revision: 0 }}
+            globals={globals}
+            onSaved={vi.fn()}
+            onClose={onClose}
+            {...props}
+          />
+        </AppRouterContext.Provider>
+      </RouterContext.Provider>,
+    );
+  const type = () =>
+    fireEvent.change(screen.getByPlaceholderText('environment.namePlaceholder'), {
+      target: { value: 'Dev' },
+    });
+  const question = () => screen.queryByText('environment.discardConfirm');
+  const answer = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const pagesOpened = () => push.mock.calls.map(([page]) => page);
+
+  it('leads to where GitHub is connected, instead of an empty list', () => {
+    openNew({ githubConnected: false });
+    expect(connect()).toHaveAttribute('href', '/settings/integrations');
+    expect(screen.queryByLabelText('environment.repository')).toBeNull();
+  });
+
+  it('goes straight there while nothing is typed', () => {
+    openNew({ githubConnected: false });
+    fireEvent.click(connect());
+    expect(question()).toBeNull();
+    expect(pagesOpened()).toEqual(['/settings/integrations']);
+  });
+
+  it('asks before the link drops what was typed, and goes there once it is discarded', () => {
+    openNew({ githubConnected: false });
+    type();
+    fireEvent.click(connect());
+    expect(question()).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    answer('environment.discard');
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(pagesOpened()).toEqual(['/settings/integrations']);
+  });
+
+  it.each([
+    ['Keep editing, then Escape', () => answer('environment.keepEditing')],
+    ['Escape while it asks', () => {}],
+  ])('only closes after %s', (_, first) => {
+    openNew({ githubConnected: false });
+    type();
+    fireEvent.click(connect());
+    first();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(question()).toBeInTheDocument();
+    answer('environment.discard');
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it.each(['ctrlKey', 'metaKey', 'shiftKey'])(
+    'leaves a press with %s, which opens another tab or window, to the browser',
+    (key) => {
+      openNew({ githubConnected: false });
+      type();
+      let cancelled: boolean | undefined;
+      const browser = (event: Event) => {
+        cancelled = event.defaultPrevented;
+        event.preventDefault();
+      };
+      window.addEventListener('click', browser);
+      fireEvent.click(connect(), { [key]: true });
+      window.removeEventListener('click', browser);
+      expect(cancelled).toBe(false);
+      expect(question()).toBeNull();
+      expect(push).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['GitHub is connected', { githubConnected: true }],
+    ['the deployment lists repositories', { githubConnected: false, repos: ['org/web'] }],
+  ])('offers the list where %s', (_, props) => {
+    openNew(props);
+    expect(screen.getByLabelText('environment.repository')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });
 

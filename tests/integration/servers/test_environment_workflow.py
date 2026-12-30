@@ -11,6 +11,7 @@ from tests.integration.servers.test_pending_message_queue import (
     _claim_body,
     api as api,
 )
+from tests.support.model_connections import OWNER_ID
 
 from cloud_agent.api import environments
 from cloud_agent.schemas.environments import (
@@ -290,6 +291,43 @@ async def test_environment_answers_are_what_their_published_models_describe(api,
     _sent(RuntimeRefreshed, refreshed)
     after = _sent(WorkspaceEnvironmentView, await http.get(path))
     assert after["runtime_variables"] is not None
+
+
+async def test_a_secret_without_a_value_is_told_apart_and_still_hides_a_global_one(api):
+    api.app.include_router(environments.router)
+    http = api.client
+    saved = await http.patch(
+        "/v1/agent/environment-globals",
+        json={
+            "revision": 0,
+            "variables": [
+                {"name": "TOKEN", "value": "http-secret-one"},
+                {"name": "UNUSED", "value": ""},
+            ],
+        },
+    )
+    listed = (await http.get("/v1/agent/environment-globals")).json()
+    history = (await http.get("/v1/agent/environment-globals/versions")).json()["versions"][0]
+    for view in (_sent(EnvironmentView, saved), listed, history):
+        assert {v["name"]: (v["value"], v["is_set"]) for v in view["variables"]} == {
+            "TOKEN": (None, True),
+            "UNUSED": (None, False),
+        }
+    body = {
+        "name": "Development",
+        "repo": "owner/name",
+        "revision": 0,
+        "variables": [{"name": "TOKEN", "value": ""}],
+    }
+    env = _sent(EnvironmentView, await http.post("/v1/agent/environments", json=body), 201)
+    assert [v["is_set"] for v in env["variables"]] == [False]
+    job = await api.create(
+        "Bound task", environment_id=env["id"], environment_revision=1, global_revision=1
+    )
+    view = await http.get(f"/v1/agent/jobs/{job['id']}/thread/environment")
+    binding_id = _sent(WorkspaceEnvironmentView, view)["binding_id"]
+    bound = await api.store.environments.get_environment_binding(OWNER_ID, binding_id)
+    assert bound.values("runtime") == {"TOKEN": "", "UNUSED": ""}
 
 
 async def test_an_import_sent_again_after_its_answer_was_lost_is_answered_again(api):

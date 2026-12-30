@@ -299,7 +299,6 @@ async def resolve_connection(
     store: _BoundConnections,
     *,
     row: Mapping[str, Any],
-    cipher: CredentialCipher | None = None,
     load_snapshot: bool = True,
 ) -> ResolvedConnection:
     """Turn one stored connection row into a usable one, or one with the reason it is not."""
@@ -321,7 +320,7 @@ async def resolve_connection(
         return replace(unauthorized, error=refusal)
 
     try:
-        resolved_cipher = cipher or mcp_cipher()
+        cipher = mcp_cipher()
     except CredentialCipherError:
         logger.error(
             "agent_mcp_encryption_key_missing",
@@ -333,7 +332,7 @@ async def resolve_connection(
         return replace(resolved, error="MCP is not configured on this deployment.")
 
     try:
-        secret = resolved_cipher.decrypt(str(row["access_token_ciphertext"]))
+        secret = cipher.decrypt(str(row["access_token_ciphertext"]))
     except CredentialCipherError:
         logger.warning(
             "agent_mcp_credential_unreadable",

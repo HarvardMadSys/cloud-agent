@@ -809,7 +809,6 @@ class ComputeRotation:
                 "precopied_at": _now().isoformat(),
                 "precopy_bytes": copied.bytes_transferred,
                 "precopy_seconds": copied.seconds,
-                "precopy_streams": copied.streams,
                 "external_pending": False,
             },
         )
@@ -903,9 +902,7 @@ class ComputeRotation:
             scope="all_claims",
             **self.steps.fence(operation),
         )
-        await self.steps.checkpoint(
-            operation, "draining", {"hold_set": True, "hold_set_at": now.isoformat()}
-        )
+        await self.steps.checkpoint(operation, "draining", {"hold_set": True})
 
     async def _refresh_copy(
         self,

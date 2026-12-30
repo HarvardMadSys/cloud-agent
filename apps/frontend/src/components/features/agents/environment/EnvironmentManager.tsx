@@ -161,7 +161,10 @@ function Unread({
   );
 }
 
-const useRepos = () => useAgentConfig().data?.repos ?? [];
+function useRepos() {
+  const { data } = useAgentConfig();
+  return { repos: data?.repos ?? [], githubConnected: data?.github_connected };
+}
 
 /** Those you own or administer. Without any, everything here is simply your own. */
 function useEditableTeams(): EnvironmentTeam[] {
@@ -179,7 +182,7 @@ export function EnvironmentManager() {
   const [kept] = useState(() => environmentsRead.last(account));
   const [items, setItems] = useState<ListedEnvironment[] | null>(kept?.environments ?? null);
   const [globals, setGlobals] = useState(kept?.globals ?? emptyEnvironment(null));
-  const repos = useRepos();
+  const { repos, githubConnected } = useRepos();
   const [editing, setEditing] = useState<EnvironmentConfig | null>(null);
   const { busy, error, run } = useAction<'copy'>((cause) =>
     say(t, failure(cause, 'common.failed')),
@@ -521,6 +524,7 @@ export function EnvironmentManager() {
           initial={editing}
           globals={globals}
           repos={repos}
+          githubConnected={githubConnected}
           teams={teams}
           snapshotsEnabled={snapshotsEnabled}
           onSaved={(next) => {

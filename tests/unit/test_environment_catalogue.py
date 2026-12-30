@@ -63,6 +63,7 @@ class Connection:
                     "version_id": version,
                     "name": version,
                     "value_ciphertext": version,
+                    "value_bytes": len(version),
                     "secret": False,
                     "phase": "both",
                     "updated_at": "now",

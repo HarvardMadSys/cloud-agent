@@ -71,6 +71,8 @@ export const environmentZhCN: Record<keyof typeof environmentEn, string> = {
   'environment.archived': '这个环境已被删除，工作区继续使用开始时的版本。',
   'environment.newVersionAvailable':
     '这个环境保存了更新的版本，当前工作区继续使用版本 {revision}。',
+  'environment.newGlobalsAvailable': '这个任务开始后，你的个人全局变量有改动。',
+  'environment.newWorkspaceValues': '用最新的值新建任务',
   'environment.newWorkspace': '用最新版本新建任务',
   'environment.actions': '快捷操作',
   'environment.run': '运行',

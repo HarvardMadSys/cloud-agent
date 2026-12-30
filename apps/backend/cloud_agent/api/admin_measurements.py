@@ -107,7 +107,9 @@ async def list_measurements(
     job_id: str | None = Query(None, max_length=128),
     thread_id: str | None = Query(None, max_length=128),
     attempt_id: DbBigint | None = Query(
-        None, ge=0, description="One execution's startup samples; startup records carry one."
+        None,
+        ge=0,
+        description="One execution's startup samples, which only earlier releases recorded.",
     ),
     interaction_id: str | None = Query(
         None,

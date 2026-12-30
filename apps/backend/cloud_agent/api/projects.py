@@ -203,11 +203,7 @@ async def delete_named_project(
         outcome.get("released_residencies") or [],
         outcome.get("stopping_turns") or [],
     )
-    return NamedProjectDeleteResponse(
-        project_id=outcome["project_id"],
-        conversations_action=outcome["conversations_action"],
-        affected_conversations=outcome["affected_conversations"],
-    )
+    return NamedProjectDeleteResponse(project_id=outcome["project_id"])
 
 
 @router.get(

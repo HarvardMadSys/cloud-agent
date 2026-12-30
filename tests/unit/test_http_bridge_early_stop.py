@@ -217,12 +217,14 @@ def test_a_stopped_turn_settles_when_the_server_never_runs_it(runtime, monkeypat
 def test_commands_are_read_while_a_stop_waits_for_the_run(monkeypatch):
     server = Server("opencode", monkeypatch, start_s=None)
     server.prompt()
+    server.event("question.asked", id="q", questions=[])
     asked = time.monotonic()
     server.stop()
     server.stop()  # Pressed again.
-    server.bridge.command({"id": "ping", "type": "ping"})
+    answer = {"turn_id": "turn-1", "request_id": "q", "answers": [["yes"]]}
+    server.bridge.command({"id": "answer", "type": "question", **answer})
     assert time.monotonic() - asked < 1
-    assert server.emitted[-1]["bridge"] == "pong"
+    assert server.emitted[-1] == {"bridge": "question_answered", "id": "answer"}
     server.begin()
     server.settled()
     assert server.aborts == 1

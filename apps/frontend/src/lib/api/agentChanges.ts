@@ -1,10 +1,11 @@
 // The signed-in owner's change stream, one connection per tab. It replays nothing: `hello` and
-// `resync` tell the tab to read its lists again.
+// `resync` tell the tab to read its lists again, unless a first `hello` shows that nothing changed
+// since the page was opened.
 
 import type { AgentJobApi, AgentJobUsageApi } from './agents';
 import { fetchWithAuth } from './client';
 import { pause, reconnectDelay, retryAfterMs } from './reconnect';
-import { splitFrames } from './sse';
+import { type SseFrame, splitFrames } from './sse';
 import { watchConnection } from './streamWatchdog';
 
 export const CHANGES_RECONNECT_MIN_MS = 1_000;
@@ -44,11 +45,42 @@ export type AgentChangeHint = (typeof AGENT_CHANGE_HINTS)[number];
 
 export interface StreamAgentChangesOptions {
   signal: AbortSignal;
-  onSync: (live: boolean) => void;
+  /**
+   * `quietMs`, given only when the first connection came up unbroken: for how long before `hello`
+   * the server knows that nothing changed.
+   */
+  onSync: (live: boolean, quietMs?: number) => void;
   onJob: (change: AgentJobChangeApi) => void;
   onThread: (change: AgentThreadChangeApi) => void;
   onHint: (kind: AgentChangeHint, id: string, usage?: AgentJobUsageApi) => void;
   onDisconnect: () => void;
+}
+
+/** Hand one frame of the stream to its callback. `unbroken`: the first connection still holds. */
+function deliverFrame(frame: SseFrame, opts: StreamAgentChangesOptions, unbroken: boolean): void {
+  let data: unknown;
+  try {
+    data = JSON.parse(frame.data);
+  } catch {
+    return;
+  }
+  if (!data || typeof data !== 'object') return;
+  const record = data as Record<string, unknown>;
+  if (frame.event === 'hello' || frame.event === 'resync') {
+    const quietMs = record.quiet_ms;
+    if (frame.event === 'hello' && unbroken && typeof quietMs === 'number')
+      opts.onSync(record.live === true, quietMs);
+    else opts.onSync(record.live === true);
+  } else if (typeof record.id === 'string') {
+    if (frame.event === 'job') opts.onJob(record as unknown as AgentJobChangeApi);
+    else if (frame.event === 'thread') opts.onThread(record as unknown as AgentThreadChangeApi);
+    else if ((AGENT_CHANGE_HINTS as readonly string[]).includes(frame.event)) {
+      const usage = record.usage;
+      if (frame.event === 'usage' && usage && typeof usage === 'object')
+        opts.onHint('usage', record.id, usage as AgentJobUsageApi);
+      else opts.onHint(frame.event as AgentChangeHint, record.id);
+    }
+  }
 }
 
 /**
@@ -60,7 +92,9 @@ export async function streamAgentChanges(
 ): Promise<'aborted' | 'unavailable'> {
   const { signal } = opts;
   let delay = CHANGES_RECONNECT_MIN_MS;
+  let unbroken = true;
   const reconnectLater = async (floorMs?: number) => {
+    unbroken = false;
     opts.onDisconnect();
     await pause(reconnectDelay(delay, floorMs), signal);
     delay = Math.min(delay * 2, CHANGES_RECONNECT_MAX_MS);
@@ -100,28 +134,8 @@ export async function streamAgentChanges(
         const { frames, rest } = splitFrames(buffer);
         buffer = rest;
         for (const frame of frames) {
-          let data: unknown;
-          try {
-            data = JSON.parse(frame.data);
-          } catch {
-            continue;
-          }
-          if (!data || typeof data !== 'object') continue;
-          const record = data as Record<string, unknown>;
-          if (frame.event === 'hello' || frame.event === 'resync') {
-            if (frame.event === 'hello') delay = CHANGES_RECONNECT_MIN_MS;
-            opts.onSync(record.live === true);
-          } else if (typeof record.id === 'string') {
-            if (frame.event === 'job') opts.onJob(record as unknown as AgentJobChangeApi);
-            else if (frame.event === 'thread')
-              opts.onThread(record as unknown as AgentThreadChangeApi);
-            else if ((AGENT_CHANGE_HINTS as readonly string[]).includes(frame.event)) {
-              const usage = record.usage;
-              if (frame.event === 'usage' && usage && typeof usage === 'object')
-                opts.onHint('usage', record.id, usage as AgentJobUsageApi);
-              else opts.onHint(frame.event as AgentChangeHint, record.id);
-            }
-          }
+          if (frame.event === 'hello') delay = CHANGES_RECONNECT_MIN_MS;
+          deliverFrame(frame, opts, unbroken);
         }
       }
     } catch {
