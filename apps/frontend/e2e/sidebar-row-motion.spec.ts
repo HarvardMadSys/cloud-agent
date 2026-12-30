@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { configure, emit } from './fixture';
+import { configure, emit, outlineGone } from './fixture';
 import { playbackRate, settled } from './motion';
 import { expect, test } from './network-change';
 
@@ -83,6 +83,8 @@ test('a pinned task slides up to the pinned rows, and its menu still opens besid
   const sidebar = page.locator('#agents-sidebar');
   const row = sidebar.getByRole('link', { name: /^Other conversation/ });
   await expect(row).toBeVisible();
+  // It counts as a copy that leaves, as those looked for below do.
+  await outlineGone(page);
   await settled(sidebar);
   const before = (await row.boundingBox())!;
   expect(await page.evaluate(() => window.slides)).toEqual([]);
