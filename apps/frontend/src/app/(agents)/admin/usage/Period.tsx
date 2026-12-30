@@ -24,6 +24,9 @@ const OPTIONS = [
   { value: DATES, label: 'Dates…' },
 ];
 
+/** The name of the field that chooses the period. */
+export const PERIOD = 'Turn created';
+
 export function PeriodSelect({
   value,
   onChange,
@@ -33,7 +36,7 @@ export function PeriodSelect({
 }) {
   return (
     <Select
-      aria-label="Turn created"
+      aria-label={PERIOD}
       title={BASIS}
       className={`${TOOLBAR_SELECT} shrink-0`}
       value={value}

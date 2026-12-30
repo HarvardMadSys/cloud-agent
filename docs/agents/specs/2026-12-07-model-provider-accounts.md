@@ -6,6 +6,9 @@
   now be sent one value per owner, a random handle, where before it was sent nothing that told
   owners apart. The owner asked for this, on the condition that a provider account is never
   matched to anyone by email.
+- **Changed by**: [separate, linked accounts](2026-12-29-separate-linked-accounts.md): where the
+  provider also signs people in, the account made here is linked to its owner, and the handle can
+  stand for an account the owner linked.
 - **Builds on**: [model provider sign-in](2026-11-28-model-provider-sign-in.md), whose
   verification, save and egress handling this reuses, and the application secret
   ([operations](../../developer/operations.md#models-the-provider-keeps-for-this-deployment)).

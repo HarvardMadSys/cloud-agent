@@ -8,8 +8,9 @@ import { auditLog } from './reads/audit';
 import { databaseBackup, databaseTables } from './reads/database';
 import { measurementWriter, profilingControl, profilingRuns, samples } from './reads/measurements';
 import { auditLosses, overviewSummary, securityChecks } from './reads/overview';
-import { sandboxInventory } from './reads/sandboxes';
+import { sandboxCount, sandboxInventory } from './reads/sandboxes';
 import {
+  autoScaling,
   computeConnections,
   computeOperations,
   computeProviders,
@@ -17,7 +18,8 @@ import {
   runnerPool,
 } from './reads/servers';
 import { providedConnections } from './reads/models';
-import { adminTokens, archiveSettings } from './reads/settings';
+import { adminGrants, administrators, adminTokens } from './reads/security';
+import { archiveSettings } from './reads/settings';
 import { teams } from './reads/teams';
 import { accountMail, people, signupDomains } from './reads/users';
 import { selectionFromQuery as activitySelection } from './activity/filters';
@@ -41,6 +43,9 @@ const PRELOADS: Preload[] = [
   (account) => computeProviders.preload(account),
   (account) => computeConnections.preload(account),
   (account) => computeOperations.preload(account),
+  (account) => autoScaling.preload(account),
+  (account) => sandboxCount.preload(account, 'running', false),
+  (account) => sandboxCount.preload(account, 'stopped', false),
   (account) => sandboxInventory.preload(account, 'running', false),
   (account) => {
     const { days, filters } = activitySelection('');
@@ -56,6 +61,8 @@ const PRELOADS: Preload[] = [
   (account) => databaseTables.preload(account),
   (account) => databaseBackup.preload(account),
   (account) => archiveSettings.preload(account),
+  (account) => administrators.preload(account),
+  (account) => adminGrants.preload(account),
   (account) => adminTokens.preload(account),
   (account) => providedConnections.preload(account),
   (account) => teams.preload(account, '', 'active'),

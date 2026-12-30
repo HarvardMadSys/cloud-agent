@@ -420,6 +420,56 @@ test.describe('beside the task list at 1,100px', () => {
   });
 });
 
+test('a turn that waits says why in one line, and leads to what it waits for', async ({ page }) => {
+  const full = {
+    cause: 'server_full',
+    said_of: 'only',
+    host: 'runner-host-a',
+    physical_host: 'atlas',
+    slots_used: 8,
+    slots: 8,
+  };
+  let wait: Record<string, unknown> | null = full;
+  await page.route('**/api/admin/agent/runs/ajob_failed', (route) =>
+    route.fulfill({
+      json: {
+        ...failedTurn,
+        run: { ...run, state: wait ? 'queued' : 'running' },
+        attempts: [],
+        failure: null,
+        wait,
+      },
+    }),
+  );
+  await page.goto('/admin/runs/ajob_failed');
+  const line = page.getByRole('group', { name: 'Why it waits' });
+  await expect(line).toHaveText(
+    'Only atlas can run this turn, and it is full, with 8 of 8 places taken.',
+  );
+  await expect(line.getByRole('link')).toHaveAttribute('href', '/admin/servers/runner-host-a');
+
+  wait = { cause: 'earlier_turn', earlier: { id: 'ajob_2', turn_no: 2, state: 'running' } };
+  await page.getByRole('button', { name: 'Refresh turn' }).click();
+  await expect(line).toHaveText('Turn 2 of this task is still running.');
+  await expect(line.getByRole('link')).toHaveAttribute('href', '/admin/runs/ajob_2');
+
+  // A name that breaks nowhere, on the narrowest phone.
+  const long = 'atlas'.repeat(12);
+  wait = { ...full, said_of: 'nearest', physical_host: long };
+  await page.getByRole('button', { name: 'Refresh turn' }).click();
+  await expect(line).toHaveText(
+    `No server can take this turn now. The nearest is ${long}, which is full, with 8 of 8 places taken.`,
+  );
+  await page.setViewportSize({ width: 360, height: 760 });
+  expect(await sideways(page)).toBe(0);
+  const { x, width } = (await line.boundingBox())!;
+  expect(x + width).toBeLessThanOrEqual(360);
+
+  wait = null;
+  await page.getByRole('button', { name: 'Refresh turn' }).click();
+  await expect(line).toHaveCount(0);
+});
+
 /** The first task's turns, newest first; the oldest ran in the task it was forked from. */
 function taskOfTurns() {
   return {
@@ -435,6 +485,41 @@ function taskOfTurns() {
     next_cursor: null,
   };
 }
+
+test('the page of a task says the same of its newest turn', async ({ page }) => {
+  const { turns, ...task } = taskOfTurns();
+  await page.route('**/api/admin/agent/conversations/thread_0', (route) =>
+    route.fulfill({
+      json: {
+        ...task,
+        turns: [{ ...turns[0], state: 'queued' }, ...turns.slice(1)],
+        wait: {
+          cause: 'server_offline',
+          said_of: 'only',
+          host: 'runner-host-a',
+          physical_host: 'atlas',
+        },
+      },
+    }),
+  );
+  await page.goto('/admin/sessions/thread_0');
+  const line = page.getByRole('group', { name: 'Why it waits' });
+  await expect(line).toHaveText('Turn 3 waits. Only atlas can run this turn, and it is offline.');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await sideways(page)).toBe(0);
+    const { x, y, height } = (await line.boundingBox())!;
+    const title = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
+    const facts = (await page.getByText('Repository', { exact: true }).boundingBox())!;
+    expect(x).toBe(title.x);
+    expect(y).toBeGreaterThan(title.y + title.height);
+    expect(y + height).toBeLessThan(facts.y);
+  }
+  await expect(line.getByRole('link', { name: 'Turn 3' })).toHaveAttribute(
+    'href',
+    '/admin/runs/ajob_3',
+  );
+});
 
 for (const phone of [false, true])
   test.describe(phone ? 'the pages behind it on a phone' : 'the pages behind it', () => {

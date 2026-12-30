@@ -18,6 +18,7 @@ import HostsBanners from '../hosts/HostsBanners';
 import { ServerDefaultsNote } from '../hosts/HostSettings';
 import PlacementControl from '../hosts/PlacementControl';
 import { serverLoad } from '../hosts/serverLoad';
+import { ServersFigures } from '../hosts/ServersFigures';
 import { StaleReadNote } from '../hosts/StaleReadNote';
 import { useHostActions } from '../hosts/useHostActions';
 import { useRunnerPool } from '../hosts/useRunnerPool';
@@ -89,6 +90,14 @@ function ServersView() {
             {runners.refreshFailed && <StaleReadNote observedAt={pool?.observedAt} />}
           </>
         }
+        figures={(shown) => (
+          <ServersFigures
+            servers={runners.refreshFailed ? { ...shown, error: 'The hosts were not read' } : shown}
+            hosts={pool && !runners.refreshFailed ? hosts : null}
+            allocations={inventory?.allocations ?? []}
+            onDenied={runners.deny}
+          />
+        )}
         placementControl={
           <PlacementControl
             busy={busy}

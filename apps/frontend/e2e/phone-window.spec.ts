@@ -89,9 +89,12 @@ test('nothing is under the camera or the home bar, and the page is drawn there',
   );
   expect(await covered(page)).toEqual([]);
   await sheet.getByRole('button', { name: /^Changes/ }).tap();
-  const workspace = page.getByRole('dialog', { name: 'Workspace' });
+  const workspace = page.locator('#job-workspace-pane');
   await expect(workspace).toBeVisible();
-  expect(await box(workspace)).toMatchObject({ y: 0, height: PHONE.height });
+  await settled(page.locator('body'));
+  const { x, y, height } = await box(workspace);
+  expect([x, y + height]).toEqual([0, PHONE.height - HOME_BAR]);
+  expect(await ground(page, PHONE.height - 1)).toBe('rgb(255, 255, 255)');
   expect(await covered(page)).toEqual([]);
 });
 

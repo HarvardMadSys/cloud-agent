@@ -90,32 +90,19 @@
 }
 
 .turns {
-  stroke: rgb(var(--ui-accent));
+  stroke: rgb(var(--ui-data-turns));
 }
 
 .cpu {
-  stroke: rgb(var(--ui-foreground));
+  stroke: rgb(var(--ui-data-cpu));
 }
 
 .memory {
-  stroke: rgb(var(--ui-muted));
+  stroke: rgb(var(--ui-data-memory));
 }
 
-/* Lighter than the amber of text, which is close to the crimson and to the ink as a wide mark. */
 .high {
-  stroke: #d97706;
-}
-
-.highSwatch {
-  background-color: #d97706;
-}
-
-:global(.dark) .high {
-  stroke: rgb(var(--ui-status-warning));
-}
-
-:global(.dark) .highSwatch {
-  background-color: rgb(var(--ui-status-warning));
+  stroke: rgb(var(--ui-status-warning-mark));
 }
 
 /* A free place on a server that takes no new work, and every mark of a reading that is old. */

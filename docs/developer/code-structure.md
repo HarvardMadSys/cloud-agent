@@ -85,13 +85,14 @@ HOST  cloud_agent_host/
                 sandbox_manager  sandbox_manager_client  sandbox_manager_profiling_policy
                 service  terminal_session  turn
   supervisor    archive  supervisor
-  sessions      drivers  environment_preparation  environment_process  github_relay_trust
-                kept_logins  launch  member_setup  model_passthrough  model_request_log
-                native_memories  native_process_input  platform_instructions
-                protocol_translator  resident_launch_config  resident_probe
-                resident_transport  retained_workspace  runtimes  sandbox_browser
-                sandbox_incidents  sandbox_mcp  setup  ssh_access  subscription_sign_in
-                upload_import  workspace_download  workspace_git  workspace_history
+  sessions      cli_connection  drivers  environment_preparation  environment_process
+                github_relay_trust  kept_logins  launch  launch_record  member_setup
+                model_passthrough  model_request_log  native_memories  native_process_input
+                platform_instructions  protocol_translator  resident_launch_config
+                resident_probe  resident_transport  retained_workspace  runtimes
+                sandbox_browser  sandbox_incidents  sandbox_mcp  setup  ssh_access
+                subscription_sign_in  upload_import  workspace_download  workspace_git
+                workspace_history
   sandbox       container.chat_sandbox  container.chat_sandbox_create
                 container.chat_sandbox_exec  container.chat_sandbox_listing
                 container.chat_sandbox_members  container.chat_sandbox_observation
@@ -104,8 +105,8 @@ HOST  cloud_agent_host/
   foundation    atomic_file  bounded_output  driver_errors  error_pages  github_relay_env
                 guest_json  harness_event  line_guard  logging_utils  loops
                 measurement_delivery  operation_call  project_repositories  refused_call
-                request_meter  session_lifecycle  shared_client  shortened_record
-                stream_deltas  stream_redaction
+                reply_preview  request_meter  session_lifecycle  shared_client
+                shortened_record  stream_deltas  stream_redaction  unreadable_fields
 ```
 
 | Program | Layer | What it holds |
@@ -274,7 +275,7 @@ Import each model from the module that owns it, such as
 | `events`, `resources`, `workspace` | Event streams, measurements, files, terminals, and Git views |
 | `workers`, `hosts`, `admin_hosts`, `capacity_protocol` | Worker requests, enrollment, heartbeats, admin host controls, and the capacity a host reports |
 | `accounts`, `user_profile`, `model_preferences`, `notification_state` | Accounts, the waiting list and their administration; an owner's display profile, last-used model, and notification cursors |
-| `admin_overview`, `admin_security_checks`, `admin_observability`, `admin_conversations`, `admin_database`, `admin_tokens` | The admin Overview and its security checklist, stored observations, conversation metadata, the database browser, and named admin tokens |
+| `admin_overview`, `admin_security_checks`, `admin_observability`, `admin_conversations`, `admin_database`, `admin_tokens` | The admin Overview, the security checks, stored observations, conversation metadata, the database browser, and named admin tokens |
 | `admin_sandboxes`, `admin_sandbox_inventory` | Admin sandbox inventory and controls, and the inventory's synchronization |
 | `compute`, `operator_models`, `model_connections` | Servers and provider accounts, the models a deployment provides, and what a check found of a connection's model |
 | `prompt_rewrite` | Draft rewriting |
@@ -316,8 +317,8 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 
 | Top-level modules | Own |
 |---|---|
-| `drivers`, `driver_errors`, `harness_event`, `line_guard`, `native_process_input` | The Driver, Session and Turn contract, its errors and stream items, and a CLI's stdin |
-| `resident_transport`, `resident_launch_config`, `resident_probe`, `session_lifecycle` | Live CLI processes in retained containers, and how each is launched and reused |
+| `drivers`, `driver_errors`, `harness_event`, `reply_preview`, `unreadable_fields`, `line_guard`, `cli_connection`, `native_process_input` | The Driver, Session and Turn contract, its errors and stream items, what a CLI is connected to, and its stdin |
+| `resident_transport`, `launch_record`, `resident_launch_config`, `resident_probe`, `session_lifecycle` | Live CLI processes in retained containers, and how each is launched and reused |
 | `claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals` | A turn's claim, its worker HTTP calls and its event uploads |
 | `sandbox_manager_client`, `refused_call`, `sandbox_manager_profiling_policy`, `operation_call`, `measurement_delivery` | The runner's client for the Sandbox Manager, the manager's answer when it declines a call, its copy of the profiling policy, and call measurements and their delivery |
 | `runtime_downloads`, `runtime_images`, `runtime_probe`, `runtime_probe_model`, `runtime_qualification` | Agent CLI versions downloaded on demand and their checks, and the Kata proof |
@@ -339,20 +340,25 @@ drains before it stops anything else. A call to the shared supervisor goes
 through `ManagerContext.supervisor_call`, which answers 503 until the archive
 policy arrives and turns the failures its route names into HTTP answers.
 
-A route that the runner calls is declared once, as a `Call` in
+A route of the Sandbox Manager is declared once, as a `Call` in
 `cloud_agent_shared/contract/`: its method and path, its request and answer
 types, its refusals and what each tells the caller, how long the caller waits,
-and whether the request may be sent again. The route's handler names that `Call`
-with `serves`, and `SandboxManagerClient` sends it, so the two sides cannot
-differ in any of them. A turn is answered with a stream: its `Call` answers with
-`Lines`, and its handler names it with `streams`. The routes for installation
-snapshots, for a member's start, its steps and its turn, and for the host's
-settings, policies and inventory are declared this way. The others still name
-their path on each side, with `route`. The runner calls six of those: the initial
+whether the request may be sent again, whether it may start the container of
+the chat's sandbox, and which places it waits for. The route's handler names
+that `Call` with `serves`, and the client of the runner or of the control plane
+sends it, so the two sides cannot differ in any of them. A turn is answered
+with a stream: its `Call` answers with `Lines`, and its handler names it with
+`streams`. So does the download of a workspace, with `Bytes`. The runner's
+routes for installation snapshots, for a member's start, its steps and its
+turn, and for the host's settings, policies and inventory are declared this
+way, and the control plane's for files and Git. The others still name their
+path on each side, with `route`. The runner calls six of those: the initial
 archive and its status, the preparation of an environment and its cancellation,
 SSH access, and the health check. The routes about a chat's workspace already
 have their refusals there. The control plane asks an error which one it is with
-`refused_with`, which also knows what a host says that is not updated yet.
+`refused_with`, which also knows what a host says that is not updated yet. It
+sends a chat's requests through `ChatWorkspace.ask`, which counts a start of
+the container for exactly the calls that may start it.
 
 The programs in a sandbox decide how long a call into it takes. An owner's file
 and terminal requests therefore go through `ManagerContext.owner_request`: they
@@ -378,7 +384,7 @@ each claim carries. Each claimed turn runs in a child process,
 - `turn/shared_live_attempt.py` runs the attempt as a sequence of stages;
 - `turn/startup_stages.py` tells of the stages of its startup, in every turn;
 - `turn/startup_requests.py` repeats the requests made before the prompt, and
-  decides when a turn goes back to the queue;
+  asks the control plane whether a turn that could not start is tried again;
 - `turn/turn_stream.py` relays the admitted turn;
 - `turn/source_preparation.py` does the trusted Git work on the chat's source,
   outside the sandbox.
@@ -445,7 +451,6 @@ packages by itself:
 |---|---|
 | `base.py` | Adapter contracts, capabilities, MCP configuration, and runtime errors |
 | `events.py` | Normalized event vocabulary and bounded payload helpers |
-| `preview.py` | Partial-reply preview batching |
 | `member_launch.py` | The steps one CLI adds to a member's launch, with a CLI-free default |
 | `claude/` | Claude Code: its launch and event parsing (`adapter`), live session (`session`), background tasks (`background`), plugins (`plugins`), and member config, launch steps and native Fork (`member`) |
 | `codex/` | Codex: its app-server launch (`adapter`), notification readings (`app_server`), live session (`session`), MCP relay policy (`mcp`), plugins (`plugins`), and member home, launch steps and Fork recovery (`member`) |
@@ -459,10 +464,10 @@ packages by itself:
 classes the sessions share. `resident_transport.py` opens member processes and
 journals native Forks without branching on the CLI: each CLI's `member` module
 defines its launch steps (member config or private home, trusted helpers,
-plugin installer, where platform instructions go, and Claude's commit
-attribution), and the factory calls them. Only native Fork still branches on
-the CLI. `member_setup/member_homes.py` holds the private provider homes of
-Codex, OpenCode and Kilo members.
+plugin installer, where platform instructions go, Claude's commit
+attribution, and how a native Fork is made), and the factory calls them.
+`member_setup/member_homes.py` holds the private provider homes of Codex,
+OpenCode and Kilo members.
 
 Callers import `cloud_agent_host.runtimes`, which exports the public dialect
 API; sessions, `live` and the `member` and `cli` modules build on `drivers.py`, so

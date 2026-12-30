@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { GLOBAL_CSS } from '@/styles/colorTestSupport';
-import { PALETTE } from './palette';
+import { GLOBAL_CSS } from '@/design/tests/colorTestSupport';
+import { PALETTE } from '@/design/colors/context';
 
 it('has a rule for every category’s marks and row', () => {
   const listed = (attribute: string) =>

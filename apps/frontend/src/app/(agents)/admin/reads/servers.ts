@@ -5,6 +5,7 @@ import {
   type CapacityRange,
 } from '@/lib/api/admin';
 import {
+  getCloudLabAutoscaling,
   getComputeConnections,
   getComputeOperations,
   getComputeProviders,
@@ -30,6 +31,7 @@ export const computeProviders = adminKept('providers', () => getComputeProviders
 export const computeConnections = adminKept('connections', (signal) =>
   getComputeConnections(signal),
 );
+export const autoScaling = adminKept('auto-scaling', (signal) => getCloudLabAutoscaling(signal));
 export const computeOperations = adminKept('operations', () => getComputeOperations());
 /** One host's load over time. The last argument is its enrollment, which has a curve of its own. */
 export const capacityHistory = adminKept(

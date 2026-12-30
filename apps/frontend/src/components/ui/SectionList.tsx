@@ -69,7 +69,7 @@ export function SectionList({
           {item.unsaved ? (
             <span
               aria-hidden="true"
-              className="min-w-[18px] rounded-full bg-status-info/10 px-[5px] text-center text-xs font-semibold leading-4 text-status-info"
+              className="min-w-[18px] rounded-full bg-status-info-tint px-[5px] text-center text-xs font-semibold leading-4 text-status-info"
             >
               {item.unsaved}
             </span>

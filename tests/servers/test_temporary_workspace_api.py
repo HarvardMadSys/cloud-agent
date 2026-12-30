@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
+from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.jobs import (
     _api_key_secret as _api_key_secret,
     _attach_shared_workspace,
@@ -29,6 +30,7 @@ from cloud_agent.application import conversation_access
 from cloud_agent.domain.errors import Refused
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.manager_files import DOWNLOAD_WORKSPACE, OPEN_PATH
 from cloud_agent_shared.git.temporary_workspace import TEMPORARY_WORKSPACE_BASE_SHA
 
 if TYPE_CHECKING:
@@ -222,7 +224,7 @@ class _ArchiveStream:
         self.closed = True
 
 
-class _SandboxManager:
+class _SandboxManager(AnswersCalls):
     def __init__(self, archive: _ArchiveStream | SandboxManagerError) -> None:
         self.archive = archive
         self.calls: list[tuple[str, str]] = []
@@ -233,12 +235,14 @@ class _SandboxManager:
     async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> None:
         return None
 
-    async def files(self, workspace_id: str, path: str, *, profiling: Any = None) -> dict:
-        self.calls.append(("files", workspace_id))
-        return {"path": path, "kind": "directory", "entries": [], "writable": True}
+    @answers(OPEN_PATH)
+    async def files(self, asked: Asked) -> dict:
+        self.calls.append(("files", asked.workspace_id))
+        return {"path": asked.request.path, "kind": "directory", "entries": [], "writable": True}
 
-    async def workspace_archive(self, workspace_id: str) -> _ArchiveStream:
-        self.calls.append(("archive", workspace_id))
+    @answers(DOWNLOAD_WORKSPACE)
+    async def workspace_archive(self, asked: Asked) -> _ArchiveStream:
+        self.calls.append(("archive", asked.workspace_id))
         if isinstance(self.archive, SandboxManagerError):
             raise self.archive
         return self.archive

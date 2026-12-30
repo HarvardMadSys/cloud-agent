@@ -178,17 +178,3 @@ export function shortDay(value: string | null | undefined): string {
 export function isPartialDay(day: AdminUsageDay): boolean {
   return Date.parse(day.until) - Date.parse(day.since) < DAY_MS;
 }
-
-/**
- * Both inks keep 3:1 contrast in both themes. A partly covered day is outlined rather than faded,
- * so its edge keeps that contrast, inside the bar so it adds no height.
- */
-export function dayBarClass(shown: boolean, partial: boolean, height: number): string {
-  if (height <= 0) return '';
-  if (partial) {
-    return shown
-      ? 'outline outline-2 -outline-offset-2 outline-foreground bg-foreground/25'
-      : 'outline outline-2 -outline-offset-2 outline-muted bg-muted/25 group-hover:outline-foreground group-hover:bg-foreground/25';
-  }
-  return shown ? 'bg-foreground' : 'bg-muted group-hover:bg-foreground';
-}

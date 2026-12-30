@@ -17,7 +17,7 @@ import { computeOperations, computeServers, runnerPool } from '../reads/servers'
 import { usage } from '../reads/usage';
 import type { SandboxInventorySnapshot } from '../sandboxes/inventorySync';
 import { listed } from '../settings/settingSecrets';
-import { useAdminRead } from '../useAdminRead';
+import { usePartRead, type PartRead } from '../useAdminRead';
 import { useFailure } from '../useFailure';
 import { windowFor } from '../usage/present';
 import type { AttentionReads } from './attention';
@@ -25,12 +25,6 @@ import { dayTime, USAGE_DAYS } from './present';
 import { overviewServers } from './servers';
 
 export type UsageRead = Awaited<ReturnType<typeof usage.read>>;
-
-/** One read behind a part of the page: what it holds, and why it holds nothing newer. */
-export interface PartRead<T> {
-  data: T | null;
-  error: string | null;
-}
 
 export type OverviewReads = {
   [Part in keyof AttentionReads]: PartRead<NonNullable<AttentionReads[Part]>>;
@@ -121,11 +115,6 @@ function useShared<T>(
   };
 }
 
-function useRead<T>(...asked: Parameters<typeof useAdminRead<T>>) {
-  const read = useAdminRead(...asked);
-  return { ...read, error: useFailure(read.error, read.loading) };
-}
-
 /**
  * The Overview's reads, each of which fills its own part. Most are what another page opens with
  * too, so what that page has read is here at once.
@@ -138,17 +127,21 @@ export function useOverview(onDenied: () => void) {
   const readShared = useCallback(() => settingsChanged(account), [account]);
   const queue = useShared(useQuery(adminQueueQuery(account), appQueryClient), readShared);
   const settings = useShared(useQuery(adminSettingsQuery(account), appQueryClient), readShared);
-  const overview = useRead(useAdminView(overviewSummary), refreshKey, onDenied);
-  const inventory = useRead(
+  const overview = usePartRead(useAdminView(overviewSummary), refreshKey, onDenied);
+  const inventory = usePartRead(
     useBothViews(useAdminView(computeServers), useAdminView(runnerPool)),
     refreshKey,
     onDenied,
   );
-  const activity = useRead(useAdminView(computeOperations), refreshKey, onDenied);
-  const security = useRead(useAdminView(securityChecks), refreshKey, onDenied);
-  const audit = useRead(useAdminView(auditLosses), refreshKey, onDenied);
-  const sandboxes = useRead(useAdminView(sandboxInventory, 'running', false), refreshKey, onDenied);
-  const used = useRead(useAdminView(usage, USAGE_DAYS, week, 'shown'), 0, onDenied);
+  const activity = usePartRead(useAdminView(computeOperations), refreshKey, onDenied);
+  const security = usePartRead(useAdminView(securityChecks), refreshKey, onDenied);
+  const audit = usePartRead(useAdminView(auditLosses), refreshKey, onDenied);
+  const sandboxes = usePartRead(
+    useAdminView(sandboxInventory, 'running', false),
+    refreshKey,
+    onDenied,
+  );
+  const used = usePartRead(useAdminView(usage, USAGE_DAYS, week, 'shown'), 0, onDenied);
   // A window that ends now is another one at each read.
   const readWeek = useCallback(() => setWeek(windowFor(USAGE_DAYS)), []);
 

@@ -8,9 +8,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.sandbox_archive.sandbox_archive_credentials import open_archive_secret
 from cloud_agent.setting_definition import Setting
 from cloud_agent.settings_pages import SETTINGS_PAGES
-from cloud_agent_shared.sandbox_archive_settings import kms_key_place
+from cloud_agent_shared.sandbox_archive_settings import (
+    SandboxArchivePolicyError,
+    archive_bucket,
+    kms_key_place,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
@@ -54,3 +59,32 @@ def unfit_archive_values(values: Mapping[str, Any], refused: Collection[str]) ->
     if values["multipart_threshold_bytes"] > values["max_archive_bytes"]:
         unfit["multipart_threshold_bytes"] = "Must not be larger than the largest archive."
     return unfit
+
+
+def stored_bucket(s3_uri: Any) -> Any:
+    """The bucket of a stored address, or the address itself where it names none."""
+    try:
+        return archive_bucket(s3_uri)
+    except SandboxArchivePolicyError:
+        return s3_uri
+
+
+def archive_problems(stored: Mapping[str, Any]) -> dict[str, str]:
+    """Why stored values cannot be used, by setting. One is enough to stop every archive."""
+    problems = {}
+    for key, value in stored.items():
+        setting = ARCHIVE_SETTINGS[key]
+        try:
+            if setting.secret:
+                open_archive_secret({key: value})
+            else:
+                setting.validate(value)
+        except SandboxArchivePolicyError:
+            problems[key] = "The saved key cannot be decrypted. Enter it again."
+        except ValueError as exc:
+            problems[key] = f"The saved value cannot be used. {exc}"
+    usable = {
+        **{setting.key: setting.default for setting in ARCHIVE_SETTINGS.values()},
+        **{key: value for key, value in stored.items() if key not in problems},
+    }
+    return {**unfit_archive_values(usable, problems), **problems}

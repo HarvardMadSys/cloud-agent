@@ -9,7 +9,6 @@ import type {
   NativeSnapshotCategoryApi,
 } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { PALETTE } from './dashboard/palette';
 
 const CATEGORY_KEYS = [
   'system_prompt',
@@ -30,27 +29,6 @@ const CATEGORY_KEYS = [
   'messages',
   'other',
 ] as const;
-
-/** Bar and dot colours: the dashboard's for the categories it has, others for the CLI's own. */
-export const CATEGORY_COLOR: Record<string, string> = {
-  system_prompt: PALETTE.system_prompt.bg,
-  tool_definitions: PALETTE.tool_schemas.bg,
-  mcp_tools: 'bg-yellow-400 dark:bg-yellow-600',
-  instructions: 'bg-stone-600 dark:bg-stone-300',
-  skills: PALETTE.skill.bg,
-  agents: 'bg-emerald-300 dark:bg-emerald-600',
-  injected: PALETTE.inject.bg,
-  compaction_summary: PALETTE.summary.bg,
-  turn_prompts: 'bg-green-800 dark:bg-green-800',
-  platform_context: 'bg-rose-300 dark:bg-pink-200',
-  user_messages: PALETTE.user.bg,
-  assistant: PALETTE.assistant.bg,
-  reasoning: PALETTE.reasoning.bg,
-  tool_calls: PALETTE.tool_calls.bg,
-  tool_results: PALETTE.tool_results.bg,
-  messages: 'bg-slate-600 dark:bg-slate-300',
-  other: PALETTE.other.bg,
-};
 
 export function categoryLabel(key: string): TranslationKey {
   const known = (CATEGORY_KEYS as readonly string[]).includes(key) ? key : 'other';

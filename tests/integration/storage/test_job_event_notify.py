@@ -324,7 +324,9 @@ async def test_every_writer_of_an_event_wakes_its_job_once_it_has_committed(job_
     assert (wakes.job_events, wakes.owner_changes) == ([], []), "nothing stored, nobody woken"
 
     # A claim handed back before its turn began: the control event it stores.
-    assert await store.attempt_commands.release_claim(job_id=job["id"], **fence)
+    assert await store.attempt_commands.release_claim(
+        job_id=job["id"], **fence, retry_after_seconds=0
+    )
     assert wakes.job_events == [job["id"]]
     wakes.clear()
 

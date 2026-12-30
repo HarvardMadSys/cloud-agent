@@ -205,7 +205,7 @@ function DialogHead({
           {back}
           {icon ? (
             <span
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${iconTone === 'danger' ? 'bg-status-error/10 text-status-error' : 'bg-surface-muted text-foreground'}`}
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${iconTone === 'danger' ? 'bg-status-error-tint text-status-error' : 'bg-surface-muted text-foreground'}`}
             >
               {icon}
             </span>

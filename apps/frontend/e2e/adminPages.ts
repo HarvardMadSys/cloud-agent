@@ -3,6 +3,7 @@
 import type { Page } from '@playwright/test';
 import { capacity, GIB, host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
 import type { AgentHostCapacityHistory } from '../src/lib/api/admin';
+import { autoscalingMember, autoscalingPool } from '../src/test/autoscaling';
 
 export type Size = 'none' | 'few' | 'many';
 
@@ -20,6 +21,7 @@ export function account(index: number) {
     email_verified: true,
     status: 'active',
     is_admin: index === 0,
+    admin_by_setting: false,
     waitlist: { ...reviewed, status: index % 7 === 1 ? 'pending' : 'approved', reviewed_at: null },
     created_at: iso(700),
     last_login_at: iso(30),
@@ -50,6 +52,13 @@ const accounts = (size: Size) => {
     },
   };
 };
+
+const administrators = () => ({ accounts: [account(0)], total: 1, counts: {} });
+
+const listedAdministrators = (size: Size) => ({
+  accounts: size === 'many' ? [{ ...account(1), admin_by_setting: true }] : [],
+  without_account: size === 'many' ? 2 : 0,
+});
 
 const usage = (runs: number) => ({
   run_count: runs,
@@ -241,6 +250,20 @@ const servers = (size: Size) => ({
   })),
   active_host: null,
   observed_at: iso(0),
+});
+
+const AT_MAXIMUM = {
+  last_decision: {
+    action: 'hold',
+    code: 'at_maximum',
+    message: 'Turns wait, but the pool is at its maximum number of servers (3).',
+  },
+};
+
+/** Off without servers, on with a few, and at its maximum with many. */
+const autoScaling = (size: Size) => ({
+  ...autoscalingPool({ enabled: size !== 'none', max_hosts: 3 }, size === 'many' ? AT_MAXIMUM : {}),
+  members: rows(size, 1, 3, (index) => autoscalingMember(`alloc-${index}`)),
 });
 
 /** The versions each server starts new tasks with. */
@@ -555,6 +578,37 @@ export const settings = (required = false) => {
   };
 };
 
+const adminTokens = (size: Size) => ({
+  tokens: rows(size, 2, 9, (index) => ({
+    id: `atk_${index}`,
+    name: `token-${index}`,
+    purpose: 'Reads the server pool for a dashboard.',
+    scope: ['read', 'deploy', 'servers'][index % 3],
+    owner: { account_id: account(0).id, label: 'Researcher 0', deleted: false },
+    created_at: iso(900 - index),
+    created_by: `admin:${account(0).id}`,
+    expires_at: iso(-2_000),
+    revoked_at: null,
+    revoked_by: null,
+    last_used_at: index % 2 ? null : iso(5),
+    last_used_ip: null,
+    state: index === 1 ? 'owner_not_admin' : 'active',
+  })),
+  default_expiry_days: 90,
+  max_expiry_days: 365,
+});
+
+/** When accounts were made administrators, as Security asks for it. */
+const grants = (size: Size) => ({
+  entries: rows(size, 1, 1, () => ({
+    ...auditEntry(0),
+    action: 'agent.local_account.grant_admin',
+    target_id: account(0).id,
+  })),
+  next_before: null,
+  write_failures: { count: 0, latest_at: null },
+});
+
 const ADMIN = '**/api/admin/agent';
 
 /** Every read of the console, by the name a spec holds it under. */
@@ -562,6 +616,8 @@ const READS = {
   settings: [`${ADMIN}/settings`, () => settings()],
   queue: [`${ADMIN}/queue-status`, () => ({ alarm: '', queue: {} })],
   accounts: ['**/api/v1/admin/accounts?*', accounts],
+  administrators: ['**/api/v1/admin/accounts?*admin=true*', administrators],
+  listed: ['**/api/v1/admin/accounts/listed-administrators', listedAdministrators],
   overview: [`${ADMIN}/overview`, overview],
   week: [`${ADMIN}/usage?*`, week],
   audit: [`${ADMIN}/audit-log*`, auditLog],
@@ -575,6 +631,7 @@ const READS = {
   providers: [`${ADMIN}/compute-providers`, () => providers],
   connections: [`${ADMIN}/compute-connections`, () => ({ connections: [] })],
   operations: [`${ADMIN}/compute-operations`, operations],
+  autoScaling: [`${ADMIN}/compute-autoscaling/cloudlab`, autoScaling],
   sandboxes: [`${ADMIN}/sandboxes?*`, sandboxes],
   tables: [`${ADMIN}/database/tables`, tables],
   pgAdmin: [
@@ -583,6 +640,8 @@ const READS = {
   ],
   backup: [`${ADMIN}/database-backup`, () => ({ enabled: true, available: true })],
   archive: [`${ADMIN}/sandbox-archive-settings`, () => null],
+  grants: [`${ADMIN}/audit-log?*action=*_admin*`, grants],
+  tokens: [`${ADMIN}/admin-tokens`, adminTokens],
 } satisfies Record<string, [string, (size: Size) => unknown]>;
 
 export type Read = keyof typeof READS;
@@ -603,7 +662,16 @@ export const PAGES = {
     'week',
   ],
   '/admin/users': ['accounts'],
-  '/admin/servers': ['providers', 'connections', 'servers', 'operations', 'hosts'],
+  '/admin/servers': [
+    'providers',
+    'connections',
+    'servers',
+    'operations',
+    'hosts',
+    'overview',
+    'sandboxes',
+    'autoScaling',
+  ],
   '/admin/servers/alloc-0': [
     'providers',
     'connections',
@@ -615,6 +683,7 @@ export const PAGES = {
   '/admin/sandboxes': ['sandboxes', 'servers'],
   '/admin/agents': ['hosts', 'upgrades'],
   '/admin/models': ['modelConnections', 'modelUsage'],
+  '/admin/security': ['security', 'administrators', 'listed', 'grants', 'tokens'],
   '/admin/database': ['tables', 'pgAdmin', 'backup'],
   '/admin/settings': ['hosts', 'archive'],
 } satisfies Record<string, Read[]>;

@@ -79,4 +79,21 @@ describe('the current servers, as the inventory lists them', () => {
       { key: 'lab-3', name: 'lab-3', status: 'Not accepting new sandboxes', expiresAt: null },
     ]);
   });
+
+  it('leaves out a server added by hand once all its hosts were removed', () => {
+    const inventory: ComputeServerSnapshot = {
+      allocations: [],
+      hosts: [host('gone', 'disabled'), host('box', 'disabled'), host('box-kata', 'offline')],
+      active_host: null,
+      observed_at: '2026-12-21T12:00:00Z',
+    };
+    const groups = [
+      {
+        name: 'box',
+        host: { host: 'box-kata' },
+        members: [{ host: 'box' }, { host: 'box-kata' }],
+      },
+    ];
+    expect(currentServers(inventory, groups).map(({ name }) => name)).toEqual(['box']);
+  });
 });

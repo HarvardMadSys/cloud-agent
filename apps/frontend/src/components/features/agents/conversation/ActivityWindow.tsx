@@ -41,9 +41,9 @@ function TodoProgress({ tasks }: { tasks: readonly ActivityTask[] }) {
             key={`${task.id ?? index}:${index}`}
             className={`h-0.5 min-w-0 flex-1 rounded-full ${
               task.status === 'completed'
-                ? 'bg-status-success'
+                ? 'bg-status-success-mark'
                 : task.status === 'in_progress'
-                  ? 'bg-accent'
+                  ? 'bg-status-info-mark'
                   : 'bg-border'
             }`}
           />
@@ -51,7 +51,7 @@ function TodoProgress({ tasks }: { tasks: readonly ActivityTask[] }) {
       ) : (
         <span className="h-0.5 flex-1 overflow-hidden rounded-full bg-border">
           <span
-            className="block h-full rounded-full bg-status-success"
+            className="block h-full rounded-full bg-status-success-mark"
             style={{ width: `${(done / tasks.length) * 100}%` }}
           />
         </span>

@@ -3,12 +3,12 @@
 import { useT } from '@/components/providers';
 
 import type { DiffFileFact } from './diffDisplay';
-import { CHANGE_INK } from '@/components/features/agents/changeInks';
+import { CHANGE_INK } from '@/design/colors/changes';
 
 const FACT_CLASS: Record<DiffFileFact['kind'], string> = {
   added: CHANGE_INK.added,
   deleted: CHANGE_INK.deleted,
-  typeChanged: 'text-amber-700 dark:text-amber-400',
+  typeChanged: 'text-status-warning',
   renamed: 'text-muted',
   copied: 'text-muted',
   modeChanged: 'text-muted',

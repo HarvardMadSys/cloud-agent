@@ -28,7 +28,8 @@ ACCOUNT_COLUMNS = """
     m.status AS admission_status, m.purpose, m.review_reason, m.submitted_at, m.reviewed_at,
     a.user_name, a.admin_note, a.suspension_message, a.last_login_at, a.deleted_at,
     a.erased_at, a.locale, a.locale_chosen_at, m.reviewed_by,
-    v.value_normalized AS provider_key, a.max_running_turns
+    v.value_normalized AS provider_key,
+    coalesce(v.owner_proven, TRUE) AS provider_proven, a.max_running_turns
 """
 
 ACCOUNT_FROM = """
@@ -51,6 +52,12 @@ WHERE account_id = $1 AND revoked_at IS NULL
 REVOKE_OTHER_SESSIONS_SQL = """
 UPDATE agent_local_sessions SET revoked_at = NOW(), revoke_reason = $2
 WHERE account_id = $1 AND revoked_at IS NULL AND id IS DISTINCT FROM $3
+"""
+
+#: The owner signed in with the linked provider account, so it is a way in of theirs.
+PROVE_PROVIDER_SQL = """
+UPDATE agent_local_login_identities SET owner_proven = TRUE
+WHERE account_id = $1 AND kind = 'provider' AND value_normalized = $2 AND NOT owner_proven
 """
 
 BUMP_VERSION_SQL = """
@@ -109,6 +116,7 @@ def record(row: Any) -> AccountRecord:
         locale_chosen_at=row["locale_chosen_at"],
         reviewed_by=row["reviewed_by"],
         provider_key=row.get("provider_key"),
+        provider_proven=row.get("provider_proven", True),
         max_running_turns=row["max_running_turns"],
     )
 

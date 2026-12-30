@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { memo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { About } from '@/components/ui/About';
 import { Bone } from '@/components/ui/Bone';
 import { Button } from '@/components/ui/Button';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
@@ -20,7 +21,7 @@ export interface ListColumn<Row> {
   label: string;
   /** The heading is for screen readers alone, as over a row's menu. */
   labelHidden?: boolean;
-  /** More about the heading, on hover. */
+  /** What its values are of, behind an (i) after the heading. */
   hint?: string;
   /** Where the column goes. Its value then stands under the row's name, or in its detail. */
   folds?: ListFold;
@@ -88,13 +89,17 @@ export function RowName({
   href,
   onOpen,
   reach = false,
+  name,
   children,
-}: { reach?: boolean; children: ReactNode } & (
-  | { href: string; onOpen?: undefined }
-  | { onOpen: () => void; href?: undefined }
-)) {
+}: {
+  reach?: boolean;
+  /** Said in place of the words, where other rows have the same ones. It starts with them. */
+  name?: string;
+  children: ReactNode;
+} & ({ href: string; onOpen?: undefined } | { onOpen: () => void; href?: undefined })) {
   const look = {
     [ROW_OPENER]: '',
+    'aria-label': name,
     className: `ui-focus-ring rounded text-left font-medium text-foreground transition-colors duration-fast group-hover/row:text-accent ${reach ? 'relative [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3' : ''}`,
   };
   return href === undefined ? (
@@ -123,7 +128,8 @@ function Heading<Row>({ column, sort }: { column: ListColumn<Row>; sort?: ListSo
   return (
     <th
       scope="col"
-      title={hint}
+      // The (i) is not part of the name that a screen reader says with each cell.
+      aria-label={hint ? label : undefined}
       aria-sort={direction && (direction === 'asc' ? 'ascending' : 'descending')}
       className={`${DATA_TH} ${width} ${columnClass(column)}`}
     >
@@ -139,6 +145,12 @@ function Heading<Row>({ column, sort }: { column: ListColumn<Row>; sort?: ListSo
       ) : (
         <span className={labelHidden ? 'sr-only' : undefined}>{label}</span>
       )}
+      {hint ? (
+        // No taller than the words, so that these stay level with the other headings.
+        <About name={label} className="-my-1">
+          {hint}
+        </About>
+      ) : null}
     </th>
   );
 }
@@ -171,11 +183,20 @@ const Tick = (props: {
   </label>
 );
 
-function OutlineRows<Row>({ columns, ticks }: { columns: ListColumn<Row>[]; ticks: boolean }) {
+function OutlineRows<Row>({
+  columns,
+  count,
+  ticks,
+}: {
+  columns: ListColumn<Row>[];
+  count: number;
+  ticks: boolean;
+}) {
   return (
     <>
-      {Array.from({ length: 8 }, (_, row) => (
-        <tr key={row} className={EDGES}>
+      {Array.from({ length: count }, (_, row) => (
+        // As in `DATA_ROW`, the last one has no hairline.
+        <tr key={row} className={`${EDGES} [&:last-child>*]:border-b-0`}>
           {ticks ? <td className={DATA_TD} /> : null}
           {columns.map((column, at) => (
             <td key={column.key} className={`${DATA_TD} ${columnClass(column)}`}>
@@ -216,6 +237,8 @@ function CellsOf<Row>({ row, columns }: { row: Row; columns: ListColumn<Row>[] }
 const Cells = memo(CellsOf) as typeof CellsOf;
 
 interface TableProps<Row> {
+  /** The page and list, for `useSkeleton` and `rowOpener`. */
+  name: string;
   /** What the table is of, for a screen reader. */
   label: string;
   /**
@@ -245,7 +268,7 @@ function Head<Row>({
     <thead>
       <tr className={EDGES}>
         {ticks ? (
-          <th scope="col" className={`${DATA_TH} ${TICK}`}>
+          <th scope="col" className={`${DATA_TH} ${TICK} [@media(pointer:coarse)]:h-[45px]`}>
             <Tick
               inHead
               label={words.selectAll}
@@ -278,6 +301,7 @@ function useRowSet<Row>(rows: Row[], rowKey: (row: Row) => string): number {
 }
 
 function Rows<Row>({
+  name,
   label,
   columns,
   rows,
@@ -303,6 +327,7 @@ function Rows<Row>({
   return (
     <table
       ref={table}
+      data-list={name}
       aria-label={label}
       aria-busy={waiting || undefined}
       className={`${DATA_TABLE} table-fixed transition-opacity duration-fast ${waiting ? 'pointer-events-none opacity-50' : ''}`}
@@ -345,13 +370,13 @@ function Rows<Row>({
 }
 
 interface ListTableProps<Row> extends TableProps<Row> {
-  /** The page and list, for `useSkeleton`. */
-  name: string;
   /** What the rows are, such as `entries`. */
   what: string;
   /** Null until they are read, for each search and filter anew. */
   rows: Row[] | null;
   loading: boolean;
+  /** How many grey rows stand for them. For a list whose length is known, so that nothing moves. */
+  outlineRows?: number;
   /** Why they could not be read. Beside rows from before, `ListStale` says it over them. */
   error?: string | null;
   onRetry?: () => void;
@@ -391,6 +416,7 @@ export function ListTable<Row>({
   what,
   rows,
   loading,
+  outlineRows = 8,
   error = null,
   onRetry,
   filtered = false,
@@ -413,7 +439,7 @@ export function ListTable<Row>({
             {words.loading(what)}
           </p>
         ) : null}
-        <Rows {...table} rows={shown} waiting={waiting} />
+        <Rows {...table} name={name} rows={shown} waiting={waiting} />
       </>
     );
   else if (shown) body = <NoRows {...{ what, filtered, onClearFilters, empty }} />;
@@ -427,7 +453,11 @@ export function ListTable<Row>({
         <table className={`${DATA_TABLE} table-fixed`}>
           <Head columns={table.columns} rows={[]} rowKey={table.rowKey} ticks={table.ticks} />
           <tbody>
-            <OutlineRows columns={table.columns} ticks={table.ticks !== undefined} />
+            <OutlineRows
+              columns={table.columns}
+              count={outlineRows}
+              ticks={table.ticks !== undefined}
+            />
           </tbody>
         </table>
       }

@@ -13,13 +13,9 @@ from pathlib import Path
 import pytest
 from tests.support.model_urls import connection_url
 
+from cloud_agent_host.cli_connection import EMPTY_RUNTIME_MCP_CONFIG
 from cloud_agent_host.drivers import LaunchContext, TurnInput
-from cloud_agent_host.runtimes import (
-    EMPTY_RUNTIME_MCP_CONFIG,
-    ClaudeCodeRuntime,
-    OpencodeRuntime,
-    PiRuntime,
-)
+from cloud_agent_host.runtimes import ClaudeCodeRuntime, OpencodeRuntime, PiRuntime
 from cloud_agent_host.runtimes.claude.session import ClaudeCodeLiveSession
 from cloud_agent_host.runtimes.context_snapshot import MAX_SNAPSHOT_ENTRIES, bridge_snapshot
 from cloud_agent_host.runtimes.http_bridge.session import HttpAgentLiveSession

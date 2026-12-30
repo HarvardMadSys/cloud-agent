@@ -1,5 +1,4 @@
 'use client';
-import { Spinner } from '@/components/ui/Spinner';
 import { useRef, type Ref, type TextareaHTMLAttributes } from 'react';
 import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
 import { Button } from '@/components/ui/Button';
@@ -9,6 +8,7 @@ import { chordAriaLabel } from '@/lib/keyboardShortcuts';
 import { isComposerSubmit } from './composerKeys';
 import { effortOverride } from '@/components/features/agents/models/effort';
 import { modelOverride, type ModelChoice } from './modelSource';
+import { SendMark } from './SendMark';
 
 /** The model, source, effort and skills a follow-up inherits; without a source it cannot run. */
 export interface InheritedModel {
@@ -51,22 +51,6 @@ export function ComposerTextarea({
         event.currentTarget.form?.requestSubmit();
       }}
     />
-  );
-}
-export function SendMark({ busy }: { busy: boolean }) {
-  return busy ? (
-    <Spinner />
-  ) : (
-    <svg
-      aria-hidden="true"
-      className="h-4 w-4"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d="M12 19V5m0 0-6 6m6-6 6 6" />
-    </svg>
   );
 }
 

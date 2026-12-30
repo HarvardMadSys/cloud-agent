@@ -57,7 +57,7 @@ function timings(): HTMLElement {
 
 async function sampleButton(label: string): Promise<HTMLElement> {
   await screen.findByRole('heading', { name: 'Samples' });
-  return within(samples()).findByRole('button', { name: label });
+  return within(await within(samples()).findByRole('table')).findByRole('button', { name: label });
 }
 
 type Runs = Awaited<ReturnType<typeof listProfilingRuns>>;
@@ -73,7 +73,9 @@ async function laterVisit() {
   const record = () => {
     for (const name of ['Timings', 'Samples'] as const) {
       const heading = screen.queryByRole('heading', { name });
-      if (heading) drawn[name].push(heading.closest('section')!.textContent!);
+      // The views of the samples name every operation.
+      const views = heading?.closest('section')!.querySelector('[role="group"]')?.textContent ?? '';
+      if (heading) drawn[name].push(heading.closest('section')!.textContent!.replace(views, ''));
     }
   };
   const visit = () =>
@@ -94,7 +96,9 @@ it('shows the timings and samples of the last visit at once, and reads them and 
     .mockClear()
     .mockReturnValue(new Promise(() => {}));
   visit();
-  expect(within(samples()).getByRole('button', { name: 'File listing' })).toBeVisible();
+  expect(
+    within(within(samples()).getByRole('table')).getByRole('button', { name: 'File listing' }),
+  ).toBeVisible();
   expect(within(timings()).getByRole('table')).toBeVisible();
   await act(async () => {});
   expect(vi.mocked(listMeasurements).mock.calls[0][0]).toMatchObject({ run_id: 'run-1' });
@@ -129,7 +133,9 @@ it('goes on showing the run when the list cannot be read, and says so', async ()
       'The list of runs could not be read again. No list today. The runs below are from the previous read.',
     ),
   ).toBeVisible();
-  expect(within(samples()).getByRole('button', { name: 'File listing' })).toBeVisible();
+  expect(
+    within(within(samples()).getByRole('table')).getByRole('button', { name: 'File listing' }),
+  ).toBeVisible();
 });
 
 it('draws no error about a run in any commit once it has been deleted', async () => {

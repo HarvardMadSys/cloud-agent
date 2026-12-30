@@ -9,10 +9,10 @@ import type { AdminOverview } from '@/lib/api/adminOverview';
 
 import { auditOutcome, describeActor } from '../audit/describe';
 import { timeTitle } from '../shared';
+import type { PartRead } from '../useAdminRead';
 import { OverviewPart } from './OverviewPart';
 import { AUDIT_HREF, auditEventHref, dayTime } from './present';
 import { recentChange, type ChangeNames } from './recentChange';
-import type { PartRead } from './useOverview';
 
 const ROW =
   'flex min-h-[3.8125rem] items-center justify-between gap-6 border-b border-border/60 py-2 text-sm leading-5';

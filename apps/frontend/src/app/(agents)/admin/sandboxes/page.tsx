@@ -5,9 +5,9 @@ import { Suspense, useCallback, useMemo, useRef, useState, type RefObject } from
 
 import { ListArea, ListHead } from '@/components/features/admin/list/ListHead';
 import { ListTable } from '@/components/features/admin/list/ListTable';
-import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
+import { ListToolbar, type ListAction } from '@/components/features/admin/list/ListToolbar';
 import { useAuth } from '@/components/providers';
-import { Button, buttonClass } from '@/components/ui/Button';
+import { buttonClass } from '@/components/ui/Button';
 import { GearIcon } from '@/components/features/settings/icons';
 import { motionAllowed } from '@/lib/motion';
 
@@ -88,56 +88,28 @@ function SandboxesView() {
   );
 }
 
-const ACTIONS: { kind: SandboxAction; label: string; danger?: boolean }[] = [
+const ACTIONS: { kind: SandboxAction; label: string; destructive?: boolean }[] = [
   { kind: 'stop', label: 'Stop' },
   { kind: 'archive', label: 'Remove from the list' },
   { kind: 'restore', label: 'Put back on the list' },
-  { kind: 'delete', label: 'Archive and delete', danger: true },
-  { kind: 'discard', label: 'Delete without archive', danger: true },
+  { kind: 'delete', label: 'Archive and delete', destructive: true },
+  { kind: 'discard', label: 'Delete without archive', destructive: true },
 ];
 
 /** What can be done with the rows that are ticked. Each opens a dialog that asks first. */
-function SelectionActions({
-  rows,
-  waiting,
-  onAsk,
-}: {
-  rows: SandboxObservation[];
-  /** Other rows are on their way, in the place of these. */
-  waiting: boolean;
-  onAsk: (ask: SandboxAsk, opener: HTMLElement) => void;
-}) {
+function selectionActions(
+  rows: SandboxObservation[],
+  onAsk: (ask: SandboxAsk, opener: HTMLElement) => void,
+): ListAction[] {
   const removed = rows.filter(({ sandbox }) => sandbox.archived_at).length;
-  const offered = ACTIONS.filter(
+  const targets = rows.map(({ sandbox }) => ({ id: sandbox.id, title: sandbox.title ?? null }));
+  return ACTIONS.filter(
     ({ kind }) =>
       (kind !== 'restore' || removed > 0) && (kind !== 'archive' || removed < rows.length),
-  );
-  return (
-    <>
-      {offered.map(({ kind, label, danger }) => (
-        <Button
-          key={kind}
-          size="sm"
-          held={waiting}
-          onClick={(event) =>
-            onAsk(
-              {
-                kind,
-                targets: rows.map(({ sandbox }) => ({
-                  id: sandbox.id,
-                  title: sandbox.title ?? null,
-                })),
-              },
-              event.currentTarget,
-            )
-          }
-          className={`shrink-0 ${danger ? '!text-status-error' : ''}`}
-        >
-          {label}
-        </Button>
-      ))}
-    </>
-  );
+  ).map(({ kind, ...action }) => ({
+    ...action,
+    onSelect: (opener) => onAsk({ kind, targets }, opener),
+  }));
 }
 
 /** How many rows the filters leave, and when they were read. */
@@ -350,9 +322,8 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
             refreshing={loading}
             selection={{
               count: ticks.ticked.length,
-              actions: (
-                <SelectionActions rows={ticks.ticked} waiting={ticks.waiting} onAsk={open} />
-              ),
+              actions: selectionActions(ticks.ticked, open),
+              held: ticks.waiting,
               onClear: ticks.clear,
             }}
           />

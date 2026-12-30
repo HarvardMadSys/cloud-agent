@@ -13,11 +13,13 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as api from '@/lib/api/accounts';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { lookupAccounts } from '@/lib/api/accountLookup';
-import { loadDictionary } from '@/lib/i18n/translate';
+import { loadDictionary, translate, type Translator } from '@/lib/i18n/translate';
 import { LanguageMenu } from '@/test/locale';
 
 import AccountsPage from './page';
-import { daysWaiting } from './UserTable';
+import { AccountFacts } from './AccountFacts';
+import { timeWaited } from './accountStates';
+import { SameNameNotice } from './SameNameNotice';
 import { defaultRunningTurns } from '@/test/accounts';
 
 const auth = vi.hoisted(() => ({ state: { user: { id: 'admin' } }, refreshUser: vi.fn() }));
@@ -59,8 +61,8 @@ function applicant(id: string, submitted: string, overrides: Partial<AccountEntr
 
 /** The Access cell of the row whose account signs in with `label`. */
 function access(label: string): HTMLElement {
-  const row = screen.getByRole('button', { name: `Details for ${label}` }).closest('tr')!;
-  return within(row).getAllByRole('cell')[1];
+  const row = screen.getByText(label).closest('tr')!;
+  return within(row).getAllByRole('cell')[0];
 }
 
 beforeAll(async () => {
@@ -79,15 +81,19 @@ afterEach(() => {
 });
 
 describe('how long an application has waited', () => {
-  it('counts whole days from when it was sent, or from when the account was made', () => {
+  it('counts whole hours, then whole days, from when it was sent or the account was made', () => {
     const now = Date.parse(NOW);
-    expect(daysWaiting(applicant('a', '2026-12-10T12:00:00Z'), now)).toBe(5);
-    expect(daysWaiting(applicant('a', '2026-12-14T11:00:00Z'), now)).toBe(1);
-    expect(daysWaiting(applicant('a', '2026-12-14T13:00:00Z'), now)).toBe(0);
+    const t: Translator = (key, vars) => translate('en', key, vars);
+    const waited = (sent: string) => timeWaited(applicant('a', sent), t, now);
+    expect(waited('2026-12-10T12:00:00Z')).toBe('5 days');
+    expect(waited('2026-12-14T11:00:00Z')).toBe('1 day');
+    expect(waited('2026-12-14T13:00:00Z')).toBe('23 hours');
+    expect(waited('2026-12-15T10:30:00Z')).toBe('1 hour');
+    expect(waited('2026-12-15T11:30:00Z')).toBe('Under 1 hour');
     const unsent = applicant('a', '');
     expect(
-      daysWaiting({ ...unsent, waitlist: { ...unsent.waitlist, submitted_at: null } }, now),
-    ).toBe(14);
+      timeWaited({ ...unsent, waitlist: { ...unsent.waitlist, submitted_at: null } }, t, now),
+    ).toBe('14 days');
   });
 
   it('says it beside each application waiting, with the day it was sent on hover', async () => {
@@ -104,14 +110,14 @@ describe('how long an application has waited', () => {
     });
     render(<AccountsPage />);
 
-    await screen.findByRole('button', { name: 'Details for week@example.test' });
-    expect(access('week@example.test')).toHaveTextContent(/^Waiting for review7 daysReview$/);
+    await screen.findByText('week@example.test');
+    expect(access('week@example.test')).toHaveTextContent(/^Waiting7 days$/);
     expect(within(access('week@example.test')).getByText('7 days')).toHaveAttribute(
       'title',
       'Waiting since 12/8/2026',
     );
-    expect(access('day@example.test')).toHaveTextContent(/^Waiting for review1 dayReview$/);
-    expect(access('new@example.test')).toHaveTextContent(/^Waiting for review< 1 dayReview$/);
+    expect(access('day@example.test')).toHaveTextContent(/^Waiting1 day$/);
+    expect(access('new@example.test')).toHaveTextContent(/^Waiting3 hours$/);
     // An application decided has nothing to wait for.
     expect(access('member@example.test')).toHaveTextContent(/^Approved$/);
   });
@@ -129,8 +135,11 @@ describe('how long an application has waited', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
 
-    const badge = await screen.findByText('7 天');
-    expect(badge).toHaveAttribute('title', '自 2026/12/8 起等待');
+    await screen.findAllByText('7 天');
+    expect(within(access('week@example.test')).getByText('7 天')).toHaveAttribute(
+      'title',
+      '自 2026/12/8 起等待',
+    );
   });
 });
 
@@ -153,15 +162,8 @@ describe('an application with a name another account has', () => {
     },
   });
 
-  it('names the other account beside the application, and links to it', async () => {
-    vi.mocked(api.listAccounts).mockResolvedValue({ accounts: [grace], total: 1 });
-    render(<AccountsPage />);
-
-    // Nothing in the row: the review says it.
-    await screen.findByRole('button', { name: 'Review grace@example.test' });
-    expect(screen.queryByText(/already has the name/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Review grace@example.test' }));
-
+  it('names the other account beside the application, and links to it', () => {
+    render(<SameNameNotice account={grace} />);
     const notice = screen.getByText(
       'Another account already has the name “Grace Hopper”:',
     ).parentElement!;
@@ -173,30 +175,23 @@ describe('an application with a name another account has', () => {
   });
 
   it('counts the ones it does not list and searches People for them', async () => {
-    vi.mocked(api.listAccounts).mockResolvedValue({
-      accounts: [
-        {
-          ...grace,
-          same_name: {
-            total: 5,
-            accounts: [
-              { id: 'lead-id', label: 'lead@example.test', is_admin: true },
-              { id: 'b', label: 'grace-ops', is_admin: false },
-              { id: 'c', label: 'c@example.test', is_admin: false },
-            ],
-          },
-        },
-      ],
-      total: 1,
-    });
+    const shared: AccountEntry = {
+      ...grace,
+      same_name: {
+        total: 5,
+        accounts: [
+          { id: 'lead-id', label: 'lead@example.test', is_admin: true },
+          { id: 'b', label: 'grace-ops', is_admin: false },
+          { id: 'c', label: 'c@example.test', is_admin: false },
+        ],
+      },
+    };
     render(
       <LocaleProvider>
         <LanguageMenu />
-        <AccountsPage />
+        <SameNameNotice account={shared} />
       </LocaleProvider>,
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Review grace@example.test' }));
-
     const notice = screen.getByText(
       '5 other accounts already have the name “Grace Hopper”:',
     ).parentElement!;
@@ -210,15 +205,9 @@ describe('an application with a name another account has', () => {
     expect(screen.getByRole('link', { name: '在人员中搜索“Grace Hopper”' })).toBeInTheDocument();
   });
 
-  it('says nothing for an application no other account shares a name with', async () => {
-    vi.mocked(api.listAccounts).mockResolvedValue({
-      accounts: [{ ...grace, same_name: null }],
-      total: 1,
-    });
-    render(<AccountsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Review grace@example.test' }));
-    expect(screen.getByText('Research project')).toBeInTheDocument();
-    expect(screen.queryByText(/already ha(s|ve) the name/)).toBeNull();
+  it('says nothing for an application no other account shares a name with', () => {
+    const { container } = render(<SameNameNotice account={{ ...grace, same_name: null }} />);
+    expect(container).toBeEmptyDOMElement();
   });
 });
 
@@ -261,11 +250,18 @@ describe('accounts with one name, and who reviewed them', () => {
         <AccountsPage />
       </LocaleProvider>,
     );
-    const details = await screen.findByRole('button', { name: 'Details for ada@example.test' });
+    await screen.findByText('ada@example.test');
     expect(screen.getAllByRole('img', { name: 'Same name as another account' })).toHaveLength(2);
 
-    // The row's name opens the card every admin page shows, with the full ID to copy.
+    // Walking the rows focuses their names, which opens nothing over them. The initial opens the
+    // card every admin page shows, with the full ID to copy, and Tab stops there.
+    const opened = vi.fn((event: MouseEvent) => event.preventDefault());
+    screen.getByRole('link', { name: 'Ada Example' }).addEventListener('click', opened);
     fireEvent.focus(screen.getByRole('link', { name: 'Ada Example' }));
+    expect(screen.queryByRole('group', { name: 'About Ada Example' })).toBeNull();
+    const initial = screen.getByRole('button', { name: 'About Ada Example' });
+    expect(initial.tabIndex).toBe(0);
+    fireEvent.click(initial);
     const card = screen.getByRole('group', { name: 'About Ada Example' });
     expect(within(card).getByRole('link', { name: 'ada2@example.test' })).toHaveAttribute(
       'href',
@@ -274,7 +270,7 @@ describe('accounts with one name, and who reviewed them', () => {
     expect(within(card).getByRole('button', { name: 'Copy the account ID' })).toBeInTheDocument();
     // A click in the card is the card's, not the row's.
     fireEvent.click(card);
-    expect(details).toHaveAttribute('aria-expanded', 'false');
+    expect(opened).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
     expect(await screen.findAllByRole('img', { name: '与另一个账号同名' })).toHaveLength(2);
@@ -282,17 +278,12 @@ describe('accounts with one name, and who reviewed them', () => {
 
   it('names the administrator who reviewed an account, in the administrator’s language', async () => {
     vi.mocked(lookupAccounts).mockResolvedValue({ accounts: [named('01ADMIN', 'Ada Admin')] });
-    vi.mocked(api.listAccounts).mockResolvedValue({
-      accounts: [named('bo', 'Bo', { reviewed_by: 'admin:01ADMIN' })],
-      total: 1,
-    });
     render(
       <LocaleProvider>
         <LanguageMenu />
-        <AccountsPage />
+        <AccountFacts account={named('bo', 'Bo', { reviewed_by: 'admin:01ADMIN' })} />
       </LocaleProvider>,
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Details for bo@example.test' }));
 
     // Not `admin:<id>`: the administrator's name and email, linking to its page.
     const reviewer = await screen.findByRole('link', { name: 'Ada Admin 01ADMIN@example.test' });

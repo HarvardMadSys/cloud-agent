@@ -21,10 +21,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.support.process_backend import ProcessBackend
 
+from cloud_agent_host.cli_connection import ExactBaseUrl, RuntimeMCPConfig
 from cloud_agent_host.container.sandbox import SandboxSpec
 from cloud_agent_host.drivers import LaunchContext, TurnInput
-from cloud_agent_host.runtimes import ExactBaseUrl, PiRuntime
-from cloud_agent_host.runtimes.base import RuntimeMCPConfig
+from cloud_agent_host.runtimes import PiRuntime
 from cloud_agent_host.runtimes.live import get_driver
 from cloud_agent_host.runtimes.pi import adapter
 

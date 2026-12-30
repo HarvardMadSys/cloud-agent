@@ -1,0 +1,90 @@
+@layer base {
+  :root {
+    /*
+     * The only durations and easing used (design/tests/motionTokens.test.ts); lib/motion.ts repeats them
+     * for script.
+     */
+    --ui-duration-fast: 160ms;
+    --ui-duration-enter: 240ms;
+    --ui-duration-exit: 170ms;
+    --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    /*
+     * Springs, for a transform. `snappy` answers a press and overshoots by about 4%; `smooth` is a
+     * surface arriving and what it displaces; `gentle` is the same curve over a longer time, for an
+     * agent's state. Colour and opacity keep `--ui-ease`: an overshoot there reads as a flicker.
+     */
+    --ui-duration-snappy: 260ms;
+    --ui-duration-smooth: 360ms;
+    --ui-duration-gentle: 560ms;
+    --ui-spring-snappy: linear(
+      0,
+      0.101,
+      0.31,
+      0.535,
+      0.726,
+      0.867,
+      0.959,
+      1.011,
+      1.033,
+      1.038,
+      1.034,
+      1.026,
+      1.017,
+      1.01,
+      1.005,
+      1.001,
+      0.999,
+      0.999,
+      1
+    );
+    --ui-spring-smooth: linear(
+      0,
+      0.1,
+      0.287,
+      0.473,
+      0.627,
+      0.743,
+      0.827,
+      0.886,
+      0.925,
+      0.952,
+      0.969,
+      0.98,
+      0.987,
+      0.992,
+      0.995,
+      0.997,
+      1
+    );
+    --ui-spring-gentle: linear(
+      0,
+      0.1,
+      0.287,
+      0.473,
+      0.627,
+      0.743,
+      0.827,
+      0.886,
+      0.925,
+      0.952,
+      0.969,
+      0.98,
+      0.987,
+      0.992,
+      0.995,
+      0.997,
+      1
+    );
+    /* How far a control gives way under a press, and a wide one (a tab, a
+       picker, a chip), whose edges would otherwise travel too far. */
+    --ui-press-scale: 0.97;
+    --ui-press-scale-wide: 0.985;
+    /* How far a row or a label settles as it arrives, how far a side panel
+       travels from its edge, and the time between the parts of a group. */
+    --ui-shift-sm: 4px;
+    --ui-shift-lg: 24px;
+    --ui-stagger: 30ms;
+    /* The faintest a live state's pulse gets. */
+    --ui-pulse-dim: 0.7;
+  }
+}

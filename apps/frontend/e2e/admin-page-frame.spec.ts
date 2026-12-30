@@ -8,7 +8,7 @@ import { expect, test } from './network-change';
 
 const OTHERS = [
   { name: 'Teams', path: '/admin/users/teams', answered: 'Fixture team' },
-  { name: 'Sign-up policy', path: '/admin/users/policy', answered: 'Older than' },
+  { name: 'Sign-up policy', path: '/admin/users/policy', answered: 'Delete old sign-in records' },
   { name: 'Announcements', path: '/admin/users/announcements', answered: 'No announcements yet' },
   { name: 'GitHub App', path: '/admin/settings/github-app', answered: 'Back to Integrations' },
 ];
@@ -25,7 +25,6 @@ const SETTINGS_TABS = [
   { tab: 'compute', answered: 'Compute setting 0' },
   { tab: 'sandbox', answered: 'Longest turn' },
   { tab: 'operations', answered: 'Operations setting 0' },
-  { tab: 'admin-tokens', answered: WIDE },
 ];
 
 /** The settings pages with values wider than a phone, where only their own boxes can hold them. */
@@ -106,7 +105,9 @@ for (const width of [390, 1280])
       test(`${name} scrolls with the main column alone, and not sideways`, async ({ page }) => {
         await routeAdmin(page);
         await page.goto(path);
-        await expect(page.getByRole('main').getByText(answered).first()).toBeVisible();
+        // A list has some of its values twice, for a wide and for a narrow window.
+        const shown = page.getByRole('main').getByText(answered).filter({ visible: true });
+        await expect(shown.first()).toBeVisible();
         await expectOneScroller(page);
       });
     for (const { tab, answered } of SETTINGS_TABS)
@@ -119,6 +120,16 @@ for (const width of [390, 1280])
         await expect(panel.getByText(answered).first()).toBeVisible();
         await expectOneScroller(page);
       });
+    test('Security with a long token scrolls with the main column alone, and not sideways', async ({
+      page,
+    }) => {
+      await routeLongSettings(page);
+      await page.goto('/admin/security');
+      await expect(
+        page.getByRole('main').getByRole('button', { name: WIDE }).first(),
+      ).toBeVisible();
+      await expectOneScroller(page);
+    });
     test('the bar of unsaved settings fits the window', async ({ page }) => {
       await routeLongSettings(page);
       await page.goto('/admin/settings?tab=accounts');
@@ -131,17 +142,33 @@ for (const width of [390, 1280])
     });
   });
 
-test('on a phone the one icon of a page stands beside its title', async ({ page }) => {
-  await routeAdmin(page);
-  await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto('/admin/sessions/thread_1');
-  const title = page.locator('#agents-workspace').getByRole('heading', { level: 1 });
-  await expect(title).toContainText('a-name-without-a-break');
-  const refresh = page.locator('#agents-workspace').getByRole('button', { name: /^Refresh/ });
-  const [text, icon] = [(await title.boundingBox())!, (await refresh.boundingBox())!];
-  expect(icon.x).toBeGreaterThanOrEqual(text.x + text.width);
-  expect(icon.y).toBeLessThan(text.y + text.height);
-  // The column's edge, which the page's other blocks end at.
-  const main = (await page.locator('#agents-workspace header').first().boundingBox())!;
-  expect(icon.x + icon.width).toBeCloseTo(main.x + main.width, 0);
+test.describe('on a phone the one icon of a page stands beside its title', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+  for (const [path, icon] of [
+    ['/admin/users', 'Sign-up rules'],
+    ['/admin/users/teams/ateam_1', 'Refresh'],
+    ['/admin/sessions/thread_1', 'Refresh task'],
+  ])
+    test(`${path}, whose title is long`, async ({ page }) => {
+      await routeAdmin(page);
+      await page.goto(path);
+      const head = page.locator('#agents-workspace header').first();
+      const action = head.getByLabel(icon, { exact: true });
+      await expect(action).toBeVisible();
+      const title = head.getByRole('heading', { level: 1 });
+      await title.evaluate((h1) => {
+        h1.firstChild!.textContent = 'A title that needs more than one line on a phone';
+      });
+      const [text, box, row] = [
+        (await title.boundingBox())!,
+        (await action.boundingBox())!,
+        (await head.boundingBox())!,
+      ];
+      expect(text.height).toBeGreaterThan(60);
+      expect(box.x).toBeGreaterThanOrEqual(text.x + text.width);
+      expect(box.y).toBeLessThan(text.y + 10);
+      expect([box.width, box.height].map(Math.round)).toEqual([44, 44]);
+      // The column's edge, which the page's other blocks end at.
+      expect(box.x + box.width).toBeCloseTo(row.x + row.width, 0);
+    });
 });

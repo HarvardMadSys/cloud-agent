@@ -44,7 +44,7 @@ function RunSummary({
       aria-label={t('runDetails.summary', { number: turnNo })}
       className={`rounded-xl border p-4 ${
         state === 'failed'
-          ? 'border-red-200 bg-red-50/60 dark:border-red-500/25 dark:bg-red-500/5'
+          ? 'border-status-error/30 bg-status-error-tint'
           : 'border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-white/5'
       }`}
     >
@@ -54,7 +54,7 @@ function RunSummary({
             {t('turnNavigation.turn', { turn: turnNo })}
           </p>
           <h3
-            className={`mt-1 text-lg font-semibold ${state === 'failed' ? 'text-red-800 dark:text-red-300' : 'text-gray-900 dark:text-gray-100'}`}
+            className={`mt-1 text-lg font-semibold ${state === 'failed' ? 'text-status-error' : 'text-gray-900 dark:text-gray-100'}`}
           >
             {state === 'failed' ? <ErrorIcon className="mr-1.5 align-[-0.125em]" /> : null}
             {state ? t(STATE_LABEL[state]) : t('runDetails.notRecorded')}
