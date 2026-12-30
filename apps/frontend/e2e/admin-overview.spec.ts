@@ -97,6 +97,8 @@ test.describe('beside the task list at 1,100px', () => {
     expect(new Set(heights).size).toBe(1);
     await lines.nth(1).getByRole('link').click();
     await expect(page).toHaveURL(/\/admin\/servers\/alloc-maple$/);
+    // The address alone is right on a page that could not be displayed too.
+    await expect(page.getByRole('heading', { level: 1, name: 'maple' })).toBeVisible();
   });
 
   test('the lower parts sit two to a row, and both columns start at the same places', async ({

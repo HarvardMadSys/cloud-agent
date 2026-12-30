@@ -212,7 +212,7 @@ const week = (size: Size) => {
 
 const hostId = (index: number) => `compute-${pad(index)}`;
 
-const leasePolicy = {
+export const leasePolicy = {
   enabled: false,
   renew_before_seconds: 3600,
   extend_to_horizon_seconds: 14400,
