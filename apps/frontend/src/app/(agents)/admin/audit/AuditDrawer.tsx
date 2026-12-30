@@ -26,6 +26,7 @@ import { describeRow, recordedChanges } from './describe';
 import { auditHref, type AuditFilters } from './filters';
 import { isNamedByIt, waitsForName } from './entryNames';
 import type { RecordNames } from './recordNames';
+import { hrefOfChange, settingsName } from './savedSettings';
 
 /** Actors the list shows while Automation is hidden. */
 const PEOPLE = new Set(['admin', 'named_token', 'break_glass']);
@@ -79,7 +80,21 @@ function By({ entry }: { entry: AdminAuditLogEntry }) {
   );
 }
 
-type Changes = ReturnType<typeof recordedChanges>;
+type Changes = (ReturnType<typeof recordedChanges>[number] & { href?: string })[];
+
+/** The name of what was changed, which leads to the setting. */
+function ToSetting({ href, children }: { href?: string; children: ReactNode }) {
+  if (!href) return children;
+  return (
+    <Link
+      href={href}
+      prefetch={false}
+      className={`ui-focus-ring inline-block rounded-sm hover:underline ${REACH}`}
+    >
+      {children}
+    </Link>
+  );
+}
 
 /** `coming` is whether names in them are still read. */
 function ChangeTable({ changes, coming }: { changes: Changes; coming: boolean }) {
@@ -103,7 +118,7 @@ function ChangeTable({ changes, coming }: { changes: Changes; coming: boolean })
         {changes.map((change, at) => (
           <tr key={`${at}:${change.field}`}>
             <th scope="row" className={`${DATA_TD} pl-0 !align-top font-normal`}>
-              {said(change.field)}
+              <ToSetting href={change.href}>{said(change.field)}</ToSetting>
             </th>
             <td className={`${DATA_TD} !align-top text-secondary`}>{said(change.before)}</td>
             <td className={`${DATA_TD} pr-0 !align-top`}>{said(change.after)}</td>
@@ -124,14 +139,20 @@ function Details({
   names: RecordNames;
 }) {
   const { target_user_id: subject, target_type: type, target_id: id } = entry;
-  const changes = recordedChanges(entry, definitions, names);
+  const changes = recordedChanges(entry, definitions, names).map((one) => ({
+    ...one,
+    href: hrefOfChange(entry, one.key, definitions),
+  }));
+  const name = entry.target_label ?? settingsName(type, id);
   const [change] = changes.length === 1 ? changes : [];
   const waits = waitsForName(entry, names);
-  const said = (label: string, words: string) => (
+  const said = (label: string, words: string, href?: string) => (
     <Fact label={label}>
-      <ComingName coming={waits} className="w-24">
-        {words}
-      </ComingName>
+      <ToSetting href={href}>
+        <ComingName coming={waits} className="w-24">
+          {words}
+        </ComingName>
+      </ToSetting>
     </Fact>
   );
   return (
@@ -157,7 +178,7 @@ function Details({
           </Fact>
         ) : null}
         <Fact label="On">
-          {entry.target_label ? <span className="block">{entry.target_label}</span> : null}
+          {name ? <span className="block">{name}</span> : null}
           <span className={CODE}>
             {type} {id}
           </span>
@@ -167,7 +188,7 @@ function Details({
         </Fact>
         {change ? (
           <>
-            {said('Changed', change.field)}
+            {said('Changed', change.field, change.href)}
             {said('Before', change.before)}
             {said('After', change.after)}
           </>

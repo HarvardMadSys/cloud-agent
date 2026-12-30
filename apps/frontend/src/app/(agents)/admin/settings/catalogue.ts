@@ -16,8 +16,8 @@ import type {
   SettingsPageView,
 } from '@/lib/api/adminConfiguration';
 
-import { hrefInForms, IN_FORMS } from './settingsInForms';
-import { SETTINGS, subjectHref } from './subjects';
+import { IN_FORMS, settingHref } from './settingsInForms';
+import { SETTINGS } from './subjects';
 import { WEB_APP_URL, webAppUrlWarning } from './webAppUrl';
 
 export interface SettingGroup {
@@ -190,9 +190,7 @@ export function catalogueOf(configuration: Configuration, servers: ServerChoices
 /** The address of a setting. */
 export function hrefIn({ subjects }: Pick<Catalogue, 'subjects'>, field: SettingField): string {
   const subject = subjects.find(({ title }) => title === field.path[0]);
-  if (!subject) return SETTINGS;
-  const href = IN_FORMS.has(field.document) ? hrefInForms : subjectHref;
-  return href(subject.key, field.key);
+  return subject ? settingHref(field.document, subject.key, field.key) : SETTINGS;
 }
 
 export const fieldsOf = ({ groups, advanced }: Subject) =>

@@ -12,6 +12,8 @@ type Details = Record<string, unknown>;
 /** What the audit log says about a setting. The definitions that the server publishes have it. */
 export interface NamedSetting {
   document?: string;
+  /** The key of the page of Settings that has it. */
+  page?: string;
   key: string;
   label: string;
   unit?: string | null;

@@ -22,6 +22,7 @@ import {
   TEXT_LIMIT,
   type AuditFilters,
 } from './filters';
+import { settingsName } from './savedSettings';
 
 type Change = (change: Partial<AuditFilters>) => void;
 
@@ -143,7 +144,7 @@ function accountFilter(
 function objectFilter({ user, object }: AuditFilters, change: Change): ListFilter[] {
   if (object === null) return [];
   const label = user === null ? 'Only about' : 'And about';
-  const applied = `${object.type} ${object.id}`;
+  const applied = settingsName(object.type, object.id) ?? `${object.type} ${object.id}`;
   return [linkFilter({ key: 'object', label, applied, onRemove: () => change({ object: null }) })];
 }
 
