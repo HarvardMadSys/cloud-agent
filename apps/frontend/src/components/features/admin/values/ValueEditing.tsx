@@ -10,6 +10,7 @@ import { onDemand, useLoadWhen, type Waiting } from '@/lib/onDemand';
 
 import { focusSetting } from './focusSetting';
 import { SaveBar } from './SaveBar';
+import type { Change } from './types';
 import { useLeaveGuard } from './useLeaveGuard';
 import type { ValueEditor } from './useValueEditor';
 import type { ConsequenceCounts } from './ValueReview';
@@ -107,6 +108,7 @@ export function ValueEditing({
   editor,
   counts,
   takesNote = false,
+  remark,
   inside,
   onNoneShown,
 }: {
@@ -115,6 +117,8 @@ export function ValueEditing({
   counts?: ConsequenceCounts;
   /** Whether the save keeps a note with the change. */
   takesNote?: boolean;
+  /** What the review says of these changes together. */
+  remark?: (changes: Change[]) => string | null;
   /** Which other addresses this editor is on, so that a move to one leaves nothing behind. */
   inside?: (pathname: string) => boolean;
   /** Takes the focus from the bar where none of the settings that were changed is shown. */
@@ -144,7 +148,12 @@ export function ValueEditing({
         onDown={focusRow}
       />
       {editor.reviewing ? (
-        <ValueReview editor={editor} counts={counts} takesNote={takesNote} />
+        <ValueReview
+          editor={editor}
+          counts={counts}
+          takesNote={takesNote}
+          remark={remark?.(unsaved.map(({ change }) => change))}
+        />
       ) : null}
       {leave ? <LeaveQuestion editor={editor} onStay={stay} onLeave={leave} /> : null}
     </>
