@@ -14,7 +14,7 @@ from cloud_agent import settings
 from cloud_agent.api import kept_logins as kept_logins_api
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
-from cloud_agent.application.kept_logins import (
+from cloud_agent.application.models.kept_logins import (
     claim_kept_login,
     keep_chat_login,
     keep_terminal_sign_in,
@@ -23,7 +23,7 @@ from cloud_agent.application.kept_logins import (
     kept_sign_in_runtimes,
     owner_kept_logins,
 )
-from cloud_agent.application.model_connections import model_connection_cipher
+from cloud_agent.application.models.model_connections import model_connection_cipher
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.subscriptions import enabled_key
 from cloud_agent.tokens import ENV_SIGNING_SECRET, mint_worker_token

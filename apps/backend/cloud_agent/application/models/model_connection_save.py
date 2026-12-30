@@ -14,23 +14,23 @@ import contextlib
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.model_connection_check import (
+from cloud_agent.application.models.model_connection_check import (
     CHECKS_PER_HOUR,
     INCONCLUSIVE_FAILURES,
     verify_models,
 )
-from cloud_agent.application.model_connection_efforts import (
+from cloud_agent.application.models.model_connection_efforts import (
     read_effort_facts,
     refreshed_efforts,
     with_efforts,
     with_kept_efforts,
 )
-from cloud_agent.application.model_connection_status import verification_status
+from cloud_agent.application.models.model_connection_status import verification_status
 from cloud_agent.domain.model_connections import SUPPORTED, current_check
 
 if TYPE_CHECKING:
-    from cloud_agent.application.model_connection_check import FoundModel, ReportProgress
-    from cloud_agent.application.model_connection_efforts import EffortRead
+    from cloud_agent.application.models.model_connection_check import FoundModel, ReportProgress
+    from cloud_agent.application.models.model_connection_efforts import EffortRead
     from cloud_agent.storage.assembly import Storage
 
 

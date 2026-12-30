@@ -19,9 +19,9 @@ from tests.support.session_requests import group_row
 from cloud_agent.api import environments
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
-from cloud_agent.application import chat_workspace
-from cloud_agent.application.chat_workspace import ChatWorkspace
-from cloud_agent.application.workspace_repositories import every_repository
+from cloud_agent.application.workspace import chat_workspace
+from cloud_agent.application.workspace.chat_workspace import ChatWorkspace
+from cloud_agent.application.workspace.workspace_repositories import every_repository
 from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.environments.environments import EnvironmentAccessRevoked, EnvironmentNotFound
 from cloud_agent.schemas.environments import EnvironmentTeamView, described

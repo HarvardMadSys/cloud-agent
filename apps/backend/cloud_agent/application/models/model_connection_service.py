@@ -18,8 +18,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
-from cloud_agent.application.model_connection_save import edited_checks
-from cloud_agent.application.model_connections import model_connections_enabled
+from cloud_agent.application.models.model_connection_save import edited_checks
+from cloud_agent.application.models.model_connections import model_connections_enabled
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.model_connections import (
@@ -32,7 +32,7 @@ from cloud_agent.schemas.model_connections import ModelStatusView
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from cloud_agent.application.model_connection_save import EditPlan
+    from cloud_agent.application.models.model_connection_save import EditPlan
     from cloud_agent.crypto.credential_cipher import CredentialCipher
 
     Row = dict[str, Any]

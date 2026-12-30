@@ -17,12 +17,12 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
-from cloud_agent.application.model_connection_check import (
+from cloud_agent.application.models.model_connection_check import (
     CHECK_MESSAGES,
     CheckStop,
     streamed_answer,
 )
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models.model_connections import (
     model_connection_cipher,
     model_connections_enabled,
     operator_connection_cipher,
