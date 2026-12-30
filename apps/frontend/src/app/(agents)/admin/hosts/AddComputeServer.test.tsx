@@ -434,19 +434,24 @@ describe('adding a CloudLab server', () => {
     expect(keys).toHaveAttribute('href', '/admin/settings/servers/ssh-keys?from=add-server');
   });
 
-  it('offers every account of the provider, and marks one that was refused', () => {
+  it('offers every account of the provider, and marks one that cannot be used', () => {
     render(
       <Add
         catalog={cloudLab('worker')}
         connections={[
           ...connections,
           { ...account, status: 'rejected' },
+          { ...account, id: 'moved-account', name: 'Moved account', status: 'needs_token' },
           { ...account, id: 'other-account', name: 'Other account' },
         ]}
       />,
     );
     expect(optionNames(screen.getByRole('combobox', { name: 'Account' }))).toEqual(
-      expect.arrayContaining(['Lab account (refused)', 'Other account']),
+      expect.arrayContaining([
+        'Lab account (refused)',
+        'Moved account (token needed)',
+        'Other account',
+      ]),
     );
   });
 

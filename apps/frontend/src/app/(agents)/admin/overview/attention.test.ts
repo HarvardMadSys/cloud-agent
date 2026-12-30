@@ -322,6 +322,9 @@ describe('auto-scaling that waits for an administrator', () => {
     expect(said({ pool: stopped('acquire_blocked') })).toEqual([
       'warning: Auto-scaling is stopped: needs a decision',
     ]);
+    expect(said({ pool: stopped('account_needs_token', { account: 'Main' }) })).toEqual([
+      'warning: Auto-scaling is stopped: account needs token | Main',
+    ]);
     expect(said({ pool: stopped('placement_pinned') })).toEqual([
       'warning: Auto-scaling is stopped: one server is chosen',
     ]);
@@ -455,6 +458,37 @@ describe('leases that need attention', () => {
     ]);
     expect(said({ servers: elm({ ...automatic, expiration_known: false }) })).toEqual([
       'warning: Lease of elm ends in 2 days | Not renewed until the provider confirms the end',
+    ]);
+  });
+
+  it('says once for each account that leases are not renewed until it has its token', () => {
+    const reason = { code: 'credential_address_changed', message: 'Enter it again.' };
+    const held = { ...automatic, blocked_reasons: [reason], connection_id: 'main' };
+    const far = (days: number) => ({ ...held, expires_at: iso(NOW + days * DAY) });
+    const items = (...list: Parameters<typeof servers>) =>
+      attentionItems({ ...UNREAD, servers: servers(...list), operations: [] }, NOW);
+
+    const [one, ...more] = items([allocation('elm', far(12))]);
+    expect(more).toEqual([]);
+    expect(one).toMatchObject({
+      tone: 'warning',
+      text: 'The lease of elm is not renewed',
+      detail: 'Its CloudLab account needs its token again · ends in 12 days',
+      action: 'Open',
+      href: '/admin/settings/servers/cloud-accounts?edit=main',
+    });
+    const lines = items(
+      [allocation('oak', far(20))],
+      [allocation('elm', { ...held, expires_at: iso(NOW + 5 * HOUR) })],
+      [allocation('ash', { ...far(1), connection_id: 'spare' })],
+      // It would end anyway, and says so in time.
+      [allocation('fir', { ...far(9), policy: renewalPolicy() })],
+      // Its end is not known.
+      [allocation('yew', { ...held, expires_at: null })],
+    );
+    expect(lines.map(({ tone, text, detail }) => `${tone}: ${text} | ${detail}`)).toEqual([
+      'error: The leases of 3 servers are not renewed | Their CloudLab account needs its token again · elm, oak, yew · the first ends in 5 hours',
+      'warning: The lease of ash is not renewed | Its CloudLab account needs its token again · ends in 24 hours',
     ]);
   });
 
