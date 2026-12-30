@@ -1,14 +1,12 @@
 // @vitest-environment jsdom
-// Review F3 (the reviewer's repro R1): on the real accounts page an erasure
-// refreshes the list and closes the editor, and its result (rows erased, the
-// sandbox archive keys left in object storage) must still be on the page.
+// On the real page of an account an erasure reads the account again, which closes the editor, and
+// its result (rows erased, the sandbox archive keys left in object storage) must still be there.
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as accounts from '@/lib/api/accounts';
 import * as admin from '@/lib/api/accountAdmin';
 import type { AccountEntry } from '@/lib/api/accounts';
-import AccountsPage from './page';
+import AccountPage from './[accountId]/page';
 import { defaultRunningTurns } from '@/test/accounts';
 
 const auth = vi.hoisted(() => ({
@@ -23,7 +21,14 @@ vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
 }));
 vi.mock('@/lib/api/accounts', () => ({ updateAccount: vi.fn(), listAccounts: vi.fn() }));
+vi.mock('next/navigation', () => ({
+  useParams: () => ({ accountId: '01ARZ3NDEKTSV4RRFFQ69G5FAV' }),
+  useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 vi.mock('@/lib/api/accountAdmin', () => ({
+  getAccount: vi.fn(),
+  listAccountCredentials: vi.fn(async () => ({ credentials: [] })),
   eraseAccount: vi.fn(),
   saveAccountNotes: vi.fn(),
   listLoginEvents: vi.fn(),
@@ -79,30 +84,29 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('erasing from the accounts page', () => {
-  it('keeps what was erased and the retained archive keys after the list refreshes', async () => {
-    vi.mocked(accounts.listAccounts).mockResolvedValue({
-      accounts: [deleted],
-      total: 1,
-      counts: {},
-    });
+describe("erasing from the account's page", () => {
+  it('keeps what was erased and the retained archive keys after the account is read again', async () => {
+    const erased = { ...deleted, erased_at: '2026-11-01T00:00:00Z' };
+    vi.mocked(admin.listAccountCredentials).mockResolvedValue({ credentials: [] });
+    vi.mocked(admin.getAccount).mockResolvedValueOnce(deleted).mockResolvedValue(erased);
     vi.mocked(admin.eraseAccount).mockResolvedValue({
-      account: { ...deleted, erased_at: 'now' },
+      account: erased,
       deleted: { agent_jobs: 3 },
       retained_archives: ['sandbox-archives/x/archive.tar.zst'],
       retained_snapshots: ['sandbox/env/y.tar', 'sandbox/env/z.tar'],
       deleted_teams: [],
       handed_environments: [],
     });
-    render(<AccountsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Details for gone@example.edu' }));
-    fireEvent.change(screen.getByLabelText('Type the account id to confirm'), {
+    render(<AccountPage />);
+    fireEvent.change(await screen.findByLabelText('Type the account id to confirm'), {
       target: { value: deleted.id },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Erase account' }));
-    await waitFor(() => expect(accounts.listAccounts).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(admin.getAccount).toHaveBeenCalledTimes(2));
     // The editor closed with the refresh; the result is the page's.
-    expect(screen.queryByLabelText('Type the account id to confirm')).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByLabelText('Type the account id to confirm')).toBeNull(),
+    );
     const result = await screen.findByText(/Erased 3 rows/);
     expect(result).toHaveTextContent('1 sandbox archive remains');
     const archives = screen.getByRole('list', { name: 'Retained archives' });

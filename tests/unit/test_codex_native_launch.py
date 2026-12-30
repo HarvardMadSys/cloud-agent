@@ -12,9 +12,9 @@ from pathlib import Path
 
 import pytest
 
+from cloud_agent_host.cli_connection import COMPAT_LAUNCHER, ExactBaseUrl, ResponsesViaChatUrl
 from cloud_agent_host.member_setup.compat_helper import helper_archive
-from cloud_agent_host.runtimes import CodexRuntime, ExactBaseUrl, ResponsesViaChatUrl
-from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER
+from cloud_agent_host.runtimes import CodexRuntime
 from cloud_agent_host.runtimes.codex.adapter import (
     NATIVE_LAUNCH,
     NATIVE_LAUNCHER,

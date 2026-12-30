@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { useT } from '@/components/providers';
-import { SendMark } from './ConversationComposer';
+import { SendMark } from './SendMark';
 
 const ROUND =
   'ui-focus-ring ui-press inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full';

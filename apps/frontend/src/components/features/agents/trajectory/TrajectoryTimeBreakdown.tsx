@@ -3,7 +3,8 @@ import { Fact, Facts } from '@/components/ui/Facts';
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import type { AgentJobApi } from '@/lib/api/agents';
-import { LiveDot, TIME_SWATCH } from './OverviewStrip';
+import { TIME_SWATCH } from '@/design/colors/trajectory';
+import { LiveDot } from './OverviewStrip';
 import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
 
 /**

@@ -16,6 +16,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from tests.support.owners import account_record
+from tests.support.storage import partial_storage
 
 from cloud_agent import settings
 from cloud_agent.application import account_security, sign_in_provider as flow
@@ -117,7 +118,7 @@ def provider(signing_key) -> Provider:
 
 
 async def identify(provider: Provider, keys: flow.ProviderKeys | None = None) -> str:
-    return await flow.identify(
+    subject, _token = await flow.identify(
         PROVIDER,
         code="one-time-code",
         verifier="v" * 64,
@@ -126,6 +127,7 @@ async def identify(provider: Provider, keys: flow.ProviderKeys | None = None) ->
         resolve=public,
         transport=provider.transport,
     )
+    return subject
 
 
 # ── Settings ─────────────────────────────────────────────────────────────
@@ -605,8 +607,9 @@ async def test_the_authorization_request_carries_the_client_the_callback_and_an_
     cipher_key,
 ):
     states = FakeStates()
+    store = partial_storage(source_control=states)
     url = await flow.begin(
-        states, PROVIDER, callback=CALLBACK, flow="sign_in", binding=flow.browser_binding("b1")
+        store, PROVIDER, callback=CALLBACK, flow="sign_in", binding=flow.browser_binding("b1")
     )
     assert url.startswith(f"{PROVIDER.authorize_url}?")
     query = _query(url)
@@ -614,7 +617,7 @@ async def test_the_authorization_request_carries_the_client_the_callback_and_an_
     assert query["redirect_uri"] == CALLBACK
     assert query["code_challenge_method"] == "S256"
     kind, verifier = await flow.consume(
-        states, state=query["state"], browser_value="b1", account_id=None
+        store, state=query["state"], browser_value="b1", account_id=None
     )
     assert kind == "sign_in"
     digest = hashlib.sha256(verifier.encode()).digest()
@@ -627,39 +630,41 @@ async def test_the_authorization_request_carries_the_client_the_callback_and_an_
 
 async def test_a_sign_in_finishes_only_in_the_browser_that_started_it(cipher_key):
     states = FakeStates()
+    store = partial_storage(source_control=states)
     url = await flow.begin(
-        states, PROVIDER, callback=CALLBACK, flow="sign_in", binding=flow.browser_binding("b1")
+        store, PROVIDER, callback=CALLBACK, flow="sign_in", binding=flow.browser_binding("b1")
     )
     state = _query(url)["state"]
     for browser_value, account_id in ((None, None), ("b2", None), (None, "account-1")):
         with pytest.raises(Refused) as refused:
             await flow.consume(
-                states, state=state, browser_value=browser_value, account_id=account_id
+                store, state=state, browser_value=browser_value, account_id=account_id
             )
         assert refused.value.type == "provider_sign_in_expired"
     # Nothing above spent it: the browser that started it still can, once.
-    assert (await flow.consume(states, state=state, browser_value="b1", account_id=None))[
+    assert (await flow.consume(store, state=state, browser_value="b1", account_id=None))[
         0
     ] == "sign_in"
     with pytest.raises(Refused):
-        await flow.consume(states, state=state, browser_value="b1", account_id=None)
+        await flow.consume(store, state=state, browser_value="b1", account_id=None)
 
 
 async def test_a_link_finishes_only_for_the_account_that_started_it(cipher_key):
     """The browser's own sign-in is tried first; not matching it does not end the search."""
     states = FakeStates()
+    store = partial_storage(source_control=states)
     # The browser still holds a sign-in it left before starting the link.
     await flow.begin(
-        states, PROVIDER, callback=CALLBACK, flow="sign_in", binding=flow.browser_binding("b1")
+        store, PROVIDER, callback=CALLBACK, flow="sign_in", binding=flow.browser_binding("b1")
     )
-    url = await flow.begin(states, PROVIDER, callback=CALLBACK, flow="link", binding="account-1")
+    url = await flow.begin(store, PROVIDER, callback=CALLBACK, flow="link", binding="account-1")
     state = _query(url)["state"]
     with pytest.raises(Refused):
-        await flow.consume(states, state=state, browser_value="b1", account_id="account-2")
-    kind, _ = await flow.consume(states, state=state, browser_value="b1", account_id="account-1")
+        await flow.consume(store, state=state, browser_value="b1", account_id="account-2")
+    kind, _ = await flow.consume(store, state=state, browser_value="b1", account_id="account-1")
     assert kind == "link"
-    assert await flow.links_started(states, "account-1") == 1
-    assert await flow.links_started(states, "account-2") == 0
+    assert await flow.links_started(store, "account-1") == 1
+    assert await flow.links_started(store, "account-2") == 0
 
 
 # ── Confirming the owner of an account without a password or phone ───────

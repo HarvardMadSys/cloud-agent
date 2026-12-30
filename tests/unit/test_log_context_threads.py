@@ -24,8 +24,8 @@ from cloud_agent_host.bounded_output import OutputPump
 from cloud_agent_host.container.chat_sandbox_writers import side_by_side
 from cloud_agent_host.container.run_beside import run_beside
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
+from cloud_agent_host.launch import first_launch_warmup
 from cloud_agent_host.launch.side_steps import SideSteps
-from cloud_agent_host.member_setup import first_launch_warmup
 from cloud_agent_host.network.chat_sandbox_network import ChatSandboxNetwork
 from cloud_agent_host.observe import guest_observer_warmup
 from cloud_agent_host.runtimes.acp.session import AcpSession

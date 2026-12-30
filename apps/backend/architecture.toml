@@ -111,7 +111,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 78
+max_exceptions = 54
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -122,12 +122,12 @@ layers = [
     ] },
     { name = "supervisor", holds = "The life of a sandbox group, with its archives and checkpoints", modules = ["archive", "supervisor"] },
     { name = "sessions", holds = "Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI", modules = [
-        "drivers", "environment_preparation", "environment_process", "github_relay_trust", "kept_logins", "launch",
-        "member_setup", "model_passthrough", "model_request_log", "native_memories", "native_process_input",
-        "platform_instructions", "protocol_translator", "resident_launch_config", "resident_probe",
-        "resident_transport", "retained_workspace", "runtimes", "sandbox_browser", "sandbox_incidents",
-        "sandbox_mcp", "setup", "ssh_access", "subscription_sign_in", "upload_import", "workspace_download",
-        "workspace_git", "workspace_history",
+        "cli_connection", "drivers", "environment_preparation", "environment_process", "github_relay_trust", "kept_logins",
+        "launch", "launch_record", "member_setup", "model_passthrough", "model_request_log",
+        "native_memories", "native_process_input", "platform_instructions", "protocol_translator",
+        "resident_launch_config", "resident_probe", "resident_transport", "retained_workspace", "runtimes",
+        "sandbox_browser", "sandbox_incidents", "sandbox_mcp", "setup", "ssh_access",
+        "subscription_sign_in", "upload_import", "workspace_download", "workspace_git", "workspace_history",
     ] },
     { name = "sandbox", holds = "The container of one group: its members, files, terminals and markers", modules = [
         "container.chat_sandbox", "container.chat_sandbox_create", "container.chat_sandbox_exec",
@@ -144,8 +144,9 @@ layers = [
     { name = "foundation", holds = "Helpers that need nothing else of the host", modules = [
         "__init__", "atomic_file", "bounded_output", "driver_errors", "error_pages", "github_relay_env",
         "guest_json", "harness_event", "line_guard", "logging_utils", "loops", "measurement_delivery",
-        "operation_call", "project_repositories", "refused_call", "request_meter", "session_lifecycle",
-        "shared_client", "shortened_record", "stream_deltas", "stream_redaction",
+        "operation_call", "project_repositories", "refused_call", "reply_preview", "request_meter",
+        "session_lifecycle", "shared_client", "shortened_record", "stream_deltas", "stream_redaction",
+        "unreadable_fields",
     ] },
 ]
 
@@ -186,38 +187,14 @@ sessions = [
     "workspace_git -> manager_api.workspace_commands",
     # Step 2, `Call`, as above.
     "subscription_sign_in -> manager_api.models (types)",
-    # Inside the layer, sessions use launch facets, these use the adapters, and the adapters use what
-    # is installed into a member. What each launch is described by moves down.
-    "launch.facets -> resident_transport (types)",
-    "member_setup.member_homes -> resident_transport (types)",
-    "platform_instructions -> resident_transport (types)",
-    "runtimes.acp.member -> resident_transport (types)",
-    "runtimes.claude.member -> resident_transport (types)",
-    "runtimes.codex.member -> resident_transport (types)",
-    "runtimes.codex.moved_connection -> resident_transport (types)",
-    "runtimes.http_bridge.member -> resident_transport (types)",
-    "runtimes.member_launch -> resident_transport (types)",
-    "runtimes.pi.member -> resident_transport (types)",
-    "runtimes.codex.member -> launch.facet (types)",
-    "runtimes.codex.member -> launch.runtime (types)",
-    "runtimes.http_bridge.member -> launch.facet (types)",
-    "runtimes.http_bridge.member -> launch.runtime (types)",
-    "runtimes.member_launch -> launch.facet (types)",
-    "runtimes.member_launch -> launch.runtime (types)",
     # Step 4, the facts of a CLI in the catalog.
     "drivers -> runtimes",
-    "drivers -> runtimes.unreadable",
-    "member_setup.compat_helper -> runtimes.base",
-    "member_setup.first_launch_warmup -> runtimes",
-    "subscription_sign_in -> runtimes",
     # Helpers that two modules share move to one of their own.
-    "github_relay_trust -> member_setup.install_locks",
     "model_passthrough -> protocol_translator",
 ]
 sandbox = [
     # Step 1, the splits of `ChatSandboxManager`.
     "container.chat_sandbox -> archive.sandbox_checkpoints",
-    "container.chat_sandbox -> member_setup.first_launch_warmup",
     "container.chat_sandbox_create -> archive.sandbox_checkpoints",
     "container.chat_sandbox_create -> environment_process",
     "container.chat_sandbox_exec -> github_relay_trust",
@@ -253,7 +230,5 @@ foundation = [
     "bounded_output -> container.sandbox (types)",
     "line_guard -> runtimes",
     "session_lifecycle -> container.sandbox",
-    "stream_deltas -> drivers (types)",
-    "stream_deltas -> runtimes",
     "stream_redaction -> runtimes (types)",
 ]

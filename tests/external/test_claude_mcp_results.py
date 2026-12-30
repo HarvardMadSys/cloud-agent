@@ -28,7 +28,8 @@ from cloud_agent.mcp import runtime as mcp_runtime
 from cloud_agent.mcp.host import McpHost
 from cloud_agent.mcp.net_policy import policy_from_environment
 from cloud_agent.relays.mcp import relay as mcp_relay
-from cloud_agent_host.runtimes import ClaudeCodeRuntime, RuntimeMCPConfig
+from cloud_agent_host.cli_connection import RuntimeMCPConfig
+from cloud_agent_host.runtimes import ClaudeCodeRuntime
 
 pytestmark = [pytest.mark.external, pytest.mark.asyncio]
 _ROOT = pathlib.Path(__file__).resolve().parents[2]

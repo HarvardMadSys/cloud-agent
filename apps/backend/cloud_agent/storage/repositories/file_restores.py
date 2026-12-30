@@ -1,4 +1,4 @@
-"""PostgreSQL implementation of the file restore port.
+"""The restores of a sandbox's files that its owner asked for.
 
 A finished restore and the ``incident.files_restored`` row that tells the sandbox's agents of it
 commit together, so each of them is told once, in its next prompt, as of any sandbox incident. A
@@ -10,14 +10,13 @@ from __future__ import annotations
 
 import json
 import uuid
-from typing import TYPE_CHECKING, Any, cast, override
+from typing import TYPE_CHECKING, Any, cast
 
-from cloud_agent.ports.file_restores import (
+from cloud_agent.domain.file_restores import (
     NOT_DONE,
     UNKNOWN,
     AskedRestores,
     BegunRestore,
-    FileRestoreRepository,
     FileRestoreRow,
 )
 from cloud_agent.storage._sql.rows import load_json
@@ -38,7 +37,7 @@ FROM agent_file_restores r
 JOIN agent_jobs j ON j.id = r.job_id
 """
 
-#: ``requested_at`` as :func:`.ports.file_restores.asked_at` counts it.
+#: ``requested_at`` as :func:`.domain.file_restores.asked_at` counts it.
 _ASKED_AT_SQL = "(EXTRACT(EPOCH FROM r.requested_at) * 1000000)::bigint"
 
 _TELL_SQL = f"""
@@ -98,14 +97,13 @@ def _changed(result: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-class PostgresFileRestoreRepository(FileRestoreRepository):
-    """Restores, one row per request."""
+class PostgresFileRestoreRepository:
+    """Record restores, one row per request, and let every agent that shares the files know."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Use the caller's pool."""
         self._pool = pool
 
-    @override
     async def begin(
         self,
         *,
@@ -116,6 +114,7 @@ class PostgresFileRestoreRepository(FileRestoreRepository):
         reverses: str | None,
         point: str,
     ) -> BegunRestore:
+        """Record a request before the server is asked, once per ``restore_id``."""
         async with self._pool.acquire() as conn, conn.transaction():
             asks = await conn.fetchval(
                 """
@@ -143,8 +142,8 @@ class PostgresFileRestoreRepository(FileRestoreRepository):
             row = await conn.fetchrow(f"{_READ_SQL} WHERE r.id = $1", restore_id)
         return BegunRestore(_row(row), bool(outdated))
 
-    @override
     async def asked_so_far(self, *, sandbox_id: str) -> AskedRestores:
+        """The restores of a sandbox's files asked for until now."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -158,8 +157,13 @@ class PostgresFileRestoreRepository(FileRestoreRepository):
             )
         return AskedRestores(row["until"], row["unanswered"])
 
-    @override
     async def close_unanswered(self, *, thread_id: str, since: int, until: int) -> None:
+        """Give up on the restores without an end that were asked for up to ``until``.
+
+        Their host refuses them from now on, so a repeat is refused too. It did none of those asked
+        for after ``since``, which are listed no longer. What came of an earlier one stays
+        unknown.
+        """
         async with self._pool.acquire() as conn:
             await conn.execute(
                 f"""
@@ -178,8 +182,12 @@ class PostgresFileRestoreRepository(FileRestoreRepository):
                 UNKNOWN,
             )
 
-    @override
     async def drop(self, *, restore_id: str) -> None:
+        """Forget a request that changed nothing.
+
+        One that ended stays, and so does one that was sent more often than it was forgotten:
+        another of those requests may have done it.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 "UPDATE agent_file_restores SET asks = asks - 1 "
@@ -192,7 +200,6 @@ class PostgresFileRestoreRepository(FileRestoreRepository):
                 restore_id,
             )
 
-    @override
     async def finish(
         self,
         *,
@@ -202,6 +209,13 @@ class PostgresFileRestoreRepository(FileRestoreRepository):
         result: Mapping[str, Any],
         told: bool,
     ) -> FileRestoreRow | None:
+        """Record what a restore of the sandbox that ``thread_id`` uses did.
+
+        ``None`` for one that is not of this sandbox, or was dropped meanwhile.
+
+        A repeat changes nothing. With ``told``, each conversation of the sandbox is told in its
+        next prompt. A result with an ``error`` is one that stopped half way.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             finished = await conn.fetchval(
                 """
@@ -230,16 +244,16 @@ class PostgresFileRestoreRepository(FileRestoreRepository):
             )
         return None if row is None else _row(row)
 
-    @override
     async def get(self, *, restore_id: str, sandbox_id: str) -> FileRestoreRow | None:
+        """One restore of this sandbox."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"{_READ_SQL} WHERE r.id = $1 AND r.sandbox_id = $2", restore_id, sandbox_id
             )
         return None if row is None else _row(row)
 
-    @override
     async def newest(self, *, sandbox_id: str, limit: int) -> list[FileRestoreRow]:
+        """The sandbox's restores, newest first."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"{_READ_SQL} WHERE r.sandbox_id = $1 AND r.result->>'error' IS DISTINCT FROM $3 "

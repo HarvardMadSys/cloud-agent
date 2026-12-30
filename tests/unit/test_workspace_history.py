@@ -36,11 +36,14 @@ from cloud_agent_host.workspace_history import (
 )
 from cloud_agent_host.workspace_history.guest_files import HistoryError, open_beneath
 from cloud_agent_host.workspace_history.store import LARGE, Store
+from cloud_agent_shared.contract.manager_files import RestoreComparison, RestoreOutcome
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
 BACKEND = Path(__file__).resolve().parents[2] / "apps/backend"
+#: The types of the answers that go on to the control plane.
+SENT_ON = {"compare": RestoreComparison, "restore": RestoreOutcome}
 
 
 class Sandbox:
@@ -53,7 +56,11 @@ class Sandbox:
 
     def run(self, command: str, **request: Any) -> dict[str, Any]:
         base = {"command": command, "workspace": str(self.workspace), "store": str(self.store)}
-        return program.run({**base, **request})
+        answer = program.run({**base, **request})
+        if (sent_on := SENT_ON.get(command)) is not None:
+            # A field that the type lacks would be left out on the way.
+            assert sent_on.model_validate(answer).model_dump(exclude_unset=True) == answer
+        return answer
 
     def capture(self, **request: Any) -> str:
         return self.run("capture", **request)["point"]

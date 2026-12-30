@@ -404,7 +404,7 @@ async def _check_access(
     repositories = await chat_repository_access(
         turn,
         turn["user_id"],
-        source_control=store.source_control,
+        store=store,
         app_credentials=app_credentials,
     )
     if isinstance(repositories, Denied):

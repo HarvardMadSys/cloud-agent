@@ -2,8 +2,8 @@ import type { HTMLAttributes, ReactNode } from 'react';
 
 const TONE = {
   /** Something needs the reader's attention, and nothing has failed. */
-  warning: 'border-status-warning/30 bg-status-warning/10',
-  error: 'border-status-error/30 bg-status-error/10',
+  warning: 'border-status-warning/30 bg-status-warning-tint',
+  error: 'border-status-error/30 bg-status-error-tint',
 };
 
 /**

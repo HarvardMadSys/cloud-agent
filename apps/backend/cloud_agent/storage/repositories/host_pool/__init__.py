@@ -35,6 +35,7 @@ from cloud_agent.storage.repositories.host_pool.hosts import HostAdminMixin
 from cloud_agent.storage.repositories.host_pool.runner_pool import RunnerPoolMixin
 from cloud_agent.storage.repositories.host_pool.runtimes import RuntimesMixin
 from cloud_agent.storage.repositories.host_pool.settings import SettingsMixin
+from cloud_agent.storage.repositories.host_pool.turn_waits import TurnWaitsMixin
 from cloud_agent_shared.host_settings import reported_values
 
 if TYPE_CHECKING:
@@ -52,6 +53,7 @@ class PostgresHostPoolRepository(
     RuntimesMixin,
     SettingsMixin,
     ArchiveAccessMixin,
+    TurnWaitsMixin,
     HostPoolRepository,
 ):
     """The runner-host pool: enrollment, heartbeats, and placement."""

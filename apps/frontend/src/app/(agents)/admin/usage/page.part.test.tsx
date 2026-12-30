@@ -140,6 +140,21 @@ describe('admin usage page held to one user', () => {
     );
   });
 
+  it.each([
+    ['names something without a row', 'repo=org%2Frepo', 'Repository'],
+    ['names a user without a row in the answer', 'user_id=owner-gone', 'User'],
+  ])('gives the focus to the period when the last filter %s', async (_, filter, name) => {
+    search.value = `${window}&${filter}`;
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const remove = await screen.findByRole('button', { name: `Remove the filter ${name}` });
+    remove.focus();
+    fireEvent.click(remove);
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Turn created' })).toHaveFocus(),
+    );
+  });
+
   it('draws the part alone while all turns are of a time before any was made', async () => {
     const summary = aggregate({ run_count: 0, totals: null });
     const none = usage({ summary, by_user: breakdown([]), by_model: breakdown([]) });

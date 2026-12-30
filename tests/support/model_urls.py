@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.runtimes import connection_base_url
+from cloud_agent_host.cli_connection import connection_base_url
 from cloud_agent_shared.model_connections import runtime_protocol
 
 if TYPE_CHECKING:
-    from cloud_agent_host.runtimes import ExactBaseUrl
+    from cloud_agent_host.cli_connection import ExactBaseUrl
 
 
 def connection_url(runtime_id: str, origin: str = "https://gw.example") -> ExactBaseUrl:

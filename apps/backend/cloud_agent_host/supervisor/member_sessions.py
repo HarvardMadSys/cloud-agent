@@ -34,6 +34,7 @@ from cloud_agent_host.kept_logins import (
     leased_kept_login,
     take_new_sign_in,
 )
+from cloud_agent_host.launch.first_launch_warmup import warm_first_launch
 from cloud_agent_host.native_memories import leased_member_notes
 from cloud_agent_host.observe.guest_observer import (
     GUEST_OBSERVER_SOURCE,
@@ -88,13 +89,10 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection
+    from cloud_agent_host.launch.facets import ResidentLaunch
     from cloud_agent_host.observe.member_window_census import MemberWindow
     from cloud_agent_host.observe.tool_windows import ToolMark
-    from cloud_agent_host.resident_transport import (
-        ResidentLaunch,
-        ResidentTransport,
-        ResidentTransportFactory,
-    )
+    from cloud_agent_host.resident_transport import ResidentTransport, ResidentTransportFactory
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
     from cloud_agent_host.supervisor.group_registration import GroupRegistration
     from cloud_agent_shared.native_memories import NativeMemoryNote
@@ -288,7 +286,7 @@ class MemberSessions:
             # This activation booted the guest: warm its observer, and what its first agent
             # launch needs, beside the preparation.
             self._manager.warm_guest_observer(group.spec, inspection.container_id)
-            self._manager.warm_first_launch(group.spec, inspection.container_id)
+            warm_first_launch(self._manager, group.spec, inspection.container_id)
         finish_thaw(self._state, group, until=conflict_deadline(wait_until))
         with self._closing_ended() as ended, self._state.lock:
             if not self._state.holds_locked(group, member):

@@ -1,3 +1,4 @@
+import { fullMoment } from '@/components/features/admin/list/listTime';
 import type { AdminAuditActor, AdminAuditLogEntry } from '@/lib/api/admin';
 import type { ServerName } from '@/lib/api/serverNames';
 import { asRecord } from '@/lib/record';
@@ -5,7 +6,7 @@ import { shortId } from '@/lib/shortId';
 
 import { formatSettingValue } from '../hosts/settings';
 import { agentName } from '../agents/agentNames';
-import { countOf } from '../shared';
+import { countOf, number } from '../shared';
 import {
   auditChanges,
   changeField,
@@ -331,6 +332,13 @@ const SENTENCES: Record<string, Sentence> = {
     `Set ${subject(entry)}’s running turns limit to ${runningTurns(details.to)} (was ${runningTurns(details.from)})`,
   ...TOKEN_SENTENCES,
   'agent.local_login_events.purge': ({ details, entry }) => {
+    const before = text(details.before);
+    if (before) {
+      const deleted = count(details.deleted);
+      const records = deleted === 1 ? 'sign-in record' : 'sign-in records';
+      return `Deleted ${number(deleted)} ${records} from before ${fullMoment(before)}`;
+    }
+    // One written before the moment was recorded.
     const days = count(details.older_than_days);
     const age = days === null ? '' : ` older than ${countOf(days, 'day', 'days')}`;
     return entry.target_user_id

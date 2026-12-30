@@ -2,18 +2,26 @@
 
 // The pane docked beside the conversation that lists the shown turn's to-dos or its subagents, one
 // list at a time. It shows only when the reader asks for it; the workspace, the inspector and the
-// subagent pane share its region. Below 1024px it is a sheet over the page.
+// subagent pane share its region. Below 1024px it is a sheet over the page (`narrowSheet.tsx`).
 
 import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
 import { useT } from '@/components/providers';
 import { useBackCloses } from '@/lib/backCloses';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
+import { usePhone } from '@/lib/phoneScreen';
 import { PaneResizer } from '../PaneResizer';
 import { ActivityWindow } from '../conversation/ActivityWindow';
 import type { ActivityOverview } from '../conversation/activityOverview';
 import type { ConversationTurnDescription } from '../conversation/conversationTurnNavigation';
-import { SheetScrim, sheetRole, useNarrowLayout, useSheet } from './narrowSheet';
+import {
+  FOOT_SHEET,
+  FOOT_SHEET_ROOM,
+  SheetScrim,
+  sheetRole,
+  useNarrowLayout,
+  useSheet,
+} from './narrowSheet';
 import type { ActivityKind, JobDetailPanels } from './useJobDetailPanels';
 import type { OpenSubagent } from './useOpenSubagent';
 
@@ -111,6 +119,9 @@ export function useActivityPaneEscape({ activityVisible, closeActivity }: Activi
   });
 }
 
+const COLUMN_OR_SHEET =
+  'h-full bg-surface lg:w-[var(--job-activity-width)] max-lg:fixed max-lg:bottom-view-b max-lg:right-0 max-lg:top-view-t max-lg:h-auto max-lg:pb-safe-b max-lg:pr-safe-r max-lg:pt-safe-t max-lg:z-40 max-lg:w-[min(25rem,calc(100vw-3rem))] max-lg:border-l max-lg:border-border max-lg:shadow-2xl';
+
 export function JobActivityPane({
   activity,
   panels,
@@ -131,6 +142,7 @@ export function JobActivityPane({
   const { subagent, setTab, setSubagent, activityPane } = panels;
   const pane = useRef<HTMLElement>(null);
   const narrow = useNarrowLayout();
+  const phone = usePhone();
   const sheet = narrow && activityVisible;
   useSheet(pane, sheet);
   if (!activityVisible) return null;
@@ -156,8 +168,13 @@ export function JobActivityPane({
         })}
         data-kind={kind}
         tabIndex={sheet ? -1 : undefined}
-        style={{ '--job-activity-width': `${activityPane.width}px` } as CSSProperties}
-        className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-surface outline-none lg:w-[var(--job-activity-width)] max-lg:fixed max-lg:bottom-view-b max-lg:right-0 max-lg:top-view-t max-lg:h-auto max-lg:pb-safe-b max-lg:pr-safe-r max-lg:pt-safe-t max-lg:z-40 max-lg:w-[min(25rem,calc(100vw-3rem))] max-lg:border-l max-lg:border-border max-lg:shadow-2xl max-sm:w-full"
+        data-foot={phone ? '' : undefined}
+        style={
+          (phone
+            ? { minHeight: 'min(18rem, 50dvh)', maxHeight: FOOT_SHEET_ROOM }
+            : { '--job-activity-width': `${activityPane.width}px` }) as CSSProperties
+        }
+        className={`flex min-h-0 min-w-0 flex-col overflow-hidden outline-none ${phone ? FOOT_SHEET : COLUMN_OR_SHEET}`}
       >
         <ActivityWindow
           kind={kind}

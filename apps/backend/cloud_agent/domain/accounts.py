@@ -159,6 +159,8 @@ class AccountRecord:
     email_proven: bool = False
     #: ``<issuer> <subject>`` of the linked identity provider account.
     provider_key: str | None = None
+    #: Its owner signed in with it. Not so for one a model setup made, until they first do.
+    provider_proven: bool = True
     #: ``None`` applies the deployment's cap; ``0`` is no limit.
     max_running_turns: int | None = None
 
@@ -215,7 +217,7 @@ def keeps_a_way_in(record: AccountRecord, *, without: Literal["phone", "provider
     ):
         return True
     if without == "phone":
-        return record.provider_key is not None
+        return record.provider_key is not None and record.provider_proven
     return record.phone is not None
 
 
@@ -397,14 +399,14 @@ def plan_waitlist_submission(record: AccountRecord) -> bool:
 UNDONE_BY_ADMIN_LIST = frozenset({"revoke_admin", "revoke", "reject"})
 
 
+def kept_admin_by_list(record: AccountRecord, listed: set[str]) -> bool:
+    """Whether the administrator address list makes the account one at each sign-in."""
+    return bool(record.email_proven and record.email and record.email.lower() in listed)
+
+
 def refuse_undone_by_admin_list(record: AccountRecord, action: str, listed: set[str]) -> None:
     """Refuse withdrawing what the administrator address list would grant back at sign-in."""
-    if (
-        action in UNDONE_BY_ADMIN_LIST
-        and record.email_proven
-        and record.email
-        and record.email.lower() in listed
-    ):
+    if action in UNDONE_BY_ADMIN_LIST and kept_admin_by_list(record, listed):
         raise AccountTransitionRefused(
             "This account's email is under Always administrators (Admin → Settings → "
             "Accounts), which makes it an administrator again when it signs in. Remove the "

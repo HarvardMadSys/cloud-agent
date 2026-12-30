@@ -8,20 +8,36 @@ their account there ([below](#signing-in-with-another-service)); what they get
 is an account of this system all the same. There is no mode to choose.
 
 Administrators work in **Admin → Users**. **People** lists every account with
-its application state, account state, teams, last sign-in and last activity,
-and **Review** opens an account's actions, note,
-[limit on running turns](operations.md#running-turns-per-user) and sign-in
-history. Each
-account also has a page of its own, `/admin/users/<account id>`, which its name
-in the list opens and which shows the same, and below it what the account has
-connected ([below](#what-an-account-has-connected)). An application waiting for
-review says how many days it has waited since it was sent. Its review names the
+its access, account state, first team, last activity and the day it joined.
+Ordered by _Recently signed in_, it shows the last sign-in in place of that
+day. A row opens the account's own page, `/admin/users/<account id>`, with its
+actions, note, [limit on running turns](operations.md#running-turns-per-user)
+and sign-in history, and below them what the account has connected
+([below](#what-an-account-has-connected)). An application waiting for review
+says how long it has waited since it was sent. Its page names the
 other accounts that already have the name it gave, compared without case or
 extra spaces, administrators first, by the email, login name or phone each signs
 in with: a name is chosen freely at sign-up. The action menu starts on
 _Choose an action…_ with the button disabled, for an application waiting for
 review as for any other account, so nothing is approved or taken away until you
-choose. **Withdrawn** lists the active
+choose.
+
+Under **Waiting**, applications can be ticked and approved or declined together.
+The question names each account ticked with the reason it gave, the accounts with
+the same name, and those left out, each with the reason: a suspended or closed
+account, or an email that is not verified. Each
+account is decided as it was when it was ticked: the service refuses one that has
+changed since, and the dialog says which and why. Another view, search or filter
+starts with none ticked, and an account that has left the list is no longer
+ticked, which the bar says.
+
+The accounts are decided one after another. The rest are not tried once one goes
+30 seconds without an answer, administrator access is refused or the session
+ends; the dialog lists what was done, what was not and why. Leaving the page
+stops after the request that is out, and a message says how many were done,
+failed and not tried. Closing the tab asks first.
+
+**Withdrawn** lists the active
 accounts whose access was withdrawn; suspending and closing an account
 withdraw access too, and those accounts are under **Suspended** and
 **Closed**. **Last
@@ -46,7 +62,8 @@ it out. A card shows the email in full, and the full ID with a Copy button. The
 card opens when the pointer rests on the name, when the name has keyboard focus,
 and on a click or tap on the initial, which is how a touch screen opens it; Escape or a press
 elsewhere closes it. People's rows keep their own columns, with the same
-initial, card and same-name mark. Where an ID is shortened, for an account
+initial, card and same-name mark; there the name opens the account, and only the
+pointer or the initial opens the card. Where an ID is shortened, for an account
 without a name or one that no longer exists, the page keeps its last six
 characters, as `…K8W9YZ`: an account ID begins with the time the account was
 made, so accounts imported together share its start. A mark beside a name says
@@ -132,7 +149,7 @@ The admin API (`/admin/agent/*` and `/v1/admin/*`) admits three credentials:
 
 ### Named tokens
 
-An administrator creates one in **Admin → Settings → Admin tokens** with a
+An administrator creates one in **Admin → Security** with a
 name, a purpose, a scope and an expiry, and owns it. The secret is shown once,
 with a copy button; the database keeps only its HMAC, keyed from
 `AGENT_LOCAL_SESSION_SECRET` as sessions are, so rotating that secret ends
@@ -384,7 +401,10 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   accounts** on, it is approved at once, audited as `sign-in-provider`;
   otherwise the approval policy applies as to any verified account, and under
   `manual` the person applies from the waiting-list page. While public sign-up
-  is off (`accounts.signup_enabled`) no account is created. Whether a mail
+  is off (`accounts.signup_enabled`) no account is created, and none while
+  **Create accounts** is off: Continue then signs in only to linked accounts,
+  answers 403 `provider_not_linked_here` to anyone else, and the sign-up page
+  does not offer it. Whether a mail
   transport is set does not matter: nothing is mailed, so where email sign-up
   is closed for want of one the sign-up page still offers **Continue**.
 - **After that**, the linked account signs in, from any browser, with the
@@ -396,6 +416,18 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   account. Nothing is linked because an email or any other detail matches:
   someone with an account who presses Continue instead gets a second account,
   so the sign-in page says to link from Account settings.
+- **Where the same service also makes accounts for models**
+  ([one click](operations.md#one-click-where-the-provider-makes-the-account)),
+  an owner has one account there
+  ([design](../agents/specs/2026-12-29-separate-linked-accounts.md)). The
+  account a setup makes is linked to its owner, unless they linked one
+  already. Linking an account asks its owner, on the provider's page, to allow
+  an API key too: their models then use that account, and a connection an
+  earlier setup saved moves to it. **Account settings** shows this under the
+  link: **Allow** for an account linked without that permission, and **Open
+  account** for the one the models use. For an account a setup made, that opens
+  the provider's page where the owner gives it an email and a password. Until
+  they first sign in here with it, it does not count as a way in.
 - **Unlinking** is allowed while the account keeps another way in: a phone, or
   a password with a login name or verified email. Its owner confirms it as for
   linking, with the password or, for an account without one, a code sent to
@@ -424,7 +456,8 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
 
 Configure it under **Admin → Settings → Accounts → Sign-in provider**: the name
 the button shows, the authorization page, the token address, the keys address, the
-issuer, and the client id (`cloud-agent` by default), and whether to **Approve
+issuer, and the client id (`cloud-agent` by default), whether to **Create
+accounts** (on by default), and whether to **Approve
 new accounts**. Each URL must be HTTPS, without a
 query or fragment. Register `<web address>/sign-in/provider` with the provider
 as an allowed redirect, exactly. The web address must be set too, to the
@@ -691,17 +724,20 @@ repeating a password or token.
 | `GET /v1/auth/accounts`, `POST /v1/auth/switch`, `DELETE /v1/auth/accounts/{id}`, `POST /v1/auth/logout-all` | The browser's signed-in accounts: list, switch, sign one out, sign all out |
 | `GET /v1/auth/account`, `POST /v1/auth/account/password`, `/email`, `/phone`, `/delete`, `DELETE /v1/auth/account/phone`, `/provider`, `PUT /v1/auth/account/locale` | [The owner's own changes](#the-owners-own-changes). Each change but the language carries the proof, `{password?, phone_code?}`, in its JSON body, the two `DELETE`s included |
 | `POST /v1/auth/provider/start`, `/provider/link`, `/provider/finish` | [Signing in with another service](#signing-in-with-another-service). `start` (`{accepted_tos}`) and `link` (`{password?, phone_code?}`) answer `{authorization_url}`; `finish` (`{code, state}`) answers `{outcome, session?}`, the outcome being `signed_in`, `created` or `linked`. A sign-in finishes only in the browser that started it, which an `HttpOnly` cookie binds |
+| `GET /v1/auth/provider/account`, `POST /v1/auth/provider/open` | Whether the linked account serves the owner's models: `{models}` is `given`, `needed` or `off`. `open` (`{password?, phone_code?}`) answers `{authorization_url}`, where the owner opens that account; 409 `provider_not_linked` when it does not |
 | `POST /v1/auth/setup/admin` | First-run setup |
 | `GET /v1/session/me`, `POST /v1/session/logout` | The account (`id`, `agent_access`, `email`, `waitlist`, `identity`, `is_local_admin`); sign the browser's active account out |
 | `GET`/`POST /v1/waitlist` | A verified account's application. Submitting again while pending changes nothing |
-| `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `sort`), with counts per state and per pair of states (`admission:revoked,status:active`). Each account has its teams and `last_active_at`; an application waiting for review also has `same_name`, the number of other accounts with its name and the first three of them |
+| `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `admin`, `sort`), with counts per state and per pair of states (`admission:revoked,status:active`). Each account has its teams and `last_active_at`; `admin_by_setting` says that its proven email is in `accounts.admin_emails`; an application waiting for review also has `same_name`, the number of other accounts with its name and the first three of them |
+| `GET /v1/admin/accounts/listed-administrators` | The accounts at an address of `accounts.admin_emails` that are no administrators yet, and `without_account`, how many of its addresses no account has |
 | `GET /v1/admin/accounts/{id}` | One account as the list shows it, for its page; 404 `not_found` for an id no account has |
 | `PATCH /v1/admin/accounts/{id}` | `approve`, `reject`, `revoke`, `suspend`, `restore`, `grant_admin`, `revoke_admin`, `delete` (**Close account** in the console) or `resume` (**Reopen account**), at `expected_version`. Approval and rejection are mailed |
 | `PATCH /v1/admin/accounts/{id}/running-turns` | The account's own [limit on running turns](operations.md#running-turns-per-user), at `expected_version`: `{mode: "default"}` follows the setting, `{mode: "unlimited"}` sets no limit, and `{mode: "limited", limit}` sets a number. Each account read answers it as `running_turns`, with the setting as `default_limit` (`null` for no limit) |
 | `PATCH /v1/admin/accounts/{id}/notes`, `GET /{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | The note (never shown to the account) and the suspension message (shown at sign-in), sign-in history, erasure, and the teams a closed account owns |
 | `GET /v1/admin/accounts/{id}/impact`, `GET /v1/admin/accounts/provider-links?issuer=` | What withdrawing access, suspending, closing or erasing the account would reach, counted now ([below](#what-an-action-reaches)); the accounts linked at an issuer, which the review of an Issuer change counts. Both only read |
 | `GET /v1/admin/accounts/{id}/credentials` | [What the account has connected](#what-an-account-has-connected), read-only and without any secret; 404 `not_found` for an id no account has |
-| `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}`, `DELETE /v1/admin/accounts/login-events` | The signup domain list; purging sign-in events |
+| `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}` | The signup domain list |
+| `GET /v1/admin/accounts/login-events?before=`, `DELETE /v1/admin/accounts/login-events` | How many sign-in events are older than a moment, and when the oldest of all was; deleting them. The deletion takes exactly one of `before`, `older_than_days`, which counts back from now, and `account_id`, for all of one account; 400 `invalid_purge` otherwise, and for a `before` within the last day |
 | `/v1/admin/account-mail` | [Mail to accounts](#mail-to-accounts): `POST /preview`, `POST /test`, `GET /audience`, create (`request_key?`, 409 `request_key_reused`), list, detail and cancel |
 | `GET`/`POST /admin/agent/admin-tokens`, `POST /admin/agent/admin-tokens/{id}/revoke` | [Admin tokens](#admin-tokens): list, create (`{name, purpose, scope, expires_in_days?, owner_account_id?}`, 201 with the `secret`, 409 `admin_token_name_taken` or `admin_token_owner_not_admin`) and revoke; 500 `admin_token_audit_failed` changes nothing. An administrator's session or `ADMIN_TOKEN` only |
 

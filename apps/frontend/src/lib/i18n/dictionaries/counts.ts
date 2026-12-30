@@ -30,12 +30,6 @@ export const countsEn = {
   'adminAccounts.mail.cancelText': 'It will not go to {count} people.',
   'adminAccounts.erase.rowsOne': 'Erased 1 row of Agent data.',
   'adminAccounts.erase.rows': 'Erased {count} rows of Agent data.',
-  'adminAccounts.policy.purgedOne': 'Deleted 1 sign-in record.',
-  'adminAccounts.policy.purged': 'Deleted {count} sign-in records.',
-  'adminAccounts.policy.purgeConfirmOne':
-    'Delete every account’s sign-in records older than 1 day? This cannot be undone.',
-  'adminAccounts.policy.deleteOlderOne': 'Delete the records older than 1 day',
-  'adminAccounts.policy.deleteOlder': 'Delete the records older than {days} days',
   'archive.deleteBody':
     'This cannot be undone, and a run in progress is stopped. Forked tasks, pushed branches and pull requests are kept.',
   'archive.deleteUnpushed':
@@ -54,6 +48,15 @@ export const countsEn = {
   'dashboard.timing.toolCalls': '{count} tool calls',
   'dashboard.timing.unpairedOne': '1 call had no result and no time.',
   'adminAccounts.waitedOne': '1 day',
+  'adminAccounts.waitedHoursOne': '1 hour',
+  'adminAccounts.many.approveOne': 'Approve access for 1 person',
+  'adminAccounts.many.approveCount': 'Approve access for {count} people',
+  'adminAccounts.many.rejectOne': 'Decline 1 application',
+  'adminAccounts.many.rejectCount': 'Decline {count} applications',
+  'adminAccounts.many.approvedOne': 'Approved 1 person',
+  'adminAccounts.many.approved': 'Approved {count} people',
+  'adminAccounts.many.rejectedOne': 'Declined 1 application',
+  'adminAccounts.many.rejected': 'Declined {count} applications',
   'adminAccounts.sameNameOne': 'Another account already has the name “{name}”:',
   'adminAccounts.erase.archivesOne':
     '1 sandbox archive remains in object storage under its retention policy.',

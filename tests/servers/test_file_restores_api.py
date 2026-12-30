@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.fake_storage import FakeStorage
+from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _attach_shared_workspace,
@@ -18,13 +19,18 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 )
 from tests.support.start_fences import fenced
 
-from cloud_agent.ports.file_restores import NOT_DONE, UNKNOWN, BegunRestore, asked_at
+from cloud_agent.domain.file_restores import NOT_DONE, UNKNOWN, BegunRestore, asked_at
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
 )
-from cloud_agent_host.manager_api.models import RestoreRequest
+from cloud_agent_shared.contract.manager_files import (
+    COMPARE_FILES,
+    RESTORE_FILES,
+    SAVE_FILE,
+    RestoreRequest,
+)
 from cloud_agent_shared.contract.manager_workspaces import RUNS_NOT_ENDED
 from cloud_agent_shared.shared_protocol import LOST_RUN_CLEANUP_CAPABILITY
 
@@ -97,7 +103,7 @@ class _Restores:
         return list(reversed(rows))[:limit]
 
 
-class _Host:
+class _Host(AnswersCalls):
     def __init__(self) -> None:
         self.calls: list[tuple[str, ...]] = []
         self.answer: dict[str, Any] | SandboxManagerError = _DONE
@@ -116,18 +122,20 @@ class _Host:
             raise self.answer
         return self.answer
 
-    async def compare_files(self, workspace_id: str, point: str) -> dict[str, Any]:
-        return self._answered("compare", workspace_id, point)
+    @answers(COMPARE_FILES)
+    async def compare_files(self, asked: Asked) -> dict[str, Any]:
+        return self._answered("compare", asked.workspace_id, asked.path["point"])
 
-    async def write_file(self, workspace_id: str, path: str, *_args: Any, **_words: Any) -> Any:
-        self.calls.append(("write", workspace_id, path))
-        return {"kind": "file", "path": path}
+    @answers(SAVE_FILE)
+    async def write_file(self, asked: Asked) -> Any:
+        self.calls.append(("write", asked.workspace_id, asked.in_query.path))
+        return {"kind": "file", "path": asked.in_query.path}
 
-    async def restore_files(
-        self, workspace_id: str, point: str, *, request_id: str, asked_at: int
-    ) -> dict[str, Any]:
-        assert asked_at > 0
-        return self._answered("restore", workspace_id, point, request_id)
+    @answers(RESTORE_FILES)
+    async def restore_files(self, asked: Asked) -> dict[str, Any]:
+        assert asked.request.asked_at > 0
+        point, request_id = asked.path["point"], asked.request.request_id
+        return self._answered("restore", asked.workspace_id, point, request_id)
 
 
 class _Page:
@@ -299,14 +307,18 @@ async def test_a_later_restore_closes_an_unanswered_one_that_its_host_never_did(
     assert _type(await page.restore()) == "restore_outdated"
 
 
-async def test_the_host_is_told_when_a_restore_was_first_asked_for(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    client = SandboxManagerClient("http://sandbox-manager", "secret")
-    request = AsyncMock(return_value=_DONE)
-    monkeypatch.setattr(client, "_request", request)
-    await client.restore_files("athr_1", POINT, request_id=_REQUEST, asked_at=5)
-    body = RestoreRequest.model_validate(request.call_args.kwargs["json"])
+async def test_the_host_is_told_when_a_restore_was_first_asked_for() -> None:
+    sent: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json=_DONE)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as http:
+        client = SandboxManagerClient("http://sandbox-manager", "secret", client=http)
+        asked = RestoreRequest(request_id=_REQUEST, asked_at=5)
+        await client.send(RESTORE_FILES, asked, workspace_id="athr_1", point=POINT)
+    body = RestoreRequest.model_validate_json(sent[0].content)
     assert (body.request_id, body.asked_at) == (_REQUEST, 5)
 
 

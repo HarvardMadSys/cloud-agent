@@ -1,31 +1,29 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
-import { PageHeader } from '@/components/ui/PageHeader';
-import { RefreshButton } from '@/components/ui/RefreshButton';
-
-import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { AdminPage } from '../AdminPage';
-import { profilingRuns } from '../reads/measurements';
 import { Notice } from '../console';
+import { Below } from '../outlines';
+import { ReadNotice } from '../ReadNotice';
+import { profilingRuns } from '../reads/measurements';
 import { AdminRequired } from '../shared';
-import { MeasurementControlPanel } from './MeasurementControlPanel';
-import { SamplesPanel } from './SamplesPanel';
-import { TimingsOutline, TimingsPanel } from './TimingsPanel';
-import { WriterLoss } from './WriterLoss';
-import { SERVER_SIDE_NOTE } from './present';
+import { useAdminRead } from '../useAdminRead';
+import { useQueryFilters } from '../useQueryFilters';
+import { MeasurementsHead, PlainHead } from './MeasurementsHead';
+import type { TimingRow } from './present';
+import { Samples } from './Samples';
 import {
+  EMPTY_SELECTION,
   MEASUREMENTS_PATH,
   namesRecords,
   selectionFromQuery,
   selectionQuery,
   type MeasurementSelection,
 } from './selection';
-import { useAdminRead } from '../useAdminRead';
-import { useQueryFilters } from '../useQueryFilters';
+import { Timings } from './Timings';
 
 /**
  * The list of runs, and the run to read: the one the link names, else the newest. A link that names
@@ -45,14 +43,21 @@ function useRunToRead(
   return { runs, runId: newest, known: runs.answered };
 }
 
-const queryFromLink = ({ selection, error }: ReturnType<typeof selectionFromQuery>) =>
+type LinkedSelection = ReturnType<typeof selectionFromQuery>;
+
+const queryFromLink = ({ selection, error }: LinkedSelection) =>
   error ? null : selectionQuery(selection);
+const openSample = ({ selection }: LinkedSelection) => selection.measurement;
+const about = ({ selection: { job_id, thread_id, attempt_id, interaction_id } }: LinkedSelection) =>
+  job_id ?? thread_id ?? attempt_id ?? interaction_id;
 
 export default function AdminMeasurementsPage() {
   // A link this page cannot serve is shown as it is until the admin chooses to read something else.
   const [{ selection, error: linkError }, setLink] = useQueryFilters(
     selectionFromQuery,
     queryFromLink,
+    openSample,
+    about,
   );
   const [denied, setDenied] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -64,67 +69,78 @@ export default function AdminMeasurementsPage() {
   );
 
   const { runs, runId, known } = useRunToRead(selection, refreshKey, onDenied, !linkError);
+  const [timed, setTimed] = useState(false);
+  const onTimed = useCallback(() => setTimed(true), []);
+
+  const samples = useRef<HTMLHeadingElement>(null);
+  const openSamples = useCallback(
+    ({ narrows }: TimingRow) => {
+      setLink(({ selection: { run } }) => ({
+        selection: { ...EMPTY_SELECTION, run, ...narrows },
+        error: null,
+      }));
+      samples.current?.scrollIntoView?.({ block: 'start' });
+      samples.current?.focus({ preventScroll: true });
+    },
+    [setLink],
+  );
 
   if (denied) return <AdminRequired />;
 
-  return (
-    <AdminPage section="measurements">
-      <div className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-          <div className="min-w-0 flex-1 basis-80">
-            <PageHeader title="Measurements" about={SERVER_SIDE_NOTE} />
-          </div>
-          {!linkError && <MeasurementControlPanel onDenied={onDenied} refreshKey={refreshKey} />}
-          <RefreshButton onClick={() => setRefreshKey((value) => value + 1)} />
-        </div>
-        {!linkError && <WriterLoss onDenied={onDenied} refreshKey={refreshKey} />}
-      </div>
-
-      <h2 className="sr-only">Measurements</h2>
-
-      {linkError ? (
+  const head = {
+    refreshing: runs.loading,
+    onRefresh: () => setRefreshKey((value) => value + 1),
+  };
+  if (linkError)
+    return (
+      <AdminPage section="measurements">
+        <PlainHead {...head} />
         <Notice error>
           {linkError} Nothing was read.{' '}
           <Link className="underline" href={MEASUREMENTS_PATH}>
             Show all measurements
           </Link>
         </Notice>
-      ) : (
-        <>
-          <ReadNotice
-            error={
-              runs.error &&
-              (runs.stale
-                ? `The list of runs could not be read again. ${runs.error}`
-                : `The list of runs could not be read, so samples are shown from every run. ${runs.error}`)
-            }
-            stale={runs.stale}
-            what="runs"
-            onRetry={runs.retry}
+      </AdminPage>
+    );
+
+  const list = { onDenied, refreshKey, unsettled: runs.loading };
+  return (
+    <AdminPage section="measurements">
+      <MeasurementsHead {...head} refreshKey={refreshKey} onDenied={onDenied} />
+      <ReadNotice
+        error={
+          runs.error &&
+          (runs.stale
+            ? `The list of runs could not be read again. ${runs.error}`
+            : `The list of runs could not be read, so samples are shown from every run. ${runs.error}`)
+        }
+        stale={runs.stale}
+        what="runs"
+        onRetry={runs.retry}
+      />
+      {(!known || runId !== null) && (
+        <Timings
+          runId={runId}
+          runs={runs.data?.runs ?? []}
+          onPick={(run) => update({ run, measurement: null })}
+          onOpen={openSamples}
+          onAnswered={onTimed}
+          {...list}
+        />
+      )}
+      {known && (
+        // The timings above them can have any number of rows, and names of several lines.
+        <Below ready={timed || runId === null}>
+          <Samples
+            selection={selection}
+            runId={runId}
+            titleRef={samples}
+            everyRun={selection.run === null && namesRecords(selection)}
+            update={update}
+            {...list}
           />
-          {!known && <TimingsOutline />}
-          {runId && (
-            <TimingsPanel
-              key={runId}
-              runId={runId}
-              runs={runs.data?.runs ?? []}
-              onPick={(run) => update({ run, measurement: null })}
-              onDenied={onDenied}
-              refreshKey={refreshKey}
-              unsettled={runs.loading}
-            />
-          )}
-          {known && (
-            <SamplesPanel
-              selection={selection}
-              runId={runId}
-              update={update}
-              onDenied={onDenied}
-              refreshKey={refreshKey}
-              unsettled={runs.loading}
-            />
-          )}
-        </>
+        </Below>
       )}
     </AdminPage>
   );

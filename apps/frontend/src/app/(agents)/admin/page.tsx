@@ -19,7 +19,6 @@ import { attentionItems } from './overview/attention';
 import { Figures } from './overview/Figures';
 import { LowerParts } from './overview/LowerParts';
 import { OverviewOutline } from './overview/OverviewOutline';
-import { SecurityChecklist } from './overview/SecurityChecklist';
 import { useOverview, type OverviewReads } from './overview/useOverview';
 import { ago, AdminRequired, Time } from './shared';
 
@@ -78,7 +77,6 @@ export default function AdminOverviewPage() {
         <Attention items={knownItems(reads, known)} unsure={!sure} />
         <Figures label="Headline figures" reads={reads} />
         <LowerParts reads={reads} hostSettings={hostSettings} userId={userId} />
-        <SecurityChecklist read={reads.security} />
       </Outlined>
     </AdminPage>
   );

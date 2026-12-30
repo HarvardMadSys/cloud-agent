@@ -16,7 +16,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 )
 
 from cloud_agent.application import session_fork
-from cloud_agent.ports.session_fork import ForkRefused
+from cloud_agent.domain.session_fork import ForkRefused
 
 if TYPE_CHECKING:
     from httpx import AsyncClient

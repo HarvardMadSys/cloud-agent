@@ -8,9 +8,9 @@ import pytest
 from tests.support.process_backend import ProcessBackend
 
 from cloud_agent_host.bounded_output import MAX_PROTOCOL_LINE_BYTES
+from cloud_agent_host.cli_connection import ExactBaseUrl
 from cloud_agent_host.container.sandbox import SandboxError, SandboxSpec
 from cloud_agent_host.drivers import LaunchContext, TurnInput
-from cloud_agent_host.runtimes import ExactBaseUrl
 from cloud_agent_host.runtimes.live import get_driver
 
 #: A program that answers as pi 0.73.1 does. The first prompt reads images that pass the limit

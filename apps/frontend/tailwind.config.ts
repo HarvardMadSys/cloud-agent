@@ -1,8 +1,7 @@
 import type { Config } from 'tailwindcss';
-import colors from 'tailwindcss/colors';
 import plugin from 'tailwindcss/plugin';
 import { COMPACT_QUERY, PHONE_QUERY } from './src/lib/phoneQuery';
-import { ERROR_SCALE } from './src/styles/errorPalette';
+import { COLORS } from './src/design/tokens/tailwindColors';
 
 export default {
   content: ['./src/**/*.{ts,tsx}'],
@@ -13,54 +12,7 @@ export default {
     // For `@media theme('phone')` in a stylesheet.
     phone: PHONE_QUERY,
     extend: {
-      colors: {
-        // Tailwind's own `gray` is blue-tinted and would read as a second grey beside the zinc
-        // tokens.
-        gray: colors.zinc,
-        // Tailwind's red was nearly the brand's crimson, so `red` is a vermilion error scale.
-        red: ERROR_SCALE,
-        crimson: {
-          DEFAULT: '#A51C30',
-          dark: '#8B1729',
-          light: '#F18B9B',
-        },
-        surface: {
-          DEFAULT: 'rgb(var(--ui-surface) / <alpha-value>)',
-          raised: 'rgb(var(--ui-surface-raised) / <alpha-value>)',
-          muted: 'rgb(var(--ui-surface-muted) / <alpha-value>)',
-          hover: 'rgb(var(--ui-surface-hover) / <alpha-value>)',
-        },
-        // The three text inks: primary, secondary, tertiary.
-        foreground: 'rgb(var(--ui-foreground) / <alpha-value>)',
-        secondary: 'rgb(var(--ui-ink-secondary) / <alpha-value>)',
-        muted: 'rgb(var(--ui-muted) / <alpha-value>)',
-        // The agent's reasoning: its text, its label under the pointer, and
-        // the rule beside an open one.
-        reasoning: {
-          DEFAULT: 'rgb(var(--ui-reasoning) / <alpha-value>)',
-          strong: 'rgb(var(--ui-reasoning-strong) / <alpha-value>)',
-          rule: 'rgb(var(--ui-reasoning-rule) / <alpha-value>)',
-        },
-        border: {
-          DEFAULT: 'rgb(var(--ui-border) / <alpha-value>)',
-          strong: 'rgb(var(--ui-border-strong) / <alpha-value>)',
-          // The frame of a field or a secondary button; `strong` is its hover state.
-          control: 'rgb(var(--ui-border-control) / <alpha-value>)',
-        },
-        accent: {
-          DEFAULT: 'rgb(var(--ui-accent) / <alpha-value>)',
-          hover: 'rgb(var(--ui-accent-hover) / <alpha-value>)',
-          subtle: 'rgb(var(--ui-accent-subtle) / <alpha-value>)',
-          foreground: 'rgb(var(--ui-accent-foreground) / <alpha-value>)',
-        },
-        focus: 'rgb(var(--ui-focus) / <alpha-value>)',
-        status: {
-          success: 'rgb(var(--ui-status-success) / <alpha-value>)',
-          error: 'rgb(var(--ui-status-error) / <alpha-value>)',
-          warning: 'rgb(var(--ui-status-warning) / <alpha-value>)',
-          info: 'rgb(var(--ui-status-info) / <alpha-value>)',
-        },
-      },
+      colors: COLORS,
       fontFamily: {
         // `Inter Ext` comes first because `--font-inter` ends in a fallback that covers every
         // glyph. Its `unicode-range` shares none with the Latin file, so a Latin-only page never
@@ -86,7 +38,7 @@ export default {
         ],
         serif: ['var(--font-serif, Georgia)', 'Cambria', 'Times New Roman', 'serif'],
       },
-      // The edges of the screen and of what a touch keyboard leaves of it (styles/tokens.css).
+      // The edges of the screen and of what a touch keyboard leaves of it (src/design/tokens/edges.css).
       spacing: {
         'safe-t': 'var(--ui-safe-top)',
         'safe-r': 'var(--ui-safe-right)',
@@ -117,9 +69,11 @@ export default {
         xl: 'var(--ui-shadow-xl)',
         '2xl': 'var(--ui-shadow-xl)',
         card: 'var(--ui-shadow-card)',
+        queue: 'var(--ui-shadow-queue)',
+        preview: 'var(--ui-shadow-preview)',
       },
       // A `transition-*` utility with no duration is a hover or a press.
-      // styles/motionTokens.test.ts refuses any other duration or easing.
+      // design/tests/motionTokens.test.ts refuses any other duration or easing.
       transitionDuration: {
         DEFAULT: 'var(--ui-duration-fast)',
         fast: 'var(--ui-duration-fast)',

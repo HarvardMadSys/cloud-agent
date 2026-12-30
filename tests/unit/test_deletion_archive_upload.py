@@ -38,9 +38,9 @@ from cloud_agent.domain.sandbox_deletion import (
     DELETION_RETRY_MAX_ATTEMPTS,
     DELETION_RETRY_WINDOW_SECONDS,
     DeletionFailure,
+    DeletionFailureDecision,
     decide_deletion_failure,
 )
-from cloud_agent.ports.sandbox import DeletionFailureDecision
 from cloud_agent.sandbox_archive.sandbox_archive import (
     ArchiveParts,
     S3SandboxArchiveStore,

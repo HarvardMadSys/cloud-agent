@@ -12,15 +12,27 @@
 // rather than starting over. Only transforms and opacity are animated, so a
 // terminal, a resizer and the header measure the final sizes from the start.
 //
+// On a phone a pane is a page over the conversation (`PART_PAGE`): it slides in by its whole width,
+// without fading, and what it covers goes a part of the way with it. A page that takes another's
+// place fades in over it. The to-dos, the subagents and a step's details rise from the foot of the
+// screen there, and go back.
+//
 // With reduced motion nothing moves, and a pane still fades.
 
 import { useCallback, useEffect, useRef } from 'react';
 import { AroundChange } from '@/lib/aroundChange';
 import { playFadeIn } from '@/lib/fade';
 import { afterLayout } from '@/lib/glide';
-import { drawnNow, leaveItself, type Drawn, type Leaving } from '@/lib/leaveItself';
+import { translationOf } from '@/lib/geometry';
+import {
+  drawnNow,
+  leaveItself,
+  type Drawn,
+  type LeaveOptions,
+  type Leaving,
+} from '@/lib/leaveItself';
 import { fadeAllowed, motionAllowed, UI_SHIFT_LG_PX } from '@/lib/motion';
-import { playSlide, playSlideAcross } from '@/lib/slide';
+import { playSlide, playSlideAcross, playSlideOut } from '@/lib/slide';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
 /** Names a pane of the row, so that this finds it: a child of the row, whose value is its name. */
@@ -30,8 +42,18 @@ const CONVERSATION = 'data-conversation';
 /** While the conversation slides, what is drawn past the scroller's edge does not scroll it. */
 const GLIDING = 'data-gliding-x';
 
-/** A pane beside the conversation, a sheet over the page, or the whole window. */
-type Place = 'beside' | 'sheet' | 'full';
+/** Marks a pane that is a page over the others. */
+const PAGE = 'data-page';
+/** Marks one that rises from the foot of a phone's screen. */
+const FOOT = 'data-foot';
+/** How much of its width a page takes what it covers along. */
+const TAKEN_ALONG = 0.3;
+
+/**
+ * A pane beside the conversation, a sheet over the page, the whole window, or on a phone a page or
+ * a sheet at the foot of the screen.
+ */
+type Place = 'beside' | 'sheet' | 'full' | 'page' | 'foot';
 
 interface SeenPane extends Drawn {
   place: Place;
@@ -39,19 +61,38 @@ interface SeenPane extends Drawn {
   moving: boolean;
 }
 
-interface Seen {
-  view: string;
+interface Seen extends PanePage {
   panes: Map<string, SeenPane>;
   /** Where the conversation's column was drawn from. */
   column: number | null;
 }
 
+/** How a page comes or goes: what it is over, or in the place of another page. */
+interface PageTurn {
+  over: HTMLElement | null;
+  inPlace: boolean;
+}
+
 /** The task's page the panes are beside. Another view is not slid into. */
 interface PanePage {
   view: string;
+  /** On a phone, the selected view, and the part shown over it or `chat`. */
+  tab: string;
+  part: string;
+}
+
+/**
+ * Whether a phone's page takes the place of another. One opened over the view under it, or closed
+ * from there, slides.
+ */
+function takesPlace(from: PanePage, to: PanePage): boolean {
+  if (from.part === to.part || from.part === 'chat' || to.part === 'chat') return false;
+  return from.tab !== to.tab || (from.part !== from.tab && to.part !== to.tab);
 }
 
 function placeOf(pane: HTMLElement): Place {
+  if (pane.hasAttribute(FOOT)) return 'foot';
+  if (pane.hasAttribute(PAGE)) return 'page';
   if (pane.dataset.fullScreen !== undefined) return 'full';
   return getComputedStyle(pane).position === 'fixed' ? 'sheet' : 'beside';
 }
@@ -104,6 +145,8 @@ function isTall(box: DOMRect, view: DOMRect): boolean {
 class PaneMotionController {
   private readonly entering = new Map<HTMLElement, Animation[]>();
   private readonly leaving = new Map<string, Leaving>();
+  /** What a page takes along, on its way there or back. */
+  private readonly along = new Map<HTMLElement, Animation>();
   private glide: Glide | null = null;
   /** The slide waiting for the page to be laid out, and where the column was drawn before it. */
   private due: { from: number; callOff: () => void } | null = null;
@@ -119,7 +162,7 @@ class PaneMotionController {
     return [...this.row.querySelectorAll<HTMLElement>(`:scope > [${SIDE_PANE}]`)];
   }
 
-  look({ view }: PanePage): Seen | null {
+  look({ view, tab, part }: PanePage): Seen | null {
     if (!fadeAllowed(this.row) || document.visibilityState === 'hidden') return null;
     const panes = new Map<string, SeenPane>();
     for (const pane of this.panes()) {
@@ -130,7 +173,7 @@ class PaneMotionController {
       const moving = this.leaving.has(name) || this.entering.has(pane);
       panes.set(name, { ...drawn, place: placeOf(pane), moving });
     }
-    return { view, panes, column: this.columnLeft() };
+    return { view, tab, part, panes, column: this.columnLeft() };
   }
 
   /** Where the conversation's column is drawn. */
@@ -154,12 +197,11 @@ class PaneMotionController {
     return shown;
   }
 
-  turn(seen: Seen, { view }: PanePage) {
+  turn(seen: Seen, page: PanePage) {
     const shown = this.shown(seen);
+    const inPlace = takesPlace(seen, page);
     // First what left: nothing may measure the page before it is drawn again.
-    for (const [name, was] of seen.panes) {
-      if (!shown.has(name) && !this.leaving.has(name)) this.leave(name, was);
-    }
+    this.leaveAll(seen, shown, inPlace);
     for (const [name, pane] of shown) {
       const was = seen.panes.get(name);
       const returning = this.leaving.get(name);
@@ -167,11 +209,78 @@ class PaneMotionController {
       // A sheet that opened as this one left may have made it inert, and give
       // that back as it closes.
       pane.removeAttribute('inert');
-      if (!was || returning) this.enter(pane, was);
-      else if (was.place !== placeOf(pane)) this.crossfade(pane, was);
+      if (!was || returning) {
+        if (placeOf(pane) === 'foot') this.rise(pane, was);
+        else if (placeOf(pane) !== 'page') this.enter(pane, was);
+        else this.enterPage(pane, was, { over: this.under(name, shown), inPlace });
+      } else if (was.place !== placeOf(pane)) this.crossfade(pane, was);
+      else if (inPlace && was.place === 'page') this.fadeContent(pane);
     }
     this.settleColumn();
-    if (seen.view === view && seen.column !== null) this.slide(seen.column);
+    if (seen.view === page.view && seen.column !== null && !this.along.size)
+      this.slide(seen.column);
+  }
+
+  private leaveAll({ panes }: Seen, shown: Map<string, HTMLElement>, inPlace: boolean) {
+    for (const [name, was] of panes) {
+      if (shown.has(name) || this.leaving.has(name)) continue;
+      // The view under a part of the workspace that stays goes unseen.
+      const covered = name === 'view' && panes.has('workspace') && shown.has('workspace');
+      if (was.place !== 'page') this.leave(name, was);
+      else if (!covered) this.leavePage(was, { name, over: this.under(name, shown), inPlace });
+    }
+  }
+
+  /** What the page `name` covers: the page before it, or the conversation and its message box. */
+  private under(name: string, shown: Map<string, HTMLElement>): HTMLElement | null {
+    const page = name === 'workspace' ? shown.get('view') : undefined;
+    return page ?? this.row.querySelector(`[${CONVERSATION}]`)?.parentElement ?? null;
+  }
+
+  private takeAlong(under: HTMLElement | null, away: boolean) {
+    if (!under || !motionAllowed(under)) return;
+    const moving = this.along.get(under);
+    const far = -TAKEN_ALONG * this.row.clientWidth;
+    const from = moving ? translationOf(under).x : away ? 0 : far;
+    moving?.cancel();
+    // Once a page covers it, it is back in its place, unseen.
+    const animation = playSlideOut(
+      under,
+      `translateX(${from}px)`,
+      `translateX(${away ? far : 0}px)`,
+    );
+    this.along.set(under, animation);
+    const settle = () => {
+      if (this.along.get(under) !== animation) return;
+      animation.cancel();
+      this.along.delete(under);
+    };
+    animation.finished.then(settle, settle);
+  }
+
+  private enterPage(pane: HTMLElement, was: SeenPane | undefined, { over, inPlace }: PageTurn) {
+    this.cancelEntrance(pane);
+    if (inPlace || !motionAllowed(pane)) {
+      this.track(pane, [playFadeIn(pane, { from: was?.opacity })]);
+      return;
+    }
+    this.track(pane, [playSlide(pane, { x: was ? was.x : this.row.clientWidth })]);
+    this.takeAlong(over, true);
+  }
+
+  /** Another part in the same page. */
+  private fadeContent(page: HTMLElement) {
+    for (const part of page.children) if (part.getClientRects().length) playFadeIn(part);
+  }
+
+  private leavePage(was: SeenPane, { name, over, inPlace }: PageTurn & { name: string }) {
+    this.cancelEntrance(was.element);
+    this.leaveBy(name, was, {
+      shift: inPlace ? 0 : this.row.clientWidth - was.x,
+      opaque: inPlace || motionAllowed(this.row),
+      zIndex: inPlace ? 19 : 20,
+    });
+    if (!inPlace) this.takeAlong(over, false);
   }
 
   private track(pane: HTMLElement, animations: Animation[]) {
@@ -208,17 +317,36 @@ class PaneMotionController {
     this.track(pane, [playFadeIn(pane, { from: was.moving ? was.opacity : 0 })]);
   }
 
+  private rise(pane: HTMLElement, was: SeenPane | undefined) {
+    this.cancelEntrance(pane);
+    const rising = motionAllowed(pane)
+      ? playSlide(pane, { y: was ? was.y : pane.offsetHeight })
+      : playFadeIn(pane, { from: was?.opacity });
+    this.track(pane, [rising]);
+  }
+
   private leave(name: string, was: SeenPane) {
     this.cancelEntrance(was.element);
+    if (was.place === 'foot') {
+      const opaque = motionAllowed(this.row);
+      this.leaveBy(name, was, { drop: was.height - was.y, opaque, zIndex: 40 });
+      return;
+    }
     const beside = was.place === 'beside';
-    const leaving = leaveItself(was, {
-      position: 'fixed',
+    this.leaveBy(name, was, {
       // A pane as large as the window would bare the page along its edge.
       shift: was.place !== 'full' ? UI_SHIFT_LG_PX - was.x : 0,
       // Over the composer, which stays above the transcript; a sheet stays over the page.
       zIndex: beside ? 10 : 40,
       // The seam that drew the edge is gone.
       style: beside ? { boxShadow: '-1px 0 0 rgb(var(--ui-border))' } : undefined,
+    });
+  }
+
+  private leaveBy(name: string, was: SeenPane, options: Omit<LeaveOptions, 'position' | 'onEnd'>) {
+    const leaving = leaveItself(was, {
+      ...options,
+      position: 'fixed',
       onEnd: () => {
         if (this.leaving.get(name) === leaving) this.leaving.delete(name);
       },
@@ -289,6 +417,8 @@ class PaneMotionController {
   /** Ends everything where it was going. */
   stop() {
     this.settleColumn();
+    for (const animation of this.along.values()) animation.cancel();
+    this.along.clear();
     for (const pane of [...this.entering.keys()]) this.cancelEntrance(pane);
     for (const leaving of [...this.leaving.values()]) leaving.end();
   }
@@ -304,7 +434,15 @@ export function PaneMotion({
 }: {
   panels: Pick<
     JobDetailPanels,
-    'tab' | 'workspaceOpen' | 'workspaceFullScreen' | 'inspector' | 'wideLayout'
+    | 'tab'
+    | 'column'
+    | 'phone'
+    | 'partPage'
+    | 'workspaceTab'
+    | 'workspaceOpen'
+    | 'workspaceFullScreen'
+    | 'inspector'
+    | 'wideLayout'
   >;
   /** Chat shows a subagent's own conversation. */
   showingSubagent: boolean;
@@ -313,9 +451,13 @@ export function PaneMotion({
   /** The task's events are still being read. */
   loading: boolean;
 }) {
-  const view = showingSubagent ? 'subagent' : panels.tab;
+  const view = showingSubagent ? 'subagent' : panels.column;
+  const { phone, tab } = panels;
+  const part = !phone ? 'chat' : panels.workspaceOpen ? panels.workspaceTab : tab;
   /** The panes a reader opens, and the one that shows by itself once there are subagents. */
   const asked = [
+    panels.partPage !== null,
+    part,
     panels.workspaceOpen,
     panels.workspaceFullScreen,
     panels.inspector !== null,
@@ -323,7 +465,8 @@ export function PaneMotion({
   ].join();
   const mark = useRef<HTMLSpanElement>(null);
   const controller = useRef<PaneMotionController | null>(null);
-  const now = { view, asked, loading, wide: panels.wideLayout };
+  const layout = phone ? 'phone' : panels.wideLayout ? 'wide' : 'narrow';
+  const now = { view, tab, part, asked, loading, layout };
   const page = useRef(now);
   page.current = now;
   /** The page as last drawn, which `before` still finds and `after` no longer does. */
@@ -355,7 +498,7 @@ export function PaneMotion({
     // arriving, not a pane opening.
     if (was.loading && was.asked === page.current.asked) return null;
     // A window that became wide or narrow, or was only now measured.
-    if (was.wide !== page.current.wide) return null;
+    if (was.layout !== page.current.layout) return null;
     return controller.current?.look(was) ?? null;
   }, []);
   const after = useCallback((seen: Seen) => controller.current?.turn(seen, page.current), []);

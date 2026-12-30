@@ -133,7 +133,7 @@ def test_a_change_the_import_graph_cannot_follow_runs_every_unit_test() -> None:
         "playwright.config.ts",
         ".eslintrc.json",
         ".prettierrc",
-        "src/styles/globals.css",
+        "src/design/globals.css",
         "src/app/(agents)/admin/runs/RunsTableScroll.module.css",
         "public/logo.svg",
         "src/assets/icon.png",
@@ -145,7 +145,7 @@ def test_a_change_the_import_graph_cannot_follow_runs_every_unit_test() -> None:
 def test_lint_and_format_take_only_the_changed_files_they_cover() -> None:
     result = _plan(
         f"{WEB}src/components/Button.tsx",
-        f"{WEB}src/styles/globals.css",
+        f"{WEB}src/design/globals.css",
         f"{WEB}src/README.md",
         f"{WEB}e2e/run-state.spec.ts",
         f"{WEB}scripts/standalone-harness.mjs",
@@ -172,7 +172,7 @@ def test_lint_and_format_take_only_the_changed_files_they_cover() -> None:
         "src/.hidden/x.ts",
         "src/README.md",
         "src/components/Button.tsx",
-        "src/styles/globals.css",
+        "src/design/globals.css",
     ]
 
 
@@ -460,7 +460,7 @@ def test_the_changed_file_patterns_cover_what_the_scripts_check() -> None:
     formatted = {path for path in local if ci_affected.PRETTIER_FILES.search(path)}
     assert {"playwright.config.ts", "test-discovery.mjs", "src/middleware.ts"} <= linted
     assert not {path for path in linted if path.endswith((".json", ".css", ".md"))}
-    assert {"src/styles/globals.css", "playwright.config.ts"} <= formatted
+    assert {"src/design/globals.css", "playwright.config.ts"} <= formatted
     assert not {path for path in formatted if path.startswith("e2e/") and path.endswith(".tsx")}
     assert "next.config.js" not in linted | formatted
 

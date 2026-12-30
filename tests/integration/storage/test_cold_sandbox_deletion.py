@@ -367,14 +367,14 @@ async def test_a_restore_claim_during_a_cold_deletion_takes_nothing(
     follow_up = await _cold(job_pool, job_store)
     reviewed = await _group(job_pool)
     held, release = asyncio.Event(), asyncio.Event()
-    original = admin_deletion.fail_unrunnable_follow_ups
+    original = admin_deletion.end_turns
 
-    async def hold_after_the_turns(conn, **fields):
+    async def hold_after_the_turns(conn, cause):
         held.set()
         await release.wait()
-        return await original(conn, **fields)
+        return await original(conn, cause)
 
-    monkeypatch.setattr(admin_deletion, "fail_unrunnable_follow_ups", hold_after_the_turns)
+    monkeypatch.setattr(admin_deletion, "end_turns", hold_after_the_turns)
     delete = None
     try:
         delete = asyncio.create_task(_delete(job_store, reviewed))

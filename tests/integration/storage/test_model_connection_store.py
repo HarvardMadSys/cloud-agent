@@ -499,7 +499,7 @@ async def test_a_key_handed_to_a_sandbox_leaves_no_copy(job_pool, job_store, mon
     before = await _ciphertexts(job_pool)
 
     assert await bind_residency_access(
-        job_store.model_connections,
+        job_store,
         user_id=OWNER_ID,
         access=ModelConnectionAccess(
             connection_id=connection["id"],

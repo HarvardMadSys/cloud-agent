@@ -19,6 +19,7 @@ from tests.unit.test_inference_variable_handoff import _bound, _launch_context a
 from tests.unit.test_secret_redaction import held_pieces
 
 import cloud_agent_host.launch
+from cloud_agent_host.cli_connection import EMPTY_RUNTIME_MCP_CONFIG
 from cloud_agent_host.control_plane_client import ControlPlane
 from cloud_agent_host.drivers import (
     STDERR_DIAGNOSTIC_CHARS,
@@ -27,12 +28,12 @@ from cloud_agent_host.drivers import (
     stderr_diagnostic,
 )
 from cloud_agent_host.launch.facet import LaunchFacet
-from cloud_agent_host.launch.facets import launch_secrets
+from cloud_agent_host.launch.facets import ResidentLaunch, launch_secrets
 from cloud_agent_host.launch.github_relay import GitHubRelayFacet
 from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.launch.mcp_relay import McpRelayFacet
-from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
-from cloud_agent_host.runtimes import EMPTY_RUNTIME_MCP_CONFIG, CodexRuntime, NormalizedEvent
+from cloud_agent_host.resident_transport import ResidentTransport
+from cloud_agent_host.runtimes import CodexRuntime, NormalizedEvent
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.turn import shared_live_attempt
 from cloud_agent_shared import operation_profiling
