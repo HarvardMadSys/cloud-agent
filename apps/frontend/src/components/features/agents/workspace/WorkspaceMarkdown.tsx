@@ -144,6 +144,7 @@ function rehypeWorkspaceDocument() {
   };
 }
 
+// One that makes an SVG element needs `SVG_NAMES_RULE` in `next.config.js` to go.
 const REHYPE_PLUGINS: PluggableList = [rehypeWorkspaceDocument];
 
 const ATTACHMENT = 'attachment:';
