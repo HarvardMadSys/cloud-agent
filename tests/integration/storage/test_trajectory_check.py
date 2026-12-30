@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import pytest
 from tests.integration.storage.test_recorded_events import TURNS, _events, _fence
 from tests.integration.storage.test_trajectory_conversion import _call, _end, _process, _report
+from tests.support.db import db_config
 
 from cloud_agent.deployment import check_trajectories
 from cloud_agent_shared.trajectory.events.reader import EventReader
@@ -71,12 +73,19 @@ async def test_a_difference_is_told_by_its_place_and_not_by_its_words(
     assert await check_trajectories.check(job_store, after=attempt)
 
 
-async def test_an_attempt_without_a_log_keeps_the_events(job_store, job_pool, capsys) -> None:
+async def test_the_command_ends_with_1_while_a_log_is_still_to_be_made(
+    job_store, job_pool, capsys, monkeypatch
+) -> None:
     attempt = await _ended_turn(job_store, job_pool, TURNS[0])
     await job_pool.execute("DELETE FROM agent_records")
+    dsn = "postgresql://{user}:{password}@{host}:{port}/{database}".format(**db_config())
+    monkeypatch.setenv(check_trajectories.ENV_DATABASE_URL, dsn)
+    monkeypatch.setattr("sys.argv", ["check_trajectories"])
 
-    assert not await check_trajectories.check(job_store)
+    with pytest.raises(SystemExit) as ended:
+        await asyncio.to_thread(check_trajectories.main)
 
+    assert ended.value.code == 1
     assert capsys.readouterr().out.splitlines() == [
         f"attempt {attempt}: its log is still to be made",
         "the same: 0, different: 0, still to be made: 1",
