@@ -471,61 +471,25 @@ msgstr ""
 "**日志已经轮转时。** Docker 为每个服务保留五个 100 MB "
 "的文件，容器删除时这些文件也一并删除，而一次部署就可能替换容器。日志的第一行说明它最早保留到什么时候："
 
-#: ../developer/runner-lease-troubleshooting.md:66
-msgid ""
-"If it is later than the turn, these lines are gone. Look at the services "
-"that log less, whose logs go back further. The database still has the "
-"turn's events, the error it ended with, and the times and host of each "
-"attempt: the turn's page shows them. To have the lines next time, ship "
-"the logs elsewhere ([Request logs](operations.md#the-edge-and-request-"
-"logs) says how)."
-msgstr ""
-"如果它晚于这个轮次，这些日志就已经没有了。可以看看日志较少的服务，它们保留得更久。数据库里仍有轮次的事件、结束时的错误，以及每个 attempt "
-"的时间和主机：轮次的页面会显示它们。要在下次留住日志，请把日志另存到别处（方法见[请求日志](operations.md#the-edge-"
-"and-request-logs)）。"
+#: ../developer/runner-lease-troubleshooting.md
+msgid "If it is later than the turn, these lines are gone. Look at the services that log less, whose logs go back further. The database still has the turn's log, the error it ended with, and the times and host of each attempt: the turn's page shows them. To have the lines next time, ship the logs elsewhere ([Request logs](operations.md#the-edge-and-request-logs) says how)."
+msgstr "如果它晚于这个轮次，这些日志就已经没有了。可以看看日志较少的服务，它们保留得更久。数据库里仍有轮次的日志、结束时的错误，以及每个 attempt 的时间和主机：轮次的页面会显示它们。要在下次留住日志，请把日志另存到别处（方法见[请求日志](operations.md#the-edge-and-request-logs)）。"
 
 #: ../developer/runner-lease-troubleshooting.md:71
 msgid "Reporting and acknowledgement failures"
 msgstr "上报和确认失败"
 
-#: ../developer/runner-lease-troubleshooting.md:73
-msgid ""
-"Event upload and the terminal `finish` request are independent: the "
-"runner attempts `finish` even if uploads fail, and the reaper is the last"
-" backstop."
-msgstr "事件上传与终结性的 `finish` 请求相互独立：即使上传失败，runner 也会尝试 `finish`，回收器是最后一道保障。"
+#: ../developer/runner-lease-troubleshooting.md
+msgid "Uploads of the turn's log and the terminal `finish` request are independent: the runner attempts `finish` even if uploads fail, and the reaper is the last backstop."
+msgstr "轮次日志的上传与终结性的 `finish` 请求相互独立：即使上传失败，runner 也会尝试 `finish`，回收器是最后一道保障。"
 
-#: ../developer/runner-lease-troubleshooting.md:76
-msgid ""
-"The turn loop numbers, redacts and queues each event, and one sender "
-"thread posts the queue in order to `POST "
-"/v1/agent/worker/jobs/<job>/events:batch`, up to 100 events or 256 KiB "
-"per request. Each streamed text (an answer's preview, Codex reasoning and"
-" command output, OpenCode and Kilo reasoning) has a redactor of its own. "
-"It holds back an ending that may begin a secret until the next piece, the"
-" end of that item or the end of the attempt."
-msgstr ""
-"轮次循环为每个事件编号、脱敏并放入队列，由一个发送线程按顺序把队列提交到 `POST "
-"/v1/agent/worker/jobs/<job>/events:batch`，每个请求最多 100 个事件或 256 "
-"KiB。每段流式文本（回答的预览、Codex 的推理和命令输出、OpenCode 和 Kilo "
-"的推理）都有自己的脱敏器：可能是机密开头的结尾部分会先扣住，直到下一个片段到来、该条目结束或 attempt 结束。"
+#: ../developer/runner-lease-troubleshooting.md
+msgid "The turn loop masks each event, reads it as records of the turn's log and queues them. One sender thread posts the queue in order to `POST /v1/agent/worker/jobs/<job>/records`, up to 1,000 records or 256 KiB per request. Each streamed text (an answer's preview, Codex reasoning and command output, OpenCode and Kilo reasoning) has a redactor of its own. It holds back an ending that may begin a secret until the next piece, the end of that item or the end of the attempt. What the control plane acts on, such as that the prompt was handed over or that the turn waits for a sign-in, stands beside the records in `turn`. Only the host says it: a record tells what the agent did, and nothing is done because of one."
+msgstr "轮次循环对每个事件脱敏，把它读成轮次日志的记录并放入队列。一个发送线程按顺序把队列提交到 `POST /v1/agent/worker/jobs/<job>/records`，每个请求最多 1,000 条记录或 256 KiB。每段流式文本（回答的预览、Codex 的推理和命令输出、OpenCode 和 Kilo 的推理）都有自己的脱敏器：可能是机密开头的结尾部分会先扣住，直到下一个片段到来、该条目结束或 attempt 结束。控制平面据以行动的内容，例如提示词已经交给 agent、轮次在等待登录，写在记录旁边的 `turn` 中。这些只由主机说明：记录讲的是 agent 做了什么，控制平面不会因为某条记录而采取行动。"
 
-#: ../developer/runner-lease-troubleshooting.md:83
-msgid ""
-"A batch is retried whole **for as long as the lease holds**, on transport"
-" failures and HTTP 408, 429, 500, 502, 503 and 504, with delays doubling "
-"from one second to eight; the event numbers make the retry safe. A lease "
-"that runs out during the retries ends the turn, as a 409 does. Once a "
-"renewal is answered, the control plane is back, and events that it still "
-"refuses 60 seconds later fail the turn before it settles. Past 1,000 "
-"queued events or 4 MiB the turn loop waits, so a CLI whose events cannot "
-"be recorded stops being read. `finish`, the release and terminal suspend "
-"and resume wait for the events queued before them."
-msgstr ""
-"遇到传输失败以及 HTTP 408、429、500、502、503 和 504 "
-"时，**只要租约仍然有效**，整批就会一直重试，间隔从一秒起倍增到八秒；事件编号保证重试是安全的。重试期间租约到期会结束轮次，和 409 "
-"一样。一旦有续租得到答复，就说明控制平面已经恢复；如果 60 秒后它仍然拒收事件，轮次会在结算前失败。队列超过 1,000 个事件或 4 MiB "
-"时，轮次循环会等待，所以事件无法记录的 CLI 会停止被读取。`finish`、释放以及终端的挂起和恢复，都会等待排在它们前面的事件。"
+#: ../developer/runner-lease-troubleshooting.md
+msgid "An upload is sent again whole **for as long as the lease holds**, on transport failures and HTTP 408, 429, 500, 502, 503 and 504, with delays doubling from one second to eight. It keeps its number, so the control plane stores it once. A lease that runs out during the retries ends the turn, as a 409 does. Once a renewal is answered, the control plane is back, and an upload that it still refuses 60 seconds later fails the turn before it settles. The runner then goes on to the next upload, which leaves a gap in the numbers. The control plane notes the gap in the turn's log as `records_lost`, and so it does a record that it cannot read. Past 1,000 queued records or 4 MiB the turn loop waits, so a CLI whose output cannot be recorded stops being read. `finish`, the release and terminal suspend and resume wait for the records queued before them."
+msgstr "遇到传输失败以及 HTTP 408、429、500、502、503 和 504 时，**只要租约仍然有效**，整次上传就会一直重新发送，间隔从一秒起倍增到八秒。重发时编号不变，所以控制平面只存一次。重试期间租约到期会结束轮次，和 409 一样。一旦有续租得到答复，就说明控制平面已经恢复；如果 60 秒后它仍然拒收这次上传，轮次会在结算前失败。之后 runner 继续发送下一次上传，编号中因此出现空缺。控制平面在轮次的日志中把这个空缺记为 `records_lost`，无法读取的记录也这样记下。队列超过 1,000 条记录或 4 MiB 时，轮次循环会等待，所以输出无法记录的 CLI 会停止被读取。`finish`、释放以及终端的挂起和恢复，都会等待排在它们前面的记录。"
 
 #: ../developer/runner-lease-troubleshooting.md:92
 msgid ""
@@ -589,26 +553,9 @@ msgstr ""
 "结算会重复整整一个租期；无法连接到它时，最多尝试三次，间隔五秒。只有传输失败和 HTTP 408、502、503、504 会重试；409 和 "
 "410 是最终结果。提示词只发送一次，在收到准入确认之后。"
 
-#: ../developer/runner-lease-troubleshooting.md:125
-msgid ""
-"The requests a turn makes **before its prompt** are retried in the same "
-"way: reserving the sandbox group and recording that it runs, suspending "
-"and resuming terminals, reading uploads, opening the residency and "
-"recording the agent's process. The control plane may carry out each of "
-"them twice. A Stop or a lost lease ends the wait at once. When a whole "
-"lease of failures passes without an answer, the runner abandons the "
-"activation and releases the turn back to the queue with the reason "
-"`control_plane_unavailable`. It does the same when the turn's events "
-"cannot be stored before admission. A release spends none of the turn's "
-"retries, so the third attempt fails instead of going back again. An "
-"outage longer than the lease still ends in the reaper, which marks the "
-"conversation LOST if its activation was reserved."
-msgstr ""
-"轮次在**发送提示词之前**的请求也按同样的方式重试：预留沙箱组并记录它在运行、挂起和恢复终端、读取上传文件、建立 residency，以及记录 "
-"agent 的进程。控制平面可能把其中每个请求执行两次。停止请求或租约丢失会立即结束等待。连续失败整整一个租期仍没有得到答复时，runner "
-"放弃这次激活，并把轮次释放回队列，原因记为 "
-"`control_plane_unavailable`。准入之前轮次的事件无法存下时也是如此。释放不消耗轮次的重试次数，所以第三次 attempt"
-" 会直接失败，不再回到队列。中断时间超过租约时，仍由 reaper 处理：如果激活已经预留，它会把对话标记为 LOST。"
+#: ../developer/runner-lease-troubleshooting.md
+msgid "The requests a turn makes **before its prompt** are retried in the same way: reserving the sandbox group and recording that it runs, suspending and resuming terminals, reading uploads, opening the residency and recording the agent's process. The control plane may carry out each of them twice. A Stop or a lost lease ends the wait at once. When a whole lease of failures passes without an answer, the runner abandons the activation and releases the turn back to the queue with the reason `control_plane_unavailable`. It does the same when the turn's log cannot be stored before admission. A release spends none of the turn's retries, so the third attempt fails instead of going back again. An outage longer than the lease still ends in the reaper, which marks the conversation LOST if its activation was reserved."
+msgstr "轮次在**发送提示词之前**的请求也按同样的方式重试：预留沙箱组并记录它在运行、挂起和恢复终端、读取上传文件、建立 residency，以及记录 agent 的进程。控制平面可能把其中每个请求执行两次。停止请求或租约丢失会立即结束等待。连续失败整整一个租期仍没有得到答复时，runner 放弃这次激活，并把轮次释放回队列，原因记为 `control_plane_unavailable`。准入之前轮次的日志无法存下时也是如此。释放不消耗轮次的重试次数，所以第三次 attempt 会直接失败，不再回到队列。中断时间超过租约时，仍由 reaper 处理：如果激活已经预留，它会把对话标记为 LOST。"
 
 #: ../developer/runner-lease-troubleshooting.md:135
 msgid ""

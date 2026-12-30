@@ -599,17 +599,9 @@ msgid ""
 "it signs can be verified, and every request that needs it is refused:"
 msgstr "没有服务器签名密钥时，控制平面仍会启动；管理员也可以在轮次运行时清除它。在保存新的密钥之前，它签发的任何凭据都无法验证，所有需要它的请求都会被拒绝："
 
-#: ../developer/deployment-reliability.md:221
-msgid ""
-"Worker requests of running turns, and the MCP, model and GitHub relays, "
-"answer 503 with `Retry-After`. A runner retries an event upload for up to"
-" 60 seconds and its lease renewal until the lease runs out, 120 seconds "
-"by default after the last one. If the same key is saved again before "
-"either ends, the turn goes on; otherwise it ends as failed or lost."
-msgstr ""
-"运行中轮次的 worker 请求，以及 MCP、模型和 GitHub 中继，返回 503 和 `Retry-After`。runner "
-"重试事件上传最多 60 秒，重试租约续期直到租约到期（默认为上次续期后 120 "
-"秒）。如果在两者结束之前重新保存了同一个密钥，轮次会继续；否则它会以失败或丢失告终。"
+#: ../developer/deployment-reliability.md
+msgid "Worker requests of running turns, and the MCP, model and GitHub relays, answer 503 with `Retry-After`. A runner retries an upload of the turn's log for up to 60 seconds and its lease renewal until the lease runs out, 120 seconds by default after the last one. If the same key is saved again before either ends, the turn goes on; otherwise it ends as failed or lost."
+msgstr "运行中轮次的 worker 请求，以及 MCP、模型和 GitHub 中继，返回 503 和 `Retry-After`。runner 重试轮次日志的上传最多 60 秒，重试租约续期直到租约到期（默认为上次续期后 120 秒）。如果在两者结束之前重新保存了同一个密钥，轮次会继续；否则它会以失败或丢失告终。"
 
 #: ../developer/deployment-reliability.md:226
 msgid ""
@@ -1670,4 +1662,3 @@ msgid ""
 "more. The host was enrolled again, or the waiting messages were "
 "cancelled."
 msgstr "`queued_for_removed_host` 已结束：不再有轮次等待已移除的主机。该主机已重新注册，或者等待中的消息已被取消。"
-

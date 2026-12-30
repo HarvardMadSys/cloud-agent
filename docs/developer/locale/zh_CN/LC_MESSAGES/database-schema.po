@@ -1001,8 +1001,8 @@ msgid "`agent_attempts`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid "One run of a turn on one host: the worker holding its lease, `lease_generation` and `lease_expires_at`, the context it ran with, the control plane's release when the attempt was claimed (`deployment_sha`), and how it ended: `finished`, `superseded` once its lease lapsed, or `aborted` before the agent started, with the reason in `release_reason`. An attempt aborted before `0193_release_reason.py`, or by an older control plane after it, has it only in its `attempt_aborted` event. `log_version` says which version of the event reader made its log in `agent_records`; the worker makes an older one again."
-msgstr "一轮在一台主机上的一次运行：持有租约的 worker、`lease_generation` 和 `lease_expires_at`、运行时的上下文、该 attempt 被认领时控制平面的版本（`deployment_sha`），以及结束方式：正常结束为 `finished`；租约失效后为 `superseded`；agent 启动之前就中止的为 `aborted`，原因记在 `release_reason` 中。在 `0193_release_reason.py` 之前中止的 attempt，以及在它之后由旧版控制平面中止的 attempt，原因只在各自的 `attempt_aborted` 事件里。`log_version` 说明 `agent_records` 中的日志由事件读取器的哪个版本生成，版本较旧的会由后台任务重新生成。"
+msgid "One run of a turn on one host: the worker holding its lease, `lease_generation` and `lease_expires_at`, the context it ran with, the control plane's release when the attempt was claimed (`deployment_sha`), and how it ended: `finished`, `superseded` once its lease lapsed, or `aborted` before the agent started, with the reason in `release_reason`. An attempt aborted before `0193_release_reason.py`, or by an older control plane after it, has it only in its `attempt_aborted` event. `log_version` says which version of the event reader made its log in `agent_records`; the worker makes an older one again. `uploads` (added in `0206_host_records.py`) counts what a host uploaded of the log it writes itself. It is empty where the log is made from events, and the worker makes only those logs again."
+msgstr "一轮在一台主机上的一次运行：持有租约的 worker、`lease_generation` 和 `lease_expires_at`、运行时的上下文、该 attempt 被认领时控制平面的版本（`deployment_sha`），以及结束方式：正常结束为 `finished`；租约失效后为 `superseded`；agent 启动之前就中止的为 `aborted`，原因记在 `release_reason` 中。在 `0193_release_reason.py` 之前中止的 attempt，以及在它之后由旧版控制平面中止的 attempt，原因只在各自的 `attempt_aborted` 事件里。`log_version` 说明 `agent_records` 中的日志由事件读取器的哪个版本生成，版本较旧的会由后台任务重新生成。`uploads`（在 `0206_host_records.py` 中加入）是主机上传它自己所写日志的次数。日志由事件生成的 attempt，这一列为空；后台任务只重新生成这类日志。"
 
 #: ../developer/database-schema.md
 msgid "`agent_job_events`"
@@ -1026,11 +1026,8 @@ msgid "`agent_thread_messages`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid ""
-"One message of the transcript: a turn's prompt, an assistant answer "
-"mirrored from its event, or a message sent into a running turn "
-"(`mid_turn`). Append-only."
-msgstr "对话记录中的一条消息：一轮的提示词、从事件镜像而来的助手回答，或者发进正在运行的轮次的消息（`mid_turn`）。只允许追加。"
+msgid "One message of the transcript: a turn's prompt, an assistant answer copied from the turn's log, or a message sent into a running turn (`mid_turn`). `source_attempt_id` and `source_span` (added in `0206_host_records.py`) name the span an answer was copied from, and `source_event_id` the event where a host uploaded events. Append-only."
+msgstr "对话记录中的一条消息：一轮的提示词、从轮次的日志复制来的助手回答，或者发进正在运行的轮次的消息（`mid_turn`）。`source_attempt_id` 和 `source_span`（在 `0206_host_records.py` 中加入）指出回答复制自哪个 span；主机上传的是事件时，由 `source_event_id` 指出事件。只允许追加。"
 
 #: ../developer/database-schema.md
 msgid ""
@@ -1201,8 +1198,12 @@ msgstr ""
 "之前运行的所有轮次都是如此。来自两台机器的时间能对得多准，取决于这两台机器的时钟。"
 
 #: ../developer/database-schema.md
-msgid "An attempt's trajectory is a log of records and the spans they add up to. The log is the source: a span is written in the transaction that stores its records, by the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from them. Both are written in the transaction that stores the attempt's events in `agent_job_events`, or its resource report in the three tables below. An attempt whose log would lack something has none while it runs. Once it is over, a worker makes the log that it lacks from those tables."
-msgstr "一次 attempt 的轨迹由记录（record）组成的日志和这些记录合成的 span 构成。日志是数据来源：span 按 `cloud_agent_shared/trajectory/spans.py` 中的规则，在保存其记录的同一个事务中写入，也可以由这些记录重新生成。两张表都在把 attempt 的事件存入 `agent_job_events`（或把它的资源报告存入下面三张表）的同一个事务中写入。如果日志会缺少内容，该 attempt 在运行期间就没有日志；它结束之后，后台任务会根据那些表补上所缺的日志。"
+msgid "An attempt's trajectory is a log of records and the spans they add up to. The log is the source: a span is written in the transaction that stores its records, by the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from them. The host writes the records and uploads them, and the control plane adds its own, numbered below 0. Neither then writes a row to `agent_job_events` or to the three resource tables below."
+msgstr "一次 attempt 的轨迹由记录（record）组成的日志和这些记录合成的 span 构成。日志是数据来源：span 按 `cloud_agent_shared/trajectory/spans.py` 中的规则，在保存其记录的同一个事务中写入，也可以由这些记录重新生成。记录由主机写好并上传，控制平面再加上自己的记录，编号小于 0。这时两者都不会向 `agent_job_events` 或下面三张资源表写入行。"
+
+#: ../developer/database-schema.md
+msgid "A host of an earlier release uploads events and resource reports. The control plane stores them in those tables, and makes the records of them in the same transaction. An attempt whose log would lack something has none while it runs. Once it is over, a worker makes the log that it lacks from those tables."
+msgstr "较早版本的主机上传的是事件和资源报告。控制平面把它们存入那些表，并在同一个事务中由它们生成记录。如果日志会缺少内容，该 attempt 在运行期间就没有日志；它结束之后，后台任务会根据那些表补上所缺的日志。"
 
 #: ../developer/database-schema.md
 msgid "`agent_records`"

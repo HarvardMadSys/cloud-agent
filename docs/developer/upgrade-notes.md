@@ -1309,6 +1309,34 @@ Some figures of earlier turns change:
 `agent_attempt_context_profiles` is no longer read or written, and a later revision
 drops it.
 
+### Hosts write the logs of their turns
+
+A host now writes the records of its turns' logs itself and uploads them to `POST
+/v1/agent/worker/jobs/<job>/records`. Before, it uploaded events and resource
+reports, and the control plane made the records of them. It still does for a host of
+the release before.
+
+**Update the control plane before the hosts.** A control plane of the release before
+answers the claim of an updated host with 422, so that host runs no turn until the
+control plane is updated. If you take the control plane back, take the hosts back
+first.
+
+`0206_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and
+`source_span` with an index to `agent_thread_messages`. It rewrites no row and waits
+at most five seconds for the lock of each table. The index reads the table of
+messages through once, and no message can be added meanwhile. The control plane
+being replaced serves on it. The downgrade drops the columns: a turn whose host
+writes records then ends with its lease, and the logs of turns that are over stay.
+
+`agent_job_events`, `agent_attempt_resources`, `agent_tool_call_resources` and
+`agent_process_observations` get no rows for a turn whose host writes its log. A
+query of your own on them reads `agent_records` and `agent_spans` instead ([what
+attempts record](database-schema.md#what-attempts-record)).
+
+In a runner's log, uploads that were refused or could not be drained have the
+operations `record_retry` and `record_drain`, which were `event_retry` and
+`event_drain`.
+
 ### The control plane decides whether a turn is tried again
 
 A host that could not start a turn now asks the control plane whether the turn

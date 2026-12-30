@@ -318,7 +318,7 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 |---|---|
 | `drivers`, `driver_errors`, `harness_event`, `line_guard`, `native_process_input` | The Driver, Session and Turn contract, its errors and stream items, and a CLI's stdin |
 | `resident_transport`, `resident_launch_config`, `resident_probe`, `session_lifecycle` | Live CLI processes in retained containers, and how each is launched and reused |
-| `claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals` | A turn's claim, its worker HTTP calls and its event uploads |
+| `claimed_job`, `control_plane_client`, `turn_log`, `ordered_sender`, `question_change_signals` | A turn's claim, its worker HTTP calls, and its log with the uploads of it |
 | `sandbox_manager_client`, `refused_call`, `sandbox_manager_profiling_policy`, `operation_call`, `measurement_delivery` | The runner's client for the Sandbox Manager, the manager's answer when it declines a call, its copy of the profiling policy, and call measurements and their delivery |
 | `runtime_downloads`, `runtime_images`, `runtime_probe`, `runtime_probe_model`, `runtime_qualification` | Agent CLI versions downloaded on demand and their checks, and the Kata proof |
 | `model_passthrough`, `protocol_translator`, `model_request_log`, `request_meter` | The loopback services beside a member's CLI: the request meter and the protocol translator |
@@ -384,11 +384,12 @@ each claim carries. Each claimed turn runs in a child process,
   outside the sandbox.
 
 `claimed_job.py` defines claim payloads and lease errors.
-`control_plane_client.py` owns attempt-scoped worker HTTP calls, deadlines and
-event replay; it queues a turn's events on the ordered sender in
-`event_sender.py`, which uploads them in batches. `stream_redaction.py` masks
-the pieces of a streamed text together, so a secret split across two rows is
-stored in neither.
+`control_plane_client.py` owns attempt-scoped worker HTTP calls, their deadlines
+and what is sent again. `stream_redaction.py` masks the pieces of a streamed text
+together, so a secret split across two of them is stored in neither.
+`turn_log.py` then reads what is told of the turn as records, by the rules in
+`cloud_agent_shared/trajectory/events/`, and the ordered sender in
+`ordered_sender.py` uploads them in batches.
 
 ### Containers and the group lifecycle
 

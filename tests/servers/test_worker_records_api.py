@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from cloud_agent.tokens import mint_worker_token
 
 # Imported pytest fixtures are intentionally named by test parameters.
 # ruff: noqa: F811
@@ -17,6 +16,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     store,
 )
 
+from cloud_agent.tokens import mint_worker_token
 from cloud_agent_shared.trajectory.records import Open
 from cloud_agent_shared.trajectory.uploads import MAX_UPLOAD_RECORDS
 

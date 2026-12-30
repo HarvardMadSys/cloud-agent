@@ -256,9 +256,9 @@ are deleted, and its turns, attempts, events and transcript stay.
 | `agent_threads` | One conversation of one owner: its repository (`repo`) or named project (`project_id`, added in `0185_multi_repo_projects.py`, mutually exclusive with `repo`; both null for a temporary workspace), title, execution profile and environment binding, its archive, pin and delete stamps, the state of its goal and of its queue of pending messages, and the time of its latest activity, which two partial indexes keep in the conversation list's order. A side chat names the conversation it was opened beside (`side_chat_of`, added in `0160_side_chat_threads.py`); the owner's lists leave it out, and that conversation's archive and delete take it along. | `baseline/conversations.py` |
 | `agent_thread_repositories` | One repository frozen on a named-project conversation when it was created (and copied by Fork): its `repo`, `mount_path`, `ordinal` and the `base_sha` checked out on its first turn, so later edits to the project affect new conversations only. | `0185_multi_repo_projects.py` |
 | `agent_jobs` | One turn: its prompt, runtime, model and `turn_no`, its state (`queued`, `running`, then `succeeded`, `failed` or `cancelled`) and its current attempt. `settled_outcome` (added in `0200_settled_outcome.py`) is how its host said that it ends, for a turn whose lease expires before the host's `finish`. A goal's rounds are turns too, and a Fork copies its source's turns as finished ones. | `baseline/conversations.py` |
-| `agent_attempts` | One run of a turn on one host: the worker holding its lease, `lease_generation` and `lease_expires_at`, the context it ran with, the control plane's release when the attempt was claimed (`deployment_sha`), and how it ended: `finished`, `superseded` once its lease lapsed, or `aborted` before the agent started, with the reason in `release_reason`. An attempt aborted before `0193_release_reason.py`, or by an older control plane after it, has it only in its `attempt_aborted` event. `log_version` says which version of the event reader made its log in `agent_records`; the worker makes an older one again. | `baseline/conversations.py` |
+| `agent_attempts` | One run of a turn on one host: the worker holding its lease, `lease_generation` and `lease_expires_at`, the context it ran with, the control plane's release when the attempt was claimed (`deployment_sha`), and how it ended: `finished`, `superseded` once its lease lapsed, or `aborted` before the agent started, with the reason in `release_reason`. An attempt aborted before `0193_release_reason.py`, or by an older control plane after it, has it only in its `attempt_aborted` event. `log_version` says which version of the event reader made its log in `agent_records`; the worker makes an older one again. `uploads` (added in `0206_host_records.py`) counts what a host uploaded of the log it writes itself. It is empty where the log is made from events, and the worker makes only those logs again. | `baseline/conversations.py` |
 | `agent_job_events` | One event an attempt reported (thinking, a message, a tool call or its result, a diff, usage, an error), a request to its model provider (`model_request`), a stage of its startup (`stage`), or a control event the store added, numbered per attempt. `occurred_at` is when it happened, by the clock of whoever recorded it, and `created_at` when its row was stored. Append-only. | `baseline/conversations.py` |
-| `agent_thread_messages` | One message of the transcript: a turn's prompt, an assistant answer mirrored from its event, or a message sent into a running turn (`mid_turn`). Append-only. | `baseline/conversations.py` |
+| `agent_thread_messages` | One message of the transcript: a turn's prompt, an assistant answer copied from the turn's log, or a message sent into a running turn (`mid_turn`). `source_attempt_id` and `source_span` (added in `0206_host_records.py`) name the span an answer was copied from, and `source_event_id` the event where a host uploaded events. Append-only. | `baseline/conversations.py` |
 | `agent_pending_messages` | One message the owner wrote that waits behind the running turn: `queued`, `held` while it is edited or cannot be sent, or `sending`. It is deleted when it becomes the next turn or is sent into the running one. | `baseline/conversations.py` |
 | `agent_spent_message_keys` | The `Idempotency-Key` of a message that a running turn took (`job_id`) or that its owner deleted, so that a repeated send does not make the message again. A message that becomes the next turn hands its key to `agent_jobs`. | `0177_spent_message_keys.py` |
 | `agent_job_attachments` | One uploaded file of up to 5 MiB: staged, pinned to a pending message, or claimed by a turn. Staged uploads are deleted after `attachments.staged_retention_hours`, 24 by default. | `baseline/conversations.py` |
@@ -292,10 +292,14 @@ as those machines' clocks.
 An attempt's trajectory is a log of records and the spans they add up to. The log
 is the source: a span is written in the transaction that stores its records, by
 the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from
-them. Both are written in the transaction that stores the attempt's events in
-`agent_job_events`, or its resource report in the three tables below. An attempt
-whose log would lack something has none while it runs. Once it is over, a worker
-makes the log that it lacks from those tables.
+them. The host writes the records and uploads them, and the control plane adds its
+own, numbered below 0. Neither then writes a row to `agent_job_events` or to the
+three resource tables below.
+
+A host of an earlier release uploads events and resource reports. The control
+plane stores them in those tables, and makes the records of them in the same
+transaction. An attempt whose log would lack something has none while it runs.
+Once it is over, a worker makes the log that it lacks from those tables.
 
 | Table | What a row is | Created in |
 |---|---|---|

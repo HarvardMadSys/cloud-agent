@@ -127,31 +127,39 @@ docker logs "$container" 2>&1 | head -n 1
 ```
 
 If it is later than the turn, these lines are gone. Look at the services that
-log less, whose logs go back further. The database still has the turn's events,
+log less, whose logs go back further. The database still has the turn's log,
 the error it ended with, and the times and host of each attempt: the turn's
 page shows them. To have the lines next time, ship the logs elsewhere
 ([Request logs](operations.md#the-edge-and-request-logs) says how).
 
 ## Reporting and acknowledgement failures
 
-Event upload and the terminal `finish` request are independent: the runner
-attempts `finish` even if uploads fail, and the reaper is the last backstop.
+Uploads of the turn's log and the terminal `finish` request are independent: the
+runner attempts `finish` even if uploads fail, and the reaper is the last
+backstop.
 
-The turn loop numbers, redacts and queues each event, and one sender thread
-posts the queue in order to `POST /v1/agent/worker/jobs/<job>/events:batch`, up
-to 100 events or 256 KiB per request. Each streamed text (an answer's preview,
-Codex reasoning and command output, OpenCode and Kilo reasoning) has a redactor
-of its own. It holds back an ending that may begin a secret until the next
-piece, the end of that item or the end of the attempt.
+The turn loop masks each event, reads it as records of the turn's log and queues
+them. One sender thread posts the queue in order to
+`POST /v1/agent/worker/jobs/<job>/records`, up to 1,000 records or 256 KiB per
+request. Each streamed text (an answer's preview, Codex reasoning and command
+output, OpenCode and Kilo reasoning) has a redactor of its own. It holds back an
+ending that may begin a secret until the next piece, the end of that item or the
+end of the attempt. What the control plane acts on, such as that the prompt was
+handed over or that the turn waits for a sign-in, stands beside the records in
+`turn`. Only the host says it: a record tells what the agent did, and nothing is
+done because of one.
 
-A batch is retried whole **for as long as the lease holds**, on transport
+An upload is sent again whole **for as long as the lease holds**, on transport
 failures and HTTP 408, 429, 500, 502, 503 and 504, with delays doubling from one
-second to eight; the event numbers make the retry safe. A lease that runs out
-during the retries ends the turn, as a 409 does. Once a renewal is answered, the
-control plane is back, and events that it still refuses 60 seconds later fail
-the turn before it settles. Past 1,000 queued events or 4 MiB the turn loop waits, so a CLI whose
-events cannot be recorded stops being read. `finish`, the release and terminal
-suspend and resume wait for the events queued before them.
+second to eight. It keeps its number, so the control plane stores it once. A
+lease that runs out during the retries ends the turn, as a 409 does. Once a
+renewal is answered, the control plane is back, and an upload that it still
+refuses 60 seconds later fails the turn before it settles. The runner then goes
+on to the next upload, which leaves a gap in the numbers. The control plane notes
+the gap in the turn's log as `records_lost`, and so it does a record that it
+cannot read. Past 1,000 queued records or 4 MiB the turn loop waits, so a CLI
+whose output cannot be recorded stops being read. `finish`, the release and
+terminal suspend and resume wait for the records queued before them.
 
 A streaming turn therefore survives a control plane that is away for less than
 what is left of its lease. A renewal goes out every 30 seconds, so with the
@@ -193,7 +201,7 @@ process. The control plane may carry out each of them twice. A Stop or a lost
 lease ends the wait at once. When a whole lease of failures passes without an
 answer, the runner abandons the activation and releases the turn back to the
 queue with the reason `control_plane_unavailable`. It does the same when the
-turn's events cannot be stored before admission. A release spends none of the
+turn's log cannot be stored before admission. A release spends none of the
 turn's retries, so the third attempt fails instead of going back again. An
 outage longer than the lease still ends in the reaper, which marks the
 conversation LOST if its activation was reserved.

@@ -992,7 +992,7 @@ async def test_settled_terminal_access_replays_durable_resume_after_restart(
     assert store.jobs[job_id]["terminal_resume_pending"] is False
 
 
-async def test_worker_re_suspends_terminals_if_ready_event_loses_lease(
+async def test_worker_re_suspends_terminals_if_the_lease_is_lost_as_they_resume(
     store: FakeStorage,
     monkeypatch,
 ):
@@ -1014,9 +1014,9 @@ async def test_worker_re_suspends_terminals_if_ready_event_loses_lease(
 
         async def lose_lease_before_ready(**_kwargs):
             store.live_fence = None
-            return None
+            return False
 
-        monkeypatch.setattr(store, "append_event", lose_lease_before_ready)
+        monkeypatch.setattr(store, "set_workspace_ready", lose_lease_before_ready)
         response = await local_client.post(
             f"/v1/agent/worker/jobs/{job_id}/terminals/resume",
             headers=auth,
