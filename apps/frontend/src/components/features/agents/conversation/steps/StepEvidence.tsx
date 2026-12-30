@@ -7,6 +7,7 @@ import { memo, useId, useMemo, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import { ShowMore } from '@/components/ui/ShowMore';
+import { Button } from '@/components/ui/Button';
 import type { ToolUseEvent } from '../../types';
 import { latestOutputLines } from '../latestOutputLines';
 import { isStopNotice } from '../stopNotice';
@@ -48,14 +49,14 @@ const TRAJECTORY_PLACE =
 export function TrajectoryLink({ name, onOpen }: { name?: string; onOpen: () => void }) {
   const t = useT();
   return (
-    <button
-      type="button"
+    <Button
+      look="text"
       onClick={onOpen}
       aria-label={name && t('step.inTrajectoryOf', { title: name })}
-      className={`ui-focus-ring inline-flex min-h-7 items-center rounded font-sans text-[12px] font-medium text-secondary hover:text-foreground [@media(pointer:coarse)]:min-h-11 ${TRAJECTORY_PLACE}`}
+      className={TRAJECTORY_PLACE}
     >
       {t('step.inTrajectory')}
-    </button>
+    </Button>
   );
 }
 
