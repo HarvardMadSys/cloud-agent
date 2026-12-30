@@ -16,7 +16,7 @@ import { buttonClass, operationTone, WARNING_TEXT } from './compute-ui';
 import { OperationTime } from './OperationBody';
 import { operationState, operationTitle } from './operationWords';
 import { ServerFixes } from './ServerCheckNotice';
-import { creationAdvice, creationName, creationStatus, hasStopped } from './serverStatus';
+import { creationAdvice, creationName, creationStatus, needsAttention } from './serverStatus';
 import type { ServerInventory } from './useServerInventory';
 
 // A server whose creation stopped says why, with the retry, on its Overview: that is where an
@@ -37,7 +37,7 @@ export function SetupNeedsAttention({
   const { creation } = allocation;
   const listed = operations.find(({ id }) => id === creation?.id);
   // After a retry the operation is known to go on before the servers are read again.
-  if (!creation || !hasStopped(listed ?? creation)) return null;
+  if (!creation || !needsAttention(listed ?? creation)) return null;
   // Keyed by the operation, so a retry still running or refused for one
   // server never shows on the next server opened.
   return (

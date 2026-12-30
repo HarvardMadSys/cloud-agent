@@ -54,7 +54,7 @@ const STOPPED_CREATION: Partial<Record<ComputeOperation['state'], string>> = {
 };
 
 /** Whether an operation goes on no more without an administrator. */
-export const hasStopped = ({ state }: Pick<ComputeOperation, 'state'>) =>
+export const needsAttention = ({ state }: Pick<ComputeOperation, 'state'>) =>
   STOPPED_CREATION[state] !== undefined;
 
 type Creation = NonNullable<ComputeAllocation['creation']>;
@@ -67,7 +67,7 @@ export function stoppedCreation(
   { creation }: ComputeAllocation,
   hosts: InventoryHost[],
 ): Creation | null {
-  if (!creation || !hasStopped(creation)) return null;
+  if (!creation || !needsAttention(creation)) return null;
   return hosts.some((host) => host.last_heartbeat_at) ? null : creation;
 }
 
