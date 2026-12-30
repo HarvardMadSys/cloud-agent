@@ -1,4 +1,4 @@
-import { PHONE_LINE, WHOLE_IN_NARROW } from '@/components/features/admin/list/listFolds';
+import { PHONE_LINE, timeWrap, WHOLE_IN_NARROW } from '@/components/features/admin/list/listFolds';
 import { RowLine, RowName, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { RowMenu, type RowMenuItem } from '@/components/ui/RowMenu';
 import { conversationHref, type AdminConversationMatch } from '@/lib/api/adminConversations';
@@ -34,7 +34,7 @@ export function Agent({ runtime, model }: { runtime: string; model: string }) {
 
 export function Age({ at }: { at: string }) {
   return (
-    <Time value={at} className="whitespace-nowrap text-muted">
+    <Time value={at} className={`${timeWrap(at)} text-muted`}>
       <LiveText read={() => ago(at)} />
     </Time>
   );

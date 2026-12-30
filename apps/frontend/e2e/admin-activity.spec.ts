@@ -648,7 +648,9 @@ for (const [width, wide] of [
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
-    await serveTurns(page, { ...run, resource_summary: USED });
+    // The widest age is a day with its year.
+    const old = { ...run, created_at: '2020-12-20T12:00:00Z' };
+    await serveTurns(page, { ...old, resource_summary: USED });
     await page.goto(`/admin/activity?level=turns&${WEEK}`);
     const table = page.getByRole('table', { name: 'Turns' });
     await expect(table.getByRole('rowheader')).toHaveCount(1);
