@@ -123,8 +123,7 @@ const page = (
 
 /** The words of each notice, the newest first. */
 const notices = () =>
-  screen
-    .queryAllByRole('status')
+  [...document.querySelectorAll('[role="status"], [role="alert"]')]
     .map((notice) => notice.textContent)
     .filter((words) => /(Retry|Undo)$/.test(words ?? ''));
 

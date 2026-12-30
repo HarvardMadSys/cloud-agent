@@ -462,7 +462,7 @@ test('an archive that is refused is tried again from its notice, and focus stays
   await page.getByRole('menuitem', { name: 'Archive task' }).focus();
   await page.keyboard.press('Enter');
 
-  const notice = page.locator('[data-toasts]').getByRole('status');
+  const notice = page.locator('[data-toasts]').getByRole('alert');
   await expect(notice).toHaveText(/The task is still being saved\..*Other conversation.*Retry$/);
   await expect(more).toBeFocused();
   const retry = notice.getByRole('button', { name: 'Retry' });

@@ -127,12 +127,13 @@ test('an archive that is refused is said over the list, wherever that is scrolle
   await last.scrollIntoViewIfNeeded();
   await holdDown(page, last);
   await page.getByRole('menuitem', { name: 'Archive task' }).tap();
-  const notice = page.locator('[data-toasts]').getByRole('status');
+  const notices = page.locator('[data-toasts]');
+  const notice = notices.getByRole('alert');
   await expect(notice).toContainText('The task is still being saved.');
   const retry = notice.getByRole('button', { name: 'Retry' });
   await expect(retry).toBeInViewport({ ratio: 1 });
   await retry.tap();
-  await expect(notice).toContainText('Task archived');
+  await expect(notices.getByRole('status')).toContainText('Task archived');
 });
 
 test('the search is at the foot, with its filters over the field', async ({ page }) => {

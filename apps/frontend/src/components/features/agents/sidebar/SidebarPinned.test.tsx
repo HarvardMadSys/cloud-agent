@@ -286,7 +286,7 @@ describe('standalone pinned section', () => {
       await first.refuse(new Error(''));
       expectReady(more('First task'));
       expect(more('Second task')).toHaveAttribute('aria-disabled', 'true');
-      const notice = screen.getByText(failure).closest('[role="status"]');
+      const notice = screen.getByText(failure).closest('[role="alert"]');
       expect(notice).toHaveTextContent(`${failure}First taskRetry`);
 
       const pinned_at = pins ? '2026-09-10T12:00:00Z' : null;
@@ -310,7 +310,7 @@ describe('standalone pinned section', () => {
 
     api.pin.mockRejectedValueOnce(new Error('refused'));
     chooseRowAction('Regular task', 'Pin task');
-    const notice = (await screen.findByText('refused')).closest('[role="status"]');
+    const notice = (await screen.findByText('refused')).closest('[role="alert"]');
     expect(notice).toHaveTextContent(/^refusedRegular taskRetry$/);
 
     api.pin.mockResolvedValueOnce({ pinned_at: '2026-09-10T12:00:00Z' });

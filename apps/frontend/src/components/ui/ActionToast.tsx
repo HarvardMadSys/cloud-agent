@@ -60,6 +60,13 @@ function ActionToastBody({
       button.current?.focus();
     }
   }, []);
+  // It came to a hidden page: its time starts when that is seen.
+  useEffect(() => {
+    if (!visible || !document.hidden) return undefined;
+    const seen = () => onHold(document.activeElement === button.current);
+    document.addEventListener('visibilitychange', seen);
+    return () => document.removeEventListener('visibilitychange', seen);
+  }, [visible, onHold]);
   return (
     <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <span className="min-w-0">
@@ -89,15 +96,19 @@ function ActionToastBody({
   );
 }
 
+/** A new polite region is often not read out with the words it comes with; a new alert is. */
+const ALERT = { role: 'alert', 'aria-live': 'assertive' } as const;
+
 /** How many were shown, which tells one from another that takes its `id` while it is leaving. */
 let count = 0;
 
 /**
  * Says what was done, with one button that answers it, such as Undo. It stays
- * for 8 s. The timer stops while the pointer is on the toasts, which the
- * toaster does for every toast, and while the button has focus; when focus
- * leaves, the 8 s start again. Escape on the button closes it. The action runs
- * once, and not from a toast that is already leaving.
+ * for 8 s, which start when the page is seen. The timer stops while the pointer
+ * is on the toasts, which the toaster does for every toast, and while the
+ * button has focus; when focus leaves, the 8 s start again. Escape on the
+ * button closes it. The action runs once, and not from a toast that is already
+ * leaving.
  */
 export function showActionToast(options: ActionToastOptions): void {
   const { id, kind = 'success', message, subject, action } = options;
@@ -110,7 +121,7 @@ export function showActionToast(options: ActionToastOptions): void {
     if (keyboard) returnFocus?.();
   };
   const show = (duration: number) => {
-    if (!closed) toast[kind](body, { id, duration });
+    if (!closed) toast[kind](body, { id, duration, ...(kind === 'error' && { ariaProps: ALERT }) });
   };
   const body = (shown: Toast) => (
     <ActionToastBody
@@ -129,5 +140,5 @@ export function showActionToast(options: ActionToastOptions): void {
       onClose={() => close(true)}
     />
   );
-  show(ACTION_TOAST_MS);
+  show(document.hidden ? Infinity : ACTION_TOAST_MS);
 }

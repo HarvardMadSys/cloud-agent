@@ -132,3 +132,32 @@ it('takes focus for a notice that replaces one still on its way out', () => {
   show({ takeFocus: true });
   expect(undo()).toHaveFocus();
 });
+
+it('starts its time once the page is seen, where it came to a hidden one', () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  show();
+  pass(60_000);
+  expect(undo()).toBeInTheDocument();
+  hidden.mockRestore();
+  fireEvent(document, new Event('visibilitychange'));
+  pass(7900);
+  expect(undo()).toBeInTheDocument();
+  pass(200);
+  pass(2000);
+  expect(undo()).toBeNull();
+});
+
+it('stays away where it was dismissed before the page is seen', () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  show();
+  act(() => toast.dismiss('one'));
+  pass(2000);
+  hidden.mockRestore();
+  fireEvent(document, new Event('visibilitychange'));
+  expect(undo()).toBeNull();
+});
+
+it('says a failure as an alert, which is read out as it enters the page', () => {
+  show({ kind: 'error', message: 'Not archived' });
+  expect(screen.getByRole('alert')).toHaveTextContent('Not archived');
+});
