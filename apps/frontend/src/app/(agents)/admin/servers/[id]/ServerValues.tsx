@@ -15,10 +15,10 @@ import {
 import { flushSync } from 'react-dom';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import type { Save, SettingField, SettingValue } from '@/components/features/admin/values/types';
+import type { Save, SettingField } from '@/components/features/admin/values/types';
 import { useValueEditor } from '@/components/features/admin/values/useValueEditor';
 import { ValueEditing } from '@/components/features/admin/values/ValueEditing';
-import { idOf, refOf } from '@/components/features/admin/values/words';
+import { idOf } from '@/components/features/admin/values/words';
 import { saveConfiguration, type Configuration } from '@/lib/api/adminConfiguration';
 import { useMountedRef } from '@/lib/useMountedRef';
 
@@ -34,9 +34,10 @@ import { useUnfolded } from '../../settings/SubjectGroups';
 import type { Wanted } from '../../settings/useConfiguration';
 import { accessDenied } from '../../shared';
 import { useAdminRead } from '../../useAdminRead';
-import { changesWith, refusedTogether } from './leaseRules';
+import { refusedTogether } from './leaseRules';
 import type { OneServer, ServerNode } from './oneServer';
 import { NO_SETTINGS, settingsOf, type ServerSettings } from './serverSettings';
+import { useLinkedEdits } from './useLinkedEdits';
 
 export interface ServerValuesProps {
   server: OneServer;
@@ -184,22 +185,7 @@ function useServerValuesState(props: ServerValuesProps) {
     onShow: show,
   });
 
-  const current = useRef({ editor, catalogue });
-  current.current = { editor, catalogue };
-  const edit = useCallback((field: SettingField, to: SettingValue | null) => {
-    const { editor: now, catalogue: known } = current.current;
-    const sibling = (key: string) =>
-      known.fields.find((one) => idOf(one) === idOf({ ...refOf(field), key }));
-    now.edit(field, to);
-    const others = changesWith(field, to ?? field.default, (key) => {
-      const one = sibling(key);
-      return one && now.valueOf(one);
-    });
-    for (const [key, value] of Object.entries(others)) {
-      const one = sibling(key);
-      if (one) now.edit(one, value);
-    }
-  }, []);
+  const linked = useLinkedEdits(editor, catalogue.fields, savedOf);
 
   const reveal = (key: string) => {
     const field = catalogue.fields.find(
@@ -218,7 +204,7 @@ function useServerValuesState(props: ServerValuesProps) {
     retry: definitions.retry,
     readAgain,
     savedOf,
-    editor: { ...editor, edit },
+    editor: { ...editor, ...linked },
     wanted,
     found,
     folds,

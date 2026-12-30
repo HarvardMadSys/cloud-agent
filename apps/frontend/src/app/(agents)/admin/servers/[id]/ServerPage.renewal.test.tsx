@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { chooseOption } from '@/components/ui/__tests__/select';
+import { showActionToast } from '@/components/ui/ActionToast';
 import * as settings from '@/lib/api/adminConfiguration';
 import * as api from '@/lib/api/compute';
 import type { ComputeAllocation, ComputeOperation } from '@/lib/api/compute';
@@ -28,6 +29,7 @@ vi.mock('@/components/providers', async (original) => ({
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
 }));
+vi.mock('@/components/ui/ActionToast', { spy: true });
 vi.mock('@/lib/api/admin', { spy: true });
 vi.mock('@/lib/api/adminConfiguration', { spy: true });
 vi.mock('@/lib/api/compute', { spy: true });
@@ -404,6 +406,94 @@ describe('the replacement of a node', () => {
     cleanup();
     await openLease(lease({}, { node_types: ['r6615'] }));
     expect(screen.queryByText(waits)).not.toBeInTheDocument();
+  });
+});
+
+describe('what a change of the lease brings along', () => {
+  const SAVED = { enabled: true, reason: 'Keep the evaluation', node_types: ['r6615'] };
+  const REPLACED = { ...SAVED, rotation_enabled: true, renew_before_seconds: 10_800 };
+  const manage = (choice: 'Watches the lease' | 'Manages the lease') =>
+    chooseOption(screen.getByRole('combobox', { name: 'This deployment' }), choice);
+  const isOn = (label: string) =>
+    screen.getByRole('switch', { name: label }).getAttribute('aria-checked') === 'true';
+  const nothingUnsaved = () => expect(saveBar()).toHaveClass('invisible');
+
+  it('goes back with it: renewal and replacement with the management', async () => {
+    await openLease(lease({}, REPLACED));
+    manage('Watches the lease');
+    expect(within(saveBar()).getByText('3 unsaved changes')).toBeVisible();
+    manage('Manages the lease');
+    nothingUnsaved();
+    expect([isOn('Renew automatically'), isOn('Replace the node')]).toEqual([true, true]);
+  });
+
+  it('goes back to what was entered before', async () => {
+    await openLease(lease({}, SAVED));
+    type('Ask before the end', '2');
+    turn('Replace the node');
+    expect(control('Ask before the end')).toHaveValue('3');
+    turn('Replace the node');
+    expect(control('Ask before the end')).toHaveValue('2');
+    type('Ask before the end', '1');
+    turn('Replace the node');
+    turn('Replace the node');
+    expect(control('Ask before the end')).toHaveValue('1');
+    nothingUnsaved();
+  });
+
+  it('stays where it was set by hand since', async () => {
+    await openLease(lease({}, SAVED));
+    turn('Replace the node');
+    type('Extend by', '9');
+    type('Ask before the end', '5');
+    turn('Replace the node');
+    expect(control('Ask before the end')).toHaveValue('5');
+    expect(control('Extend by')).toHaveValue('9');
+  });
+
+  it('goes back through what it brought along itself', async () => {
+    await openLease(lease({}, SAVED));
+    turn('Replace the node');
+    turn('Renew automatically');
+    expect(isOn('Replace the node')).toBe(false);
+    expect(control('Ask before the end')).toHaveValue('1');
+    turn('Renew automatically');
+    expect(isOn('Replace the node')).toBe(true);
+    expect(control('Ask before the end')).toHaveValue('3');
+    turn('Replace the node');
+    nothingUnsaved();
+  });
+
+  it('leaves the review with it', async () => {
+    await openLease(lease({}, SAVED));
+    type('Refuse turns before the end', '4');
+    turn('Replace the node');
+    const review = await openReview();
+    expect(review).toHaveTextContent('Review 3 changes');
+    fireEvent.click(within(review).getByRole('button', { name: 'Leave out Replace the node' }));
+    expect(review).toHaveTextContent('Review 1 change');
+    expect(review).toHaveTextContent('Refuse turns before the end');
+  });
+
+  it('is saved with it, and does not come back when that is changed again', async () => {
+    await openLease(lease({}, REPLACED));
+    turn('Renew automatically');
+    await saved();
+    await waitFor(nothingUnsaved);
+    turn('Renew automatically');
+    expect(isOn('Renew automatically')).toBe(true);
+    expect(isOn('Replace the node')).toBe(false);
+  });
+
+  it('goes back with it after Discard was undone too', async () => {
+    await openLease(lease({}, SAVED));
+    turn('Replace the node');
+    fireEvent.click(within(saveBar()).getByRole('button', { name: 'Discard' }));
+    nothingUnsaved();
+    act(() => vi.mocked(showActionToast).mock.lastCall![0].action.run(false));
+    expect(control('Ask before the end')).toHaveValue('3');
+    turn('Replace the node');
+    nothingUnsaved();
   });
 });
 
