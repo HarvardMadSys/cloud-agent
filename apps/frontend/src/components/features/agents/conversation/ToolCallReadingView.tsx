@@ -52,9 +52,7 @@ export function ToolCallRowText({ reading }: { reading: ToolCallReading }) {
     return (
       <>
         {reading.description ? (
-          <span className="mr-2 font-sans text-gray-700 dark:text-gray-300">
-            {reading.description}
-          </span>
+          <span className="mr-2 font-sans text-secondary">{reading.description}</span>
         ) : null}
         <span aria-hidden="true" className="select-none text-muted">
           ${' '}
@@ -82,7 +80,7 @@ const DIFF_SIGN = { hunk: '', ctx: ' ', add: '+', del: '-' } as const;
 const DIFF_SPOKEN = { add: 'toolCall.addedLine', del: 'toolCall.removedLine' } as const;
 
 /** The frame of a diff that stands alone, and of one on a step's evidence, which has its own. */
-const DIFF_FRAME = 'max-h-72 rounded-md border border-gray-200 py-1 dark:border-white/10';
+const DIFF_FRAME = 'max-h-72 rounded-md border border-border py-1';
 const EVIDENCE_FRAME = 'max-h-[28rem]';
 
 export function InlineDiff({
@@ -156,9 +154,7 @@ export function ExitCodeBadge({ code }: { code: number }) {
   return (
     <span
       className={`inline-flex shrink-0 items-center rounded px-1.5 py-0.5 font-mono text-[12px] ${
-        code === 0
-          ? 'bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-gray-400'
-          : 'bg-status-error-tint text-status-error'
+        code === 0 ? 'bg-surface-hover text-secondary' : 'bg-status-error-tint text-status-error'
       }`}
     >
       {t('toolCall.exitCode', { code })}
@@ -206,9 +202,7 @@ export function ToolCallReadingDetails({
     return (
       <section aria-label={t('toolCall.command')} className="min-w-0 space-y-2">
         {reading.description ? (
-          <h3 className="text-xs font-medium text-gray-800 dark:text-gray-100">
-            {reading.description}
-          </h3>
+          <h3 className="text-xs font-medium text-foreground">{reading.description}</h3>
         ) : null}
         <CodeBox label={t('toolCall.command')}>
           <span aria-hidden="true" className="select-none text-muted">
@@ -226,9 +220,7 @@ export function ToolCallReadingDetails({
       className="min-w-0 space-y-2"
     >
       <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[12px]">
-        <span className="min-w-0 break-all font-mono text-gray-800 dark:text-gray-200">
-          {reading.path}
-        </span>
+        <span className="min-w-0 break-all font-mono text-foreground">{reading.path}</span>
         {reading.kind === 'read' ? (
           reading.lines ? (
             <span className="text-secondary">{lineRangeText(t, reading.lines)}</span>

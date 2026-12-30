@@ -31,7 +31,7 @@ function ToolNames({ harness }: { harness: HarnessInventory }) {
       {harness.tools.map((name) => (
         <li
           key={name}
-          className="rounded border border-gray-200 px-1.5 py-0.5 font-mono text-[12px] text-gray-700 dark:border-white/10 dark:text-gray-300"
+          className="rounded border border-border px-1.5 py-0.5 font-mono text-[12px] text-foreground"
         >
           {name}
         </li>

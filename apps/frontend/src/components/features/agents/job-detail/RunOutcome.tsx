@@ -65,9 +65,7 @@ function RunGuidance({
   const t = useT();
   const lost = lostContextCause(job, laterTurn);
   if (lost) {
-    return (
-      <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">{t(LOST_SESSION_NOTES[lost])}</p>
-    );
+    return <p className="mt-1 text-xs text-secondary">{t(LOST_SESSION_NOTES[lost])}</p>;
   }
   // Stopped before a host took it, so there is nothing to continue from.
   if (job.state === 'cancelled' && !started) {
@@ -243,7 +241,7 @@ function RunActions({
 function FirstRunOutcome() {
   const t = useT();
   return (
-    <div className="mt-6 flex gap-3 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3.5">
+    <div className="mt-6 flex gap-3 rounded-xl border border-border bg-surface-muted px-4 py-3.5">
       <span
         aria-hidden="true"
         className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-status-success-tint text-status-success ring-1 ring-inset ring-status-success/20"
@@ -251,9 +249,7 @@ function FirstRunOutcome() {
         <CheckIcon size={14} />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
-          {t('firstRun.doneTitle')}
-        </p>
+        <p className="text-sm font-medium text-foreground">{t('firstRun.doneTitle')}</p>
         <p className="mt-0.5 text-xs leading-relaxed text-secondary">{t('firstRun.doneBody')}</p>
       </div>
     </div>
@@ -314,10 +310,10 @@ function SignInRequiredCard({
   const starting = signIn.waiting || (job.turnNo === 1 && refusal === null);
   const failedTitle = refusal === null ? 'subscription.failedTitle' : 'subscription.refusedTitle';
   return (
-    <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
+    <div className="mt-6 rounded-xl border border-border bg-surface-muted px-4 py-3">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
+          <p className="text-sm font-medium text-foreground">
             {t(starting ? 'subscription.startTitle' : failedTitle, {
               agent: signIn.agent,
               account: signIn.account,
@@ -419,9 +415,9 @@ function StoppedCard({
   const started =
     workspaceStarted(job) || Boolean(left?.events.some((event) => event.kind === 'tool_use'));
   return (
-    <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3 [container-type:inline-size]">
+    <div className="mt-6 rounded-xl border border-border bg-surface-muted px-4 py-3 [container-type:inline-size]">
       <div className="flex items-center gap-1">
-        <p className="text-sm font-medium text-gray-900 dark:text-gray-50">{title}</p>
+        <p className="text-sm font-medium text-foreground">{title}</p>
         <CardAbout name={title} edits={edits} changes={changes} />
       </div>
       {runNote ? (

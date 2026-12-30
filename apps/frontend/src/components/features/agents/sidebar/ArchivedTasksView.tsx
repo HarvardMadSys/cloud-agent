@@ -442,7 +442,7 @@ export function ArchivedTasksView() {
           ) : null}
           <div
             {...{ [FLIP_KEY]: 'summary' }}
-            className="mt-6 flex flex-wrap justify-between gap-2 text-[12px] text-gray-500 dark:text-gray-400"
+            className="mt-6 flex flex-wrap justify-between gap-2 text-[12px] text-muted"
           >
             <span>{t('archive.showing', { count: shownTotal, total })}</span>
             <span>{t('archive.order')}</span>

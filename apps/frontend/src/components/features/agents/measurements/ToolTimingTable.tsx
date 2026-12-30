@@ -67,7 +67,7 @@ export function TimeSplit({
   if (durationMs == null || toolTimeMs == null) return null;
   const rest = Math.max(0, durationMs - toolTimeMs);
   return (
-    <p className="mb-1.5 text-[12px] text-gray-600 dark:text-gray-400">
+    <p className="mb-1.5 text-[12px] text-secondary">
       {withNodes(t('measurements.timeSplit'), {
         duration: (
           <span className="tabular-nums" title={t('metric.recordedExecution')}>
@@ -75,10 +75,7 @@ export function TimeSplit({
           </span>
         ),
         tools: (
-          <span
-            className="tabular-nums text-gray-800 dark:text-gray-200"
-            title={t('metric.usingTools')}
-          >
+          <span className="tabular-nums text-foreground" title={t('metric.usingTools')}>
             {formatDuration(toolTimeMs)}
           </span>
         ),
@@ -124,9 +121,9 @@ export function ToolTimingTable({
   return (
     <div className="flex flex-col gap-1.5">
       {longest && timings.length > 1 ? (
-        <p className="text-[12px] text-gray-600 dark:text-gray-400">
+        <p className="text-[12px] text-secondary">
           {withNodes(t('measurements.longestCall'), {
-            tool: <span className="text-gray-800 dark:text-gray-200">{longest.tool}</span>,
+            tool: <span className="text-foreground">{longest.tool}</span>,
             duration: <span className="tabular-nums">{formatDuration(longest.ms)}</span>,
           })}
         </p>
@@ -163,8 +160,8 @@ export function ToolTimingTable({
               const started = call ? processCount(call, processes) : 0;
               const partial = call?.facts.process_resources_partial === true;
               return (
-                <tr key={index} className="border-t border-gray-100 dark:border-white/5">
-                  <td className="break-words py-1 pr-3 align-top text-gray-800 dark:text-gray-200">
+                <tr key={index} className="border-t border-border/60">
+                  <td className="break-words py-1 pr-3 align-top text-foreground">
                     {timing.tool}
                     {timing.isError ? (
                       <span className="ml-1 text-status-error">{t('measurements.failed')}</span>
@@ -184,7 +181,7 @@ export function ToolTimingTable({
                     </details>
                   </td>
                   <td
-                    className="py-1 text-right align-top tabular-nums text-gray-700 dark:text-gray-300"
+                    className="py-1 text-right align-top tabular-nums text-secondary"
                     title={
                       timing.ms !== null && !(call && isMeasured(call))
                         ? t('measurements.approximate')
@@ -194,17 +191,17 @@ export function ToolTimingTable({
                     {formatDuration(timing.ms) ?? t('measurements.unfinished')}
                   </td>
                   <td
-                    className="py-1 pl-3 text-right align-top tabular-nums text-gray-700 dark:text-gray-300"
+                    className="py-1 pl-3 text-right align-top tabular-nums text-secondary"
                     title={
                       !allProcesses && started > 0 ? t('measurements.processesFloor') : undefined
                     }
                   >
                     {allProcesses || started > 0 ? started : '—'}
                   </td>
-                  <td className="py-1 pl-3 text-right align-top tabular-nums text-gray-700 dark:text-gray-300">
+                  <td className="py-1 pl-3 text-right align-top tabular-nums text-secondary">
                     <ConsumptionCell value={formatCpu(call?.facts.cpu_usec)} partial={partial} />
                   </td>
-                  <td className="py-1 pl-3 text-right align-top tabular-nums text-gray-700 dark:text-gray-300">
+                  <td className="py-1 pl-3 text-right align-top tabular-nums text-secondary">
                     <ConsumptionCell
                       value={formatBytes(call?.facts.mem_peak_bytes)}
                       partial={partial}
