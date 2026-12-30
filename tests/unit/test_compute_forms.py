@@ -99,6 +99,25 @@ def test_a_form_is_checked_and_written_by_its_model() -> None:
     assert refused.keys() == {"node_types"}
 
 
+@pytest.mark.parametrize(
+    ("provider", "path", "value"),
+    [
+        ("cloudlab", "node_types", ["r6615", "r6615"]),
+        ("cloudlab", "node_type_binding", "invalid.parameter"),
+        # Longer than an SSH connection's user may be: the server would be created and billed, then
+        # refused.
+        ("cloudlab", "ssh_username", "u" * 65),
+        ("chameleon", "duration", 169),
+        ("chameleon", "node_types", ["compute_zen3", "compute_zen3"]),
+        ("chameleon", "image", "x; rm -rf /"),
+        ("chameleon", "ssh_username", "1root"),
+        ("chameleon", "ssh_username", "u" * 65),
+    ],
+)
+def test_a_default_that_a_provider_would_refuse_is_refused(provider, path, value) -> None:
+    assert COMPUTE_FORMS[provider].check({path: value})[1].keys() == {path}
+
+
 def test_each_value_of_the_pool_has_a_setting(monkeypatch) -> None:
     adopt_settings(monkeypatch, {"compute.cloudlab_api_url": "https://portal.example.org"})
     registry = build_registry(resolver=SimpleNamespace(), transport=SimpleNamespace())

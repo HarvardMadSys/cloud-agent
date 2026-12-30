@@ -45,7 +45,6 @@ from cloud_agent.domain.compute import (
     last_copy_reason,
     needs_token_reason,
     normalize_host_keys,
-    pool_checks,
     provisioned_storage_path,
     public_connection,
     replacement_refusal,
@@ -53,9 +52,7 @@ from cloud_agent.domain.compute import (
 )
 from cloud_agent.domain.compute_values import (
     PROVIDER_DEFAULTS,
-    ChameleonDefaults,
     CloudLabAutoscalingPolicy,
-    CloudLabDefaults,
     RenewalPolicy,
 )
 from cloud_agent.domain.configuration import LeaseSupport
@@ -67,7 +64,7 @@ from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_config import observation_seconds
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 from cloud_agent.providers.compute.setup_tunnels import tunnel_leftovers
-from cloud_agent.schemas.compute import AddComputeConnection, SignInKey
+from cloud_agent.schemas.compute import AddComputeConnection
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
@@ -88,7 +85,6 @@ if TYPE_CHECKING:
         ImportComputeRequest,
         RetireComputeRequest,
         RotateComputeRequest,
-        UpdateCloudLabAutoscaling,
         UpdateComputeConnection,
         UpdateComputePolicy,
     )
@@ -396,52 +392,6 @@ class ComputeCommands:
         stored = await self.repository.provider_defaults(provider_id)
         return model.model_validate(stored).model_dump(mode="json")
 
-    async def saved_provider_defaults(self, provider_id: str) -> dict[str, Any]:
-        """A provider's saved defaults and the revision of the compute defaults."""
-        return {
-            "revision": await self.repository.compute_defaults_revision(),
-            "defaults": await self.provider_defaults(provider_id),
-        }
-
-    async def set_provider_defaults(
-        self,
-        provider_id: str,
-        defaults: ChameleonDefaults | CloudLabDefaults,
-        *,
-        actor_id: str,
-        admin_ip: str,
-    ) -> dict[str, Any]:
-        """Replace the non-secret defaults new servers of this provider start from."""
-        self.registry.get(provider_id)
-        values = defaults.model_dump(mode="json")
-        revision = await self.repository.set_provider_defaults(
-            provider_id, values, actor_id=actor_id, admin_ip=admin_ip
-        )
-        return {"revision": revision, "defaults": values}
-
-    async def set_sign_in_key(
-        self, request: SignInKey, *, actor_id: str, admin_ip: str
-    ) -> dict[str, Any]:
-        """Name the saved SSH key every server and Server setup's machine sign in with."""
-        try:
-            revision = await self.repository.set_sign_in_key(
-                request.ssh_connection_id, actor_id=actor_id, admin_ip=admin_ip
-            )
-        except StorageConflict as exc:
-            if exc.code is ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED:
-                raise ComputeRefusal(
-                    "ssh_connection_unverified",
-                    "Auto-scaling is on, so every server must sign in with a verified key: "
-                    "press Check on this key under SSH keys first.",
-                    status=409,
-                ) from None
-            if exc.code is not ConflictCode.RECORD_NOT_FOUND:
-                raise
-            raise ComputeRefusal(
-                "ssh_connection_unavailable", "Choose a saved SSH key.", status=404
-            ) from None
-        return {"revision": revision, "ssh_connection_id": request.ssh_connection_id}
-
     async def _one_key(self) -> str:
         """The SSH key every server signs in with, or a refusal naming where to choose it."""
         key = await self.repository.sign_in_key()
@@ -476,59 +426,6 @@ class ComputeCommands:
             "CloudLab node availability is temporarily unavailable.",
             status=503,
         )
-
-    async def set_cloudlab_autoscaling(
-        self, request: UpdateCloudLabAutoscaling, *, actor_id: str, admin_ip: str
-    ) -> dict[str, Any]:
-        """Replace the whole policy; every save starts a new revision.
-
-        Whether the account and the SSH key may be used is checked with the save.
-        """
-        policy = request.policy
-        wanted = policy.model_dump(mode="json")
-        current = self._cloudlab_autoscaling_view(await self.repository.get_cloudlab_autoscaling())[
-            "policy"
-        ]
-        checks_account, needed_setups = pool_checks(current, wanted)
-        configured = bool(
-            policy.connection_id
-            or policy.configuration
-            or policy.deployment_profiles
-            or policy.max_hosts
-        )
-        if configured and checks_account:
-            if policy.connection_id is None:
-                raise ComputeRefusal(
-                    "autoscaling_connections_required",
-                    f"Select a verified {self.registry.get(policy.provider_id).label} account.",
-                    status=422,
-                )
-            entry, validated = await self._configuration(
-                policy.provider_id,
-                "provision",
-                policy.connection_id,
-                policy.configuration,
-                deploy=True,
-            )
-            wanted["configuration"] = pool_configuration(entry, policy.configuration, validated)
-        profiles = await self.deployment_profiles() if needed_setups else {}
-        if not needed_setups <= profiles.keys():
-            raise ComputeRefusal(
-                "autoscaling_profile_unavailable",
-                "Every autoscaling deployment profile must be configured and ready.",
-                status=422,
-            )
-        saved = await self.repository.update_cloudlab_autoscaling(
-            expected_revision=request.expected_revision,
-            policy=wanted,
-            profile_snapshots={
-                profile_id: profiles[profile_id].model_dump(mode="json")
-                for profile_id in needed_setups
-            },
-            actor_id=actor_id,
-            admin_ip=admin_ip,
-        )
-        return self._cloudlab_autoscaling_view(saved)
 
     async def retry_autoscaling(self, *, actor_id: str, admin_ip: str) -> dict[str, Any]:
         """Let the pool try again what it gave up on, without a change of its settings."""

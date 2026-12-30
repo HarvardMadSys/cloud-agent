@@ -7,8 +7,8 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
-from tests.support.audit import BY_ADMIN
 from tests.support.compute_rotation import rig
+from tests.support.configuration import CLOUDLAB_POOL, save_pool
 from tests.support.storage import partial_storage
 
 from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
@@ -270,12 +270,8 @@ async def test_a_pool_stopped_by_failed_servers_goes_on_once_its_settings_are_sa
             """UPDATE agent_cloudlab_autoscaling_runtime
                SET last_decision=jsonb_set(last_decision,'{failed_servers,unplaced}','5')"""
         )
-    await r.repo.update_cloudlab_autoscaling(
-        expected_revision=pool["policy"]["revision"],
-        policy={**pool["policy"], "max_hosts": 2},
-        profile_snapshots={"slot-a": {"id": "slot-a"}},
-        **BY_ADMIN,
-    )
+    larger = {"max_hosts": 2, "deployment_profiles": "slot-a, slot-b"}
+    await save_pool(host_pool_store, {**CLOUDLAB_POOL, **larger})
     # The released server's record is still there, and is not counted again.
     await autoscaler.reconcile()
 

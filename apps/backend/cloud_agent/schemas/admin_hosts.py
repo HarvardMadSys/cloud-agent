@@ -6,17 +6,15 @@ from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations a
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, StrictInt, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from cloud_agent.schemas.capacity_protocol import (
     AgentHostCapacity,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent_shared.host_settings import (
     HOST_SETTINGS,
-    MAX_SETTINGS_KEYS,
     SettingScope,
     SettingUnit,
-    validate_admin_change,
 )
 from cloud_agent_shared.shared_protocol import (
     HOST_CONCURRENCY_MAX_SLOTS,
@@ -139,11 +137,6 @@ class AgentRunnerHost(BaseModel):
     )
     settings_local: dict[str, int | float] | None = Field(
         None, description="The host's bootstrap environment values, for diagnostics."
-    )
-    sandbox_archive_settings_applied_revision: StrictInt | None = Field(
-        None,
-        ge=0,
-        description="Archive policy revision the host confirmed; null means not synchronized yet.",
     )
     untrusted_without_disk_quota: bool = Field(
         False, description="A recommendation only: Kata work here has no writable-layer quota."
@@ -287,19 +280,3 @@ class SetHostSlotsRequest(BaseModel):
         le=HOST_CONCURRENCY_MAX_SLOTS,
         description="At least two, because a fork runs beside its parent. Null is the host's default.",
     )
-
-
-class SetHostSettingsRequest(BaseModel):
-    """Set or clear runtime settings for one server."""
-
-    settings: dict[str, StrictInt | None] = Field(
-        ...,
-        min_length=1,
-        max_length=MAX_SETTINGS_KEYS,
-        description="The settings to change, by key; null clears one. Settings not named are kept.",
-    )
-
-    @field_validator("settings")
-    @classmethod
-    def _known_and_in_bounds(cls, value: dict[str, int | None]) -> dict[str, int | None]:
-        return validate_admin_change(value)

@@ -28,21 +28,7 @@ NAMED_BY: dict[DocumentName, Literal["host", "allocation_id"]] = {
 }
 
 #: Why a value is refused, where a caller has to tell the reasons apart.
-RefusalReason = Literal[
-    "invalid",
-    "unknown_server",
-    "autoscaling_managed",
-    "bucket_in_use",
-    "unknown_key",
-    "unverified_key",
-    "key_in_use",
-    "connection_unverified",
-    "placement_pinned",
-    "provider_in_use",
-    "setup_in_use",
-    "setup_unavailable",
-    "setup_removed",
-]
+RefusalReason = Literal["invalid", "unknown_server", "autoscaling_managed", "bucket_in_use"]
 
 
 @dataclass(frozen=True)
