@@ -2,7 +2,7 @@
 import type { SettingField } from '@/components/features/admin/values/types';
 import { idOf } from '@/components/features/admin/values/words';
 
-import type { Catalogue, Subject } from './catalogue';
+import { hrefIn, type Catalogue, type Subject } from './catalogue';
 import { SEARCH_PLACES, WORDS_OF_TITLES, type SearchPlace } from './searchWords';
 
 export interface FoundSetting {
@@ -10,9 +10,11 @@ export interface FoundSetting {
   /** Its former name, where that is what the search named. */
   former?: string;
 }
-export type Found = FoundSetting | { place: SearchPlace };
+export type Place = Omit<SearchPlace, 'words'>;
+export type Found = FoundSetting | { place: Place };
 
-const normal = (text: string) =>
+/** The words of `text`, for one search to compare with another. */
+export const normal = (text: string) =>
   text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
@@ -47,12 +49,14 @@ function wordsAround(subject: Subject): Map<string, string[]> {
   return words;
 }
 
+const wordsOfTitle = (title: string) => `${title} ${WORDS_OF_TITLES[title] ?? ''}`;
+
 const namesOf = ({ label, former }: SettingField) => (former ? [label, former] : [label]);
 
-function wordsOf(field: SettingField, around: Map<string, string[]>): string[] {
+function wordsOf(field: SettingField, around: string[] = []): string[] {
   const { key, description = '', searchWords = '', document } = field;
   const everywhere = document === 'servers' ? 'every server all servers' : '';
-  return [key, description, searchWords, everywhere, ...(around.get(idOf(field)) ?? [])];
+  return [key, description, searchWords, everywhere, ...around];
 }
 
 /** The former name of `field`, if the search names that and not the present one. */
@@ -65,7 +69,7 @@ const formerIn = ({ label, former }: SettingField, rank: number, asked: string) 
  * it applies, else the one that has to be changed first, or null.
  */
 export function findSettings(
-  { subjects, fields }: Pick<Catalogue, 'subjects' | 'fields'>,
+  { subjects, fields, published }: Pick<Catalogue, 'subjects' | 'fields' | 'published'>,
   query: string,
   insteadOf: (field: SettingField) => SettingField | null,
 ): Found[] {
@@ -77,12 +81,22 @@ export function findSettings(
     const before = found.get(id);
     if (!before || rank < before.rank) found.set(id, { rank, hit });
   };
-  for (const field of fields) {
-    const rank = rankIn(namesOf(field), wordsOf(field, around), asked);
+  const rows = new Set(fields);
+  for (const field of published) {
+    const words = around.get(idOf(field)) ?? field.path.map(wordsOfTitle);
+    const rank = rankIn(namesOf(field), wordsOf(field, words), asked);
     const shown = rank === null ? null : insteadOf(field);
     if (rank === null || !shown) continue;
-    if (shown === field) add(idOf(field), rank, { field, former: formerIn(field, rank, asked) });
-    else add(idOf(shown), 3, { field: shown });
+    const own = shown === field;
+    if (rows.has(shown)) {
+      const former = own ? formerIn(field, rank, asked) : undefined;
+      add(idOf(shown), own ? rank : 3, { field: shown, former });
+    } else {
+      // One without a row is in a form of its own, which its address opens.
+      const { label, path } = shown;
+      const href = hrefIn({ subjects }, shown);
+      add(href, own ? rank : 3, { place: { label, path: path.join(' › '), href } });
+    }
   }
   for (const place of SEARCH_PLACES) {
     const rank = rankIn([place.label], [place.path, place.words], asked);

@@ -19,6 +19,7 @@ import { SETTINGS_PAGES, settingsServer } from '@/test/settings';
 
 import { openAbout } from '../aboutTestFixtures';
 import { ConfigurationSetup } from './ConfigurationSetup';
+import { moveInSettings } from './moveInSettings';
 import { SettingsPages } from './SettingsPages';
 
 vi.mock('next/navigation', async () => (await import('@/test/windowNavigation')).windowNavigation);
@@ -160,6 +161,27 @@ describe('the settings pages', () => {
     fireEvent.click(within(rail()).getByRole('link', { name: /General.*1 not saved/ }));
     expect(control('site.app_name')).toHaveValue('Lab Agent');
     expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the focus to the heading of the page that the search of the console leads to', async () => {
+    await open('/admin/settings/general');
+    const find = screen.getByRole('searchbox', { name: 'Find a setting' });
+    const lead = (href: string) =>
+      act(() => {
+        find.focus();
+        expect(moveInSettings(href)).toBe(true);
+      });
+    lead('/admin/settings/tasks');
+    expect(heading(/^Tasks/)).toHaveFocus();
+    // To the page on screen as well.
+    lead('/admin/settings/tasks');
+    expect(heading(/^Tasks/)).toHaveFocus();
+    lead('/admin/settings');
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toHaveFocus();
+    // A setting takes it itself.
+    lead('/admin/settings/general#site.app_name');
+    await waitFor(() => expect(control('site.app_name')).toHaveFocus());
+    expect(moveInSettings('/admin/servers')).toBe(false);
   });
 
   it('opens a link to a setting of another subject, in a folded group too', async () => {

@@ -486,7 +486,7 @@
         "type": "object"
       },
       "AccountLookupResponse": {
-        "description": "The accounts that exist among the ids asked for, so a page can name them.",
+        "description": "The accounts that exist among the ids asked for, or that a search found.",
         "properties": {
           "accounts": {
             "items": {
@@ -50521,21 +50521,57 @@
     },
     "/v1/admin/accounts/lookup": {
       "get": {
-        "description": "The accounts behind ids that other admin pages show, in the order asked.",
+        "description": "The accounts behind ids, in the order asked, or the newest ``limit`` that ``q`` finds.\n\n``q`` finds what it finds in the list of accounts. What the list adds to each account is\nleft out: teams, last activity, accounts of the same name and the counts.",
         "operationId": "lookup_accounts_v1_admin_accounts_lookup_get",
         "parameters": [
           {
             "in": "query",
             "name": "id",
-            "required": true,
+            "required": false,
             "schema": {
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 200,
-              "minItems": 1,
-              "title": "Id",
-              "type": "array"
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 320,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
             }
           },
           {
