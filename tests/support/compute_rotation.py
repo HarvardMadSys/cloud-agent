@@ -338,7 +338,7 @@ async def rig(store, hosts, monkeypatch):
         [ComputeProviderRegistration(id="cloudlab", label="Fixture", provider=cloud, fields=())]
     )
     commands = ComputeCommands(
-        repository=repository,
+        store=partial_storage(compute_resources=repository),
         registry=registry,
         secrets=ComputeSecretStore(repository, key="x" * 32),
     )
@@ -361,7 +361,9 @@ async def rig(store, hosts, monkeypatch):
             lambda host: sandbox_manager,
         )
     reconciler = ComputeReconciler(
-        commands=commands, store=partial_storage(host_pool=hosts), bootstrap=nodes
+        commands=commands,
+        store=partial_storage(compute_resources=repository, host_pool=hosts),
+        bootstrap=nodes,
     )
     request_id = str(uuid4())
     first = await repository.create_allocation_operation(

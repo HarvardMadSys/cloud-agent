@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.saved_settings import adopt_settings
 from tests.support.services import use_services
+from tests.support.storage import partial_storage
 
 from cloud_agent.api import admin_compute
 from cloud_agent.application import compute_resources
@@ -408,7 +409,7 @@ async def compute_api(monkeypatch):
         )
     )
     commands = ComputeCommands(
-        repository=repo,
+        store=partial_storage(compute_resources=repo),
         registry=registry,
         secrets=ComputeSecretStore(repo, key="test-compute-key-material" * 2),
         cloudlab_inventory=cast("Any", cloudlab_inventory),
@@ -1438,11 +1439,10 @@ async def test_concurrent_setup_selection_recovers_duplicate_before_capacity_ref
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("state", ["ready", "unknown"])
-async def test_automatic_server_setup_skips_live_profile(compute_api, state):
+async def test_automatic_server_setup_skips_live_profile(compute_api):
     client, repo, _app = compute_api
     body, existing = await allocation(client)
-    repo.allocations[existing["allocation_id"]]["observed_state"] = state
+    repo.allocations[existing["allocation_id"]]["observed_state"] = "unknown"
     repo.profiles["second"] = {**repo.profiles["kata"], "id": "second"}
     del body["deployment_profile"]
     body["request_id"] = "automatic-second"

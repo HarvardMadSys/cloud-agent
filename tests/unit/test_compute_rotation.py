@@ -68,7 +68,7 @@ def rotation() -> ComputeRotation:
         store=partial_storage(),
         bootstrap=None,
         commands=None,
-        steps=OperationSteps(SimpleNamespace()),  # type: ignore[arg-type]
+        steps=OperationSteps(partial_storage(compute_resources=SimpleNamespace())),  # type: ignore[arg-type]
     )
     return ComputeRotation(reconciler)  # type: ignore[arg-type]
 
@@ -234,7 +234,7 @@ async def test_scheduler_moves_an_old_node_instead_of_extending_it(monkeypatch):
     )
     reconciler = ComputeReconciler(
         commands=commands,  # type: ignore[arg-type]
-        store=partial_storage(host_pool=SimpleNamespace()),
+        store=partial_storage(compute_resources=repository, host_pool=SimpleNamespace()),
         bootstrap=SimpleNamespace(),  # type: ignore[arg-type]
     )
     await reconciler.schedule()
@@ -257,7 +257,7 @@ async def test_scheduler_extends_owned_autoscaling_node_instead_of_rotating_lega
     )
     reconciler = ComputeReconciler(
         commands=commands,  # type: ignore[arg-type]
-        store=partial_storage(host_pool=SimpleNamespace()),
+        store=partial_storage(compute_resources=repository, host_pool=SimpleNamespace()),
         bootstrap=SimpleNamespace(),  # type: ignore[arg-type]
     )
 
@@ -288,7 +288,10 @@ def old_node_scheduler(operations, *, expires, existing=None):
     reconciler = ComputeReconciler(
         commands=commands,  # type: ignore[arg-type]
         # No configured turn limit: the default two hours apply.
-        store=partial_storage(host_pool=SimpleNamespace(get_host=AsyncMock(return_value={}))),
+        store=partial_storage(
+            compute_resources=repository,
+            host_pool=SimpleNamespace(get_host=AsyncMock(return_value={})),
+        ),
         bootstrap=SimpleNamespace(),  # type: ignore[arg-type]
     )
     return reconciler, commands
@@ -384,11 +387,14 @@ async def test_an_unfinished_move_alerts_once_in_the_final_hour(monkeypatch):
 async def test_a_draining_move_waits_for_what_it_would_cut_off(turns, others, lasts, left):
     wait = AsyncMock()
     reconciler = SimpleNamespace(
-        repository=SimpleNamespace(
-            running_attempts=AsyncMock(return_value=turns),
-            work_beside_turns=AsyncMock(return_value=others),
+        repository=SimpleNamespace(),
+        store=partial_storage(
+            compute_resources=SimpleNamespace(
+                running_attempts=AsyncMock(return_value=turns),
+                work_beside_turns=AsyncMock(return_value=others),
+            ),
+            host_pool=SimpleNamespace(get_host=AsyncMock(return_value=None)),
         ),
-        store=partial_storage(host_pool=SimpleNamespace(get_host=AsyncMock(return_value=None))),
         bootstrap=None,
         commands=None,
         steps=SimpleNamespace(wait=wait),

@@ -27,9 +27,9 @@ from cloud_agent.application import (
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_setup import HostRelease
 from cloud_agent.domain.compute import autoscaling_acquire_can_cancel, fingerprint, public_operation
+from cloud_agent.domain.compute_scheduling import ComputeSchedulingSnapshot
 from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.domain.host_pool import hash_secret
-from cloud_agent.ports.compute_resources import ComputeSchedulingSnapshot
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import (
     AcquisitionResolution,
@@ -263,7 +263,9 @@ def harness(monkeypatch, *, kind="acquire", identified=False):
     for module in (compute_reconcile, compute_retirement):
         monkeypatch.setattr(module, "sandbox_manager_for_host", lambda _host: sandbox_manager)
     reconciler = ComputeReconciler(
-        commands=commands, store=partial_storage(host_pool=host_pool), bootstrap=bootstrap
+        commands=commands,
+        store=partial_storage(compute_resources=repository, host_pool=host_pool),
+        bootstrap=bootstrap,
     )
     return SimpleNamespace(
         operation=operation,
