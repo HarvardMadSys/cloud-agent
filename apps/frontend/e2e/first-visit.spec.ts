@@ -88,7 +88,9 @@ for (const { name, viewport } of [
     ]);
     const job = submitted.postDataJSON();
     expect(job.task_prompt).toMatch(/^Make up monthly sales for one year/);
-    expect(job.repo).toBe(':temporary');
+    // How the API spells Scratch.
+    expect(job.repo).toBeNull();
+    expect(job.project_id ?? null).toBeNull();
     await expect.poll(async () => (await state(request)).creates.length).toBe(1);
   });
 }
