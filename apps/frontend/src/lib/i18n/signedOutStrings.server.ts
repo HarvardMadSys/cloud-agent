@@ -15,21 +15,21 @@ import { providerSignInZhCN } from './dictionaries/providerSignIn.zh-CN';
 import { settingsNavigationZhCN } from './dictionaries/settingsNavigation.zh-CN';
 import { siteFooterZhCN } from './dictionaries/siteFooter.zh-CN';
 import { teamsZhCN } from './dictionaries/teams.zh-CN';
+import { termsReaderZhCN } from './dictionaries/termsReader.zh-CN';
 
-/** What signing in, signing up and an invitation say, of dictionaries that hold much more. */
+/** What signing in, signing up and an invitation say, of dictionaries that hold more. */
 const OPENING = [
+  'account.',
+  'accounts.',
   'login.',
   'phone.',
-  'providerSignIn.continue',
-  'providerSignIn.existingHint',
-  'providerSignIn.finishing',
-  'providerSignIn.leaving',
-  'providerSignIn.terms',
+  'providerSignIn.',
   'security.back',
   'security.title',
   'signup.',
   'teams.join.',
   'teams.loading',
+  'terms.',
 ];
 const opening = Object.fromEntries(
   Object.entries({
@@ -37,6 +37,7 @@ const opening = Object.fromEntries(
     ...providerSignInZhCN,
     ...settingsNavigationZhCN,
     ...teamsZhCN,
+    ...termsReaderZhCN,
   }).filter(([key]) => OPENING.some((start) => key.startsWith(start))),
 );
 
