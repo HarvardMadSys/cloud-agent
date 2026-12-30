@@ -27,6 +27,34 @@ def test_the_log_of_a_recorded_turn_has_every_value_of_its_events(path: Path) ->
     assert values.lost().keys() <= _IN_THE_PROMPT
 
 
+def test_the_log_has_what_the_recorded_turns_do_not_show() -> None:
+    injected = {"producer": "memory", "items": 3, "chars": 813, "ascii": 811, "cjk": 1}
+    piece = {"protocol": "reply-preview", "preview_id": "m:0", "delta": "Hal"}
+    request = {"model": "m", "outcome": "failed", "status_code": 500}
+    events = [
+        ("lifecycle", {"phase": "started", "context_injections": [injected]}),
+        ("raw", piece),
+        ("message", {"text": "Half", "preview_id": "m:0", "block_ms": 1234}),
+        ("message", {"text": "Renamed.", "usage": None, "usage_id": "own"}),
+        ("lifecycle", {"phase": "cancelled_by_owner"}),
+        ("model_request", request),
+    ]
+    reader, values = EventReader("claude-code"), LostValues()
+    for event_type, payload in events:
+        reader.read(ReportedEvent(event_type, payload))
+        values.look(event_type, payload, reader.take())
+    assert values.lost() == {}
+    # It was cut by the owner's Stop, but it had failed.
+    last = reader._spans[max(reader._spans)]
+    assert (last.kind, last.state) == ("request", "stopped")
+
+
+def test_a_number_of_a_span_is_no_value_of_an_event() -> None:
+    values = LostValues()
+    values.look("usage", {"exit_code": 0, "count": 7}, [Open(no=7, kind="tool", parent=0)])
+    assert values.lost() == {"usage count": 1, "usage exit_code": 1}
+
+
 def test_a_value_is_named_by_where_it_was_and_not_by_what_it_is() -> None:
     values = LostValues()
     call = Open(no=1, kind="tool", input={"path": "a.py"})

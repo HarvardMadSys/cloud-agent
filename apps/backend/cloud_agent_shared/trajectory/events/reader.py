@@ -286,7 +286,8 @@ class EventReader:
             at=at,
             state=_ENDINGS.get(str(written.facts.get("status")), "done"),
             output=text,
-            facts=_held(facts),
+            # Its pieces came over nearly this time. This is what the host measured.
+            facts=_held({**facts, "written_ms": payload.get("block_ms")}),
             data=said.else_,
         )
         self._write(end)
@@ -664,7 +665,7 @@ class EventReader:
             name=f"platform_{told['producer']}",
             state="done",
             facts=size,
-            data=_held({"items": told.get("items"), "names": told.get("names")}),
+            data=_Said(told, "producer", "chars").else_,
         )
 
     def _end_phase(self, event_type: str, payload: Mapping[str, Any]) -> None:
@@ -752,14 +753,17 @@ class EventReader:
         told = payload.get("duration_ms")
         length = min(told, _LONGEST_MS) if is_count(told) else None
         facts = {name: payload.get(name) for name in _FACTS_OF_A_REQUEST}
+        state = self._ending({"status": payload.get("outcome")})
+        failed = {"is_error": payload.get("outcome") == "failed"}
         self._open(
             "request",
             name=payload.get("model"),
             at=self._at and known_time(self._at - timedelta(milliseconds=length or 0)),
-            state=self._ending({"status": payload.get("outcome")}),
+            state=state,
             duration_ms=length,
             facts=facts,
-            data=_Said(payload, "model", "outcome", "duration_ms", *facts).else_,
+            data=_Said(payload, "model", "outcome", "duration_ms", *facts).else_
+            | _error_of(state, failed),
         )
 
     # ── the startup ───────────────────────────────────────────────────────
@@ -1100,7 +1104,7 @@ def _held(facts: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _error_of(state: State, payload: Mapping[str, Any]) -> dict[str, Any]:
-    """That a call's result was an error, where it was stopped and its state does not say so."""
+    """That a call or a request failed, where it was stopped and its state does not say so."""
     return {"is_error": True} if state == "stopped" and payload.get("is_error") else {}
 
 

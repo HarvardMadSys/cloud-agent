@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from dataclasses import fields
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Final
 
@@ -21,6 +20,19 @@ if TYPE_CHECKING:
 
     from cloud_agent_shared.trajectory.records import Record
 
+#: The fields of a record that say what happened. The numbers of spans in the others would pass for
+#: values of an event.
+_SAY: Final = (
+    "at",
+    "name",
+    "duration_ms",
+    "window",
+    "input",
+    "output",
+    "text",
+    "facts",
+    "data",
+)
 #: Fields whose content the agent or a tool has made. Names in them are theirs, and are not told.
 _FREE: Final = frozenset(
     {"arguments", "content", "contentItems", "input", "output", "result", "structured_output"}
@@ -35,8 +47,17 @@ _SAID_OTHERWISE: Final[Mapping[str, frozenset[str]]] = {
     "lifecycle": frozenset({"phase"}),
     # The counts in words.
     "usage": frozenset({"text"}),
-    # Where a stage is, when it began and how long it took.
-    "stage": frozenset({"stages[].started_at", "stages[].within", "within", "facts.seconds"}),
+    # Where a stage is, when it began, how long it took and how it ended.
+    "stage": frozenset(
+        {
+            "facts.seconds",
+            "stages[].started_at",
+            "stages[].state",
+            "stages[].within",
+            "state",
+            "within",
+        }
+    ),
     # What kind of a line it is, and Codex's own words for how things stand.
     "raw": frozenset(
         {
@@ -74,8 +95,8 @@ class LostValues:
         """Look for each value that an event of the type ``source`` said in the ``records`` of it."""
         kept, texts = set[tuple[bool, Any]](), list[str]()
         for record in records:
-            for each in fields(record):
-                for _, value in _values(getattr(record, each.name)):
+            for each in _SAY:
+                for _, value in _values(getattr(record, each, None)):
                     kept.add(_mark(value))
                     if isinstance(value, str):
                         texts.append(value)

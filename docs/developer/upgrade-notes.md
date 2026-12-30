@@ -1365,9 +1365,9 @@ if a log differs, is still to be made or is of a turn that still runs. Then the 
 are needed, so report it before you update to the release that deletes them.
 
 After the update the control plane makes the logs of earlier turns again, in the
-background. They then have two values that were left out: the model that a Codex
-subagent was started with, and the id of a message that Claude Code wrote itself. Until
-that is done, the command counts these logs as still to be made.
+background. They then have some values that were left out, such as the model that a
+Codex subagent was started with. Until that is done, the command counts these logs as
+still to be made.
 
 ### The control plane decides whether a turn is tried again
 

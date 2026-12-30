@@ -2520,8 +2520,8 @@ msgid "It changes nothing and can run beside the control plane. It also looks fo
 msgstr "它不修改任何内容，可以与控制平面同时运行。它还会在日志中查找事件和报告的每一个值。对每一份不同的日志，它打印其 attempt 以及 span 和字段，但不打印其内容。最后一行是总数。如果有日志不同、尚未生成，或属于仍在运行的轮次，退出状态为 1。这时仍需要这些事件，请先报告问题，再更新到会删除它们的版本。"
 
 #: ../developer/upgrade-notes.md
-msgid "After the update the control plane makes the logs of earlier turns again, in the background. They then have two values that were left out: the model that a Codex subagent was started with, and the id of a message that Claude Code wrote itself. Until that is done, the command counts these logs as still to be made."
-msgstr "更新之后，控制平面会在后台重新生成以前各轮次的日志。日志随后会包含之前漏掉的两个值：启动 Codex 子智能体时所用的模型，以及 Claude Code 自己写的消息的 id。在完成之前，该命令把这些日志计为尚未生成。"
+msgid "After the update the control plane makes the logs of earlier turns again, in the background. They then have some values that were left out, such as the model that a Codex subagent was started with. Until that is done, the command counts these logs as still to be made."
+msgstr "更新之后，控制平面会在后台重新生成以前各轮次的日志。日志随后会包含之前漏掉的一些值，例如启动 Codex 子智能体时所用的模型。在完成之前，该命令把这些日志计为尚未生成。"
 
 #: ../developer/upgrade-notes.md
 msgid "The control plane decides whether a turn is tried again"
