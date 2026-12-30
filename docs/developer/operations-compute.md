@@ -205,9 +205,9 @@ Servers**, or give auto-scaling one of its own; each allocation saves the list i
 used. A list holds up to 40 types. Free counts are shown but do not
 reorder it. A confirmed capacity refusal moves to the next type, an uncertain
 answer pauses acquisition for review, and when every type lacks capacity the
-operation waits and retries from the top five minutes later. A
-`phystype` in **Parameters** of auto-scaling selects only that type, until **Use the
-list** takes it out. For a profile with a different hardware parameter, name it as
+operation waits and retries from the top five minutes later. **Use only** in the
+free nodes of auto-scaling puts a type in **Parameters** as `phystype`, which selects
+only that type until **Use the list** takes it out. For a profile with a different hardware parameter, name it as
 **Node type parameter**; an empty list uses the profile's own choice.
 
 Free counts ignore reservations. CloudLab often promises its free nodes to other
@@ -763,7 +763,8 @@ failed without a node, up to an hour, and starts again when a server becomes rea
 It never holds more than **Most servers**.
 While turns wait and it adds none, **Auto-scaling** over the list in **Admin →
 Servers** says why in a few words. Press it for the whole reason, the last decision,
-the cooldown, the pool's servers and those that failed.
+the cooldown, the pool's servers and those that failed. **What it does now** in the
+settings of auto-scaling leads to the same.
 **Not working** means that the controller has not looked at the pool for 10 minutes:
 read the control plane's log, where each look that fails is a `compute_autoscaler_failed`.
 

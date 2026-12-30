@@ -175,7 +175,9 @@ the saved values.
 While auto-scaling is off, each of its settings without a value of its own shows
 the one under **Servers** that it follows. Turning it on, or saving any change
 while it is on, stores these values, so the review lists them under the change.
-If one of them was changed meanwhile, the review asks again.
+If one of them was changed meanwhile, the review asks again. What auto-scaling still
+needs before it can be on, such as an account or a server setup, stands under its
+switch, each with the way to it.
 
 **Admin → Agents** holds each
 agent's version for new tasks: a choice in its menu, **Update**, **Install**,
