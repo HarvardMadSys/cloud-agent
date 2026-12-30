@@ -28,10 +28,8 @@ const toast = vi.hoisted(() => ({ success: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
 vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   ...(await original<typeof import('@/lib/api/adminConfiguration')>()),
+  getConfiguration: () => new Promise(() => {}),
   saveConfiguration: vi.fn(),
-}));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: () => new Promise(() => {}),
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),

@@ -28,8 +28,8 @@ vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
   useSignedInAccount: () => 'admin-1',
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: vi.fn(async () => ({ revision: 1, definitions: [], values: {} })),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: vi.fn(async () => ({ pages: [], documents: {} })),
 }));
 vi.mock('@/lib/api/adminOperatorModels', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminOperatorModels')>()),

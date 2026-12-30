@@ -6,7 +6,7 @@ import {
   startupPage,
   startupSummary,
 } from '../src/app/(agents)/admin/measurements/startups/startupTestFixtures';
-import { account, answerTo, settings } from './adminPages';
+import { account, answerTo } from './adminPages';
 import { usageAnswer } from './adminUsageFixtures';
 
 const HOUR = 3_600_000;
@@ -185,7 +185,6 @@ export const NOTHING_LOST = {
 
 /** Each read's answer, by its path under `/api`. */
 const ANSWERS: Record<string, unknown> = {
-  '/admin/agent/settings': settings(),
   '/admin/agent/queue-status': answerTo('queue', 'many'),
   '/admin/agent/overview': answerTo('overview', 'many'),
   '/admin/agent/overview/security-checks': answerTo('security', 'many'),

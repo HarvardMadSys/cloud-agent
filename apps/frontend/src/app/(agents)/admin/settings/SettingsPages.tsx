@@ -28,12 +28,7 @@ import { APIError } from '@/lib/utils/errors';
 
 import { AtFoot } from '../AdminNoticePlace';
 import { AdminPage } from '../AdminPage';
-import {
-  useAdminSetup,
-  useAdminSetupRead,
-  useSettingsRevision,
-  type AdminSetupRead,
-} from '../adminReads';
+import { useSettingsRevision } from '../adminReads';
 import { DETAIL_LINK, HEAD_LINK } from '../console';
 import { Outlined } from '../outlines';
 import { ReadNotice } from '../ReadNotice';
@@ -358,7 +353,7 @@ function SubjectBody({
   servers: ServerChoices;
 } & ComputeParts) {
   const { configuration, editor } = settings;
-  const setup = useAdminSetup();
+  const setup = configuration?.setup;
   const tests = useTests((group) =>
     editor.unsaved.some(({ field }) => field.path.join('/') === `${subject.title}/${group}`),
   );
@@ -593,7 +588,6 @@ function Overview({
   settings,
   servers,
   unread,
-  setupRead,
   left,
   onShowAll,
 }: {
@@ -603,7 +597,6 @@ function Overview({
   settings: ConfigurationState;
   servers: ServerChoices;
   unread: Unread;
-  setupRead: AdminSetupRead;
   left: SetupLeft | null;
   onShowAll: () => void;
 }) {
@@ -623,9 +616,8 @@ function Overview({
           search={search}
           hits={hits}
           left={left}
-          setup={setupRead}
           settings={settings}
-          missing={missingIn(setupRead.setup)}
+          missing={missingIn(settings.configuration?.setup)}
           onShowAll={onShowAll}
         />
       ) : (
@@ -664,8 +656,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   useSettingsRevision(configuration?.documents.application?.revision);
   useEffect(() => provideValuesOnScreen(editor.valueOf), [editor.valueOf]);
 
-  const setupRead = useAdminSetupRead();
-  const left = setupLeft(setupRead.setup);
+  const left = setupLeft(configuration?.setup);
   const subjects = configuration ? catalogue.subjects : EXPECTED_SUBJECTS;
   const { searching } = search;
   const hits = searching && configuration ? found(search, settings, left) : null;
@@ -706,7 +697,6 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
                   settings={settings}
                   servers={servers}
                   unread={unread}
-                  setupRead={setupRead}
                   left={left}
                   onShowAll={showAll}
                 />

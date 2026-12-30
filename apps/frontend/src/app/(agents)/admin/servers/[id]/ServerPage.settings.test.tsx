@@ -9,6 +9,7 @@ import { chooseOption } from '@/components/ui/__tests__/select';
 import * as api from '@/lib/api/adminConfiguration';
 import { APIError } from '@/lib/utils/errors';
 import { nodeAddress } from '@/test/compute';
+import { deferred } from '@/test/deferred';
 import { ADA, configurationOf } from '@/test/settings';
 
 import { POOL_REFRESH_MS } from '../../hosts/useRunnerPool';
@@ -22,9 +23,6 @@ vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@/components/providers', async (original) => ({
   ...(await original<typeof import('@/components/providers')>()),
   useAuth: () => ({ state: { user: { id: 'admin' } } }),
-}));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
 }));
 vi.mock('@/lib/api/admin', { spy: true });
 vi.mock('@/lib/api/adminConfiguration', { spy: true });
@@ -423,9 +421,10 @@ it('works out the settings of a server again only once something is read', async
 describe('settings that cannot be read', () => {
   it('say why, and are read again', async () => {
     answerSettings();
-    vi.mocked(api.getConfiguration).mockRejectedValueOnce(new Error('Gateway down'));
+    vi.mocked(api.getConfiguration).mockRejectedValue(new Error('Gateway down'));
     openServer('runner-a', 'settings');
     expect(await screen.findByText(/Could not read the settings: Gateway down/)).toBeVisible();
+    answerSettings();
     fireEvent.click(screen.getByRole('button', { name: /Retry|Try again/ }));
     expect(await screen.findByRole('region', { name: 'Capacity' })).toBeVisible();
   });
@@ -441,15 +440,18 @@ describe('settings that cannot be read', () => {
     ).toBeVisible();
   });
 
-  it('are read once a tab that shows them is open', async () => {
+  it('are waited for only on a tab that shows them', async () => {
     answerSettings({ allocations: [managed()] });
+    const settings = deferred<api.Configuration>();
+    vi.mocked(api.getConfiguration).mockReturnValue(settings.promise);
     const { showTab } = openServer('runner-a');
     await serverShown('CloudLab experiment');
-    expect(api.getConfiguration).not.toHaveBeenCalled();
     // Nothing is said on them either, as that they wait for it.
     expect(document.querySelector('[data-outline]')).not.toBeInTheDocument();
     expect(screen.queryByText(/^Could not read how/)).not.toBeInTheDocument();
     showTab('settings');
-    await waitFor(() => expect(api.getConfiguration).toHaveBeenCalledOnce());
+    await waitFor(() => expect(document.querySelector('[data-outline]')).toBeInTheDocument());
+    settings.resolve(configurationOf());
+    expect(await screen.findByRole('region', { name: 'Capacity' })).toBeVisible();
   });
 });

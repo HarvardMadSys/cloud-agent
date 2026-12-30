@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { ConfigurationChange } from '../src/lib/api/adminConfiguration';
-import { settingsServer } from '../src/test/settings';
+import { SET_UP, settingsServer } from '../src/test/settings';
 
 type States = Parameters<typeof settingsServer>[0];
 
@@ -18,8 +18,17 @@ export class SettingsServer {
   /** Why the next save is refused, and at which setting. */
   refusal: { key: string; message: string } | null = null;
 
-  constructor(states: States = {}, documents: Record<string, object> = {}) {
-    this.server = settingsServer(states, documents);
+  constructor(
+    states: States = {},
+    documents: Record<string, object> = {},
+    setup?: Parameters<typeof settingsServer>[2],
+  ) {
+    this.server = settingsServer(states, documents, setup);
+  }
+
+  /** Everything is set up from now on. */
+  setUp() {
+    this.server.needs(SET_UP);
   }
 
   valueOf(key: string) {
