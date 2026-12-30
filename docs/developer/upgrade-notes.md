@@ -1430,6 +1430,22 @@ of them.
   `agent_goal_wakeup_maintenance` and `agent_pending_message_maintenance`. The events
   that begin with `agent_goal_scheduling_maintenance` keep their names.
 
+### Three admin routes for settings are gone
+
+The admin pages stopped using them. A script of yours that calls one with
+`ADMIN_TOKEN` or a named token uses `/admin/agent/configuration` instead:
+
+- **`PUT /admin/agent/host-settings`:** `PUT` with the document `servers`, as in
+  [the example](operations.md#sandbox-settings).
+- **`GET /admin/agent/sandbox-archive-settings`:** `GET`, where the values are under
+  `documents`, `sandbox-archive`.
+- **`PUT /admin/agent/sandbox-archive-settings`:** `PUT` with the document
+  `sandbox-archive`. It changes only the settings that it names, where the old route
+  replaced all of them. `bucket` takes the name of the bucket, in place of the address
+  in `s3_uri`. A bucket that cannot be changed is refused with 422, no longer 409.
+
+`PUT /admin/agent/runner-hosts/{host}/settings`, for one server, stays.
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older
