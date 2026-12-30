@@ -4,8 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/accounts';
 import * as self from '@/lib/api/accountSelf';
-import * as adminSettings from '@/lib/api/adminSettings';
-import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import * as settings from '@/lib/api/adminConfiguration';
 import { announceSignOut } from '@/lib/auth/sessionSync';
 import { APIError } from '@/lib/utils/errors';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
@@ -19,6 +18,7 @@ import { composerDraftStorageKey } from '@/components/features/agents/composer/u
 import { sideChatKeys } from '@/components/features/agents/conversation/sideChatStorage';
 import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { accountIdentity, phoneAuthOptions } from '@/test/accounts';
+import { configurationOf } from '@/test/settings';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 const auth = vi.hoisted(() => ({ state: { user: null as { is_local_admin?: boolean } | null } }));
@@ -51,9 +51,10 @@ vi.mock('@/lib/api/accounts', () => ({
   signOutEverywhereHere: vi.fn(),
   createSetupAdmin: vi.fn(),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: vi.fn(),
-  setAgentAdminSettings: vi.fn(),
+vi.mock('@/lib/api/adminConfiguration', async (original) => ({
+  ...(await original<typeof settings>()),
+  getConfiguration: vi.fn(),
+  saveApplicationSetting: vi.fn(),
 }));
 vi.mock('@/lib/api/accountSelf', () => ({
   getOwnAccount: vi.fn(),
@@ -587,14 +588,11 @@ describe('account security', () => {
   });
 });
 
-function settingsSnapshot(webBaseUrl: string | null, revision = 3): AgentAdminSettings {
-  return {
-    revision,
-    definitions: [],
-    values: { web_base_url: webBaseUrl },
-    secret_configured: {},
-  };
-}
+const settingsWith = (webAddress: string, revision = 3): settings.Configuration =>
+  configurationOf(
+    { 'application/web_base_url': { value: webAddress } },
+    { application: { revision } },
+  );
 async function createAdministrator() {
   vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, setup_required: true });
   vi.mocked(api.createSetupAdmin).mockResolvedValue({ id: 'root' } as never);
@@ -616,7 +614,7 @@ describe('first-run setup', () => {
     auth.state.user = null;
   });
   it('creates the administrator with the setup code, then asks for the site address, which can be skipped to add a server', async () => {
-    vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(settingsSnapshot(null));
+    vi.mocked(settings.getConfiguration).mockResolvedValue(settingsWith(''));
     await createAdministrator();
     expect(api.createSetupAdmin).toHaveBeenCalledWith({
       setup_code: 'ABCD-EFGH-JKLM',
@@ -629,31 +627,31 @@ describe('first-run setup', () => {
     expect(assign).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
     expect(assign).toHaveBeenCalledWith('/admin/servers');
-    expect(adminSettings.setAgentAdminSettings).not.toHaveBeenCalled();
+    expect(settings.saveApplicationSetting).not.toHaveBeenCalled();
   });
   it('prefills an unset address with this page’s origin and saves it at the read revision', async () => {
-    vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(settingsSnapshot('', 7));
-    vi.mocked(adminSettings.setAgentAdminSettings).mockResolvedValue(settingsSnapshot('x', 8));
+    vi.mocked(settings.getConfiguration).mockResolvedValue(settingsWith('', 7));
+    vi.mocked(settings.saveApplicationSetting).mockResolvedValue();
     await createAdministrator();
-    await waitFor(() => expect(adminSettings.getAgentAdminSettings).toHaveBeenCalled());
+    await waitFor(() => expect(settings.getConfiguration).toHaveBeenCalled());
     expect(siteField().value).toBe('https://agent.example.edu');
     expect(screen.queryByText(/already saved/)).toBeNull();
     fill('Web address', ' https://lab.example.edu ');
     fireEvent.click(await readySaveButton());
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
-    expect(adminSettings.setAgentAdminSettings).toHaveBeenCalledWith(
-      { web_base_url: 'https://lab.example.edu' },
+    expect(settings.saveApplicationSetting).toHaveBeenCalledExactlyOnceWith(
+      'web_base_url',
+      'https://lab.example.edu',
       7,
     );
   });
   it('shows why the API refused the address and stays on the step', async () => {
-    vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(settingsSnapshot(null));
-    vi.mocked(adminSettings.setAgentAdminSettings).mockRejectedValue(
-      // How `jsonOrThrow` reports the API's 422 with a plain `detail`.
-      new APIError('UNKNOWN_ERROR', 'web_base_url must be an http(s) URL', 422),
+    vi.mocked(settings.getConfiguration).mockResolvedValue(settingsWith(''));
+    vi.mocked(settings.saveApplicationSetting).mockRejectedValue(
+      new APIError('settings_refused', 'web_base_url must be an http(s) URL', 422),
     );
     await createAdministrator();
-    await waitFor(() => expect(adminSettings.getAgentAdminSettings).toHaveBeenCalled());
+    await waitFor(() => expect(settings.getConfiguration).toHaveBeenCalled());
     fireEvent.click(await readySaveButton());
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'web_base_url must be an http(s) URL',
@@ -661,42 +659,111 @@ describe('first-run setup', () => {
     expect(assign).not.toHaveBeenCalled();
     expectReady(saveButton());
   });
+  const replacedBy = (theirs: object) =>
+    new APIError('configuration_changed', 'Someone changed a setting you reviewed.', 409, {
+      settings: [{ document: 'application', key: 'web_base_url', revision: 9, ...theirs }],
+    });
+  it('asks which address to use when somebody else saved one meanwhile', async () => {
+    vi.mocked(settings.getConfiguration).mockResolvedValue(settingsWith('', 7));
+    vi.mocked(settings.saveApplicationSetting)
+      .mockRejectedValueOnce(replacedBy({ value: 'https://lab.example.edu', by: 'Ben Holt' }))
+      .mockResolvedValueOnce();
+    await createAdministrator();
+    fireEvent.click(await readySaveButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Ben Holt saved https://lab.example.edu meanwhile. Save again to replace it with yours.',
+    );
+    expect(siteField().value).toBe('https://agent.example.edu');
+    expect(screen.queryByText(/already saved/)).toBeNull();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
+    expect(vi.mocked(settings.saveApplicationSetting).mock.calls).toEqual([
+      ['web_base_url', 'https://agent.example.edu', 7],
+      ['web_base_url', 'https://agent.example.edu', 9],
+    ]);
+  });
+  it('goes on with the address somebody else saved, without a save of its own', async () => {
+    vi.mocked(settings.getConfiguration).mockResolvedValue(settingsWith('', 7));
+    vi.mocked(settings.saveApplicationSetting).mockRejectedValueOnce(
+      replacedBy({ value: 'https://lab.example.edu' }),
+    );
+    await createAdministrator();
+    fireEvent.click(await readySaveButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Somebody else saved/);
+    fireEvent.click(screen.getByRole('button', { name: 'Use the saved address' }));
+    expect(siteField().value).toBe('https://lab.example.edu');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use the saved address' })).toBeNull();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
+    expect(settings.saveApplicationSetting).toHaveBeenCalledOnce();
+  });
+  it('says that somebody else removed the address that was there', async () => {
+    vi.mocked(settings.getConfiguration).mockResolvedValue(settingsWith('https://old.example', 7));
+    vi.mocked(settings.saveApplicationSetting)
+      .mockRejectedValueOnce(replacedBy({ value: '', by: 'Ben Holt' }))
+      .mockResolvedValueOnce();
+    await createAdministrator();
+    await waitFor(() => expect(siteField().value).toBe('https://old.example'));
+    fill('Web address', 'https://lab.example.edu');
+    fireEvent.click(await readySaveButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Ben Holt removed the saved address meanwhile. Save again to use yours.',
+    );
+    expect(screen.queryByRole('button', { name: 'Use the saved address' })).toBeNull();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
+  });
+  it('goes on after an address that was saved though the server could not load its secrets', async () => {
+    vi.mocked(settings.getConfiguration).mockResolvedValue(settingsWith('', 7));
+    vi.mocked(settings.saveApplicationSetting).mockRejectedValueOnce(
+      new APIError(settings.SAVED_NOT_LOADED, 'The changes are saved, but …', 503),
+    );
+    await createAdministrator();
+    fireEvent.click(await readySaveButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent('The changes are saved, but …');
+    expect(assign).not.toHaveBeenCalled();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
+    expect(settings.saveApplicationSetting).toHaveBeenCalledOnce();
+  });
   it('cannot save before the saved settings are read, so a slow read keeps a saved address', async () => {
-    const answer = held<ReturnType<typeof settingsSnapshot>>();
-    vi.mocked(adminSettings.getAgentAdminSettings).mockReturnValue(answer.promise);
+    const answer = held<settings.Configuration>();
+    vi.mocked(settings.getConfiguration).mockReturnValue(answer.promise);
     await createAdministrator();
     const waiting = screen.getByRole('button', { name: 'Reading the saved settings…' });
     expect(waiting).toBeDisabled();
     fireEvent.click(waiting);
-    expect(adminSettings.setAgentAdminSettings).not.toHaveBeenCalled();
-    answer.resolve(settingsSnapshot('https://saved.example.edu', 3));
+    expect(settings.saveApplicationSetting).not.toHaveBeenCalled();
+    answer.resolve(settingsWith('https://saved.example.edu', 3));
     await waitFor(() => expect(siteField().value).toBe('https://saved.example.edu'));
     expect(screen.getByText(/This address is already saved/)).toBeInTheDocument();
     fireEvent.click(await readySaveButton());
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
-    expect(adminSettings.setAgentAdminSettings).not.toHaveBeenCalled();
+    expect(settings.saveApplicationSetting).not.toHaveBeenCalled();
   });
   it('offers to read the settings again when the first read failed, and saves at that revision', async () => {
-    vi.mocked(adminSettings.getAgentAdminSettings)
+    vi.mocked(settings.getConfiguration)
       .mockRejectedValueOnce(new Error('Settings cannot be loaded.'))
-      .mockResolvedValueOnce(settingsSnapshot(null, 4));
-    vi.mocked(adminSettings.setAgentAdminSettings).mockResolvedValue(settingsSnapshot('x', 5));
+      .mockResolvedValueOnce(settingsWith('', 4));
+    vi.mocked(settings.saveApplicationSetting).mockResolvedValue();
     await createAdministrator();
     expect(await screen.findByRole('alert')).toHaveTextContent('Settings cannot be loaded.');
     expect(screen.getByRole('button', { name: 'Reading the saved settings…' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Read the saved settings again' }));
     fireEvent.click(await readySaveButton());
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
-    expect(adminSettings.setAgentAdminSettings).toHaveBeenCalledWith(
-      { web_base_url: 'https://agent.example.edu' },
+    expect(settings.saveApplicationSetting).toHaveBeenCalledExactlyOnceWith(
+      'web_base_url',
+      'https://agent.example.edu',
       4,
     );
-    expect(adminSettings.getAgentAdminSettings).toHaveBeenCalledTimes(2);
+    expect(settings.getConfiguration).toHaveBeenCalledTimes(2);
   });
   it('takes the administrator, signed in, back to the site address after a reload', async () => {
     vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, setup_required: false });
-    vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(
-      settingsSnapshot('https://saved.example.edu'),
+    vi.mocked(settings.getConfiguration).mockResolvedValue(
+      settingsWith('https://saved.example.edu'),
     );
     auth.state.user = { is_local_admin: true };
     render(<FirstRunSetup />);
@@ -716,6 +783,6 @@ describe('first-run setup', () => {
     render(<FirstRunSetup />);
     expect(await screen.findByText(/already has an administrator/)).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Confirm the site address' })).toBeNull();
-    expect(adminSettings.getAgentAdminSettings).not.toHaveBeenCalled();
+    expect(settings.getConfiguration).not.toHaveBeenCalled();
   });
 });

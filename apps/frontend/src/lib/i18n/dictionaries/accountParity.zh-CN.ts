@@ -66,6 +66,10 @@ export const accountParityZhCN: Record<keyof typeof accountParityEn, string> = {
   'setup.siteSkip': '暂时跳过',
   'setup.siteRetry': '重新读取已保存的设置',
   'setup.siteLoading': '正在读取已保存的设置…',
+  'setup.siteChanged': '{who}已在此期间保存了 {address}。再次保存即可替换为你填写的地址。',
+  'setup.siteRemoved': '{who}已在此期间移除了保存的地址。再次保存即可使用你填写的地址。',
+  'setup.siteSomebody': '其他管理员',
+  'setup.siteUseSaved': '使用已保存的地址',
 
   'security.back': '返回',
   'security.administrator': '管理员',
