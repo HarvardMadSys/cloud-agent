@@ -4343,7 +4343,7 @@ reported for 90 seconds is **Offline**; one that is paused, updated or being rem
 and says how long it has been silent. The menu of a server
 pauses it or puts it back to work, sends new sandboxes to it, releases it or removes it, as
 its own page does. The
-**New sandbox location** selector over the list, which is **Start on** in **Admin →
+**New sandboxes start on** selector over the list, which is **Start on** in **Admin →
 Settings → Sandboxes**, picks where a chat with no sandbox is
 created; the default, **Any server**, lets whichever host polls first take it.
 Once a group exists, only its owning host can claim its turns. Runners pull work,
