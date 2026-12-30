@@ -163,6 +163,7 @@ export function AccountAnchor({
   nameLabel,
   nameClassName = '',
   reach = '',
+  stacked = false,
   badge,
   children,
   className = '',
@@ -182,6 +183,8 @@ export function AccountAnchor({
   nameLabel?: string;
   nameClassName?: string;
   reach?: string;
+  /** The name takes several lines, and what follows it has a line of its own. */
+  stacked?: boolean;
   badge?: ReactNode;
   children?: ReactNode;
   className?: string;
@@ -194,11 +197,33 @@ export function AccountAnchor({
   const { open, toggle, wrapper, trigger, card, handlers } = useCardState(!opensRow);
   const style = useAnchoredPopover(open, trigger, card, { width: 288, preferredHeight: 220 });
   const nameClass = `${TRIGGER} ${nameClassName} ${reach}`;
+  const link = href ? (
+    <Link
+      {...(opensRow ? { [ROW_OPENER]: '' } : {})}
+      ref={trigger as Ref<HTMLAnchorElement>}
+      href={href}
+      aria-label={nameLabel}
+      className={nameClass}
+    >
+      {name}
+    </Link>
+  ) : (
+    <button
+      ref={trigger as Ref<HTMLButtonElement>}
+      type="button"
+      aria-expanded={open}
+      aria-label={nameLabel}
+      onClick={toggle}
+      className={nameClass}
+    >
+      {name}
+    </button>
+  );
   return (
     <span
       ref={wrapper}
       lang={lang}
-      className={`inline-flex min-w-0 max-w-full items-center gap-1.5 align-bottom ${className}`}
+      className={`inline-flex min-w-0 max-w-full gap-1.5 ${stacked ? 'items-start align-top' : 'items-center align-bottom'} ${className}`}
       // A page may lift each row's name over its row; the open card goes above them all.
       style={open ? { zIndex: 110 } : undefined}
       {...handlers}
@@ -215,31 +240,17 @@ export function AccountAnchor({
       ) : (
         <Initial text={null} />
       )}
-      {href ? (
-        <Link
-          {...(opensRow ? { [ROW_OPENER]: '' } : {})}
-          ref={trigger as Ref<HTMLAnchorElement>}
-          href={href}
-          aria-label={nameLabel}
-          className={nameClass}
-        >
-          {name}
-        </Link>
+      {stacked ? (
+        <span className="min-w-0">
+          {link}
+          {children}
+        </span>
       ) : (
-        <button
-          ref={trigger as Ref<HTMLButtonElement>}
-          type="button"
-          aria-expanded={open}
-          aria-label={nameLabel}
-          onClick={toggle}
-          className={nameClass}
-        >
-          {name}
-        </button>
+        link
       )}
       {badge}
       {same && <SameNameMark t={t} />}
-      {children}
+      {!stacked && children}
       {open && (
         <AccountCard
           id={id}
