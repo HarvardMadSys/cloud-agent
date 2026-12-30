@@ -340,10 +340,7 @@ export function TrajectoryView({
           onShowKeys={() => setKeysOpen(true)}
         />
         {/* Its own element, to follow the toolbar when the overview opens (`glideGround`). */}
-        <div
-          data-header-ground=""
-          className="absolute inset-0 -z-10 !m-0 origin-top bg-surface"
-        />
+        <div data-header-ground="" className="absolute inset-0 -z-10 !m-0 origin-top bg-surface" />
       </div>
       <TrajectoryKeysDialog
         open={keysOpen}
