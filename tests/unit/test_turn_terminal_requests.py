@@ -28,7 +28,7 @@ def _run(monkeypatch: pytest.MonkeyPatch, *, away: bool = False) -> tuple[int, l
     asked: list[Any] = []
 
     def configure(control: Any, supervisor: Any, _finish: Any) -> None:
-        def send_step(call: Any, _thread_id: str, request: Any) -> dict[str, Any]:
+        def send_step(call: Any, _thread_id: str, request: Any, **_options: Any) -> dict[str, Any]:
             if call not in _STEPS:
                 return {"native_session_id": "native-existing"}
             assert request == SharedSuspensionRequest(token="lease", job_id="ajob_1")
