@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 
 import { rowOpener } from '@/components/features/admin/list/listKeyboard';
 import { listTime } from '@/components/features/admin/list/listTime';
@@ -11,12 +11,13 @@ import { Drawer } from '@/components/ui/Drawer';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
+import { asRecord } from '@/lib/record';
 
 import { AccountName } from '../accountNames';
 import { useAdminView } from '../adminKept';
 import { auditEntry } from '../reads/audit';
 import { Time, TimeWithUtc } from '../shared';
-import { useAdminRead } from '../useAdminRead';
+import { usePartRead } from '../useAdminRead';
 import { describeActor } from './actors';
 import { AuditActor } from './AuditActor';
 import { AuditResult } from './AuditResult';
@@ -24,8 +25,16 @@ import type { NamedSetting } from './changes';
 import { ComingName } from './ComingName';
 import { describeRow, recordedChanges } from './describe';
 import { auditHref, type AuditFilters } from './filters';
-import { isNamedByIt, waitsForName } from './entryNames';
+import {
+  isAboutConnection,
+  isAboutServer,
+  isNamedByIt,
+  waitsForName,
+  waitsInWords,
+} from './entryNames';
+import { objectOf, type AuditObject } from './objects';
 import type { RecordNames } from './recordNames';
+import { hrefOfChange } from './savedSettings';
 
 /** Actors the list shows while Automation is hidden. */
 const PEOPLE = new Set(['admin', 'named_token', 'break_glass']);
@@ -38,17 +47,24 @@ const REACH =
 const LINE_REACH =
   '[@media(pointer:coarse)]:-mt-2.5 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center';
 
-/** The list held to this one. */
-function Only({ filters, children }: { filters: Partial<AuditFilters>; children: ReactNode }) {
+type LinkProps = ComponentProps<typeof Link>;
+
+/** A link under a name. */
+function Below({ children, ...link }: Pick<LinkProps, 'href' | 'prefetch' | 'children'>) {
   return (
     <Link
-      href={auditHref(filters)}
+      {...link}
       className="ui-focus-ring mt-0.5 flex w-fit items-center rounded text-xs leading-4 text-accent hover:underline [@media(pointer:coarse)]:-mb-2.5 [@media(pointer:coarse)]:mt-0 [@media(pointer:coarse)]:min-h-11"
     >
       {children}
     </Link>
   );
 }
+
+/** The list held to this one. */
+const Only = ({ filters, ...link }: { filters: Partial<AuditFilters>; children: ReactNode }) => (
+  <Below href={auditHref(filters)} {...link} />
+);
 
 function By({ entry }: { entry: AdminAuditLogEntry }) {
   const actor = describeActor(entry, null);
@@ -79,10 +95,42 @@ function By({ entry }: { entry: AdminAuditLogEntry }) {
   );
 }
 
-type Changes = ReturnType<typeof recordedChanges>;
+type Changes = (ReturnType<typeof recordedChanges>[number] & { href?: string })[];
 
-/** `coming` is whether names in them are still read. */
-function ChangeTable({ changes, coming }: { changes: Changes; coming: boolean }) {
+/** A name that leads to the page of what it names, if that has one. */
+function To({
+  href,
+  late = false,
+  children,
+}: {
+  href?: string;
+  /** Whether that is known only after the entry. Then the name has the room of a link before it. */
+  late?: boolean;
+  children: ReactNode;
+}) {
+  const box = `block w-fit ${REACH}`;
+  if (!href) return late ? <span className={box}>{children}</span> : children;
+  return (
+    <Link
+      href={href}
+      prefetch={false}
+      className={`ui-focus-ring rounded-sm text-accent hover:underline ${box}`}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** `coming` is whether names in them are still read, and `late` whether links may come after. */
+function ChangeTable({
+  changes,
+  coming,
+  late,
+}: {
+  changes: Changes;
+  coming: boolean;
+  late: boolean;
+}) {
   const said = (words: string) => (
     <ComingName coming={coming} className="w-20">
       {words}
@@ -103,7 +151,9 @@ function ChangeTable({ changes, coming }: { changes: Changes; coming: boolean })
         {changes.map((change, at) => (
           <tr key={`${at}:${change.field}`}>
             <th scope="row" className={`${DATA_TD} pl-0 !align-top font-normal`}>
-              {said(change.field)}
+              <To href={change.href} late={late}>
+                {said(change.field)}
+              </To>
             </th>
             <td className={`${DATA_TD} !align-top text-secondary`}>{said(change.before)}</td>
             <td className={`${DATA_TD} pr-0 !align-top`}>{said(change.after)}</td>
@@ -114,31 +164,84 @@ function ChangeTable({ changes, coming }: { changes: Changes; coming: boolean })
   );
 }
 
+type AboutProps = Pick<DrawerProps, 'names' | 'servers'> & { entry: AdminAuditLogEntry };
+
+/** What it was about, unless that is the account, which has a fact of its own. */
+function On({ entry, names, servers }: AboutProps) {
+  const { target_type: type, target_id: id } = entry;
+  if (type === 'unknown' || (type === 'account' && entry.target_user_id)) return null;
+  // What this release has no word for is as it was recorded.
+  const { name, href, page }: AuditObject = objectOf(entry, { records: names, servers }) ?? {
+    name: `${type} ${id}`,
+  };
+  // Whether there is such a server, or such a key, is read apart.
+  const late = isAboutServer(entry) || isAboutConnection(entry);
+  return (
+    <Fact label="On">
+      <To href={href} late={late}>
+        <ComingName coming={late && waitsForName(entry, names)} className="w-32">
+          {name}
+        </ComingName>
+      </To>
+      {type === 'account' ? null : (
+        <div className="flex flex-wrap gap-x-4">
+          <Only filters={{ object: { type, id } }}>Show only this</Only>
+          {page ? (
+            <Below href={page.href} prefetch={false}>
+              Open {page.name}
+            </Below>
+          ) : null}
+        </div>
+      )}
+    </Fact>
+  );
+}
+
+/** The server that a sandbox was on. */
+function SandboxServer({ entry, names, servers }: AboutProps) {
+  const { host } = asRecord(entry.details);
+  if (entry.target_type !== 'sandbox' || typeof host !== 'string') return null;
+  const about = { target_type: 'host', target_id: host, target_label: null, details: null };
+  const server = objectOf(about, { records: names, servers });
+  return (
+    <Fact label="Server">
+      <To href={server?.href} late>
+        <ComingName coming={names.readingServers} className="w-24">
+          {servers.get(host) ?? host}
+        </ComingName>
+      </To>
+    </Fact>
+  );
+}
+
 function Details({
   entry,
   definitions,
   names,
-}: {
-  entry: AdminAuditLogEntry;
-  definitions: NamedSetting[];
-  names: RecordNames;
-}) {
-  const { target_user_id: subject, target_type: type, target_id: id } = entry;
-  const changes = recordedChanges(entry, definitions, names);
+  servers,
+}: AboutProps & Pick<DrawerProps, 'definitions'>) {
+  const { target_user_id: subject } = entry;
+  const changes = recordedChanges(entry, definitions, names).map((one) => ({
+    ...one,
+    href: hrefOfChange(entry, one.key, definitions, servers),
+  }));
   const [change] = changes.length === 1 ? changes : [];
   const waits = waitsForName(entry, names);
-  const said = (label: string, words: string) => (
+  const late = isAboutServer(entry);
+  const said = (label: string, words: string, href?: string) => (
     <Fact label={label}>
-      <ComingName coming={waits} className="w-24">
-        {words}
-      </ComingName>
+      <To href={href} late={late && label === 'Changed'}>
+        <ComingName coming={waits} className="w-24">
+          {words}
+        </ComingName>
+      </To>
     </Fact>
   );
   return (
     <>
       <Facts look="drawer">
         <Fact label="Result">
-          <AuditResult entry={entry} />
+          <AuditResult entry={entry} whole />
         </Fact>
         <Fact label="By">
           <By entry={entry} />
@@ -156,18 +259,11 @@ function Details({
             <Only filters={{ user: subject }}>Show only this account</Only>
           </Fact>
         ) : null}
-        <Fact label="On">
-          {entry.target_label ? <span className="block">{entry.target_label}</span> : null}
-          <span className={CODE}>
-            {type} {id}
-          </span>
-          {type !== 'account' && type !== 'unknown' ? (
-            <Only filters={{ object: { type, id } }}>Show only this</Only>
-          ) : null}
-        </Fact>
+        <On {...{ entry, names, servers }} />
+        <SandboxServer {...{ entry, names, servers }} />
         {change ? (
           <>
-            {said('Changed', change.field)}
+            {said('Changed', change.field, change.href)}
             {said('Before', change.before)}
             {said('After', change.after)}
           </>
@@ -181,12 +277,17 @@ function Details({
         <Fact label="Action">
           <span className={CODE}>{entry.action}</span>
         </Fact>
+        <Fact label="Object">
+          <span className={CODE}>
+            {entry.target_type} {entry.target_id}
+          </span>
+        </Fact>
         <Fact label="When">
           <TimeWithUtc value={entry.created_at} />
         </Fact>
         <Fact label="Entry">#{entry.id}</Fact>
       </Facts>
-      {changes.length > 1 ? <ChangeTable changes={changes} coming={waits} /> : null}
+      {changes.length > 1 ? <ChangeTable {...{ changes, late }} coming={waits} /> : null}
       {entry.details ? (
         <Disclosure
           summary={
@@ -228,6 +329,8 @@ interface DrawerProps {
   id: number;
   definitions: NamedSetting[];
   names: RecordNames;
+  /** Those that there are now (`useServers`). */
+  servers: ReadonlyMap<string, string>;
   onClose: () => void;
 }
 
@@ -237,6 +340,7 @@ export function AuditDrawer({
   entry,
   definitions,
   names,
+  servers,
   onClose,
   children,
 }: DrawerProps & {
@@ -246,15 +350,17 @@ export function AuditDrawer({
 }) {
   // `j` and `k` show another entry in the same drawer.
   const opener = useMemo(() => rowOpener(String(id), AUDIT_LIST), [id]);
+  const what = entry ? describeRow(entry, definitions, names).what : '';
   return (
     <Drawer
       title={
         entry ? (
           <ComingName
-            coming={waitsForName(entry, names) && isNamedByIt(entry)}
-            className="w-56 max-w-full"
+            coming={waitsInWords(what, entry, names)}
+            className="!top-[7px] w-56 max-w-full"
+            keepsLines={!isNamedByIt(entry)}
           >
-            {describeRow(entry, definitions, names).what}
+            {what}
           </ComingName>
         ) : (
           `Entry #${id}`
@@ -267,11 +373,41 @@ export function AuditDrawer({
       returnFocus={opener}
       lang="en"
     >
-      {entry ? (
-        <Details key={id} entry={entry} definitions={definitions} names={names} />
-      ) : (
-        children
-      )}
+      {entry ? <Details key={id} {...{ entry, definitions, names, servers }} /> : children}
+    </Drawer>
+  );
+}
+
+/** How long an entry that is read waits for the names in it. After that they have outlines. */
+const NAMES_WAIT_MS = 1_000;
+
+/** Whether `waiting` is so, and has been for less than that. */
+function useForAWhile(waiting: boolean): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setLate(true), NAMES_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+  return waiting && !late;
+}
+
+/** The drawer until its entry is read. The one with the entry takes its place, and none moves. */
+function ComingDrawer({ id, onClose }: Pick<DrawerProps, 'id' | 'onClose'>) {
+  const opener = useMemo(() => rowOpener(String(id), AUDIT_LIST), [id]);
+  return (
+    <Drawer
+      title={`Entry #${id}`}
+      description={<Bone className="my-[5px] h-2.5 w-32" />}
+      onClose={onClose}
+      returnFocus={opener}
+      standIn
+      lang="en"
+    >
+      <p role="status" className="sr-only">
+        Loading the entry…
+      </p>
+      <Outline />
     </Drawer>
   );
 }
@@ -289,30 +425,31 @@ export function LinkedEntry({
   onRead: (entry: AdminAuditLogEntry) => void;
   onDenied: () => void;
 }) {
-  const { data, error, retry } = useAdminRead(useAdminView(auditEntry, props.id), 0, onDenied);
+  const view = useAdminView(auditEntry, props.id);
+  const { data, error, loading, retry } = usePartRead(view, 0, onDenied);
   const read = data?.entry;
   useEffect(() => {
     if (read) onRead(read);
   }, [read, onRead]);
+  const failed = error !== null;
+  // Its own read has the names of its people with it, and the list's row comes without.
+  const entry = read ?? (failed || data ? listed : undefined);
+  const unnamed = useForAWhile(!!entry && waitsForName(entry, props.names));
+  if (entry ? unnamed : data === null && !failed)
+    return <ComingDrawer id={props.id} onClose={props.onClose} />;
   return (
-    <AuditDrawer {...props} entry={read ?? listed}>
-      {error !== null ? (
+    <AuditDrawer {...props} entry={entry}>
+      {failed ? (
         <RetryNotice
           className="text-sm"
           message="Could not load this entry."
           detail={error}
           label="Try again"
+          busy={loading}
           onRetry={retry}
         />
-      ) : data ? (
-        <p className="text-sm text-secondary">The log has no entry with this number.</p>
       ) : (
-        <>
-          <p role="status" className="sr-only">
-            Loading the entry…
-          </p>
-          <Outline />
-        </>
+        <p className="text-sm text-secondary">The log has no entry with this number.</p>
       )}
     </AuditDrawer>
   );
