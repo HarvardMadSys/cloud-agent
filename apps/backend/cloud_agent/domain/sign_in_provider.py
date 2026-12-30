@@ -1,9 +1,9 @@
 """Signing in through an identity provider: what an operator configures.
 
 The browser goes to the provider with a PKCE challenge; the control plane exchanges the one-time
-code for an RS256 identity token and checks it (``application.sign_in_provider``). It proves only
-who the person is there; accounts and sessions stay this service's own (AGENTS.md § 5). With any
-connection setting empty or unusable there is no button and the routes refuse.
+code for an RS256 identity token and checks it (``application.accounts.sign_in_provider``). It
+proves only who the person is there; accounts and sessions stay this service's own (AGENTS.md § 5).
+With any connection setting empty or unusable there is no button and the routes refuse.
 """
 
 from __future__ import annotations
