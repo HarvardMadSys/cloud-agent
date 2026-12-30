@@ -7,7 +7,8 @@ import { Fragment, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
-import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
+import { Duration } from '@/components/ui/Duration';
+import { cpuMs, formatBytes, wholeDuration } from '@/lib/metricFormat';
 import type { Span } from '@/lib/api/agents/spans';
 import { isMeasured, processCount } from '@/lib/trajectory/spans';
 import type { ToolTiming } from './toolTimings';
@@ -75,20 +76,22 @@ export function TimeSplit({
     <p className="mb-1.5 text-[12px] text-secondary">
       {withNodes(t('measurements.timeSplit'), {
         duration: (
-          <span className="tabular-nums" title={t('metric.recordedExecution')}>
-            {formatDuration(durationMs)}
-          </span>
+          <Duration
+            whole
+            ms={durationMs}
+            tip={t('metric.recordedExecution')}
+            className="tabular-nums"
+          />
         ),
         tools: (
-          <span className="tabular-nums text-foreground" title={t('metric.usingTools')}>
-            {formatDuration(toolTimeMs)}
-          </span>
+          <Duration
+            whole
+            ms={toolTimeMs}
+            tip={t('metric.usingTools')}
+            className="tabular-nums text-foreground"
+          />
         ),
-        rest: (
-          <span className="tabular-nums" title={t('metric.otherWork')}>
-            {formatDuration(rest)}
-          </span>
-        ),
+        rest: <Duration whole ms={rest} tip={t('metric.otherWork')} className="tabular-nums" />,
       })}
     </p>
   );
@@ -113,7 +116,7 @@ export function ToolTimingTable({
         <p className="text-[12px] text-secondary">
           {withNodes(t('measurements.longestCall'), {
             tool: <span className="text-foreground">{longest.tool}</span>,
-            duration: <span className="tabular-nums">{formatDuration(longest.ms)}</span>,
+            duration: <Duration whole ms={longest.ms} className="tabular-nums" />,
           })}
         </p>
       ) : null}
@@ -125,13 +128,13 @@ export function ToolTimingTable({
       >
         {/* Narrow enough that a phone or the inspector shows Duration and the start of the next
             column, which says that there is more to scroll to. */}
-        <table className="w-full min-w-[580px] table-fixed text-[12px]">
+        <table className="w-full min-w-[596px] table-fixed text-[12px]">
           <colgroup>
             <col className="w-24" />
             <col />
             <col className="w-24" />
             <col className="w-24" />
-            <col className="w-20" />
+            <col className="w-24" />
             <col className="w-28" />
           </colgroup>
           <thead>
@@ -169,15 +172,12 @@ export function ToolTimingTable({
                       </summary>
                     </details>
                   </td>
-                  <td
-                    className="py-1 text-right align-top tabular-nums text-secondary"
-                    title={
-                      timing.ms !== null && !(call && isMeasured(call))
-                        ? t('measurements.approximate')
-                        : undefined
-                    }
-                  >
-                    {formatDuration(timing.ms) ?? t('measurements.unfinished')}
+                  <td className="py-1 text-right align-top tabular-nums text-secondary">
+                    <Duration
+                      ms={timing.ms}
+                      tip={call && isMeasured(call) ? undefined : t('measurements.approximate')}
+                      none={t('measurements.unfinished')}
+                    />
                   </td>
                   <td
                     className="py-1 pl-3 text-right align-top tabular-nums text-secondary"
@@ -188,7 +188,10 @@ export function ToolTimingTable({
                     {allProcesses || started > 0 ? started : '—'}
                   </td>
                   <td className="py-1 pl-3 text-right align-top tabular-nums text-secondary">
-                    <ConsumptionCell value={formatCpu(call?.facts.cpu_usec)} partial={partial} />
+                    <ConsumptionCell
+                      value={wholeDuration(cpuMs(call?.facts.cpu_usec))}
+                      partial={partial}
+                    />
                   </td>
                   <td className="py-1 pl-3 text-right align-top tabular-nums text-secondary">
                     <ConsumptionCell

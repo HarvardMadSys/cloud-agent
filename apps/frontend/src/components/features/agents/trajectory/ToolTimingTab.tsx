@@ -2,9 +2,9 @@
 
 import { useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
+import { Duration } from '@/components/ui/Duration';
 import { Fact, Facts } from '@/components/ui/Facts';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { formatDuration } from '@/lib/metricFormat';
 
 import { recordedAt } from './StepDetailParts';
 import type { StepTiming, TrajectoryStep } from './trajectorySteps';
@@ -47,11 +47,11 @@ export function ToolTimingRows({ step }: { step: TrajectoryStep }) {
         {recordedAt(startedAt, t)}
       </Fact>
       <Fact label={t('stepDetails.duration')} tone={durationMs === null ? 'muted' : 'default'}>
-        {formatDuration(durationMs) ?? t('stepDetails.notRecorded')}
+        <Duration whole ms={durationMs} none={t('stepDetails.notRecorded')} />
       </Fact>
       {readMs === null ? null : (
         <Fact label={<Named name="stepDetails.callToResult" note="stepDetails.callToResultNote" />}>
-          {formatDuration(readMs)}
+          <Duration whole ms={readMs} />
         </Fact>
       )}
       {finishedAt ? (
@@ -64,9 +64,13 @@ export function ToolTimingRows({ step }: { step: TrajectoryStep }) {
           label={t('stepDetails.backgroundEnded')}
           tone={background.endedAt ? 'default' : 'muted'}
         >
-          {[recordedAt(background.endedAt, t), formatDuration(background.durationMs)]
-            .filter(Boolean)
-            .join(' · ')}
+          {recordedAt(background.endedAt, t)}
+          {background.durationMs === null ? null : (
+            <>
+              {' · '}
+              <Duration whole ms={background.durationMs} />
+            </>
+          )}
         </Fact>
       ) : null}
       <Fact
