@@ -19,7 +19,8 @@ const KEY = 'web_base_url';
 
 interface Loaded {
   revision: number;
-  saved: string;
+  /** Null once a save got no answer: either address may be the saved one. */
+  saved: string | null;
 }
 
 const textOf = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
@@ -82,6 +83,8 @@ export function SiteAddressStep({
       if (theirs) setLoaded({ revision: theirs.revision, saved: textOf(theirs.value) });
       else if (failure instanceof APIError && failure.code === SAVED_NOT_LOADED)
         setLoaded({ revision, saved: address });
+      else if (!(failure instanceof APIError && (failure.statusCode ?? 500) < 500))
+        setLoaded({ revision, saved: null });
       throw failure;
     }
   }

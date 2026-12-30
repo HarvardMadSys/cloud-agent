@@ -727,6 +727,34 @@ describe('first-run setup', () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
     expect(settings.saveApplicationSetting).toHaveBeenCalledOnce();
   });
+  it.each([
+    ['no answer came', new APIError('NETWORK_ERROR', 'Failed to fetch')],
+    ['the gateway gave up', new APIError('upstream', 'Bad gateway', 502)],
+  ])('sends the earlier address again after a save of which %s', async (_when, lost) => {
+    vi.mocked(settings.getConfiguration).mockResolvedValue(settingsWith('https://old.example', 7));
+    vi.mocked(settings.saveApplicationSetting)
+      .mockRejectedValueOnce(lost)
+      .mockRejectedValueOnce(replacedBy({ value: 'https://lab.example.edu', by: 'root' }))
+      .mockResolvedValueOnce();
+    await createAdministrator();
+    await waitFor(() => expect(siteField().value).toBe('https://old.example'));
+    fill('Web address', 'https://lab.example.edu');
+    fireEvent.click(await readySaveButton());
+    await screen.findByRole('alert');
+    // The new address may be the saved one by now.
+    fill('Web address', 'https://old.example');
+    expect(screen.queryByText(/already saved/)).toBeNull();
+    fireEvent.click(await readySaveButton());
+    expect(await screen.findByText(/saved https:\/\/lab\.example\.edu/)).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
+    expect(vi.mocked(settings.saveApplicationSetting).mock.calls).toEqual([
+      ['web_base_url', 'https://lab.example.edu', 7],
+      ['web_base_url', 'https://old.example', 7],
+      ['web_base_url', 'https://old.example', 9],
+    ]);
+  });
   it('cannot save before the saved settings are read, so a slow read keeps a saved address', async () => {
     const answer = held<settings.Configuration>();
     vi.mocked(settings.getConfiguration).mockReturnValue(answer.promise);
