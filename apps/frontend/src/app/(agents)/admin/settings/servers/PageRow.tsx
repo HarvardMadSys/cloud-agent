@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import type { ComponentProps, ReactNode } from 'react';
 
-import { SETTING_ROW_BOX } from '@/components/features/admin/values/SettingRowsOutline';
+import { ROW_INFO, SETTING_ROW_BOX } from '@/components/features/admin/values/SettingRowsOutline';
 import { About } from '@/components/ui/About';
 import { buttonClass } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -39,19 +39,24 @@ export function PageRow({
   children: ReactNode;
 }) {
   const keepWayBack = useKeepsWayBack();
-  // The value and its buttons go under the name and its note where they do not fit beside them.
+  // The value and its buttons go under the name and its note where they do not fit beside them. A
+  // value alone goes there on the narrowest phones, and is broken into lines on others.
   const wraps = Boolean(note || error || actions);
   return (
     <div {...box} className={`text-sm ${SETTING_ROW_BOX}`}>
       <div
-        className={`items-center gap-x-6 ${
-          wraps ? 'flex flex-wrap gap-y-2' : 'grid grid-cols-[auto_minmax(0,1fr)]'
+        className={`flex flex-wrap items-center gap-x-6 gap-y-2 ${
+          wraps ? '' : 'min-[360px]:grid min-[360px]:grid-cols-[auto_minmax(0,1fr)]'
         }`}
       >
         <div className="min-w-0">
-          <div className="flex items-center gap-1 leading-5">
+          <div className="flex items-center leading-5">
             <span className="font-medium">{label}</span>
-            {about ? <About name={label}>{about}</About> : null}
+            {about ? (
+              <About name={label} className={ROW_INFO}>
+                {about}
+              </About>
+            ) : null}
           </div>
           {note ? (
             <p className="text-xs leading-4 text-status-warning [overflow-wrap:anywhere]">{note}</p>

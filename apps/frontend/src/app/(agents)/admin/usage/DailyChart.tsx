@@ -11,6 +11,7 @@ import { Section } from '@/components/ui/Section';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { AdminUsageDay, AdminUsageDayCost, AdminUsageFilters } from '@/lib/api/adminUsage';
 
+import { DayTick } from '../DayTick';
 import { chartDays, latestDay, partDay, type ChartDay, type ChartMeasure } from './chartDays';
 import { DayBar } from './DayBar';
 import { FittedFigure } from './FittedFigure';
@@ -27,8 +28,7 @@ const WITH_COST = [...REPORTED, { value: 'cost', label: 'Cost', name: 'Estimated
 const FEW_DAYS = 8;
 /** What `FittedFigure` over a bar goes by. */
 const CHART = '[container-type:inline-size]';
-/** On the narrowest phones seven days stand closer than their labels are wide. */
-const SECOND_LABEL = '[@container(max-width:21rem)]:hidden';
+/** On the narrowest phones seven days stand closer than their values are wide. */
 const VALUE = '[@container(max-width:21rem)]:tracking-tighter';
 
 export function MeasureControl({
@@ -160,12 +160,14 @@ export function DailyChart({
           ticks.has(index) ? (
             <span
               key={day.date}
-              className={`absolute top-0 whitespace-nowrap text-center ${
-                few && (days.length - index) % 2 === 0 ? SECOND_LABEL : ''
-              }`}
+              className="absolute top-0 whitespace-nowrap text-center"
               style={tickPosition(index, days.length)}
             >
-              {utcDayName(day.date, { year: 'never' })}
+              {few ? (
+                <DayTick date={day.date} first={index === 0} />
+              ) : (
+                utcDayName(day.date, { year: 'never' })
+              )}
             </span>
           ) : null,
         )}

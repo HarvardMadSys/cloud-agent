@@ -91,6 +91,7 @@ export default function ComputeResourcePanel({
 
 /** The resource's state as its provider reports it. */
 function stateWords(allocation: ComputeAllocation): string {
-  if (allocation.state !== 'absent') return allocation.state;
+  const { state } = allocation;
+  if (state !== 'absent') return state.charAt(0).toUpperCase() + state.slice(1);
   return neverCreated(allocation) ? 'Not created' : 'Deregistered (machine still exists)';
 }

@@ -6,6 +6,8 @@ import { Bone } from '@/components/ui/Bone';
  */
 export const SETTING_ROW_BOX =
   'grid min-h-[57px] items-center gap-x-6 border-b border-border/60 py-2 last:border-transparent [@media(pointer:coarse)]:overflow-y-clip';
+/** The (i) of a row without a field, as far from the name as that of a setting. */
+export const ROW_INFO = 'ml-0.5 [@media(pointer:coarse)]:-ml-2';
 /**
  * With a column for a field, which goes under the name on a phone. There the (i) beside the name,
  * which is 44px for a finger, has its room between the edge of the row and the field.

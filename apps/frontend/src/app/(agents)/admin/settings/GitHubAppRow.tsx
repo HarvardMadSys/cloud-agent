@@ -1,4 +1,4 @@
-import { SETTING_ROW_BOX } from '@/components/features/admin/values/SettingRowsOutline';
+import { ROW_INFO, SETTING_ROW_BOX } from '@/components/features/admin/values/SettingRowsOutline';
 import { About } from '@/components/ui/About';
 import { buttonClass } from '@/components/ui/Button';
 import { GITHUB_APP_SETUP_PATH } from '@/lib/api/adminGitHubApp';
@@ -21,9 +21,9 @@ export function GitHubAppRow({
   return (
     <div className={`text-sm ${SETTING_ROW_BOX} grid-cols-[minmax(8rem,1fr)_minmax(0,auto)]`}>
       <div className="min-w-0">
-        <div className="flex items-center gap-1 leading-5">
+        <div className="flex items-center leading-5">
           <span className="font-medium">GitHub App</span>
-          <About name="GitHub App">
+          <About name="GitHub App" className={ROW_INFO}>
             GitHub registers the App with the permissions this deployment needs. To use one you
             registered yourself, fill in the fields below.
           </About>

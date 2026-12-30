@@ -148,16 +148,23 @@ function HeadActions({
   onRefresh: () => void;
 }) {
   const likely = sandbox ?? listed;
+  const withStop = likely !== null && canStop(likely);
   const stop = ({ id, title }: AdminSandbox) =>
     onAsk({ kind: 'stop', targets: [{ id, title: title ?? null }] });
   return (
     <>
-      {likely && canStop(likely) ? (
+      {withStop ? (
         <Button disabled={!sandbox} onClick={() => sandbox && stop(sandbox)}>
           Stop
         </Button>
       ) : null}
-      <RefreshButton label="Refresh" busy={busy} onClick={onRefresh} />
+      <RefreshButton
+        label="Refresh"
+        busy={busy}
+        onClick={onRefresh}
+        // First in its line under the title on a phone, it starts where the title does.
+        className={withStop ? '' : 'max-[480px]:-ml-3.5'}
+      />
       {sandbox ? (
         <RowMenu
           label="More actions"

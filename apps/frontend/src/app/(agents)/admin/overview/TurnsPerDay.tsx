@@ -7,6 +7,7 @@ import { Bone } from '@/components/ui/Bone';
 import type { AdminUsageDay } from '@/lib/api/adminUsage';
 import { dayBar } from '@/design/colors/charts';
 
+import { DayTick } from '../DayTick';
 import { countOf, number } from '../shared';
 import type { PartRead } from '../useAdminRead';
 import { isPartialDay } from '../usage/dashboard';
@@ -20,18 +21,6 @@ const COLUMN = 'flex min-w-0 flex-1 flex-col items-center justify-end';
 const DAY = 'w-full whitespace-nowrap border-t border-border pt-1.5 text-center text-xs leading-4';
 const BAR = 'block w-[56%] max-w-14 rounded-t';
 const TALLEST_PX = 132;
-
-/** `22 Dec`. In a narrow chart, whose days would touch, the month is said where it starts. */
-function DayName({ date, first }: { date: string; first: boolean }) {
-  const [day, month] = utcDayName(date, { year: 'never' }).split(' ');
-  const starts = first || day === '1';
-  return (
-    <span className={`${DAY} tabular-nums text-muted`}>
-      {day}
-      <span className={starts ? '' : 'hidden [@container(min-width:26rem)]:inline'}> {month}</span>
-    </span>
-  );
-}
 
 export function TurnsPerDay({
   read,
@@ -95,7 +84,9 @@ function Days({ days }: { days: AdminUsageDay[] }) {
                 className={`${BAR} transition-colors ${dayBar(index === days.length - 1, partial, height)}`}
                 style={{ height }}
               />
-              <DayName date={day.date} first={index === 0} />
+              <span className={`${DAY} tabular-nums text-muted`}>
+                <DayTick date={day.date} first={index === 0} />
+              </span>
             </Link>
           </li>
         );
