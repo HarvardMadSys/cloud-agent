@@ -35,6 +35,13 @@ within the first 50. Once one is decided, the next one opens, unless a note, the
 suspension message or the limit has been changed and not saved: leaving the page
 then asks first.
 
+The limit on running turns, the note for administrators and the suspension
+message are changed where they stand, as [a setting is](operations.md#editing-settings):
+**Review** lists what was changed, **Save** saves all of it in one request, and
+**Undo** puts it back. A change that somebody else made to the account meanwhile
+does not hold up the save, unless it is of the same value: the review then asks
+which one to keep.
+
 If the answer to an action is lost, or does not come within 30 seconds, the
 account is read again and the question says what it is now. The action may have
 been done all the same. Once the page has been left, a message says how the

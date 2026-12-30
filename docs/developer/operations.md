@@ -3703,13 +3703,16 @@ Turns waiting for the limit raise no queue alert, and the time they wait for it
 is in no [queue metric](deployment-reliability.md#metrics).
 
 An administrator can give one account a limit of its own, on the account's page
-in **Admin → Users** under **Running turns limit**. It replaces the setting for
-that account, whether it is higher or lower:
+in **Admin → Users** under **Limits**. It replaces the setting for that account,
+whether it is higher or lower:
 
-- **Use the default** follows the setting, whatever it is changed to.
-- **No limit for this account** lifts the setting's limit.
-- **A limit for this account** is a number from 1 to 10,000. It holds even
-  while the setting is `0`.
+- **Same as every user** follows the setting, whatever it is changed to. A
+  number typed over it is the account's own.
+- An own limit is a number from 1 to 10,000. It holds even while the setting is
+  `0`. **Use here too** goes back to the setting.
+- An own `0` lifts the setting's limit. Where the setting is no limit already,
+  **Keep for this user** makes that the account's own, whatever the setting
+  becomes.
 
 The change is in the audit log and applies to the next claim, as a change of the
 setting does. A deleted account keeps its limit in case it is resumed; erasing
@@ -5494,7 +5497,9 @@ control plane never sees it unless the deployment keeps it (below): the
 terminal relays keystrokes and output, which
 it keeps in memory for replay and does not log. Claude Code is pointed there
 with `CLAUDE_SECURESTORAGE_CONFIG_DIR`; Codex's `$CODEX_HOME/auth.json` is a
-link there; Grok Build is given its login file there with `GROK_AUTH_PATH`, and
+link there, and `codex login`, which first deletes the login it finds and
+revokes it, runs in an empty home there, so its new login replaces the old one
+only once it succeeds; Grok Build is given its login file there with `GROK_AUTH_PATH`, and
 keeps the rest of its home (`GROK_HOME`) per chat under the member's home.
 Muse Code keeps all of its configuration, its login included, under
 `XDG_CONFIG_HOME`, which names that directory itself, and keeps its sessions
@@ -5609,8 +5614,9 @@ during a turn can also reach a sign-in in progress.
 
 **Upgrading an agent on a subscription.** Check that the new version still
 keeps its login where it is pointed: Claude Code in the directory
-`CLAUDE_SECURESTORAGE_CONFIG_DIR` names, Codex by writing `auth.json` in place
-rather than renaming a new file over the link, Grok Build in the file
+`CLAUDE_SECURESTORAGE_CONFIG_DIR` names, Codex by writing `auth.json` where
+the link leads when it refreshes its login, and in `CODEX_HOME` when
+`codex login` succeeds, Grok Build in the file
 `GROK_AUTH_PATH` names, refusing a key under `GROK_DISABLE_API_KEY_AUTH`,
 Muse Code under `XDG_CONFIG_HOME`, staying on Meta under `--provider meta`, and
 Antigravity in the directory `--gemini-dir` names, with its conversations
