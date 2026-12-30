@@ -59,7 +59,6 @@ async function announcements(page: Page) {
           text: '',
           delivery_problem: null,
           sender: 'Example Lab <agent@example.test>',
-          takes_request_key: true,
         },
       });
     if (pathname.endsWith('/audience'))
@@ -249,7 +248,6 @@ for (const width of [390, 1440]) {
           text: '',
           delivery_problem: null,
           sender: 'Example Lab <agent@example.test>',
-          takes_request_key: true,
           ...change,
         },
       });

@@ -4,5 +4,3 @@
  * session is a cookie.
  */
 export const agentApiBase = (process.env.NEXT_PUBLIC_AGENT_API_URL || '').replace(/\/+$/, '');
-
-export const config = { apiBase: agentApiBase };

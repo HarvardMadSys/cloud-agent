@@ -282,10 +282,10 @@ describe('the turns of a task', () => {
       await screen.findByRole('heading', { name: 'Fix login' });
       const value = (label: string) =>
         screen.getByText(label, { selector: 'dt' }).nextElementSibling;
-      expect(value('Created')).toHaveTextContent('Sep 10, 2026, 4:00:00 AM EDT');
-      expect(value('Created')).toHaveTextContent('Sep 10, 2026, 8:00:00 AM UTC');
-      expect(value('Last active')).toHaveTextContent('Sep 17, 2026, 4:00:00 AM EDT');
-      expect(value('Last active')).toHaveTextContent('Sep 17, 2026, 8:00:00 AM UTC');
+      expect(value('Created')).toHaveTextContent('10 Sep 2026, 04:00');
+      expect(value('Created')).toHaveTextContent('10 Sep 2026, 08:00 UTC');
+      expect(value('Last active')).toHaveTextContent('17 Sep 2026, 04:00');
+      expect(value('Last active')).toHaveTextContent('17 Sep 2026, 08:00 UTC');
     });
   });
 

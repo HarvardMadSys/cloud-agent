@@ -34,6 +34,22 @@ describe('parseCliSignInOutput', () => {
     expect(parsed.code).toBeNull();
   });
 
+  it.each([
+    'The code expires in 15 minutes.\nABCD-1234',
+    'Confirm the code matches:\n\n   ABCD-1234',
+    'Enter the code displayed below\nABCD-1234',
+    'ENTER CODE: ABCD-1234',
+    'Enter this one-time code (expires in 15 minutes)\n   ABCD-1234',
+  ])('takes no word of a sentence for the code: %j', (raw) => {
+    expect(parseCliSignInOutput('codex', raw).code).toBe('ABCD-1234');
+  });
+
+  it('reads a labelled code without a hyphen, with or without digits', () => {
+    expect(parseCliSignInOutput('muse', 'Your device code: K9P4M2X7').code).toBe('K9P4M2X7');
+    expect(parseCliSignInOutput('muse', 'Your device code: KTPQMXZR').code).toBe('KTPQMXZR');
+    expect(parseCliSignInOutput('muse', 'The code expires in 15 minutes.').code).toBeNull();
+  });
+
   it.each(['UESR-9CJ9F', 'UESJ-HDVPV', 'UEUE-AETBD'])('reads the Codex code %s', (code) => {
     // As Codex 0.180.0 prints it. Some of its codes hold no digit.
     const raw =

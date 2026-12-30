@@ -3,10 +3,9 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 
+import { clockTime } from '@/components/features/admin/dates';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
-import type { Configuration } from '@/lib/api/adminConfiguration';
-import type { AdminOverview } from '@/lib/api/adminOverview';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { getErrorMessage } from '@/lib/utils/errors';
 
@@ -29,7 +28,7 @@ import { usePartRead, type PartRead } from '../useAdminRead';
 import { useFailure } from '../useFailure';
 import { windowFor } from '../usage/present';
 import type { AttentionReads } from './attention';
-import { dayTime, USAGE_DAYS } from './present';
+import { USAGE_DAYS } from './present';
 import { overviewServers } from './servers';
 
 export type UsageRead = Awaited<ReturnType<typeof usage.read>>;
@@ -72,35 +71,12 @@ const settled = ({ data, error }: PartRead<unknown>) => data !== null || error !
 /** Not every reason ends as a sentence does, and another one follows it. */
 const ended = (reason: string) => (/[.!?…]$/.test(reason) ? reason : `${reason}.`);
 
-interface Unsent {
-  /** What the answer lacks. */
-  name: string;
-  /** Whose answer it is. */
-  part: keyof OverviewReads;
-}
-
-/** What answers lack when the release before this one gave them, while the service is updated. */
-function unsentOf(overview: AdminOverview | null, settings: Configuration | null): Unsent[] {
-  const unsent: Unsent[] = [];
-  const look = (part: Unsent['part'], name: string, sent: unknown) => {
-    if (!sent) unsent.push({ part, name });
-  };
-  if (overview) {
-    const { turns, pending_applications: pending, unfinished_deletions: deletions } = overview;
-    look('overview', 'running turns', turns);
-    look('overview', 'the names of those who wait', pending.names || pending.count === 0);
-    look('overview', 'sandbox deletions', deletions);
-  }
-  if (settings) look('settings', 'the settings left to set up', settings.setup);
-  return unsent;
-}
-
 /** What could not be read, in one line for the whole page, and what reads only that again. */
-function problemOf(sources: Record<keyof OverviewReads, Source<unknown>>, unsent: Unsent[]) {
+function problemOf(sources: Record<keyof OverviewReads, Source<unknown>>, setupUnsent: boolean) {
   const failed = (Object.keys(sources) as (keyof OverviewReads)[]).filter(
     (part) => sources[part].error !== null,
   );
-  if (failed.length + unsent.length === 0) return null;
+  if (failed.length === 0 && !setupUnsent) return null;
   const lost = failed.filter((part) => sources[part].data === null);
   const old = failed.filter((part) => sources[part].data !== null);
   const lines: string[] = [];
@@ -108,9 +84,8 @@ function problemOf(sources: Record<keyof OverviewReads, Source<unknown>>, unsent
     const reasons = new Set(lost.map((part) => ended(sources[part].error ?? '')));
     lines.push(`Could not load ${listed(lost.map((part) => NAMES[part]))}.`, ...reasons);
   }
-  if (unsent.length > 0) {
-    const names = listed(unsent.map(({ name }) => name));
-    lines.push(`Could not load ${names}.`, 'The server did not send them.');
+  if (setupUnsent) {
+    lines.push('Could not load the settings left to set up.', 'The server did not send them.');
   }
   if (old.length > 0) {
     // The names are told of only where one is missing.
@@ -118,12 +93,13 @@ function problemOf(sources: Record<keyof OverviewReads, Source<unknown>>, unsent
       old.filter((part) => part !== 'connections').length === Object.keys(sources).length - 1;
     lines.push(`Could not refresh${all ? '' : ` ${listed(old.map((part) => NAMES[part]))}`}.`);
     const read = Date.now() - Math.max(...old.map((part) => sources[part].age()));
-    if (Number.isFinite(read)) lines.push(`Showing ${dayTime(read)}.`);
+    if (Number.isFinite(read)) lines.push(`Showing ${clockTime(read)}.`);
   }
   return {
     message: lines.join(' '),
     retry: () => {
-      const again = new Set([...failed, ...unsent.map(({ part }) => part)]);
+      const again = new Set(failed);
+      if (setupUnsent) again.add('settings');
       again.forEach((part) => sources[part].retry());
     },
   };
@@ -200,15 +176,16 @@ export function useOverview(onDenied: () => void) {
     connections: { ...connections, age: () => computeConnections.age(account) },
   };
   const { sandboxes: _sandboxes, week: _week, connections: _connections, ...attention } = sources;
-  const unsent = unsentOf(overview.data, settings.data);
+  // COMPAT(remove-after=2027-01-31): every control plane sends `setup`, whose type says the same.
+  const setupUnsent = settings.data !== null && !settings.data.setup;
 
   return {
     reads: sources satisfies OverviewReads as OverviewReads,
     /** Whether all that "Needs attention" is made from has answered or failed. */
     known: Object.values(attention).every(settled),
     /** Whether all of it answered, so that no line can be missing. */
-    sure: Object.values(attention).every(({ data }) => data !== null) && unsent.length === 0,
-    problem: problemOf(sources, unsent),
+    sure: Object.values(attention).every(({ data }) => data !== null) && !setupUnsent,
+    problem: problemOf(sources, setupUnsent),
     refreshing: Object.values(sources).some(({ loading }) => loading),
     refresh: useCallback(() => {
       setRefreshKey((value) => value + 1);

@@ -130,13 +130,17 @@ def runs_no_script(
 ) -> bool:
     """Whether preparing exactly this container runs none of the environment's scripts.
 
-    Both facts of its ``receipt`` hold for the container's life once true.
+    Both facts of its ``receipt`` hold for the container's life once true. A container that has no
+    receipt yet runs none if the environment has none.
     """
+    if environment.start_script.strip() and not environment.skip_start:
+        return False
+    if "container_id" not in receipt:
+        return not environment.setup_script.strip() and not environment.update_script.strip()
     return (
-        receipt.get("container_id") == container_id
+        receipt["container_id"] == container_id
         and receipt.get("setup_done") is True
         and not receipt.get("update_pending")
-        and (environment.skip_start or not environment.start_script.strip())
     )
 
 
@@ -395,7 +399,9 @@ class EnvironmentPreparation:
             )
         step.update(ran=result.ran, detail=detail)
         receipt[phase + "_done"] = result.exit_code == 0
-        receipt["boot_id"] = boot_id
+        if phase == "start":
+            # ``start_done`` is about this boot; an installation says nothing of the start script.
+            receipt["boot_id"] = boot_id
         if phase == "update" and result.exit_code == 0:
             receipt["update_pending"] = False
         if phase in ("setup", "update") and result.exit_code == 0:

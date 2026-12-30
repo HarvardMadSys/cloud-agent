@@ -100,13 +100,19 @@ def test_the_head_branch_is_read(args: str, head: str) -> None:
     assert pr_target.parse_command(f"gh pr create {args} --base dev", "/s") == ("/s", head, None)
 
 
-@pytest.mark.parametrize("args", ["-Htopic", "-H=topic", "--title -Hotfix -H topic"])
-def test_an_attached_or_later_head_branch_is_read(args: str) -> None:
-    assert pr_target.parse_command(f"gh pr create {args}", "/s") == ("/s", "topic", None)
-
-
-@pytest.mark.parametrize("args", ["-dH topic", "-dHtopic", "-dH=topic", "-fdH topic"])
-def test_a_head_branch_after_other_short_flags_is_read(args: str) -> None:
+@pytest.mark.parametrize(
+    "args",
+    [
+        "-Htopic",
+        "-H=topic",
+        "--title -Hotfix -H topic",
+        "-dH topic",
+        "-dHtopic",
+        "-dH=topic",
+        "-fdH topic",
+    ],
+)
+def test_an_attached_later_or_clustered_head_branch_is_read(args: str) -> None:
     # `gh` reads `-dH topic` as `-d -H topic`: a letter that takes no value
     # leaves the next one to be an option of its own.
     assert pr_target.parse_command(f"gh pr create {args}", "/s") == ("/s", "topic", None)

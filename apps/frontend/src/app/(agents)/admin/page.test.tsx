@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AdminAuditLogResponse } from '@/lib/api/admin';
 import type { Configuration } from '@/lib/api/adminConfiguration';
-import type { AdminOverview } from '@/lib/api/adminOverview';
 import type { AdminSandboxesPage } from '@/lib/api/adminSandboxes';
 import type { AdminUsage, AdminUsageAggregate, AdminUsageDay } from '@/lib/api/adminUsage';
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
@@ -23,6 +22,7 @@ import { autoscalingPool } from '@/test/autoscaling';
 import { renewalPolicy, serverHost } from '@/test/compute';
 import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
+import { inTimeZone } from '@/test/timeZone';
 import { APIError } from '@/lib/utils/errors';
 
 vi.mock('@/components/providers', () => ({
@@ -68,7 +68,10 @@ import { configurationOf, SETTINGS_PAGES } from '@/test/settings';
 
 import { adminQueueQuery } from './adminReads';
 import AdminOverviewPage from './page';
-import { dateTime } from './shared';
+import { dateTime } from '@/components/features/admin/dates';
+
+// The page shows times in the reader's zone.
+inTimeZone('UTC');
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -297,7 +300,9 @@ describe('the admin Overview', () => {
   it('says when the first applied over the line, and with the focus on its button', async () => {
     const applied = iso(NOW - 3 * DAY);
     vi.mocked(getAdminOverview).mockResolvedValue(
-      quietOverview({ pending_applications: { count: 2, oldest_submitted_at: applied } }),
+      quietOverview({
+        pending_applications: { count: 2, oldest_submitted_at: applied, names: [] },
+      }),
     );
     render(<AdminOverviewPage />);
     const attention = await part('Needs attention');
@@ -378,16 +383,16 @@ describe('the admin Overview', () => {
     const bars = await within(chart).findAllByRole('listitem');
     // Seven days that end at noon touch eight.
     expect(bars.map((bar) => bar.textContent)).toEqual([
-      '0Dec 14',
-      '1Dec 15',
-      '2Dec 16',
-      '3Dec 17',
-      '4Dec 18',
-      '5Dec 19',
-      '6Dec 20',
-      '7Dec 21',
+      '014 Dec',
+      '115 Dec',
+      '216 Dec',
+      '317 Dec',
+      '418 Dec',
+      '519 Dec',
+      '620 Dec',
+      '721 Dec',
     ]);
-    const today = within(chart).getByRole('link', { name: 'Dec 21 (part of the day): 7 turns' });
+    const today = within(chart).getByRole('link', { name: '21 Dec (part of the day): 7 turns' });
     const url = new URL(today.getAttribute('href') ?? '', 'https://agent.example');
     expect(url.pathname).toBe('/admin/activity');
     expect(url.searchParams.get('since')).toBe('2026-12-21T00:00:00.000Z');
@@ -412,6 +417,9 @@ describe('the admin Overview', () => {
     expect(unknown).toHaveTextContent('Unknown user1 turn—');
     fireEvent.click(within(users).getByRole('button', { name: 'About Most active users' }));
     expect(await screen.findByText(/Not final: 2 turns queued or running/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/^14 Dec 2026, 12:00:00 UTC to 21 Dec 2026, 12:00:00 UTC$/),
+    ).toBeVisible();
   });
 
   it('lists the leases that end first on one axis, each opening its server', async () => {
@@ -479,7 +487,7 @@ describe('the admin Overview', () => {
       '/admin/audit',
     );
     // Access that belongs to no account is the shared ADMIN_TOKEN.
-    expect(rows[0]).toMatch(/^Changed Public sign-upOff → OnShared recovery tokenDec 19, \d\d:00$/);
+    expect(rows[0]).toMatch(/^Changed Public sign-upOff → OnShared recovery token19 Dec, \d\d:00$/);
     expect(rows[1]).toMatch(/^RefusedSuspended probe@example\.com \(…robe-1\)Ada/);
     expect(within(changes).getAllByText('Ada')[0]).toHaveAttribute('title', 'Ada (u-ada)');
     expect(within(changes).getByRole('link', { name: 'Changed Public sign-up' })).toHaveAttribute(
@@ -627,31 +635,6 @@ describe('the admin Overview', () => {
 });
 
 describe('the Overview while the service is updated', () => {
-  it('stands an answer of the release before, and says what it leaves out', async () => {
-    const { turns: _turns, unfinished_deletions: _deletions, ...before } = quietOverview();
-    vi.mocked(getAdminOverview).mockResolvedValueOnce({
-      ...before,
-      pending_applications: { count: 2, oldest_submitted_at: iso(NOW - 3 * DAY) },
-      failed_turns: { count: 1, since: iso(NOW - DAY), until: iso(NOW) },
-    } as AdminOverview);
-    render(<AdminOverviewPage />);
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Could not load running turns, the names of those who wait and sandbox deletions. The server did not send them.',
-    );
-    expect(screen.getByText('No reading').closest('div')).toHaveTextContent(
-      'Turns running—No reading',
-    );
-    expect(texts(await part('Needs attention'))).toEqual([
-      '2 people are waiting for approvalThe first has waited 3 daysReview',
-      '1 turn failed in the last 24 hoursOpen',
-    ]);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-
-    expect(await screen.findByText('Nothing needs attention')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-
   it('says that the settings came without what is left to set up', async () => {
     const { setup: _setup, ...before } = SETTINGS;
     vi.mocked(getConfiguration).mockResolvedValueOnce(before);
@@ -665,13 +648,6 @@ describe('the Overview while the service is updated', () => {
 
     expect(await screen.findByText('Nothing needs attention')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it('does not say that nothing needs attention when it was not sent all of it', async () => {
-    const { unfinished_deletions: _deletions, ...before } = quietOverview();
-    vi.mocked(getAdminOverview).mockResolvedValue(before);
-    render(<AdminOverviewPage />);
-    expect(await part('Needs attention')).toHaveTextContent('Not everything could be checked');
   });
 });
 

@@ -40,6 +40,7 @@ from tests.support.sandbox_manager_stand_ins import (
 from cloud_agent.schemas.hosts import RetainedSandboxStop
 from cloud_agent.schemas.resources import WorkerResourcesRequest
 from cloud_agent_host import sandbox_manager as sandbox_manager_mod
+from cloud_agent_host.cli_events.harness_event import HarnessEvent
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.chat_sandbox_members import _RetainedExecProcess
 from cloud_agent_host.container.chat_sandbox_models import (
@@ -56,7 +57,6 @@ from cloud_agent_host.container.sandbox import (
 )
 from cloud_agent_host.drivers import TurnResult
 from cloud_agent_host.environment.environment_run import environment_run_spec
-from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.manager_api import archives as archives_mod, workspaces as workspaces_mod
 from cloud_agent_host.manager_api.terminal_manager import (

@@ -16,7 +16,7 @@ from tests.integration.servers.test_pending_message_queue import api as api
 from tests.support.due_chats import advance_due
 
 from cloud_agent import settings
-from cloud_agent.application import pending_messages
+from cloud_agent.application.messages import pending_messages
 from cloud_agent.bootstrap.loops import MAIN_LOOPS, MainNeeds
 from cloud_agent.domain.turn_endings import SettledOutcome
 from cloud_agent.workers import recovery_maintenance

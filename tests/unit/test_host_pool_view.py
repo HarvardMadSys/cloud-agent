@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 
-from cloud_agent.application import host_pool_view
+from cloud_agent.application.compute import host_pool_view
 from cloud_agent.domain.host_pool import HOST_ONLINE
 
 

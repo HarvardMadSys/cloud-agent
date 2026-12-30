@@ -11,6 +11,7 @@ store sandbox.fence_workspace_start of runner-a, generation 3
 host GET /workspaces/{chat}/files, start 27, for 30 s, in a place of {chat}
   asks {"path": "", "closed": "[\"+api=owner/api\",\"web=owner/web\"]"}
 answer 200 {"path":"","kind":"directory","entries":[],"content":null,"size":null,"binary":false,"truncated":false,"status":null,"omitted_reason":null,"writable":true,"source":"workspace"}
+  with {"cache-control": "no-store"}
 
 == open a file
 store conversation_queries.get_job
@@ -23,6 +24,7 @@ store sandbox.fence_workspace_start of runner-a, generation 3
 host GET /workspaces/{chat}/files, start 27, for 30 s, in a place of {chat}
   asks {"path": "api/a.py", "closed": "[\"+api=owner/api\",\"web=owner/web\"]"}
 answer 200 {"path":"","kind":"directory","entries":[],"content":null,"size":null,"binary":false,"truncated":false,"status":null,"omitted_reason":null,"writable":true,"source":"workspace"}
+  with {"cache-control": "no-store"}
 
 == open a file to edit it
 store conversation_queries.get_job
@@ -35,6 +37,7 @@ store sandbox.fence_workspace_start of runner-a, generation 3
 host GET /workspaces/{chat}/files, start 27, for 30 s, in a place of {chat}
   asks {"path": "api/a.py", "editing": "true", "closed": "[\"+api=owner/api\",\"web=owner/web\"]"}
 answer 200 {"path":"","kind":"directory","entries":[],"content":null,"size":null,"binary":false,"truncated":false,"status":null,"omitted_reason":null,"writable":true,"source":"workspace"}
+  with {"cache-control": "no-store"}
 
 == save a file
 store conversation_queries.get_job
@@ -49,6 +52,7 @@ host PUT /workspaces/{chat}/files, start 27, for 30 s, in a place of {chat}
   asks {"path": "api/a.py", "closed": "[\"+api=owner/api\",\"web=owner/web\"]"}
   sends {"content": "x"}
 answer 200 {"path":"","kind":"directory","entries":[],"content":null,"size":null,"binary":false,"truncated":false,"status":null,"omitted_reason":null,"writable":true,"source":"workspace","profiling":null}
+  with {"cache-control": "no-store"}
 
 == show an image
 store conversation_queries.get_job
@@ -87,6 +91,7 @@ store sandbox.fence_workspace_start of runner-a, generation 3
 host GET /workspaces/{chat}/artifacts/images, start 27, for 30 s, in a place of {chat}
   asks {"since": "0.0", "closed": "[\"+api=owner/api\",\"web=owner/web\"]"}
 answer 200 {"images":[],"truncated":false}
+  with {"cache-control": "no-store"}
 
 == download the workspace, preview a restore, restore the files
 store conversation_queries.get_job
@@ -105,6 +110,7 @@ store sandbox.fence_workspace_start of runner-a, generation 3
 host GET /workspaces/{chat}/git, start 27, for 130 s
   asks {"metadata": "true", "mounts": "[{\"repo\":\"owner/api\",\"mount_path\":\"api\",\"base_sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"repo\":\"owner/web\",\"mount_path\":\"web\",\"base_sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"closed\":\"no_access\"}]", "changes_limit": "9"}
 answer 200 {"available":true,"revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","branch":"main","changes":[],"change_count":0,"changes_omitted":false,"too_large":false}
+  with {"cache-control": "no-store"}
 
 == show the changes
 store conversation_queries.get_job
@@ -117,6 +123,7 @@ store sandbox.fence_workspace_start of runner-a, generation 3
 host GET /workspaces/{chat}/git, start 27, for 130 s
   asks {"mounts": "[{\"repo\":\"owner/api\",\"mount_path\":\"api\",\"base_sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"repo\":\"owner/web\",\"mount_path\":\"web\",\"base_sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"closed\":\"no_access\"}]"}
 answer 200 {"available":true,"revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","branch":"main","changes":[],"change_count":0,"patch":"","left_out":[],"commits":[]}
+  with {"cache-control": "no-store"}
 
 == download a file as it was
 store conversation_queries.get_job
@@ -161,6 +168,7 @@ answer 403 {"detail":{"error":{"type":"repo_not_allowed","message":"Terminals, t
 store sandbox.terminal_control_route
 host DELETE /workspaces/{chat}/terminals/term_1, for 30 s, in a place of close {chat}
 answer 200 {"id":"term_1","shell":"/bin/bash","state":"running","cwd":"/workspace","rows":24,"cols":80,"last_seq":2}
+  with {"cache-control": "no-store"}
 
 == start an action
 store conversation_queries.get_job
@@ -235,3 +243,4 @@ host POST /workspaces/{chat}/terminals/resume, for 60 s
 store sandbox.mark_terminal_resume_complete
 store conversation_queries.get_job
 answer 200 {"id":"{job}","state":"succeeded","cancel_requested":true}
+  with {"cache-control": "no-store"}

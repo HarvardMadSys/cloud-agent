@@ -3,11 +3,11 @@
 // What the list of servers says of one server in the same words wherever it is shown: its status,
 // and how long its lease has left.
 
+import { timeTitle } from '@/components/features/admin/dates';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import { useLiveClock } from '@/lib/liveClock';
 
 import { LEASE_SOON_MS, leaseLeft } from '../overview/present';
-import { timeTitle } from '../shared';
 import type { SandboxCount } from './serverStatus';
 
 const TONES: Record<string, StatusTone> = {

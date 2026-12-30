@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from cloud_agent.domain.compute_forms import SERVER_SETUP, SSH_KEY, flattened
-from cloud_agent.domain.configuration import Edit, SettingsRefused
+from cloud_agent.domain.compute_forms import SERVER_SETUP, flattened
+from cloud_agent.domain.configuration import Edit
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_document import ComputeDocument, setup_values
@@ -18,11 +18,6 @@ from cloud_agent.storage.repositories.compute._common import (
     _optional_row,
     _row,
 )
-
-_CONFLICTS: dict[str, ConflictCode] = {
-    "unknown_key": ConflictCode.RECORD_NOT_FOUND,
-    "unverified_key": ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED,
-}
 
 
 class ProfilesMixin(ComputeRepositoryBase):
@@ -297,37 +292,6 @@ class ProfilesMixin(ComputeRepositoryBase):
             )
         return named or None
 
-    async def set_sign_in_key(self, connection_id: str, *, actor_id: str, admin_ip: str) -> int:
-        """Name the saved SSH key every server signs in with; return the defaults' revision.
-
-        A change raises the revision and is recorded in the same transaction.
-
-        A removal holds the runner policy shared while it checks that nothing
-        names the key, so it either finishes first and this refuses, or sees
-        the key named here and refuses itself. While autoscaling is on, only a
-        verified key is named: its next acquisition would refuse any other, and
-        the key it names cannot be edited, so checked, until autoscaling is
-        paused. A policy save holds the runner policy shared too, so it either
-        sees the key named here or saves first and is seen.
-        """
-        return await self._save_defaults(
-            {SSH_KEY: connection_id}, actor_id=actor_id, admin_ip=admin_ip
-        )
-
-    async def set_provider_defaults(
-        self, provider_id: str, defaults: dict[str, Any], *, actor_id: str, admin_ip: str
-    ) -> int:
-        """Replace one provider's defaults without disturbing others; return their revision.
-
-        A change raises the revision and is recorded in the same transaction.
-        """
-        values = flattened(defaults, f"{provider_id}.")
-        return await self._save_defaults(values, actor_id=actor_id, admin_ip=admin_ip)
-
-    async def _save_defaults(self, changes: dict[str, Any], *, actor_id: str, admin_ip: str) -> int:
-        async with self._pool.acquire() as conn, conn.transaction():
-            return await _save(conn, Edit("compute", changes), actor_id=actor_id, admin_ip=admin_ip)
-
     async def compare_setup_request(self, saved: dict[str, Any], *, reviewed_revision: int) -> None:
         """Refuse a request that ``save_setup_request`` would refuse for a change by somebody else.
 
@@ -359,7 +323,9 @@ class ProfilesMixin(ComputeRepositoryBase):
         edit = _edit_of(saved, reviewed_revision)
         async with self._pool.acquire() as conn, conn.transaction():
             if edit.changes:
-                await _save(conn, edit, actor_id=actor_id, admin_ip=admin_ip)
+                await save_documents(
+                    conn, [ComputeDocument(edit)], actor_id=actor_id, admin_ip=admin_ip
+                )
             else:
                 await lock_runner_policy(conn, exclusive=True)
             named = _named_ssh_key(saved)
@@ -383,20 +349,6 @@ def _edit_of(saved: dict[str, Any], reviewed_revision: int | None) -> Edit:
     """The settings that Server setup's request saves."""
     values = flattened(setup_values(saved), f"{SERVER_SETUP.name}.")
     return Edit("compute", values, reviewed_revision=reviewed_revision)
-
-
-async def _save(conn: Any, edit: Edit, *, actor_id: str, admin_ip: str) -> int:
-    """Save compute defaults; return their revision."""
-    try:
-        [saved] = await save_documents(
-            conn, [ComputeDocument(edit)], actor_id=actor_id, admin_ip=admin_ip
-        )
-    except SettingsRefused as exc:
-        code = _CONFLICTS.get(exc.refusals[0].reason)
-        if code is None:
-            raise
-        raise StorageConflict(code) from exc
-    return saved.revision
 
 
 def _named_ssh_key(saved: dict[str, Any]) -> str | None:

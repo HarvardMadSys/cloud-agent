@@ -1,9 +1,7 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
-import { useT } from '@/components/providers';
+import { useEffect, useState } from 'react';
 import { getAgentJobImage } from '@/lib/api/agents';
-import { LoadingLine } from '@/components/ui/LoadingLine';
 
 const IMAGE_NAME = /\.(png|jpe?g|gif|webp)$/i;
 
@@ -13,7 +11,7 @@ export function looksLikeImage(path: string): boolean {
 }
 
 export function basename(path: string): string {
-  return path.split('/').pop() || path;
+  return path.split('/').filter(Boolean).pop() ?? path;
 }
 
 /**
@@ -54,60 +52,4 @@ export function useWorkspaceImage(
 
   const current = state?.key === key ? state : null;
   return { url: current?.url ?? null, failed: current?.failed ?? false };
-}
-
-/**
- * As large as the rest of its column allows, but never larger than itself. The column must have a
- * height of its own to share out. A `drawing` has lines rather than pixels: it lies on the white it
- * is usually drawn for, and with `fill` it takes all the room.
- */
-export function FittedImage({
-  src,
-  alt,
-  onError,
-  drawing,
-}: {
-  src: string;
-  alt: string;
-  onError?: () => void;
-  drawing?: { fill: boolean };
-}) {
-  return (
-    <div className="relative min-h-0 flex-1">
-      {/* Placed absolutely, the picture takes its size from this space alone. */}
-      {/* The source is a bounded authorized Blob, not a remote image to optimize. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={src}
-        alt={alt}
-        onError={onError}
-        className={`absolute inset-0 m-auto max-h-[calc(100%-2rem)] max-w-[calc(100%-2rem)] rounded object-contain ${
-          drawing ? 'bg-white dark:bg-white' : ''
-        } ${drawing?.fill ? 'h-full w-full' : ''}`.trimEnd()}
-      />
-    </div>
-  );
-}
-
-/**
- * A file past the preview bound. A full-page screenshot usually is one, and loads through the
- * image route; anything else shows `fallback`.
- */
-export function LargeFilePreview({
-  jobId,
-  path,
-  fallback,
-}: {
-  jobId: string;
-  path: string;
-  fallback: ReactNode;
-}) {
-  const t = useT();
-  const image = looksLikeImage(path);
-  const { url, failed } = useWorkspaceImage(jobId, image ? path : null);
-  if (!image || failed) return <>{fallback}</>;
-  if (!url) {
-    return <LoadingLine className="p-4 text-sm">{t('workspaceFiles.loadingImage')}</LoadingLine>;
-  }
-  return <FittedImage src={url} alt={t('workspaceFiles.previewAlt', { name: basename(path) })} />;
 }

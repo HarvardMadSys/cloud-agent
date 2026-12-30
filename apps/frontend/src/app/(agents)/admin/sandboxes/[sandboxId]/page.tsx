@@ -3,7 +3,7 @@
 import { useParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { clockTime } from '@/components/features/admin/list/listTime';
+import { clockTime } from '@/components/features/admin/dates';
 import { useAuth } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { BackLink } from '@/components/ui/BackLink';
@@ -244,7 +244,7 @@ function Unread({
   }
   if (loadError !== null)
     return <ReadNotice error={loadError} stale={stale} onRetry={following ? undefined : retry} />;
-  return <ReadNotice error={now.error} stale={now.stale} what="the readings" onRetry={now.retry} />;
+  return <ReadNotice error={now.error} stale={now.stale} what="readings" onRetry={now.retry} />;
 }
 
 /** What has to be known about the state, and about a deletion of it. */

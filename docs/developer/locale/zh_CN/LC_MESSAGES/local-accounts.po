@@ -2117,18 +2117,6 @@ msgstr ""
 
 #: ../developer/local-accounts.md
 #, python-brace-format
-msgid "`PATCH /v1/admin/accounts/{id}/running-turns`, `PATCH /{id}/notes`"
-msgstr "`PATCH /v1/admin/accounts/{id}/running-turns`、`PATCH /{id}/notes`"
-
-#: ../developer/local-accounts.md
-#, python-brace-format
-msgid ""
-"The same for the limit alone (`{mode, limit?}`) and for the two texts, "
-"without `note`"
-msgstr "同上，但分别只修改上限（`{mode, limit?}`）或两段文本，且没有 `note`"
-
-#: ../developer/local-accounts.md
-#, python-brace-format
 msgid ""
 "`GET /v1/admin/accounts/{id}/login-events`, `POST /{id}/erase`, `GET "
 "/{id}/teams`, `POST /{id}/teams/{team}/transfer`"
@@ -2766,7 +2754,7 @@ msgstr ""
 
 #: ../developer/local-accounts.md:986
 msgid ""
-"`terminate_owner_access` (`application/owner_termination.py`) then stops "
+"`terminate_owner_access` (`application/accounts/owner_termination.py`) then stops "
 "the running work through the paths that already end work safely. It "
 "cancels queued turns, asks running turns to stop, pauses waiting messages"
 " and active goals, cancels environment tests and prebuilds, stops "
@@ -2776,7 +2764,7 @@ msgid ""
 "freeze. Groups shared with another owner's chat are never touched."
 msgstr ""
 "随后 "
-"`terminate_owner_access`（`application/owner_termination.py`）通过本来就能安全结束工作的路径停止正在进行的工作：取消排队的轮次，要求运行中的轮次停止，暂停等待中的消息和进行中的目标，取消环境测试和预构建，停止环境操作，释放每个"
+"`terminate_owner_access`（`application/accounts/owner_termination.py`）通过本来就能安全结束工作的路径停止正在进行的工作：取消排队的轮次，要求运行中的轮次停止，暂停等待中的消息和进行中的目标，取消环境测试和预构建，停止环境操作，释放每个"
 " residency "
 "并关闭被释放的成员进程。在成员全部属于该账号的每个沙箱组中，它冻结组内终端、终止它们，再解除冻结。与其他所有者的对话共享的组从不触碰。"
 
@@ -2861,13 +2849,8 @@ msgid "A running turn"
 msgstr "运行中的轮次"
 
 #: ../developer/local-accounts.md
-msgid ""
-"Asked to stop by the first pass; it stops at its host's next event upload"
-" (while the turn reports output) or heartbeat (every 30 s), or when its "
-"120 s attempt lease lapses if the host is silent"
-msgstr ""
-"首轮清理请求停止；在主机下次上传事件（轮次有输出时）或下次心跳（每 30 秒一次）时停止；若主机无响应，则在 120 秒的 attempt "
-"租约到期时停止"
+msgid "Asked to stop by the first pass; it stops at its host's next upload of the turn's log (while the turn reports output) or heartbeat (every 30 s), or when its 120 s attempt lease lapses if the host is silent"
+msgstr "首轮清理请求停止；在主机下次上传轮次日志（轮次有输出时）或下次心跳（每 30 秒一次）时停止；若主机无响应，则在 120 秒的 attempt 租约到期时停止"
 
 #: ../developer/local-accounts.md
 msgid "Resident member processes"
@@ -2897,14 +2880,14 @@ msgid ""
 "An account's page lists every stored credential the account holds, so an "
 "administrator can see what a suspended or withdrawn account could still "
 "use if it got access back. `GET /v1/admin/accounts/{id}/credentials` "
-"([`application/account_credentials.py`](../../apps/backend/cloud_agent/application/account_credentials.py))"
+"([`application/accounts/account_credentials.py`](../../apps/backend/cloud_agent/application/accounts/account_credentials.py))"
 " answers administrators only, like the other account routes, and writes "
 "no audit row, as no other read of an account does. Its read selects no "
 "secret column, and nothing on the page uses, changes or revokes a "
 "credential."
 msgstr ""
 "账号页面列出该账号保存的每一项凭据，让管理员能看到一个已停用或已撤销权限的账号在重新获得权限后仍可使用什么。`GET "
-"/v1/admin/accounts/{id}/credentials`（[`application/account_credentials.py`](../../apps/backend/cloud_agent/application/account_credentials.py)）和其他账号路由一样只回应管理员，并且不写审计记录，其他读取账号的路由也都不写。它的查询不选取任何存放密钥的列，页面上也没有任何操作会使用、修改或撤销凭据。"
+"/v1/admin/accounts/{id}/credentials`（[`application/accounts/account_credentials.py`](../../apps/backend/cloud_agent/application/accounts/account_credentials.py)）和其他账号路由一样只回应管理员，并且不写审计记录，其他读取账号的路由也都不写。它的查询不选取任何存放密钥的列，页面上也没有任何操作会使用、修改或撤销凭据。"
 
 #: ../developer/local-accounts.md
 msgid "Kind"
@@ -3288,11 +3271,11 @@ msgid ""
 "Code: "
 "[`domain/model_efforts.py`](../../apps/backend/cloud_agent/domain/model_efforts.py),"
 " "
-"[`application/model_connection_efforts.py`](../../apps/backend/cloud_agent/application/model_connection_efforts.py)"
+"[`application/models/model_connection_efforts.py`](../../apps/backend/cloud_agent/application/models/model_connection_efforts.py)"
 " and "
 "[`protocol_compat/gate.py`](../../apps/backend/cloud_agent_shared/protocol_compat/gate.py)."
 msgstr ""
-"代码：[`domain/model_efforts.py`](../../apps/backend/cloud_agent/domain/model_efforts.py)、[`application/model_connection_efforts.py`](../../apps/backend/cloud_agent/application/model_connection_efforts.py)"
+"代码：[`domain/model_efforts.py`](../../apps/backend/cloud_agent/domain/model_efforts.py)、[`application/models/model_connection_efforts.py`](../../apps/backend/cloud_agent/application/models/model_connection_efforts.py)"
 " 和 "
 "[`protocol_compat/gate.py`](../../apps/backend/cloud_agent_shared/protocol_compat/gate.py)。"
 

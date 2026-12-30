@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from cloud_agent.application.detached_work import start_detached
 from cloud_agent.application.goals.controller import consume_or_retry
-from cloud_agent.application.pending_messages import APP_UNAVAILABLE, settle_queue
+from cloud_agent.application.messages.pending_messages import APP_UNAVAILABLE, settle_queue
 from cloud_agent.domain.pending_messages import SettleOutcome
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable

@@ -12,11 +12,11 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from cloud_agent.application import (
+from cloud_agent.application.models import (
     model_connection_check as check,
     model_connection_efforts as efforts_io,
 )
-from cloud_agent.application.model_connection_status import model_efforts, model_status
+from cloud_agent.application.models.model_connection_status import model_efforts, model_status
 from cloud_agent.domain.model_connections import (
     ModelConnectionUnusable,
     model_effort_offer,
@@ -670,7 +670,10 @@ async def test_a_read_says_the_key_was_refused_only_when_no_retry_with_it_can_he
     assert not answered.key_refused(both)
 
 
-async def test_a_read_says_whether_reading_again_would_fail_the_same_way():
+async def test_a_read_says_whether_reading_again_would_fail_the_same_way(monkeypatch):
+    # The pauses of a read that is asked to slow down.
+    monkeypatch.setattr(check, "_pause", AsyncMock())
+
     async def public(host: str, port: int) -> list[str]:
         return ["93.184.216.34"]
 

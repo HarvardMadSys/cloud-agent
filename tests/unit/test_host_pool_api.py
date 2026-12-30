@@ -40,6 +40,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     SandboxManagerUrlRefused,
     validate_sandbox_manager_url,
 )
+from cloud_agent.schemas.capacity_protocol import first_history_point
 from cloud_agent_shared.host_settings import default_values
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 
@@ -483,16 +484,18 @@ class FakeHostPoolStore(AllCapabilities):
         return dict(self.archive_settings)
 
     async def host_capacity_history(
-        self, *, host: str, range_seconds: int
+        self, *, host: str, range_seconds: int, points_since: datetime | None = None
     ) -> dict[str, Any] | None:
         row = self.rows.get(host)
         if row is None:
             return None
         until = datetime.now(UTC).replace(second=0, microsecond=0)
+        since = until - timedelta(seconds=range_seconds)
         return {
             "capacity_epoch": row["capacity_epoch"],
-            "since": until - timedelta(seconds=range_seconds),
+            "since": since,
             "until": until,
+            "points_from": first_history_point(points_since=points_since, since=since, until=until),
             "observed_at": datetime.now(UTC),
             "rows": self.history.get(host, []),
         }
@@ -1099,8 +1102,7 @@ async def test_a_heartbeat_delivers_archive_policy_and_tracks_exact_sandbox_mana
     key_fields = {"aws_access_key_id", "aws_secret_access_key", "aws_secret_access_key_configured"}
     # The flag is there only where a key is saved.
     assert not (key_fields | {"access_key_auth"}) & delivered.keys()
-    listed = (await async_client.get("/admin/agent/runner-hosts", headers=ADMIN)).json()
-    assert listed["hosts"][0]["sandbox_archive_settings_applied_revision"] == 4
+    assert store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] == 4
 
 
 async def test_a_beat_without_an_archive_revision_clears_stale_state(client):
@@ -1287,7 +1289,7 @@ def test_a_claim_warns_about_a_new_untrusted_group_without_a_disk_quota(
     caplog, disk_limit_mib, profile, thread_sandbox, warned
 ):
     """A warning only: the claim itself is never changed by the quota."""
-    from cloud_agent.application.turn_claim import warn_on_unbounded_untrusted_group
+    from cloud_agent.application.turns.turn_claim import warn_on_unbounded_untrusted_group
     from cloud_agent.schemas.workers import WorkerClaimAttestation
 
     claim = {"id": "ajob_1", "execution_profile": profile, "thread_sandbox": thread_sandbox}
@@ -2114,68 +2116,6 @@ async def test_the_pool_response_is_not_cached(client):
     response = await async_client.get("/admin/agent/runner-hosts", headers=ADMIN)
 
     assert response.headers["cache-control"] == "no-store"
-
-
-async def test_capacity_history_of_an_unknown_host_is_not_found(client):
-    async_client, _store = client
-    response = await async_client.get(
-        "/admin/agent/runner-hosts/nobody/capacity-history", headers=ADMIN
-    )
-    assert response.status_code == 404
-
-
-async def test_capacity_history_refuses_a_range_it_does_not_serve(client):
-    """A substituted default would draw a window the label does not name."""
-    async_client, store = client
-    await _enroll(async_client, store)
-
-    response = await async_client.get(
-        "/admin/agent/runner-hosts/runner-a/capacity-history?range=7d", headers=ADMIN
-    )
-
-    assert response.status_code == 422
-    assert "1h" in response.text
-
-
-async def test_capacity_history_returns_an_explicit_gap_per_missing_minute(client):
-    async_client, store = client
-    await _enroll(async_client, store)
-
-    until = datetime.now(UTC).replace(second=0, microsecond=0)
-    store.history["runner-a"] = [
-        {
-            "bucket_at": until - timedelta(minutes=3),
-            "sampled_at": until - timedelta(minutes=3) + timedelta(seconds=20),
-            "linux_boot_id": "00000000-0000-4000-8000-000000000002",
-            "cpu_percent": 37.2,
-            "cpu_logical_count": 32,
-            "cpu_window_seconds": 30.0,
-            "cpu_missing_reason": None,
-            "memory_total_bytes": 128 * 1024**3,
-            "memory_available_bytes": 86 * 1024**3,
-            "memory_missing_reason": None,
-        }
-    ]
-
-    response = await async_client.get(
-        "/admin/agent/runner-hosts/runner-a/capacity-history?range=1h", headers=ADMIN
-    )
-
-    assert response.status_code == 200
-    assert response.headers["cache-control"] == "no-store"
-    body = response.json()
-    assert body["resolution_seconds"] == 60
-    assert body["semantics"] == "sampled_observation"
-    assert body["capacity_epoch"]
-    assert len(body["points"]) == 61
-    observed = [point for point in body["points"] if point["sampled_at"] is not None]
-    assert len(observed) == 1
-    assert observed[0]["cpu_percent"] == pytest.approx(37.2)
-    assert observed[0]["memory_used_percent"] == pytest.approx(32.8125)
-    # Everything else is a hole, and a hole is null rather than zero.
-    assert all(
-        point["cpu_percent"] is None for point in body["points"] if point["sampled_at"] is None
-    )
 
 
 def _enabled_archive(store: FakeHostPoolStore, **changes: Any) -> None:

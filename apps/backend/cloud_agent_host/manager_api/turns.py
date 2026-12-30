@@ -14,10 +14,10 @@ from fastapi import HTTPException
 from fastapi.responses import StreamingResponse  # noqa: TC002 — FastAPI resolves it.
 
 from cloud_agent_host.bounded_output import OutputPump, TextTail
+from cloud_agent_host.cli_events.harness_event import LINE
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.driver_errors import NativeSessionGone
 from cloud_agent_host.drivers import DriverError
-from cloud_agent_host.harness_event import LINE
 from cloud_agent_host.manager_api.calls import _EndingStreamingResponse
 from cloud_agent_host.manager_api.context import owner_readable
 from cloud_agent_host.manager_api.routing import streams
@@ -29,8 +29,8 @@ from cloud_agent_shared.log_context import carry
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Generator, Iterator
 
+    from cloud_agent_host.cli_events.harness_event import HarnessEvent
     from cloud_agent_host.drivers import HarnessTurn
-    from cloud_agent_host.harness_event import HarnessEvent
     from cloud_agent_host.manager_api.context import ManagerContext
     from cloud_agent_host.observe.turn_recorder import SharedTurnTelemetry
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor

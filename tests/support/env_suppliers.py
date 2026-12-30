@@ -32,7 +32,7 @@ SETUP_TUNNELS = ("AGENT_MCP_TUNNEL", "AGENT_CONTROL_PLANE_TUNNEL", "AGENT_MODEL_
 
 def written_by_server_setup() -> set[str]:
     """Every name automatic server setup or the host bootstrap writes into a host's .env."""
-    setup = (REPO / "apps/backend/cloud_agent/application/compute_setup.py").read_text()
+    setup = (REPO / "apps/backend/cloud_agent/application/compute/compute_setup.py").read_text()
     bootstrap = (REPO / "apps/backend/cloud_agent/providers/compute/host_bootstrap.py").read_text()
     names = set(re.findall(r'"([A-Z][A-Z0-9_]+)":', setup + bootstrap))
     suffixes = set(re.findall(r'prefix\s*\+\s*"(_[A-Z_]+)"', setup))

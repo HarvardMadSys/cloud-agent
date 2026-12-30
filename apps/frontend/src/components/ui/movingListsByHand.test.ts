@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { read, sources } from '@/design/tests/colorTestSupport';
 
 /**
- * Fails when a list whose rows can go, a section that opens in place, or what a table row opens is
- * drawn without the part that moves it: it would jump where the same thing slides elsewhere.
+ * Fails when a list whose rows can go or a section that opens in place is drawn without the part
+ * that moves it: it would jump where the same thing slides elsewhere. No part moves what opens
+ * under a row of a table, so nothing does.
  */
 
 const files = sources().map((path) => [path, read(path)] as const);
@@ -46,7 +47,7 @@ function hasUnnamedRows(source: string): boolean {
 }
 
 describe('lists and sections that move', () => {
-  it('open the details of a table row with TableDetailRow', () => {
+  it('open a row of a table as a page or a Drawer, not as a cell across its columns', () => {
     expect(filesWhere((text) => /<td[^>]*\bcolSpan=/.test(text))).toEqual([
       // What went wrong for an agent, or is under way: nobody opens it.
       'app/(agents)/admin/agents/AgentTable.tsx',
@@ -54,7 +55,6 @@ describe('lists and sections that move', () => {
       'app/(agents)/admin/users/ActionComparison.tsx',
       // Lines of a timetable that are always there.
       'components/features/agents/trajectory/SetupStepDetails.tsx',
-      'components/ui/TableDetailRow.tsx',
     ]);
   });
 

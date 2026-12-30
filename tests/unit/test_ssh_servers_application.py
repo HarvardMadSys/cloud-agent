@@ -19,8 +19,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from tests.support.host_calls import AnswersCalls, Asked, HostOf, answers
 
-from cloud_agent.application import ssh_servers as app
-from cloud_agent.application.ssh_servers import CheckFailed
+from cloud_agent.application.integrations import ssh_servers as app
+from cloud_agent.application.integrations.ssh_servers import CheckFailed
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared.contract.manager_environment import APPLY_SSH_ACCESS
 

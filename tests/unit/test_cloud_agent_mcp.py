@@ -419,6 +419,7 @@ for line in sys.stdin:
         print(json.dumps({"jsonrpc": "2.0", "id": message["id"],
                           "error": {"code": -32601, "message": "no"}}), flush=True)
         continue
+    result = json.loads(os.environ.get("FAKE_RESULTS", "{}")).get(method, result)
     print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}), flush=True)
 """
 
@@ -495,6 +496,38 @@ def test_a_broken_server_listed_first_cannot_answer_for_a_good_one(served):
             _stop_all(runner)
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("results", "error"),
+    [
+        ({"initialize": None}, "initialize returned no object"),
+        ({"initialize": []}, "initialize returned no object"),
+        ({"tools/list": None}, "tools/list returned no object"),
+        ({"tools/list": ["echo"]}, "tools/list returned no object"),
+        ({"tools/list": {"tools": 5}}, "tools/list returned no list of tools"),
+        ({"tools/list": {"tools": None}}, None),
+    ],
+)
+def test_a_malformed_answer_costs_only_its_own_servers_tools(served, results, error):
+    """It raised past the runner's handlers, which took every server's tools away."""
+    _admit(served, 0, _server("bad", env={"FAKE_RESULTS": json.dumps(results)}), _server("good"))
+
+    async def scenario():
+        runner = gateway.Runner(served, 0, idle_s=60)
+        try:
+            names = {tool["name"] for tool in await runner.list_tools()}
+            assert names == {"good__echo", "good__slow"}
+            bad = next(b for b in runner.backends.values() if b.spec.alias == "bad")
+            if error is None:
+                assert await bad.listing() == []
+            else:
+                with pytest.raises(gateway.GatewayError, match=error):
+                    await bad.listing()
+        finally:
+            _stop_all(runner)
+
+    asyncio.run(asyncio.wait_for(scenario(), 30))
 
 
 def _launcher(served, install_s, program, *, installed=None):
@@ -750,6 +783,34 @@ def test_a_running_call_is_never_retired_as_idle(served):
             _stop_all(runner)
 
     asyncio.run(scenario())
+
+
+def test_an_idle_server_that_a_list_starts_again_is_not_retired(served, tmp_path):
+    """Its last use was long ago, so the start was killed and its tools were left out."""
+    installed = tmp_path / "installed"
+    installed.touch()
+    _launcher(served, 0, FAKE_SERVER, installed=installed)
+    _admit(served, 0, _server("files", command="uvx"))
+
+    async def scenario():
+        runner = gateway.Runner(served, 0, idle_s=0.1)
+        try:
+            await runner.list_tools()
+            [backend] = runner.backends.values()
+            await asyncio.sleep(0.2)
+            runner.retire()
+            assert not backend.alive
+            installed.unlink()
+            listed = asyncio.create_task(runner.list_tools())
+            while not backend.alive:
+                await asyncio.sleep(0.02)
+            runner.retire()
+            installed.touch()
+            assert len(await listed) == 2
+        finally:
+            _stop_all(runner)
+
+    asyncio.run(asyncio.wait_for(scenario(), 30))
 
 
 def test_servers_are_warmed_and_dropped_when_withdrawn(served):

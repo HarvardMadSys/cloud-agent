@@ -70,7 +70,9 @@ async def test_default_no_limit_and_a_number_are_told_apart(env):
             ({"mode": "default"}, None),
         ):
             answer = await http.patch(
-                f"{path}/running-turns", json={**body, "expected_version": version}, headers=_ADMIN
+                f"{path}/values",
+                json={"running_turns": body, "expected_version": version},
+                headers=_ADMIN,
             )
             assert answer.status_code == 200, answer.text
             version = answer.json()["waitlist"]["version"]
@@ -82,8 +84,8 @@ async def test_default_no_limit_and_a_number_are_told_apart(env):
             assert running_turn_exceptions.running_turn_exceptions_may_exist() is True
 
         stale = await http.patch(
-            f"{path}/running-turns",
-            json={"mode": "unlimited", "expected_version": 1},
+            f"{path}/values",
+            json={"running_turns": {"mode": "unlimited"}, "expected_version": 1},
             headers=_ADMIN,
         )
         assert stale.status_code == 409
@@ -115,8 +117,8 @@ async def test_an_ambiguous_cap_is_refused(env, body):
     )
     async with _client(env) as http:
         answer = await http.patch(
-            f"/v1/admin/accounts/{account}/running-turns",
-            json={**body, "expected_version": 1},
+            f"/v1/admin/accounts/{account}/values",
+            json={"running_turns": body, "expected_version": 1},
             headers=_ADMIN,
         )
     assert answer.status_code == 422
@@ -298,14 +300,9 @@ async def test_null_or_an_empty_text_clears_a_value_and_no_other(
 
 
 @pytest.mark.parametrize(
-    ("route", "body"),
-    [
-        ("values", {**_SET, "note": "Once more"}),
-        ("notes", {name: _SET[name] for name in ("admin_note", "suspension_message")}),
-        ("running-turns", _SET["running_turns"]),
-    ],
+    "body", [{**_SET, "note": "Once more"}, {"running_turns": _SET["running_turns"]}]
 )
-async def test_what_is_as_it_was_is_neither_saved_nor_recorded(env, pool, route, body):
+async def test_what_is_as_it_was_is_neither_saved_nor_recorded(env, pool, body):
     account = await make_account(
         env.state.services.storage, "owner@example.edu", admission="approved"
     )
@@ -315,11 +312,11 @@ async def test_what_is_as_it_was_is_neither_saved_nor_recorded(env, pool, route,
         version = saved["waitlist"]["version"]
         before = await _audited(pool, account)
         stale = await http.patch(
-            f"{path}/{route}", json={**body, "expected_version": version - 1}, headers=_ADMIN
+            f"{path}/values", json={**body, "expected_version": version - 1}, headers=_ADMIN
         )
         assert stale.status_code == 409
         again = await http.patch(
-            f"{path}/{route}", json={**body, "expected_version": version}, headers=_ADMIN
+            f"{path}/values", json={**body, "expected_version": version}, headers=_ADMIN
         )
         assert (again.status_code, again.json()) == (200, saved)
         assert await _audited(pool, account) == before
@@ -340,37 +337,27 @@ async def test_what_is_as_it_was_is_neither_saved_nor_recorded(env, pool, route,
     ]
 
 
-@pytest.mark.parametrize(
-    ("route", "needed"),
-    [
-        ("values", "Give running_turns, admin_note or suspension_message."),
-        ("notes", "Give admin_note or suspension_message."),
-    ],
-)
-async def test_a_request_without_a_value_says_what_it_takes(env, route, needed):
+async def test_a_request_without_a_value_says_what_it_takes(env):
     account = await make_account(
         env.state.services.storage, "owner@example.edu", admission="approved"
     )
     async with _client(env) as http:
         answer = await http.patch(
-            f"/v1/admin/accounts/{account}/{route}", json={"expected_version": 1}, headers=_ADMIN
+            f"/v1/admin/accounts/{account}/values", json={"expected_version": 1}, headers=_ADMIN
         )
     assert answer.status_code == 422
-    assert answer.json()["detail"]["error"] == {"type": "nothing_to_change", "message": needed}
+    assert answer.json()["detail"]["error"] == {
+        "type": "nothing_to_change",
+        "message": "Give running_turns, admin_note or suspension_message.",
+    }
 
 
-@pytest.mark.parametrize(
-    ("route", "body"),
-    [
-        ("running-turns", {"mode": "unlimited"}),
-        ("values", {"running_turns": {"mode": "unlimited"}, "admin_note": "Known"}),
-    ],
-)
-async def test_only_an_administrator_sets_values(env, pool, route, body):
+async def test_only_an_administrator_sets_values(env, pool):
+    body = {"running_turns": {"mode": "unlimited"}, "admin_note": "Known"}
     storage = env.state.services.storage
     owner = await make_account(storage, "owner@example.edu", admission="approved")
     admin = await make_account(storage, "admin@example.edu", admission="approved", admin=True)
-    path = f"/v1/admin/accounts/{owner}/{route}"
+    path = f"/v1/admin/accounts/{owner}/values"
 
     async def attempt(http: AsyncClient) -> Any:
         record = await storage.local_accounts.get_account(owner)

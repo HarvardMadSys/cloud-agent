@@ -129,6 +129,7 @@ export function ContextDashboard({
     <div ref={trendRef} className="min-w-0 scroll-mt-3">
       <ContextTrend
         jobId={jobId}
+        generatedAt={view.generated_at}
         points={view.requests}
         keys={view.category_keys}
         selected={point?.index ?? null}

@@ -33,6 +33,11 @@ def subscribers(signal: KeyedSignal | OwnerChangeSignal, key: str) -> int:
     return len(signal._waiting.get(key, ()))
 
 
+def owners_remembered(signal: OwnerChangeSignal) -> int:
+    """How many owners' last changes are kept."""
+    return len(signal._changed_at)
+
+
 def running_reads(reads: SharedReads) -> int:
     """How many shared reads are under way."""
     return len(reads._running)

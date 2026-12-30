@@ -11,7 +11,7 @@ from tests.support.configuration import save_settings
 from tests.support.host_pool import enrol
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.host_pool_view import pool_snapshot
+from cloud_agent.application.compute.host_pool_view import pool_snapshot
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent_shared.host_settings import default_values
 
@@ -88,9 +88,7 @@ async def test_a_servers_settings_and_its_turns_at_once_share_a_revision(
         await enrol(host_pool_store, name, hosts, slots_total=2)
     await _from_zero(host_pool_db)
 
-    await hosts.set_runner_host_settings(
-        host="runner-a", changes={"agent_timeout_s": 7200}, **BY_ADMIN
-    )
+    await save_settings(host_pool_store, "server", {"agent_timeout_s": 7200}, target="runner-a")
     await hosts.set_host_slots_desired(host="runner-a", slots=4, **BY_ADMIN)
     await hosts.set_host_slots_desired(host="runner-a", slots=4, **BY_ADMIN)
     await hosts.set_host_slots_desired(host="runner-a", slots=None, **BY_ADMIN)
@@ -121,9 +119,7 @@ async def test_clearing_a_setting_nobody_saved_changes_nothing(
     before = await host_pool_db.fetchval(saved)
 
     await save_settings(host_pool_store, "servers", {"agent_timeout_s": None}, reviewed=0)
-    assert await hosts.set_runner_host_settings(
-        host="runner-a", changes={"agent_timeout_s": None}, **BY_ADMIN
-    )
+    await save_settings(host_pool_store, "server", {"agent_timeout_s": None}, target="runner-a")
 
     assert await host_pool_db.fetchval(saved) == before
     assert (
@@ -180,14 +176,15 @@ async def test_the_compute_defaults_share_a_revision(host_pool_db, host_pool_sto
     again = {**_SETUP, "request": {**_SETUP["request"], "request_id": "second"}}
     changed = {**again, "request": {**again["request"], "slots": 3}}
 
-    assert await repo.set_sign_in_key("key-a", **BY_ADMIN) == 1
-    assert await repo.set_provider_defaults("cloudlab", {"project": "lab"}, **BY_ADMIN) == 2
+    key_a = {"ssh_connection_id": "key-a"}
+    assert await save_settings(host_pool_store, "compute", key_a) == 1
+    assert await save_settings(host_pool_store, "compute", {"cloudlab.project": "lab"}) == 2
     await repo.save_setup_request(_SETUP, **BY_ADMIN)
     # A run with the same values names itself in the saved request, and changes none of them.
     await repo.save_setup_request(again, **BY_ADMIN)
     assert (await repo.provider_defaults("automatic_setup"))["request"]["request_id"] == "second"
     await repo.save_setup_request(changed, **BY_ADMIN)
-    assert await repo.set_sign_in_key("key-a", **BY_ADMIN) == 4
+    assert await save_settings(host_pool_store, "compute", key_a) == 4
     assert await repo.compute_defaults_revision() == 4
 
     records = await _recorded(

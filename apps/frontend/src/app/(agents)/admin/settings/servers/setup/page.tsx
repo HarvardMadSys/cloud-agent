@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 
 import { ListTable, RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
@@ -26,12 +26,10 @@ import { serverSetup, type ServerSetup } from '../../../reads/connections';
 import { serverHref } from '../../../serverName';
 import { Time } from '../../../shared';
 import { useAdminRead } from '../../../useAdminRead';
-import { NEW_SETUP, SERVER_SETUP } from '../addresses';
+import { NEW_SETUP } from '../addresses';
 import { FirstKey } from '../FirstKey';
 import { ENCRYPTION_KEY, SIGNING_KEY } from '../missingKeys';
 import { ServerSettingsPage } from '../ServerSettingsPage';
-import { provideSettingsMove } from '../../moveInSettings';
-import { addressedSetupField } from '../../settingsInForms';
 import { PrepareDialog, signInKey, unfinishedRun } from './PrepareDialog';
 import { RemoveSetup } from './RemoveSetup';
 
@@ -248,44 +246,9 @@ export default function ServerSetupPage() {
   const account = useSignedInAccount();
   const { left, keyless, ready: canPrepare } = nextRun(data, account);
   const [open, setOpen] = useState<'prepare' | ComputeSetup | null>(null);
-  /** The field of the form that a link led to. */
-  const [addressed, setAddressed] = useState<string>();
-  // One that cannot prepare yet says why, and opens nothing later.
-  const openAddressed = useCallback(() => {
-    const field = addressedSetupField();
-    if (!field || !canPrepare) return;
-    setAddressed(field);
-    setOpen('prepare');
-  }, [canPrepare]);
-  const known = useRef(false);
-  useEffect(() => {
-    if (!data || known.current) return;
-    known.current = true;
-    openAddressed();
-  }, [data, openAddressed]);
-  // The console's search leads to a field from this page too.
-  useEffect(
-    () =>
-      provideSettingsMove(
-        (href) => {
-          const { hash } = new URL(href, window.location.href);
-          const { pathname, search } = window.location;
-          if (hash !== window.location.hash)
-            window.history.pushState(null, '', `${pathname}${search}${hash}`);
-          openAddressed();
-        },
-        ({ pathname, hash }) => pathname === SERVER_SETUP && hash !== '',
-      ),
-    [openAddressed],
-  );
-  const close = () => {
-    setOpen(null);
-    setAddressed(undefined);
-  };
+  const close = () => setOpen(null);
   const title = useRef<HTMLHeadingElement>(null);
   const refocus = useRefocus(title, title);
-  // An older control plane does not send them.
-  const releases = data?.setups.some(({ deployment_sha: sha }) => sha) ?? false;
   const columns = useMemo<ListColumn<ComputeSetup>[]>(
     () => [
       {
@@ -298,7 +261,7 @@ export default function ServerSetupPage() {
           </>
         ),
       },
-      ...(releases ? [RELEASE] : []),
+      RELEASE,
       {
         key: 'uses',
         label: 'Used by',
@@ -319,7 +282,7 @@ export default function ServerSetupPage() {
         ),
       },
     ],
-    [releases],
+    [],
   );
 
   return (
@@ -375,7 +338,6 @@ export default function ServerSetupPage() {
         <PrepareDialog
           setup={data}
           again={data.setups.some(({ automatic, ready }) => automatic && ready)}
-          field={addressed}
           onDone={(prepared) => {
             close();
             toast.success(`${prepared} ${prepared === 1 ? 'setup' : 'setups'} prepared`);

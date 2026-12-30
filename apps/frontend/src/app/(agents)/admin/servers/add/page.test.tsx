@@ -59,6 +59,7 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   ...(await original<typeof import('@/lib/api/adminConfiguration')>()),
   getConfiguration: vi.fn(),
   saveApplicationSetting: vi.fn(),
+  saveConfiguration: vi.fn(),
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
@@ -74,7 +75,6 @@ vi.mock('@/lib/api/compute', async (original) => ({
   getComputeServers: vi.fn(),
   getComputeSetups: vi.fn(),
   saveComputeConnection: vi.fn(),
-  setComputeSshKey: vi.fn(),
   validateComputeConnection: vi.fn(),
 }));
 
@@ -126,6 +126,11 @@ const key: ComputeConnection = {
   host_keys: hostKeys(LINE),
 };
 const account = connection('lab', 'cloudlab');
+
+/** The save that makes `id` the key which new servers accept. */
+const choosing = (id: string) => ({
+  documents: [{ document: 'compute', reviewed_revision: 0, changes: { ssh_connection_id: id } }],
+});
 
 /** What the control plane has, which each step of an administrator adds to. */
 let has: {
@@ -186,9 +191,12 @@ beforeEach(() => {
       revision: before.revision + 1,
     });
   });
-  vi.mocked(api.setComputeSshKey).mockImplementation(async (id) => {
-    has.key = id;
-    return { revision: 1, ssh_connection_id: id };
+  vi.mocked(settings.saveApplicationSetting).mockImplementation(async () => {
+    has.encryption = true;
+  });
+  vi.mocked(settings.saveConfiguration).mockImplementation(async ({ documents }) => {
+    has.key = String(documents[0].changes.ssh_connection_id);
+    return { documents: [] };
   });
   // Refuses what the real one does.
   vi.mocked(api.createAutomaticComputeSetup).mockImplementation(async ({ control }) => {
@@ -260,10 +268,6 @@ describe('what a server needs first', () => {
   it('is made here one after another, and then the server can be created', async () => {
     has = { ...has, encryption: false, key: null, setup: false, saved: [] };
     vi.mocked(settings.getConfiguration).mockResolvedValue(REVISION_7);
-    vi.mocked(settings.saveApplicationSetting).mockImplementation(async () => {
-      has.encryption = true;
-      return {} as never;
-    });
     vi.mocked(api.generateComputeSshKey).mockImplementation(async () =>
       keep({
         ...key,
@@ -294,7 +298,7 @@ describe('what a server needs first', () => {
     let dialog = await screen.findByRole('dialog', { name: 'Create an SSH key' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
     const prepare = await screen.findByRole('button', { name: 'Prepare' });
-    expect(api.setComputeSshKey).toHaveBeenCalledExactlyOnceWith('servers');
+    expect(settings.saveConfiguration).toHaveBeenCalledExactlyOnceWith(choosing('servers'));
 
     await waitFor(() => expect(prepare).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Prepare' }));
@@ -356,10 +360,10 @@ describe('what a server needs first', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Use servers' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('It cannot be read');
     expect(create()).toBeDisabled();
-    expect(api.setComputeSshKey).not.toHaveBeenCalled();
+    expect(settings.saveConfiguration).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Use servers' }));
     await waitFor(() => expect(create()).toBeEnabled());
-    expect(api.setComputeSshKey).toHaveBeenCalledExactlyOnceWith('servers');
+    expect(settings.saveConfiguration).toHaveBeenCalledExactlyOnceWith(choosing('servers'));
   });
 
   it('says that a run did not finish, also once the settings changed since', async () => {
@@ -397,7 +401,7 @@ describe('what a server needs first', () => {
         'servers works. New servers use Other key, which was chosen first.',
       ),
     );
-    expect(api.setComputeSshKey).not.toHaveBeenCalled();
+    expect(settings.saveConfiguration).not.toHaveBeenCalled();
     await waitFor(() => expect(settingsShown()).toHaveTextContent('Other key'));
   });
 
@@ -415,7 +419,7 @@ describe('what a server needs first', () => {
     render(<AddServerPage />);
     expect(await screen.findByRole('link', { name: 'Choose a key' })).toHaveAttribute(
       'href',
-      '/admin/settings/servers?from=add-server#compute-setting-ssh-key',
+      '/admin/settings/servers?from=add-server#ssh_connection_id',
     );
   });
 

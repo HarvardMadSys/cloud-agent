@@ -26,7 +26,7 @@ from tests.integration.servers.test_pending_message_queue import (
 )
 from tests.support.host_calls import AnswersCalls, Asked, answers
 
-from cloud_agent.application import send_now as send_now_delivery
+from cloud_agent.application.messages import send_now as send_now_delivery
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared.contract.manager_sessions import GIVE_INPUT
 from cloud_agent_shared.shared_protocol import (
@@ -291,6 +291,12 @@ async def test_a_host_out_of_reach_leaves_it_waiting(api, monkeypatch):
     (message,) = (await api.queue(thread_id))["messages"]
     assert (message["state"], message["revision"]) == ("queued", waiting["revision"] + 3)
     assert "host was unreachable" in message["last_error"]
+
+    # Its owner takes it out of the line to edit: held, but not refused.
+    taken = await api.edit(thread_id, message, state="held")
+    assert taken.status_code == 200, taken.text
+    (message,) = (await api.queue(thread_id))["messages"]
+    assert (message["state"], message["last_error"]) == ("held", None)
 
 
 async def test_send_now_with_nothing_running_is_an_ordinary_send(api, monkeypatch):

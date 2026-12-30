@@ -1,4 +1,5 @@
 import { accountParityZhCN } from './accountParity.zh-CN';
+import { setupRecoveryZhCN } from './setupRecovery.zh-CN';
 import { termsReaderZhCN } from './termsReader.zh-CN';
 import { providerSignInZhCN } from './providerSignIn.zh-CN';
 import { sessionGateZhCN } from './sessionGate.zh-CN';
@@ -96,6 +97,7 @@ import { environmentEditorZhCN } from './environmentEditor.zh-CN';
  */
 export const zhCNCore = {
   ...accountParityZhCN,
+  ...setupRecoveryZhCN,
   ...termsReaderZhCN,
   ...providerSignInZhCN,
   ...sessionGateZhCN,

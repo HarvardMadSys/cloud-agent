@@ -216,9 +216,6 @@ class PostgresGoalRepository:
             ):
                 # Its round is waiting already, and would only be replaced by the same one.
                 return await _read_goal(conn, thread_id)
-            # A finished goal is authorized again under a new identity, or an old report would
-            # look current.
-            reauthorized = current["goal_state"] == "complete"
             # Only the owner starts a paused goal again.
             state = "paused" if current["goal_state"] == "paused" else "active"
             await conn.execute(
@@ -228,7 +225,6 @@ class PostgresGoalRepository:
                 goal.max_rounds,
                 new_goal_id(),
                 state,
-                reauthorized,
                 EDITED_WHILE_PAUSED_DETAIL,
                 # Only an explicit ``null`` lifts the owner's bound.
                 goal.states_max_rounds,

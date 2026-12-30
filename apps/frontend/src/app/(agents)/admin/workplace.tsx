@@ -1,13 +1,10 @@
 import { EMPTY_VALUE } from './console';
 
-/**
- * Where a chat works: in a repository, in a project of several, or in neither. The project is
- * missing from the answers of an API that is older than this page, during a deployment.
- */
+/** Where a chat works: in a repository, in a project of several, or in neither. */
 interface Workplace {
   repo: string | null;
-  project_name?: string | null;
-  project_repositories?: string[];
+  project_name: string | null;
+  project_repositories: string[];
 }
 
 /** The project's name, or the repository's own; the owner is the same for nearly every row. */
@@ -21,7 +18,7 @@ export function workplaceName({ repo, project_name }: Workplace): string {
 /** The repository in full, or the project with its repositories. */
 export function workplaceTitle({ repo, project_name, project_repositories }: Workplace): string {
   if (!project_name) return repo ?? 'Scratch';
-  return `Project ${project_name}: ${(project_repositories ?? []).join(', ')}`;
+  return `Project ${project_name}: ${project_repositories.join(', ')}`;
 }
 
 /** The value of a **Repository** fact. */

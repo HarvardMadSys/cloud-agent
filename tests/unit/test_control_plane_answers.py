@@ -15,13 +15,13 @@ from fastapi.testclient import TestClient
 from cloud_agent.api import environments, hosts, worker
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.errors import typed_error
+from cloud_agent_host.cli_events.normalized_event import NormalizedEvent
 from cloud_agent_host.control_plane_answers import NotTheControlPlane, is_own_refusal
 from cloud_agent_host.control_plane_client import (
     ControlPlane,
     _log_control_failure,
     worker_client,
 )
-from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_host.service import attempt_lease, enrollment
 from cloud_agent_host.service.attempt_lease import Heartbeater, _retry_control_receipt
 

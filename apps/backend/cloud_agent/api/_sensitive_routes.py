@@ -86,7 +86,11 @@ def no_store(response: Response) -> Response:
 
 
 async def never_cached(response: Response) -> None:
-    """Router dependency: keep every answer out of caches. Async, so it takes no pool thread."""
+    """Router dependency: keep every answer out of caches. Async, so it takes no pool thread.
+
+    FastAPI drops what a dependency set on ``response`` for a route that returns a response of
+    its own, so such a route states its policy itself, with :func:`no_store` for instance.
+    """
     no_store(response)
 
 

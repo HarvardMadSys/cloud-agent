@@ -1,4 +1,4 @@
-"""Build user workspace downloads without the workspace's Git metadata."""
+"""Build user workspace downloads without Git metadata and the platform's tool folder."""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ import gzip
 import tarfile
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, BinaryIO, Final
+
+from cloud_agent_host.container.environment_process import TOOLS_ROOT
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -16,14 +18,18 @@ WORKSPACE_DOWNLOAD_COMPRESSION_LEVEL: Final = 1
 
 _CHANGED_PAX_HEADERS: Final = frozenset({"linkpath", "size"})
 
+#: The tool folder as Docker names it in the archive, which has no leading slash.
+_TOOLS: Final = PurePosixPath(TOOLS_ROOT).relative_to("/")
+
 
 def write_workspace_download(source: BinaryIO, destination: BinaryIO) -> None:
-    """Filter a completed Docker tar into a gzipped tar without its ``.git`` entries.
+    """Filter a completed Docker tar into a gzipped tar without what is not the user's.
 
-    ``source`` is seekable: a file with another name in ``.git`` has its content there.
+    That is every ``.git`` and the platform's own tool folder. ``source`` is seekable: a file with
+    another name in one of them, such as a package linked from a cache, has its content there.
     """
     start = source.tell()
-    in_git: dict[str, tarfile.TarInfo] | None = None
+    left_out: dict[str, tarfile.TarInfo] | None = None
     written: dict[str, str] = {}
     with (
         gzip.GzipFile(
@@ -37,13 +43,13 @@ def write_workspace_download(source: BinaryIO, destination: BinaryIO) -> None:
     ):
         for entry in _entries(original):
             archive.members.clear()  # type: ignore[attr-defined]
-            if _is_git_data(entry.name):
+            if _is_left_out(entry.name):
                 continue
             content = entry
-            if _links_into_git(entry):
-                if in_git is None:
-                    in_git = _linked_git_entries(source, start)
-                content = in_git[entry.linkname]
+            if _links_to_left_out(entry):
+                if left_out is None:
+                    left_out = _linked_left_out_entries(source, start)
+                content = left_out[entry.linkname]
                 _stand_alone(entry, content, written)
             if entry.isfile():
                 data = original.extractfile(content)
@@ -65,20 +71,21 @@ def _entries(archive: tarfile.TarFile) -> Iterator[tarfile.TarInfo]:
         yield entry
 
 
-def _is_git_data(name: str) -> bool:
-    return ".git" in PurePosixPath(name).parts
+def _is_left_out(name: str) -> bool:
+    path = PurePosixPath(name)
+    return ".git" in path.parts or path.is_relative_to(_TOOLS)
 
 
-def _links_into_git(entry: tarfile.TarInfo) -> bool:
-    """Whether a file's other name, where Docker put its content, is in ``.git``."""
-    return entry.islnk() and not _is_git_data(entry.name) and _is_git_data(entry.linkname)
+def _links_to_left_out(entry: tarfile.TarInfo) -> bool:
+    """Whether a file's other name, where Docker put its content, is left out."""
+    return entry.islnk() and not _is_left_out(entry.name) and _is_left_out(entry.linkname)
 
 
-def _linked_git_entries(source: BinaryIO, start: int) -> dict[str, tarfile.TarInfo]:
-    """The entries in ``.git`` that names outside it link to. Reads the headers twice."""
+def _linked_left_out_entries(source: BinaryIO, start: int) -> dict[str, tarfile.TarInfo]:
+    """The entries left out that names in the download link to. Reads the headers twice."""
     source.seek(start)
     with tarfile.open(fileobj=source, mode="r:") as original:
-        wanted = {entry.linkname for entry in _entries(original) if _links_into_git(entry)}
+        wanted = {entry.linkname for entry in _entries(original) if _links_to_left_out(entry)}
     source.seek(start)
     with tarfile.open(fileobj=source, mode="r:") as original:
         found = {
@@ -92,7 +99,7 @@ def _linked_git_entries(source: BinaryIO, start: int) -> dict[str, tarfile.TarIn
 
 
 def _stand_alone(entry: tarfile.TarInfo, content: tarfile.TarInfo, written: dict[str, str]) -> None:
-    """Make a link into ``.git`` the file itself, or a link to the first such name of it."""
+    """Make a link to an entry left out the file itself, or a link to the first such name of it."""
     # The long forms that the original header had of what changes here.
     entry.pax_headers = {
         name: value for name, value in entry.pax_headers.items() if name not in _CHANGED_PAX_HEADERS

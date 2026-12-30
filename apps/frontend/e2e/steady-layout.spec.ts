@@ -1,5 +1,13 @@
 import { type Page } from '@playwright/test';
-import { box, configure, emitRecords, noUnknownCalls, outlineGone, overlaps } from './fixture';
+import {
+  box,
+  configure,
+  emitRecords,
+  messageBox,
+  noUnknownCalls,
+  outlineGone,
+  overlaps,
+} from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 import { answer, attempt, call, happened, opens, text } from './turns';
@@ -420,3 +428,27 @@ test.describe('in a 1046x685 window', () => {
     expect((await box(queue)).y).toBeGreaterThanOrEqual(field.y + field.height);
   });
 });
+
+for (const { width, height } of [
+  { width: 1440, height: 900 },
+  { width: 390, height: 664 },
+]) {
+  test(`what stands over a conversation leaves the message box in a ${width}x${height} window`, async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await configure(request, steps(30));
+    await page.route('**/api/v1/agent/jobs/source/thread?*', async (route) => {
+      const thread = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...thread, next_cursor: 'older' } });
+    });
+    await open(page);
+    await expect(page.getByRole('button', { name: 'Load older history' })).toBeVisible();
+    await outlineGone(page);
+    const main = page.locator('#agents-workspace');
+    expect(await main.evaluate((node) => node.scrollHeight - node.clientHeight)).toBe(0);
+    const { y, height: tall } = await box(messageBox(page));
+    expect(y + tall).toBeLessThanOrEqual(height);
+  });
+}

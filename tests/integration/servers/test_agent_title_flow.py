@@ -15,10 +15,12 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
-from tests.support.event_uploads import event_json
 
-from cloud_agent.application.sandbox_incidents import BROWSER_NOTE
+from cloud_agent.application.workspace.sandbox_incidents import BROWSER_NOTE
+from cloud_agent_host.cli_events.stream_redaction import Row
 from cloud_agent_host.runtimes.claude.adapter import ClaudeCodeRuntime
+from cloud_agent_host.turn.turn_stream import _agents_news
+from cloud_agent_host.turn_log import TurnLog
 
 if TYPE_CHECKING:
     from tests.integration.servers.test_pending_message_queue import Api
@@ -33,24 +35,21 @@ _RENAME = "/rename Rattle language examples"
 
 
 async def _report_cli_lines(api: Api, turn: dict[str, Any], lines: list[str]) -> None:
-    """Upload the CLI's lines as the host does: through the adapter, then the batch route."""
-    runtime = ClaudeCodeRuntime()
-    events = [event for event in map(runtime.parse_event, lines) if event is not None]
-    first_seq = turn.get("event_seq", 0) + 1
-    body = b",".join(
-        event_json(event.event_type, event.payload, seq)
-        for seq, event in enumerate(events, start=first_seq)
-    )
-    turn["event_seq"] = first_seq + len(events) - 1
-    upload = await api.client.post(
-        f"/v1/agent/worker/jobs/{turn['job_id']}/events:batch",
-        content=b'{"events":[' + body + b"]}",
-        headers={
-            "Authorization": f"Bearer {turn['worker_token']}",
-            "Content-Type": "application/json",
-        },
-    )
-    assert upload.status_code == 201, upload.text
+    """Upload the CLI's lines as the host does: through the adapter, one upload for each event."""
+    for event in filter(None, map(ClaudeCodeRuntime().parse_event, lines)):
+        turn["uploads"] = turn.get("uploads", 0) + 1
+        log = turn.setdefault("log", TurnLog("claude-code"))
+        records = log.event(Row(event.event_type, event.payload, event.occurred_at))
+        upload = await api.client.post(
+            f"/v1/agent/worker/jobs/{turn['job_id']}/records",
+            json={
+                "number": turn["uploads"],
+                "records": [json.loads(record) for record in records],
+                "turn": _agents_news(event) or {},
+            },
+            headers={"Authorization": f"Bearer {turn['worker_token']}"},
+        )
+        assert upload.status_code == 201, upload.text
 
 
 async def _title(api: Api, job_id: str) -> tuple[str, str]:
@@ -69,7 +68,7 @@ async def test_a_rename_in_a_later_turn_names_the_conversation_until_its_owner_d
 
     sent = await api.send(job["thread_id"], _RENAME)
     assert sent.status_code == 201, sent.text
-    second = await api.start(sent.json()["job"])
+    second = await api.start(sent.json()["job"], writes_records=True)
     assert second["task_prompt"] == _RENAME
     rename_turn = _RENAME_TURN.read_text().splitlines()
     await _report_cli_lines(api, second, rename_turn)
