@@ -26,7 +26,7 @@ import type {
   TurnResourceSummaryApi,
   TurnStorageIoResourcesApi,
 } from '@/lib/api/adminRuns';
-import { formatDuration, trim, formatBinaryBytes } from '@/lib/metricFormat';
+import { formatDuration, trim, formatBinaryBytes, wholeDuration } from '@/lib/metricFormat';
 
 import { number } from '../shared';
 
@@ -298,7 +298,7 @@ function completenessLabel(completeness: ResourceCompleteness): string {
  * turn and a truncated measurement.
  */
 export function interruptedSentence(observedThroughMs: number | null): string {
-  const reached = formatDuration(observedThroughMs);
+  const reached = wholeDuration(observedThroughMs);
   if (reached === null) {
     return 'Collection was interrupted before the turn ended; the cut-off is not reported, and this is not the turn\u2019s total.';
   }
@@ -307,7 +307,7 @@ export function interruptedSentence(observedThroughMs: number | null): string {
 
 /** The sentence a still-running collection must always be read with. */
 export function collectingSentence(observedThroughMs: number | null): string {
-  const reached = formatDuration(observedThroughMs);
+  const reached = wholeDuration(observedThroughMs);
   if (reached === null) {
     return 'Collection is still running, so these numbers are a snapshot, not the turn\u2019s total.';
   }

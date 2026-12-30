@@ -5,7 +5,7 @@
 
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useT } from '@/components/providers';
-import { formatDuration } from '@/lib/metricFormat';
+import { Duration } from '@/components/ui/Duration';
 import type { CallGroup } from './callGroups';
 import { failedCount, sectionDuration } from './planSections';
 import { TOOL_INK } from '@/design/colors/trajectory';
@@ -29,7 +29,6 @@ export function CallGroupHeader({
   const t = useT();
   const [first] = group.steps;
   const failed = failedCount(group);
-  const duration = formatDuration(sectionDuration(group));
   return (
     <div className={range === 'outside' ? 'opacity-25' : undefined}>
       <button
@@ -57,7 +56,7 @@ export function CallGroupHeader({
             {t('trajectory.section.failed', { count: failed })}
           </span>
         ) : null}
-        {duration ? <span className="shrink-0 tabular-nums text-muted">{duration}</span> : null}
+        <Duration whole ms={sectionDuration(group)} className="shrink-0 tabular-nums text-muted" />
       </button>
     </div>
   );

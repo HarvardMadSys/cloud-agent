@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from cloud_agent.domain.github_app_key import is_app_key
 from cloud_agent.domain.source_control import (
     github_api_url_is_usable,
     github_install_url_is_usable,
@@ -59,6 +60,7 @@ PAGE = SettingsPage(
                     secret=True,
                     env="AGENT_GITHUB_APP_PRIVATE_KEY",
                     mounted_env="AGENT_GITHUB_APP_PRIVATE_KEY_PATH",
+                    mounted_check=is_app_key,
                     # What it signs is sent there, and is as good as the App's own sign-in.
                     sent_to=("github_api_url",),
                     description=(

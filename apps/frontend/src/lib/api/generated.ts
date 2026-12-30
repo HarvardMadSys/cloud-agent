@@ -2578,6 +2578,7 @@ export interface ApiSchemas {
     check_interval_seconds: number | null;
     connection_id: string | null;
     created_at: string | null;
+    creation: ApiSchemas['ComputeCreation'] | null;
     desired_state: 'present' | 'absent';
     expiration_known: boolean;
     expires_at: string | null;
@@ -2692,6 +2693,15 @@ export interface ApiSchemas {
   /** One account or SSH key, as saved or checked. */
   ComputeConnectionResponse: {
     connection: ApiSchemas['ComputeConnection'];
+  };
+  /** The operation that adds a server, until it succeeds or the server's release is asked for. */
+  ComputeCreation: {
+    blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
+    can_retry: boolean;
+    id: string;
+    kind: 'acquire' | 'import';
+    message: string;
+    state: 'pending' | 'running' | 'waiting' | 'blocked' | 'succeeded' | 'failed' | 'unknown' | 'cancelled';
   };
   /** The server setup saved by hand. */
   ComputeDeploymentProfileResponse: {
@@ -2850,7 +2860,13 @@ export interface ApiSchemas {
   ComputeServerCheckResponse: {
     check: ApiSchemas['ComputeServerCheck'];
   };
-  /** A runner Host, and whether it takes new work. */
+  /**
+   * A runner Host, and whether it takes new work.
+   *
+   * ``running_sandboxes`` and ``stopped_sandboxes`` count what the Sandboxes page lists under each.
+   * ``retained_groups`` counts every sandbox that a release has to settle, also one that never
+   * started.
+   */
   ComputeServerHost: {
     allocation_id: string | null;
     allows_claims: boolean;
@@ -2862,11 +2878,13 @@ export interface ApiSchemas {
     physical_host: string | null;
     removal_pending: boolean;
     retained_groups: number;
+    running_sandboxes: number;
     sandbox_manager_url: string | null;
     slots_desired: number | null;
     slots_total: number | null;
     slots_used: number;
     status: string;
+    stopped_sandboxes: number;
   };
   /** Every server and Host, read from one database snapshot. */
   ComputeServerSnapshot: {
@@ -3270,6 +3288,13 @@ export interface ApiSchemas {
     /** The object's key, under the archive prefix. */
     key: string;
     version_id?: string | null;
+  };
+  /** What the deployment itself has for a setting, outside of the saved settings. */
+  DeploymentValue: {
+    /** Where it is set, and how to use another one. */
+    source: string;
+    /** The value, or of a secret where it is. */
+    value: string;
   };
   /**
    * Where to list model ids, with which key: the form's, before anything is saved.
@@ -5897,6 +5922,8 @@ export interface ApiSchemas {
   SettingState: {
     /** Of a secret, whether it is set. */
     configured?: boolean | null;
+    /** What is used while nothing is saved, where that is not value. */
+    deployment?: ApiSchemas['DeploymentValue'] | null;
     /** Why the stored value cannot be used; value is then the default. */
     problem?: string | null;
     /** Why it cannot be changed now. */

@@ -45,7 +45,7 @@ import type { ComputeSettingsProps } from './ComputeSettings';
 import { GitHubAppRow } from './GitHubAppRow';
 import { IssuerConsequence } from './IssuerChangeImpact';
 import { ListChips } from './ListChips';
-import { LastSaved } from './RecentChanges';
+import { LastSaved } from './LastSaved';
 import { SettingHistoryProvider } from './SettingHistoryProvider';
 import { found, foundInWords, SettingResults } from './SettingResults';
 import type { Found } from './searchSettings';
@@ -63,6 +63,7 @@ import {
 } from './subjects';
 import { useTests } from './TestButtons';
 import { useConfiguration, type ConfigurationState } from './useConfiguration';
+import { provideValuesOnScreen } from './valuesOnScreen';
 import { useFindShortcut, useSearch } from './useSearch';
 import { useServerChoices } from './useServerChoices';
 
@@ -686,6 +687,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   const { configuration, catalogue, editor, failed } = settings;
   unsaved.current = [...editor.unsaved, ...editor.leftOut].map(({ field }) => field.label);
   useSettingsRevision(configuration?.documents.application?.revision);
+  useEffect(() => provideValuesOnScreen(editor.valueOf), [editor.valueOf]);
 
   const setupRead = useAdminSetupRead();
   const left = setupLeft(setupRead.setup);
@@ -720,7 +722,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
             unsaved={unsavedIn(settings)}
           />
           <div className="min-w-0">
-            <SettingHistoryProvider settings={settings} onDenied={denied}>
+            <SettingHistoryProvider settings={settings} servers={servers} onDenied={denied}>
               {searching || !current ? (
                 <Overview
                   search={search}

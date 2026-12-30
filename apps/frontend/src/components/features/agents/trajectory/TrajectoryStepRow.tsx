@@ -6,8 +6,8 @@ import { useT } from '@/components/providers';
 import { LiveDot } from '@/components/ui/LiveDot';
 import { Button } from '@/components/ui/Button';
 import { ACTOR_INK, SUBAGENT_INK, TOOL_INK } from '@/design/colors/trajectory';
-import { formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
+import { durationTip, formatDuration } from '@/lib/metricFormat';
 import { ToolCallRowText } from '../conversation/ToolCallReadingView';
 import { ActivityTimer } from '../conversation/LiveAgentStatus';
 import { InlineCode } from './inlineCode';
@@ -61,7 +61,7 @@ function StepDuration({ step, inspectorOpen }: { step: TrajectoryStep; inspector
   if (durationMs === null) return null;
   const title = t(clock === 'exact' ? 'stepDetails.duration' : 'stepDetails.callToResult');
   return (
-    <span data-step-duration title={title} className={className}>
+    <span data-step-duration title={durationTip(durationMs, title)} className={className}>
       {formatDuration(durationMs)}
     </span>
   );
