@@ -343,9 +343,9 @@ def test_every_setting_is_read_outside_its_declaration() -> None:
         and not setting.key.startswith(COMPLETED_KEYS)
     ]
     for name in GROUPS_BY_CONSTANTS:
-        paths = [
-            BACKEND / "cloud_agent" / layer / f"{name}.py" for layer in ("domain", "application")
-        ]
+        control = BACKEND / "cloud_agent"
+        flow = next((control / "application").rglob(f"{name}.py"))
+        paths = [control / "domain" / f"{name}.py", flow]
         used = Counter(re.findall(r"\bKEY_\w+", "".join(path.read_text("utf-8") for path in paths)))
         # Its value and its declaration are two uses.
         unread += [f"{name}.{key}" for key, times in used.items() if times <= 2]

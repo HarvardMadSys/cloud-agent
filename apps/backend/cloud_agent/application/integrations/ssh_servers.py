@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     from cloud_agent.domain.ssh_servers import CheckError
     from cloud_agent.storage.assembly import Storage
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.ssh_servers")
 
 SSH_SERVER_KEY_DOMAIN = b"hybridinference/ssh-server-key/v1"
 _CONNECT_TIMEOUT_S = 10
