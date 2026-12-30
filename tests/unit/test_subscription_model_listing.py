@@ -11,8 +11,8 @@ import pytest
 from tests.unit.test_live_sessions import _live, _LiveProcess, _turn_lines
 
 from cloud_agent_host.cli_connection import SubscriptionBaseUrl
+from cloud_agent_host.cli_events.normalized_event import LIFECYCLE
 from cloud_agent_host.drivers import TURN_STARTED, TurnInput
-from cloud_agent_host.normalized_event import LIFECYCLE
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime
 from cloud_agent_host.runtimes.acp.session import _offered_models
 from cloud_agent_host.runtimes.live import driver_for

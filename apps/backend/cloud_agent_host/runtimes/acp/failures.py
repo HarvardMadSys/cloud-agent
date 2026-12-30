@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from cloud_agent_host.error_pages import page_title, without_page
+from cloud_agent_host.cli_events.error_pages import page_title, without_page
 
 #: The JSON-RPC error ACP answers a session request with when nobody is signed in.
 AUTH_REQUIRED_CODE = -32000

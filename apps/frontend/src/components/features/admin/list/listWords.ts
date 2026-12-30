@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { ListTimeWords } from './listTime';
+import type { ListTimeWords } from '../dates';
 
 /**
  * What a list says by itself. The console is in English, so these are, and a page in the

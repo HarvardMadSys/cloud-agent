@@ -17,9 +17,8 @@ import re
 from typing import Any
 
 from cloud_agent_host.bounded_output import HeldOutput
-from cloud_agent_host.driver_errors import UnreadableLine
-from cloud_agent_host.normalized_event import content_text
-from cloud_agent_host.unreadable_fields import (
+from cloud_agent_host.cli_events.normalized_event import content_text
+from cloud_agent_host.cli_events.unreadable_fields import (
     OPTIONAL_FLAG,
     OPTIONAL_LIST,
     OPTIONAL_OBJECT,
@@ -28,6 +27,7 @@ from cloud_agent_host.unreadable_fields import (
     unreadable,
     unreadable_text,
 )
+from cloud_agent_host.driver_errors import UnreadableLine
 from cloud_agent_shared.event_payloads import parsed_cli_line
 
 #: The tasks that do an agent's work, which the turn waits for: a background agent and a

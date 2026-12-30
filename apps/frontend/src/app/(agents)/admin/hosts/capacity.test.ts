@@ -15,7 +15,6 @@ import {
   formatStoragePair,
   formatStorageSize,
   formatUtcAxisTick,
-  formatUtcTimestamp,
   groupCapacityFacts,
   lastExpiryMs,
   liveAgeSeconds,
@@ -596,18 +595,10 @@ describe('ages advance monotonically', () => {
   });
 });
 
-describe('UTC time', () => {
-  it('formats an instant the same way whichever offset spelling arrived', () => {
-    expect(formatUtcTimestamp('2026-09-11T12:34:56Z')).toBe('2026-09-11 12:34 UTC');
-    expect(formatUtcTimestamp('2026-09-11T12:34:56+00:00')).toBe('2026-09-11 12:34 UTC');
-    expect(formatUtcTimestamp('2026-09-11T12:34:56.123456Z')).toBe('2026-09-11 12:34 UTC');
-    expect(formatUtcTimestamp(null)).toBe('');
-    expect(formatUtcTimestamp('not a time')).toBe('');
-  });
-
+describe('the time under a chart', () => {
   it('keeps the date off an hour-long axis and on the longer ones', () => {
     expect(formatUtcAxisTick(AT(4), '1h')).toBe('12:04');
-    expect(formatUtcAxisTick(AT(4), '6h')).toBe('09-11 12:04');
-    expect(formatUtcAxisTick(AT(4), '24h')).toBe('09-11 12:04');
+    expect(formatUtcAxisTick(AT(4), '6h')).toBe('11 Sep, 12:04');
+    expect(formatUtcAxisTick(AT(4), '24h')).toBe('11 Sep, 12:04');
   });
 });

@@ -1308,6 +1308,16 @@ msgid "Agent CLI versions downloaded on demand and their checks"
 msgstr "按需下载的 Agent CLI 版本及其检查"
 
 #: ../developer/code-structure.md
+msgid "`cli_events/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"What a CLI writes and the events it becomes: streamed text merged and "
+"masked, model requests counted, unreadable output reported"
+msgstr "CLI 写出的内容以及它转成的事件：合并并脱敏流式文本、统计模型请求、报告无法读取的输出"
+
+#: ../developer/code-structure.md
 msgid "`launch/`, `runtimes/`, `manager_api/`"
 msgstr ""
 
@@ -1343,17 +1353,14 @@ msgid "Own"
 msgstr "负责的内容"
 
 #: ../developer/code-structure.md
-msgid ""
-"`drivers`, `driver_errors`, `harness_event`, `normalized_event`, "
-"`reply_preview`, `unreadable_fields`, `line_guard`, `cli_connection`, "
-"`native_process_input`"
+msgid "`drivers`, `driver_errors`, `cli_connection`, `native_process_input`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"The Driver, Session and Turn contract, its errors and stream items, the "
-"events they become, what a CLI is connected to, and its stdin"
-msgstr "Driver、Session 和 Turn 契约，它的错误和流条目，流条目转成的事件，CLI 连接的模型和 MCP 服务器，以及 CLI 的 stdin"
+"The Driver, Session and Turn contract, its errors, what a CLI is "
+"connected to, and its stdin"
+msgstr "Driver、Session 和 Turn 契约，它的错误，CLI 连接的模型和 MCP 服务器，以及 CLI 的 stdin"
 
 #: ../developer/code-structure.md
 msgid "`launch_record`, `session_lifecycle`"
@@ -1390,14 +1397,6 @@ msgid ""
 "The runner's client for the Sandbox Manager, and the manager's answer "
 "when it declines a call"
 msgstr "runner 访问 Sandbox Manager 的客户端，以及 Sandbox Manager 拒绝调用时的应答"
-
-#: ../developer/code-structure.md
-msgid "`request_meter`"
-msgstr ""
-
-#: ../developer/code-structure.md
-msgid "A member's model requests, as its loopback service reports them"
-msgstr "成员的模型请求，由它的回环服务报告"
 
 #: ../developer/code-structure.md
 msgid "`subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access`"
@@ -1477,16 +1476,13 @@ msgstr "Sandbox Manager 的每个后台循环上次成功的时间，以及循�
 
 #: ../developer/code-structure.md
 msgid ""
-"`stream_deltas`, `stream_redaction`, `bounded_output`, "
-"`shortened_record`, `error_pages`, `guest_json`, `atomic_file`, "
+"`bounded_output`, `shortened_record`, `guest_json`, `atomic_file`, "
 "`logging_utils`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid ""
-"Merging and masking streamed text, bounded reads of what a sandbox "
-"writes, durable files and logging"
-msgstr "流式文本的合并与脱敏、对沙箱写出内容的有界读取、持久文件和日志"
+msgid "Bounded reads of what a sandbox writes, durable files and logging"
+msgstr "对沙箱写出内容的有界读取、持久文件和日志"
 
 #: ../developer/code-structure.md:158
 msgid "`sandbox_manager.py` builds the Sandbox Manager's app: it starts and stops the app's dependencies in order, and binds the route classes in `manager_api/` to one shared `ManagerContext`. The app checks the host's token before any route's own dependencies, so a route added later is refused without it. Routes run blocking work through `ManagerContext.endpoint_calls`, which shutdown seals and drains before it stops anything else. A call to the shared supervisor goes through `ManagerContext.supervisor_call`, which answers 503 until the archive policy arrives and turns the failures its route names into HTTP answers."
@@ -1594,8 +1590,8 @@ msgid ""
 msgstr "`source_preparation.py` 在沙箱之外，对对话的源代码做可信的 Git 操作。"
 
 #: ../developer/code-structure.md
-msgid "`claimed_job.py` defines claim payloads and lease errors. `control_plane_client.py` owns attempt-scoped worker HTTP calls, their deadlines and what is sent again. `stream_redaction.py` masks the pieces of a streamed text together, so a secret split across two of them is stored in neither. `turn_log.py` then reads what is told of the turn as records, by the rules in `cloud_agent_shared/trajectory/events/`, and the ordered sender in `ordered_sender.py` uploads them in batches."
-msgstr "`claimed_job.py` 定义认领载荷和租约错误。`control_plane_client.py` 负责 attempt 范围的 worker HTTP 调用、它们的超时和重新发送。`stream_redaction.py` 把一段流式文本的各个片段放在一起脱敏，因此被拆到两个片段中的机密，哪个片段都不会存下它。随后 `turn_log.py` 按 `cloud_agent_shared/trajectory/events/` 中的规则，把关于这一轮的各项内容读成记录（record），由 `ordered_sender.py` 中的有序发送器分批上传。"
+msgid "`claimed_job.py` defines claim payloads and lease errors. `control_plane_client.py` owns attempt-scoped worker HTTP calls, their deadlines and what is sent again. `cli_events/stream_redaction.py` masks the pieces of a streamed text together, so a secret split across two of them is stored in neither. `turn_log.py` then reads what is told of the turn as records, by the rules in `cloud_agent_shared/trajectory/events/`, and the ordered sender in `ordered_sender.py` uploads them in batches."
+msgstr "`claimed_job.py` 定义认领载荷和租约错误。`control_plane_client.py` 负责 attempt 范围的 worker HTTP 调用、它们的超时和重新发送。`cli_events/stream_redaction.py` 把一段流式文本的各个片段放在一起脱敏，因此被拆到两个片段中的机密，哪个片段都不会存下它。随后 `turn_log.py` 按 `cloud_agent_shared/trajectory/events/` 中的规则，把关于这一轮的各项内容读成记录（record），由 `ordered_sender.py` 中的有序发送器分批上传。"
 
 #: ../developer/code-structure.md:186
 msgid "Containers and the group lifecycle"
