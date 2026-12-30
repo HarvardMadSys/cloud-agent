@@ -164,9 +164,7 @@ async def _pool_member(db, store, hosts) -> CloudLabAutoscaler:
         "DELETE FROM agent_host_admission_holds",
     ):
         await db.execute(statement)
-    return CloudLabAutoscaler(
-        repository=store.compute_resources, store=store, expected_deployment_sha=""
-    )
+    return CloudLabAutoscaler(store=store, expected_deployment_sha="")
 
 
 async def _reconcile(db, controller: CloudLabAutoscaler) -> None:

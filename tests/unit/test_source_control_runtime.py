@@ -687,7 +687,6 @@ async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
         assert isinstance(runtime, SourceControlRuntime)
         assert app.state.services.compute_commands is compute_commands
         compute_builder.assert_called_once_with(
-            repository=app.state.services.storage.compute_resources,
             store=app.state.services.storage,
             http=app.state.services.http,
         )

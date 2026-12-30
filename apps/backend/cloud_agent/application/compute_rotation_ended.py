@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from cloud_agent.application.compute_rotation import ComputeRotation
-    from cloud_agent.ports.compute_resources import ComputeSchedulingSnapshot
+    from cloud_agent.domain.compute_scheduling import ComputeSchedulingSnapshot
 
 ENDED = {"terminated", "absent"}
 #: Said of a blocked move that still holds its Host, or keeps the last copy of an ended server.
@@ -232,7 +232,7 @@ class EndedSource:
                 _copy_started(acquire)
                 and not has_left(await self.steps.allocation(current["id"]))
                 and not await source_holds_files(
-                    self.rotation.repository, self.rotation.bootstrap, operation, allocation
+                    self.rotation.store, self.rotation.bootstrap, operation, allocation
                 )
             ):
                 await self.rotation._block(
@@ -358,7 +358,7 @@ class EndedSource:
         copy that would delete on the replacement what the old server lacks.
         """
         missing = await missing_containers(
-            self.rotation.repository, self.rotation.bootstrap, operation, source
+            self.rotation.store, self.rotation.bootstrap, operation, source
         )
         if missing == set():
             return False
@@ -469,7 +469,7 @@ class EndedSource:
             return False
         self._asked[operation["id"]] = now()
         if not await source_holds_files(
-            self.rotation.repository,
+            self.rotation.store,
             self.rotation.bootstrap,
             operation,
             await self.steps.allocation(operation["allocation_id"]),

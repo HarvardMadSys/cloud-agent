@@ -84,7 +84,7 @@ class Lease:
     def restart_worker(self, hosts) -> None:
         reconciler = ComputeReconciler(
             commands=self.r.commands,
-            store=partial_storage(host_pool=hosts),
+            store=partial_storage(compute_resources=self.r.repo, host_pool=hosts),
             bootstrap=self.r.bootstrap,
         )
         self.r.worker = ComputeResourceWorker(reconciler, autoscaler=AsyncMock())

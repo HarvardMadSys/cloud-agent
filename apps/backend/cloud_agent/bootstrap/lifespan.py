@@ -271,9 +271,7 @@ def _main_process(
     from cloud_agent.workers.profiling_control import ProfilingPolicyWorker
 
     storage = listener.storage
-    compute_commands, compute_worker = build_compute_runtime(
-        repository=storage.compute_resources, store=storage, http=listener.http
-    )
+    compute_commands, compute_worker = build_compute_runtime(store=storage, http=listener.http)
     services = MainServices(
         **vars(listener),
         mcp_catalog=McpCatalog(storage.mcp_catalog, listener.http),
