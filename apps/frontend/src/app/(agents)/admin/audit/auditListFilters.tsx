@@ -111,7 +111,7 @@ function periodFilter(filters: AuditFilters, change: Change): ListFilter {
   };
 }
 
-type LinkedName = ReturnType<typeof useLinkedName>;
+export type LinkedName = ReturnType<typeof useLinkedName>;
 
 /** The name of the account that a link opened: the newest row about it has the trail's own. */
 export function useLinkedAccount(
@@ -144,16 +144,25 @@ function scopeFilter(
   return [linkFilter({ key: 'scope', label: 'Only about', applied, onRemove })];
 }
 
+/** The setting whose changes a link opened. */
+function settingFilter({ name, pending }: LinkedName, change: Change): ListFilter[] {
+  if (name === null) return [];
+  const onRemove = () => change({ setting: null });
+  return [linkFilter({ key: 'setting', label: 'Setting', applied: name, pending, onRemove })];
+}
+
 /** What the log can be held to besides its search and its views, in the order of the panel. */
 export function auditListFilters(
   filters: AuditFilters,
-  account: LinkedName,
+  /** What a link holds the log to, by the names of the rest of the console. */
+  { account, setting }: { account: LinkedName; setting: LinkedName },
   change: Change,
 ): ListFilter[] {
   const { category, action } = filters;
   const other = OTHER_KINDS.find((kind) => kind.key === category);
   return [
     ...scopeFilter(filters, account, change),
+    ...settingFilter(setting, change),
     choiceFilter({
       key: 'kind',
       label: 'Kind',

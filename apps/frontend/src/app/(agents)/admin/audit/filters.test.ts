@@ -36,6 +36,7 @@ describe('Audit log filters in the address bar', () => {
       to: '2026-12-02',
       user: 'acct-7',
       object: { type: 'sandbox', id: 'asbx_1' },
+      setting: null,
       entry: null,
     });
     expect(queryFromAuditFilters(filters)).toBe(query);
@@ -48,6 +49,33 @@ describe('Audit log filters in the address bar', () => {
         `category=nope&actors=some&from=yesterday&to=2026-13-45&target_type=host&q=${'x'.repeat(250)}`,
       ),
     ).toEqual({ ...NO_FILTERS, q: 'x'.repeat(200) });
+  });
+
+  it.each([
+    ['of the deployment', 'document=application&setting=turns.max_running_per_user', {}],
+    [
+      'on one server',
+      'document=server&setting=sandbox_memory_mib&host=runner-a',
+      { host: 'runner-a' },
+    ],
+    ['of a lease', 'document=lease&setting=duration&allocation_id=a-1', { allocation_id: 'a-1' }],
+  ])('holds the log to one setting %s', (_which, query, owner) => {
+    const [document, key] = [...new URLSearchParams(query).values()];
+    const filters = auditFiltersFromQuery(query);
+    expect(filters.setting).toEqual({ document, key, ...owner });
+    expect(queryFromAuditFilters(filters)).toBe(query);
+    expect(isFiltered(filters)).toBe(true);
+    expect(auditQuery(filters).setting).toEqual({ document, key, ...owner });
+  });
+
+  it('does not hold it to a setting that the address names in part', () => {
+    for (const query of [
+      'setting=turns.max_running_per_user',
+      'document=application',
+      'document=server&setting=sandbox_memory_mib',
+      'document=lease&setting=duration&host=runner-a',
+    ])
+      expect(auditFiltersFromQuery(query)).toEqual(NO_FILTERS);
   });
 
   it('counts any narrowing as filtered, but not Automation', () => {
@@ -66,7 +94,10 @@ describe('Audit log filters in the address bar', () => {
     const narrowed = { ...linked, q: 'stop', category: 'sandboxes' as const, entry: 7 };
     expect(clearedFilters(narrowed)).toEqual(linked);
     expect(canClear(narrowed)).toBe(true);
-    for (const held of [linked, { ...NO_FILTERS, user: 'acct-7' }, NO_FILTERS]) {
+    const setting = { document: 'server', key: 'sandbox_memory_mib', host: 'runner-a' };
+    const ofSetting = { ...NO_FILTERS, setting, everyone: true };
+    expect(clearedFilters({ ...ofSetting, actor: 'juncheng', period: '7d' })).toEqual(ofSetting);
+    for (const held of [linked, { ...NO_FILTERS, user: 'acct-7' }, ofSetting, NO_FILTERS]) {
       expect(clearedFilters(held)).toEqual(held);
       expect(canClear(held)).toBe(false);
     }
@@ -143,6 +174,7 @@ describe('what the server is asked for', () => {
       actors: 'people',
       user: null,
       target: null,
+      setting: null,
       action: null,
       actor: null,
       targetText: null,

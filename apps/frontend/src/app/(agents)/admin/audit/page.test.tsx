@@ -111,6 +111,7 @@ const FIRST = {
   actors: 'people',
   user: null,
   target: null,
+  setting: null,
   action: null,
   actor: null,
   targetText: null,

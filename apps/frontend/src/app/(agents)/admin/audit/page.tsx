@@ -7,17 +7,19 @@ import { ListTable } from '@/components/features/admin/list/ListTable';
 import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
 import { useAuth } from '@/components/providers';
 import { Callout } from '@/components/ui/Callout';
-import type { AdminAuditLogEntry, AdminAuditLogResponse } from '@/lib/api/admin';
+import type { AdminAuditLogEntry, AdminAuditLogResponse, SettingPlace } from '@/lib/api/admin';
 import { listAdminAuditLog } from '@/lib/api/admin';
+import type { ServerName } from '@/lib/api/serverNames';
 
 import { useAdminView } from '../adminKept';
 import { useApplicationDefinitions } from '../adminReads';
 import { AdminPage } from '../AdminPage';
 import { LoadMore } from '../CursorList';
+import { ReadNotice } from '../ReadNotice';
 import { auditLog } from '../reads/audit';
 import { runnerPool } from '../reads/servers';
+import { configuration } from '../reads/settings';
 import { useServerNames } from '../serverNames';
-import { ReadNotice } from '../ReadNotice';
 import { AdminRequired, Time } from '../shared';
 import { useAdminRead } from '../useAdminRead';
 import { useCursorPages } from '../useCursorPages';
@@ -25,7 +27,12 @@ import { useQueryFilters } from '../useQueryFilters';
 import { auditColumns } from './auditColumns';
 import { AUDIT_LIST, AuditDrawer, LinkedEntry } from './AuditDrawer';
 import { AuditHead } from './AuditExport';
-import { auditListFilters, useLinkedAccount, withCategory } from './auditListFilters';
+import {
+  auditListFilters,
+  useLinkedAccount,
+  withCategory,
+  type LinkedName,
+} from './auditListFilters';
 import type { NamedSetting } from './changes';
 import {
   auditFiltersFromQuery,
@@ -67,8 +74,32 @@ function useSettingDefinitions(onDenied: () => void): NamedSetting[] {
   return useMemo(() => [...servers, ...application], [servers, application]);
 }
 
+/** "Memory", or "Memory on cedar" for one server's own value. Its key where it has no name. */
+function useSettingName(
+  setting: SettingPlace | null,
+  servers: Map<string, ServerName>,
+  onDenied: () => void,
+): LinkedName {
+  const { data, error } = useAdminRead(useAdminView(configuration), 0, onDenied, setting !== null);
+  if (setting === null) return { name: null, pending: false };
+  const { key, host, allocation_id: lease } = setting;
+  // One server's own value is of a setting that every server has.
+  const document = setting.document === 'server' ? 'servers' : setting.document;
+  const named = data?.pages
+    .flatMap(({ groups }) => groups.flatMap(({ settings }) => settings))
+    .find((one) => one.document === document && one.key === key);
+  const server = host
+    ? (servers.get(host)?.name ?? host)
+    : lease && ([...servers.values()].find((one) => one.allocationId === lease)?.name ?? lease);
+  return {
+    name: `${named?.label ?? key}${server ? ` on ${server}` : ''}`,
+    pending: data === null && error === null,
+  };
+}
+
 const openEntry = ({ entry }: AuditFilters) => (entry === null ? null : String(entry));
-const about = ({ user, object }: AuditFilters) => user ?? object?.id ?? null;
+const about = ({ user, object, setting }: AuditFilters) =>
+  user ?? object?.id ?? (setting && Object.values(setting).join(' '));
 const entryKey = (entry: AdminAuditLogEntry) => String(entry.id);
 const views = VIEWS.map(({ key, label }) => ({ value: key ?? 'all', label }));
 
@@ -110,8 +141,10 @@ export default function AdminAuditLogPage() {
     [entries, linked],
   );
   const [refreshes, setRefreshes] = useState(0);
-  const records = useRecordNames(useServerNames(refreshes), shown, refreshes);
+  const servers = useServerNames(refreshes);
+  const records = useRecordNames(servers, shown, refreshes);
   const { names } = records;
+  const setting = useSettingName(filters.setting, servers, onDenied);
   // Of the whole log, so they stay while other filters are read.
   if (page && page.write_failures !== failures) setFailures(page.write_failures);
 
@@ -167,7 +200,7 @@ export default function AdminAuditLogPage() {
             current: views.find((view) => view.value === filters.category)?.value ?? 'all',
             onChange: (view) => change(withCategory(filters, view === 'all' ? null : view)),
           }}
-          filters={auditListFilters(filters, account, change)}
+          filters={auditListFilters(filters, { account, setting }, change)}
           onClearFilters={clear}
           onRefresh={() => {
             list.reload();
