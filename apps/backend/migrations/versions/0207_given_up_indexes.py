@@ -23,16 +23,16 @@ with that claim first. Before going back to an earlier one, downgrade this revis
 
 The downgrade drops the five, and refuses nothing.
 
-Revision ID: 0206_given_up_indexes
-Revises: 0205_record_notes_index
+Revision ID: 0207_given_up_indexes
+Revises: 0206_configuration_history_index
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0206_given_up_indexes"
-down_revision = "0205_record_notes_index"
+revision = "0207_given_up_indexes"
+down_revision = "0206_configuration_history_index"
 branch_labels = None
 depends_on = None
 

@@ -1,4 +1,4 @@
-"""The migration 0206: an interrupted build is finished by running it again, and it goes back."""
+"""The migration 0207: an interrupted build is finished by running it again, and it goes back."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from tests.support.migrations import REPO, apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_REVISION = "0206_given_up_indexes"
+_REVISION = "0207_given_up_indexes"
 
 
 def _migration() -> Any:

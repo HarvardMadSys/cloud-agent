@@ -449,7 +449,7 @@ msgstr "通过索引统计已放弃的工作"
 
 #: ../developer/upgrade-notes.md:229
 msgid ""
-"`0206_given_up_indexes` adds five small indexes, which the metrics of the"
+"`0207_given_up_indexes` adds five small indexes, which the metrics of the"
 " [background queues](deployment-reliability.md#background-queues) read. "
 "Each holds only the rows of work that was given up. It changes no row. "
 "Every index is built `CONCURRENTLY`: writes go on, and each build waits "
@@ -457,7 +457,7 @@ msgid ""
 "apply the revision again, which drops an invalid index and builds it "
 "anew. The downgrade drops the five."
 msgstr ""
-"`0206_given_up_indexes` 增加五个小索引，供[后台队列](deployment-reliability.md"
+"`0207_given_up_indexes` 增加五个小索引，供[后台队列](deployment-reliability.md"
 "#background-queues)的指标读取。每个索引只包含已放弃的工作的记录。它不改动任何行。所有索引都用 `CONCURRENTLY` "
 "构建：写入照常进行，每次构建会等待已在运行的事务结束。如果中断，再次应用这个修订版即可，它会删除无效的索引并重新构建。降级会删除这五个索引。"
 
