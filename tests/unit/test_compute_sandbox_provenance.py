@@ -394,8 +394,9 @@ async def test_no_attestation_is_refused_and_not_worth_retrying(sigstore, tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_github_answering_with_an_error_is_refused_for_now(sigstore, tmp_path):
-    transport = httpx.MockTransport(lambda request: httpx.Response(403))
+@pytest.mark.parametrize("status", [403, 500])
+async def test_github_answering_with_an_error_is_refused_for_now(sigstore, tmp_path, status):
+    transport = httpx.MockTransport(lambda request: httpx.Response(status))
     provenance = SandboxProvenance(transport=transport, verifier=sigstore.verifier(tmp_path))
 
     with pytest.raises(ProvenanceRefused) as refused:

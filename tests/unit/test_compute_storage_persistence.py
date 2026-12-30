@@ -29,6 +29,7 @@ def fstab_entry(store, kind="matching"):
         "source_traversal": selected.replace(f"/mydata/{store}", f"/mydata/sub/../{store}"),
         "mount_type": selected.replace(" none ", " ext4 "),
         "readonly": selected.replace(" bind ", " bind,ro "),
+        "noauto": selected.replace(" bind ", " bind,noauto "),
         "foreign_dependency": selected.replace(
             " bind ", " bind,x-systemd.requires-mounts-for=/other-disk "
         ),
@@ -52,6 +53,7 @@ CONFLICTS = [
     "source_traversal",
     "mount_type",
     "readonly",
+    "noauto",
     "foreign_dependency",
 ]
 

@@ -114,6 +114,7 @@ _JOINED = [
         {"job_id": "ajob_B", "thread_id": "athr_A"},
         id="one-given-again-stays",
     ),
+    pytest.param({"attempt_id": 4}, {"attempt_id": 4}, id="another-attempt"),
     pytest.param(
         {"sandbox_id": "asbx_A"},
         {"job_id": "ajob_A", "attempt_id": 3, "thread_id": "athr_A", "sandbox_id": "asbx_A"},

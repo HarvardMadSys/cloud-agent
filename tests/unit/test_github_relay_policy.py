@@ -86,10 +86,11 @@ def test_the_work_of_a_pull_request_speaks_as_the_owner():
 
 def test_dispatching_a_workflow_is_refused():
     """A dispatch starts a deploy or a release on any ref, with that workflow's secrets."""
-    rest = "/actions/workflows/deploy.yml/dispatches"
-    decision = _api("POST", "/repos/owner/repo" + rest)
-    assert decision.outcome is Outcome.REFUSE
-    assert decision.reason == f"POST {rest} is not something this session may do to its repository"
+    rests = [f"/actions/workflows/{workflow}/dispatches" for workflow in ("deploy.yml", "1234")]
+    why = "is not something this session may do to its repository"
+    assert {rest: _api("POST", "/repos/owner/repo" + rest) for rest in rests} == {
+        rest: Decision(Outcome.REFUSE, f"POST {rest} {why}") for rest in rests
+    }
 
 
 def test_a_repository_s_administration_and_secrets_are_refused():
