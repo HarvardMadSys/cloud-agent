@@ -3,10 +3,11 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { contrast, NON_TEXT, THEMES, themeColor } from '@/styles/colorTestSupport';
+import { contrast, NON_TEXT, THEMES, themeColor } from '@/design/tests/colorTestSupport';
 import { RunStatusPill } from './job-detail/RunStatusPill';
 import { runState } from './runState';
-import { RUN_STATE_TONES, TONE_FILL } from './stateTones';
+import { TONE_FILL, TONE_GROUND } from '@/design/colors/states';
+import { RUN_STATE_TONES } from './stateTones';
 import { RowMark } from '@/test/rowMark';
 import type { AgentJob } from './types';
 
@@ -21,18 +22,20 @@ const turn = {
 } satisfies Partial<AgentJob>;
 
 function colour(element: Element | null): string | undefined {
-  return element?.getAttribute('class')?.match(/\b(?:bg|text)-(status-\w+|muted)\b/)?.[1];
+  return element
+    ?.getAttribute('class')
+    ?.match(/\b(?:bg|text)-(status-[a-z-]+|muted)(?![\w-])/)?.[1];
 }
 
 it.each([
-  ['done', 'idle', undefined, 'Done', null, 'status-success'],
-  ['cancelled', 'idle', undefined, 'Stopped', null, 'status-warning'],
-  ['failed', 'failed', undefined, 'Failed', 'Failed', 'status-error'],
+  ['done', 'idle', undefined, 'Done', null, 'status-success-mark'],
+  ['cancelled', 'idle', undefined, 'Stopped', null, 'muted'],
+  ['failed', 'failed', undefined, 'Failed', 'Failed', 'status-error-mark'],
   ['running', 'running', undefined, 'Setting up', 'Running', 'status-info'],
   ['running', 'running', 'Thinking', 'Thinking', 'Running', 'status-info'],
   ['queued', 'queued', undefined, 'Queued', 'Queued', 'muted'],
 ] as const)(
-  'colours a %s turn (%s, %s) in the header’s pill, and in the sidebar only what asks for its owner',
+  'colours a %s turn (%s, %s) in the header’s pill, and in the sidebar’s mark alike',
   (state, conversationState, liveNote, pillLabel, iconLabel, expected) => {
     const job = {
       ...turn,
@@ -57,7 +60,9 @@ it.each([
       return;
     }
     const icon = screen.getByRole('img', { name: iconLabel });
-    expect(colour(icon.querySelector('[class*="text-"]'))).toBe(working ? 'muted' : expected);
+    expect(colour(icon.querySelector('[class*="text-"]'))).toBe(
+      state === 'running' ? 'status-info-mark' : expected,
+    );
   },
 );
 
@@ -76,15 +81,15 @@ it('names and colours a running turn that waits for a sign-in alike in both', ()
   );
   const pill = screen.getByRole('group', { name: 'Run status' });
   expect(pill).toHaveTextContent('Waiting for sign-in');
-  expect(colour(pill.firstElementChild)).toBe('status-warning');
+  expect(colour(pill.firstElementChild)).toBe('status-warning-line');
   const icon = screen.getByRole('img', { name: 'Waiting for sign-in' });
-  expect(colour(icon.querySelector('svg'))).toBe('status-warning');
+  expect(colour(icon.querySelector('svg'))).toBe('status-warning-line');
 });
 
 it.each([
-  ['subscription_sign_in_required', 'Waiting for sign-in', 'status-warning'],
-  ['site_misconfigured', 'Failed', 'status-error'],
-  ['repository_too_large', 'Failed', 'status-error'],
+  ['subscription_sign_in_required', 'Waiting for sign-in', 'status-warning-line'],
+  ['site_misconfigured', 'Failed', 'status-error-mark'],
+  ['repository_too_large', 'Failed', 'status-error-mark'],
 ] as const)(
   'names and colours a turn that failed with %s alike in the header’s pill and the sidebar’s icon',
   (failureCause, label, expected) => {
@@ -112,9 +117,9 @@ it.each([
 
 // Once a later turn exists, an earlier turn that failed for want of a sign-in waits for nothing.
 it.each([
-  ['site_misconfigured', 1, 'Failed', 'status-error'],
-  ['site_misconfigured', 2, 'Failed', 'status-error'],
-  ['subscription_sign_in_required', 2, 'Waiting for sign-in', 'status-warning'],
+  ['site_misconfigured', 1, 'Failed', 'status-error-mark'],
+  ['site_misconfigured', 2, 'Failed', 'status-error-mark'],
+  ['subscription_sign_in_required', 2, 'Waiting for sign-in', 'status-warning-line'],
 ] as const)(
   'after a first turn failed for want of a sign-in and a second with %s, shows turn %d as the row does',
   (secondCause, shown, label, expected) => {
@@ -149,14 +154,14 @@ it.each([
 );
 
 // The pill's dot carries the state as a graphic, so each state's colour needs
-// 3:1 on the pill's ground (`bg-surface-muted`) in both themes, at full
+// 3:1 on the pill's ground (`TONE_GROUND`) in both themes, at full
 // strength once the run has ended (WCAG 1.4.11). The pulse of a live state
 // is held to the same at its faintest in `mutedTextContrast.test.ts`.
 it.each(THEMES)(
   'draws every state at 3:1 or more on the pill’s ground in the %s theme',
   (theme) => {
-    const ground = themeColor(theme, 'surface-muted');
     for (const [state, tone] of Object.entries(RUN_STATE_TONES)) {
+      const ground = themeColor(theme, TONE_GROUND[tone].replace(/^bg-/, ''));
       const colour = themeColor(theme, TONE_FILL[tone].replace(/^bg-/, ''));
       expect(contrast(colour, ground), state).toBeGreaterThanOrEqual(NON_TEXT);
     }

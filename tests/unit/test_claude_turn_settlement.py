@@ -14,6 +14,7 @@ from tests.support.native_answers import answer_question
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 from tests.unit.test_agent_runner import _run_shared_boundary_case
 
+from cloud_agent_host.cli_connection import EMPTY_RUNTIME_MCP_CONFIG
 from cloud_agent_host.drivers import (
     TURN_COMPLETED,
     USER_MESSAGE_EVENT,
@@ -25,7 +26,7 @@ from cloud_agent_host.drivers import (
     TurnResult,
 )
 from cloud_agent_host.observe.guest_observer import GuestObservation
-from cloud_agent_host.runtimes import EMPTY_RUNTIME_MCP_CONFIG, ClaudeCodeRuntime
+from cloud_agent_host.runtimes import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.claude import background as claude_background
 from cloud_agent_host.runtimes.claude.background import notified_tasks
 from cloud_agent_host.runtimes.claude.session import ClaudeCodeLiveSession

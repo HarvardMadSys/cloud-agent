@@ -20,8 +20,8 @@ from tests.unit.test_live_sessions import _live, _LiveProcess, _turn_lines
 from tests.unit.test_sign_in_wait import _ON_A_PLAN
 
 from cloud_agent.domain.turn_failures import FAILURE_PATTERNS
+from cloud_agent_host.cli_connection import SubscriptionBaseUrl
 from cloud_agent_host.drivers import TurnInput
-from cloud_agent_host.runtimes.base import SubscriptionBaseUrl
 from cloud_agent_host.runtimes.claude.adapter import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.codex.adapter import CodexRuntime
 from cloud_agent_host.runtimes.live import driver_for

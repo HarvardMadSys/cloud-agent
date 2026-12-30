@@ -3,7 +3,8 @@
 import { useMemo } from 'react';
 
 import { useLocale } from '@/components/providers';
-import { highlightCode, TOKEN_CLASS, type CodeToken } from '@/lib/codeHighlight';
+import { TOKEN_CLASS } from '@/design/colors/code';
+import { highlightCode, type CodeToken } from '@/lib/codeHighlight';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 
 /** Rows rendered at once; the API already caps a preview at 512 KB. */

@@ -9,8 +9,8 @@ import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
 
 from cloud_agent.application.detached_work import finish_detached_work
-from cloud_agent.goals import controller
-from cloud_agent.goals.controller import run_goal_wakeups
+from cloud_agent.application.goals import controller
+from cloud_agent.application.goals.controller import run_goal_wakeups
 
 if TYPE_CHECKING:
     from tests.integration.servers.test_pending_message_queue import Api

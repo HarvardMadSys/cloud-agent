@@ -145,9 +145,7 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
     ),
     Loop(
         name="environment_maintenance_task",
-        run=lambda needs: environment_maintenance.run_environment_maintenance(
-            needs.storage.environments, needs.storage.environment_snapshots
-        ),
+        run=lambda needs: environment_maintenance.run_environment_maintenance(needs.storage),
         interval=environment_maintenance.ENVIRONMENT_MAINTENANCE_INTERVAL_S,
         stop_place=6,
         shares=None,

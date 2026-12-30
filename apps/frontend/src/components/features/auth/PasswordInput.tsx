@@ -94,7 +94,7 @@ export function PasswordRules({ value, hint }: { value: string; hint: string }):
             <span
               className={`flex h-3.5 w-3.5 items-center justify-center rounded-full ${
                 rule.met
-                  ? 'bg-emerald-600 dark:bg-emerald-700 text-white'
+                  ? 'bg-status-success text-surface'
                   : 'border border-gray-300 dark:border-gray-600'
               }`}
             >

@@ -17,12 +17,12 @@ from cloud_agent.domain.execution_profiles import (
     RESERVED_EXECUTION_METADATA_KEYS,
     default_execution_profile,
 )
+from cloud_agent.domain.goals import GOAL_REPORT_RUNTIMES, GOAL_UNSUPPORTED
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.domain.projects import ProjectNotFound
 from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
 from cloud_agent.domain.requests import request_fingerprint
 from cloud_agent.domain.ssh_servers import SshServerUnavailable
-from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES, GOAL_UNSUPPORTED
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.jobs import BASE_REF_METADATA_KEY, RESET_REASONING_EFFORT
 from cloud_agent.settings import integer_setting
@@ -40,10 +40,6 @@ if TYPE_CHECKING:
     from typing import Any
 
     from cloud_agent.domain.execution import JobRow
-    from cloud_agent.ports import (
-        ModelConnectionRepository,
-        SourceControlRepository as SourceControlPort,
-    )
     from cloud_agent.schemas.jobs import AgentJobCreate
     from cloud_agent.schemas.mcp import McpBindingInput
     from cloud_agent.storage.assembly import Storage
@@ -75,7 +71,7 @@ def model_connection_unusable(exc: ModelConnectionUnusable) -> Refused:
 
 
 async def require_connection_source(
-    connections: ModelConnectionRepository,
+    store: Storage,
     *,
     user_id: str,
     connection_id: str,
@@ -88,7 +84,7 @@ async def require_connection_source(
         if not model_connections_enabled():
             raise ModelConnectionUnusable("feature_disabled")
         await resolve_turn_connection(
-            connections,
+            store,
             user_id=user_id,
             connection_id=connection_id,
             runtime=runtime,
@@ -100,7 +96,7 @@ async def require_connection_source(
 
 
 async def _admit_effort(
-    body: AgentJobCreate, user: dict[str, Any], *, connections: ModelConnectionRepository
+    body: AgentJobCreate, user: dict[str, Any], *, store: Storage
 ) -> str | None:
     """The effort a new job runs with (``None`` is Auto), once its connection admits the job."""
     if body.model_connection_id is None:
@@ -109,7 +105,7 @@ async def _admit_effort(
         None if body.reasoning_effort in (None, RESET_REASONING_EFFORT) else body.reasoning_effort
     )
     await require_connection_source(
-        connections,
+        store,
         user_id=user["user_id"],
         connection_id=body.model_connection_id,
         runtime=body.runtime,
@@ -200,7 +196,7 @@ async def _admit_repository(
     repo: str,
     user: dict[str, Any],
     *,
-    source_control: SourceControlPort,
+    store: Storage,
     app_credentials: Any | None,
 ) -> str | None:
     """Check the owner may work on ``repo`` and return the commit the job starts from."""
@@ -210,7 +206,7 @@ async def _admit_repository(
         await repository_access(
             [repo],
             user["user_id"],
-            source_control=source_control,
+            store=store,
             app_credentials=app_credentials,
         )
     )
@@ -236,7 +232,6 @@ async def _admit_project(
     user: dict[str, Any],
     *,
     job_store: Storage,
-    source_control: SourceControlPort,
     app_credentials: Any | None,
 ) -> list[dict[str, Any]]:
     """Verify the owner's named project and current access to every bound repository."""
@@ -252,7 +247,7 @@ async def _admit_project(
         await repository_access(
             [str(item["repo"]) for item in repos],
             user["user_id"],
-            source_control=source_control,
+            store=job_store,
             app_credentials=app_credentials,
             project=str(project["name"]),
         )
@@ -327,14 +322,13 @@ async def _admit_and_create_job(
             "invalid_plugin_selection",
             str(exc),
         ) from exc
-    reasoning_effort = await _admit_effort(body, user, connections=job_store.model_connections)
+    reasoning_effort = await _admit_effort(body, user, store=job_store)
     thread_repositories: list[dict[str, Any]] | None = None
     if body.project_id is not None:
         thread_repositories = await _admit_project(
             body.project_id,
             user,
             job_store=job_store,
-            source_control=job_store.source_control,
             app_credentials=app_credentials,
         )
         base_sha: str | None = None
@@ -347,7 +341,7 @@ async def _admit_and_create_job(
             body,
             body.repo,
             user,
-            source_control=job_store.source_control,
+            store=job_store,
             app_credentials=app_credentials,
         )
 

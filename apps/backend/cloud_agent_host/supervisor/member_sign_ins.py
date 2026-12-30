@@ -23,7 +23,7 @@ from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired, re
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_host.launch.facets import ResidentLaunch
     from cloud_agent_host.supervisor.shared_session_state import (
         SharedSessionState,
         _Group,

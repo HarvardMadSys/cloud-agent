@@ -8,6 +8,7 @@ import { Section } from '@/components/ui/Section';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import { useLiveClock } from '@/lib/liveClock';
 import { finiteMetric } from '@/lib/metricFormat';
+import { type Resource } from '@/design/colors/charts';
 
 import { EMPTY_VALUE } from '../../console';
 import { formatAge, Time } from '../../shared';
@@ -118,9 +119,11 @@ function ReadAt({ observation }: { observation: SandboxObservation }) {
 function Share({
   label,
   share,
+  of = 'cpu',
   amount,
 }: {
   label: string;
+  of?: Resource;
   share: number | null;
   /** Under the bar: how much of what. */
   amount: string;
@@ -132,7 +135,7 @@ function Share({
       unit={share === null ? undefined : '%'}
       note={
         <>
-          <ShareBar share={share} className="mb-1.5 mt-1 block w-4/5" />
+          <ShareBar share={share} of={of} className="mb-1.5 mt-1 block w-4/5" />
           {amount}
         </>
       }
@@ -168,6 +171,7 @@ export function SandboxNow({ observation }: { observation: SandboxObservation })
           />
           <Share
             label="Memory"
+            of="memory"
             share={memory === null || !allowed ? null : memory / allowed}
             amount={
               memory === null

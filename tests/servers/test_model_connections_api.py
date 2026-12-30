@@ -1556,7 +1556,9 @@ async def test_a_translated_fork_gives_each_member_its_own_token():
     tokens = {}
     for thread_id, fields in (("athr_source", source), ("athr_target", target)):
         # What that member's own later claim carries, so its runner masks it.
-        claimed = await access_for_job(connections, {**source_job, "thread_id": thread_id})
+        claimed = await access_for_job(
+            _ResidencyStore(connections), {**source_job, "thread_id": thread_id}
+        )
         assert fields["inference_local_token"] == claimed.local_token
         tokens[thread_id] = claimed.local_token
     assert tokens["athr_source"] != tokens["athr_target"]

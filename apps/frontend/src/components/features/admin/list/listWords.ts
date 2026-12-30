@@ -15,6 +15,8 @@ export interface ListWords {
   retry: string;
   selected: (count: number) => string;
   clearSelection: string;
+  /** Opens the actions on ticked rows that have no room for a button. */
+  moreActions: string;
   selectAll: string;
   select: (row: string) => string;
   loading: (what: string) => string;
@@ -36,6 +38,7 @@ export const ENGLISH_LIST_WORDS: ListWords = {
   retry: 'Try again',
   selected: (count) => `${count} selected`,
   clearSelection: 'Clear',
+  moreActions: 'More',
   selectAll: 'Select all',
   select: (row) => `Select ${row}`,
   loading: (what) => `Loading ${what}…`,

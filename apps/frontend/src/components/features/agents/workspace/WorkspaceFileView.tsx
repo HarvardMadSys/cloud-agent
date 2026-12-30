@@ -15,7 +15,7 @@ import { CodeView, MAX_PREVIEW_LINES } from './WorkspaceCode';
 import { basename, FittedImage, LargeFilePreview } from './WorkspaceImage';
 import { WorkspacePdf } from './WorkspacePdf';
 import { lazyPanel } from '../job-detail/lazyPanel';
-import { CHANGE_INK } from '@/components/features/agents/changeInks';
+import { CHANGE_INK } from '@/design/colors/changes';
 import { buttonClass } from '@/components/ui/Button';
 import { formatFileSize } from '@/lib/metricFormat';
 

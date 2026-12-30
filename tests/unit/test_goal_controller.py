@@ -10,13 +10,13 @@ from uuid import uuid4
 import pytest
 
 from cloud_agent.accounts.agent_access import AgentAccess
-from cloud_agent.domain.pending_messages import SettleOutcome
-from cloud_agent.goals.controller import (
+from cloud_agent.application.goals.controller import (
     consume_wakeup,
     continue_after_finish,
     run_goal_wakeups,
 )
-from cloud_agent.goals.retry_policy import wakeup_backoff
+from cloud_agent.application.goals.retry_policy import wakeup_backoff
+from cloud_agent.domain.pending_messages import SettleOutcome
 from cloud_agent.settings import integer_setting
 from cloud_agent.storage.repositories.goals import _action_columns
 
@@ -526,7 +526,7 @@ async def _consume(store: FakeStore) -> str:
 
 async def test_an_expired_exhausted_worker_cannot_cancel_a_recovered_round():
     """A later successful lease holder wins over the old holder's failure cleanup."""
-    from cloud_agent.goals.controller import _retry_or_pause
+    from cloud_agent.application.goals.controller import _retry_or_pause
 
     store = FakeStore(goal=goal_row(), turns=[turn(id="job-1")])
     row = store.goal_wakeups.arm(trigger="owner", trigger_ref="set:1")
@@ -548,7 +548,7 @@ async def test_an_expired_exhausted_worker_cannot_cancel_a_recovered_round():
 
 async def test_an_expired_worker_cannot_release_or_finish_the_current_wakeup():
     """Both failure backoff and simple completion respect the lease owner."""
-    from cloud_agent.goals.controller import _retry_or_pause
+    from cloud_agent.application.goals.controller import _retry_or_pause
 
     store = FakeStore(goal=goal_row(), turns=[turn(id="job-1")])
     row = store.goal_wakeups.arm(trigger="owner", trigger_ref="set:1")
@@ -1072,7 +1072,7 @@ async def test_a_finish_drains_its_own_conversation_and_no_one_elses():
 
 async def test_a_pass_cut_short_spends_nothing_of_the_wakeups_it_never_reached(monkeypatch):
     """The first wakeup uses up the pass's deadline; the rest stay due, unleased and unspent."""
-    from cloud_agent.goals import controller
+    from cloud_agent.application.goals import controller
 
     store = FakeStore(goal=goal_row(), turns=[turn(id="job-1")])
     rows = [

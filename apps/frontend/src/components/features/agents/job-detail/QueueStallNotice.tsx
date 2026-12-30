@@ -26,7 +26,7 @@ export function QueueStallNotice({ stall, elsewhere }: { stall: QueueStall; else
   const t = useT();
   return (
     <Callout role="status" data-stall={stall} className="my-1 flex items-start gap-2 text-[13px]">
-      <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+      <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-status-warning-mark" />
       <span>
         <span className="font-medium">{t('jobPage.queueStall.title')}</span> {t(STALL_TEXT[stall])}
         {stall === 'server_removed' && elsewhere && <> {t('jobPage.queueStall.newTask')}</>}

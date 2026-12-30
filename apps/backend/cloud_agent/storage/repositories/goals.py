@@ -15,12 +15,11 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.goals.models import (
+from cloud_agent.domain.goals import (
     MAX_REASON_CHARS,
     GoalConflict,
 )
 from cloud_agent.storage._sql.goals import (
-    CANCEL_QUEUED_GOAL_ROUNDS_SQL,
     EDITED_WHILE_PAUSED_DETAIL,
     PAUSE_GOALS_SQL,
     ROUND_AS_WRITTEN_SQL,
@@ -31,6 +30,7 @@ from cloud_agent.storage._sql.goals import (
     void_goal_wakeups,
 )
 from cloud_agent.storage._sql.rows import thread_goal
+from cloud_agent.storage._sql.turn_ledger import RoundsWithdrawn, end_turns
 from cloud_agent.storage.repositories.goal_wakeups import caller_transaction
 
 if TYPE_CHECKING:
@@ -219,7 +219,7 @@ class PostgresGoalRepository:
                 goal.states_max_rounds,
             )
             # A queued round belongs to the objective it was written for.
-            await conn.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, [thread_id])
+            await end_turns(conn, RoundsWithdrawn([thread_id]))
             written = await conn.fetchrow(
                 f"SELECT {_GOAL_READ_COLUMNS} FROM agent_threads t WHERE t.id = $1",
                 thread_id,
@@ -266,7 +266,7 @@ class PostgresGoalRepository:
             )
             if written is None:
                 return None
-            await conn.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, [thread_id])
+            await end_turns(conn, RoundsWithdrawn([thread_id]))
             await void_goal_wakeups(conn, thread_id, "goal paused")
             return await _read_goal(conn, thread_id)
 
@@ -374,7 +374,7 @@ class PostgresGoalRepository:
             )
             if cleared is None:
                 return False
-            await conn.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, [thread_id])
+            await end_turns(conn, RoundsWithdrawn([thread_id]))
             await void_goal_wakeups(conn, thread_id, "goal cleared")
         return True
 
@@ -429,7 +429,7 @@ class PostgresGoalRepository:
             if row is None:
                 return None
             if action.kind in ("pause", "complete"):
-                await own.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, [thread_id])
+                await end_turns(own, RoundsWithdrawn([thread_id]))
                 await void_goal_wakeups(own, thread_id, f"goal {state}")
         return thread_goal(row)
 
@@ -522,9 +522,7 @@ class PostgresGoalRepository:
                     """,
                     [row["id"] for row in stale],
                 )
-                await conn.execute(
-                    CANCEL_QUEUED_GOAL_ROUNDS_SQL, [row["thread_id"] for row in withdrawn]
-                )
+                await end_turns(conn, RoundsWithdrawn([row["thread_id"] for row in withdrawn]))
             for row in withdrawn:
                 if row["goal_state"] != "active" or row["goal_id"] is None:
                     continue

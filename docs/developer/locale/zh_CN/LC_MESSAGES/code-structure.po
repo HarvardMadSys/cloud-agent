@@ -534,7 +534,7 @@ msgid "Protocol or upstream session behavior changes"
 msgstr "协议行为或上游会话行为要变"
 
 #: ../developer/code-structure.md
-msgid "`goals/`"
+msgid "`application/goals/`"
 msgstr ""
 
 #: ../developer/code-structure.md
@@ -777,15 +777,14 @@ msgstr ""
 #: ../developer/code-structure.md:101
 msgid ""
 "A port stays in `ports/` only if it has several implementations, as "
-"`ChangeWakes` and the adapters in `ports/external/` do. The other storage "
-"ports each repeat one repository and are to be removed: "
-"`tests/unit/test_storage_ports.py` lists them and refuses a new one. A port "
+"`ChangeWakes` and the adapters in `ports/external/` do. The storage ports in"
+" the table below each repeat one repository and are to be removed. A port "
 "imports only `domain/`, `schemas/`, `cloud_agent_shared`, other ports and "
 "libraries, because its callers and its implementations depend on what it "
 "names."
 msgstr ""
-"有多个实现的 port 才留在 `ports/`，例如 `ChangeWakes` 和 `ports/external/` 中的适配器。其余的存储 "
-"port 各自照搬一个仓储，都要移除：`tests/unit/test_storage_ports.py` 列出了这些 port，并拒绝新增。port "
+"有多个实现的 port 才留在 `ports/`，例如 `ChangeWakes` 和 `ports/external/` "
+"中的适配器。下表中的存储 port 各自照搬一个仓储，都要移除。port "
 "只导入 `domain/`、`schemas/`、`cloud_agent_shared`、其他 port "
 "和第三方库，因为它的调用方和实现都依赖它所引用的东西。"
 
@@ -799,6 +798,106 @@ msgstr ""
 "应用流程抛出领域错误 `Refused` 和 `Unavailable`（`domain/errors.py`），从不抛出 HTTP "
 "错误；`api/errors.py` 把它们映射为状态码、响应头和响应体。有测试禁止 `application/` 和 `domain/` 导入 "
 "FastAPI 和 Starlette。"
+
+#: ../developer/code-structure.md
+msgid "These storage ports are left only because other work is changing them or their repositories. `tests/unit/test_storage_ports.py` lists them as well and refuses a new one."
+msgstr "这些存储 port 还在，只是因为有其他工作正在改动它们或它们的仓储。`tests/unit/test_storage_ports.py` 也列出了它们，并拒绝新增。"
+
+#: ../developer/code-structure.md
+msgid "Port of"
+msgstr "对应的能力"
+
+#: ../developer/code-structure.md
+msgid "The work that changes it"
+msgstr "正在改动它的工作"
+
+#: ../developer/code-structure.md
+msgid "It can be removed when"
+msgstr "何时可以移除"
+
+#: ../developer/code-structure.md
+msgid "`settings`, `compute_resources`"
+msgstr "`settings`、`compute_resources`"
+
+#: ../developer/code-structure.md
+msgid "The administrator settings move into one saved configuration"
+msgstr "管理员设置改为保存在同一份配置中"
+
+#: ../developer/code-structure.md
+msgid "Every administrator setting is saved there"
+msgstr "所有管理员设置都保存在那里"
+
+#: ../developer/code-structure.md
+msgid "`host_pool`"
+msgstr "`host_pool`"
+
+#: ../developer/code-structure.md
+msgid "Administrators are told why a turn waits"
+msgstr "告诉管理员一个轮次为何在等待"
+
+#: ../developer/code-structure.md
+msgid "The reason is shown"
+msgstr "原因已经显示"
+
+#: ../developer/code-structure.md
+msgid "`local_accounts`"
+msgstr "`local_accounts`"
+
+#: ../developer/code-structure.md
+msgid "The administrator pages show more about an account and how it signs in"
+msgstr "管理员页面显示账号的更多信息及其登录方式"
+
+#: ../developer/code-structure.md
+msgid "The pages show both"
+msgstr "两者都已在页面上显示"
+
+#: ../developer/code-structure.md
+msgid "`subscription_logins`"
+msgstr "`subscription_logins`"
+
+#: ../developer/code-structure.md
+msgid "The remaining quota of a person's subscription is shown"
+msgstr "显示个人订阅的剩余额度"
+
+#: ../developer/code-structure.md
+msgid "The quota is shown"
+msgstr "额度已经显示"
+
+#: ../developer/code-structure.md
+msgid "`attempt_commands`, `conversation_queries`, `goal_wakeups`, `pending_messages`"
+msgstr "`attempt_commands`、`conversation_queries`、`goal_wakeups`、`pending_messages`"
+
+#: ../developer/code-structure.md
+msgid "The rules for starting a chat's next turn move to one place"
+msgstr "开始对话下一轮次的规则集中到一处"
+
+#: ../developer/code-structure.md
+msgid "They are in one place"
+msgstr "这些规则已集中到一处"
+
+#: ../developer/code-structure.md
+msgid "`metrics`"
+msgstr "`metrics`"
+
+#: ../developer/code-structure.md
+msgid "Every background queue reports how it stands"
+msgstr "每个后台队列都报告自身状况"
+
+#: ../developer/code-structure.md
+msgid "The queue figures are reported"
+msgstr "队列数据已经上报"
+
+#: ../developer/code-structure.md
+msgid "`admin_runs`, `admin_usage`, `attempt_summaries`, `command_executions`, `context_queries`, `execution_queries`, `file_activity_queries`"
+msgstr "`admin_runs`、`admin_usage`、`attempt_summaries`、`command_executions`、`context_queries`、`execution_queries`、`file_activity_queries`"
+
+#: ../developer/code-structure.md
+msgid "The readers of a run's events move to its spans"
+msgstr "读取运行事件的代码改为读取 span"
+
+#: ../developer/code-structure.md
+msgid "Nothing reads the events any more"
+msgstr "不再有代码读取这些事件"
 
 #: ../developer/code-structure.md:109
 msgid ""
@@ -914,9 +1013,9 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"The admin Overview and its security checklist, stored observations, "
+"The admin Overview, the security checks, stored observations, "
 "conversation metadata, the database browser, and named admin tokens"
-msgstr "管理员 Overview 页面及其安全检查清单、保存的观测数据、对话元数据、数据库浏览器和具名管理员令牌"
+msgstr "管理员 Overview 页面、安全检查、保存的观测数据、对话元数据、数据库浏览器和具名管理员令牌"
 
 #: ../developer/code-structure.md
 msgid "`admin_sandboxes`, `admin_sandbox_inventory`"
@@ -1138,20 +1237,21 @@ msgstr "负责的内容"
 
 #: ../developer/code-structure.md
 msgid ""
-"`drivers`, `driver_errors`, `harness_event`, `line_guard`, "
+"`drivers`, `driver_errors`, `harness_event`, `reply_preview`, "
+"`unreadable_fields`, `line_guard`, `cli_connection`, "
 "`native_process_input`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"The Driver, Session and Turn contract, its errors and stream items, and a"
-" CLI's stdin"
-msgstr "Driver、Session 和 Turn 契约，它的错误和流条目，以及 CLI 的 stdin"
+"The Driver, Session and Turn contract, its errors and stream items, what "
+"a CLI is connected to, and its stdin"
+msgstr "Driver、Session 和 Turn 契约，它的错误和流条目，CLI 连接的模型和 MCP 服务器，以及 CLI 的 stdin"
 
 #: ../developer/code-structure.md
 msgid ""
-"`resident_transport`, `resident_launch_config`, `resident_probe`, "
-"`session_lifecycle`"
+"`resident_transport`, `launch_record`, `resident_launch_config`, "
+"`resident_probe`, `session_lifecycle`"
 msgstr ""
 
 #: ../developer/code-structure.md
@@ -1303,29 +1403,37 @@ msgstr ""
 
 #: ../developer/code-structure.md:217
 msgid ""
-"A route that the runner calls is declared once, as a `Call` in "
+"A route of the Sandbox Manager is declared once, as a `Call` in "
 "`cloud_agent_shared/contract/`: its method and path, its request and "
 "answer types, its refusals and what each tells the caller, how long the "
-"caller waits, and whether the request may be sent again. The route's "
-"handler names that `Call` with `serves`, and `SandboxManagerClient` sends "
-"it, so the two sides cannot differ in any of them. A turn is answered with "
-"a stream: its `Call` answers with `Lines`, and its handler names it with "
-"`streams`. The routes for installation snapshots, for a member's start, its "
-"steps and its turn, and for the host's settings, policies and inventory are "
-"declared this way. The others still name their path on each side, with "
-"`route`. The runner calls six of those: the initial archive and its status, "
-"the preparation of an environment and its cancellation, SSH access, and the "
-"health check. The routes about a chat's workspace already have their "
-"refusals there. The control plane asks an error which one it is with "
-"`refused_with`, which also knows what a host says that is not updated yet."
+"caller waits, whether the request may be sent again, whether it may start "
+"the container of the chat's sandbox, and which places it waits for. The "
+"route's handler names that `Call` with `serves`, and the client of the "
+"runner or of the control plane sends it, so the two sides cannot differ in "
+"any of them. A turn is answered with a stream: its `Call` answers with "
+"`Lines`, and its handler names it with `streams`. So does the download of "
+"a workspace, with `Bytes`. The runner's routes for installation snapshots, "
+"for a member's start, its steps and its turn, and for the host's settings, "
+"policies and inventory are declared this way, and the control plane's for "
+"files and Git. The others still name their path on each side, with "
+"`route`. The runner calls six of those: the initial archive and its "
+"status, the preparation of an environment and its cancellation, SSH "
+"access, and the health check. The routes about a chat's workspace already "
+"have their refusals there. The control plane asks an error which one it is "
+"with `refused_with`, which also knows what a host says that is not updated "
+"yet. It sends a chat's requests through `ChatWorkspace.ask`, which counts "
+"a start of the container for exactly the calls that may start it."
 msgstr ""
-"runner 调用的路由只声明一次，即 `cloud_agent_shared/contract/` 中的一个 "
-"`Call`：它的方法和路径、请求和应答的类型、可能的拒绝及每种拒绝告知调用方的内容、调用方等待多久，以及该请求能否重发。路由的处理函数用 "
-"`serves` 指明这个 `Call`，`SandboxManagerClient` "
-"则发送它，因此两侧在这些内容上不会不一致。一轮的应答是流：它的 `Call` 以 `Lines` 应答，处理函数用 `streams` "
-"指明它。安装快照的路由、成员的启动、各步骤和轮次的路由，以及主机设置、策略和清单的路由已经这样声明；其他路由仍在每一侧各自写明路径，用的是 `route`。其中 "
-"runner 会调用六个：初始归档及其状态、环境的准备及其取消、SSH 访问，以及健康检查。"
-"关于聊天工作区的路由，其拒绝已经在那里声明。控制面用 `refused_with` 询问一个错误是哪一种拒绝，它也能识别尚未更新的主机所用的说法。"
+"Sandbox Manager 的路由只声明一次，即 `cloud_agent_shared/contract/` 中的"
+"一个 `Call`：它的方法和路径、请求和应答的类型、可能的拒绝及每种拒绝告知调用方的内容、调用方等待多久、该请求能否重"
+"发、它是否可能启动对话沙箱的容器，以及它要等待哪一组名额。路由的处理函数用 `serves` 指明这个 `Call`，r"
+"unner 或控制面的客户端则发送它，因此两侧在这些内容上不会不一致。一轮的应答是流：它的 `Call` 以 `Line"
+"s` 应答，处理函数用 `streams` 指明它。工作区的下载也是如此，用的是 `Bytes`。runner 所用的路"
+"由中，安装快照的路由、成员的启动、各步骤和轮次的路由，以及主机设置、策略和清单的路由已经这样声明；控制面所用的路由中，文"
+"件和 Git 的路由已经这样声明。其他路由仍在每一侧各自写明路径，用的是 `route`。其中 runner 会调用六个"
+"：初始归档及其状态、环境的准备及其取消、SSH 访问，以及健康检查。关于聊天工作区的路由，其拒绝已经在那里声明。控制面用"
+" `refused_with` 询问一个错误是哪一种拒绝，它也能识别尚未更新的主机所用的说法。控制面经由 `ChatWo"
+"rkspace.ask` 发送关于一个对话的请求，它只为可能启动容器的调用记一次启动。"
 
 #: ../developer/code-structure.md:165
 msgid ""
@@ -1538,14 +1646,6 @@ msgid "Normalized event vocabulary and bounded payload helpers"
 msgstr "统一的事件类型，以及控制数据大小的辅助函数"
 
 #: ../developer/code-structure.md
-msgid "`preview.py`"
-msgstr ""
-
-#: ../developer/code-structure.md
-msgid "Partial-reply preview batching"
-msgstr "把部分回复攒成批次做预览"
-
-#: ../developer/code-structure.md
 msgid "`member_launch.py`"
 msgstr ""
 
@@ -1642,15 +1742,15 @@ msgid ""
 "processes and journals native Forks without branching on the CLI: each "
 "CLI's `member` module defines its launch steps (member config or private "
 "home, trusted helpers, plugin installer, where platform instructions go, "
-"and Claude's commit attribution), and the factory calls them. Only native"
-" Fork still branches on the CLI. `member_setup/member_homes.py` holds the"
-" private provider homes of Codex, OpenCode and Kilo members."
+"Claude's commit attribution, and how a native Fork is made), and the "
+"factory calls them. `member_setup/member_homes.py` holds the private "
+"provider homes of Codex, OpenCode and Kilo members."
 msgstr ""
 "`drivers.py` 存放通用的 Driver、Session 和 Turn "
 "契约，以及各会话共用的基类。`resident_transport.py` 启动成员进程并记录原生 Fork，不按 CLI 分支：每个 CLI 的"
-" `member` 模块定义自己的启动步骤（成员配置或私有 home、可信辅助程序、插件安装器、平台指令放在哪里，以及 Claude "
-"的提交署名），由工厂调用。只有原生 Fork 仍按 CLI 分支。`member_setup/member_homes.py` 存放 "
-"Codex、OpenCode 和 Kilo 成员的私有服务商 home。"
+" `member` 模块定义自己的启动步骤（成员配置或私有 home、可信辅助程序、插件安装器、平台指令放在哪里、Claude "
+"的提交署名，以及怎样创建原生 Fork），由工厂调用。`member_setup/member_homes.py` 存放 Codex、OpenCode 和 Kilo "
+"成员的私有服务商 home。"
 
 #: ../developer/code-structure.md:247
 msgid ""

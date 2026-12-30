@@ -7,13 +7,23 @@ reads them sends them on, and most of a page is made of them.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 if TYPE_CHECKING:
     from datetime import datetime
 
     from cloud_agent.domain.attempt_totals import AttemptTotals
+    from cloud_agent_shared.trajectory.records import State
     from cloud_agent_shared.trajectory.spans import Span
+
+#: How a stage of a startup stands. Nothing of a startup goes on after its attempt, so one that was
+#: still open then is ``lost``.
+type StageStanding = State | Literal["lost"]
+
+
+def stage_standing(state: State, attempt_status: str) -> StageStanding:
+    """How a stage stands that was recorded as ``state``, now that its attempt has this status."""
+    return "lost" if state == "open" and attempt_status != "running" else state
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

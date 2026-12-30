@@ -12,7 +12,7 @@ import { apply } from '@/lib/trajectory/apply';
 import type { ToldSpan } from '@/lib/api/agents/spans';
 import { useAction } from '@/lib/useAction';
 import { readableValue } from '@/components/features/agents/adapt/events';
-import { CHIP } from '@/components/features/agents/chipInks';
+import { CHIP } from '@/design/colors/chips';
 import { Disclosing } from '@/components/ui/Disclosing';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { ShowMore } from '@/components/ui/ShowMore';

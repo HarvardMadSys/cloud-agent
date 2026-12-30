@@ -34,6 +34,7 @@ from tests.integration.servers.test_pending_message_queue import (
 from cloud_agent import settings
 from cloud_agent.api import worker
 from cloud_agent.application import send_now as send_now_delivery, session_fork
+from cloud_agent.application.goals.controller import run_goal_wakeups
 from cloud_agent.application.pending_messages import settle_waiting_queues
 from cloud_agent.application.residency import finish_ended_residencies
 from cloud_agent.domain.conversation_refusals import (
@@ -41,7 +42,6 @@ from cloud_agent.domain.conversation_refusals import (
     SelectedSessionsNotFound,
 )
 from cloud_agent.domain.reservation_refusals import ReservationDeferred
-from cloud_agent.goals.controller import run_goal_wakeups
 from cloud_agent.ports.errors import StorageConflict
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError

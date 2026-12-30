@@ -18,13 +18,13 @@ from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import SUCCEEDED, TERMINAL_STATES
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
+from cloud_agent.domain.session_fork import ForkRefusalCode, ForkRefused
 from cloud_agent.environments.environments import (
     EnvironmentAccessRevoked,
     EnvironmentEncryptionError,
     EnvironmentNotFound,
 )
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.session_fork import ForkRefusalCode, ForkRefused
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     ENVIRONMENT_PREPARATION_TIMEOUT_S,
     SHARED_FORK_END_TIMEOUT_S,
@@ -137,7 +137,7 @@ async def _fork_source_job(job_store: Storage, operation: dict[str, Any]) -> dic
     """The anchor turn, refused if it runs on a connection that can no longer serve it."""
     source_job: dict[str, Any] = operation.get("source_job") or {}
     try:
-        await access_for_job(job_store.model_connections, source_job)
+        await access_for_job(job_store, source_job)
     except (ModelConnectionUnusable, CredentialCipherError) as exc:
         raise _credential_refused(exc) from None
     return source_job

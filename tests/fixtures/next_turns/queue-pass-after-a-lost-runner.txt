@@ -1,0 +1,14 @@
+The loop finds a message behind a turn that the reaper failed.
+
+starts nothing
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-1: no key update
+  - agent_environment_bindings #1: key share
+
+rows
+agent_threads chat-1: updated
+  queue_paused_reason: null -> "failed"
+  queue_settled_job_id: null -> "turn-1"
+  renewed revision

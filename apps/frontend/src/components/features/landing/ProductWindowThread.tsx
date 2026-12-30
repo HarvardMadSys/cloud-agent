@@ -225,7 +225,7 @@ export function Thread({ frame, example }: TurnProps) {
   const shown = [frame.sent, frame.worked, frame.stepsStarted, thinking, frame.answer, frame.row];
   const [thread, shift] = useFollowLatest([example.prompt, ...shown].join('|'));
   // What has moved above the top edge fades out, as in a scrolled chat.
-  const fade = `linear-gradient(to bottom, transparent ${shift - 16}px, #000 ${shift + 8}px)`;
+  const fade = `linear-gradient(to bottom, transparent ${shift - 16}px, black ${shift + 8}px)`;
   return (
     <div
       ref={thread}

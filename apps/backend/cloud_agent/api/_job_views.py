@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, cast, get_args
 
 from cloud_agent.domain.execution import QUEUED, RUNNING, SUCCEEDED
 from cloud_agent.domain.sandbox_group import GroupState
-from cloud_agent.goals.models import GoalView
+from cloud_agent.schemas.goals import GoalView
 from cloud_agent.schemas.jobs import (
     BASE_REF_METADATA_KEY,
     AgentJobResponse,

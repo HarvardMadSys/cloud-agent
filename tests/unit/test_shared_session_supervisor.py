@@ -45,22 +45,21 @@ from cloud_agent_host.container.sandbox_markers import (
     SandboxMarkers,
 )
 from cloud_agent_host.drivers import DriverError, InputOutcome
+from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.member_setup.member_homes import member_state_dir
-from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+from cloud_agent_host.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.codex import member as codex_member
 from cloud_agent_host.runtimes.http_bridge import member as http_member
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
-from cloud_agent_host.supervisor.shared_session_state import (
-    SharedMemberManifest,
-    SharedSessionDescriptor,
-)
+from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_shared.contract.manager_start import SharedSandboxIdentityRequest
 from cloud_agent_shared.interrupted_runs import NumberedTurns
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 if TYPE_CHECKING:
+    from cloud_agent_host.supervisor.shared_session_state import SharedSessionDescriptor
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 #: How long a call on another group may take while one group's Docker call or

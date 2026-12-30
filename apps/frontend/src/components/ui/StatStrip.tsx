@@ -30,10 +30,15 @@ export function StatStrip({
   return framed ? figures : <div className="ui-stat-strip">{figures}</div>;
 }
 
+/** A press anywhere on the figure, its label and its note. */
+const PRESSED =
+  "decoration-1 underline-offset-4 after:absolute after:-inset-y-1 after:inset-x-1.5 after:rounded-md after:content-[''] hover:underline focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-focus";
+
 /**
  * One headline figure: what it counts, the figure, and a note under it. `unit` is set small beside
  * its number and never broken inside; `words` marks a value that is a phrase, set smaller than a
- * number. With `href`, for a figure that has a list behind it, all three together are the link.
+ * number. With `href`, for a figure that has a list behind it, all three together are the link;
+ * with `onOpen`, the button that opens a dialog with more.
  */
 export function Stat({
   label,
@@ -42,6 +47,7 @@ export function Stat({
   note,
   words = false,
   href,
+  onOpen,
   title,
 }: {
   label: ReactNode;
@@ -50,12 +56,19 @@ export function Stat({
   note?: ReactNode;
   words?: boolean;
   href?: string;
-  /** What a link says under the pointer, such as the exact figure of a shortened one. */
+  onOpen?: () => void;
+  /** What a link or button says under the pointer, such as the exact figure of a shortened one. */
   title?: string;
 }) {
   const id = useId();
+  const pressed = {
+    id: `${id}value`,
+    title,
+    'aria-labelledby': `${id}label ${id}value${unit ? ` ${id}unit` : ''}`,
+    className: PRESSED,
+  };
   return (
-    <div className={`min-w-0 ${href ? 'relative' : ''}`}>
+    <div className={`min-w-0 ${href || onOpen ? 'relative' : ''}`}>
       <dt id={`${id}label`} className="text-pretty text-[13px] leading-5 text-secondary">
         {label}
       </dt>
@@ -67,16 +80,13 @@ export function Stat({
         }`}
       >
         {href ? (
-          <Link
-            id={`${id}value`}
-            href={href}
-            prefetch={false}
-            title={title}
-            aria-labelledby={`${id}label ${id}value${unit ? ` ${id}unit` : ''}`}
-            className="decoration-1 underline-offset-4 after:absolute after:-inset-y-1 after:inset-x-1.5 after:rounded-md after:content-[''] hover:underline focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-focus"
-          >
+          <Link {...pressed} href={href} prefetch={false}>
             {value}
           </Link>
+        ) : onOpen ? (
+          <button {...pressed} type="button" aria-haspopup="dialog" onClick={onOpen}>
+            {value}
+          </button>
         ) : (
           value
         )}

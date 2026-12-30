@@ -54,7 +54,7 @@ function ToolCallList({
               <ToolStepText step={tool} />
             </span>
             {tool.status === 'failed' ? (
-              <span className="shrink-0 text-[12px] text-rose-600 dark:text-rose-400">
+              <span className="shrink-0 text-[12px] text-status-error">
                 {t('stepDetails.state.failed')}
               </span>
             ) : null}

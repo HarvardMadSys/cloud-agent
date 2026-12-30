@@ -31,7 +31,7 @@ TEST_BASELINE = {
     "tests/unit/test_chat_sandbox.py": 2522,
     "tests/unit/test_host_pool_api.py": 2322,
     "tests/unit/test_runner_host_service.py": 2143,
-    "tests/unit/test_shared_session_supervisor.py": 4202,
+    "tests/unit/test_shared_session_supervisor.py": 4201,
 }
 
 

@@ -1,6 +1,7 @@
-"""The turn ledger: how a running turn ends, or goes back to the queue, with all that follows.
+"""The turn ledger: how a turn ends, or goes back to the queue, with all that follows.
 
-A *cause* says what ended the turn's attempt, which turn it is and what its caller has locked:
+A *cause* says which turn it is about and what its caller has locked. Three causes end the attempt
+of a running turn, and :func:`end_turns` or :func:`end_attempt` takes them:
 
 ============  =====================================  =============================================
 Cause         The turn                               Its chat is lost if
@@ -23,13 +24,27 @@ A turn whose prompt was admitted, or that settled, never goes back to the queue.
 functions in :mod:`cloud_agent.domain.turn_endings`. What a membership or a group becomes stays with
 the statements of :mod:`cloud_agent.storage._sql.sandbox_transitions`.
 
+The other causes end turns that wait in the queue. They have no attempt and are often several.
+:func:`end_turns` takes them too:
+
+================  =========  ================================
+Cause             The turns  The goal
+================  =========  ================================
+StoppedInQueue    Cancelled  Pauses if the turn was its round
+ChatsDeleted      Cancelled  Its caller pauses it
+AccessEnded       Cancelled  Its caller pauses it
+RoundsWithdrawn   Cancelled  Its caller writes it
+ContextLost       Failed     Pauses if a turn failed
+ContextFoundLost  Failed     Pauses if a turn failed
+================  =========  ================================
+
 Both functions run in their caller's transaction and write the turn, its attempt, its chat's
 membership and group, the goal, the turns queued behind it, the messages sent into it, the host's
 slot and the event of an attempt that did not finish. The caller keeps the fence, the first locks
 and waking the turn's readers after the commit. The locks follow the order in
 :mod:`cloud_agent.storage`.
 
-The three causes differ in three ways that nobody chose. Each is kept as it was:
+The ends of a running turn differ in three ways that nobody chose. Each is kept as it was:
 
 - A finish closes the attempt and gives back the slot in the middle, the others first and last.
 - A turn that goes back to the queue forgets its attempt when it is handed back, and names it still
@@ -37,15 +52,15 @@ The three causes differ in three ways that nobody chose. Each is kept as it was:
 - The reaper decides by a membership that it read without a lock, and looks again when its write
   finds nothing.
 
-Turns that end in the queue are written elsewhere: ``tests/unit/test_job_state_transitions.py``
-lists every statement that writes a turn's state.
+Nothing else ends a turn: ``tests/unit/test_job_state_transitions.py`` lists every statement that
+writes a turn's state.
 """
 
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
-from typing import Any, overload
+from typing import TYPE_CHECKING, Any, overload
 
 import asyncpg
 
@@ -60,33 +75,34 @@ from cloud_agent.domain.execution import (
 from cloud_agent.domain.goals import GoalReportEnvelope
 from cloud_agent.domain.notices import attempt_aborted, attempt_superseded
 from cloud_agent.domain.pending_messages import QUEUE_PAUSED_FAILED
+from cloud_agent.domain.sandbox_group import GroupState
 from cloud_agent.domain.turn_endings import (
+    CONTEXT_LOST,
     Ending,
     Goal,
     Reached,
     RunningTurn,
     SettledOutcome,
+    called_off,
+    context_found_lost,
+    context_lost,
     finished,
     handed_back,
     how_far,
     lease_expired,
+    stopped_in_queue,
     wait_before_retry,
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.goals import (
+    PAUSE_GOALS_SQL,
     arm_finish_wakeup,
     free_parked_wakeups,
     goal_after_terminal,
 )
 from cloud_agent.storage._sql.hosts import release_host_slot
-from cloud_agent.storage._sql.jobs import (
-    ChangedTurn,
-    fail_discontinuous_follow_ups,
-    fail_unrunnable_follow_ups,
-    lock_conversation_by_job,
-    pause_goal_without_context,
-)
+from cloud_agent.storage._sql.jobs import lock_conversation_by_job
 from cloud_agent.storage._sql.pending_messages import HAND_OVER_AGAIN_SQL, PAUSE_QUEUE_SQL
 from cloud_agent.storage._sql.residency_ends import release_due_residencies
 from cloud_agent.storage._sql.rows import load_json
@@ -107,6 +123,9 @@ from cloud_agent_shared.sandbox_restore import (
     CHECKPOINT_INVALID_RELEASE_REASON,
     RESTORE_FAILED_RELEASE_REASON,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 logger = get_logger(__name__)
 
@@ -174,6 +193,89 @@ class LeaseExpired:
 
 
 @dataclass(frozen=True, slots=True)
+class StoppedInQueue:
+    """The owner stops a turn that waits in the queue.
+
+    Its caller has locked the conversation and then the turn, and has seen that it is queued.
+    """
+
+    job_id: str
+    thread_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class ChatsDeleted:
+    """The owner deletes these chats. Their running turns are only asked to stop, by the caller.
+
+    It has locked the conversations, in id order.
+    """
+
+    thread_ids: Sequence[str]
+
+
+@dataclass(frozen=True, slots=True)
+class AccessEnded:
+    """This owner may not use Agent any more. Their running turns are asked to stop by the caller.
+
+    It has locked all the owner's conversations, in id order.
+    """
+
+    user_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class RoundsWithdrawn:
+    """The goals of these chats stopped, were replaced or were cleared: no queued round may run.
+
+    Its caller has locked the conversations, and writes the goals.
+    """
+
+    thread_ids: Sequence[str]
+
+
+@dataclass(frozen=True, slots=True)
+class ContextLost:
+    """This chat's context was just lost: no claim ever takes its queued turns.
+
+    Every transition to LOST ends them so in the transaction that fences the sandbox row, and has
+    locked the conversation.
+    """
+
+    thread_id: str
+    #: What lost it, as the end of a sentence.
+    why: str = CONTEXT_LOST
+
+
+@dataclass(frozen=True, slots=True)
+class ContextFoundLost:
+    """Chats may have lost their context or their group without an end of their queued turns.
+
+    Failing a turn writes its conversation's activity time, so the conversations are locked here
+    first, in id order and ``SKIP LOCKED``. A caller that ends a turn has locked its own already, and
+    one that somebody else holds is left to the next sweep.
+    """
+
+    #: Only the chat whose queued turn follows this one. ``None`` for the sweep, which finds the
+    #: rest, such as a Fork sibling's queued turns.
+    parent_job_id: str | None = None
+
+
+#: Why turns end that wait in the queue.
+type QueuedCause = (
+    StoppedInQueue | ChatsDeleted | AccessEnded | RoundsWithdrawn | ContextLost | ContextFoundLost
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ChangedTurn:
+    """A turn whose state a call wrote."""
+
+    job_id: str
+    thread_id: str
+    state: str
+
+
+@dataclass(frozen=True, slots=True)
 class Ended:
     """What a call wrote."""
 
@@ -191,89 +293,36 @@ class Ended:
         return next((turn.state for turn in self.turns if turn.job_id == self.job_id), None)
 
 
-async def end_turns(conn: Any, cause: Finished) -> Ended | None:
-    """End the turns that ``cause`` says have ended.
+@overload
+async def end_turns(conn: Any, cause: Finished) -> Ended | None: ...
+@overload
+async def end_turns(conn: Any, cause: QueuedCause) -> list[ChangedTurn]: ...
+async def end_turns(conn: Any, cause: Finished | QueuedCause) -> Ended | list[ChangedTurn] | None:
+    """End the turns that ``cause`` is about.
 
-    ``None``, with nothing written, when the turn no longer runs under the attempt's lease. Raises
-    :class:`~cloud_agent.domain.conversation_refusals.TurnNotSettled` for a success that never
-    settled.
+    A finish returns ``None``, with nothing written, when the turn no longer runs under the
+    attempt's lease. It raises :class:`~cloud_agent.domain.conversation_refusals.TurnNotSettled` for
+    a success that never settled. For turns that wait in the queue, returns each that ended.
     """
-    job_id, attempt_id = cause.job_id, cause.attempt_id
-    facts = await _read_facts(conn, job_id=job_id, attempt_id=attempt_id)
-    if facts is None:
-        return None
-
-    def decide(*, chat_lost: bool) -> Ending:
-        return finished(
-            facts.turn,
-            cause.state,
-            cause.detail,
-            terminals_left=cause.terminals_left,
-            chat_lost=chat_lost,
-        )
-
-    ending = decide(chat_lost=False)
-    # A success without the native turn ordinal settlement assigns is a protocol violation, which
-    # the schema refuses.
-    try:
-        ended = await _write_finished_turn(conn, cause, ending)
-    except asyncpg.CheckViolationError as exc:
-        if "native_turn" not in str(exc):
-            raise
-        raise TurnNotSettled from exc
-    if ended is None:
-        return None
-    if cause.goal_report is not None:
-        # One commit, or the goal decision would judge the turn without its report.
-        await _write_goal_report(conn, job_id, cause.goal_report)
-    thread_id = ended["thread_id"]
-    if facts.restoring:
-        # The turn admitted nothing: hand the group back to its checkpoint first, so the backstop
-        # below does not read the missing container as lost context.
-        await release_restore(conn, attempt_id, cause.detail or "turn ended during sandbox restore")
-    # Close the retained-sandbox turn boundary in the job outcome's transaction. Finishing before
-    # settlement is either an admitted, ambiguous turn (LOST) or a pre-admission failure, which
-    # leaves the chat its context. Also the crash backstop: the reaper no longer visits a terminal
-    # job's ``active_attempt_id``.
-    member = await conn.fetchrow(
-        TRANSITION_MEMBERS_SQL, job_id, attempt_id, thread_id, cause.detail
-    )
-    chat_lost = member is not None and member["context_status"] == "lost"
-    if member is not None:
-        await conn.execute(
-            TRANSITION_GROUP_SQL,
-            member["sandbox_id"],
-            bool(member["settled"]),
-            chat_lost,
-            thread_id,
-        )
-    # Before the chat's next turn can be claimed, which must not borrow the process.
-    await release_due_residencies(conn, thread_id)
-    if chat_lost:
-        known, ending = ending, decide(chat_lost=True)
-        await _lose_attempt_context(conn, attempt_id)
-        if ending.detail != known.detail:
-            await _write_detail(conn, job_id, ending)
-        failed = await _fail_turns_behind(conn, ending, job_id=job_id, thread_id=thread_id)
-    if cause.uploads is not None:
-        await note_missing_uploads(conn, attempt_id, cause.uploads)
-    closed = await conn.fetchrow(
-        "UPDATE agent_attempts SET status = 'finished', finished_at = NOW() "
-        "WHERE id = $1 AND status = 'running' RETURNING host_id",
-        attempt_id,
-    )
-    # Only the call that closed the attempt gives its slot back.
-    if closed is not None:
-        await _attempt_ended(conn, attempt_id, host_id=closed["host_id"])
-    await conn.execute(
-        "UPDATE agent_jobs SET terminal_resume_pending = $2 WHERE id = $1",
-        job_id,
-        ending.terminals_left,
-    )
-    if not chat_lost:
-        failed = await _fail_turns_behind(conn, ending, job_id=job_id, thread_id=thread_id)
-    await _tell_goal(conn, ending, job_id=job_id, thread_id=thread_id, round_=ended)
-    return Ended(job_id, (ChangedTurn(job_id, thread_id, ending.state), *failed))
+    match cause:
+        case Finished():
+            return await _finish(conn, cause)
+        case StoppedInQueue():
+            return await _stop_in_queue(conn, cause)
+        case ChatsDeleted():
+            # Claims read the tombstone only for an automatic round, so any other queued turn
+            # has to end here.
+            return await _end_queued(
+                conn, called_off(), "thread_id = ANY($1::text[])", cause.thread_ids
+            )
+        case AccessEnded():
+            return await _end_queued(conn, called_off(), "user_id = $1", cause.user_id)
+        case RoundsWithdrawn():
+            return await _withdraw_rounds(conn, cause)
+        case ContextLost():
+            return await _fail_without_context(conn, cause)
+        case ContextFoundLost():
+            return await _fail_discontinuous(conn, cause)
 
 
 @overload
@@ -370,8 +419,8 @@ async def _fail_turns_behind(
 ) -> list[ChangedTurn]:
     """Fail the turns behind an ended one that can never run."""
     if ending.chat_ends is not None:
-        return await fail_unrunnable_follow_ups(conn, thread_id=thread_id, cause=ending.chat_ends)
-    return await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
+        return await _fail_without_context(conn, ContextLost(thread_id, ending.chat_ends))
+    return await _fail_discontinuous(conn, ContextFoundLost(job_id))
 
 
 async def _tell_goal(
@@ -427,6 +476,85 @@ async def _lose_attempt_context(conn: Any, attempt_id: int) -> None:
 
 
 # -- an end that was reported --------------------------------------------------
+
+
+async def _finish(conn: Any, cause: Finished) -> Ended | None:
+    job_id, attempt_id = cause.job_id, cause.attempt_id
+    facts = await _read_facts(conn, job_id=job_id, attempt_id=attempt_id)
+    if facts is None:
+        return None
+
+    def decide(*, chat_lost: bool) -> Ending:
+        return finished(
+            facts.turn,
+            cause.state,
+            cause.detail,
+            terminals_left=cause.terminals_left,
+            chat_lost=chat_lost,
+        )
+
+    ending = decide(chat_lost=False)
+    # A success without the native turn ordinal settlement assigns is a protocol violation, which
+    # the schema refuses.
+    try:
+        ended = await _write_finished_turn(conn, cause, ending)
+    except asyncpg.CheckViolationError as exc:
+        if "native_turn" not in str(exc):
+            raise
+        raise TurnNotSettled from exc
+    if ended is None:
+        return None
+    if cause.goal_report is not None:
+        # One commit, or the goal decision would judge the turn without its report.
+        await _write_goal_report(conn, job_id, cause.goal_report)
+    thread_id = ended["thread_id"]
+    if facts.restoring:
+        # The turn admitted nothing: hand the group back to its checkpoint first, so the backstop
+        # below does not read the missing container as lost context.
+        await release_restore(conn, attempt_id, cause.detail or "turn ended during sandbox restore")
+    # Close the retained-sandbox turn boundary in the job outcome's transaction. Finishing before
+    # settlement is either an admitted, ambiguous turn (LOST) or a pre-admission failure, which
+    # leaves the chat its context. Also the crash backstop: the reaper no longer visits a terminal
+    # job's ``active_attempt_id``.
+    member = await conn.fetchrow(
+        TRANSITION_MEMBERS_SQL, job_id, attempt_id, thread_id, cause.detail
+    )
+    chat_lost = member is not None and member["context_status"] == "lost"
+    if member is not None:
+        await conn.execute(
+            TRANSITION_GROUP_SQL,
+            member["sandbox_id"],
+            bool(member["settled"]),
+            chat_lost,
+            thread_id,
+        )
+    # Before the chat's next turn can be claimed, which must not borrow the process.
+    await release_due_residencies(conn, thread_id)
+    if chat_lost:
+        known, ending = ending, decide(chat_lost=True)
+        await _lose_attempt_context(conn, attempt_id)
+        if ending.detail != known.detail:
+            await _write_detail(conn, job_id, ending)
+        failed = await _fail_turns_behind(conn, ending, job_id=job_id, thread_id=thread_id)
+    closed = await conn.fetchrow(
+        "UPDATE agent_attempts SET status = 'finished', finished_at = NOW() "
+        "WHERE id = $1 AND status = 'running' RETURNING host_id",
+        attempt_id,
+    )
+    # Only the call that closed the attempt gives its slot back.
+    if closed is not None:
+        if cause.uploads is not None:
+            await note_missing_uploads(conn, attempt_id, cause.uploads)
+        await _attempt_ended(conn, attempt_id, host_id=closed["host_id"])
+    await conn.execute(
+        "UPDATE agent_jobs SET terminal_resume_pending = $2 WHERE id = $1",
+        job_id,
+        ending.terminals_left,
+    )
+    if not chat_lost:
+        failed = await _fail_turns_behind(conn, ending, job_id=job_id, thread_id=thread_id)
+    await _tell_goal(conn, ending, job_id=job_id, thread_id=thread_id, round_=ended)
+    return Ended(job_id, (ChangedTurn(job_id, thread_id, ending.state), *failed))
 
 
 async def _write_finished_turn(conn: Any, cause: Finished, ending: Ending) -> Any:
@@ -541,7 +669,7 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Ended | None:
         failed = await _fail_turns_behind(conn, ending, job_id=job_id, thread_id=thread_id)
         if this_failed and not failed:
             # An owner's message stops the goal too, as one that failed behind it would have.
-            await pause_goal_without_context(conn, thread_id=thread_id, cause=ending.chat_ends)
+            await _pause_goals(conn, context_lost(ending.chat_ends), [thread_id])
     if current and ending.state == CANCELLED:
         await _tell_goal(conn, ending, job_id=job_id, thread_id=thread_id)
         if ending.chat_ends is None:
@@ -743,5 +871,140 @@ async def _lose_member_context(
         if released is not None:
             cleanup_residency = dict(released)
     await _lose_attempt_context(conn, cause.attempt_id)
-    failed += await fail_unrunnable_follow_ups(conn, thread_id=cause.thread_id)
+    failed += await _fail_without_context(conn, ContextLost(cause.thread_id))
     return cleanup_residency
+
+
+# -- turns that wait in the queue ---------------------------------------------
+
+
+async def _end_queued(conn: Any, ending: Ending, which: str, *args: Any) -> list[ChangedTurn]:
+    """End the queued turns that the condition ``which`` over ``args`` finds."""
+    state, detail, terminals_left = (f"${len(args) + place}" for place in (1, 2, 3))
+    # A queued turn has no detail, no Stop and no terminals to resume that this could overwrite.
+    rows = await conn.fetch(
+        f"""
+        UPDATE agent_jobs
+        SET state = {state}, detail = {detail}, cancel_requested = ({state} = 'cancelled'),
+            terminal_resume_pending = {terminals_left}, updated_at = NOW()
+        WHERE {which} AND state = 'queued'
+        RETURNING id, thread_id
+        """,
+        *args,
+        ending.state,
+        ending.detail,
+        ending.terminals_left,
+    )
+    return [ChangedTurn(row["id"], row["thread_id"], ending.state) for row in rows]
+
+
+async def _stop_in_queue(conn: Any, cause: StoppedInQueue) -> list[ChangedTurn]:
+    job_id, thread_id = cause.job_id, cause.thread_id
+    ending = stopped_in_queue()
+    ended = await _end_queued(conn, ending, "id = $1", job_id)
+    # No wakeup waits for the turn any more: the caller's Stop has voided them all.
+    await goal_after_terminal(
+        conn, job_id=job_id, thread_id=thread_id, state=ending.state, detail=ending.goal_detail
+    )
+    return [*ended, *await _fail_turns_behind(conn, ending, job_id=job_id, thread_id=thread_id)]
+
+
+async def _withdraw_rounds(conn: Any, cause: RoundsWithdrawn) -> list[ChangedTurn]:
+    """Cancel the queued automatic rounds of the chats.
+
+    Withdrawing a round is not the owner's Stop. A settlement reads a newest turn that ended
+    ``cancelled`` as one, and pauses a waiting queue for it, so the withdrawn round's ending is
+    recorded here as already acted on.
+    """
+    ending = called_off()
+    rows = await conn.fetch(
+        """
+        WITH withdrawn AS (
+            UPDATE agent_jobs
+            SET state = $2, cancel_requested = TRUE,
+                terminal_resume_pending = $3, updated_at = NOW()
+            WHERE thread_id = ANY($1::text[]) AND state = 'queued' AND turn_source = 'goal'
+            RETURNING id, thread_id, turn_no
+        ), acted_on AS (
+            UPDATE agent_threads t
+            SET queue_settled_job_id = withdrawn.id
+            FROM withdrawn
+            WHERE t.id = withdrawn.thread_id
+              AND NOT EXISTS (
+                    SELECT 1 FROM agent_jobs newer
+                    WHERE newer.thread_id = withdrawn.thread_id
+                      AND newer.turn_no > withdrawn.turn_no
+              )
+        )
+        SELECT id, thread_id FROM withdrawn
+        """,
+        cause.thread_ids,
+        ending.state,
+        ending.terminals_left,
+    )
+    return [ChangedTurn(row["id"], row["thread_id"], ending.state) for row in rows]
+
+
+async def _fail_without_context(conn: Any, cause: ContextLost) -> list[ChangedTurn]:
+    """Fail the chat's queued turns, and pause its active goal with them.
+
+    A round that failed in the queue asks for no other, so the goal would stay active with nothing
+    to run.
+    """
+    ending = context_lost(cause.why)
+    failed = await _end_queued(conn, ending, "thread_id = $1", cause.thread_id)
+    if failed:
+        await _pause_goals(conn, ending, [cause.thread_id])
+    return failed
+
+
+async def _pause_goals(conn: Any, ending: Ending, thread_ids: Sequence[str]) -> None:
+    """Pause the goals of chats that can run nothing more."""
+    await conn.execute(PAUSE_GOALS_SQL, thread_ids, "context_lost", ending.goal_detail)
+
+
+#: The conversations with a queued turn that cannot keep its native session:
+#: the chat's context or its group is lost. ``$1`` narrows it to the children
+#: of one turn.
+_DISCONTINUOUS_THREADS_SQL = f"""
+    SELECT DISTINCT child.thread_id
+    FROM agent_jobs child
+    JOIN agent_jobs parent ON parent.id = child.parent_job_id
+    JOIN agent_thread_sandbox_memberships m ON m.thread_id = child.thread_id
+    JOIN agent_sandboxes g ON g.id = m.sandbox_id
+    WHERE child.state = 'queued'
+      AND ($1::text IS NULL OR parent.id = $1)
+      AND (
+            m.context_status = 'lost' OR m.native_state = 'lost'
+            OR g.state = {GroupState.LOST.sql}
+      )
+"""
+
+
+async def _fail_discontinuous(conn: Any, cause: ContextFoundLost) -> list[ChangedTurn]:
+    """Fail queued turns that cannot preserve native continuity.
+
+    A chat whose own context or whose group is lost is never claimed again.
+    """
+    candidates = await conn.fetch(_DISCONTINUOUS_THREADS_SQL, cause.parent_job_id)
+    if not candidates:
+        return []
+    held = await conn.fetch(
+        "SELECT id FROM agent_threads WHERE id = ANY($1::text[]) "
+        "ORDER BY id FOR NO KEY UPDATE SKIP LOCKED",
+        [row["thread_id"] for row in candidates],
+    )
+    if not held:
+        return []
+    ending = context_found_lost()
+    failed = await _end_queued(
+        conn,
+        ending,
+        # Asked again, now that the conversations are locked.
+        f"thread_id IN ({_DISCONTINUOUS_THREADS_SQL}) AND thread_id = ANY($2::text[])",
+        cause.parent_job_id,
+        [row["id"] for row in held],
+    )
+    if failed:
+        await _pause_goals(conn, ending, sorted({turn.thread_id for turn in failed}))
+    return failed

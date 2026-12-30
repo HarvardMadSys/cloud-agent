@@ -17,7 +17,7 @@ const LEFT = stopped([
   // It had not ended when the run was stopped.
   call('Bash', { command: 'sleep 90 && echo warmup-done', run_in_background: true }, 'Done.', {
     state: 'open',
-    facts: { returned_ms: 200 },
+    facts: { task_id: 'b1', returned_ms: 200 },
     data: {
       structured_output: {
         backgroundTaskId: 'b1',

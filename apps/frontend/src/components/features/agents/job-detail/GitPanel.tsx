@@ -37,7 +37,7 @@ import {
 import { ReviewButton, WatchPullRequestButton } from './RunOutcome';
 import { CommitByline } from './CommitByline';
 import { LeftOutChanges } from './LeftOutChanges';
-import { DIFF_LINE } from '@/components/features/agents/changeInks';
+import { DIFF_LINE } from '@/design/colors/changes';
 import { buttonClass } from '@/components/ui/Button';
 
 /** Rows drawn at once: a lockfile's diff runs to tens of thousands. */

@@ -24,8 +24,9 @@ from tests.unit.test_claude_turn_settlement import (
 )
 
 from cloud_agent.domain.execution import ReportedEvent
+from cloud_agent_host.cli_connection import EMPTY_RUNTIME_MCP_CONFIG
 from cloud_agent_host.drivers import LaunchContext
-from cloud_agent_host.runtimes import EMPTY_RUNTIME_MCP_CONFIG, ClaudeCodeRuntime
+from cloud_agent_host.runtimes import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
 
 #: Uncached input, cache reads, cache writes and output.

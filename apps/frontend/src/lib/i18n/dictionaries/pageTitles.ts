@@ -11,6 +11,7 @@ export const pageTitlesEn = {
   'pageTitle.admin.usage': 'Usage · Admin',
   'pageTitle.admin.measurements': 'Measurements · Admin',
   'pageTitle.admin.database': 'Database · Admin',
+  'pageTitle.admin.security': 'Security · Admin',
   'pageTitle.admin.audit': 'Audit log · Admin',
   'pageTitle.admin.settings': 'Settings · Admin',
   'pageTitle.admin.githubApp': 'GitHub App · Admin',

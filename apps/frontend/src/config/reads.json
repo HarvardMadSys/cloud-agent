@@ -11,7 +11,7 @@
   "app/(agents)/admin/hosts/CloudLabExperimentSettings.tsx",
   "app/(agents)/admin/hosts/ServerAccess.tsx",
   "app/(agents)/admin/hosts/useComputeIntent.ts",
-  "app/(agents)/admin/measurements/SamplesPanel.tsx",
+  "app/(agents)/admin/measurements/Samples.tsx",
   "app/(agents)/admin/sandboxes/[sandboxId]/useDeletionPoll.ts",
   "app/(agents)/admin/sandboxes/[sandboxId]/useSandboxHistory.ts",
   "app/(agents)/admin/sandboxes/inventorySync.ts",

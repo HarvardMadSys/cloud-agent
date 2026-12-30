@@ -4,8 +4,8 @@
 import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
 import { serverNames, type ServerName } from '@/lib/api/serverNames';
 
-import { concurrencyFacts } from '../hosts/capacity';
-import { isReporting, serverInventory } from '../hosts/format';
+import { serverInventory } from '../hosts/format';
+import { turnsAtOnce } from '../hosts/serverLoad';
 import { allocationHosts, currentServers, type ServerSummary } from '../hosts/serverStatus';
 import type { RunnerPoolRead } from '../reads/servers';
 import { serverHref } from '../serverName';
@@ -54,14 +54,10 @@ export function overviewServers(
       };
     },
   );
-  const limits = pool.hosts.filter(isReporting).map((host) => concurrencyFacts(host).enforced);
   return {
     list,
     names: serverNames(inventory),
     observedAt: inventory.observed_at,
-    turnsAtOnce: limits.reduce<number | null>(
-      (sum, limit) => (sum === null || limit === null ? null : sum + limit),
-      0,
-    ),
+    turnsAtOnce: turnsAtOnce(pool.hosts),
   };
 }

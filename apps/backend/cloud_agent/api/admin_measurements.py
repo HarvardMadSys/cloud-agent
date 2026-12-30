@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, Query, Request
 
@@ -23,6 +23,9 @@ from cloud_agent.schemas.measurement_views import (
     published,
 )
 from cloud_agent_shared.storable_fields import DbBigint
+
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -50,12 +53,6 @@ _MEASUREMENT_LIST_QUERY = frozenset(
 )
 
 
-class _MeasurementStorage(Protocol):
-    """The one capability this module's handlers reach the storage layer for."""
-
-    operation_measurements: Any
-
-
 def _reject_unknown_query(request: Request, allowed: frozenset[str]) -> None:
     """Refuse a selector this endpoint does not accept, before any work."""
     unknown = sorted(set(request.query_params) - allowed)
@@ -70,7 +67,7 @@ router = admin_router("/admin/agent")
 
 @router.get("/profiling-runs", **published(ProfilingRunCatalogue))
 async def list_profiling_runs(
-    store: _MeasurementStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     since: UtcDatetime | None = None,
     limit: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_RUNS),
 ) -> dict[str, Any]:
@@ -84,7 +81,7 @@ async def list_profiling_runs(
 @router.get("/profiling-runs/{run_id}/summary", **published(MeasurementRunSummary))
 async def summarize_profiling_run(
     run_id: str,
-    store: _MeasurementStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     group_by: list[str] | None = Query(None),
 ) -> dict[str, Any]:
     """Return counts and percentiles over a whole experiment."""
@@ -100,7 +97,7 @@ async def summarize_profiling_run(
 @router.get("/measurements", **published(MeasurementPage))
 async def list_measurements(
     request: Request,
-    store: _MeasurementStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     run_id: str | None = Query(None, max_length=128),
     operation: list[str] | None = Query(None),
     request_kind: list[str] | None = Query(None),
@@ -179,7 +176,7 @@ async def measurement_writer_status() -> dict[str, Any]:
 @router.get("/measurements/{measurement_id}", **published(MeasurementDetail))
 async def get_measurement(
     measurement_id: str,
-    store: _MeasurementStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> dict[str, Any]:
     """Return one measurement with the record it was frozen from."""
     row = await require_store(store).operation_measurements.get_operation_measurement(

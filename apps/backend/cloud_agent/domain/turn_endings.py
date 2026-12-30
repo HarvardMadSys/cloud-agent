@@ -1,9 +1,12 @@
-"""What becomes of a running turn when its attempt ends, as functions over facts.
+"""What becomes of a turn that ends, as functions over facts.
 
 There is one function per way an attempt ends: :func:`finished`, :func:`handed_back` and
-:func:`lease_expired`. The turn ledger (``storage/_sql/turn_ledger.py``) reads the facts under its
-locks and writes what they decide. A fact that it learns only while it writes, such as that the
-chat was lost, makes it ask again.
+:func:`lease_expired`. Turns that wait in the queue have no attempt. They end by
+:func:`stopped_in_queue`, :func:`called_off`, :func:`context_lost` or :func:`context_found_lost`.
+
+The turn ledger (``storage/_sql/turn_ledger.py``) reads the facts under its locks and writes what
+they decide. A fact that it learns only while it writes, such as that the chat was lost, makes it
+ask again.
 
 A host that could not start a turn says why, and :func:`fails_instead` decides whether it hands the
 turn back or reports it as failed. :func:`wait_before_retry` says when a turn that was handed back
@@ -31,6 +34,10 @@ CHAT_LOST = "The agent did not end its turn properly, so this chat cannot go on.
 # Why no queued turn of a chat can run any more, each the end of a sentence.
 CONTEXT_LOST = "an earlier turn lost the retained sandbox context"
 CHECKPOINT_LOST = "the sandbox could not be restored"
+SANDBOX_LOST = "the chat's sandbox was lost"
+
+#: What the goal says whose round was stopped while it waited, or before its prompt was sent.
+_ROUND_CANCELLED = "the automatic round was cancelled before it ran"
 
 
 def not_run_because(cause: str) -> str:
@@ -90,6 +97,10 @@ class Goal(Enum):
     JUDGES = "judges"
     #: To pause: nobody reported on the round, so nothing would ask for the next one.
     PAUSES = "pauses"
+    #: To pause even if the turn was no round of it: the chat can run nothing more.
+    PAUSES_WITH_CHAT = "pauses with chat"
+    #: Nothing here: whoever ended the turn writes the goal as well.
+    LEFT_TO_CALLER = "left to caller"
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +156,7 @@ def handed_back(turn: RunningTurn, *, checkpoint_lost: bool) -> Ending:
             CANCELLED,
             _ended_detail(turn, CANCELLED, None),
             Goal.PAUSES,
-            "the automatic round was cancelled before it ran",
+            _ROUND_CANCELLED,
             terminals_left=True,
             chat_ends=chat_ends,
         )
@@ -287,6 +298,38 @@ def lease_expired(
         Goal.PAUSES,
         terminals_left=True,
         chat_ends=CONTEXT_LOST if lost else None,
+    )
+
+
+def stopped_in_queue() -> Ending:
+    """The owner stops the turn before it is claimed."""
+    return Ending(CANCELLED, None, Goal.PAUSES, _ROUND_CANCELLED, terminals_left=True)
+
+
+def called_off() -> Ending:
+    """The turn's chat is deleted, its owner's access ends, or its goal withdraws the round."""
+    return Ending(CANCELLED, None, Goal.LEFT_TO_CALLER, terminals_left=True)
+
+
+def context_lost(why: str) -> Ending:
+    """The turn's chat has just lost its context. ``why`` is the end of a sentence."""
+    return Ending(
+        FAILED,
+        not_run_because(why),
+        Goal.PAUSES_WITH_CHAT,
+        f"no round can run because {why}",
+        chat_ends=why,
+    )
+
+
+def context_found_lost() -> Ending:
+    """The turn's chat or its sandbox was lost, and nothing had ended the turn."""
+    return Ending(
+        FAILED,
+        not_run_because(SANDBOX_LOST),
+        Goal.PAUSES_WITH_CHAT,
+        "the conversation's session is gone; it cannot be resumed from a transcript",
+        chat_ends=SANDBOX_LOST,
     )
 
 

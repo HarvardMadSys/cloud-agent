@@ -10,7 +10,7 @@ const started_at = '2026-10-17T00:00:00Z';
 const done = (name: string, input: object, of: { parent?: number; agent?: number } = {}) =>
   call(name, input, 'ok', { started_at, duration_ms: 0, facts: { status: 'completed' }, ...of });
 const CALLS = [
-  done('Read', { file_path: 'apps/frontend/src/styles/globals.css' }),
+  done('Read', { file_path: 'apps/frontend/src/design/globals.css' }),
   done('Grep', { pattern: 'text-muted', path: 'apps/frontend/src' }),
   done('Bash', { command: 'npm run lint' }),
   done('Edit', { file_path: 'apps/frontend/tailwind.config.ts' }),
@@ -47,7 +47,7 @@ const PROCESS_CALLS = [
     subagent_type: 'reviewer',
     model: 'fixture-model',
   }),
-  done('Read', { file_path: 'apps/frontend/src/styles/globals.css' }, { parent: 2, agent: 2 }),
+  done('Read', { file_path: 'apps/frontend/src/design/globals.css' }, { parent: 2, agent: 2 }),
   done('Grep', { pattern: '--ui-', path: 'apps/frontend/src' }, { parent: 2, agent: 2 }),
   ...CALLS,
 ];

@@ -15,7 +15,7 @@ import { Badge } from '@/components/ui/Badge';
 import { StatusText } from '@/components/ui/StatusText';
 import type { AccountIdentity } from '@/lib/api/accounts';
 import { changePassword, deleteOwnAccount, requestEmailBind } from '@/lib/api/accountSelf';
-import { announceSession } from '@/lib/auth/sessionSync';
+import { announceSession, announceSignOut } from '@/lib/auth/sessionSync';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { clearAccountDrafts } from './accountDrafts';
 import { AccountNotice } from './AccountFrame';
@@ -118,6 +118,7 @@ function DeleteForm({ account, options, onCancel }: FormProps & Omit<RowProps, '
       send={async (proof) => {
         await deleteOwnAccount(confirm.trim(), proof);
         clearAccountDrafts(userId);
+        if (userId) announceSignOut([userId]);
         announceSession(null);
         window.location.assign('/login');
       }}

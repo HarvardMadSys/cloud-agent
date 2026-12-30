@@ -20,6 +20,7 @@ from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
 from cloud_agent.api import admin_runs, usage
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_owner_directory, get_storage
+from cloud_agent.domain.turn_wait import EarlierTurn, TurnWait
 from cloud_agent.schemas.admin_observability import (
     AdminRunCounts,
     AdminRunList,
@@ -105,6 +106,7 @@ def setup(monkeypatch):
         trajectories=trajectories,
     )
     store.local_accounts = SESSIONS
+    store.host_pool = SimpleNamespace(waiting_turn=AsyncMock(return_value=None))
     owners = _Directory(["agent.use", "agent.admin"])
     app = FastAPI()
     use_services(app)
@@ -166,6 +168,27 @@ async def test_admin_reads_another_owner_but_owner_routes_are_unchanged(setup):
     store.audit_log.record_admin_action.assert_not_awaited()
 
 
+async def test_a_turn_says_what_it_waits_for(setup, monkeypatch):
+    app, queries, store, _ = setup
+    queries.get_run.return_value = {**queries.get_run.return_value, "state": "queued"}
+    answered = AsyncMock(
+        return_value=TurnWait("earlier_turn", earlier=EarlierTurn("ajob_before", 1, "running"))
+    )
+    monkeypatch.setattr(admin_runs, "turn_wait", answered)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        waiting = await client.get(PREFIX + "/ajob_other", headers=ADMIN)
+        answered.return_value = None
+        begun = await client.get(PREFIX + "/ajob_other", headers=ADMIN)
+    wait = waiting.json()["wait"]
+    assert {name: value for name, value in wait.items() if value is not None} == {
+        "cause": "earlier_turn",
+        "earlier": {"id": "ajob_before", "turn_no": 1, "state": "running"},
+    }
+    assert begun.json()["wait"] is None
+    assert answered.await_args.args[0] is store.host_pool
+    assert answered.await_args.kwargs == {"job_id": "ajob_other", "state": "queued"}
+
+
 async def test_empty_terminal_turn_has_no_promised_future_usage(setup):
     app, _, store, _ = setup
     store.trajectories.turn.return_value = []
@@ -207,10 +230,10 @@ async def test_session_statistics_come_from_the_read_that_gives_the_usage(setup)
     assert owners.asked == []
 
 
-async def _read_attempt(app: FastAPI, attempt_id: int = 10) -> Response:
+async def _read_attempt(app: FastAPI, attempt_id: int = 10, **params: Any) -> Response:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.get(
-            f"{PREFIX}/ajob_other/attempts/{attempt_id}/trajectory", headers=ADMIN
+            f"{PREFIX}/ajob_other/attempts/{attempt_id}/trajectory", headers=ADMIN, params=params
         )
 
 
@@ -229,6 +252,25 @@ async def test_an_attempt_nothing_measured_has_no_figures(setup):
         job_id="ajob_other", attempt_id=10, kinds=("attempt", "tool", "process"), limit=5_000
     )
     store.jobs.get_job.assert_not_awaited()
+
+
+async def test_the_stages_of_a_startup_are_read_when_they_are_asked_for(setup):
+    app, _, store, _ = setup
+    startup = Span(no=1, kind="stage", name="startup", facts={"startup_path": "new_group"})
+    unknown = Span(no=2, kind="stage", parent=1, state="done", duration_ms=0)
+    store.trajectories.attempt.return_value = trajectory_of(startup, unknown, status="superseded")
+
+    read = (await _read_attempt(app, kind="stage")).json()
+
+    assert store.trajectories.attempt.await_args.kwargs["kinds"] == ("attempt", "stage")
+    # As it is stored: what is open in an attempt that was cut off was lost with it.
+    assert read["status"] == "superseded"
+    assert [(span["name"], span["parent"], span["state"]) for span in read["spans"]] == [
+        ("startup", 0, "open"),
+        (None, 1, "done"),
+    ]
+    assert read["spans"][0]["facts"] == {"startup_path": "new_group"}
+    assert (await _read_attempt(app, kind="screenshot")).status_code == 422
 
 
 def _member_window(*, state: str, observed_through_ms: int) -> dict[str, Any]:

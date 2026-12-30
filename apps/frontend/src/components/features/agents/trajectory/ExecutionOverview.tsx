@@ -17,7 +17,7 @@ import type { StepFilter } from './trajectoryNavigation';
 import type { TrajectoryLane } from './trajectorySteps';
 import { formatDuration } from '@/lib/metricFormat';
 import { BreakMarkers, OverviewAxis, OverviewControls, OverviewGrid } from './OverviewParts';
-import { LANE_TONE } from './OverviewStrip';
+import { LANE_TONE } from '@/design/colors/trajectory';
 import { axisTicks } from './trajectoryAxis';
 import {
   nearestSpan,
@@ -571,7 +571,7 @@ export function ExecutionOverview({
                     onClick={() => onSelect(span.key)}
                     className={`absolute rounded-[3px] border-r border-transparent bg-clip-padding transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900 ${
                       span.isError
-                        ? 'bg-rose-400'
+                        ? 'bg-status-error-mark'
                         : LANES.find((entry) => entry.key === span.lane)?.tone
                     } ${markEmphasis(open, muted, selectedKey !== null)}`}
                     style={{

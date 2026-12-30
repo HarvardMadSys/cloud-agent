@@ -28,7 +28,7 @@ import {
   supportReasonKey,
 } from './contextEventsPresent';
 import { DashCard } from './dashboard/DashCard';
-import { PALETTE } from './dashboard/palette';
+import { EVENT_MARK, PALETTE } from '@/design/colors/context';
 
 /** Events drawn before "show all". */
 const FIRST_EVENTS = 40;
@@ -61,9 +61,7 @@ const TRIGGER: Record<string, TranslationKey> = {
 const KIND_MARK: Record<ContextEventKind, string> = {
   injection: PALETTE.inject.bg,
   compaction: PALETTE.summary.bg,
-  prune: 'bg-slate-700 dark:bg-slate-200',
-  model_switch: 'bg-slate-400 dark:bg-slate-500',
-  mode: 'border border-muted bg-transparent',
+  ...EVENT_MARK,
 };
 
 export function ContextEvents({

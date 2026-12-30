@@ -16,7 +16,7 @@
   overflow: hidden;
   font-size: 0.75rem;
   line-height: 1.25rem;
-  color: rgb(var(--ui-secondary));
+  color: rgb(var(--ui-ink-secondary));
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -28,7 +28,7 @@
   height: 8px;
   margin: 0 6px 0 2px;
   border-radius: 2px;
-  background-color: rgb(var(--ui-status-error));
+  background-color: rgb(var(--ui-status-error-mark));
 }
 
 @media (width >= 40rem) {
@@ -121,18 +121,18 @@
 
 .bar {
   border-radius: 4px 4px 0 0;
-  background-color: rgb(var(--ui-muted));
+  background-color: rgb(var(--ui-data-turns));
 }
 
 .failed {
   border-radius: 0 0 4px 4px;
-  background-color: rgb(var(--ui-status-error));
+  background-color: rgb(var(--ui-status-error-mark));
 }
 
 /* The period starts or ends within it, so more of it was not counted. */
 .column[data-partial] .bar {
-  background-color: rgb(var(--ui-muted) / 0.35);
-  box-shadow: inset 0 0 0 1.5px rgb(var(--ui-muted));
+  background-color: rgb(var(--ui-ramp-1));
+  box-shadow: inset 0 0 0 1.5px rgb(var(--ui-data-turns));
 }
 
 .columns[data-picked] .column[aria-selected='false'] .bar {
@@ -150,7 +150,7 @@
 
 .column[aria-selected='true'] .bar,
 .columns .column[data-at] .bar {
-  background-color: rgb(var(--ui-foreground));
+  background-color: rgb(var(--ui-ramp-6));
   box-shadow: none;
 }
 

@@ -307,8 +307,7 @@ async def test_environment_maintenance_lock_does_not_delay_attempt_reaper(api, m
     lock_held = True
     maintenance_task = asyncio.create_task(
         run_environment_maintenance(
-            store.environments,
-            store.environment_snapshots,
+            store,
             interval_seconds=0.001,
             deadline_seconds=10,
         ),

@@ -328,7 +328,7 @@ export function AccountName({
   );
 }
 
-/** An account a page has read in full and names in its own columns, as People's rows do. */
+/** An account a page has read in full, as the name of its row in a `ListTable`. */
 export function ListedAccountName({
   account,
   href,
@@ -362,6 +362,7 @@ export function ListedAccountName({
       nameLabel={nameLabel}
       nameClassName={nameClassName}
       badge={badge}
+      opensRow
     >
       {children}
     </AccountAnchor>

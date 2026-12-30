@@ -1,4 +1,4 @@
-"""The admin Overview's security checklist: each check's status and the facts behind it.
+"""The security checks of Admin: each check's status and the facts behind it.
 
 No check carries a secret or says more about one than whether it is set, except
 ``weak_credentials``, which names those shorter than the minimum length.
@@ -88,7 +88,7 @@ SecurityCheck = Annotated[
 
 
 class AdminSecurityChecks(BaseModel):
-    """The checklist, in the order the Overview lists it."""
+    """The checks, in the order Admin lists them."""
 
     generated_at: datetime
     checks: list[SecurityCheck]

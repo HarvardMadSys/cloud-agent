@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any, Protocol
 
 from cloud_agent.settings import setting_env
 from cloud_agent.tokens import mint_residency_github_token
 
-if TYPE_CHECKING:
-    from cloud_agent.ports import SourceControlRepository
+
+class _GitHubAccounts(Protocol):
+    """What this module asks of ``Storage.source_control``."""
+
+    async def get_github_account(self, *, user_id: str) -> dict[str, Any] | None: ...
 
 
 async def residency_github_fields(
-    source_control: SourceControlRepository, thread_id: str, residency: dict[str, Any]
+    source_control: _GitHubAccounts, thread_id: str, residency: dict[str, Any]
 ) -> dict[str, str]:
     """What a residency's process gets for GitHub: its relay placeholder and git identity.
 
@@ -27,7 +30,7 @@ async def residency_github_fields(
     }
 
 
-async def git_identity(source_control: SourceControlRepository, user_id: str) -> dict[str, str]:
+async def git_identity(source_control: _GitHubAccounts, user_id: str) -> dict[str, str]:
     """The owner as their commits' author, and the agent as its co-author.
 
     GitHub assigns the account this noreply address, so it shows the owner's

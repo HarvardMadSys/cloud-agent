@@ -185,8 +185,12 @@ test.describe('on a touch screen', () => {
     await routeContext(page);
     await page.goto('/source?view=context');
     const button = page.getByRole('button', { name: 'About What the agent sees now' });
+    await expect(button).toBeVisible();
+    // On a phone the view slides in as a page, and on its way the box is a fraction smaller.
+    await settled(page.locator('body'));
     const box = (await button.boundingBox())!;
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    // Whole pixels: a place between two of them leaves the size a hair short.
+    expect(Math.round(Math.min(box.width, box.height))).toBeGreaterThanOrEqual(44);
     await button.tap();
     const notes = page.getByRole('dialog', { name: 'About What the agent sees now' });
     await expect(notes).toBeInViewport({ ratio: 1 });
