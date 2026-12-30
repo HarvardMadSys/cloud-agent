@@ -49,6 +49,15 @@ def settings_snapshot(row: Any) -> tuple[int, dict[str, Any]]:
     return int(row["revision"]), dict(values)
 
 
+async def saved_setting(conn: Any, key: str) -> str:
+    """An application setting that is no secret, as this transaction finds it saved.
+
+    A process adopts what another one saves a few seconds later.
+    """
+    _, values = settings_snapshot(await conn.fetchrow(_APPLICATION_SQL))
+    return str(values.get(key, settings.SETTINGS_BY_KEY[key].default))
+
+
 class ApplicationDocument(Document):
     """The application settings: one row, whose secrets are encrypted."""
 

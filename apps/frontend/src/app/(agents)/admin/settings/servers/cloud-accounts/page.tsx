@@ -125,25 +125,40 @@ function AccountDialog({
   return <ConnectionDialog providers={providers} connection={open.edit} {...dialog} />;
 }
 
-export default function CloudAccountsPage() {
-  const connections = useConnections(savedConnections);
-  const { data, usable } = connections;
-  const wanted = useSearchParams().get('add');
-  const [open, setOpen] = useState<Open | null>(wanted === null ? null : { add: wanted });
+/** What is open: at first the form that the address asks for with `?add=` or `?edit=`. */
+function useOpen(accounts: ComputeConnection[] | undefined) {
+  const search = useSearchParams();
+  const [adding, editing] = [search.get('add'), search.get('edit')];
+  const [open, setOpen] = useState<Open | null>(adding === null ? null : { add: adding });
+  /** The account whose form the address asks for, until the accounts are read. */
+  const [wanted, setWanted] = useState(editing);
   useEffect(() => {
-    if (wanted === null) return;
+    if (adding === null && editing === null) return;
     // It has opened the form. A reload or Back would open it again.
     const url = new URL(window.location.href);
     url.searchParams.delete('add');
+    url.searchParams.delete('edit');
     window.history.replaceState(null, '', `${url.pathname}${url.search}`);
-  }, [wanted]);
+  }, [adding, editing]);
+  if (wanted !== null && accounts) {
+    const account = accounts.find(({ id }) => id === wanted);
+    setWanted(null);
+    if (account) setOpen({ edit: account });
+  }
+  return [open, setOpen] as const;
+}
+
+export default function CloudAccountsPage() {
+  const connections = useConnections(savedConnections);
+  const { data, usable } = connections;
+  const accounts = data?.connections.filter(({ provider_id }) => provider_id !== 'existing_ssh');
+  const [open, setOpen] = useOpen(accounts);
   const columns = useColumns(connections, setOpen);
   const close = () => setOpen(null);
   const title = useRef<HTMLHeadingElement>(null);
   const refocus = useRefocus(title, title);
 
   const clouds = cloudProviders(data);
-  const accounts = data?.connections.filter(({ provider_id }) => provider_id !== 'existing_ssh');
   const uses = data?.uses;
   const shownId = open && 'show' in open ? open.show : null;
   const shown = accounts?.find(({ id }) => id === shownId);
