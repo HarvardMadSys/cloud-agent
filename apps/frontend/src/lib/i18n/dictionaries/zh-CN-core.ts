@@ -42,6 +42,7 @@ import { subscriptionSignInZhCN } from './subscriptionSignIn.zh-CN';
 import { modelSelectionZhCN } from './modelSelection.zh-CN';
 import { contextRequestZhCN } from './contextRequest.zh-CN';
 import { commandExecutionsZhCN } from './commandExecutions.zh-CN';
+import { companionsZhCN } from './companions.zh-CN';
 import { sandboxIncidentsZhCN } from './sandboxIncidents.zh-CN';
 import { contextParityZhCN } from './contextParity.zh-CN';
 import { contextDashboardZhCN } from './contextDashboard.zh-CN';
@@ -138,6 +139,7 @@ export const zhCNCore = {
   ...modelSelectionZhCN,
   ...contextRequestZhCN,
   ...commandExecutionsZhCN,
+  ...companionsZhCN,
   ...sandboxIncidentsZhCN,
   ...contextParityZhCN,
   ...contextDashboardZhCN,

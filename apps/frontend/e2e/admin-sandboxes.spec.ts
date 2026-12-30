@@ -297,6 +297,23 @@ test.describe('under a finger', () => {
     const audit = await page.getByRole('link', { name: 'Audit log' }).last().boundingBox();
     expect(audit!.height).toBeGreaterThanOrEqual(44);
   });
+
+  test('a search leads to what it finds under another tab', async ({ page }) => {
+    const stopped = row('report', { state: 'stopped' });
+    const removed = row('report-old', { state: 'stopped', archived_at: at(3600) });
+    await serve(page, { rows: [...three().rows, stopped, removed] });
+    await page.goto('/admin/sandboxes');
+    await page.getByRole('searchbox', { name: 'Search sandboxes' }).fill('report');
+    await expect(page.getByText('No sandboxes match')).toBeVisible();
+    const there = page.getByRole('button', { name: '1 under Stopped' });
+    expect((await there.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await there.tap();
+    await expect(page.getByRole('link', { name: 'Task report', exact: true })).toBeVisible();
+    const others = page.getByRole('button', { name: '1 under Removed' });
+    await expect(others).toBeVisible();
+    expect((await others.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  });
 });
 
 for (const [name, width, columns] of [

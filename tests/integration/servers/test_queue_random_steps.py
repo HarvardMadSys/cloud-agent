@@ -20,11 +20,10 @@ from tests.integration.servers.test_pending_message_queue import (
     _claim_body,
     api as api,
 )
+from tests.support.due_chats import advance_due
 
 from cloud_agent.application import send_now as send_now_delivery
 from cloud_agent.application.detached_work import finish_detached_work
-from cloud_agent.application.goals.controller import run_goal_wakeups
-from cloud_agent.application.pending_messages import settle_waiting_queues
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
@@ -85,6 +84,12 @@ LEFTOVERS = {
         AND (SELECT p.state FROM agent_pending_messages p WHERE p.thread_id = t.id
              ORDER BY p.position LIMIT 1) = 'queued'""",
 }
+#: What can still move by itself. A wakeup that waits for no turn may be in the hands of another
+#: loop, which can start a round between this look and the next.
+STILL_MOVING = f"""
+    {LEFTOVERS["a turn that never ended"]}
+    UNION ALL SELECT id FROM agent_goal_wakeups
+    WHERE state = 'pending' AND waiting_job_id IS NULL"""
 
 
 class _Host:
@@ -414,8 +419,7 @@ class _World:
         await send_now_delivery.recover_handoffs(store)
         await store.goals.sweep_goal_scheduling(arm_after_seconds=0, stalled_after_seconds=86400)
         await store.attempt_commands.sweep_queued_follow_ups()
-        await settle_waiting_queues(store, owners=self.api.owners, github_app=None)
-        await run_goal_wakeups(store=store, owners=self.api.owners)
+        await advance_due(store, owners=self.api.owners)
 
     # -- what must hold
 
@@ -439,9 +443,7 @@ class _World:
             for claim in list(self.claims.values()):
                 if not claim["started"]:
                     await self._prepare(claim)
-            if not self.claims and not await self.api.pool.fetch(
-                LEFTOVERS["a turn that never ended"]
-            ):
+            if not self.claims and not await self.api.pool.fetch(STILL_MOVING):
                 break
         for what, query in LEFTOVERS.items():
             assert not await self.api.pool.fetch(query), what

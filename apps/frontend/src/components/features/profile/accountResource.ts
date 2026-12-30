@@ -84,7 +84,8 @@ export function createAccountResource<T>(load: (signal: AbortSignal) => Promise<
     });
   });
 
-  function useResource(userId?: string) {
+  /** The last answer as it changes, for a view beside one that reads. */
+  function useSnapshot(userId?: string) {
     const subscribe = useCallback(
       (listener: () => void) => {
         if (!userId) return () => {};
@@ -104,7 +105,11 @@ export function createAccountResource<T>(load: (signal: AbortSignal) => Promise<
       () => (userId ? (entries.get(userId)?.snapshot ?? empty) : empty),
       [userId],
     );
-    const snapshot = useSyncExternalStore(subscribe, read, () => empty);
+    return useSyncExternalStore(subscribe, read, () => empty);
+  }
+
+  function useResource(userId?: string) {
+    const snapshot = useSnapshot(userId);
     useEffect(() => {
       if (userId) refresh(userId);
     }, [userId]);
@@ -117,5 +122,5 @@ export function createAccountResource<T>(load: (signal: AbortSignal) => Promise<
   /** The last answer, for a view that starts from it and reads by itself. */
   const last = (userId: string): T | null => entries.get(userId)?.snapshot.data ?? null;
 
-  return { useResource, write, last };
+  return { useResource, useSnapshot, write, last };
 }

@@ -97,8 +97,7 @@ afterEach(() => {
 
 const VERIFIED =
   'The server first verifies that its container is stopped or dead, and idle; it does not stop a running one.';
-const DESTROYED =
-  'Workspace files and agent session history on the server are destroyed and cannot be restored. Chat history remains.';
+const DESTROYED = 'Chat history remains.';
 
 interface Case {
   name: string;

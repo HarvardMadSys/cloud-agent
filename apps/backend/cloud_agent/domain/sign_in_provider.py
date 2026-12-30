@@ -67,7 +67,7 @@ SIGN_IN_PROVIDER_GROUP = SettingGroup(
             hint="1 to 64 characters.",
             description=(
                 "The identity provider people can sign in with. Off until every setting above "
-                "Create accounts is filled in."
+                "Allow sign-up with this provider is filled in."
             ),
             guide="local-accounts.md#signing-in-with-another-service",
         ),
@@ -142,18 +142,20 @@ SIGN_IN_PROVIDER_GROUP = SettingGroup(
         ),
         Setting(
             KEY_CREATE,
-            "Create accounts",
+            "Allow sign-up with this provider",
+            former_label="Create accounts",
             default=True,
             applies_to="New sign-ups",
             description=(
-                "Lets people sign up with the provider while public sign-up is on. When off, it signs "
-                "in only to accounts linked under Settings → Account."
+                "Needs Public sign-up. When off, people can sign in with it only after linking it to "
+                "an account. Email sign-up is not affected."
             ),
             guide="local-accounts.md#signing-in-with-another-service",
         ),
         Setting(
             KEY_APPROVE,
-            "Approve new accounts",
+            "Approve sign-ups from this provider automatically",
+            former_label="Approve new accounts",
             default=False,
             applies_to="New sign-ups",
             description=(

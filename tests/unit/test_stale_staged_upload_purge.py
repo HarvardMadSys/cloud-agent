@@ -57,12 +57,6 @@ class _Store(AllCapabilities):
             raise self.purge_error
         return 0
 
-    async def threads_to_settle(
-        self, *, limit: int = 50, after: str | None = None, max_queued_turns_per_user: int = 0
-    ) -> list[str]:
-        self.events.append("settle_queues")
-        return []
-
 
 async def _one_pass(store: _Store, monkeypatch: pytest.MonkeyPatch) -> None:
     """Run the loop body once, then stop at the sleep that would start the next."""

@@ -192,6 +192,8 @@ describe('the tasks of Activity', () => {
       'title',
       expect.stringContaining('never one taken from the prompt'),
     );
+    // Its ID tells it from the others without one.
+    expect(untitled.closest('tr')).toHaveTextContent('Untitledthread-3 · ');
   });
 
   it('preserves usage filters, a fixed window, and pagination in the links of tasks', async () => {

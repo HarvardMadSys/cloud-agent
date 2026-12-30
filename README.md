@@ -62,7 +62,7 @@ requests across projects.
 ![Your portrait, a companion avatar with badges for your work areas, beside vibe-coding feedback cards for your next request](.github/readme/portrait-feedback.svg)
 
 - **Your portrait.** With no profile photo, your avatar is a generated
-  companion, fixed for your account. Its habitat takes the color of the area
+  companion that you choose. Its habitat takes the color of the area
   you ask about most. Badges show your leading areas: backend, frontend,
   testing, debugging, security, data, or deployment. They describe topics, not
   skill.

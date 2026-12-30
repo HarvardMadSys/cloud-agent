@@ -146,3 +146,13 @@ def test_portrait_never_embeds_account_identity_or_active_content(areas):
     assert "private-identity" not in svg
     assert "secret" not in svg
     _assert_inert(svg)
+
+
+@pytest.mark.parametrize("species", sorted(_SPECIES))
+def test_a_chosen_companion_keeps_the_accounts_pose_and_habitat(species):
+    assigned = generate_user_avatar("user-alex", focus_areas=["Testing"])
+    chosen = generate_user_avatar("user-alex", companion=species, focus_areas=["Testing"])
+
+    assert chosen.species == species
+    assert _theme_colors(chosen) == _theme_colors(assigned)
+    assert (chosen == assigned) is (species == assigned.species)

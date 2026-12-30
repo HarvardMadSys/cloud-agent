@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 from types import SimpleNamespace
+from typing import get_args
 from unittest.mock import AsyncMock
 
 import httpx
@@ -24,7 +25,7 @@ from cloud_agent.profile.user_profile import (
     MAX_PROFILE_REQUEST_BYTES,
     ProfileConflict,
 )
-from cloud_agent.schemas.user_profile import ProfileView
+from cloud_agent.schemas.user_profile import CompanionSpecies, ProfileView
 
 PATH = "/v1/agent/profile"
 
@@ -216,3 +217,56 @@ async def test_unauthenticated_and_revoked_users_cannot_read_or_write(app):
         assert (await client.patch(PATH, headers=headers(), json=body)).status_code == 403
     app.state.repository.get_user_profile.assert_not_awaited()
     app.state.repository.save_user_profile.assert_not_awaited()
+
+
+async def test_every_companion_is_offered_as_it_would_look_on_this_account(app):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://agent.example"
+    ) as client:
+        offered = await client.get(PATH + "/companions", headers=headers())
+        anonymous = await client.get(PATH + "/companions")
+    assert anonymous.status_code == 401
+    assert offered.headers["Cache-Control"] == "no-store"
+    assert offered.json()["companions"] == [
+        {
+            "companion": species,
+            "data_url": generate_user_avatar("owner-1", companion=species).data_url,
+        }
+        for species in get_args(CompanionSpecies)
+    ]
+
+
+async def test_a_choice_is_saved_for_its_owner_and_answers_with_the_companion(app):
+    repository = app.state.repository
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://agent.example"
+    ) as client:
+        before = await client.get(PATH, headers=headers())
+        chosen = await client.put(
+            PATH + "/companion", headers=headers(), json={"companion": "eevee"}
+        )
+        repository.get_user_profile.return_value = ProfileView(companion="eevee")
+        after = await client.get(PATH, headers=headers())
+    assert before.json()["companion_chosen"] is False
+    repository.choose_companion.assert_awaited_once_with("owner-1", "eevee")
+    # Picking needs neither the account directory nor the profile's revision.
+    repository.save_user_profile.assert_not_awaited()
+    assert chosen.json() == {
+        "companion": "eevee",
+        "companion_chosen": True,
+        "companion_data_url": generate_user_avatar("owner-1", companion="eevee").data_url,
+    }
+    assert after.json().items() >= chosen.json().items()
+
+
+@pytest.mark.parametrize(
+    "body", [{"companion": "missingno"}, {}, {"companion": "eevee", "user_id": "another"}]
+)
+async def test_an_unknown_companion_is_refused_and_not_saved(app, body):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://agent.example"
+    ) as client:
+        refused = await client.put(PATH + "/companion", headers=headers(), json=body)
+        anonymous = await client.put(PATH + "/companion", json={"companion": "eevee"})
+    assert refused.status_code == 422 and anonymous.status_code == 401
+    app.state.repository.choose_companion.assert_not_awaited()

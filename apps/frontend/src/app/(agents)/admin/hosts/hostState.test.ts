@@ -37,6 +37,23 @@ function states(
   return [hosts, withPool(listed, hosts).hosts].map(([host]) => hostStatusLabel(host));
 }
 
+describe('the order of the hosts', () => {
+  it('is by the name of the server, then by id, however lately each was heard', () => {
+    const named = (host: string, server?: string) =>
+      runnerHost({ host, labels: server ? { physical_host: server } : {} });
+    const heard = [
+      named('b-2', 'oak-10'),
+      named('zed'),
+      named('b-1', 'oak-10'),
+      named('c', 'oak-2'),
+    ];
+    const order = (hosts: typeof heard) =>
+      knownHosts({ hosts, observedAt: null }, null).map(({ host }) => host);
+    expect(order(heard)).toEqual(['c', 'b-1', 'b-2', 'zed']);
+    expect(order([...heard].reverse())).toEqual(order(heard));
+  });
+});
+
 describe('the state of a host, of which two reads tell', () => {
   it('is what the newer read says, whichever of them it is', () => {
     const online = { status: 'online', heard: 0, read: 5 };

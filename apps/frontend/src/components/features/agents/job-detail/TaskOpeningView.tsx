@@ -5,7 +5,7 @@ import { useT } from '@/components/providers/LocaleProvider';
 import '@/lib/i18n/dictionaries/taskPage';
 import { isNamedProject, isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { usePhone } from '@/lib/phoneScreen';
-import { BarContent, BarOutline, PhoneBar } from '../phoneBar';
+import { BarContent, BarOutline, PhoneBar } from '@/components/ui/phoneBar';
 import { projectLabel } from '../sidebar/conversations';
 import type { SkeletonPhase } from '@/lib/useSkeleton';
 import { Bone } from '@/components/ui/Bone';

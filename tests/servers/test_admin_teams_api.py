@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import account_record
 from tests.support.services import use_services
+from tests.support.storage import capability_mock
 
 from cloud_agent.api import admin_teams
 from cloud_agent.api.deps import get_owner_directory
@@ -106,6 +107,8 @@ class FakeOwners:
         #: What an account has other than an approved one with an email.
         self.records: dict[str, dict[str, Any]] = {}
         self.asked: list[list[str]] = []
+        #: The companions their profiles say they chose.
+        self.chosen: dict[str, str] = {}
 
     async def accounts(self, user_ids: Iterable[str]) -> dict[str, AccountRecord]:
         self.asked.append(list(user_ids))
@@ -125,7 +128,9 @@ async def api(monkeypatch):
     teams = FakeTeams()
     gateway = FakeOwners()
     app = FastAPI()
-    use_services(app, storage=SimpleNamespace(team_admin=teams))
+    profiles = capability_mock("user_profile")
+    profiles.companions.side_effect = lambda _user_ids: gateway.chosen
+    use_services(app, storage=SimpleNamespace(team_admin=teams, user_profile=profiles))
     app.dependency_overrides[get_owner_directory] = lambda: gateway
     app.include_router(admin_teams.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -210,6 +215,7 @@ async def test_a_blank_search_lists_everything_and_a_bad_state_is_refused(api) -
 async def test_a_team_lists_everyone_and_survives_an_unreadable_email(api) -> None:
     client, teams, gateway = api
     gateway.unreadable = {"carol"}
+    gateway.chosen = {"bob": "eevee", "dave": "gengar"}
     gateway.records = {"erin": {"email": None, "login_name": "erin-login"}}
     teams.detail = AdminTeamDetail(
         team=team(),
@@ -228,6 +234,13 @@ async def test_a_team_lists_everyone_and_survives_an_unreadable_email(api) -> No
 
     assert response.status_code == 200
     body = response.json()
+    drawn = {
+        person["user_id"]: person["avatar_data_url"]
+        for person in (*body["members"], *body["join_requests"])
+    }
+    assert drawn["alice"] == generate_user_avatar("alice").data_url
+    assert drawn["bob"] == generate_user_avatar("bob", companion="eevee").data_url
+    assert drawn["dave"] == generate_user_avatar("dave", companion="gengar").data_url
     assert [
         (m["user_id"], m["display_name"], m["email"], m["role"], m["state"])
         for m in body["members"]

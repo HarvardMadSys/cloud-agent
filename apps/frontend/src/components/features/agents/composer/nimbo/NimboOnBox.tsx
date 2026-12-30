@@ -46,7 +46,7 @@ export function NimboOnBox({
   taskBox: RefObject<HTMLTextAreaElement>;
   /** A task is being started. */
   cheering: boolean;
-  /** It says only what informs: a newcomer reads the title first, which its bubble lies over. */
+  /** It starts no talk: a newcomer reads the title first, which its bubble lies over. */
   hushed?: boolean;
 }) {
   const modelNotice = useModelNotice(config, modes);

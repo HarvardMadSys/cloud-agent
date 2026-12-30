@@ -48,8 +48,8 @@ function deleteConfirmation(
   const tasks = taskCount(sandbox.member_count);
   const verified =
     'The server first verifies that its container is stopped or dead, and idle; it does not stop a running one. ';
-  const destroyed =
-    'Workspace files and agent session history on the server are destroyed and cannot be restored. Chat history remains.';
+  // What is lost stands in red over the phrase to type, and not here too.
+  const destroyed = 'Chat history remains.';
   const archived =
     'Workspace files and agent session history are uploaded to S3 and verified first. The agent’s sessions cannot be resumed. Chat history remains.';
   if (deletionRetryExhausted && !(kind === 'discard' && givesUpArchive(sandbox)))
