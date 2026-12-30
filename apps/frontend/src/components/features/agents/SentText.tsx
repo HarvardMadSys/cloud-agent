@@ -3,7 +3,7 @@ import { memo } from 'react';
 /** A fenced block with its fences, up to the end of the text where nothing closes it. */
 const FENCED = /^(`{3,})[^`\n]*\n[^]*?(?:^\1`*[ \t]*$|$(?![^]))/gm;
 /** An address ends at a space, and at the full-width punctuation of Chinese and Japanese. */
-const URL = /https?:\/\/[^\s<>"`\u3000-\u303f\uff00-\uffef]+/g;
+const URL = /https?:\/\/[\p{L}\d[][^\s<>"`\u3000-\u303f\uff00-\uffef]*/gu;
 const AFTER_URL = '?!.,:;*_~\'"]';
 
 /** Without the marks behind an address that belong to the sentence around it. */

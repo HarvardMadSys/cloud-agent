@@ -54,8 +54,8 @@ it('links an address without the marks around it', () => {
   }
 });
 
-it('links no other scheme', () => {
-  shown('javascript:alert(1) [x](javascript:alert(1)) file:///workspace/a.md');
+it('links no other scheme, and no scheme alone', () => {
+  shown('https://... http:// javascript:alert(1) [x](javascript:alert(1)) file:///workspace/a.md');
   expect(screen.queryByRole('link')).toBeNull();
 });
 
