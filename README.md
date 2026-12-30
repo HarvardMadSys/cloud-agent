@@ -213,8 +213,7 @@ real credentials.
 ![The browser reaches the web app and the control plane's API. The runner on each host claims turns and calls the Sandbox Manager, which runs the agent CLIs in a sandbox. The CLIs reach GitHub, MCP servers and provided models through the control plane's relays](.github/readme/architecture.svg)
 
 The code is three stacks of layers.
-[Code structure](docs/developer/code-structure.md) describes the control plane and
-the host, and [the web app](docs/developer/web-app.md) describes the web app.
+[Code structure](docs/developer/code-structure.md) says what belongs in each.
 
 ![Three stacks of layers. Web app: app, screens, parts, task, UI, platform, design. Control plane: programs, routes, application, adapters, capabilities, ports, schemas, settings, domain, foundation. Host: programs, supervisor, sessions, sandbox, network, engine, foundation](.github/readme/layers.svg)
 
