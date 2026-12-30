@@ -10,12 +10,12 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Select } from '@/components/ui/Select';
 import { CloseIcon, MoreIcon } from '@/components/ui/icons';
 import type { EnvironmentPhase, EnvironmentVariable, VariableEdit } from '@/lib/api/environments';
-import type { Translator } from '@/lib/i18n/translate';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { IconButton } from '@/components/ui/IconButton';
 import { PlainValue, SecretValue } from './VariableValue';
 
 export function variableEdits(values: EnvironmentVariable[]): VariableEdit[] {
-  return values.map(({ name, secret, phase, value }) => ({
+  return values.map(({ name, secret, phase, value, is_set }) => ({
     name,
     secret,
     phase,
@@ -23,6 +23,7 @@ export function variableEdits(values: EnvironmentVariable[]): VariableEdit[] {
     original_secret: secret,
     operation: 'keep',
     ...(!secret ? { value: value ?? '', original_value: value ?? '' } : {}),
+    ...(secret && is_set === false ? { original_empty: true } : {}),
   }));
 }
 
@@ -49,6 +50,11 @@ const PHASE_LABELS = {
   runtime: 'environment.runtimeOnly',
 } as const;
 
+function secretPlaceholder(value: VariableEdit): TranslationKey {
+  if (value.operation !== 'keep') return 'environment.value';
+  return value.original_empty ? 'environment.secretEmpty' : 'environment.secretSet';
+}
+
 function ValueField({
   value,
   onChange,
@@ -66,7 +72,7 @@ function ValueField({
   return (
     <SecretValue
       {...shared}
-      placeholder={t(value.operation === 'keep' ? 'environment.secretSet' : 'environment.value')}
+      placeholder={t(secretPlaceholder(value))}
       clearLabel={t('environment.clearValueOf', {
         name: value.name || t('environment.variableName'),
       })}
@@ -220,7 +226,7 @@ export function VariableEditor({
             >
               <code className="min-w-0 truncate text-sm text-foreground">{v.name}</code>
               <span className="min-w-0 flex-1 truncate font-mono text-xs text-secondary">
-                {v.secret ? '••••••' : v.value}
+                {!v.secret ? v.value : v.is_set === false ? t('environment.emptyValue') : '••••••'}
               </span>
               <span className="text-xs text-secondary">{t('environment.fromGlobal')}</span>
               <Button

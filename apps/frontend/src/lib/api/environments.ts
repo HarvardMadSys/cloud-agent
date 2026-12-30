@@ -8,8 +8,10 @@ export type EnvironmentVariable = Pick<
   ApiSchemas['SavedVariableView'],
   'name' | 'secret' | 'phase' | 'value'
 > &
+  /** `is_set` is false for an empty value, which is all that tells of a Secret's. */
+  Partial<Pick<ApiSchemas['SavedVariableView'], 'is_set'>> &
   Partial<Pick<ApiSchemas['RuntimeVariableView'], 'source'>>;
-export interface VariableEdit extends Omit<EnvironmentVariable, 'value'> {
+export interface VariableEdit extends Omit<EnvironmentVariable, 'value' | 'is_set'> {
   operation: 'keep' | 'replace' | 'remove';
   value?: string | null;
   original_name?: string;
@@ -17,6 +19,8 @@ export interface VariableEdit extends Omit<EnvironmentVariable, 'value'> {
   original_secret?: boolean;
   /** A Secret's is never known here. */
   original_value?: string;
+  /** A Secret that was saved without a value. */
+  original_empty?: boolean;
 }
 /**
  * Leaves out what a save would be refused for: removing a row that was never saved, and removing a

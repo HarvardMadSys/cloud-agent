@@ -71,6 +71,31 @@ describe('a saved variable the owner returns to its saved state', () => {
   });
 });
 
+describe('a Secret saved without a value', () => {
+  it('says so, and one with a value says that it is set', () => {
+    harness([
+      { ...secret, is_set: true },
+      { ...secret, name: 'EMPTY', is_set: false },
+    ]);
+    const field = (name: string) => screen.getByLabelText(`environment.value ${name}`);
+    expect(field('API_KEY')).toHaveAttribute('placeholder', 'environment.secretSet');
+    expect(field('EMPTY')).toHaveAttribute('placeholder', 'environment.secretEmpty');
+    fireEvent.change(field('EMPTY'), { target: { value: 'x' } });
+    fireEvent.change(field('EMPTY'), { target: { value: '' } });
+    expect(field('EMPTY')).toHaveAttribute('placeholder', 'environment.secretEmpty');
+  });
+
+  it('is not drawn as a hidden value among the personal global ones', () => {
+    const inherited = [
+      { ...secret, is_set: true },
+      { ...secret, name: 'EMPTY', is_set: false },
+    ];
+    render(<VariableEditor values={[]} onChange={() => {}} inherited={inherited} />);
+    expect(screen.getByText('API_KEY').parentElement).toHaveTextContent('••••••');
+    expect(screen.getByText('EMPTY').parentElement).toHaveTextContent('environment.emptyValue');
+  });
+});
+
 describe('a value of several lines', () => {
   const key = '-----BEGIN KEY-----\nline1\nline2\n-----END KEY-----\n';
   const field = (name = '') =>
