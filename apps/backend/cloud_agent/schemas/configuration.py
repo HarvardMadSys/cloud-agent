@@ -391,13 +391,16 @@ class RelatedChange(BaseModel):
     value: SettingValue = Field(..., description="What it is now: of a secret whether it is set.")
     by: str
     at: datetime
+    previous: SettingValue | None = Field(
+        None, description="What it was when it was reviewed: of a secret whether it was set."
+    )
 
 
 class ChangedSetting(DocumentPlace):
     """A setting of the save that somebody else changed since the review.
 
-    A secret is one as well when somebody changed where it is sent, and auto-scaling that is turned
-    on when somebody changed any other setting of it.
+    A secret is one as well when somebody changed where it is sent. A save that leaves auto-scaling
+    on has one when somebody changed any other setting of auto-scaling.
     """
 
     key: str
@@ -424,8 +427,9 @@ class ChangedSetting(DocumentPlace):
     )
     also_changed: list[RelatedChange] | None = Field(
         None,
-        description="Of auto-scaling that is turned on, its other settings that were changed: it is "
-        "turned on with all of them. Also the defaults that the save would store, for auto-scaling "
+        description="Of a save that leaves auto-scaling on, the other settings of auto-scaling that "
+        "were changed, whether it is on first. They are named once: at enabled where the save "
+        "changes it, else at the first setting that it changes. Also the defaults that the save would store, for auto-scaling "
         "that is turned on or changes its provider, and for a setting that returns to its default. "
         "Those that the save sets itself are not among them.",
     )

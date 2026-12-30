@@ -162,6 +162,10 @@ class Document:
         """What an administrator sees of a stored value, ``None`` where there is none."""
         return self.unset.get(key) if stored is None else stored
 
+    def was(self, key: str, stored: Any) -> Any:
+        """What an administrator saw of a value that is stored no more, as far as that is known."""
+        return self.seen(key, stored)
+
     def goes_with(self, key: str) -> Collection[str]:
         """The settings that the new value of ``key`` was reviewed with: where a secret is sent."""
         return self.secrets.get(key, ()) if key in self.after else ()
@@ -447,7 +451,7 @@ def _conflict(
     change: _Changed | None = None,
     related: Sequence[RelatedChange] = (),
 ) -> SettingConflict:
-    edit, secret = document.edit, key in document.secrets
+    edit, sent_to = document.edit, document.secrets.get(key, ())
     return SettingConflict(
         edit.document,
         edit.host,
@@ -456,8 +460,8 @@ def _conflict(
         document.revision,
         None if change is None else change.by,
         None if change is None else change.at,
-        destinations=related if secret else (),
-        also_changed=() if secret else related,
+        destinations=[one for one in related if one.key in sent_to],
+        also_changed=[one for one in related if one.key not in sent_to],
     )
 
 
@@ -478,13 +482,17 @@ def _related(document: Document, key: str, trail: _Trail, after: int) -> list[Re
 def _changes_of(
     document: Document, keys: Collection[str], trail: _Trail, after: int
 ) -> list[RelatedChange]:
-    """What somebody changed of ``keys``, apart from what the save sets."""
-    found = []
+    """What somebody changed of ``keys``, apart from what the save sets and what is as it was."""
+    name, found = document.edit.document, []
     for key in keys:
         change = None if key in document.edit.changes else _changed(document, key, trail, after)
-        if change is not None:
-            name = document.edit.document
-            found.append(RelatedChange(name, key, document.now(key), change.by, change.at))
+        if change is None:
+            continue
+        secret = key in document.secrets
+        was = bool(change.previous) if secret else document.was(key, change.previous)
+        if secret or was != recorded_value(document.current(key)):
+            now = document.now(key)
+            found.append(RelatedChange(name, key, now, change.by, change.at, as_text(was)))
     return found
 
 

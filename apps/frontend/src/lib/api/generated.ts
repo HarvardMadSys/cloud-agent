@@ -2399,11 +2399,11 @@ export interface ApiSchemas {
   /**
    * A setting of the save that somebody else changed since the review.
    *
-   * A secret is one as well when somebody changed where it is sent, and auto-scaling that is turned
-   * on when somebody changed any other setting of it.
+   * A secret is one as well when somebody changed where it is sent. A save that leaves auto-scaling
+   * on has one when somebody changed any other setting of auto-scaling.
    */
   ChangedSetting: {
-    /** Of auto-scaling that is turned on, its other settings that were changed: it is turned on with all of them. Also the defaults that the save would store, for auto-scaling that is turned on or changes its provider, and for a setting that returns to its default. Those that the save sets itself are not among them. */
+    /** Of a save that leaves auto-scaling on, the other settings of auto-scaling that were changed, whether it is on first. They are named once: at enabled where the save changes it, else at the first setting that it changes. Also the defaults that the save would store, for auto-scaling that is turned on or changes its provider, and for a setting that returns to its default. Those that the save sets itself are not among them. */
     also_changed?: ApiSchemas['RelatedChange'][] | null;
     at?: string | null;
     /** Who changed it. Absent when no record says so, and when only the settings under destinations or also_changed were changed. */
@@ -5405,6 +5405,8 @@ export interface ApiSchemas {
     /** Another one than the setting's where the default was changed: what the save would store for the setting of the same key. */
     document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
     key: string;
+    /** What it was when it was reviewed: of a secret whether it was set. */
+    previous?: string | number | boolean | null;
     /** What it is now: of a secret whether it is set. */
     value: string | number | boolean;
   };

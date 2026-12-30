@@ -244,8 +244,11 @@ Two administrators who changed different settings both succeed. A setting that
 somebody else changed since the review is answered with
 `409 configuration_changed`, its value, who changed it and when. A secret is
 answered the same way when somebody changed where it is sent, with those
-settings under `destinations`, and so is auto-scaling that is turned on when any
-other setting of it was changed, with those under `also_changed`. The audit
+settings under `destinations`. A save that leaves auto-scaling on is compared
+with all settings of auto-scaling, also with those that it does not change: one
+setting of the save has the changed ones under `also_changed`, whether
+auto-scaling is on first. A save that leaves it off, or turns it off, is
+compared only by the settings that it changes. The audit
 records of the revisions in between say so; where one is missing, every setting
 that was reviewed before it is a conflict. `422 settings_refused` names every
 setting that cannot be saved. Nothing is saved in either case. A save that

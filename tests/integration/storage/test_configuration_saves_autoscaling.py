@@ -228,8 +228,8 @@ async def test_what_does_not_fit_is_refused_at_its_setting(admin, changes, at):
     assert (await admin.shown())["revision"] == 0
 
 
-async def test_only_a_change_of_the_same_setting_is_a_conflict(admin):
-    await admin.save(autoscaling=(0, _POOL))
+async def test_only_a_change_of_the_same_setting_is_a_conflict_while_the_pool_is_off(admin):
+    await admin.save(autoscaling=(0, {**_POOL, "enabled": False}))
     form = (await admin.client.get(_FORM)).json()["policy"]
     revision = form.pop("revision")
     theirs = {**form, "cooldown_seconds": 900}
@@ -270,8 +270,15 @@ def _during_the_preparation(admin, act):
     return lambda: calls
 
 
-async def test_a_policy_saved_during_the_preparation_is_prepared_again(admin):
-    await admin.save(autoscaling=(0, _POOL))
+@pytest.mark.parametrize(
+    ("on", "mine"),
+    [
+        (False, {"cooldown_seconds": 60, "deployment_profiles": "route-b"}),
+        (True, {"cooldown_seconds": 60}),
+    ],
+)
+async def test_a_policy_saved_during_the_preparation_is_prepared_again(admin, on, mine):
+    await admin.save(autoscaling=(0, {**_POOL, "enabled": on}))
     policy = (await admin.client.get(_FORM)).json()["policy"]
     policy.pop("revision")
 
@@ -285,10 +292,14 @@ async def test_a_policy_saved_during_the_preparation_is_prepared_again(admin):
         )
 
     calls = _during_the_preparation(admin, somebody_saves)
-    answer = await admin.save(autoscaling=(1, {"cooldown_seconds": 60}))
-    assert answer.status_code == 200, answer.text
+    answer = await admin.save(autoscaling=(1, mine))
     shown = await admin.shown()
-    assert (calls(), shown["min_hosts"], shown["cooldown_seconds"]) == (2, 1, 60)
+    assert (calls(), shown["min_hosts"]) == (2, 1)
+    if on:
+        # It is compared with what was saved in between, too.
+        assert _besides(answer) == ("cooldown_seconds", [("min_hosts", 0, 1, "admin:ben")])
+    else:
+        assert (answer.status_code, shown["cooldown_seconds"]) == (200, 60), answer.text
 
 
 async def test_defaults_saved_during_the_preparation_are_compared_as_well(admin):
@@ -725,6 +736,112 @@ async def test_turning_on_is_compared_with_every_setting_of_the_pool(admin):
     changes = {"enabled": True, "cooldown_seconds": 60}
     answer = await admin.client.put(_URL, json={"documents": [{**body, "changes": changes}]})
     assert answer.status_code == 200, answer.text
+
+
+_MORE = {"max_hosts": 2, "deployment_profiles": "route-a, route-b"}
+
+
+def _besides(answer) -> tuple[str, list[tuple]]:
+    """The one setting of the save that asks, and what else it says was changed, from and to."""
+    assert answer.status_code == 409, answer.text
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert "by" not in conflict
+    besides = conflict["also_changed"]
+    assert {one["document"] for one in besides} == {"autoscaling"}
+    assert all(one["at"] for one in besides)
+    return conflict["key"], [
+        (one["key"], one["previous"], one["value"], one["by"]) for one in besides
+    ]
+
+
+async def test_a_change_of_a_pool_that_was_turned_on_meanwhile_is_a_conflict(admin):
+    """It would let a pool rent more that was off when the change was reviewed."""
+    await admin.save(autoscaling=(0, {**_POOL, "enabled": False}))
+    on = Edit("autoscaling", {"enabled": True}, reviewed_revision=1, defaults_revision=0)
+    [edit], _ = await with_prepared_pool([on], [], admin.commands)
+    async with admin.db.acquire() as saving, saving.transaction():
+        await save_documents(
+            saving, [AutoscalingDocument(edit)], actor_id="admin:ben", admin_ip="192.0.2.7"
+        )
+        mine = asyncio.create_task(admin.save(autoscaling=(1, _MORE)))
+        await wait_for_lock_wait(admin.db, "")
+        assert not mine.done()
+    answer = await asyncio.wait_for(mine, 10)
+    assert _besides(answer) == ("max_hosts", [("enabled", False, True, "admin:ben")])
+    assert (await admin.shown())["max_hosts"] == 1
+
+    # Reviewed with that at the setting that asked, the whole save goes through.
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    body = {"document": "autoscaling", "reviewed_revision": 1, "defaults_revision": 0}
+    body |= {"reviewed": {"max_hosts": conflict["revision"]}, "changes": _MORE}
+    answer = await admin.client.put(_URL, json={"documents": [body]})
+    assert answer.status_code == 200, answer.text
+
+
+async def test_defaults_that_were_changed_and_then_stored_meanwhile_are_told(admin):
+    """The review showed them as the defaults of then, and the pool has those of later."""
+    await admin.save(compute=(0, _CLOUDLAB_DEFAULTS))
+    await admin.save(autoscaling=(0, {**_FROM_THE_DEFAULTS, "enabled": False}))
+    await admin.save(compute=(1, {"cloudlab.duration": 24}))
+    await admin.save(autoscaling=(1, {"enabled": True}))
+    _, besides = _besides(await admin.save(autoscaling=(1, {"min_hosts": 1}), defaults=1))
+    assert besides[0] == ("enabled", False, True, "admin:ada")
+    assert ("cloudlab.duration", None, 24, "admin:ada") in besides
+    # Reviewed with the defaults that were stored, only the pool itself is news.
+    _, besides = _besides(await admin.save(autoscaling=(1, {"min_hosts": 1}), defaults=2))
+    assert besides == [("enabled", False, True, "admin:ada")]
+
+
+async def test_a_change_of_a_pool_that_is_on_is_compared_with_every_setting_of_it(admin):
+    await admin.save(autoscaling=(0, _POOL))
+    await admin.save(autoscaling=(1, {"cooldown_seconds": 900, "cloudlab.duration": 24}))
+    answer = await admin.save(autoscaling=(1, {"scale_down_idle_seconds": 7200}))
+    assert _besides(answer) == (
+        "scale_down_idle_seconds",
+        [
+            ("cooldown_seconds", 600, 900, "admin:ada"),
+            ("cloudlab.duration", 4, 24, "admin:ada"),
+        ],
+    )
+    # One that is again as it was is no news.
+    await admin.save(autoscaling=(2, {"cooldown_seconds": 600}))
+    answer = await admin.save(autoscaling=(1, {"scale_down_idle_seconds": 7200}))
+    assert [one[0] for one in _besides(answer)[1]] == ["cloudlab.duration"]
+    await admin.save(autoscaling=(3, {"cooldown_seconds": 900}))
+    # What the save sets itself has a question of its own, or none where it is the same.
+    answer = await admin.save(
+        autoscaling=(1, {"cloudlab.duration": 24, "cooldown_seconds": 60, "min_hosts": 1})
+    )
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert (conflict["key"], conflict["value"]) == ("cooldown_seconds", 900)
+    assert "also_changed" not in conflict
+
+
+async def test_only_the_parameters_ask_what_else_was_changed(admin):
+    """A secret, which is sent nowhere."""
+    await admin.save(autoscaling=(0, _POOL))
+    await admin.save(autoscaling=(1, {"cooldown_seconds": 900}))
+    answer = await admin.save(autoscaling=(1, {_PARAMETERS: '{"nodes": 2}'}))
+    assert _besides(answer)[0] == _PARAMETERS
+    assert "destinations" not in answer.json()["detail"]["error"]["settings"][0]
+
+
+async def test_turning_the_pool_off_asks_only_about_what_the_save_sets(admin):
+    await admin.save(autoscaling=(0, _POOL))
+    await admin.save(autoscaling=(1, {**_MORE, "cooldown_seconds": 900}))
+    answer = await admin.save(autoscaling=(1, {"enabled": False, "scale_down_idle_seconds": 7200}))
+    assert answer.status_code == 200, answer.text
+
+
+async def test_a_pool_that_is_off_and_stays_off_is_compared_setting_by_setting(admin):
+    await admin.save(autoscaling=(0, _POOL))
+    # Somebody else turned it off and changed another setting.
+    await admin.save(autoscaling=(1, {"enabled": False, "cooldown_seconds": 900}))
+    answer = await admin.save(autoscaling=(1, {"scale_down_idle_seconds": 7200}))
+    assert answer.status_code == 200, answer.text
+    answer = await admin.save(autoscaling=(1, {"cooldown_seconds": 60}))
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert (answer.status_code, conflict["key"]) == (409, "cooldown_seconds")
 
 
 async def test_turning_on_with_what_somebody_else_changed_is_about_that_setting(admin):

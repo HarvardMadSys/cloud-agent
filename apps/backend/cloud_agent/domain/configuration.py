@@ -164,6 +164,8 @@ class RelatedChange:
     value: Any
     by: str
     at: datetime
+    #: What it was when it was reviewed, as the record of the change has it.
+    previous: Any = None
 
 
 @dataclass(frozen=True)
