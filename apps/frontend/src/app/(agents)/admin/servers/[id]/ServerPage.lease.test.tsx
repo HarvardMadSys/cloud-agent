@@ -263,6 +263,11 @@ describe('Extend now', () => {
     expect(dialog.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  function readAgain() {
+    setDocumentHidden(false);
+    vi.setSystemTime(Date.now() + 10_000);
+    fireEvent(document, new Event('visibilitychange'));
+  }
   /** The end that the page shows once it has read the servers again. */
   async function endMovesTo(end: number, over: Partial<ComputeAllocation> = {}) {
     answerPool(pool([host()]), [
@@ -272,9 +277,7 @@ describe('Extend now', () => {
         ...over,
       }),
     ]);
-    setDocumentHidden(false);
-    vi.setSystemTime(Date.now() + 10_000);
-    fireEvent(document, new Event('visibilitychange'));
+    readAgain();
     await waitFor(() => expect(fact('Ends')).toHaveTextContent(dateTime(iso(end))));
   }
   const reopen = () => {
@@ -297,7 +300,8 @@ describe('Extend now', () => {
       await dialog.findByRole('alert');
       return dialog;
     }
-    const EXTENDED = `The lease was extended to ${dateTime(iso(ENDS + 3 * DAY))} since the last request`;
+    const moved = (end: number) =>
+      `The end of the lease moved to ${dateTime(iso(end))}, and the answer to the last request did not come.`;
 
     it('repeats the same request, and makes a new one once something is changed', async () => {
       extend.mockRejectedValue(new APIError('NETWORK_ERROR', 'Failed to fetch'));
@@ -324,7 +328,7 @@ describe('Extend now', () => {
       const dialog = await loseTheAnswer();
       type(dialog, 'Reason', 'Another course');
       await endMovesTo(ENDS + 3 * DAY);
-      expect(dialog.getByRole('status')).toHaveTextContent(EXTENDED);
+      expect(dialog.getByRole('status')).toHaveTextContent(moved(ENDS + 3 * DAY));
       expect(dialog.queryByRole('alert')).not.toBeInTheDocument();
       expect(dialog.getByLabelText('By')).toHaveValue('');
       expect(dialog.getByLabelText('Reason')).toHaveValue('Another course');
@@ -345,7 +349,7 @@ describe('Extend now', () => {
       close(await loseTheAnswer());
       await endMovesTo(ENDS + 3 * DAY);
       const again = reopen();
-      expect(again.getByRole('status')).toHaveTextContent(EXTENDED);
+      expect(again.getByRole('status')).toHaveTextContent(moved(ENDS + 3 * DAY));
       expect(again.getByLabelText('By')).toHaveValue('');
       expect(button(again)).toBeDisabled();
       expect(extend).toHaveBeenCalledOnce();
@@ -354,6 +358,14 @@ describe('Extend now', () => {
       const later = reopen();
       expect(later.getByRole('status')).toBeEmptyDOMElement();
       expect(later.getByLabelText('By')).toHaveValue('7');
+    });
+
+    it('does not say that the request moved the end, which something else may have', async () => {
+      close(await loseTheAnswer());
+      await endMovesTo(ENDS + HOUR);
+      const again = reopen();
+      expect(again.getByRole('status').textContent).toBe(moved(ENDS + HOUR));
+      expect(again.getByLabelText('By')).toHaveValue('');
     });
 
     it('offers the same request again while nothing tells that it arrived', async () => {
@@ -406,13 +418,149 @@ describe('Extend now', () => {
         ],
       });
       close(dialog);
-      setDocumentHidden(false);
-      vi.setSystemTime(Date.now() + 10_000);
-      fireEvent(document, new Event('visibilitychange'));
+      readAgain();
       await waitFor(() => expect(fact('Last asked')).toHaveTextContent('Stopped'));
       const again = reopen();
       expect(again.queryByText(/^No answer came/)).not.toBeInTheDocument();
       expect(again.getByText('Last asked').nextElementSibling).toHaveTextContent('Stopped');
+    });
+
+    const REFUSED = 'The provider refused the extension.';
+    const lostOne = () => extend.mock.calls[0][1];
+
+    it.each([
+      ['failed', 'The request failed.'],
+      ['blocked', 'The request was stopped.'],
+    ] as const)('shows that it %s, as its repetition is answered', async (state, words) => {
+      close(await loseTheAnswer());
+      const again = reopen();
+      const { request_id } = lostOne();
+      const answered = asked({
+        request_id,
+        state,
+        message: REFUSED,
+        blocked_reasons: [
+          { code: 'refused', message: REFUSED },
+          { code: 'quota', message: 'The project has no hours left.' },
+        ],
+        created_at: iso(NOW - MINUTE),
+      });
+      operations.mockResolvedValue({ operations: [answered] });
+      extend.mockResolvedValueOnce({ operation: answered });
+      ask(again);
+      expect(await again.findByRole('alert')).toHaveTextContent(
+        `${words} ${REFUSED} The project has no hours left. Asking again makes a new request.`,
+      );
+      expect(extend.mock.calls[1]).toEqual(extend.mock.calls[0]);
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(await again.findByText('Last asked')).toBeInTheDocument();
+      expect(again.getAllByText(new RegExp(REFUSED))).toHaveLength(1);
+      expect(again.getByLabelText('By')).toHaveValue('3');
+      const next = held<{ operation: ComputeOperation }>();
+      extend.mockReturnValueOnce(next.promise);
+      ask(again);
+      expect(again.queryByRole('alert')).not.toBeInTheDocument();
+      await waitFor(() => expect(extend).toHaveBeenCalledTimes(3));
+      await act(async () => next.resolve({ operation: asked() }));
+      const third = extend.mock.calls[2][1];
+      expect(third).toEqual({ ...lostOne(), request_id: expect.any(String) });
+      expect(third.request_id).not.toBe(request_id);
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledExactlyOnceWith('Asked for 3 more days'),
+      );
+    });
+
+    it('starts with a new request where the page has read that it failed', async () => {
+      close(await loseTheAnswer());
+      operations.mockResolvedValue({
+        operations: [
+          asked({ request_id: lostOne().request_id, state: 'failed', message: REFUSED }),
+        ],
+      });
+      readAgain();
+      await waitFor(() => expect(fact('Last asked')).toHaveTextContent('Failed'));
+      const again = reopen();
+      const last = again.getByText('Last asked').nextElementSibling;
+      expect(last).toHaveTextContent('Failed');
+      expect(last).toHaveTextContent(REFUSED);
+      expect(again.getByLabelText('By')).toHaveValue('3');
+      ask(again);
+      await waitFor(() => expect(extend).toHaveBeenCalledTimes(2));
+      expect(extend.mock.calls[1][1].request_id).not.toBe(lostOne().request_id);
+    });
+
+    it('leaves it to the request that was found to say what came of it', async () => {
+      close(await loseTheAnswer());
+      const { request_id } = lostOne();
+      const extension = { target_expires_at: iso(ENDS + 3 * DAY), asked_by: null };
+      operations.mockResolvedValue({
+        operations: [asked({ request_id, state: 'succeeded', extension })],
+      });
+      await endMovesTo(ENDS + 3 * DAY);
+      await waitFor(() => expect(fact('Last asked')).toHaveTextContent('Done'));
+      const again = reopen();
+      expect(again.getByText('Last asked').nextElementSibling).toHaveTextContent('Done');
+      expect(again.getByRole('status')).toBeEmptyDOMElement();
+      expect(again.getByLabelText('By')).toHaveValue('');
+    });
+
+    it('says that the lease lasts until then already, as its repetition is answered', async () => {
+      close(await loseTheAnswer());
+      const again = reopen();
+      extend.mockResolvedValueOnce({
+        operation: asked({
+          request_id: lostOne().request_id,
+          state: 'succeeded',
+          // Later than what was asked for, so that the provider was asked for nothing.
+          result: { actual_expires_at: '2027-01-06T13:00:00+00:00' },
+        }),
+      });
+      ask(again);
+      const lasts = dateTime(iso(ENDS + 5 * DAY));
+      await waitFor(() =>
+        expect(again.getByRole('status').textContent).toBe(
+          `The lease already lasts until ${lasts}.`,
+        ),
+      );
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(again.getByLabelText('By')).toHaveValue('');
+      // More counts from that end, although the page may not have read it yet.
+      expect(again.getByText('Ends').nextElementSibling).toHaveTextContent(lasts);
+      await endMovesTo(ENDS + 5 * DAY);
+      expect(again.getByRole('status')).toHaveTextContent('already lasts');
+      type(again, 'By', '1');
+      ask(again);
+      await waitFor(() => expect(extend).toHaveBeenCalledTimes(3));
+      expect(extend.mock.calls[2][1].target_expires_at).toBe(iso(ENDS + 6 * DAY));
+      expect(extend.mock.calls[2][1].request_id).not.toBe(lostOne().request_id);
+    });
+
+    it('says so of a request that is found while the dialog is open', async () => {
+      const dialog = await loseTheAnswer();
+      operations.mockResolvedValue({
+        operations: [asked({ request_id: lostOne().request_id, state: 'succeeded' })],
+      });
+      readAgain();
+      await waitFor(() => expect(fact('Last asked')).toHaveTextContent('Done'));
+      await endMovesTo(ENDS + 3 * DAY);
+      expect(dialog.getByRole('status')).toHaveTextContent('changed while this was open');
+      expect(dialog.getByLabelText('By')).toHaveValue('');
+    });
+
+    it('asks for no amount again while nobody knows what came of it', async () => {
+      close(await loseTheAnswer());
+      const again = reopen();
+      extend.mockResolvedValueOnce({
+        operation: asked({ state: 'unknown', message: 'The provider did not answer.' }),
+      });
+      ask(again);
+      expect(await again.findByRole('alert')).toHaveTextContent(
+        'It is not known what came of the request. The provider did not answer.',
+      );
+      expect(again.getByLabelText('By')).toHaveValue('');
+      expect(toast.success).not.toHaveBeenCalled();
+      type(again, 'By', '3');
+      expect(again.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it.each([
@@ -452,13 +600,42 @@ describe('Extend now', () => {
       expect(extend.mock.calls[0][1].target_expires_at).toBe(iso(ENDS + 9 * DAY));
     });
 
-    it('takes an edit made after it as seen', async () => {
+    it('does not take an edit of the reason for a look at the new end', async () => {
+      const dialog = await openDialog();
+      await endMovesTo(ENDS + 7 * DAY);
+      type(dialog, 'Reason', 'Another course');
+      ask(dialog);
+      expect(dialog.getByRole('alert')).toHaveTextContent('Nothing was sent');
+      expect(extend).not.toHaveBeenCalled();
+      type(dialog, 'Reason', 'A third course');
+      ask(dialog);
+      await waitFor(() => expect(extend).toHaveBeenCalledOnce());
+      expect(extend.mock.calls[0][1]).toMatchObject({
+        target_expires_at: iso(ENDS + 14 * DAY),
+        reason: 'A third course',
+      });
+    });
+
+    it('takes an edit of the amount after it as seen', async () => {
       const dialog = await openDialog();
       await endMovesTo(ENDS + 2 * DAY);
       type(dialog, 'By', '1');
       ask(dialog);
       await waitFor(() => expect(extend).toHaveBeenCalledOnce());
       expect(extend.mock.calls[0][1].target_expires_at).toBe(iso(ENDS + 3 * DAY));
+    });
+
+    it('takes a date chosen after it as seen, and tells of an answer that is lost then', async () => {
+      const dialog = await openDialog();
+      await chooseUnit(dialog, 'until a date');
+      await endMovesTo(ENDS + 2 * DAY);
+      type(dialog, 'Until', localMinute(ENDS + 4 * DAY));
+      extend.mockRejectedValueOnce(new APIError('NETWORK_ERROR', 'Failed to fetch'));
+      ask(dialog);
+      await dialog.findByRole('alert');
+      expect(extend.mock.calls[0][1].target_expires_at).toBe(iso(ENDS + 4 * DAY));
+      type(dialog, 'Reason', 'Another course');
+      expect(dialog.getByText(/^No answer came/)).toBeInTheDocument();
     });
 
     it('keeps a date that was chosen, unless the lease lasts longer by now', async () => {
@@ -570,10 +747,11 @@ describe('Extend now', () => {
     it('shows one that was just refused, which adds nothing', async () => {
       const { dialog, last } = await openBeside({
         state: 'blocked',
+        message: 'The provider refused it.',
         created_at: iso(NOW - 9 * MINUTE),
       });
       // As an earlier control plane sends it: without the end and who asked.
-      expect(last?.textContent).toBe('9m ago Stopped');
+      expect(last?.textContent).toBe('9m ago StoppedThe provider refused it.');
       expect(dialog.getByLabelText('By')).toHaveValue('7');
     });
 

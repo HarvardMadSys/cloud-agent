@@ -14,12 +14,23 @@ import { operationTone } from '../../hosts/compute-ui';
 import { operationState } from '../../hosts/operationWords';
 import type { ServerInventory } from '../../hosts/useServerInventory';
 import { ago, Time } from '../../shared';
-import { localMinute, recentRequest, type Extension, type LostRequest } from './extension';
+import { localMinute, needsReason, reasonOf, type Extension, type LostRequest } from './extension';
 import { noEnd } from './LeaseFacts';
 import { useExtension, type News } from './useExtension';
 
 const HELD =
   'Nothing was sent, because the end of the lease has changed. Check the new end, then ask again.';
+
+const CAME_TO: Partial<Record<ComputeOperation['state'], string>> = {
+  failed: 'The request failed.',
+  blocked: 'The request was stopped.',
+  cancelled: 'The request was cancelled.',
+};
+
+function cameTo(operation: ComputeOperation): string {
+  const words = CAME_TO[operation.state] ?? 'It is not known what came of the request.';
+  return `${words} ${reasonOf(operation)} Asking again makes a new request.`;
+}
 
 /** Asks the provider for a longer lease. Whether it agrees is read later, as `Last asked` says. */
 export function ExtendLease({
@@ -35,17 +46,16 @@ export function ExtendLease({
   onLost: (request: LostRequest | null) => void;
   onClose: () => void;
 }) {
-  const recent = recentRequest(allocation, operations, lost, Date.now());
   const extension = useExtension({
     allocation,
-    recent,
+    operations,
     lost,
     onLost,
     onAsked: keepOperation,
     onClose,
   });
-  const { typed, edit, target, news, sending } = extension;
-  const wrong = extension.held ? HELD : extension.error;
+  const { lease, typed, edit, target, news, answer, sending } = extension;
+  const wrong = extension.held ? HELD : (extension.error ?? (answer && cameTo(answer)));
 
   return (
     <DialogFrame
@@ -71,9 +81,14 @@ export function ExtendLease({
         </>
       }
     >
-      <PresentLease allocation={allocation} recent={recent} unread={operationsRead === 'failed'} />
-      <EndMoved news={news} end={allocation.expires_at} counts={typed.until === null} />
-      {lost && !news && !wrong && recent?.request_id !== lost.id && (
+      <PresentLease
+        allocation={lease}
+        recent={extension.recent}
+        explained={answer !== null}
+        unread={operationsRead === 'failed'}
+      />
+      <EndMoved news={news} end={lease.expires_at} counts={typed.until === null} />
+      {lost && !news && !wrong && !extension.arrived && (
         <p className="mb-4 text-sm leading-6">
           No answer came to the last request, for a lease until <Time value={lost.target} />.
           {extension.repeats && ' Asking again repeats it.'}
@@ -81,7 +96,7 @@ export function ExtendLease({
       )}
       <fieldset disabled={sending} className="m-0 min-w-0 space-y-4 border-0 p-0">
         <NewEnd
-          allocation={allocation}
+          allocation={lease}
           typed={typed}
           target={target}
           refusal={extension.refusal}
@@ -176,10 +191,15 @@ function NewEnd({
 function EndMoved({ news, end, counts }: { news: News; end: string | null; counts: boolean }) {
   return (
     <div role="status" className="text-sm leading-6 text-status-warning [&:not(:empty)]:mb-4">
-      {news === 'extended' && (
+      {news === 'moved' && (
         <>
-          The lease was extended to <Time value={end} /> since the last request, whose answer did
+          The end of the lease moved to <Time value={end} />, and the answer to the last request did
           not come.
+        </>
+      )}
+      {news === 'lasts' && (
+        <>
+          The lease already lasts until <Time value={end} />.
         </>
       )}
       {news === 'changed' &&
@@ -191,10 +211,13 @@ function EndMoved({ news, end, counts }: { news: News; end: string | null; count
 function PresentLease({
   allocation,
   recent,
+  explained,
   unread,
 }: {
   allocation: ComputeAllocation;
   recent: ComputeOperation | null;
+  /** The reason why a request came to nothing stands elsewhere in the dialog. */
+  explained: boolean;
   /** The requests could not be read. */
   unread: boolean;
 }) {
@@ -213,6 +236,7 @@ function PresentLease({
       {!unread && recent && (
         <Fact label="Last asked">
           <Recent operation={recent} />
+          {needsReason(recent) && !explained && <p className="mt-1">{reasonOf(recent)}</p>}
         </Fact>
       )}
     </Facts>

@@ -4,7 +4,7 @@ import type { ComputeAllocation, ComputeOperation } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 
 import { lastAsked } from '../../hosts/lease';
-import { isInProgress } from '../../hosts/operationWords';
+import { hasStopped, isInProgress, words } from '../../hosts/operationWords';
 
 const HOUR_MS = 3_600_000;
 const WEEK_HOURS = 7 * 24;
@@ -47,7 +47,7 @@ export const mayHaveArrived = (cause: unknown) =>
   cause.statusCode === 408 ||
   cause.statusCode >= 500;
 
-const time = (value: string | null) => Date.parse(value ?? '') || 0;
+export const time = (value: string | null) => Date.parse(value ?? '') || 0;
 
 /** Whether the lease ends later than when `lost` was asked for. */
 export const hasMovedOn = (lost: LostRequest, { expires_at }: ComputeAllocation) =>
@@ -93,6 +93,22 @@ export function recentRequest(
   const known = isOpen(last) || last.request_id === lost?.id;
   return known || now - Date.parse(last.created_at) < JUST_NOW_MS ? last : null;
 }
+
+/** The end that a granted request is known to have led to, or at least asked for. */
+export function grantedEnd({ result }: ComputeOperation, target: string): string {
+  const seen = result?.actual_expires_at;
+  return typeof seen === 'string' ? seen : target;
+}
+
+/** Why a request came to nothing so far, in the words of the control plane. */
+export function reasonOf({ message, step, blocked_reasons }: ComputeOperation): string {
+  const more = blocked_reasons.map((reason) => reason.message).filter((text) => text !== message);
+  return [message || words(step), ...more].join(' ');
+}
+
+/** Whether the request came to nothing, or nobody knows what came of it. */
+export const needsReason = (operation: ComputeOperation) =>
+  hasStopped(operation) || operation.state === 'unknown';
 
 const isOpen = ({ state }: ComputeOperation) => isInProgress(state) || state === 'unknown';
 
