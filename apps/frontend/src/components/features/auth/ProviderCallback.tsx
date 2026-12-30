@@ -14,7 +14,7 @@ import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/tran
 import { APIError } from '@/lib/utils/errors';
 import { callbackAlreadyUsed, markCallbackUsed, rememberReturn } from '../agents/githubReturn';
 import { SETTINGS_PATHS } from '@/lib/appPaths';
-import { AccountFrame, AccountNotice, BackToLogin } from './AccountFrame';
+import { ACCOUNT_LINK_LINE, AccountFrame, AccountNotice, BackToLogin } from './AccountFrame';
 import { leaveCallback, linkedAddress, takeProviderTrip, type ProviderTrip } from './providerTrip';
 import '@/lib/i18n/dictionaries/providerSignIn';
 
@@ -124,7 +124,7 @@ function CallbackFailed({ trip, error }: { trip: ProviderTrip | null; error: Mes
     >
       <AccountNotice error>{say(t, error)}</AccountNotice>
       {linking || trip?.kind === 'again' ? (
-        <Link className="ui-focus-ring text-sm ui-link" href={accountPage(trip)}>
+        <Link className={ACCOUNT_LINK_LINE} href={accountPage(trip)}>
           {t('providerSignIn.backToAccount')}
         </Link>
       ) : (
