@@ -4,7 +4,7 @@
 // the server's own page, where Pause is a button beside the menu.
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import toast from 'react-hot-toast';
 
 import { focusLost } from '@/components/features/admin/list/listFocus';
@@ -12,7 +12,7 @@ import { RowMenu } from '@/components/ui/RowMenu';
 import type { ComputeOperation } from '@/lib/api/compute';
 
 import type { ServerMenus } from '../hosts/ComputeResources';
-import { withPool } from '../hosts/serverStatus';
+import { withPool } from '../hosts/hostState';
 import type { HostActions } from '../hosts/useHostActions';
 import type { RunnerPool } from '../hosts/useRunnerPool';
 import type { ServerInventory } from '../hosts/useServerInventory';
@@ -42,7 +42,8 @@ function ListedServerMenu({
   onOpen,
 }: Known & { id: string; actions: HostActions; onOpen: (opened: Opened) => void }) {
   const groups = pool.pool === null ? undefined : pool.servers;
-  const server = findServer(id, withPool(inventory.inventory, pool.hosts), groups);
+  const servers = inventory.inventory && withPool(inventory.inventory, pool.hosts);
+  const server = findServer(id, servers, groups);
   if (!server) return null;
   const items = serverMenu({
     server,
@@ -71,13 +72,16 @@ function OpenedServer({
   pool,
   inventory,
   onOpen,
-}: Known & Opened & { onOpen: (opened: Opened | null) => void }) {
+  onLeaves,
+}: Known & Opened & { onOpen: (opened: Opened | null) => void; onLeaves: () => void }) {
   const router = useRouter();
   const server = useServer(id, pool, inventory);
   const gone = server === null;
   useEffect(() => {
-    if (gone) onOpen(null);
-  }, [gone, onOpen]);
+    if (!gone) return;
+    onLeaves();
+    onOpen(null);
+  }, [gone, onLeaves, onOpen]);
   if (!server) return null;
   return (
     <ServerDialogs
@@ -99,8 +103,10 @@ function OpenedServer({
         onOpen(null);
         toast.success(`${name} removed`);
       }}
-      // It leaves the list once both are read again.
-      onGone={() => void Promise.all([pool.load(true), inventory.refresh()])}
+      onGone={() => {
+        onLeaves();
+        void Promise.all([pool.load(true), inventory.refresh()]);
+      }}
     />
   );
 }
@@ -122,15 +128,28 @@ function ListDialogs({
   useEffect(() => {
     if (acted > 0) void refresh();
   }, [acted, refresh]);
-  const from = useRef<HTMLElement | null>(null);
+  /** The button of a server that its dialog has removed, until the list no longer has it. */
+  const leaving = useRef<HTMLElement | null>(null);
+  const from = opened?.from ?? null;
+  const onLeaves = useCallback(() => {
+    leaving.current = from;
+  }, [from]);
   useEffect(() => {
-    if (opened) from.current = opened.from;
-    else if (from.current && !from.current.isConnected) {
-      from.current = null;
-      if (focusLost()) title.current?.focus();
-    }
+    if (opened || !leaving.current || leaving.current.isConnected) return;
+    leaving.current = null;
+    if (focusLost()) title.current?.focus({ preventScroll: true });
   });
-  return opened && <OpenedServer {...opened} pool={pool} inventory={inventory} onOpen={onOpen} />;
+  return (
+    opened && (
+      <OpenedServer
+        {...opened}
+        pool={pool}
+        inventory={inventory}
+        onOpen={onOpen}
+        onLeaves={onLeaves}
+      />
+    )
+  );
 }
 
 /** The menus of the list. `title` takes the focus where a server leaves the list with its menu. */

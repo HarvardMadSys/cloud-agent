@@ -260,7 +260,8 @@ function ServerTableOutline() {
     <TableOutline
       className="min-w-[880px]"
       rows={3}
-      row="h-[41px] last:h-10"
+      // As high as the button of a server's menu, which is larger under a finger.
+      row="h-[41px] last:h-10 [@media(pointer:coarse)]:h-[45px] [@media(pointer:coarse)]:last:h-11"
       columns={[
         { label: 'Server', bone: 'w-44' },
         { label: 'Status', bone: 'w-14' },

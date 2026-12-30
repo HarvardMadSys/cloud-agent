@@ -4213,7 +4213,9 @@ a server as a dial: around it a segment for each turn it runs at once, lit where
 runs (one unbroken arc from 37 turns), and inside it an arc for CPU and one for memory, amber from 80%. A server of several
 machines adds up their turns and shows the highest CPU and memory among them, with each
 machine and its own figures beside the dial. **Table** shows
-the same servers in rows, and the choice is kept in the browser. The menu of a server
+the same servers in rows, and the choice is kept in the browser. A server that has not
+reported for 90 seconds is **Offline**; one that is paused, updated or being removed stays so
+and says how long it has been silent. The menu of a server
 pauses it or puts it back to work, sends new sandboxes to it, releases it or removes it, as
 its own page does. The
 **New sandbox location** selector over the list picks where a chat with no sandbox is

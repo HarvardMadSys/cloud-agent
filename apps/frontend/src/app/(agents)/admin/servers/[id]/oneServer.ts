@@ -41,6 +41,10 @@ function managed(
   };
 }
 
+/** Whether it is several machines, each with its own state and controls. One may have no host. */
+export const isGroup = ({ allocation }: OneServer, nodes: ServerNode[]): boolean =>
+  Math.max(nodes.length, allocation?.nodes.length ?? 0) > 1;
+
 /** The server an address names by its own id, by one of its hosts, or by its name. */
 export function findServer(
   id: string,

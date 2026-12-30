@@ -226,7 +226,10 @@ const leasePolicy = {
 };
 
 /** The inventory and the pool tell the same of a host. */
-const hostStatus = (index: number) => (index % 4 === 3 ? 'offline' : 'online');
+const hostState = (index: number) =>
+  index % 4 === 3
+    ? { status: 'offline', last_heartbeat_at: iso(2) }
+    : { status: 'online', last_heartbeat_at: iso(0) };
 
 const servers = (size: Size) => ({
   allocations: rows(size, 1, 8, (index) => ({
@@ -249,7 +252,7 @@ const servers = (size: Size) => ({
     compute_node_id: `node-${index}`,
     allocation_id: `alloc-${index}`,
     retained_groups: index,
-    status: hostStatus(index),
+    ...hostState(index),
   })),
   active_host: null,
   observed_at: iso(0),
@@ -276,7 +279,7 @@ const runnerHosts = (size: Size) => ({
   hosts: rows(size, 1, 8, (index) =>
     host({
       host: hostId(index),
-      status: hostStatus(index),
+      ...hostState(index),
       runtime_versions: VERSIONS,
       runtime_versions_available: Object.fromEntries(
         Object.entries(VERSIONS).map(([runtime, version]) => [runtime, [version]]),

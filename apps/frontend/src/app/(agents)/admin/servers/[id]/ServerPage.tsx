@@ -29,7 +29,7 @@ import { AdminRequired } from '../../shared';
 import { HistoryTab } from './HistoryTab';
 import { LeaseTab } from './LeaseTab';
 import { NodeBar } from './NodeBar';
-import { serverNodes, type OneServer } from './oneServer';
+import { isGroup, serverNodes, type OneServer } from './oneServer';
 import { OverviewTab } from './OverviewTab';
 import { ServerDialogs, type ServerDialog } from './ServerDialogs';
 import { ServerHead } from './ServerHead';
@@ -45,7 +45,10 @@ function hasLease(allocation: ComputeAllocation | null): boolean {
 
 export default function ServerPage({ id, tab }: { id: string; tab: ServerTab }) {
   const pool = useRunnerPool();
-  const inventory = useServerInventory({ onHostsChanged: () => void pool.load(true) });
+  const inventory = useServerInventory({
+    onHostsChanged: () => void pool.load(true),
+    onInventory: pool.learn,
+  });
   const actions = useHostActions(pool);
   const { acted } = pool;
   const { refresh } = inventory;
@@ -200,7 +203,7 @@ function FoundServer({
     inventory.keepOperation(operation);
     setDialog({ operation: operation.id });
   };
-  const nodeBar = nodes.length > 1 && node && (
+  const nodeBar = isGroup(server, nodes) && node && (
     <NodeBar
       nodes={nodes}
       node={node}

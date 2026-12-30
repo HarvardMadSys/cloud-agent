@@ -11,8 +11,9 @@ import { finiteMetric } from '@/lib/metricFormat';
 import { type Resource } from '@/design/colors/charts';
 
 import { EMPTY_VALUE } from '../../console';
+import { SILENT_AFTER_MS } from '../../hosts/hostState';
 import { formatAge, Time } from '../../shared';
-import { cpuLimit, serverNow, STALE_HEARTBEAT_MS } from '../liveReadings';
+import { cpuLimit, serverNow } from '../liveReadings';
 import {
   formatBytes,
   formatDiskLimit,
@@ -30,7 +31,7 @@ function terminalCount({ sandbox }: SandboxObservation, now: number) {
     sandbox.terminal_count_observed_at ?? sandbox.host_last_heartbeat_at ?? '',
   );
   if (!Number.isFinite(observed)) return `${terminals}, age unknown`;
-  return `${terminals}${now - observed > STALE_HEARTBEAT_MS ? `, ${formatAge((now - observed) / 1000)}` : ''}`;
+  return `${terminals}${now - observed > SILENT_AFTER_MS ? `, ${formatAge((now - observed) / 1000)}` : ''}`;
 }
 
 const total = (bytes: number | null | undefined, rate: number | null | undefined) =>

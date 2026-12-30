@@ -7,7 +7,7 @@ import type { HostActions } from '../../hosts/useHostActions';
 import type { RunnerPool } from '../../hosts/useRunnerPool';
 import type { ServerInventory } from '../../hosts/useServerInventory';
 import { heldBeside, pauseAction } from './nodeState';
-import type { OneServer, ServerNode } from './oneServer';
+import { isGroup, type OneServer, type ServerNode } from './oneServer';
 
 /** Whether a blocked move that can be cancelled is why the release is not offered. */
 export function moveHoldsRelease(allocation: ComputeAllocation): boolean {
@@ -57,8 +57,9 @@ export function serverMenu({
     ? []
     : placementHosts(ownHosts(server, pool), inventory.inventory, pool.executionProfile);
   const items: RowMenuItem[] = [];
-  // Where there are several, each is paused by itself, on the server's page.
-  const pause = withPause && nodes.length === 1 ? pauseAction(nodes[0], actions) : null;
+  // The machines of a group are paused one by one, on the server's page.
+  const machine = isGroup(server, nodes) ? undefined : nodes[0];
+  const pause = withPause && machine ? pauseAction(machine, actions) : null;
   if (pause) items.push({ label: pause.label, onSelect: pause.act });
   for (const { host } of ready)
     items.push({

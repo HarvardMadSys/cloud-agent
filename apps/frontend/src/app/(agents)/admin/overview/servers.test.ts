@@ -56,3 +56,28 @@ it('takes the last word of any of a server’s agents', () => {
   const [elm] = overviewServers(inventory, { pool: runnerPool(), readAtMs: 0 }).list;
   expect(elm).toMatchObject({ lastSeen: '2026-12-21T11:00:00Z', href: '/admin/servers/elm' });
 });
+
+it('calls a server what the newer of the two reads does, and offline once it is silent', () => {
+  const status = (pool: [string, string], servers: [string, string], heard: string) =>
+    overviewServers(
+      {
+        ...EMPTY,
+        hosts: [serverHost('elm', servers[0], { last_heartbeat_at: heard })],
+        observed_at: servers[1],
+      },
+      {
+        pool: runnerPool({
+          execution_profile: 'trusted-v1',
+          hosts: [runnerHost({ host: 'elm', status: pool[0], last_heartbeat_at: heard })],
+          observed_at: pool[1],
+        }),
+        readAtMs: 0,
+      },
+    ).list[0].status;
+  const [first, second, late] = ['12:00:00', '12:00:05', '12:10:00'].map(
+    (time) => `2026-12-21T${time}Z`,
+  );
+  expect(status(['draining', second], ['online', first], first)).toBe('paused');
+  expect(status(['online', first], ['draining', second], first)).toBe('paused');
+  expect(status(['online', late], ['online', first], first)).toBe('offline');
+});

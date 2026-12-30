@@ -5,12 +5,10 @@ import { useLiveClock } from '@/lib/liveClock';
 import { finiteMetric } from '@/lib/metricFormat';
 
 import { EMPTY_VALUE } from '../console';
+import { SILENT_AFTER_MS } from '../hosts/hostState';
 import { formatAge } from '../shared';
 import { Share } from './Share';
 import { formatBytes, formatCpu, sampleFreshness, type SandboxObservation } from './present';
-
-/** How long a server may be silent before what it said last is old. */
-export const STALE_HEARTBEAT_MS = 90_000;
 
 /** The server's clock now, from when it answered and the time on this page since. */
 export function serverNow(observation: SandboxObservation, nowMs: number): number {
@@ -19,16 +17,13 @@ export function serverNow(observation: SandboxObservation, nowMs: number): numbe
   );
 }
 
-/** `42m`, `3h`, `12d`: an age in one unit, for a narrow column. */
-export const shortAge = (seconds: number) => formatAge(seconds).replace(' ago', '');
-
 /** How long the server of a sandbox has said nothing; null while it answers. */
 export function silentFor(observation: SandboxObservation, nowMs: number): number | null {
   const { sandbox } = observation;
   if (sandbox.deletion_state === 'deleted') return null;
   const silent = serverNow(observation, nowMs) - Date.parse(sandbox.host_last_heartbeat_at ?? '');
   if (Number.isNaN(silent)) return sandbox.host_last_heartbeat_at ? null : Infinity;
-  return silent > STALE_HEARTBEAT_MS ? silent : null;
+  return silent > SILENT_AFTER_MS ? silent : null;
 }
 
 /** Once the server has stopped answering: under its name, or `apart` from it on a phone. */

@@ -3,8 +3,8 @@
 // page (`[id]`).
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import * as api from '@/lib/api/compute';
 import { typeServerName } from '@/test/compute';
@@ -15,7 +15,7 @@ import { answerPool, host, managed, mocked, pool, resetCalls } from './poolTestF
 import { removalRead } from './[id]/serverPageTestFixtures';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
-const toast = vi.hoisted(() => ({ success: vi.fn(), dismiss: vi.fn() }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }));
 const told = vi.hoisted(() => vi.fn());
 const view = vi.hoisted(() => ({ table: true }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
@@ -42,14 +42,18 @@ const NAME = 'CloudLab experiment';
 beforeEach(() => {
   resetCalls();
   view.table = true;
-  for (const spy of [router.push, router.replace, toast.success, told]) spy.mockReset();
+  for (const spy of [router.push, router.replace, toast.success, toast.error, told])
+    spy.mockReset();
   for (const change of [api.removeComputeServer, api.retireComputeAllocation])
     vi.mocked(change).mockReset().mockRejectedValue(new Error('This test answers no such request'));
   vi.mocked(api.getComputeProviders).mockResolvedValue(catalog);
   vi.mocked(api.getComputeConnections).mockResolvedValue({ connections });
   answerPool(pool([host(), host({ host: 'runner-b' })], 'runner-b'), [managed()]);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const button = (name: string) => screen.findByRole('button', { name: `Actions for ${name}` });
 
@@ -64,6 +68,9 @@ async function choose(name: string, item: string) {
   fireEvent.click(await button(name));
   fireEvent.click(screen.getByRole('menuitem', { name: item }));
 }
+
+/** Reads all again, as the page does every half minute. */
+const readAgain = () => act(async () => vi.advanceTimersByTimeAsync(30_000));
 
 /** The server is read no more. */
 const left = () => answerPool(pool([host({ host: 'runner-b' })], 'runner-b'), []);
@@ -148,6 +155,42 @@ describe('the menu of a server in the list', () => {
     expect(await offered(NAME)).toEqual(['Release server', 'Remove server']);
   });
 
+  it('pauses no group under its name of which only one machine has a host', async () => {
+    const [node] = managed().nodes;
+    const group = managed({
+      nodes: [node, { ...node, id: 'node-b', name: 'node 2', hosts: [] }],
+    });
+    answerPool(pool([host()], 'runner-a'), [group]);
+    render(<AdminServersPage />);
+    expect(await offered(NAME)).toEqual(['Release server', 'Remove server']);
+  });
+
+  it('asks about the server whose menu it was chosen from', async () => {
+    const other = managed({ id: 'resource-b', name: 'Second experiment', nodes: [] });
+    answerPool(pool([host(), host({ host: 'runner-b' }), host({ host: 'runner-c' })], 'runner-b'), [
+      managed(),
+      other,
+    ]);
+    render(<AdminServersPage />);
+    for (const [name, item, question] of [
+      ['runner-c', 'Remove server', 'Remove runner-c?'],
+      [NAME, 'Remove server', `Remove ${NAME}?`],
+      ['Second experiment', 'Release server', 'Release Second experiment?'],
+    ]) {
+      await choose(name, item);
+      const dialog = screen.getByRole('dialog', { name: question });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    }
+    mocked.remove.mockResolvedValue(pool([host(), host({ host: 'runner-b' })], 'runner-b'));
+    await choose('runner-c', 'Remove server');
+    await removalRead();
+    typeServerName(screen.getByRole('dialog'), 'runner-c');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(mocked.remove).toHaveBeenCalledOnce());
+    expect(mocked.remove.mock.calls[0][0]).toBe('runner-c');
+  });
+
   it('releases the server and shows the operation over the list', async () => {
     const release = operation({ kind: 'release', state: 'pending', allowed_actions: [] });
     vi.mocked(api.retireComputeAllocation).mockImplementation(async () => {
@@ -172,6 +215,8 @@ describe('the menu of a server in the list', () => {
       left();
       return { removed: true };
     });
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    onTestFinished(() => focus.mockRestore());
     render(<AdminServersPage />);
     (await button(NAME)).focus();
     await choose(NAME, 'Remove server');
@@ -182,10 +227,27 @@ describe('the menu of a server in the list', () => {
     expect(toast.success).toHaveBeenCalledExactlyOnceWith(`${NAME} removed`);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Servers' })).toHaveFocus();
+    // Where the list is long, the page stays where it was.
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
     expect(router.replace).not.toHaveBeenCalled();
   });
 
-  it('closes a dialog whose server is gone', async () => {
+  it('leaves the focus alone when a server leaves long after its dialog was closed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<AdminServersPage />);
+    await choose(NAME, 'Remove server');
+    await removalRead();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(await button(NAME)).toHaveFocus();
+    act(() => (document.activeElement as HTMLElement).blur());
+    left();
+    await readAgain();
+    await waitFor(() => expect(screen.queryByRole('row', { name: NAME })).not.toBeInTheDocument());
+    expect(document.body).toHaveFocus();
+  });
+
+  it('closes a dialog whose server is gone, which stays closed if the server is back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<AdminServersPage />);
     await button(NAME);
     // The dialog reads the servers again as it opens.
@@ -194,6 +256,10 @@ describe('the menu of a server in the list', () => {
     expect(screen.getByRole('dialog', { name: `Remove ${NAME}?` })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.queryByRole('row', { name: NAME })).not.toBeInTheDocument();
+    answerPool(pool([host(), host({ host: 'runner-b' })], 'runner-b'), [managed()]);
+    await readAgain();
+    expect(await button(NAME)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('offers nothing while nobody knows what the hosts do', async () => {
@@ -203,10 +269,11 @@ describe('the menu of a server in the list', () => {
     expect(screen.queryByRole('button', { name: /^Actions for/ })).not.toBeInTheDocument();
   });
 
-  it('says why an action was refused', async () => {
+  it('says why an action was refused, and where the row is out of sight of the notice too', async () => {
     mocked.pin.mockRejectedValue(new Error('The host is not ready.'));
     render(<AdminServersPage />);
     await choose(NAME, 'Start new sandboxes here');
     expect(await screen.findByRole('alert')).toHaveTextContent('The host is not ready.');
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('The host is not ready.');
   });
 });

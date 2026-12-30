@@ -9,7 +9,7 @@ import type { HostActions } from '../../hosts/useHostActions';
 import type { RunnerPool } from '../../hosts/useRunnerPool';
 import type { ServerInventory } from '../../hosts/useServerInventory';
 import { NodeReason, PauseButton } from './nodeState';
-import type { OneServer, ServerNode } from './oneServer';
+import { isGroup, type OneServer, type ServerNode } from './oneServer';
 import { serverMenu, startsHere } from './serverMenu';
 
 export function ServerHead({
@@ -31,8 +31,8 @@ export function ServerHead({
   onRelease: () => void;
   onRemove: () => void;
 }) {
-  // Where there are several, each has its own state and controls under the tabs.
-  const node = nodes.length === 1 ? nodes[0] : undefined;
+  // The machines of a group have their own state and controls under the tabs.
+  const node = isGroup(server, nodes) ? undefined : nodes[0];
   const busy = pool.busy !== false;
   const items = serverMenu({ server, nodes, pool, inventory, actions, onRelease, onRemove });
 

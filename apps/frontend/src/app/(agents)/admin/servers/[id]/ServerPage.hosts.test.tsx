@@ -120,6 +120,20 @@ describe('what can be done with a server', () => {
     });
   });
 
+  it('pauses the one machine of a group that has a host under its own name', async () => {
+    const [node] = managed().nodes;
+    answerPool(pool([host({ labels: { physical_host: 'machine-1' } })]), [
+      managed({ nodes: [node, { ...node, id: 'node-b', name: 'node 2', hosts: [] }] }),
+    ]);
+    openServer('resource-a');
+    await serverShown('CloudLab experiment');
+    const [pause, ...others] = screen.getAllByRole('button', { name: 'Pause' });
+    expect(others).toEqual([]);
+    // Under the tabs, beside the name of the machine.
+    expect(screen.getByRole('banner')).not.toContainElement(pause);
+    expect(screen.getAllByLabelText('Node')[0]).toHaveTextContent('machine-1');
+  });
+
   it('starts new sandboxes on a server, and puts back what was chosen before', async () => {
     const rows = [host(), host({ host: 'runner-b' })];
     answerPool(pool(rows, 'runner-b'));

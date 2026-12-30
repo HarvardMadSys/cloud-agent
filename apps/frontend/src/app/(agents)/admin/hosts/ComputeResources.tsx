@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 
-import type { AgentRunnerHost, AgentRunnerHostPool } from '@/lib/api/admin';
+import type { AgentRunnerHostPool } from '@/lib/api/admin';
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
 import { useDrawn } from '@/components/ui/BelowRead';
 import { Button } from '@/components/ui/Button';
@@ -14,16 +14,17 @@ import { ADD_SERVER_HREF } from '../serverName';
 import type { PartRead } from '../useAdminRead';
 import { TEXT_LINK } from './compute-ui';
 import ComputeServerList, { type ComputeServerGroup } from './ComputeServerList';
+import { withPool, type KnownHost } from './hostState';
 import InventoryUnread from './InventoryUnread';
 import { OperationsDrawer } from './OperationsDrawer';
 import { removedServers } from './removedServers';
 import { RemovedServersDrawer } from './RemovedServersDrawer';
 import ServersHead from './ServersHead';
 import type { ServerLoad } from './serverLoad';
-import { currentServers, withPool, type ServerSummary } from './serverStatus';
+import { currentServers, type ServerSummary } from './serverStatus';
 import { isActive, useServerInventory, type ServerInventory } from './useServerInventory';
 
-const NO_HOSTS: AgentRunnerHost[] = [];
+const NO_HOSTS: KnownHost[] = [];
 
 /** What can be done to the servers of the list, from the inventory that it is drawn from. */
 export interface ServerMenus {
@@ -75,7 +76,7 @@ export default function ComputeResources({
   /** The figures over the list, from the servers it shows. */
   figures?: (servers: PartRead<ServerSummary[]>) => ReactNode;
   /** The pool's hosts, whose states the list shows. The removed ones are listed apart. */
-  hosts?: AgentRunnerHost[];
+  hosts?: KnownHost[];
   /** The pool that forgetting a host answered with. */
   onPool?: (pool: AgentRunnerHostPool) => void;
   /** The page has yet to read the hosts that `serverGroups` and `loadOf` tell of. */
@@ -93,7 +94,10 @@ export default function ComputeResources({
   );
   const close = () => setOpen(null);
   const operationsButton = useRef<HTMLButtonElement>(null);
-  const servers = useMemo(() => withPool(inventory.inventory, hosts), [inventory.inventory, hosts]);
+  const servers = useMemo(
+    () => inventory.inventory && withPool(inventory.inventory, hosts),
+    [inventory.inventory, hosts],
+  );
   const removed = removedServers(inventory.allocations, hosts, catalog);
 
   // The list is drawn once, when its rows, their figures and the controls over it are all known.

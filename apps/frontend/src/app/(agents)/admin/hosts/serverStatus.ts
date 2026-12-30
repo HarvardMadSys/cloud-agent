@@ -2,11 +2,11 @@
 // Servers page's inventory and the admin Overview's server card, so the two
 // name the same servers in the same words.
 
-import type { AgentRunnerHost } from '@/lib/api/admin';
 import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
 
 import { elapsedSince, neverCreated } from './compute-ui';
 import { hostStatusLabel, isPaused } from './format';
+import type { HostState } from './hostState';
 
 type ServerHost = ComputeServerSnapshot['hosts'][number];
 /** A host the inventory sent, or one the pool lists from before the inventory was read. */
@@ -14,7 +14,7 @@ export type InventoryHost = Pick<
   ServerHost,
   'host' | 'status' | 'retained_groups' | 'allocation_id' | 'compute_node_id'
 > &
-  Partial<ServerHost>;
+  Partial<ServerHost & HostState>;
 
 /** A physical server the host pool groups its enrollments into. */
 export interface ComputeServerGroup {
@@ -25,25 +25,6 @@ export interface ComputeServerGroup {
 
 /** A server added by hand, with every enrollment the pool groups under its name. */
 export type ExistingServer = InventoryHost & { name: string; members: InventoryHost[] };
-
-/**
- * The inventory with each host's state as the pool has it, which an action on the host answers
- * with: the page never shows two states of one host.
- */
-export function withPool(
-  inventory: ComputeServerSnapshot | null,
-  hosts: AgentRunnerHost[],
-): ComputeServerSnapshot | null {
-  if (inventory === null) return null;
-  const pooled = new Map(hosts.map((host) => [host.host, host]));
-  return {
-    ...inventory,
-    hosts: inventory.hosts.map((host) => {
-      const { status, drain_fence_active, removal_pending } = pooled.get(host.host) ?? host;
-      return { ...host, status, drain_fence_active, removal_pending };
-    }),
-  };
-}
 
 export function isTerminalAllocation(allocation: ComputeAllocation): boolean {
   return allocation.state === 'terminated' || allocation.state === 'absent';

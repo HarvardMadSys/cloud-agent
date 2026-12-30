@@ -45,23 +45,31 @@ test('the choice between dials and a table is kept', async ({ page }) => {
   await expect(dials(page)).toBeVisible();
 });
 
-test('the rows of the table are as high as those drawn in their place', async ({ page }) => {
-  await routeAdmin(page);
-  await page.goto('/admin/servers');
-  await view(page, 'Table').click();
-  const height = (row: Locator) => row.evaluate((it) => it.getBoundingClientRect().height);
-  const row = await height(table(page).getByRole('row').nth(1));
-  let answer = () => {};
-  const held = new Promise<void>((resolve) => (answer = resolve));
-  await page.route('**/api/admin/agent/servers', async (route) => {
-    await held;
-    await route.fallback();
+for (const [pointer, touch] of [
+  ['a mouse', false],
+  ['a finger', true],
+] as const)
+  test.describe(`with ${pointer}`, () => {
+    test.use({ viewport: { width: 1024, height: 800 }, hasTouch: touch, isMobile: touch });
+
+    test('the rows of the table are as high as those drawn in their place', async ({ page }) => {
+      await routeAdmin(page);
+      await page.goto('/admin/servers');
+      await view(page, 'Table').click();
+      const height = (row: Locator) => row.evaluate((it) => it.getBoundingClientRect().height);
+      const row = await height(table(page).getByRole('row').nth(1));
+      let answer = () => {};
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await page.route('**/api/admin/agent/servers', async (route) => {
+        await held;
+        await route.fallback();
+      });
+      await page.reload();
+      expect(await height(page.locator('[data-outline] tbody tr').first())).toBe(row);
+      answer();
+      await expect(table(page)).toBeVisible();
+    });
   });
-  await page.reload();
-  expect(await height(page.locator('[data-outline] tbody tr').first())).toBe(row);
-  answer();
-  await expect(table(page)).toBeVisible();
-});
 
 test('a card shows the ring under the pointer, and opens its server anywhere', async ({ page }) => {
   await routeAdmin(page);
