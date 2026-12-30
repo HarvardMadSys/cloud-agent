@@ -71,7 +71,7 @@ export function OverviewStrip({
   return (
     <div
       data-testid="trajectory-overview-strip"
-      className="trajectory-overview-strip flex h-8 items-center gap-3 pl-3"
+      className="trajectory-overview-strip flex h-8 items-center gap-3 pl-3 [@media(pointer:coarse)]:h-11"
     >
       <dl className="flex shrink-0 items-baseline text-[15px] font-semibold tabular-nums tracking-[-0.01em] text-foreground">
         <div
@@ -105,7 +105,7 @@ export function OverviewStrip({
           aria-expanded={false}
           onClick={onOpen}
           title={t('trajectory.overviewOpen')}
-          className="ui-focus-ring flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] text-secondary ui-press hover:bg-surface-hover hover:text-foreground"
+          className="ui-focus-ring flex items-center justify-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] text-secondary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ui-press hover:bg-surface-hover hover:text-foreground"
         >
           <span className="trajectory-strip-title">{t('trajectory.overview')}</span>
           <DisclosureChevron className="text-muted" />

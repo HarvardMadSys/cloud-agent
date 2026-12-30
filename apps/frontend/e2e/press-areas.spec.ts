@@ -4,6 +4,8 @@ import { configure, noUnknownCalls, openTrajectory } from './fixture';
 import { routeCalls, STEPS } from './lookSteps';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { NO_SESSION } from './session';
+import { routeSignedOut } from './signedOutFixtures';
 
 // A button may reach over the space around its words, and not over the button beside it: there the
 // later one in the page would take the press.
@@ -41,6 +43,17 @@ const overlaps = (place: Locator) =>
       }),
     );
   });
+
+/** The buttons and links in `place` that a finger could miss, each with its size. */
+const small = (place: Locator) =>
+  place.locator('button:visible, a[href]:visible').evaluateAll((controls) =>
+    controls.flatMap((control) => {
+      const { width, height } = control.getBoundingClientRect();
+      if (width >= 44 && height >= 44) return [];
+      const name = control.getAttribute('aria-label') ?? control.textContent?.trim();
+      return [`${name}: ${Math.round(width)} by ${Math.round(height)}`];
+    }),
+  );
 
 /** Opens Diagnostics, a file with two operations and a command. */
 async function openContext(page: Page) {
@@ -85,7 +98,14 @@ for (const [hand, use] of Object.entries({
       const run = steps.getByRole('button', { name: /^Run details/ });
       await expect(run).toBeVisible();
       expect(await overlaps(steps)).toEqual([]);
-      if (hand === 'a finger') expect((await run.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      if (hand === 'a finger') {
+        expect(await small(steps)).toEqual([]);
+        await steps.getByRole('button', { name: 'Execution overview' }).click();
+        const fold = steps.getByRole('button', { name: 'Execution overview', expanded: true });
+        expect((await fold.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        await fold.click();
+        await settled(page.locator('body'));
+      }
       await steps.locator('[data-list-row]').filter({ hasText: 'None left' }).first().click();
       const step = page.getByRole('tabpanel', { name: 'Summary' });
       await expect(step.getByRole('button', { name: 'Open tab' }).first()).toBeVisible();
@@ -99,3 +119,33 @@ for (const [hand, use] of Object.entries({
       expect(await overlaps(overview)).toEqual([]);
     });
   });
+
+test.describe('signed out, with a finger', () => {
+  test.use({
+    viewport: { width: 393, height: 800 },
+    hasTouch: true,
+    isMobile: true,
+    storageState: NO_SESSION,
+  });
+
+  for (const locale of ['en', 'zh-CN'])
+    for (const path of ['/login', '/signup'])
+      test(`each way on from ${path} is 44px and covers nothing (${locale})`, async ({ page }) => {
+        await page.addInitScript((to) => localStorage.setItem('agents.locale', to), locale);
+        await routeSignedOut(page);
+        await page.route('**/api/v1/auth/config', (route) =>
+          route.fulfill({
+            json: { signup_enabled: true, sign_in_provider: { name: 'Example Identity' } },
+          }),
+        );
+        await page.route('**/api/v1/auth/accounts', (route) =>
+          route.fulfill({ json: { accounts: [], max_accounts: 5 } }),
+        );
+        await page.goto(path);
+        const form = page.locator('.account-form');
+        await expect(form.getByRole('button', { name: /Example Identity/ })).toBeVisible();
+        await settled(page.locator('body'));
+        expect(await small(form)).toEqual([]);
+        expect(await overlaps(form)).toEqual([]);
+      });
+});

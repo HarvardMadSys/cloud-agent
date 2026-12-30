@@ -19,7 +19,7 @@ import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { safeReturnTo } from '@/lib/auth/signin';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { leaving, useAction } from '@/lib/useAction';
-import { AccountNotice } from './AccountFrame';
+import { ACCOUNT_LINK, AccountNotice, ForgotPassword } from './AccountFrame';
 import { AuthFormFrame } from './AuthFormFrame';
 import { EmailCodeForm } from './EmailCodeForm';
 import { PasswordInput } from './PasswordInput';
@@ -101,17 +101,6 @@ function PhoneLogin({
   );
 }
 
-const LOGIN_LINK = 'ui-focus-ring rounded-sm font-medium ui-link';
-
-function ForgotPassword() {
-  const t = useT();
-  return (
-    <Link className={`${LOGIN_LINK} text-[13px]`} href="/forgot-password">
-      {t('account.forgot')}
-    </Link>
-  );
-}
-
 /**
  * An unverified address is refused with `email_not_verified`, which also lets this browser follow
  * the verification link or type its mail's code (`emailCode`) with nothing more.
@@ -179,7 +168,7 @@ function PasswordLogin({
         </div>
       )}
       {unverified && (
-        <Link className={`${LOGIN_LINK} inline-block text-sm`} href="/resend-verification">
+        <Link className={`${ACCOUNT_LINK} inline-block text-sm`} href="/resend-verification">
           {t('account.resend')}
         </Link>
       )}
@@ -305,7 +294,7 @@ export function LocalLogin({
       {(signupEnabled || options?.phone_signup_enabled) && (
         <p className="border-t border-border pt-5 text-center text-sm text-secondary">
           {t('login.newAccount')}{' '}
-          <Link className={LOGIN_LINK} href="/signup">
+          <Link className={ACCOUNT_LINK} href="/signup">
             {t('account.signup')}
           </Link>
         </p>

@@ -12,6 +12,7 @@ import {
 } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { routeOwnerUsage } from './usageFixtures';
 
 // Back on a phone: it closes what is open over the page, one thing for one press, and then leaves
 // the page as it does anywhere.
@@ -74,6 +75,98 @@ test('leaves the task with one press after things were closed by their own butto
   }
   await page.goBack();
   await expect.poll(() => path(page)).toBe('/');
+});
+
+/** New task, come to from a task. */
+async function openNewTask(page: Page) {
+  await page.goto('/source');
+  await expect(messageBox(page)).toBeVisible();
+  await openList(page);
+  await list(page).getByRole('link', { name: 'New task', exact: true }).tap();
+  await expect(page.locator('#new-task-prompt')).toBeVisible();
+  await expect(button(page, 'Project: fixture/repository')).toBeVisible();
+  expect(path(page)).toBe('/');
+}
+
+for (const [name, opened] of [
+  ['Add to message', 'menu'],
+  ['Agent, model and reasoning', 'dialog'],
+  ['Project: fixture/repository', 'dialog'],
+] as const)
+  test(`closes what “${name}” opens on New task, and leaves with one press once it is closed`, async ({
+    page,
+  }) => {
+    await openNewTask(page);
+    const popup = page.getByRole(opened);
+    await button(page, name).tap();
+    await expect(popup).toBeVisible();
+    await page.goBack();
+    await expect(popup).toBeHidden();
+    await expect(button(page, name)).toBeFocused();
+    expect(path(page)).toBe('/');
+
+    for (const _ of [1, 2]) {
+      await button(page, name).tap();
+      await expect(popup).toBeVisible();
+      await button(page, name).tap();
+      await expect(popup).toBeHidden();
+    }
+    await page.goBack();
+    await expect.poll(() => path(page)).toBe('/source');
+    await expect(page.getByRole('heading', { name: 'Source conversation' })).toBeVisible();
+  });
+
+test('closes a menu’s submenu, the menu and the list under it, one for each press', async ({
+  page,
+}) => {
+  await openNewTask(page);
+  await button(page, 'Add to message').tap();
+  await page.getByRole('menuitem', { name: /^MCP servers/ }).tap();
+  await expect(page.getByRole('dialog', { name: 'MCP servers' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('menu', { name: 'Add to message' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('menu')).toBeHidden();
+
+  await openList(page);
+  await settled(page.locator('body'));
+  await list(page)
+    .getByRole('button', { name: /^Account menu/ })
+    .tap();
+  const account = page.getByRole('menu', { name: 'Account menu', exact: true });
+  await account.getByRole('menuitem', { name: 'Appearance' }).tap();
+  const appearance = page.getByRole('menu', { name: 'Appearance' });
+  await expect(appearance).toBeVisible();
+  await page.goBack();
+  await expect(appearance).toBeHidden();
+  await expect(account).toBeVisible();
+  await page.goBack();
+  await expect(account).toBeHidden();
+  await expect(list(page)).toBeVisible();
+  await page.goBack();
+  await expect(list(page)).toBeHidden();
+  expect(path(page)).toBe('/');
+  await page.goBack();
+  await expect.poll(() => path(page)).toBe('/source');
+});
+
+test('a page chosen in the account menu goes back to the page before with one press', async ({
+  page,
+}) => {
+  await routeOwnerUsage(page);
+  await openNewTask(page);
+  await openList(page);
+  await settled(page.locator('body'));
+  await list(page)
+    .getByRole('button', { name: /^Account menu/ })
+    .tap();
+  await page.getByRole('menuitem', { name: 'Usage' }).tap();
+  await expect.poll(() => path(page)).toBe('/usage');
+  await page.goBack();
+  await expect.poll(() => path(page)).toBe('/');
+  await expect(page.locator('#new-task-prompt')).toBeVisible();
+  await page.goBack();
+  await expect.poll(() => path(page)).toBe('/source');
 });
 
 test('closes the task list, and a task opened from it goes back to the page before', async ({

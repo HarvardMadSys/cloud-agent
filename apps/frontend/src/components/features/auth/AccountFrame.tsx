@@ -72,11 +72,29 @@ export function AccountNotice({ error, children }: { error?: boolean; children: 
     </p>
   );
 }
+
+/** A link among an account page's words. A finger gets 44px of it, over the lines beside it. */
+export const ACCOUNT_LINK =
+  'ui-focus-ring rounded-sm font-medium ui-link [@media(pointer:coarse)]:py-3.5';
+
 export function BackToLogin() {
   const t = useT();
   return (
-    <Link className="ui-focus-ring text-sm ui-link" href="/login">
+    <Link className="ui-focus-ring text-sm ui-link [@media(pointer:coarse)]:py-3.5" href="/login">
       {t('account.backLogin')}
+    </Link>
+  );
+}
+
+/** On the line of the password's label. Under a finger it ends where the field starts. */
+export function ForgotPassword() {
+  const t = useT();
+  return (
+    <Link
+      className={`${ACCOUNT_LINK} text-[13px] [@media(pointer:coarse)]:-mb-1.5 [@media(pointer:coarse)]:-mt-3.5`}
+      href="/forgot-password"
+    >
+      {t('account.forgot')}
     </Link>
   );
 }
