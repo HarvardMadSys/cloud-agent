@@ -108,12 +108,11 @@ async def test_the_route_answers_as_the_reads_it_replaced_through_a_turn(
     preparing = await _answers_as_the_reads_it_replaced(job_store, job)
     assert (preparing.group_state, preparing.workspace_ready) == ("running", False)
 
-    for phase, ready in (("workspace_ready", True), ("workspace_preparing", False)):
-        assert await job_store.attempt_commands.append_event(
+    for ready in (True, False):
+        assert await job_store.attempt_commands.set_workspace_ready(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            event_type="lifecycle",
-            payload={"phase": phase},
+            ready=ready,
         )
         assert (await _answers_as_the_reads_it_replaced(job_store, job)).workspace_ready is ready
 

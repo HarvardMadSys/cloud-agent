@@ -23,6 +23,7 @@ from tests.support.attempt_ledger import seed_attempt as _seed_attempt
 from tests.support.change_wakes import RecordedWakes
 
 from cloud_agent.domain.execution import ReportedEvent
+from cloud_agent.domain.notices import Notice, sandbox_incident
 from cloud_agent.storage._sql.event_batches import append_attempt_events
 from cloud_agent.storage.repositories import sandbox_incidents as repository
 from cloud_agent.storage.repositories.sandbox_incidents import PostgresSandboxIncidentRepository
@@ -31,10 +32,17 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 SANDBOX = "asbx_incidents"
 KINDS = ["out_of_memory", "browser_crashed", "mcp_server_failed"]
-OOM_NOTICE = {"phase": "sandbox_incident", "incident": "out_of_memory"}
+OOM_NOTICE = sandbox_incident("out_of_memory")
 
 
-def _row(incident_id: str, kind: str, *, thread_id: str | None = None, notice=None, **details):
+def _row(
+    incident_id: str,
+    kind: str,
+    *,
+    thread_id: str | None = None,
+    notice: Notice | None = None,
+    **details,
+):
     row = {
         "event_type": f"incident.{kind}",
         "details": {
@@ -47,7 +55,7 @@ def _row(incident_id: str, kind: str, *, thread_id: str | None = None, notice=No
         },
     }
     if notice is not None:
-        row["notice"] = {"payload": notice, "thread_id": thread_id}
+        row["notice"] = {"notice": notice, "thread_id": thread_id}
     return row
 
 
@@ -76,17 +84,16 @@ async def _lifecycle(db, attempt_id: int, phase: str, lease_generation: int = 1)
     assert stored is not None
 
 
-async def _notices(db, attempt_id: int) -> list[dict]:
+async def _notices(db, attempt_id: int) -> list[Notice]:
+    """The incidents that a turn's log tells, oldest first."""
     async with db.acquire() as conn:
         rows = await conn.fetch(
-            "SELECT payload FROM agent_job_events WHERE attempt_id = $1 AND event_type = 'lifecycle'",
+            "SELECT r.value->'data' AS data FROM agent_spans s "
+            "JOIN agent_records r ON r.attempt_id = s.attempt_id AND r.seq = s.opened "
+            "WHERE s.attempt_id = $1 AND s.name = 'sandbox_incident' ORDER BY s.opened",
             attempt_id,
         )
-    return [
-        payload
-        for payload in (json.loads(row["payload"]) for row in rows)
-        if payload.get("phase") == "sandbox_incident"
-    ]
+    return [Notice(name="sandbox_incident", data=json.loads(row["data"])) for row in rows]
 
 
 async def _record(incidents, *rows):
@@ -141,7 +148,7 @@ async def test_a_row_is_stored_once_and_only_for_the_host_holding_the_sandbox(
 async def test_a_notice_lands_in_the_running_turns_it_concerns_once(ledger_db, ledger_store):
     _, attempt_id = await _group(ledger_db, ledger_store)
     sibling, sibling_attempt = await _join(ledger_db, ledger_store, 1)
-    mcp = {"phase": "sandbox_incident", "incident": "mcp_server_failed", "alias": "docs"}
+    mcp = sandbox_incident("mcp_server_failed", alias="docs")
     incidents = PostgresSandboxIncidentRepository(ledger_db, RecordedWakes())
 
     await _record(
@@ -163,16 +170,16 @@ async def test_a_notice_that_fails_rolls_its_row_back_and_the_retry_delivers_it(
     _, attempt_id = await _group(ledger_db, ledger_store)
     _, sibling_attempt = await _join(ledger_db, ledger_store, 1)
     incidents = PostgresSandboxIncidentRepository(ledger_db, RecordedWakes())
-    real = repository.append_attempt_events
+    real = repository.add_notice
     calls: list[int] = []
 
     async def second_turn_fails(conn, *, attempt_id, **kwargs):
         calls.append(attempt_id)
         if len(calls) == 2:
-            raise RuntimeError("the second turn's append failed")
+            raise RuntimeError("the second turn could not be told")
         return await real(conn, attempt_id=attempt_id, **kwargs)
 
-    monkeypatch.setattr(repository, "append_attempt_events", second_turn_fails)
+    monkeypatch.setattr(repository, "add_notice", second_turn_fails)
     with pytest.raises(RuntimeError):
         await _record(incidents, _row("oom", "out_of_memory", notice=OOM_NOTICE))
     # Nothing committed: neither the row nor the first turn's notice.
@@ -182,7 +189,7 @@ async def test_a_notice_that_fails_rolls_its_row_back_and_the_retry_delivers_it(
     )
     assert await _untold(incidents, "no-such-thread") == []
 
-    monkeypatch.setattr(repository, "append_attempt_events", real)
+    monkeypatch.setattr(repository, "add_notice", real)
     assert [
         row["event_type"]
         for row in await _record(incidents, _row("oom", "out_of_memory", notice=OOM_NOTICE))
@@ -217,10 +224,10 @@ async def test_the_turns_told_have_their_streams_woken_once_it_commits(
 
     wakes.clear()
 
-    async def append_fails(conn, **kwargs):
-        raise RuntimeError("the append failed")
+    async def telling_fails(conn, **kwargs):
+        raise RuntimeError("the turn could not be told")
 
-    monkeypatch.setattr(repository, "append_attempt_events", append_fails)
+    monkeypatch.setattr(repository, "add_notice", telling_fails)
     with pytest.raises(RuntimeError):
         await _record(incidents, _row("oom-2", "out_of_memory", notice=OOM_NOTICE))
     assert wakes.job_events == [], "nothing committed, nobody woken"
@@ -370,14 +377,13 @@ async def test_a_claims_notice_lands_in_its_own_turn_while_it_holds_the_lease(
     _, sibling_attempt = await _join(ledger_db, ledger_store, 1)
     wakes = RecordedWakes()
     incidents = PostgresSandboxIncidentRepository(ledger_db, wakes)
-    notice = {"phase": "sandbox_incident", "incident": "checkpoint_too_large"}
+    notice = sandbox_incident("checkpoint_too_large")
 
     for lease_generation in (1, 2):  # the second is not its lease
         await incidents.show_in_attempt(
             attempt_id=attempt_id,
             lease_generation=lease_generation,
-            job_id=origin["id"],
-            payload=notice,
+            notice=notice,
         )
 
     assert await _notices(ledger_db, attempt_id) == [notice]
