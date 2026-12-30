@@ -5,6 +5,7 @@ import {
   startupOf,
   startupPage,
   startupSummary,
+  UNTIL,
 } from '../src/app/(agents)/admin/measurements/startups/startupTestFixtures';
 import { step, watchShifts } from './adminPages';
 import { routeStartups } from './adminStartupsFixtures';
@@ -243,68 +244,74 @@ for (const { width, touch } of [
   test.describe(`at ${width}px${touch ? ' with touch' : ''}`, () => {
     test.use({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch });
 
-    test('nothing moves as each answer arrives', async ({ page }) => {
-      const held = new Map<string, () => void>();
-      // A period from before stages were recorded, with very many of them.
-      const late = startupSummary({
-        stages_one_in: 12,
-        recorded_since: startupOf(9).started_at,
-        never_started: 0,
-      });
-      const asked = await routeStartups(
-        page,
-        { summary: (query) => (daysOf(query) > 7 ? late : startupSummary()) },
-        (read) => new Promise<void>((resolve) => held.set(read, resolve)),
-      );
-      const places = () =>
-        page.evaluate(() =>
-          [
-            'h1',
-            'dl',
-            '#startup-groups-heading',
-            '#startup-stages-heading',
-            '#startups-heading',
-          ].map((one) => {
-            const place = document
-              .querySelector(`#agents-workspace ${one}`)
-              ?.getBoundingClientRect();
-            return { one, x: place?.x, y: place?.y };
-          }),
+    for (const [when, now] of [
+      ['', UNTIL],
+      // A day has its year then, and takes more room.
+      [' in the year after', '2027-01-02T12:00:00Z'],
+    ])
+      test(`nothing moves as each answer arrives${when}`, async ({ page }) => {
+        await page.clock.setFixedTime(new Date(now));
+        const held = new Map<string, () => void>();
+        // A period from before stages were recorded, with very many of them.
+        const late = startupSummary({
+          stages_one_in: 12,
+          recorded_since: startupOf(9).started_at,
+          never_started: 0,
+        });
+        const asked = await routeStartups(
+          page,
+          { summary: (query) => (daysOf(query) > 7 ? late : startupSummary()) },
+          (read) => new Promise<void>((resolve) => held.set(read, resolve)),
         );
-      await page.goto(PATH);
-      const groups = page.getByRole('heading', { name: 'By path and agent' });
-      await expect(groups).toBeVisible();
-      await expect.poll(() => [...held.keys()].sort()).toEqual(['startups', 'summary']);
-      const above = (await places()).slice(0, 3);
-      const answer = (read: string) => {
-        held.get(read)!();
-        held.delete(read);
-      };
-      // The list stands under rows of any number, so it comes once those are there.
-      answer('startups');
-      await page.waitForTimeout(300);
-      await expect(page.getByRole('heading', { name: 'Startups', exact: true })).toBeHidden();
-      answer('summary');
-      await expect(names(page).first()).toBeVisible();
-      const all = await places();
-      expect(all.slice(0, 3)).toEqual(above);
+        const places = () =>
+          page.evaluate(() =>
+            [
+              'h1',
+              'dl',
+              '#startup-groups-heading',
+              '#startup-stages-heading',
+              '#startups-heading',
+            ].map((one) => {
+              const place = document
+                .querySelector(`#agents-workspace ${one}`)
+                ?.getBoundingClientRect();
+              return { one, x: place?.x, y: place?.y };
+            }),
+          );
+        await page.goto(PATH);
+        const groups = page.getByRole('heading', { name: 'By path and agent' });
+        await expect(groups).toBeVisible();
+        await expect.poll(() => [...held.keys()].sort()).toEqual(['startups', 'summary']);
+        const above = (await places()).slice(0, 3);
+        const answer = (read: string) => {
+          held.get(read)!();
+          held.delete(read);
+        };
+        // The list stands under rows of any number, so it comes once those are there.
+        answer('startups');
+        await page.waitForTimeout(300);
+        await expect(page.getByRole('heading', { name: 'Startups', exact: true })).toBeHidden();
+        answer('summary');
+        await expect(names(page).first()).toBeVisible();
+        const all = await places();
+        expect(all.slice(0, 3)).toEqual(above);
 
-      // Another period: what is shown stays until its answers come, and nothing moves then.
-      const reads = asked.summary.length;
-      await page.getByRole('combobox', { name: 'Period' }).click();
-      await page.getByRole('option', { name: 'Last 30 days' }).click();
-      await expect.poll(() => asked.summary.length).toBe(reads + 1);
-      await expect.poll(() => held.size).toBe(2);
-      expect(await places()).toEqual(all);
-      answer('summary');
-      await expect(workspace(page)).toContainText('From one in 12 startups');
-      await expect(workspace(page)).toContainText('Recorded since');
-      await expect(workspace(page)).toContainText('5 failed');
-      expect(await places()).toEqual(all);
-      answer('startups');
-      await expect(table(page, 'Startups')).not.toHaveAttribute('aria-busy', 'true');
-      expect(await places()).toEqual(all);
-    });
+        // Another period: what is shown stays until its answers come, and nothing moves then.
+        const reads = asked.summary.length;
+        await page.getByRole('combobox', { name: 'Period' }).click();
+        await page.getByRole('option', { name: 'Last 30 days' }).click();
+        await expect.poll(() => asked.summary.length).toBe(reads + 1);
+        await expect.poll(() => held.size).toBe(2);
+        expect(await places()).toEqual(all);
+        answer('summary');
+        await expect(workspace(page)).toContainText('From one in 12 startups');
+        await expect(workspace(page)).toContainText(/Since \d+ Dec/);
+        await expect(workspace(page)).toContainText('5 failed');
+        expect(await places()).toEqual(all);
+        answer('startups');
+        await expect(table(page, 'Startups')).not.toHaveAttribute('aria-busy', 'true');
+        expect(await places()).toEqual(all);
+      });
 
     for (const order of [
       ['trajectory', 'startups'],

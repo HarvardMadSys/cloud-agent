@@ -73,21 +73,21 @@ const columnsOf = (onOpen: (id: string) => void): ListColumn<MeasurementSummary>
     key: 'result',
     label: 'Result',
     folds: 'phone',
-    width: 'w-[18%] list-narrow:w-[22%]',
+    width: 'w-[18%] list-narrow:w-[21.5%]',
     cell: (row) => <SampleResult of={row} />,
   },
   {
     key: 'server',
     label: 'Server',
     folds: 'phone',
-    width: 'w-[18%] list-narrow:w-[22%]',
+    width: 'w-[18%] list-narrow:w-[20.5%]',
     cell: (row) => <span className="text-muted">{row.host_id}</span>,
   },
   {
     key: 'time',
     label: 'Time',
     end: true,
-    width: 'w-40 list-narrow:w-36 list-phone:w-[6.75rem]',
+    width: 'w-40 list-phone:w-[6.75rem]',
     bones: ['w-24'],
     cell: (row) => (
       <span

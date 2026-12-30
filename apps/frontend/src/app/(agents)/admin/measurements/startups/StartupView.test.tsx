@@ -209,7 +209,8 @@ describe('the view Startup', () => {
     counted.mockResolvedValue(startupSummary({ recorded_since: '2026-12-27T12:00:00Z' }));
     await open();
     await table('Startups');
-    expect(figure('Startups')).toHaveTextContent('Recorded since 27 Dec');
+    const since = within(figure('Startups')).getByText(/^Since 27 Dec( 2026)?$/);
+    expect(since.title).toMatch(/^Recorded since [^]+\nNothing is known of the turns before\.$/);
   });
 
   it.each([

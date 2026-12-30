@@ -102,7 +102,7 @@ const columnsOf = (onOpen: (id: string) => void): ListColumn<AdminStartup>[] => 
     key: 'started',
     label: 'Started',
     end: true,
-    width: 'w-40 list-narrow:w-36 list-phone:w-[6.75rem]',
+    width: 'w-40 list-phone:w-[6.75rem]',
     bones: ['w-24'],
     cell: (row) => (
       <span className="text-muted" title={timeTitle(row.started_at)}>
