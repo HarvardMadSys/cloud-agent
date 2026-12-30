@@ -21,8 +21,6 @@ class SessionBusy(SandboxError):
 
     #: What the refused acquire had already done to the container (``ContainerChange``).
     container_action: str | None = None
-    #: The group's final archive waits for the disk to have room.
-    disk_full: bool = False
 
 
 class SessionInTransition(SessionBusy):
@@ -117,7 +115,7 @@ def conflict_refusal(exc: SessionBusy | SessionLeaseLost) -> Refusal:
     if isinstance(exc, SessionInTransition):
         return manager_members.TRANSITION
     if isinstance(exc, SessionBusy):
-        return manager_members.DISK_FULL if exc.disk_full else manager_members.BUSY
+        return manager_members.BUSY
     if isinstance(exc, SessionChanged):
         return manager_members.CHANGED
     if isinstance(exc, ActivationUnknown):

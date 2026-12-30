@@ -52,12 +52,6 @@ class _Host:
         self.now = 1000.0
         self.manager._lister._clock = lambda: self.now
         monkeypatch.setattr(self.manager.exact, "run", failing_inspects(self.docker, self.errors))
-        # No container here has a final archive's marker: none was stopped by the control plane.
-        for reader in (
-            "read_running_final_archive_marker",
-            "read_stopped_final_archive_marker_optional",
-        ):
-            monkeypatch.setattr(self.manager.markers, reader, lambda *_args, **_kwargs: None)
         self.bridges = []
         for index, spec in enumerate(SPECS):
             self.docker.add_container(
@@ -204,24 +198,6 @@ def test_the_idle_sweep_stops_the_others_and_leaves_the_unreadable_group_as_it_w
     assert group.inspection.running and not group.life.container_lost
     assert group.members[DAMAGED.thread_id].context_status == "live"
     assert host.docker.containers["container-0"]["running"]
-
-
-def test_a_final_archive_that_waits_for_disk_space_keeps_waiting_while_unreadable(monkeypatch):
-    """The archive drops what it keeps for a container that a listing no longer holds."""
-    host = _Host(monkeypatch, running=False)
-    supervisor = host.supervisor()
-    host.damage()
-    listed = []
-
-    def recording(_policy, container_ids):
-        listed.append(set(container_ids))
-        return frozenset()
-
-    policy = type(supervisor._reconciler._archive)
-    monkeypatch.setattr(policy, "finals_waiting_for_space", recording)
-    supervisor.list()
-
-    assert listed == [{"container-0", "container-1", "container-2"}]
 
 
 # ── orphan network pruning ────────────────────────────────────────────

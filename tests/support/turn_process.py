@@ -105,9 +105,7 @@ def main() -> int:
             RetainedChatBackend=Mock(return_value=container),
             runtime_version_unavailable=Mock(return_value=None),
         ),
-        patch.multiple(
-            attempt, _prepare_workspace=_prepared_workspace, _capture_initial_archive=Mock()
-        ),
+        patch.multiple(attempt, _prepare_workspace=_prepared_workspace),
         _heartbeats(),
     ):
         return runner.main()

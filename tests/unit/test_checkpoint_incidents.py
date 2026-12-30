@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import pytest
-from tests.unit.test_archive_size_limits import _incidents, _reported
 from tests.unit.test_killed_manager_checkpoint import _Node
 from tests.unit.test_superseded_archive_lifecycle import _idle_stop_after_files, _spec
 
+from cloud_agent_host import sandbox_manager
 from cloud_agent_host.archive import sandbox_checkpoints
 from cloud_agent_host.archive.checkpoint_retries import (
     CHECKPOINT_RETRY_DELAYS_S,
@@ -18,13 +19,28 @@ from cloud_agent_host.archive.checkpoint_retries import (
 from cloud_agent_host.archive.sandbox_archive_presigned import S3ArchiveUnreachable
 from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace
 from cloud_agent_host.archive.sandbox_checkpoint_store import SandboxCheckpointStore
+from cloud_agent_host.sandbox_incidents import SandboxIncidents
+from cloud_agent_shared.sandbox_incidents import SandboxIncident
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from typing import Any
 
     from tests.unit.test_superseded_archive_lifecycle import _Host
 
-    from cloud_agent_host.sandbox_incidents import SandboxIncidents
+    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
+
+
+def _incidents(clock: Callable[[], float] = lambda: 1_000.0) -> SandboxIncidents:
+    return SandboxIncidents(read_journals=lambda *_args: None, clock=clock)
+
+
+def _reported(incidents: SandboxIncidents, sandbox_id: str) -> list[tuple[str, dict[str, Any]]]:
+    """What the next heartbeat carries, in rows the control plane accepts."""
+    rows = incidents.outbox.pending(sandbox_id)
+    assert all(SandboxIncident.model_validate(row).is_valid() for row in rows)
+    assert {row["scope"] for row in rows} <= {"sandbox"}
+    return [(row["kind"], row["details"]) for row in rows]
 
 
 def _stop(node: _Node, host: _Host | None = None) -> list[tuple[str, dict[str, Any]]]:
@@ -33,7 +49,7 @@ def _stop(node: _Node, host: _Host | None = None) -> list[tuple[str, dict[str, A
     incidents = _incidents()
     host.controller._on_unarchived = incidents.observe_unarchived
     _idle_stop_after_files(host, _spec())
-    assert node.state() == "uploaded"
+    assert node.docker.items[_spec().container_name].networks == ()
     return _reported(incidents, _spec().sandbox_id)
 
 
@@ -167,3 +183,24 @@ def test_a_record_that_cannot_be_read_is_an_incident(tmp_path, since: str) -> No
         host.supervisor.reconcile()
 
     _is_given_up_once(node, host, incidents)
+
+
+def test_the_sandbox_manager_reports_what_its_checkpoints_give_up(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENT_SANDBOX_ARCHIVE_STATE_DIR", str(tmp_path))
+    node, incidents = _Node(tmp_path), _incidents()
+    monkeypatch.setattr(
+        node.docker,
+        "backend",
+        SimpleNamespace(docker_binary="docker", sandbox_namespace="pool-east"),
+        raising=False,
+    )
+    controller, _store = sandbox_manager._archive_parts(
+        cast("ChatSandboxManager", node.docker), token="host-secret", incidents=incidents
+    )
+    assert controller._owed is not None
+
+    controller._owed.give_up(_spec(), "container-shared", "Error")
+
+    assert _reported(incidents, _spec().sandbox_id) == [("checkpoint_failed", {})]

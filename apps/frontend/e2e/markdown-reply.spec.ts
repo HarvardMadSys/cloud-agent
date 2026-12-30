@@ -86,3 +86,97 @@ test('a heading keeps more room above than below, and a table its own size', asy
   const replyWidth = await reply.evaluate((node) => node.getBoundingClientRect().width);
   expect(width).toBeLessThan(replyWidth / 2);
 });
+
+test('right-to-left text starts at the right, and code in it still reads left to right', async ({
+  page,
+  request,
+}) => {
+  const blocks = ['# عنوان', '`npm test` فقرة (123).', '- بند', '```\ncode\n```', 'English.'];
+  await configure(request, { attempts: [attempt([text(blocks.join('\n\n'))])] });
+  await page.goto('/source');
+  const reply = page.getByText('English.').locator('..');
+  const direction = (element: Locator) =>
+    element.evaluate((node) => getComputedStyle(node).direction);
+  const heading = reply.getByRole('heading', { name: 'عنوان' });
+  const list = reply.getByRole('list');
+  for (const block of [heading, reply.getByText('فقرة'), list]) {
+    expect(await direction(block)).toBe('rtl');
+  }
+  for (const block of [
+    reply.locator('pre'),
+    reply.getByText('npm test'),
+    reply.getByText('English.'),
+  ]) {
+    expect(await direction(block)).toBe('ltr');
+  }
+  // The bullet has its room at the right.
+  const room = await list.evaluate((node) => {
+    const item = node.firstElementChild!.getBoundingClientRect();
+    const box = node.getBoundingClientRect();
+    return { left: item.left - box.left, right: box.right - item.right };
+  });
+  expect(room.left).toBe(0);
+  expect(room.right).toBeGreaterThan(10);
+});
+
+test('each item, paragraph and cell reads in its own direction, on the side of its block', async ({
+  page,
+  request,
+}) => {
+  const blocks = [
+    '- GitHub: مستودع.\n- هذا بند عربي.\n- Plain.',
+    'First.',
+    '- هذا بند.\n- Run the tests (again).\n  - Nested (inner).\n\n  ```\n  npm test\n  ```',
+    '> اقتباس.\n>\n> Quoted (words).',
+    '| ملف | Note |\n|---|---|\n| القارئ | Reads (all). |',
+  ];
+  await configure(request, { attempts: [attempt([text(blocks.join('\n\n'))])] });
+  await page.goto('/source');
+  const reply = page.getByText('First.', { exact: true }).locator('..');
+  /** Which way `words` run to the full stop that ends them, and their side of what holds them. */
+  const drawn = (words: string) =>
+    reply.getByText(words).evaluate((node, words) => {
+      const written = [...node.childNodes].find((part) => part.textContent!.includes(words))!;
+      const at = (index: number) => {
+        const range = document.createRange();
+        range.setStart(written, index);
+        range.setEnd(written, index + 1);
+        return range.getBoundingClientRect();
+      };
+      const from = written.textContent!.indexOf(words);
+      const [first, last] = [at(from), at(from + words.length - 1)];
+      const box = node.getBoundingClientRect();
+      const left = Math.min(first.left, last.left) - box.left;
+      const right = box.right - Math.max(first.right, last.right);
+      return `${first.left < last.left ? 'ltr' : 'rtl'} at the ${left < right ? 'left' : 'right'}`;
+    }, words);
+  expect(await drawn('GitHub: مستودع.')).toBe('ltr at the left');
+  expect(await drawn('هذا بند عربي.')).toBe('rtl at the left');
+  expect(await drawn('Plain.')).toBe('ltr at the left');
+  expect(await drawn('هذا بند.')).toBe('rtl at the right');
+  expect(await drawn('Run the tests (again).')).toBe('ltr at the right');
+  expect(await drawn('Nested (inner).')).toBe('ltr at the right');
+  await expect(reply.locator('pre')).toHaveCSS('text-align', 'left');
+  expect(await drawn('Quoted (words).')).toBe('ltr at the right');
+  // The columns go from right to left.
+  const [file, note] = await reply.getByRole('columnheader').all();
+  expect((await file.boundingBox())!.x).toBeGreaterThan((await note.boundingBox())!.x);
+  expect(await drawn('Reads (all).')).toMatch(/^ltr/);
+});
+
+test('a task shows its checkbox and no bullet', async ({ page, request }) => {
+  await configure(request, {
+    attempts: [attempt([text('- [ ] Write it\n- [x] Test it\n- Plain\n\n1. [x] Numbered')])],
+  });
+  await page.goto('/source');
+  await expect(page.getByRole('checkbox', { name: 'Done' })).toHaveCount(3);
+  const mark = (words: string) =>
+    page
+      .getByRole('listitem')
+      .filter({ hasText: words })
+      .evaluate((node) => getComputedStyle(node).listStyleType);
+  expect(await mark('Write it')).toBe('none');
+  expect(await mark('Test it')).toBe('none');
+  expect(await mark('Plain')).toBe('disc');
+  expect(await mark('Numbered')).toBe('decimal');
+});

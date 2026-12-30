@@ -10,7 +10,7 @@ import pytest
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.supervisor_stand_ins import StandInManager
 from tests.unit.test_pre_task_subscription_sign_in import _FakeRunner
-from tests.unit.test_shared_session_supervisor_archive_worker import _groups, _idle_groups
+from tests.unit.test_stop_checkpoint_worker import _groups, _idle_groups
 
 from cloud_agent_host import ephemeral_sign_in
 from cloud_agent_host.container.sandbox import ContainerBackend
@@ -129,14 +129,14 @@ def test_each_sandbox_a_sweep_is_done_with_counts_as_a_success(monkeypatch):
     now[0] = 1000.0
     since_success = []
 
-    def slow_hand_off(final: Any) -> None:
+    def slow_hand_off(stop: Any) -> None:
         since_success.append(loops.since_success("idle_sweep"))
         now[0] += 700
         if len(since_success) == 1:
             raise SandboxError(_SECRET)
-        supervisor._finish_final(final)
+        supervisor._finish_stop(stop)
 
-    monkeypatch.setattr(supervisor._finals, "hand_off", slow_hand_off)
+    monkeypatch.setattr(supervisor._stops, "hand_off", slow_hand_off)
     _passes(monkeypatch, supervisor._stop, 1)
     supervisor._sweep_loop()
     assert since_success == [None, 0, 0]

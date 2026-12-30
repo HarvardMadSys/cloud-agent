@@ -18,12 +18,11 @@ from cloud_agent_host.supervisor.group_lifecycle import ADMISSION, Blocker, Oper
 from cloud_agent_host.supervisor.group_lifecycle_state import (
     START,
     ExclusiveHolder,
-    FinalArchive,
     GroupLifecycleState,
     Hold,
     LifecycleInvariantError,
-    OrphanFinalization,
     StartOutcome,
+    StopCheckpoint,
     StopHolder,
 )
 from cloud_agent_host.supervisor.shared_session_state import _Group, _Member
@@ -62,13 +61,7 @@ _OLD_HOLDS: Final[dict[Blocker, Callable[[Any, bool], bool]]] = {
     Blocker.STARTING: lambda group, _: group.starting,
     Blocker.STOPPING: lambda group, _: group.stopping,
     Blocker.CONTAINER_LOST: lambda group, _: group.container_lost,
-    Blocker.INITIAL_ARCHIVE_PRESERVATION: lambda group, _: (
-        group.initial_archive_preservation_pending
-    ),
-    Blocker.STOP_ARCHIVE_PENDING: lambda group, _: group.stop_archive_pending,
-    Blocker.STOP_ARCHIVE_BLOCKED: lambda group, _: group.stop_archive_blocked,
-    Blocker.ORPHAN_FINALIZATION: lambda group, _: group.orphan_finalization_pending,
-    Blocker.START_ARCHIVE_COMPLETION: lambda group, _: group.start_archive_completion_pending,
+    Blocker.UNFINISHED_STOP: lambda group, _: group.stop_unfinished,
     Blocker.ARCHIVE_REQUEST: lambda group, _: group.archive_request_id is not None,
     Blocker.NOT_RUNNING: lambda group, _: not group.inspection.running,
     Blocker.NOT_QUIESCENT: lambda group, allow: (
@@ -81,33 +74,8 @@ _OLD_HOLDS: Final[dict[Blocker, Callable[[Any, bool], bool]]] = {
             for member in group.members.values()
         )
     ),
-    # Read by the initial archive's hand-written drain wait before it was a row.
     Blocker.OPEN_MUTATIONS: lambda group, _: bool(group.operation_tokens or group.terminal_tokens),
 }
-
-
-def _old_initial_archive_wait(group: Any) -> str | None:
-    """The initial archive's first wait, as ``capture_initial_archive`` wrote it."""
-    return (
-        "shared workspace start is in progress"
-        if group.starting
-        else "shared sandbox lifecycle check is in progress"
-        if group.lifecycle_check is not None
-        else None
-    )
-
-
-def _old_initial_archive_drain(group: Any) -> str | None:
-    """The wait under its raised barrier, as ``capture_initial_archive`` wrote it."""
-    return (
-        "shared workspace start is in progress"
-        if group.starting
-        else "shared sandbox lifecycle check is in progress"
-        if group.lifecycle_check is not None
-        else "shared workspace still has active mutations"
-        if group.operation_tokens or group.terminal_tokens
-        else None
-    )
 
 
 def _old_refusal(held: frozenset[Blocker], operation: Operation) -> tuple[type, str] | None:
@@ -136,11 +104,7 @@ def _old_flags(group: _Group) -> SimpleNamespace:
         starting=life.start is not None,
         stopping=life.stop is not None,
         container_lost=life.container_lost,
-        initial_archive_preservation_pending=life.initial_preservation,
-        stop_archive_pending=life.final_archive is not None,
-        stop_archive_blocked=life.final_archive is not None and life.final_archive.blocked,
-        orphan_finalization_pending=life.orphan is not None,
-        start_archive_completion_pending=life.start_completion_pending,
+        stop_unfinished=life.unfinished_stop is not None,
         archive_request_id=life.archive_request_id,
         inspection=group.inspection,
         operation_tokens=group.operation_tokens,
@@ -153,12 +117,7 @@ def _old_flags(group: _Group) -> SimpleNamespace:
 
 _STOPS: Final = (None, *StopHolder)
 _EXCLUSIVES: Final = (None, *ExclusiveHolder)
-_FINALS: Final = (
-    None,
-    FinalArchive(()),
-    FinalArchive((), blocked=True),
-)
-_ORPHANS: Final = (None, OrphanFinalization(), OrphanFinalization(marker_unreadable=True))
+_UNFINISHED: Final = (None, *StopCheckpoint)
 
 
 def _spec() -> ChatSandboxSpec:
@@ -193,7 +152,7 @@ def _stop_hold(kind: StopHolder | None) -> Hold | None:
 
 
 def every_state() -> Iterator[_Group]:
-    """Each of the 34,560 states, written into one reused group in turn."""
+    """Each of the 3,840 states, written into one reused group in turn."""
     spec = _spec()
     inspections = {running: _inspection(spec, running=running) for running in (True, False)}
     condition = threading.Condition(threading.RLock())
@@ -208,10 +167,7 @@ def every_state() -> Iterator[_Group]:
         check,
         failed,
         lost,
-        preservation,
-        completion,
-        final,
-        orphan,
+        unfinished,
         occupied,
         running,
     ) in itertools.product(
@@ -221,10 +177,7 @@ def every_state() -> Iterator[_Group]:
         (False, True),
         (False, True),
         (False, True),
-        (False, True),
-        (False, True),
-        _FINALS,
-        _ORPHANS,
+        _UNFINISHED,
         (False, True),
         (False, True),
     ):
@@ -234,10 +187,7 @@ def every_state() -> Iterator[_Group]:
         life.check = _CHECK if check else None
         life.last_start_failed = failed
         life.container_lost = lost
-        life.initial_preservation = preservation
-        life.start_completion_pending = completion
-        life.final_archive = final
-        life.orphan = orphan
+        life.unfinished_stop = unfinished
         group.inspection = inspections[running]
         member.lease_token = "lease" if occupied else None
         yield group
@@ -260,31 +210,12 @@ def test_every_state_admits_every_operation_as_the_flags_it_replaced_did() -> No
                 if new != was:
                     mismatches.append((operation, allow, group.life.combination()))
     assert mismatches == []
-    assert states == 46_080
-
-
-def test_the_initial_archive_waits_name_what_the_hand_written_waits_named() -> None:
-    token_maps: tuple[dict[str, str], ...] = ({}, {"t": "athr_source"})
-    for group in every_state():
-        old = _old_flags(group)
-        lifecycle = group.lifecycle
-        for tokens in token_maps:
-            group.operation_tokens = old.operation_tokens = tokens
-            for terminals in token_maps:
-                group.terminal_tokens = old.terminal_tokens = terminals
-                assert lifecycle.busy_reason(
-                    Operation.INITIAL_ARCHIVE_WAIT
-                ) == _old_initial_archive_wait(old)
-                assert lifecycle.busy_reason(
-                    Operation.INITIAL_ARCHIVE_DRAIN
-                ) == _old_initial_archive_drain(old)
+    assert states == 3_840
 
 
 # Invariant closure (A2 spec section 7.2, check 2): from every state that
 # satisfies the proven invariants, every transition either is refused by its
 # precondition or leaves a state that still satisfies them.
-
-_MEMBERS: Final = ()
 
 
 def _closure_calls() -> list[tuple[str, Callable[[GroupLifecycleState], object]]]:
@@ -292,25 +223,17 @@ def _closure_calls() -> list[tuple[str, Callable[[GroupLifecycleState], object]]
         ("begin_start", lambda life: life.begin_start_locked()),
         ("begin_run", lambda life: life.begin_run_locked(5)),
         ("join_run", lambda life: life.join_run_locked(5)),
-        ("owe_start_completion", lambda life: life.owe_start_completion_locked()),
-        ("settle_start_completion", lambda life: life.settle_start_completion_locked()),
         ("end_stop", lambda life: life.end_stop_locked(life.stop)),
         ("end_stop/none", lambda life: life.end_stop_locked(None)),
         ("hold_archive", lambda life: life.hold_archive_locked("request")),
         ("release_archive", lambda life: life.release_archive_locked("request")),
         ("end_exclusive", lambda life: life.end_exclusive_locked(life.exclusive)),
-        ("expect_exclusive", lambda life: life.expect_exclusive_locked(life.exclusive)),
-        ("preserve_initial", lambda life: life.preserve_initial_locked(life.exclusive)),
-        ("release_initial", lambda life: life.release_initial_locked(life.exclusive)),
-        ("accepted_stopped", lambda life: life.accepted_stopped_locked()),
         ("advance_generation", lambda life: life.advance_generation_locked()),
         ("begin_check", lambda life: life.begin_check_locked(object())),
         ("end_check", lambda life: life.end_check_locked(life.check)),
         ("mark_lost", lambda life: life.mark_lost_locked()),
-        ("refresh_final_members", lambda life: life.refresh_final_members_locked(_MEMBERS)),
-        ("marker_read", lambda life: life.marker_read_locked()),
-        ("settle_orphan", lambda life: life.settle_orphan_locked()),
-        ("settle_archive", lambda life: life.settle_archive_locked()),
+        ("checkpoint_settled", lambda life: life.checkpoint_settled_locked()),
+        ("finish_stop", lambda life: life.finish_stop_locked()),
     ]
     for outcome in StartOutcome:
         calls.append(
@@ -333,25 +256,18 @@ def _closure_calls() -> list[tuple[str, Callable[[GroupLifecycleState], object]]
                 lambda life, h=holder: life.begin_exclusive_locked(h),
             )
         )
-    for blocked in (False, True):
+    for checkpoint in StopCheckpoint:
         calls.append(
             (
-                f"owe_final/{blocked}",
-                lambda life, b=blocked: life.owe_final_locked(_MEMBERS, blocked=b),
-            )
-        )
-    for unreadable in (None, False, True):
-        calls.append(
-            (
-                f"owe_orphan/{unreadable}",
-                lambda life, u=unreadable: life.owe_orphan_locked(marker_unreadable=u),
+                f"owe_stop/{checkpoint.value}",
+                lambda life, c=checkpoint: life.owe_stop_locked(c),
             )
         )
     return calls
 
 
 def _lifecycle_states() -> Iterator[tuple[Any, ...]]:
-    """The 8,640 lifecycle parts of the enumeration: no occupant or inspection."""
+    """The 960 lifecycle parts of the enumeration: no occupant or inspection."""
     return itertools.product(
         (False, True),
         _STOPS,
@@ -359,27 +275,21 @@ def _lifecycle_states() -> Iterator[tuple[Any, ...]]:
         (False, True),
         (False, True),
         (False, True),
-        (False, True),
-        (False, True),
-        _FINALS,
-        _ORPHANS,
+        _UNFINISHED,
     )
 
 
 def _build(condition: threading.Condition, parts: tuple[Any, ...]) -> GroupLifecycleState:
-    start, stop, exclusive, check, failed, lost, preservation, completion, final, orphan = parts
+    start, stop, exclusive, check, failed, lost, unfinished = parts
     return GroupLifecycleState(
         condition,
         start=Hold(START) if start else None,
         stop=_stop_hold(stop),
         exclusive=None if exclusive is None else Hold(exclusive),
         check=_CHECK if check else None,
-        initial_preservation=preservation,
         last_start_failed=failed,
         container_lost=lost,
-        final_archive=final,
-        orphan=orphan,
-        start_completion_pending=completion,
+        unfinished_stop=unfinished,
     )
 
 
@@ -402,10 +312,9 @@ def test_no_transition_from_a_valid_state_breaks_a_proven_invariant() -> None:
                 except (AssertionError, StaleStartFence):
                     pass
     assert broken == []
-    # 8,640 less those with a stop of a stop or reconciliation but no check, with
-    # a start and a stop in progress (U1), or with a preserved initial archive
-    # whose barrier is not the initial archive's (I5).
-    assert valid == 3_600
+    # 960 less those with a stop of a stop or reconciliation but no check, or with
+    # a start and a stop in progress (U1).
+    assert valid == 480
 
 
 # Reachable combinations (A2 spec section 7.2, check 3). Starting from an idle
@@ -429,16 +338,13 @@ def _key(group: _Group) -> _Key:
         None if life.check is None else _CHECK_NAMES[id(life.check)],
         life.last_start_failed,
         life.container_lost,
-        life.initial_preservation,
-        life.start_completion_pending,
-        life.final_archive,
-        life.orphan,
+        life.unfinished_stop,
         group.operation_tokens.get("op") is not None,
     )
 
 
 def _group_for(key: _Key, template: _Group) -> _Group:
-    start, stop, exclusive, check, failed, lost, preservation, completion, final, orphan, busy = key
+    start, stop, exclusive, check, failed, lost, unfinished, busy = key
     life = template.life
     group = _Group(
         spec=template.spec,
@@ -449,12 +355,9 @@ def _group_for(key: _Key, template: _Group) -> _Group:
             stop=_stop_hold(stop),
             exclusive=None if exclusive is None else Hold(exclusive),
             check=None if check is None else _CHECKS[check],
-            initial_preservation=preservation,
             last_start_failed=failed,
             container_lost=lost,
-            final_archive=final,
-            orphan=orphan,
-            start_completion_pending=completion,
+            unfinished_stop=unfinished,
         ),
         members=template.members,
         operation_tokens={"op": "athr_source"} if busy else {},
@@ -475,11 +378,9 @@ def _steps(group: _Group) -> Iterator[Callable[[], object]]:
     owner = None if life.check is None else _CHECK_NAMES[id(life.check)]
     stop = None if life.stop is None else life.stop.kind
     exclusive = None if life.exclusive is None else life.exclusive.kind
-    # Anyone, at any time: a container loss, an accepted STOPPED inspection,
-    # a workspace operation opening (admitted as a mutation) and closing.
+    # Anyone, at any time: a container loss, a workspace
+    # operation opening (admitted as a mutation) and closing.
     yield life.mark_lost_locked
-    if not life.container_lost:
-        yield life.accepted_stopped_locked
     if not group.operation_tokens and _admits(group, Operation.MUTATION):
         yield lambda: group.operation_tokens.update(op="athr_source")
     if group.operation_tokens:
@@ -492,19 +393,16 @@ def _steps(group: _Group) -> Iterator[Callable[[], object]]:
     ):
         yield life.begin_start_locked
     if life.start is not None:
-        yield life.owe_start_completion_locked
-        yield life.settle_start_completion_locked
-        yield lambda: life.owe_final_locked(_MEMBERS)
-        yield life.settle_archive_locked
+        # One that may have left the container running stops it.
+        yield lambda: life.owe_stop_locked(StopCheckpoint.LEAVE)
+        yield life.checkpoint_settled_locked
+        yield life.finish_stop_locked
         for outcome in (StartOutcome.COMPLETED, StartOutcome.FAILED):
             yield lambda o=outcome: life.end_start_locked(life.start, o)  # type: ignore[arg-type]
-    # The exclusive workspace (prepare_environment, capture_initial_archive).
+    # The exclusive workspace (prepare_environment, a history step).
     if exclusive is None and _admits(group, Operation.MUTATION):
         for holder in ExclusiveHolder:
             yield lambda h=holder: life.begin_exclusive_locked(h)
-    if exclusive is ExclusiveHolder.INITIAL_ARCHIVE:
-        yield lambda: life.preserve_initial_locked(life.exclusive)  # type: ignore[arg-type]
-        yield lambda: life.release_initial_locked(life.exclusive)  # type: ignore[arg-type]
     if exclusive is not None:
         yield lambda: life.end_exclusive_locked(life.exclusive)  # type: ignore[arg-type]
     # A stop (stop_if_idle): admitted, it checks the group, then stops it.
@@ -520,26 +418,21 @@ def _steps(group: _Group) -> Iterator[Callable[[], object]]:
     if owner in ("stop", "reconcile"):
         kind = StopHolder.STOP if owner == "stop" else StopHolder.FINALIZE
         if stop is None:
-            yield lambda: life.owe_orphan_locked(marker_unreadable=True)
-            yield life.marker_read_locked
-            yield life.settle_orphan_locked
-            yield lambda: life.owe_final_locked(_MEMBERS, blocked=True)
-            yield lambda: life.owe_final_locked(_MEMBERS)
+            yield lambda: life.owe_stop_locked(StopCheckpoint.LEAVE)
             if _admits(group, Operation.TAKE_STOP):
                 yield lambda k=kind: life.begin_stop_locked(k, check=life.check)
             yield lambda: life.end_check_locked(life.check)  # type: ignore[arg-type]
         if stop is kind:
-            yield lambda: life.owe_final_locked(_MEMBERS, blocked=True)
-            yield lambda: life.owe_orphan_locked()
-            yield life.settle_orphan_locked
-            yield life.settle_archive_locked
+            yield lambda: life.owe_stop_locked(StopCheckpoint.TAKE)
+            yield life.checkpoint_settled_locked
+            yield life.finish_stop_locked
             yield lambda: life.end_stop_locked(life.stop)
-    # The shutdown's final archive retry.
-    if life.final_archive_pending and _admits(group, _SHUTDOWN_TAKE_STOP):
+    # The shutdown finishes a stop.
+    if life.unfinished_stop is not None and _admits(group, _SHUTDOWN_TAKE_STOP):
         yield lambda: life.begin_stop_locked(StopHolder.SHUTDOWN_RETRY)
     if stop is StopHolder.SHUTDOWN_RETRY:
-        yield lambda: life.owe_final_locked(_MEMBERS, blocked=True)
-        yield life.settle_archive_locked
+        yield life.checkpoint_settled_locked
+        yield life.finish_stop_locked
         yield lambda: life.end_stop_locked(life.stop)
     # An archive request: begin, then abort or commit.
     held_for_request = life.archive_request_id == "request"
@@ -567,7 +460,7 @@ def _steps(group: _Group) -> Iterator[Callable[[], object]]:
         yield lambda: life.end_check_locked(life.check)  # type: ignore[arg-type]
 
 
-#: The admission the shutdown's final archive retry makes.
+#: The admission a shutdown makes to finish a stop.
 _SHUTDOWN_TAKE_STOP: Final = Operation.SHUTDOWN_TAKE_STOP
 
 
@@ -625,7 +518,7 @@ _ALWAYS: Final = dict.fromkeys(("idle", "S", "T", "N", "C", "S+N", "N+C", "T+C",
 #: Reached only once the container identity is lost: an archive commit then
 #: checks the group without an admission that refuses a start.
 _LOST: Final = dict.fromkeys(("S+C", "S+N+C"), True)
-#: Reached only through the shutdown's final archive retry, the one stop held
+#: Reached only through a shutdown that finishes a stop, the one stop held
 #: without a lifecycle check. Its admission refuses a start and a check (step 4),
 #: so no start and stop are ever in progress at once.
 _SHUTDOWN_RETRY: Final = {"T+N": False}

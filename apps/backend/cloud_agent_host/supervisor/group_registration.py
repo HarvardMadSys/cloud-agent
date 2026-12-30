@@ -272,7 +272,7 @@ class GroupRegistration:
     def _remove_superseded(self, spec: ChatSandboxSpec, restore: CheckpointRestore) -> bool:
         """Remove an older generation's container and what this host kept to upload for it."""
         removed = self._manager.remove_superseded(spec, keep_checkpoint=restore.checkpoint_id)
-        self._archive.forget(spec.sandbox_id, before=spec.generation)
+        self._archive.forget(spec.sandbox_id)
         return removed
 
     def _create_from_snapshot(

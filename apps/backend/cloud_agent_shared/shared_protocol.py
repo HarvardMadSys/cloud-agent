@@ -33,7 +33,8 @@ FORK_FILES_MARGIN_S = 120.0
 #: A binding to a tool the platform serves, not a connection the owner made. A
 #: host with no MCP relay runs the turn without these.
 PLATFORM_MCP_SERVER_PREFIX = ":platform:"
-#: Why a host hands a turn back while its disk has no room for the chat's final archive.
+# COMPAT(remove-after=2027-01-31): hosts of earlier releases took a final archive at each stop.
+#: Why such a host hands a turn back while its disk has no room for the chat's final archive.
 DISK_FULL_RELEASE_REASON = "sandbox_disk_full"
 #: Why a host hands a turn back whose sandbox manager was not there to serve it.
 SANDBOX_MANAGER_UNAVAILABLE = "sandbox_manager_unavailable"

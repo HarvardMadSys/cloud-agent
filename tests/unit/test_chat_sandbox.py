@@ -20,7 +20,6 @@ from cloud_agent_host.container import (
     chat_sandbox as chat_sandbox_mod,
     chat_sandbox_writers as writers,
     retained_backend,
-    sandbox_markers,
 )
 from cloud_agent_host.container.chat_sandbox import (
     CHAT_BOOTSTRAP_NETWORK,
@@ -1045,66 +1044,28 @@ def _archive_export_failure(monkeypatch, detail: str) -> tuple[ChatSandboxManage
 
 
 @pytest.mark.parametrize("prefix", ["", "Error response from daemon: "])
-def test_optional_stopped_final_marker_accepts_exact_docker_path_absence(monkeypatch, prefix):
-    path = sandbox_markers.FINAL_ARCHIVE_MARKER_PATH
-    detail = f"{prefix}Could not find the file {path} in container sha256:container-one"
+def test_an_export_of_a_path_that_docker_does_not_find_says_so(monkeypatch, prefix):
+    detail = f"{prefix}Could not find the file /state in container sha256:container-one"
     manager, spec = _archive_export_failure(monkeypatch, detail)
 
-    assert (
-        manager.markers.read_stopped_final_archive_marker_optional(
-            spec, expected_container_id="sha256:container-one"
-        )
-        is None
-    )
     with pytest.raises(FileNotFoundError):
-        manager.markers.read_final_archive_marker(
-            spec, expected_container_id="sha256:container-one"
-        )
+        manager.files.export_archive(spec, "/state", io.BytesIO(), max_bytes=1024)
 
 
 @pytest.mark.parametrize(
     "detail",
     [
-        (
-            "Error response from daemon: Could not find the file /workspace in container "
-            "sha256:container-one"
-        ),
-        (
-            "Error response from daemon: Could not find the file "
-            f"{sandbox_markers.FINAL_ARCHIVE_MARKER_PATH} "
-            "in container sha256:another-container"
-        ),
+        "Error response from daemon: Could not find the file /workspace in container "
+        "sha256:container-one",
+        "Error response from daemon: Could not find the file /state in container "
+        "sha256:another-container",
     ],
 )
-def test_optional_stopped_final_marker_keeps_near_miss_daemon_errors_fatal(monkeypatch, detail):
+def test_a_near_miss_of_that_answer_is_a_failed_export(monkeypatch, detail):
     manager, spec = _archive_export_failure(monkeypatch, detail)
 
     with pytest.raises(SandboxError, match="archive export failed"):
-        manager.markers.read_stopped_final_archive_marker_optional(
-            spec, expected_container_id="sha256:container-one"
-        )
-
-
-@pytest.mark.parametrize(
-    "failure",
-    [
-        FileNotFoundError("docker"),
-    ],
-)
-def test_optional_stopped_final_marker_preserves_unrelated_missing_files(monkeypatch, failure):
-    manager, spec = _archive_export_failure(monkeypatch, "")
-
-    def export(*_args, **_kwargs):
-        raise failure
-
-    monkeypatch.setattr(manager.files, "export_archive", export)
-
-    with pytest.raises(FileNotFoundError) as caught:
-        manager.markers.read_stopped_final_archive_marker_optional(
-            spec,
-            expected_container_id="sha256:container-one",
-        )
-    assert caught.value is failure
+        manager.files.export_archive(spec, "/state", io.BytesIO(), max_bytes=1024)
 
 
 def test_member_process_wrapper_preserves_the_cli_argv(monkeypatch):

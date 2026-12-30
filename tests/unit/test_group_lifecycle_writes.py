@@ -28,7 +28,6 @@ OLD_FIELDS = frozenset(
         "lifecycle_check",
         "start_failed",
         "container_lost",
-        "initial_archive_preservation_pending",
         "stop_archive_pending",
         "stop_archive_blocked",
         "stop_archive_members",

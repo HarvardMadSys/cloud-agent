@@ -262,7 +262,7 @@ before deployment; it needs no model API key or deployed service.
 `tests/external/test_checkpoint_restore_roundtrip.py`, `python:3.12-slim` by
 default; pull it first. In real Docker, the test stops a chat container as the
 Sandbox Manager does, checkpoints it, loads the checkpoint as a later generation
-and starts it through the archive start fence; only S3 is a local file:
+and starts it; only S3 is a local file:
 
 ```bash
 uv run pytest -q -m external tests/external/test_checkpoint_restore_roundtrip.py
@@ -374,7 +374,7 @@ secrets are encrypted and never shown again. See
 
 ### Sandbox archives
 
-Automatic lifecycle archives and **Archive and delete** share one policy,
+Restorable checkpoints, environment snapshots and **Archive and delete** share one policy,
 set only in **Admin → Settings → Sandboxes**; no environment variable sets it or
 its destination. Archives go to `s3://<bucket>/cloud-agent/sandbox`, and the
 bucket defaults to `freeinference`. The policy holds the bucket, region, upload
@@ -383,8 +383,8 @@ settings key and never returned by the admin API, or workload identity fields
 (a customer-managed KMS key ARN and the expected bucket owner). Hosts hold no S3
 credential: the control plane signs each archive request a Sandbox Manager
 makes, with the access key or, without one, the standard AWS SDK credential
-chain. Each Sandbox Manager keeps the local state of both, restorable
-checkpoints included, in `AGENT_SANDBOX_ARCHIVE_STATE_DIR`. See
+chain. Each Sandbox Manager keeps its local state of them
+in `AGENT_SANDBOX_ARCHIVE_STATE_DIR`. See
 [Sandbox archives](docs/developer/operations.md#sandbox-archives) for IAM,
 bucket versioning and rollout.
 
@@ -602,7 +602,7 @@ Compose: they name the stack rather than configure it.
 |---|---|
 | `COMPOSE_PROJECT` | Required host-stack project name, with no host default. It prefixes containers, images and networks, and reusing a name lets a second deployment recreate the first stack, so give sibling environments distinct names such as `cloud-agent-sandbox-staging` and `cloud-agent-sandbox-prod`. The control-plane deploy script defaults its own project to `cloudagent`. |
 | `AGENT_HOST_STATE_ROOT` | Host path for enrollment state and readiness markers; host Compose default `/var/lib/hybridinference/agent-host`. Use a unique path per execution environment (required when `SIBLING_COMPOSE_PROJECTS` is set) and back it up with retained host state. |
-| `AGENT_RUNNER_STOP_GRACE` / `AGENT_SANDBOX_MANAGER_STOP_GRACE` | Compose shutdown windows, defaults `5m` / `30s`. The runner drains active children; sandbox manager cleanup follows the runner drain. The sandbox manager stops the running sandboxes before it uploads anything, and the next one finishes the archives of stopped sandboxes that the window cut off. |
+| `AGENT_RUNNER_STOP_GRACE` / `AGENT_SANDBOX_MANAGER_STOP_GRACE` | Compose shutdown windows, defaults `5m` / `30s`. The runner drains active children; sandbox manager cleanup follows the runner drain. The sandbox manager stops the running sandboxes before it stores a checkpoint, and the next one takes the checkpoints of stopped sandboxes that the window cut off. |
 | `SIBLING_COMPOSE_PROJECTS` | Comma-separated projects on this machine that belong to the other environment. The deploy guard reports containers shaped like this stack under any project it does not know, so name each legitimate sibling here. Setting it makes `AGENT_HOST_STATE_ROOT` required: sharing that path would share an enrollment credential. |
 | `SHARED_READY_TIMEOUT` | Seconds the deploy scripts wait for the two parallel rollout halves, default 900: the host for cold-start MCP and control endpoints, the control deploy for a fresh exact-SHA heartbeat and reverse sandbox manager probes. A rollout watchdog, not a chat timeout. |
 
