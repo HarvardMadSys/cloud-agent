@@ -33930,6 +33930,19 @@
               }
             ]
           },
+          "costs": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What cloud servers cost, or how many there are, follows from it: a list of what somebody else changed never folds it away.",
+            "title": "Costs"
+          },
           "default": {
             "anyOf": [
               {

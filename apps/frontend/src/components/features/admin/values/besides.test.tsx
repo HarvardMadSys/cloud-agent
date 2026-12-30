@@ -15,21 +15,22 @@ afterEach(() => {
 });
 
 const NEW = { path: ['Servers', 'CloudLab'], unit: 'hours', minimum: 1, maximum: 168 };
+const POOL = { document: 'pool', path: ['Pool'] };
 /** What new servers get, and a pool that keeps those values once it is on. */
 const FIELDS: SettingField[] = [
   field('lease', 'number', { ...NEW, document: 'compute', label: 'Lease length', default: 168 }),
-  field('enabled', 'boolean', { document: 'pool', label: 'Auto-scaling', path: ['Pool'] }),
+  field('enabled', 'boolean', { ...POOL, label: 'Auto-scaling', costs: true }),
   field('account', 'choice', {
-    document: 'pool',
+    ...POOL,
     label: 'Account',
-    path: ['Pool'],
+    costs: true,
     choices: [
       { value: '', label: 'Not set' },
       { value: 'lab', label: 'Lab' },
     ],
   }),
-  field('hours', 'number', { ...NEW, document: 'pool', label: 'Pool lease', path: ['Pool'] }),
-  field('user', 'text', { document: 'pool', label: 'SSH user', path: ['Pool'] }),
+  field('hours', 'number', { ...NEW, ...POOL, label: 'Pool lease', costs: true }),
+  field('user', 'text', { ...POOL, label: 'SSH user' }),
 ];
 const DEFAULTS: Record<string, string> = { hours: 'lease' };
 
@@ -198,28 +199,60 @@ describe('A change that keeps the defaults of now', () => {
         { ...pool('account'), value: 'lab', ...ada, at: at(1) },
       ]);
       const [first, second] = within(question).getAllByRole('list');
-      expect(first.previousSibling).toHaveTextContent('Changed by Ada Marsh, 1 minute ago:');
+      expect(first.previousSibling).toHaveTextContent(
+        'Ada Marsh changed 2 settings, 1 minute ago:',
+      );
       expect(lines(first)).toEqual([
         'Pool › Auto-scaling went from off to on',
         'Pool › Account is now Lab',
       ]);
-      expect(second.previousSibling).toHaveTextContent('Changed by Ben Holt, 5 minutes ago:');
+      expect(second.previousSibling).toHaveTextContent(
+        'Ben Holt changed 1 setting, 5 minutes ago:',
+      );
       expect(lines(second)).toEqual(['Pool › Pool lease went from 16 hours to 2 days']);
     });
 
+    const TIMES = ['a', 'b', 'c', 'd'].map((key) => field(key, 'number', { ...POOL, label: key }));
+    const times = (by: object) => TIMES.map(({ key }) => ({ ...pool(key), value: 1, ...by }));
+    const withTimes = { fields: [...FIELDS, ...TIMES] };
+
     it('the first of many, and the rest on request', async () => {
-      const others = ['a', 'b', 'c', 'd'].map((key) => ({ ...pool(key), value: 1, ...ada }));
-      const question = await ask([{ ...ON, ...ada }, ...others]);
+      const question = await ask([{ ...ON, ...ada }, ...times(ada)], withTimes);
+      expect(question).toHaveTextContent('Ada Marsh changed 5 settings, 2 minutes ago:');
       const list = within(question).getByRole('list');
       expect(lines(list)).toEqual([
         'Pool › Auto-scaling went from off to on',
-        'a is now 1',
-        'b is now 1',
+        'Pool › a is now 1',
+        'Pool › b is now 1',
       ]);
       fireEvent.click(within(question).getByRole('button', { name: 'Show 2 more' }));
       expect(lines(within(question).getByRole('list'))).toHaveLength(5);
       fireEvent.click(within(question).getByRole('button', { name: 'Show less' }));
       expect(lines(within(question).getByRole('list'))).toHaveLength(3);
+    });
+
+    it('with everybody and every cost, however long the list is', async () => {
+      const ben = { by: 'Ben Holt', at: at(5) };
+      const question = await ask(
+        [
+          { ...pool('gone'), value: 2, ...ada },
+          ...times(ben),
+          { ...ON, ...ada },
+          { ...pool('account'), value: 'lab', ...ada },
+          { ...pool('hours'), value: 48, previous: 16, ...ada },
+        ],
+        withTimes,
+      );
+      expect(lines(within(question).getByRole('list'))).toEqual([
+        // Nobody knows what it is, so nothing tells that it costs nothing.
+        'gone is now 2',
+        'Pool › Auto-scaling went from off to on',
+        'Pool › Account is now Lab',
+        'Pool › Pool lease went from 16 hours to 2 days',
+      ]);
+      expect(question).toHaveTextContent('Ben Holt changed 4 settings, 5 minutes ago.');
+      fireEvent.click(within(question).getByRole('button', { name: 'Show 4 more' }));
+      expect(within(question).getAllByRole('list').map(lines)[1]).toHaveLength(4);
     });
 
     it.each([

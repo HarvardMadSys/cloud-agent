@@ -8,7 +8,7 @@ import type { ValueEditor } from './useValueEditor';
 import { useValueWords, type ValueWords } from './valueWords';
 import { idOf, sameValue, valueInLine } from './words';
 
-/** How many are shown of a longer list. The service names the one that matters most first. */
+/** How many are shown of a longer list, or more where more of them cost money. */
 const FIRST = 3;
 
 /** What it is now and, where that is told, what it was. */
@@ -41,7 +41,18 @@ function byPerson(changes: ChangedBeside[]): ChangedBeside[][] {
 const lastOf = (changes: ChangedBeside[]) =>
   changes.flatMap(({ at }) => at ?? []).reduce((last, at) => (at > last ? at : last), '');
 
-/** What somebody else changed that the value was reviewed with, by its place in the settings. */
+/** What stays shown of a long list: each that costs money, and the first others up to FIRST. */
+function shownFirst(changes: ChangedBeside[], costs: (change: ChangedBeside) => boolean) {
+  let room = FIRST - changes.filter(costs).length;
+  const shown = changes.filter((change) => costs(change) || room-- > 0);
+  // One alone is not worth a press.
+  return changes.length > shown.length + 1 ? shown : changes;
+}
+
+/**
+ * What somebody else changed that the value was reviewed with, by its place in the settings. The
+ * answer under it is for all of them, so everybody is named with the number of theirs.
+ */
 export function ChangedBesides({ of, editor }: { of: ChangedBeside[]; editor: ValueEditor }) {
   const words = useValueWords();
   const { showLess, settings: says } = useReviewWords();
@@ -54,23 +65,37 @@ export function ChangedBesides({ of, editor }: { of: ChangedBeside[]; editor: Va
   if (of.length === 1) {
     return <p>{says.destination(...inWords(of[0]), of[0].by, of[0].at)}</p>;
   }
-  // One alone is not worth a press.
-  const isLong = of.length > FIRST + 1;
+  const first = shownFirst(of, (change) => {
+    const field = editor.fieldOf(change);
+    // One that this page does not know may cost anything.
+    return !field || field.costs === true;
+  });
+  const shown = new Set(open ? of : first);
+  const folded = of.length - first.length;
   return (
     <>
-      {byPerson(isLong && !open ? of.slice(0, FIRST) : of).map((changes, index) => (
-        <div key={changes[0].by ?? ''} className={index ? 'mt-1.5' : ''}>
-          <p>{says.changedThese(changes[0].by, lastOf(changes) || undefined)}</p>
-          <ul className="list-disc pl-4 marker:text-muted">
-            {changes.map((change) => (
-              <li key={idOf(change)}>{says.oneOfThese(...inWords(change))}</li>
-            ))}
-          </ul>
-        </div>
-      ))}
-      {isLong ? (
+      {byPerson(of).map((changes, index) => {
+        const { by } = changes[0];
+        const listed = changes.filter((change) => shown.has(change));
+        return (
+          <div key={by ?? ''} className={index ? 'mt-1.5' : ''}>
+            <p>
+              {says.changedThese(changes.length, by, lastOf(changes) || undefined)}
+              {listed.length ? ':' : '.'}
+            </p>
+            {listed.length ? (
+              <ul className="list-disc pl-4 marker:text-muted">
+                {listed.map((change) => (
+                  <li key={idOf(change)}>{says.oneOfThese(...inWords(change))}</li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        );
+      })}
+      {folded ? (
         <ShowMore open={open} onClick={() => setOpen(!open)}>
-          {open ? showLess : says.moreOfThese(of.length - FIRST)}
+          {open ? showLess : says.moreOfThese(folded)}
         </ShowMore>
       ) : null}
     </>

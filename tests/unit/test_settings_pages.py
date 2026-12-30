@@ -467,5 +467,36 @@ def test_the_published_pages_say_all_that_is_declared(client: TestClient) -> Non
     assert "unit" not in published["shared_resident_capacity"]
 
 
+def test_the_settings_that_cost_money_are_marked() -> None:
+    of_new_servers = {
+        "cloudlab.duration",
+        "cloudlab.node_types",
+        "chameleon.duration",
+        "chameleon.node_types",
+        "chameleon.flavor",
+    }
+    of_the_pool = {
+        "enabled",
+        "provider_id",
+        "connection_id",
+        "min_hosts",
+        "max_hosts",
+        "scale_down_enabled",
+        "renewal_policy.enabled",
+        "renewal_policy.extend_to_horizon_seconds",
+    }
+    marked = {
+        (setting.document, setting.key)
+        for page in settings_pages()
+        for group in page.groups
+        for setting in group.settings
+        if setting.costs
+    }
+    assert marked == {
+        *(("compute", key) for key in of_new_servers),
+        *(("autoscaling", key) for key in of_new_servers | of_the_pool),
+    }
+
+
 def test_only_an_administrator_reads_the_pages(client: TestClient) -> None:
     assert client.get("/admin/agent/configuration").status_code == 401

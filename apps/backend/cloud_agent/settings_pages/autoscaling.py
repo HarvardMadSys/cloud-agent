@@ -49,21 +49,26 @@ PAGE = SettingsPage(
                         "add yourself."
                     ),
                     consequence=Consequence("Servers already added keep running.", to=False),
+                    costs=True,
                 ),
                 POOL.setting(
                     "provider_id",
                     "Provider",
                     applies_to=None,
                     choices={"cloudlab": "CloudLab", "chameleon": "Chameleon"},
+                    costs=True,
                 ),
-                POOL.setting("connection_id", "Account", applies_to=None, refers_to="account"),
-                POOL.setting("min_hosts", "Fewest servers", applies_to=None),
-                POOL.setting("max_hosts", "Most servers", applies_to=None),
+                POOL.setting(
+                    "connection_id", "Account", applies_to=None, refers_to="account", costs=True
+                ),
+                POOL.setting("min_hosts", "Fewest servers", applies_to=None, costs=True),
+                POOL.setting("max_hosts", "Most servers", applies_to=None, costs=True),
                 POOL.setting(
                     "scale_down_enabled",
                     "Remove idle servers",
                     applies_to=None,
                     description="Only idle servers the pool added are removed.",
+                    costs=True,
                 ),
             ),
         ),
@@ -99,6 +104,7 @@ PAGE = SettingsPage(
                         "A server the pool added is not moved to a new node when its renewal is "
                         "refused."
                     ),
+                    costs=True,
                 ),
                 POOL.setting("renewal_policy.reason", "Reason given", applies_to=None),
                 POOL.setting(
@@ -113,6 +119,7 @@ PAGE = SettingsPage(
                     applies_to=None,
                     unit="seconds",
                     description=EXTENDS_FROM_THE_REQUEST,
+                    costs=True,
                 ),
                 POOL.setting(
                     "renewal_policy.move_out_before_seconds",

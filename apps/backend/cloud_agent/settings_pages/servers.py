@@ -112,7 +112,7 @@ PAGE = SettingsPage(
                     consequence=Consequence(count="cloudlab_accounts", when="set"),
                 ),
                 CLOUDLAB.setting("project", "Project"),
-                CLOUDLAB.setting("duration", "Lease length", unit="hours"),
+                CLOUDLAB.setting("duration", "Lease length", unit="hours", costs=True),
                 CLOUDLAB.setting(
                     "node_types",
                     "Node types, in order",
@@ -122,6 +122,7 @@ PAGE = SettingsPage(
                     ),
                     empty="The type of the template",
                     hint=_NODE_TYPES,
+                    costs=True,
                 ),
                 CLOUDLAB.setting(
                     "profile_project",
@@ -154,6 +155,7 @@ PAGE = SettingsPage(
                     "Lease length",
                     unit="hours",
                     description="Chameleon extends a lease only within 48 hours of its end.",
+                    costs=True,
                 ),
                 CHAMELEON.setting(
                     "node_types",
@@ -164,9 +166,10 @@ PAGE = SettingsPage(
                     ),
                     empty="Any type",
                     hint=_NODE_TYPES,
+                    costs=True,
                 ),
                 CHAMELEON.setting("image", "Image", hint=_CHAMELEON_NAME),
-                CHAMELEON.setting("flavor", "Flavor", hint=_CHAMELEON_NAME),
+                CHAMELEON.setting("flavor", "Flavor", hint=_CHAMELEON_NAME, costs=True),
                 CHAMELEON.setting("network", "Network", hint=_CHAMELEON_NAME),
                 CHAMELEON.setting("public_network", "Floating IP network", hint=_CHAMELEON_NAME),
                 CHAMELEON.setting(

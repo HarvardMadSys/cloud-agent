@@ -5971,6 +5971,8 @@ export interface ApiSchemas {
     /** A text of entries separated by commas. */
     comma_separated?: boolean;
     consequence?: ApiSchemas['SettingConsequence'] | null;
+    /** What cloud servers cost, or how many there are, follows from it: a list of what somebody else changed never folds it away. */
+    costs?: true | null;
     /** What it is now, where default_from has a value. Absent where unset says what no value means. */
     default?: string | number | boolean | null;
     /** The document whose setting of the same key the default is. A save that changes both takes the new value. The default is stored when a save uses it, and stays then. */

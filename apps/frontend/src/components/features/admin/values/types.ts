@@ -184,6 +184,8 @@ export interface SettingField extends ValueRef {
    * review, in the place of `warn`.
    */
   warnInReview?: (valueOf: (setting: ValueRef) => SettingValue | undefined) => string | null;
+  /** What servers cost follows from it: a list of what others changed never folds it away. */
+  costs?: boolean;
   /** What stands under its control and warns of nothing, such as how many entries are needed. */
   note?: (value: SettingValue) => string | null;
   /** Of a switch that is off, what it needs before it can be on, as far as this page knows. */

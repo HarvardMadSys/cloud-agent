@@ -31,8 +31,8 @@ export interface ReviewSettingWords {
   keeps: (whose: string | undefined) => string;
   /** They changed another setting that the value was reviewed with. */
   besideOf: (label: string) => string;
-  /** Over several of them by one person, then each, and what shows the rest of a long list. */
-  changedThese: (name?: string, at?: string) => string;
+  /** Over several of them, how many one person changed, then each, and what shows the rest. */
+  changedThese: (count: number, name?: string, at?: string) => string;
   oneOfThese: (label: string, became: Became) => string;
   moreOfThese: (count: number) => string;
   saveWithThese: string;
@@ -117,7 +117,12 @@ export const ENGLISH_REVIEW_WORDS: ReviewWords = {
     untoldOf: (label) => `${label}: settings were changed meanwhile`,
     keeps: (whose) => `Takes ${whose ? `the values of ${whose}` : 'the defaults of now'}`,
     besideOf: (label) => `${label}: values it was reviewed with were changed meanwhile`,
-    changedThese: (name, at) => (name ? `Changed by ${name}${when(at)}:` : 'Changed meanwhile:'),
+    // `Ben Holt changed 2 settings, 5 minutes ago`
+    changedThese: (count, name, at) => {
+      const settings = countOf(count, 'setting');
+      if (name) return `${name} changed ${settings}${when(at)}`;
+      return `${settings} ${count === 1 ? 'was' : 'were'} changed meanwhile`;
+    },
     oneOfThese: (label, became) => `${label} ${becameInWords(became)}`,
     moreOfThese: (count) => `Show ${count} more`,
     saveWithThese: 'Save with these',

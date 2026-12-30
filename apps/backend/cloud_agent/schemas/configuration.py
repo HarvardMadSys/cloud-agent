@@ -120,6 +120,11 @@ class SettingDefinition(BaseModel):
         None, description="What a change applies to, where it does not apply at once."
     )
     consequence: SettingConsequence | None = None
+    costs: Literal[True] | None = Field(
+        None,
+        description="What cloud servers cost, or how many there are, follows from it: a list of "
+        "what somebody else changed never folds it away.",
+    )
 
 
 class DocumentPlace(BaseModel):
@@ -556,6 +561,7 @@ def _application_rules(setting: Setting) -> dict[str, Any]:
         "ordered": setting.ordered,
         "multiline": setting.multiline,
         "secret": setting.secret,
+        "costs": setting.costs or None,
         "sent_to": list(setting.sent_to) or None,
     }
 

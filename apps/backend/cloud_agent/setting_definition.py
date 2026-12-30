@@ -106,6 +106,9 @@ class Setting:
     applies_to: AppliesTo | None = None
     #: What follows from a change, said before it is saved.
     consequence: Consequence | None = None
+    #: What cloud servers cost, or how many there are, follows from it. A list of what somebody else
+    #: changed never folds it away.
+    costs: bool = False
     #: The same of each choice, where more than one has something to say.
     on_choice: Mapping[str, str] = field(default_factory=dict)
     #: What a text names, where it is not free: the page offers what there is.

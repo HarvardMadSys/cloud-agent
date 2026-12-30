@@ -3421,7 +3421,8 @@
             "ordered": false,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "costs": true
           },
           {
             "document": "compute",
@@ -3436,7 +3437,8 @@
             "ordered": true,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "costs": true
           },
           {
             "document": "compute",
@@ -3514,7 +3516,8 @@
             "ordered": false,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "costs": true
           },
           {
             "document": "compute",
@@ -3529,7 +3532,8 @@
             "ordered": true,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "costs": true
           },
           {
             "document": "compute",
@@ -3555,7 +3559,8 @@
             "ordered": false,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "costs": true
           },
           {
             "document": "compute",
@@ -3712,7 +3717,8 @@
             "ordered": false,
             "multiline": false,
             "secret": false,
-            "consequence": { "text": "Servers already added keep running.", "to": false }
+            "consequence": { "text": "Servers already added keep running.", "to": false },
+            "costs": true
           },
           {
             "document": "autoscaling",
@@ -3728,7 +3734,8 @@
             "comma_separated": false,
             "ordered": false,
             "multiline": false,
-            "secret": false
+            "secret": false,
+            "costs": true
           },
           {
             "document": "autoscaling",
@@ -3741,7 +3748,8 @@
             "comma_separated": false,
             "ordered": false,
             "multiline": false,
-            "secret": false
+            "secret": false,
+            "costs": true
           },
           {
             "document": "autoscaling",
@@ -3754,7 +3762,8 @@
             "comma_separated": false,
             "ordered": false,
             "multiline": false,
-            "secret": false
+            "secret": false,
+            "costs": true
           },
           {
             "document": "autoscaling",
@@ -3767,7 +3776,8 @@
             "comma_separated": false,
             "ordered": false,
             "multiline": false,
-            "secret": false
+            "secret": false,
+            "costs": true
           },
           {
             "document": "autoscaling",
@@ -3779,7 +3789,8 @@
             "comma_separated": false,
             "ordered": false,
             "multiline": false,
-            "secret": false
+            "secret": false,
+            "costs": true
           }
         ]
       },
@@ -3848,7 +3859,8 @@
             "comma_separated": false,
             "ordered": false,
             "multiline": false,
-            "secret": false
+            "secret": false,
+            "costs": true
           },
           {
             "document": "autoscaling",
@@ -3889,7 +3901,8 @@
             "comma_separated": false,
             "ordered": false,
             "multiline": false,
-            "secret": false
+            "secret": false,
+            "costs": true
           },
           {
             "document": "autoscaling",
@@ -3955,7 +3968,8 @@
             "ordered": true,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "costs": true
           },
           {
             "document": "autoscaling",
@@ -3971,7 +3985,8 @@
             "ordered": false,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "costs": true
           },
           {
             "document": "autoscaling",
@@ -4035,7 +4050,8 @@
             "ordered": true,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "costs": true
           },
           {
             "document": "autoscaling",
@@ -4052,7 +4068,8 @@
             "ordered": false,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "costs": true
           },
           {
             "document": "autoscaling",
@@ -4095,7 +4112,8 @@
             "ordered": false,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "costs": true
           },
           {
             "document": "autoscaling",
