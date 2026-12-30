@@ -7,9 +7,10 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import type { AttemptLog } from '../src/lib/api/agents/spans';
 import { NOW } from './lookClock';
 import { ADMIN_DETAILS, ADMIN_TABS, routeAdmin } from './adminTabFixtures';
-import { ATTEMPT, routeContext } from './contextFixture';
+import { routeContext } from './contextFixture';
 import { configure, noUnknownCalls } from './fixture';
 import { requestsOf, html, openers, RUNNING_AGE, settled } from './lookPage';
+import { routeCalls, STEPS } from './lookSteps';
 import { expect, test } from './network-change';
 import { routeSettings, SETTINGS_TABS } from './settingsFixtures';
 import { answer, at, attempt, call, setUp, text } from './turns';
@@ -33,8 +34,8 @@ interface Screen {
   answered: string;
   serve?: (page: Page, request: APIRequestContext) => Promise<unknown>;
   /**
-   * The forms, panes and dialogs that no menu button leads to by itself: for each, the button to
-   * press, then the lines of its menu or the tabs of its pane.
+   * What no menu button leads to by itself, such as a form, a dialog or an open row: for each, the
+   * control to press, then the line of its menu, the tab of its pane or what else it shows.
    */
   press?: Path[];
   /** Also looked at in a phone's width, with what to press there. */
@@ -48,7 +49,7 @@ const working = attempt([
   ...setUp(),
   answer({}, at(50, 30)),
   text('I will run the tests and read their output.', at(45, 5)),
-  call('commandExecution', COMMAND, { state: 'open', ...at(12) }),
+  call('commandExecution', COMMAND, null, { state: 'open', ...at(12) }),
 ]);
 
 /** The accounts that the browser holds: one signed in, one not. */
@@ -74,8 +75,9 @@ const task = (fields: object, log: AttemptLog) => (_page: Page, request: APIRequ
   });
 
 const answeredTask = async (page: Page, request: APIRequestContext) => {
-  await task({}, ATTEMPT)(page, request);
+  await task({}, STEPS)(page, request);
   await routeContext(page);
+  await routeCalls(page);
 };
 
 /** For a browser without a session, at a deployment that also takes phone numbers. */
@@ -136,12 +138,12 @@ const SCREENS: Screen[] = [
       ['Add to message', /^SSH servers/],
       ['Add to message', /^Goal/],
     ],
-    phone: [['Expand task list'], ['Add to message', /^Skills/]],
+    phone: [[/^Expand task list/], ['Add to message', /^Skills/]],
   },
   {
     name: 'task',
     path: '/source',
-    answered: 'The checkout tests pass.',
+    answered: 'An empty cart costs nothing now.',
     serve: answeredTask,
     press: [
       ['Task actions', 'Rename'],
@@ -153,6 +155,9 @@ const SCREENS: Screen[] = [
       ['Open workspace', 'Files'],
       ['Open workspace', 'Terminal'],
       ['Open workspace', 'Environment'],
+      [/^Read checkout/],
+      [/^Call failed Run npm test/],
+      [/^Look for other divisions/],
     ],
     phone: [['Task actions'], ['Task actions', 'Rename'], ['Task actions', 'Files']],
   },
@@ -184,12 +189,63 @@ const SCREENS: Screen[] = [
     button: 'trajectory',
     answered: 'Execution overview',
     serve: answeredTask,
+    press: [
+      ['Execution overview'],
+      ['Execution overview', 'Time'],
+      ['Execution overview', 'Time', 'Compress gaps'],
+      [/^workspace Sandbox setup/],
+      [/^assistant I will/],
+      [/^assistant I will/, 'Preview'],
+      [/^assistant I will/, 'Raw'],
+      [/^tool Bash/],
+      [/^tool Bash/, 'Payload'],
+      [/^tool Bash/, 'Result'],
+      [/^tool Bash/, 'Timing'],
+      [/^tool Read/, 'Errors 1'],
+      [/^tool Agent/],
+      [/\bGrep\b/],
+      ['Run details ›'],
+      ['Run details ›', 'Usage'],
+      ['Run details ›', 'Measurements'],
+      ['Run details ›', 'Raw'],
+    ],
+  },
+  {
+    name: 'task-trajectory-running',
+    path: '/source',
+    button: 'trajectory',
+    answered: 'Execution overview',
+    serve: task({ state: 'running', conversation_state: 'running' }, working),
+  },
+  {
+    name: 'task-trajectory-failed',
+    path: '/source',
+    button: 'trajectory',
+    answered: 'Execution overview',
+    serve: task({ state: 'failed', conversation_state: 'failed' }, working),
+    press: [['Run details ›']],
   },
   {
     name: 'task-context',
     path: '/source?view=context',
     answered: 'What the agent sees now',
     serve: answeredTask,
+    press: [
+      ['Overview'],
+      ['Advanced'],
+      ['Advanced', 'Adaptive'],
+      [/^Request 33/],
+      [/^Reasoning\d/],
+      [/^4 smaller parts/],
+      [/^Read: app\/pricing/],
+      [/^Sources, exclusions/],
+      [/^Diagnostics/],
+      [/^Diagnostics/, 'Compactions 1'],
+      [/^Diagnostics/, 'Show operations on checkout.ts'],
+      [/^Diagnostics/, 'Show npm test -- checkout'],
+      [/^Diagnostics/, /^Failing npm/],
+    ],
+    phone: [[/^Diagnostics/, 'Details']],
   },
   {
     name: 'usage',
@@ -290,6 +346,10 @@ const slug = (name: string | RegExp) =>
     .replace(/^-|-$/g, '')
     .slice(0, 40);
 
+/** The line of a `<details>`, which has no role of its own. */
+const summary = (page: Page, name: string | RegExp) =>
+  page.locator('summary').filter({ hasText: name });
+
 /** A press moves the focus, whatever else it does. */
 const unfocused = (page: string) => page.replace(' focused=""', '');
 
@@ -365,12 +425,12 @@ for (const look of LOOKS) {
           let shown = before;
           for (const [step, name] of names.entries()) {
             const named = { name, exact: true };
+            const tab = page.getByRole('tab', named);
             // A phone has some menus as a sheet, whose rows are buttons.
             const row = page.getByRole('dialog').getByRole('button', named);
-            const control = step
-              ? page.getByRole('menuitem', named).or(row)
-              : page.getByRole('button', named);
-            await control.or(page.getByRole('tab', named)).first().click();
+            const opened = page.getByRole('menuitem', named).or(row).or(tab);
+            const anywhere = page.getByRole('button', named).or(tab).or(summary(page, name));
+            await (step && (await opened.count()) ? opened : anywhere).first().click();
             const now = unfocused(await settled(page, requests));
             expect(now !== shown, `"${name}" of "${names.join(', ')}" does something`).toBe(true);
             shown = now;

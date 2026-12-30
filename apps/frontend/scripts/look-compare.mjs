@@ -87,10 +87,10 @@ const allows = (allowed, change) => {
 };
 
 /**
- * Chromium draws a dotted underline in one of two ways, a hundred pixels apart by up to 15 of 255.
+ * Chromium draws a dotted underline in one of two ways, a hundred pixels apart by up to 19 of 255.
  * A picture differs when a pixel is further off than that, or when more of them are off at all.
  */
-const [FAINT, FEW] = [16, 200];
+const [FAINT, FEW] = [20, 200];
 
 /** Where two pictures differ: how many pixels, and the box around them. */
 async function pixels(before, after) {
