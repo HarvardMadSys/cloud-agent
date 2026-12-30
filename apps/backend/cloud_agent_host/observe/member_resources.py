@@ -402,6 +402,23 @@ def parse_window_samples(
     return samples
 
 
+def samples_through_closing(
+    samples: Iterable[WindowSample], closing_census: int | None
+) -> tuple[list[WindowSample], int | None]:
+    """The cycles up to the window's closing census, and when that was taken, if it is there.
+
+    A cycle asked for before the turn ended can be taken after the closing one: it would bill the
+    finished turn for later work.
+    """
+    samples = list(samples)
+    closed_ns = min(
+        (item.guest_mono_ns for item in samples if item.sample_seq == closing_census), default=None
+    )
+    if closed_ns is not None:
+        samples = [item for item in samples if item.guest_mono_ns <= closed_ns]
+    return samples, closed_ns
+
+
 @dataclass
 class _Life:
     """The task a TID names now: the kernel reuses a TID the moment its owner is reaped."""
@@ -621,7 +638,8 @@ class WindowAccumulator:
     def consume(self, payload: bytes, *, closing_census: int | None = None) -> int:
         """Fold one new slice in, and return how many cycles it held.
 
-        ``closing_census`` is the number of the census that ends the window, once it has one.
+        ``closing_census`` is the number of the census that ends the window, once it has one. No
+        cycle after it counts; exits do, as they settle what ran before it.
         A slice that raises is not to be passed again: it would fail again. The counters are marked
         partial for what it held.
         """
@@ -635,19 +653,27 @@ class WindowAccumulator:
                 boot_id=self._boot_id,
                 opened_guest_mono_ns=self._opened_guest_mono_ns,
             )
+            if self.closed_guest_mono_ns is None:
+                samples, self.closed_guest_mono_ns = samples_through_closing(
+                    samples, closing_census
+                )
+            else:
+                samples = []
             exits = self._exits.consume(records)
             with self._lock:
                 for sample in samples:
                     self._reducer.observe_sample(sample)
-                    if sample.sample_seq == closing_census:
-                        self.closed_guest_mono_ns = sample.guest_mono_ns
                 for event in exits:
                     self._reducer.observe_exit(event)
             return len(samples)
         except Exception:
-            with self._lock:
-                self._reducer.note_ring_loss(1)
+            self.note_gap()
             raise
+
+    def note_gap(self) -> None:
+        """Record that part of the journal was not folded in, so exits may be missing."""
+        with self._lock:
+            self._reducer.note_ring_loss(1)
 
     def snapshot(
         self, *, duration_ms: int, report_seq: int, open_scan_ms: int = 0

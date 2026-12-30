@@ -288,6 +288,9 @@ class GuestObservation:
     #: Whether ``journal_payload`` reaches the turn's end: false for a slice cut at its bound and for
     #: one that could not be read. Not ``truncated``, which damaged and dropped lines also set.
     slice_whole: bool = True
+    #: Where the journal ended at the drain's flush, which is the turn's end; ``None`` if the drain
+    #: failed.
+    journal_end: int | None = None
 
     @classmethod
     def unavailable(cls, detail: str | None) -> GuestObservation:
@@ -1165,6 +1168,7 @@ def finish_observation(
         window_samples=window_samples,
         journal_payload=payload,
         slice_whole=not truncated,
+        journal_end=snapshot.journal_size,
     )
 
 

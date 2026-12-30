@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 import threading
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.support.supervisor_stand_ins import sample_and_checkpoint
 from tests.unit.test_shared_session_supervisor import (
     _HELD_S,
-    _UNBLOCKED_S,
     SandboxError,
     _in_thread,
 )
@@ -22,12 +22,19 @@ from tests.unit.test_shared_session_supervisor_lifecycle import (
 
 from cloud_agent.schemas.resources import WorkerTurnResourcesRequest
 from cloud_agent_host.observe import guest_observer, member_window_census
-from cloud_agent_host.observe.member_resources import NS_PER_TICK
+from cloud_agent_host.observe.guest_observer import GuestObserverCursor
+from cloud_agent_host.observe.member_resources import (
+    NS_PER_TICK,
+    MemberWindowHandle,
+    MemberWindowSampler,
+)
+from cloud_agent_host.observe.member_window_census import MemberWindow
 
 if TYPE_CHECKING:
-    from cloud_agent_host.observe.guest_observer import GuestObservation, GuestObserverCursor
+    from cloud_agent_host.observe.guest_observer import GuestObservation
 
 SECOND = 1_000_000_000
+UID = 11001
 #: Of one-task censuses, about five to a read.
 SMALL_READ_BYTES = 2_000
 
@@ -218,6 +225,19 @@ def test_a_long_turns_unreadable_tail_leaves_what_its_checkpoints_measured(manag
     assert report["cpu"]["reason_codes"] == ["window_prefix_retained"]
 
 
+def test_a_long_turns_drained_slice_counts_when_nothing_else_was_read(manager, turn):
+    turn.run_to(30)
+    turn.window.handle = _opened_seconds_ago(turn.window.handle, 60)
+    manager.journal_gone = True
+
+    report = turn.complete()
+
+    whole_lines = bytes(manager.journal[:SMALL_READ_BYTES]).count(b"\n")
+    assert whole_lines > 1
+    assert report["state"] == "collecting"
+    _assert_covers(report, whole_lines - 1)
+
+
 def test_a_failed_drain_does_not_replace_the_checkpoints_with_nothing(manager, turn):
     """The journal is still readable: only the count of dropped events is not known."""
     turn.run_to(2)
@@ -248,11 +268,25 @@ def test_a_failed_drain_of_a_lost_journal_keeps_the_last_checkpoint(manager, tur
     assert "window_prefix_retained" in report["cpu"]["reason_codes"]
 
 
-@pytest.mark.parametrize("answers", [True, False])
-def test_a_long_turn_may_end_while_a_checkpoint_reads_its_journal(
-    manager, turn, monkeypatch, answers
+@pytest.fixture
+def folded(turn: _LongTurn, monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
+    """Every slice handed to the running turn's accumulator, in order."""
+    slices: list[bytes] = []
+    consume = turn.window.accumulator.consume
+
+    def recorded(payload: bytes, **options: Any) -> int:
+        slices.append(payload)
+        return consume(payload, **options)
+
+    monkeypatch.setattr(turn.window.accumulator, "consume", recorded)
+    return slices
+
+
+@pytest.mark.parametrize("checkpoints", [0, 4])
+def test_a_long_turn_ends_without_a_checkpoint_whose_read_is_held(
+    manager, turn, folded, monkeypatch, checkpoints
 ):
-    """The turn's end waits for the read, but not for one that does not answer."""
+    """The drained slice counts even if no checkpoint was ever read, and no byte counts twice."""
     held, release = threading.Event(), threading.Event()
     read = manager.member_window_journal_delta
 
@@ -263,39 +297,186 @@ def test_a_long_turn_may_end_while_a_checkpoint_reads_its_journal(
             assert release.wait(timeout=_HELD_S)
         return slice_and_end
 
-    if not answers:
-        # Not there before the turn's end waited at all.
-        monkeypatch.setattr(member_window_census, "JOURNAL_TAIL_BUDGET_S", 0.1, raising=False)
-    turn.run_to(14)
-    for _ in range(4):
-        last = turn.checkpoint()
-    turn.window.handle = _opened_seconds_ago(turn.window.handle, 60)
+    monkeypatch.setattr(member_window_census, "JOURNAL_TAIL_BUDGET_S", 0.5)
+    for _ in range(checkpoints):
+        turn.checkpoint()
     turn.run_to(30)
     monkeypatch.setattr(manager, "member_window_journal_delta", held_read)
     turn.window.next_census_mono = 0.0
     turn.supervisor.sample_open_windows()
     try:
         assert held.wait(timeout=_HELD_S)
-        ending, outcome = _in_thread(turn.complete)
-        assert manager.drained.wait(timeout=_HELD_S)
-        if answers:
-            release.set()
-        ending.join(timeout=_UNBLOCKED_S)
-        assert not ending.is_alive()
+        report = turn.complete()
     finally:
         release.set()
         turn.supervisor._windows.quiesce()
-    assert "error" not in outcome
-    report = outcome["value"]
 
-    if answers:
-        assert report["state"] == "final"
-        _assert_covers(report, 32)
-        assert report["cpu"]["status"] == "available"
-    else:
-        assert report["state"] == "collecting"
-        assert report["cpu"]["usec"] == last["cpu"]["usec"]
-        assert report["memory"]["peak_bytes"] == last["memory"]["peak_bytes"]
+    assert report["state"] == "final"
+    _assert_covers(report, 32)
+    assert report["cpu"]["status"] == "available"
+    # The held read has ended by now too.
+    assert b"".join(folded) == bytes(manager.journal)
+
+
+def test_a_long_turns_end_waits_for_a_checkpoint_that_is_folding(
+    manager, turn, folded, monkeypatch
+):
+    held, release = threading.Event(), threading.Event()
+    consume = turn.window.accumulator.consume
+
+    def held_fold(payload, **options):
+        if not held.is_set():
+            held.set()
+            assert release.wait(timeout=_HELD_S)
+        return consume(payload, **options)
+
+    monkeypatch.setattr(turn.window.accumulator, "consume", held_fold)
+    turn.run_to(30)
+    turn.window.next_census_mono = 0.0
+    turn.supervisor.sample_open_windows()
+    try:
+        assert held.wait(timeout=_HELD_S)
+        ending, outcome = _in_thread(turn.complete)
+        assert manager.drained.wait(timeout=_HELD_S)
+        # Time enough to end the turn, were nothing holding it.
+        ending.join(timeout=0.5)
+        assert ending.is_alive()
+        assert folded == []
+    finally:
+        release.set()
+        turn.supervisor._windows.quiesce()
+    ending.join(timeout=_HELD_S)
+    assert "error" not in outcome
+
+    assert outcome["value"]["state"] == "final"
+    _assert_covers(outcome["value"], 32)
+    assert b"".join(folded) == bytes(manager.journal)
+
+
+@pytest.mark.parametrize("censuses", [2, 30])
+def test_a_finished_turn_is_not_billed_for_later_censuses(manager, turn, monkeypatch, censuses):
+    """The sampler ticks on for siblings while the turn's end drains and reads its journal."""
+
+    def tick_on() -> None:
+        for _ in range(5):
+            turn.window.next_census_mono = 0.0
+            turn.supervisor.sample_open_windows()
+
+    drain, read = manager.drained_observation, manager.member_window_journal_delta
+
+    def slow_drain(cursor):
+        tick_on()
+        return drain(cursor)
+
+    def slow_read(spec, cursor):
+        tick_on()
+        return read(spec, cursor)
+
+    turn.run_to(censuses)
+    monkeypatch.setattr(manager, "drained_observation", slow_drain)
+    monkeypatch.setattr(manager, "member_window_journal_delta", slow_read)
+
+    report = turn.complete()
+
+    assert report["state"] == "final"
+    _assert_covers(report, censuses + 1)
+    assert report["window"]["duration_ms"] == (censuses + 1) * 1_000
+
+
+@pytest.mark.parametrize("fails", ["drain", "tail"])
+def test_exits_that_may_be_missing_after_the_closing_census_are_reported(
+    manager, turn, monkeypatch, fails
+):
+    turn.run_to(3)
+    manager.drain_fails = fails == "drain"
+    if fails == "tail":
+        # The drained slice ends just after the closing census, and an exit follows it.
+        sample = manager.member_window_request
+
+        def closing_then_exit(spec, argv, *, timeout_s):
+            result = sample(spec, argv, timeout_s=timeout_s)
+            if argv[1] == "sample":
+                size = len(manager.journal) - manager.cursor.offset
+                monkeypatch.setattr(guest_observer, "MAX_OBSERVATION_BYTES", size)
+                manager.append_journal(b'{"kind":"exit"}\n')
+                manager.journal_gone = True
+            return result
+
+        monkeypatch.setattr(manager, "member_window_request", closing_then_exit)
+
+    report = turn.complete()
+
+    assert report["state"] == "final"
+    _assert_covers(report, 4)
+    assert report["cpu"]["status"] == "partial"
+
+
+def _lifecycle(kind: str, tid: int, at_ns: int, **fields: int) -> bytes:
+    record = {"version": 2, "kind": kind, "pid": tid, "tgid": tid, "ppid": 7, "comm": "tool"}
+    record |= {"seq": 10**5 + at_ns // 10**6, "uid": UID, "mono_ns": at_ns, **fields}
+    return json.dumps(record).encode() + b"\n"
+
+
+def test_a_cut_slice_counts_what_a_whole_one_does(monkeypatch):
+    """Whatever the bound: exits that settle after the closing census, and nothing the flush missed.
+
+    One census was asked for before the turn ended and taken after its closing one.
+    """
+    guest = _LongTurnManager()
+    guest.cursor = GuestObserverCursor(
+        uid=UID,
+        guest_boot_id="boot",
+        guest_mono_ns=1_000 * SECOND,
+        available=True,
+        measurement_id="long-turn",
+    )
+    opened = guest.cursor.guest_mono_ns
+    for seq in range(4):
+        guest.census(seq)
+    guest.append_journal(_lifecycle("fork", 9, opened + 3 * SECOND + 1))
+    guest.census(5)
+    guest.append_journal(
+        _lifecycle("exit", 9, opened + 5 * SECOND + 1, counters=4)
+        + _lifecycle("done", 9, opened + 5 * SECOND + 2, counters=1, cpu_ns=SECOND // 2)
+    )
+    # Number 4, late: its resident has worked on.
+    late = bytearray()
+    guest.journal, journal = late, guest.journal
+    guest.census(6)
+    guest.journal = journal + late.replace(b'"sample_seq":6', b'"sample_seq":4')
+    flushed = len(guest.journal)
+
+    def report(bound: int) -> dict[str, Any]:
+        monkeypatch.setattr(guest_observer, "MAX_OBSERVATION_BYTES", bound)
+        window = MemberWindow.opened(
+            MemberWindowHandle("long-turn", UID, guest.cursor, 0.0, 0),
+            MemberWindowSampler(run=lambda *_args: SimpleNamespace(returncode=0)),
+            checkpoint_interval_s=15.0,
+        )
+        window.census_seq = 4
+        assert window.number_closing_census() == 5
+        del guest.journal[flushed:]
+        drained = guest.drained_observation(guest.cursor)
+        assert drained.slice_whole is (bound >= flushed)
+        # After the drain's flush, so no turn of this window's.
+        guest.append_journal(
+            _lifecycle("fork", 10, opened + 7 * SECOND)
+            + _lifecycle("exit", 10, opened + 8 * SECOND, counters=1, cpu_ns=SECOND)
+        )
+        window.read_tail(guest.member_window_journal_delta, None, drained)
+        frozen = window.freeze(drained, 1)
+        assert frozen is not None
+        frozen["window"]["close_scan_ms"] = 0
+        return frozen
+
+    whole = report(flushed)
+
+    # Five seconds of the resident's and the tool's half; not the sixth.
+    assert whole["cpu"]["usec"] == 5_500_000
+    assert whole["window"]["duration_ms"] == 5_000
+    longest = max(len(line) for line in guest.journal.splitlines(keepends=True))
+    for bound in range(longest, flushed, 7):
+        assert report(bound) == whole, bound
 
 
 def _opened_seconds_ago(handle: Any, seconds: float) -> Any:
