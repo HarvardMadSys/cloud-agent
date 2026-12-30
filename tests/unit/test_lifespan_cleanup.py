@@ -677,7 +677,7 @@ async def test_a_failed_background_task_cannot_skip_later_cleanup(
 
 async def test_shutdown_cancellation_joins_send_now_before_closing_resources() -> None:
     """Cancellation is restored only after eager handoffs and later cleanup finish."""
-    from cloud_agent.application import send_now
+    from cloud_agent.application.messages import send_now
 
     events: list[str] = []
     unwinding = asyncio.Event()

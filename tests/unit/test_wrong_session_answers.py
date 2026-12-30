@@ -24,7 +24,9 @@ from tests.support.wrong_answers import (
 )
 
 from cloud_agent.api import turns
-from cloud_agent.application import residency, send_now, session_fork, turn_stop
+from cloud_agent.application import residency
+from cloud_agent.application.messages import send_now
+from cloud_agent.application.turns import session_fork, turn_stop
 from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.execution import RUNNING
 from cloud_agent.sandbox_manager import sandbox_manager_routing

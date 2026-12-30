@@ -7,6 +7,7 @@ import {
   startupSummary,
   UNTIL,
 } from '../src/app/(agents)/admin/measurements/startups/startupTestFixtures';
+import { step, watchShifts } from './adminPages';
 import { routeStartups } from './adminStartupsFixtures';
 import { TURN_DETAIL } from './adminTabFixtures';
 import { noUnknownCalls } from './fixture';
@@ -243,69 +244,107 @@ for (const { width, touch } of [
   test.describe(`at ${width}px${touch ? ' with touch' : ''}`, () => {
     test.use({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch });
 
-    test('nothing moves as each answer arrives', async ({ page }) => {
-      await page.clock.setFixedTime(new Date(UNTIL));
-      const held = new Map<string, () => void>();
-      // A period from before stages were recorded, with very many of them.
-      const late = startupSummary({
-        stages_one_in: 12,
-        recorded_since: startupOf(9).started_at,
-        never_started: 0,
-      });
-      const asked = await routeStartups(
-        page,
-        { summary: (query) => (daysOf(query) > 7 ? late : startupSummary()) },
-        (read) => new Promise<void>((resolve) => held.set(read, resolve)),
-      );
-      const places = () =>
-        page.evaluate(() =>
-          [
-            'h1',
-            'dl',
-            '#startup-groups-heading',
-            '#startup-stages-heading',
-            '#startups-heading',
-          ].map((one) => {
-            const place = document
-              .querySelector(`#agents-workspace ${one}`)
-              ?.getBoundingClientRect();
-            return { one, x: place?.x, y: place?.y };
-          }),
+    for (const [when, now] of [
+      ['', UNTIL],
+      // A day has its year then, and takes more room.
+      [' in the year after', '2027-01-02T12:00:00Z'],
+    ])
+      test(`nothing moves as each answer arrives${when}`, async ({ page }) => {
+        await page.clock.setFixedTime(new Date(now));
+        const held = new Map<string, () => void>();
+        // A period from before stages were recorded, with very many of them.
+        const late = startupSummary({
+          stages_one_in: 12,
+          recorded_since: startupOf(9).started_at,
+          never_started: 0,
+        });
+        const asked = await routeStartups(
+          page,
+          { summary: (query) => (daysOf(query) > 7 ? late : startupSummary()) },
+          (read) => new Promise<void>((resolve) => held.set(read, resolve)),
         );
-      await page.goto(PATH);
-      const groups = page.getByRole('heading', { name: 'By path and agent' });
-      await expect(groups).toBeVisible();
-      await expect.poll(() => [...held.keys()].sort()).toEqual(['startups', 'summary']);
-      const above = (await places()).slice(0, 3);
-      const answer = (read: string) => {
-        held.get(read)!();
-        held.delete(read);
-      };
-      // The list stands under rows of any number, so it comes once those are there.
-      answer('startups');
-      await page.waitForTimeout(300);
-      await expect(page.getByRole('heading', { name: 'Startups', exact: true })).toBeHidden();
-      answer('summary');
-      await expect(names(page).first()).toBeVisible();
-      const all = await places();
-      expect(all.slice(0, 3)).toEqual(above);
+        const places = () =>
+          page.evaluate(() =>
+            [
+              'h1',
+              'dl',
+              '#startup-groups-heading',
+              '#startup-stages-heading',
+              '#startups-heading',
+            ].map((one) => {
+              const place = document
+                .querySelector(`#agents-workspace ${one}`)
+                ?.getBoundingClientRect();
+              return { one, x: place?.x, y: place?.y };
+            }),
+          );
+        await page.goto(PATH);
+        const groups = page.getByRole('heading', { name: 'By path and agent' });
+        await expect(groups).toBeVisible();
+        await expect.poll(() => [...held.keys()].sort()).toEqual(['startups', 'summary']);
+        const above = (await places()).slice(0, 3);
+        const answer = (read: string) => {
+          held.get(read)!();
+          held.delete(read);
+        };
+        // The list stands under rows of any number, so it comes once those are there.
+        answer('startups');
+        await page.waitForTimeout(300);
+        await expect(page.getByRole('heading', { name: 'Startups', exact: true })).toBeHidden();
+        answer('summary');
+        await expect(names(page).first()).toBeVisible();
+        const all = await places();
+        expect(all.slice(0, 3)).toEqual(above);
 
-      // Another period: what is shown stays until its answers come, and nothing moves then.
-      const reads = asked.summary.length;
-      await page.getByRole('combobox', { name: 'Period' }).click();
-      await page.getByRole('option', { name: 'Last 30 days' }).click();
-      await expect.poll(() => asked.summary.length).toBe(reads + 1);
-      await expect.poll(() => held.size).toBe(2);
-      expect(await places()).toEqual(all);
-      answer('summary');
-      await expect(workspace(page)).toContainText('From one in 12 startups');
-      await expect(workspace(page)).toContainText('Recorded since');
-      await expect(workspace(page)).toContainText('Cut short or under way');
-      expect(await places()).toEqual(all);
-      answer('startups');
-      await expect(table(page, 'Startups')).not.toHaveAttribute('aria-busy', 'true');
-      expect(await places()).toEqual(all);
-    });
+        // Another period: what is shown stays until its answers come, and nothing moves then.
+        const reads = asked.summary.length;
+        await page.getByRole('combobox', { name: 'Period' }).click();
+        await page.getByRole('option', { name: 'Last 30 days' }).click();
+        await expect.poll(() => asked.summary.length).toBe(reads + 1);
+        await expect.poll(() => held.size).toBe(2);
+        expect(await places()).toEqual(all);
+        answer('summary');
+        await expect(workspace(page)).toContainText('From one in 12 startups');
+        await expect(workspace(page)).toContainText(/Since \d+ Dec/);
+        await expect(workspace(page)).toContainText('5 failed');
+        expect(await places()).toEqual(all);
+        answer('startups');
+        await expect(table(page, 'Startups')).not.toHaveAttribute('aria-busy', 'true');
+        expect(await places()).toEqual(all);
+      });
+
+    for (const order of [
+      ['trajectory', 'startups'],
+      ['startups', 'trajectory'],
+    ])
+      test(`one that a link names stays where it is, with its ${order[0]} first`, async ({
+        page,
+      }) => {
+        const gates = new Map(order.map((read) => [read, Promise.withResolvers<void>()]));
+        const asked = new Set<string>();
+        await watchShifts(page);
+        await routeStartups(page, {}, (read) => {
+          asked.add(read);
+          return gates.get(read)?.promise ?? Promise.resolve();
+        });
+        await page.goto(`${PATH}?turn=ajob_2&startup=2`);
+        const drawer = page.getByRole('dialog');
+        await expect(drawer.getByRole('status')).toHaveText('Loading the startup…');
+        await expect.poll(() => asked.size).toBe(2);
+        await settled(drawer);
+        for (const read of order) {
+          await step(page, read);
+          gates.get(read)!.resolve();
+          // Long enough for what it brings to be drawn.
+          await page.waitForTimeout(300);
+        }
+        await expect(drawer).toHaveAccessibleName('Startup · new sandbox');
+        await expect(drawer.getByRole('table', { name: 'Where the time went' })).toBeVisible();
+        await step(page, 'end');
+        const shifts = await page.evaluate(() => window.layoutShifts);
+        const total = shifts.reduce((sum, { value }) => sum + value, 0);
+        expect(total, JSON.stringify(shifts, null, 1)).toBeLessThan(0.01);
+      });
 
     test('its tables fit, and so does a startup in its drawer', async ({ page }) => {
       await routeStartups(page);

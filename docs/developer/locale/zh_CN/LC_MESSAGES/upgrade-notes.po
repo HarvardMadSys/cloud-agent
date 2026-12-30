@@ -2938,6 +2938,37 @@ msgstr ""
 "**pi 对话**。如果较早的 pi 对话有某个插件带有运行插件自身代码的命令，对它的 Fork "
 "会被拒绝。如果服务器退回上一个版本后又再次升级，那么期间在上一个版本上运行过的、带插件的 pi 对话，其 Fork 可能停在错误的轮次。"
 
+#: ../developer/upgrade-notes.md:1435
+msgid "The last two unused MCP columns are dropped"
+msgstr "最后两个未使用的 MCP 列被删除"
+
+#: ../developer/upgrade-notes.md:1437
+msgid ""
+"`0215_drop_unused_mcp_columns` drops `request_timeout_s` of "
+"`agent_mcp_connections` and `support` of `agent_mcp_capabilities`, which "
+"nothing reads or writes. Their values are deleted for good. Every "
+"connection already uses the setting **MCP request timeout (seconds)**. "
+"The downgrade puts the columns back, without the values."
+msgstr "`0215_drop_unused_mcp_columns` 删除 `agent_mcp_connections` 的 `request_timeout_s` 和 `agent_mcp_capabilities` 的 `support`，这两列已没有代码读写，其中的值会永久删除。每个连接早已改用设置 **MCP request timeout (seconds)**。降级会加回这两列，但不恢复其中的值。"
+
+#: ../developer/upgrade-notes.md:1443
+msgid ""
+"A control plane built before commit `4c7e60ea9` still uses them, so it "
+"cannot serve on this revision. When replacing one, stop its writers "
+"before applying the revision, as [applying migrations that are not "
+"backwards-compatible](operations.md#applying-migrations-that-are-not-"
+"backwards-compatible) describes. A later one serves on it until its "
+"replacement does."
+msgstr "早于提交 `4c7e60ea9` 构建的控制平面仍会使用这两列，因此不能在这个修订版上服务。替换这样的控制平面时，请按[应用不向后兼容的迁移](operations.md#applying-migrations-that-are-not-backwards-compatible)中的说明，先停止它的写入进程，再应用这个修订版。更新的控制平面在被替换之前可以照常服务。"
+
+#: ../developer/upgrade-notes.md:1449
+msgid ""
+"The revision changes only the catalog, locks one table at a time and "
+"waits at most five seconds for each lock. When it cannot get one it "
+"fails, and the running control plane serves in that state too. Apply it "
+"again to drop the rest."
+msgstr "这个修订版只改动系统目录，一次锁一张表，每把锁最多等待五秒。拿不到锁时它会失败，正在运行的控制平面在这种状态下也能照常服务。再次应用即可删除剩下的列。"
+
 #: ../developer/upgrade-notes.md:1068
 msgid "When a change needs a note here"
 msgstr "哪些改动要在这里说明"

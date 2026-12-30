@@ -9,10 +9,11 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { AgentJobFileApi, AgentJobFileStatus } from '@/lib/api/agents';
 
 import { filePreviewOf, type FilePreview } from './filePreview';
+import { FittedImage, LargeFilePreview } from './FittedImage';
 import { LargeFileDownload } from './LargeFileDownload';
 import { isDownloadable, isPdf, readPdf } from './pdfFile';
 import { CodeView, MAX_PREVIEW_LINES } from './WorkspaceCode';
-import { basename, FittedImage, LargeFilePreview } from './WorkspaceImage';
+import { basename } from './WorkspaceImage';
 import { WorkspacePdf } from './WorkspacePdf';
 import { lazyPanel } from '@/components/features/agents/lazyPanel';
 import { CHANGE_INK } from '@/design/colors/changes';

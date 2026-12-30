@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 from cloud_agent.accounts import tokens
 from cloud_agent.accounts.config import local_session_ttl_s
 from cloud_agent.accounts.sms import sms_enabled
-from cloud_agent.application.accounts import (
+from cloud_agent.application.accounts.accounts import (
     InvalidCredentials,
     SignedIn,
     SignUpOutcome,
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent.accounts.sms import SmsSender
-    from cloud_agent.application.accounts import LocalAccountFlows
+    from cloud_agent.application.accounts.accounts import LocalAccountFlows
 
 HOUR_S = 60 * 60
 DAY_S = 24 * HOUR_S

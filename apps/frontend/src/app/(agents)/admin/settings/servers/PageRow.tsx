@@ -39,31 +39,44 @@ export function PageRow({
   children: ReactNode;
 }) {
   const keepWayBack = useKeepsWayBack();
-  const columns = actions
-    ? 'gap-y-2 sm:grid-cols-[minmax(8rem,1fr)_minmax(0,auto)]'
-    : 'grid-cols-[auto_minmax(0,1fr)]';
+  // The value and its buttons go under the name and its note where they do not fit beside them.
+  const wraps = Boolean(note || error || actions);
   return (
-    <div {...box} className={`text-sm ${SETTING_ROW_BOX} ${columns}`}>
-      <div className="min-w-0">
-        <div className="flex items-center gap-1 leading-5">
-          <span className="font-medium">{label}</span>
-          {about ? <About name={label}>{about}</About> : null}
+    <div {...box} className={`text-sm ${SETTING_ROW_BOX}`}>
+      <div
+        className={`items-center gap-x-6 ${
+          wraps ? 'flex flex-wrap gap-y-2' : 'grid grid-cols-[auto_minmax(0,1fr)]'
+        }`}
+      >
+        <div className="min-w-0">
+          <div className="flex items-center gap-1 leading-5">
+            <span className="font-medium">{label}</span>
+            {about ? <About name={label}>{about}</About> : null}
+          </div>
+          {note ? (
+            <p className="text-xs leading-4 text-status-warning [overflow-wrap:anywhere]">{note}</p>
+          ) : null}
+          {error ? <ErrorText>{error}</ErrorText> : null}
         </div>
-        {note ? <p className="text-xs leading-4 text-status-warning">{note}</p> : null}
-        {error ? <ErrorText>{error}</ErrorText> : null}
-      </div>
-      <div className={`flex min-w-0 items-center justify-end gap-2 ${actions ? 'flex-wrap' : ''}`}>
-        {children ? (
-          <span className="min-w-0 text-right leading-5 [overflow-wrap:anywhere]">{children}</span>
-        ) : null}
-        {actions}
-        <Link
-          href={keepWayBack(href)}
-          aria-label={`${verb} ${label}`}
-          className={`${buttonClass('secondary', 'sm')} shrink-0`}
+        <div
+          className={`ml-auto flex min-w-0 max-w-full items-center justify-end gap-2 ${
+            actions ? 'flex-wrap' : ''
+          }`}
         >
-          {verb}
-        </Link>
+          {children ? (
+            <span className="min-w-0 text-right leading-5 [overflow-wrap:anywhere]">
+              {children}
+            </span>
+          ) : null}
+          {actions}
+          <Link
+            href={keepWayBack(href)}
+            aria-label={`${verb} ${label}`}
+            className={`${buttonClass('secondary', 'sm')} shrink-0`}
+          >
+            {verb}
+          </Link>
+        </div>
       </div>
     </div>
   );
