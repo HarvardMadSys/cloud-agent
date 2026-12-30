@@ -10,7 +10,6 @@ import type { TrajectoryStep } from './trajectorySteps';
 /** The Payload tab's content, for the panel that holds it. */
 export function ToolPayloadTab({ step }: { step: TrajectoryStep }) {
   const t = useT();
-  const callEvent = step.sourceEvents[0];
   return (
     <>
       {step.payloadValue !== undefined ? (
@@ -18,7 +17,7 @@ export function ToolPayloadTab({ step }: { step: TrajectoryStep }) {
       ) : (
         <EmptyNote>{t('stepDetails.noPayload')}</EmptyNote>
       )}
-      {step.truncated && callEvent ? <TruncationNote payload={callEvent.payload ?? {}} /> : null}
+      <TruncationNote cut={step.spans[0].facts.input_truncated} />
     </>
   );
 }

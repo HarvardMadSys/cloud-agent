@@ -6,8 +6,8 @@ costs every tab a reconnect and the reads that follow. So each stream ends at
 its own point in the last ``OWNER_STREAM_END_SPREAD`` of ``OWNER_STREAM_MAX_S``,
 drawn by ``owner_stream_closes_at``, and never past the cap.
 
-The job stream and the change stream are shown asking for that deadline beside
-their cap tests; the terminal relay is shown here, driven directly.
+The stream of a turn and the change stream are shown asking for that deadline
+beside their cap tests; the terminal relay is shown here, driven directly.
 """
 
 from __future__ import annotations

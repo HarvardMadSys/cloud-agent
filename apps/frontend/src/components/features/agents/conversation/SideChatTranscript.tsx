@@ -36,7 +36,6 @@ export function SideChatTranscript({
             presentation={presentation}
             live={turn === liveTurn}
             running={turn === liveTurn && current ? { job: current } : undefined}
-            startedAt={turn.jobId === current?.id ? current.startedAt : turn.startedAt}
           />
         ))}
       {turns.length && current && ownerRunNote(current) ? (

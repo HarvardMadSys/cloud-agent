@@ -4,13 +4,15 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
+import type { AttemptLog } from '../src/lib/api/agents/spans';
 import { NOW } from './lookClock';
 import { ADMIN_DETAILS, ADMIN_TABS, routeAdmin } from './adminTabFixtures';
-import { EVENTS, routeContext } from './contextFixture';
-import { configure, event, noUnknownCalls } from './fixture';
+import { ATTEMPT, routeContext } from './contextFixture';
+import { configure, noUnknownCalls } from './fixture';
 import { requestsOf, html, openers, RUNNING_AGE, settled } from './lookPage';
 import { expect, test } from './network-change';
 import { routeSettings, SETTINGS_TABS } from './settingsFixtures';
+import { answer, at, attempt, call, setUp, text } from './turns';
 import { routeSignedOut } from './signedOutFixtures';
 import { routeOwnerUsage } from './usageFixtures';
 
@@ -42,13 +44,12 @@ interface Screen {
 type Path = (string | RegExp)[];
 
 const COMMAND = 'npm test';
-const working = [
-  event(1, 'lifecycle', { phase: 'started' }, 60),
-  event(2, 'lifecycle', { phase: 'workspace_ready' }, 58),
-  event(3, 'lifecycle', { phase: 'turn_started' }, 57),
-  event(4, 'message', { text: 'I will run the tests and read their output.' }, 40),
-  event(5, 'tool_use', { id: 'call_1', name: 'commandExecution', input: COMMAND }, 12),
-];
+const working = attempt([
+  ...setUp(),
+  answer({}, at(50, 30)),
+  text('I will run the tests and read their output.', at(45, 5)),
+  call('commandExecution', COMMAND, { state: 'open', ...at(12) }),
+]);
 
 /** The accounts that the browser holds: one signed in, one not. */
 const ACCOUNTS = [
@@ -63,17 +64,17 @@ const FILES = {
   entries: [{ name: 'app.ts', path: 'app.ts', kind: 'file', size: 5 }],
 };
 
-/** The task `source` with these fields, and with `events` as its record. */
-const task = (fields: object, events: unknown[]) => (_page: Page, request: APIRequestContext) =>
+/** The task `source` with these fields, and with what its one attempt did. */
+const task = (fields: object, log: AttemptLog) => (_page: Page, request: APIRequestContext) =>
   configure(request, {
     jobs: { source: { current_attempt_id: 1, ...fields } },
-    threadEvents: { source: events },
+    attempts: [log],
     changes: { source: [{ code: 'M', path: 'src/app.ts' }] },
     files: { '': FILES },
   });
 
 const answeredTask = async (page: Page, request: APIRequestContext) => {
-  await task({}, EVENTS)(page, request);
+  await task({}, ATTEMPT)(page, request);
   await routeContext(page);
 };
 
@@ -158,7 +159,7 @@ const SCREENS: Screen[] = [
   {
     name: 'task-running',
     path: '/source',
-    // The count of a running turn's calls waits for a pause in its events.
+    // The count of a running turn's calls waits for a pause in its records.
     answered: '1 tool call',
     serve: task({ state: 'running', conversation_state: 'running' }, working),
     phone: [],

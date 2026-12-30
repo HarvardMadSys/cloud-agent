@@ -1,32 +1,20 @@
-'use client';
-
-import { useMemo } from 'react';
 import { isActiveJobState } from '../conversationJob';
 import type { AgentJob } from '../types';
 
 /**
  * Whether the chat's Terminal tab can open a terminal: during a turn only once its attempt has
- * reported its workspace ready, since there is no container before then.
+ * prepared its workspace, since there is no container before then.
  */
-export function useTerminalWorkspaceReady(job: AgentJob): boolean {
-  const latestTerminalPhase = useMemo(() => {
-    for (let index = job.events.length - 1; index >= 0; index -= 1) {
-      const event = job.events[index];
-      if (
-        event.kind === 'lifecycle' &&
-        event.attemptNo === job.currentAttemptNo &&
-        (event.text === 'workspace_preparing' || event.text === 'workspace_ready')
-      ) {
-        return event.text;
-      }
-    }
-    return undefined;
-  }, [job.events, job.currentAttemptNo]);
-  const isActive = isActiveJobState(job.state);
+export function terminalWorkspaceReady({ state, currentAttemptNo, events }: AgentJob): boolean {
+  if (!isActiveJobState(state)) return true;
   return (
-    !isActive ||
-    (job.state === 'running' &&
-      job.currentAttemptNo !== undefined &&
-      latestTerminalPhase === 'workspace_ready')
+    state === 'running' &&
+    events.some(
+      (event) =>
+        event.kind === 'lifecycle' &&
+        event.text === 'workspace_preparing' &&
+        Boolean(event.endedAt) &&
+        event.attemptNo === currentAttemptNo,
+    )
   );
 }

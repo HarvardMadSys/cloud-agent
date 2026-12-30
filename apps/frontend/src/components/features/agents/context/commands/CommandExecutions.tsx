@@ -83,7 +83,6 @@ export function CommandExecutions({
         { term: t('executions.filter.slow'), text: t('executions.filter.slowTip', { cutoff }) },
         { text: t('executions.duration.eventsTip') },
         { text: t('executions.rail.programsScope') },
-        ...(page?.coverage.results_partial ? [{ text: t('executions.coveragePartial') }] : []),
       ]}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -175,7 +174,6 @@ export function CommandExecutions({
               more={more}
               moreError={moreError}
               loading={loading}
-              jobId={jobId}
               onRetry={() => update({})}
               onShowMore={showMore}
               onOpenPoint={onOpenPoint}
@@ -196,7 +194,6 @@ function CommandList({
   more,
   moreError,
   loading,
-  jobId,
   onRetry,
   onShowMore,
   onOpenPoint,
@@ -208,7 +205,6 @@ function CommandList({
   more: string | null;
   moreError: boolean;
   loading: boolean;
-  jobId: string;
   onRetry: () => void;
   onShowMore: () => void;
   onOpenPoint: OpenPoint;
@@ -254,9 +250,8 @@ function CommandList({
     >
       {executions.map((execution) => (
         <CommandRow
-          key={execution.id}
+          key={execution.span_id}
           execution={execution}
-          jobId={jobId}
           onOpenPoint={onOpenPoint}
           onOpenTurn={onOpenTurn}
         />
@@ -285,8 +280,8 @@ function CommandList({
 function dedupe(rows: CommandExecutionApi[]): CommandExecutionApi[] {
   const seen = new Set<string>();
   return rows.filter((row) => {
-    if (seen.has(row.id)) return false;
-    seen.add(row.id);
+    if (seen.has(row.span_id)) return false;
+    seen.add(row.span_id);
     return true;
   });
 }

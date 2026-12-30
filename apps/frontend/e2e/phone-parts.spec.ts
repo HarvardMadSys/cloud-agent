@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { EVENTS } from './contextFixture';
+import { ATTEMPT } from './contextFixture';
 import {
   box,
   configure,
@@ -11,6 +11,7 @@ import {
 } from './fixture';
 import { playbackRate, settled } from './motion';
 import { expect, test } from './network-change';
+import { attempt, text } from './turns';
 
 // A phone shows a part of the task as a page over the conversation: it slides in from the right
 // under the bar, and the conversation goes a part of the way with it.
@@ -19,7 +20,7 @@ const WIDTH = 393;
 test.use({ viewport: { width: WIDTH, height: 720 }, isMobile: true, hasTouch: true });
 test.beforeEach(async ({ page, request }) => {
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
-  await configure(request, { threadEvents: { source: EVENTS } });
+  await configure(request, { attempts: [ATTEMPT] });
 });
 test.afterEach(noUnknownCalls);
 
@@ -71,13 +72,8 @@ test('the chat stays where it was read, and its draft is kept, under a part', as
   page,
   request,
 }) => {
-  const said = Array.from({ length: 40 }, (_, n) => ({
-    ...EVENTS[0],
-    id: 1000 + n,
-    event_type: 'message',
-    payload: { role: 'assistant', content: `Line ${n} of the answer.` },
-  }));
-  await configure(request, { threadEvents: { source: [...EVENTS, ...said] } });
+  const said = Array.from({ length: 40 }, (_, n) => text(`Line ${n} of the answer.`));
+  await configure(request, { attempts: [attempt(said)] });
   await page.goto('/source');
   const field = page.getByLabel('Add a follow-up', { exact: true });
   await field.fill('Not sent yet');

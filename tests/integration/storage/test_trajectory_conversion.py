@@ -103,6 +103,31 @@ async def test_an_attempt_that_ended_before_totals_were_kept_gets_them(job_store
     assert (await _settle(job_store)).attempts == 0
 
 
+async def test_a_log_of_an_earlier_release_is_made_again_and_stays_until_then(
+    job_store, job_pool
+) -> None:
+    fence = await _fence(job_store)
+    await job_store.attempt_commands.append_events(
+        **fence, events=[ReportedEvent("tool_use", {"name": "Bash", "id": "a"}, 1, NOON)]
+    )
+    made = await _log(job_pool, fence["attempt_id"])
+    await job_pool.execute("UPDATE agent_attempts SET log_version = 0")
+    await job_pool.execute("UPDATE agent_spans SET name = 'as it was' WHERE kind = 'tool'")
+    assert (await _settle(job_store)).attempts == 0, "it runs"
+    await _end(job_pool)
+
+    job_id = await job_pool.fetchval("SELECT id FROM agent_jobs")
+    page = await job_store.trajectories.page(job_id=job_id, user_id="user-1", limit=10)
+    assert (await _settle(job_store)).attempts == 1
+
+    [until_then] = page.attempts
+    assert [told.span.name for told in until_then.spans if told.span.kind == "tool"] == [
+        "as it was"
+    ]
+    assert (await _log(job_pool, fence["attempt_id"]))[1] == made[1]
+    assert (await _settle(job_store)).attempts == 0
+
+
 async def test_a_long_turn_is_summed_up_once(job_store, job_pool, monkeypatch) -> None:
     monkeypatch.setattr(trajectory_conversion, "_PAGE", 1)
     fence = await _fence(job_store)
@@ -457,11 +482,10 @@ async def test_a_turn_converted_since_it_was_found_is_not_converted_again(
     )
     await _end(job_pool)
     await _forget(job_pool)
+    await _settle(job_store)
     async with job_pool.acquire() as conn:
-        [found] = await trajectory_conversion._unconverted(conn, None, 10)
-        await _settle(job_store)
         made = await conn.fetch("SELECT * FROM agent_records ORDER BY seq")
 
-        await trajectory_conversion._convert(conn, found)
+        await trajectory_conversion._convert(conn, fence["attempt_id"])
 
         assert await conn.fetch("SELECT * FROM agent_records ORDER BY seq") == made

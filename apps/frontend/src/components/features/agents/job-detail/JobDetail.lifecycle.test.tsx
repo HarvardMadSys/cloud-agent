@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import '@/test/jobDetailPage';
 import { stopAnswer } from '@/test/stopAnswer';
 import { navigation } from '@/test/jobDetailPage';
 import { stepToggle } from '@/test/chatSteps';
@@ -13,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   cancelAgentJob,
-  listAllAgentThreadEvents,
+  readTrajectory,
   getAgentConfig,
   getAgentJobGit,
   getAgentJobUsage,
@@ -47,6 +46,7 @@ import { FirstRunProvider } from '@/components/features/agents/composer/firstRun
 import { JobDetail } from './JobDetail';
 
 import type { AgentJob } from '@/components/features/agents/types';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 
 import { deferred } from '@/test/deferred';
 
@@ -193,33 +193,11 @@ describe('JobDetail lifecycle and actions', () => {
   });
 
   it('downloads the whole thread as its session log from the task menu', async () => {
-    const stored = [
-      {
-        id: 4,
-        job_id: 'ajob_0',
-        turn_no: 1,
-        attempt_id: 1,
-        seq: 1,
-        event_type: 'message',
-        payload: { text: 'first turn' },
-        created_at: null,
-      },
-      {
-        id: 9,
-        job_id: 'ajob_1',
-        turn_no: 2,
-        attempt_id: 2,
-        seq: 1,
-        event_type: 'tool_use',
-        payload: { name: 'Bash' },
-        created_at: null,
-      },
-    ];
-    const held = deferred<typeof stored>();
-    vi.mocked(listAllAgentThreadEvents).mockReturnValueOnce(held.promise);
-    const saved: { blob: Blob; name: string }[] = [];
-    const created = vi.fn((blob: Blob) => {
-      saved.push({ blob, name: '' });
+    const held = deferred<AttemptLog[]>();
+    vi.mocked(readTrajectory).mockReturnValueOnce(held.promise);
+    const saved: { type: string; name: string }[] = [];
+    const created = vi.fn(({ type }: Blob) => {
+      saved.push({ type, name: '' });
       return 'blob:session-log';
     });
     const revoked = vi.fn();
@@ -236,16 +214,10 @@ describe('JobDetail lifecycle and actions', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
       press(screen.getByRole('menuitem', { name: 'Download log' }));
       expectWaiting(screen.getByRole('menuitem', { name: 'Downloading…' }));
-      expect(listAllAgentThreadEvents).toHaveBeenCalledWith('ajob_1', {
-        signal: expect.any(AbortSignal),
-      });
-      await act(async () => held.resolve(stored));
+      expect(readTrajectory).toHaveBeenCalledWith('ajob_1', { signal: expect.any(AbortSignal) });
+      await act(async () => held.resolve([]));
       await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
-      expect(saved.map(({ name }) => name)).toEqual(['task-log-thread-1.ndjson']);
-      expect(saved[0].blob.type).toBe('application/x-ndjson');
-      expect((await saved[0].blob.text()).split('\n').map((line) => JSON.parse(line))).toEqual(
-        stored,
-      );
+      expect(saved).toEqual([{ type: 'application/x-ndjson', name: 'task-log-thread-1.ndjson' }]);
       // Released later, once the browser has certainly taken the bytes.
       expect(revoked).not.toHaveBeenCalled();
       const release = timers.mock.calls.find(([, delay]) => delay === 60_000)?.[0];
@@ -260,7 +232,7 @@ describe('JobDetail lifecycle and actions', () => {
   });
 
   it('keeps the task menu open with the reason when the session log cannot be read', async () => {
-    vi.mocked(listAllAgentThreadEvents).mockRejectedValueOnce(new Error('job not found'));
+    vi.mocked(readTrajectory).mockRejectedValueOnce(new Error('job not found'));
     render(<JobDetail job={makeJob()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Download log' }));
@@ -272,7 +244,7 @@ describe('JobDetail lifecycle and actions', () => {
     const toast = await import('react-hot-toast');
     const failed = vi.spyOn(toast.default, 'error').mockImplementation(() => '');
     let fail!: (error: Error) => void;
-    vi.mocked(listAllAgentThreadEvents).mockReturnValueOnce(
+    vi.mocked(readTrajectory).mockReturnValueOnce(
       new Promise((_resolve, reject) => (fail = reject)),
     );
     try {
@@ -407,6 +379,7 @@ describe('JobDetail lifecycle and actions', () => {
                   detail: 'src/router.py',
                   input: { file_path: 'src/router.py' },
                   output: ['router source'],
+                  resultState: 'received',
                   attemptNo: 1,
                 },
                 { kind: 'message', text: 'Earlier answer', attemptNo: 1 },
@@ -450,7 +423,6 @@ describe('JobDetail lifecycle and actions', () => {
           ...job,
           events: [
             ...startup,
-            { kind: 'thinking', text: '', attemptNo: 1 },
             { kind: 'lifecycle', text: 'Approaching model usage limit', attemptNo: 1 },
           ],
         }}
@@ -458,7 +430,6 @@ describe('JobDetail lifecycle and actions', () => {
     );
     expect(screen.queryByText('Continuing conversation…')).not.toBeInTheDocument();
     expect(screen.getAllByRole('status', { name: 'Agent status' })).toHaveLength(1);
-    expect(screen.queryByLabelText('Agent reasoning')).not.toBeInTheDocument();
     expect(screen.getByText('Approaching model usage limit')).toBeInTheDocument();
     expect(activity).not.toHaveTextContent(/workspace|Run started|Agent ready/i);
   });

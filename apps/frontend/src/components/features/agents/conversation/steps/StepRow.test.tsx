@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { LiveTool } from '../../trajectory/agentLiveStatus';
+import type { LiveTool } from '../../trajectory/liveStatus';
 import type { ToolUseEvent } from '../../types';
 import { OUTPUT_LINE_MS } from '../LatestOutputLine';
 import { RowDisclosureProvider } from './rowDisclosure';
@@ -15,8 +15,6 @@ import type { StepChatRow } from './types';
 
 vi.mock('./stepReading', () => ({ readStep: vi.fn() }));
 
-const jobId = 'ajob_1';
-
 function call(change: Partial<ToolUseEvent> = {}): ToolUseEvent {
   return {
     kind: 'tool_use',
@@ -25,8 +23,7 @@ function call(change: Partial<ToolUseEvent> = {}): ToolUseEvent {
     input: { command: 'npm test' },
     output: ['7 passed'],
     resultState: 'received',
-    id: 'call_1',
-    sourceEventId: 1,
+    spanId: '1:1',
     ...change,
   };
 }
@@ -55,7 +52,7 @@ function read(change: Partial<StepReading>) {
 type Props = Partial<ComponentProps<typeof StepRow>>;
 
 const step = (props: Props = {}) => (
-  <StepRow row={rowOf(call())} openByDefault={false} jobId={jobId} {...props} />
+  <StepRow row={rowOf(call())} openByDefault={false} {...props} />
 );
 const toggle = () => screen.getByRole('button', { name: /^(Call failed)?\s*Run the tests/ });
 const result = () => document.querySelector('[data-step-result]');
@@ -131,7 +128,7 @@ describe('StepRow', () => {
     expect(result()).not.toHaveClass('text-status-error');
 
     read({ failed: true, result: '5 failed, 1 passed' });
-    rerender(step({ row: rowOf(call({ resultState: 'failed', outputIsError: true })) }));
+    rerender(step({ row: rowOf(call({ resultState: 'failed' })) }));
     expect(toggle()).toHaveAccessibleName(/Call failed.*Run the tests.*5 failed, 1 passed/);
     expect(document.querySelector('[data-outcome="failed"]')).not.toBeNull();
     expect(result()).toHaveClass('text-status-error');
@@ -141,7 +138,7 @@ describe('StepRow', () => {
     render(
       step({
         openByDefault: true,
-        onInspectEvent: vi.fn(),
+        onInspectCall: vi.fn(),
         actions: <button type="button">Open agent</button>,
       }),
     );
@@ -150,7 +147,7 @@ describe('StepRow', () => {
   });
 
   it('lays the anchors of the other events it stands for over its own', () => {
-    const { container } = render(step({ row: rowOf(call(), call({ sourceEventId: 2 })) }));
+    const { container } = render(step({ row: rowOf(call(), call({ spanId: '1:2' })) }));
     const row = container.firstElementChild!;
     expect(row).toHaveAttribute('data-block-key', 'block:0');
     const other = row.querySelector(':scope > [data-block-key="block:1"]');
@@ -160,13 +157,13 @@ describe('StepRow', () => {
 
   it('is not drawn again for a list built anew from the same calls', () => {
     const event = call();
-    const onInspectEvent = vi.fn();
+    const onInspectCall = vi.fn();
     const actions = () => <span>Agent</span>;
-    const { rerender } = render(step({ row: rowOf(event), onInspectEvent, actions: actions() }));
+    const { rerender } = render(step({ row: rowOf(event), onInspectCall, actions: actions() }));
     const drawn = vi.mocked(readStep).mock.calls.length;
-    rerender(step({ row: rowOf(event), onInspectEvent, actions: actions() }));
+    rerender(step({ row: rowOf(event), onInspectCall, actions: actions() }));
     expect(readStep).toHaveBeenCalledTimes(drawn);
-    rerender(step({ row: rowOf(call()), onInspectEvent, actions: actions() }));
+    rerender(step({ row: rowOf(call()), onInspectCall, actions: actions() }));
     expect(vi.mocked(readStep).mock.calls.length).toBeGreaterThan(drawn);
   });
 });

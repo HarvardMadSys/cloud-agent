@@ -3,8 +3,7 @@
 // How each request's context was made up, by request or by turn. Adapted from bowenliang123/dsh-
 // context `trendChart.tsx`, `trendOverview.tsx` and `trendDurationCurve.tsx` (Apache-2.0, commit
 // 32982aa6aa2c70fbda6b81281de98a72ea625001). The stacked areas are the recorded content (estimate);
-// the line on top is the input the provider reported (exact), and a gap below it is hatched. A
-// request whose profile kept no categories breaks the areas instead of drawing zero.
+// the line on top is the input the provider reported (exact), and a gap below it is hatched.
 
 import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers';

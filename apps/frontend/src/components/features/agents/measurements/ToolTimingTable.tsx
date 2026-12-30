@@ -9,8 +9,13 @@ import { useT } from '@/components/providers';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
 import type { Span } from '@/lib/api/agents/spans';
-import { callDuration, isMeasured, processCount } from '@/lib/trajectory/spans';
+import { isMeasured, processCount } from '@/lib/trajectory/spans';
 import type { ToolTiming } from './toolTimings';
+
+/** A call with its span, once the host's figures were read. */
+export interface MeasuredCall extends ToolTiming {
+  call?: Span;
+}
 
 /**
  * A translated sentence with nodes in its placeholders, so each number keeps its own style
@@ -89,38 +94,22 @@ export function TimeSplit({
   );
 }
 
-/**
- * Each of `timings` with its span: of two calls with one id, the second has the second span. A span
- * without a length may have been read before its call returned, so the call's records say it then.
- */
-function measuredCalls(timings: ToolTiming[], calls: Span[]) {
-  const left = [...calls];
-  return timings.map((timing) => {
-    const next = left.findIndex(({ facts }) => facts.call_id === timing.toolUseId);
-    const [call] = next < 0 ? [] : left.splice(next, 1);
-    return { ...timing, call, ms: (call && callDuration(call)) ?? timing.ms };
-  });
-}
-
 export function ToolTimingTable({
-  timings,
-  calls,
+  rows,
   processes,
   allProcesses,
 }: {
-  timings: ToolTiming[];
-  calls: Span[];
+  rows: MeasuredCall[];
   processes: Span[];
   /** Whether `processes` are all that ran. */
   allProcesses: boolean;
 }) {
   const t = useT();
-  const rows = measuredCalls(timings, calls);
   const longest = longestCall(rows);
 
   return (
     <div className="flex flex-col gap-1.5">
-      {longest && timings.length > 1 ? (
+      {longest && rows.length > 1 ? (
         <p className="text-[12px] text-secondary">
           {withNodes(t('measurements.longestCall'), {
             tool: <span className="text-foreground">{longest.tool}</span>,

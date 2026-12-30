@@ -5,27 +5,26 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { anchorCount, stepTitles, stepToggle, workLine } from '@/test/chatSteps';
-import type { AgentEvent } from '../types';
+import type { AgentEvent, ToolUseEvent } from '../types';
 import { EventList } from './ChatMessages';
 import { SubagentLinks } from './SubagentSwitch';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
-type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
-
 const jobId = 'ajob_1';
-function launch(id: string, description: string, change: Partial<ToolUseEvent> = {}) {
+function launch(no: number, description: string, change: Partial<ToolUseEvent> = {}) {
   return {
     kind: 'tool_use',
     tool: 'Agent',
-    id,
     detail: description,
     input: { description, subagent_type: 'code-reviewer', prompt: `${description}.` },
     resultState: 'waiting',
+    spanId: `1:${no}`,
     ...change,
   } satisfies ToolUseEvent;
 }
 
-function child(parentToolUseId: string, file: string, sourceEventId: number): ToolUseEvent {
+/** A call of the subagent that span `start` started, or of the main agent. */
+function child(start: number | null, file: string, no: number): ToolUseEvent {
   return {
     kind: 'tool_use',
     tool: 'Read',
@@ -33,22 +32,22 @@ function child(parentToolUseId: string, file: string, sourceEventId: number): To
     input: { file_path: file },
     output: ['contents'],
     resultState: 'received',
-    parentToolUseId,
-    sourceEventId,
+    starter: start === null ? undefined : `1:${start}`,
+    spanId: `1:${no}`,
   };
 }
 
 /** Two subagents working at once, then the main agent's own call. */
 const turn: AgentEvent[] = [
-  { kind: 'thinking', text: 'Review both halves at once.', sourceEventId: 1 },
-  launch('be', 'Review the backend', { sourceEventId: 2 }),
-  launch('fe', 'Review the frontend', { sourceEventId: 3 }),
-  child('be', 'catalog.py', 4),
-  child('fe', 'ChatMessages.tsx', 5),
-  child('be', 'queries.py', 6),
-  child('fe', 'ratchet.json', 7),
-  child('be', 'tests.py', 8),
-  { ...child('', 'README.md', 9), parentToolUseId: undefined },
+  { kind: 'thinking', text: 'Review both halves at once.', spanId: '1:1' },
+  launch(2, 'Review the backend'),
+  launch(3, 'Review the frontend'),
+  child(2, 'catalog.py', 4),
+  child(3, 'ChatMessages.tsx', 5),
+  child(2, 'queries.py', 6),
+  child(3, 'ratchet.json', 7),
+  child(2, 'tests.py', 8),
+  child(null, 'README.md', 9),
 ];
 
 function draw(events = turn, presentation: TranscriptPresentation = 'standard', completed = false) {
@@ -69,7 +68,7 @@ function callAnchors(row: HTMLElement): string[] {
 }
 
 function expectEveryAnchorOnce(ids = [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
-  for (const id of ids) expect(anchorCount(`${jobId}:e${id}`), `event ${id}`).toBe(1);
+  for (const id of ids) expect(anchorCount(`${jobId}:e1:${id}`), `span ${id}`).toBe(1);
 }
 
 afterEach(() => {
@@ -91,17 +90,14 @@ describe("a subagent's calls in the main conversation", () => {
     expectEveryAnchorOnce();
 
     fireEvent.click(stepToggle('Review the backend'));
-    expect(callAnchors(backend)).toEqual(['ajob_1:e4', 'ajob_1:e6', 'ajob_1:e8']);
+    expect(callAnchors(backend)).toEqual(['ajob_1:e1:4', 'ajob_1:e1:6', 'ajob_1:e1:8']);
     expect(stepTitles(frontend)).toEqual(['Review the frontend']);
     expectEveryAnchorOnce();
   });
 
   it('leave a start whose subagent made none here a row like any other', () => {
     // As while the subagent pane beside Chat shows the subagent's calls.
-    draw([
-      launch('be', 'Review the backend', { sourceEventId: 1 }),
-      { ...child('', 'README.md', 2), parentToolUseId: undefined },
-    ]);
+    draw([launch(1, 'Review the backend'), child(null, 'README.md', 2)]);
 
     expect(stepTitles()).toEqual(['Review the backend', 'Read README.md']);
     expect(within(subagent('Review the backend')).queryByText(/\d calls?/)).toBeNull();
@@ -109,31 +105,28 @@ describe("a subagent's calls in the main conversation", () => {
 
   it("show the subagent's recorded state, or how its start ended when none is recorded", () => {
     draw([
-      launch('be', 'Review the backend', {
-        sourceEventId: 1,
+      launch(1, 'Review the backend', {
         resultState: 'received',
         output: ['No issues found.'],
       }),
-      child('be', 'catalog.py', 2),
-      launch('fe', 'Review the frontend', { sourceEventId: 3 }),
-      child('fe', 'ChatMessages.tsx', 4),
-      launch('docs', 'Check the docs', {
-        sourceEventId: 5,
+      child(1, 'catalog.py', 2),
+      launch(3, 'Review the frontend'),
+      child(3, 'ChatMessages.tsx', 4),
+      launch(5, 'Check the docs', {
         resultState: 'failed',
-        outputIsError: true,
         output: ['Agent type general-purpose is not available.'],
       }),
-      child('docs', 'web-app.md', 6),
-      // Whether this result was the start's is unknown, so it records no state.
-      launch('plan', 'Plan the fix', { sourceEventId: 7, resultState: 'unknown' }),
-      child('plan', 'plan.md', 8),
+      child(5, 'web-app.md', 6),
+      // The record of the run ends before this one does.
+      launch(7, 'Plan the fix', { resultState: 'not_recorded' }),
+      child(7, 'plan.md', 8),
     ]);
 
     expect(within(subagent('Review the backend')).getByText('Completed')).toBeVisible();
     expect(within(subagent('Review the frontend')).getByText('Running')).toBeVisible();
     expect(within(subagent('Check the docs')).getByText('Failed')).toBeVisible();
     const plan = subagent('Plan the fix');
-    expect(within(plan).getByText('Pairing unknown')).toBeVisible();
+    expect(within(plan).getByText('Result not recorded')).toBeVisible();
     expect(plan.querySelector('.text-status-error')).toBeNull();
   });
 
@@ -143,12 +136,12 @@ describe("a subagent's calls in the main conversation", () => {
     render(
       <SubagentLinks.Provider
         value={(_job, event) =>
-          event.id === 'be'
+          event.spanId === '1:2'
             ? { activity: { description: 'Review the backend', title: 'Delegate task' }, open }
             : undefined
         }
       >
-        <EventList events={turn} jobId={jobId} onInspectEvent={inspect} />
+        <EventList events={turn} jobId={jobId} onInspectCall={inspect} />
       </SubagentLinks.Provider>,
     );
 
@@ -159,12 +152,12 @@ describe("a subagent's calls in the main conversation", () => {
     expect(open).toHaveBeenCalledTimes(1);
     fireEvent.click(stepToggle('Review the backend'));
     fireEvent.click(within(backend).getByRole('button', { name: 'Open in Trajectory' }));
-    expect(inspect).toHaveBeenCalledWith(turn[1], jobId);
+    expect(inspect).toHaveBeenCalledWith(turn[1]);
     fireEvent.click(stepToggle('Read tests.py'));
     fireEvent.click(
       within(backend).getByRole('button', { name: 'Open in Trajectory: Read tests.py' }),
     );
-    expect(inspect).toHaveBeenCalledWith(turn[7], jobId);
+    expect(inspect).toHaveBeenCalledWith(turn[7]);
   });
 
   it('open with their subagent in Detailed', () => {
@@ -172,14 +165,14 @@ describe("a subagent's calls in the main conversation", () => {
 
     const backend = subagent('Review the backend');
     expect(stepToggle('Review the backend')).toHaveAttribute('aria-expanded', 'true');
-    expect(callAnchors(backend)).toEqual(['ajob_1:e4', 'ajob_1:e6', 'ajob_1:e8']);
+    expect(callAnchors(backend)).toEqual(['ajob_1:e1:4', 'ajob_1:e1:6', 'ajob_1:e1:8']);
     expect(stepToggle('Read tests.py')).toHaveAttribute('aria-expanded', 'true');
     expectEveryAnchorOnce();
   });
 
   it('fold with the rest of a completed turn in Compact, counted as their start alone', () => {
     const done = turn.map((event) =>
-      event.kind === 'tool_use' && !event.parentToolUseId
+      event.kind === 'tool_use' && !event.starter
         ? { ...event, resultState: 'received' as const, output: ['Done.'] }
         : event,
     );
@@ -190,9 +183,9 @@ describe("a subagent's calls in the main conversation", () => {
     expectEveryAnchorOnce();
     fireEvent.click(stepToggle('Review the backend'));
     expect(callAnchors(subagent('Review the backend'))).toEqual([
-      'ajob_1:e4',
-      'ajob_1:e6',
-      'ajob_1:e8',
+      'ajob_1:e1:4',
+      'ajob_1:e1:6',
+      'ajob_1:e1:8',
     ]);
     expectEveryAnchorOnce();
   });

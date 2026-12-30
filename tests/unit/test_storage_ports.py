@@ -47,13 +47,9 @@ PORTS_DIR = PRODUCTION / "ports"
 #: table of docs/developer/code-structure.md. ``teams`` was the first.
 PORTS_TO_FOLD = {
     "attempt_commands",
-    "attempt_summaries",
-    "command_executions",
     "compute_resources",
-    "context_queries",
     "conversation_queries",
     "execution_queries",
-    "file_activity_queries",
     "goal_wakeups",
     "local_accounts",
     "metrics",

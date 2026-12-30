@@ -1,20 +1,19 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { chooseLevel, evidence, stepRow, workLines } from './chatLevels';
-import { box, configure, emit, event, noUnknownCalls, taskHeader, view } from './fixture';
+import { box, configure, emit, noUnknownCalls, taskHeader, view } from './fixture';
 import { expect, test } from './network-change';
+import { at, attempt, call, setUp, text } from './turns';
 
 const COMMAND = 'for i in 1 2 3 4 5 6; do echo "step $i"; sleep 5; done';
 /** The command's row, which says what it runs. */
 const TITLE = `Run ${COMMAND}`;
 
 function runningTurn() {
-  return [
-    event(1, 'lifecycle', { phase: 'started' }, 60),
-    event(2, 'lifecycle', { phase: 'workspace_ready' }, 58),
-    event(3, 'lifecycle', { phase: 'turn_started' }, 57),
-    event(4, 'message', { text: 'I will run the loop and watch its output.' }, 40),
-    event(5, 'tool_use', { id: 'call_1', name: 'commandExecution', input: COMMAND }, 12),
-  ];
+  return attempt([
+    ...setUp(),
+    text('I will run the loop and watch its output.', at(40)),
+    call('commandExecution', COMMAND, null, { state: 'open', ...at(12) }),
+  ]);
 }
 
 async function run(request: APIRequestContext) {
@@ -22,7 +21,7 @@ async function run(request: APIRequestContext) {
     jobs: {
       source: { state: 'running', conversation_state: 'running', current_attempt_id: 1 },
     },
-    threadEvents: { source: runningTurn() },
+    attempts: [runningTurn()],
     changes: { source: [{ code: 'M', path: 'src/app.ts' }] },
   };
   await configure(request, config);

@@ -1,7 +1,8 @@
 import { type Page } from '@playwright/test';
-import { ago, configure, emitEvents, event, messageBox, noUnknownCalls, state } from './fixture';
+import { ago, configure, emitRecords, messageBox, noUnknownCalls, state } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { at, attempt, happened, tells, text } from './turns';
 
 // Somebody's first minutes: an example task, the run, and what the finished run says.
 
@@ -171,7 +172,7 @@ for (const width of [390, 1100]) {
         },
       },
       changes: { source: [{ code: '??', path: 'sales.png' }] },
-      threadEvents: { source: [event(1, 'message', { text: 'The chart is in sales.png.' }, 10)] },
+      attempts: [attempt([text('The chart is in sales.png.', at(10))])],
     });
     await page.goto('/source');
 
@@ -215,17 +216,14 @@ test('Nimbo hops once on the card of a first task that ends in front of its owne
     jobs: {
       source: { repo: ':temporary', current_attempt_id: 1, started_at: ago(60), ...running },
     },
-    threadEvents: { source: [event(1, 'lifecycle', { phase: 'turn_started' }, 57)] },
+    attempts: [attempt([happened('turn_started', {}, at(57))])],
   });
   await page.goto('/source');
   await expect(page.getByRole('button', { name: /^Stop/ })).toBeVisible();
   await page.evaluate(() => (document.body.dataset.hops = ''));
+  await emitRecords(request, [tells(2, text('The chart is in sales.png.'))]);
   const done = { state: 'succeeded', conversation_state: 'idle', finished_at: ago(0) };
   await configure(request, { jobs: { source: done } });
-  await emitEvents(request, [
-    event(2, 'message', { text: 'The chart is in sales.png.' }),
-    { id: 3, event_type: 'job_finished', state: 'succeeded', published_pr_url: null },
-  ]);
   await expect(page.getByText('Your first task is done')).toBeVisible();
   await expect(page.locator('body')).toHaveAttribute('data-hops', '1');
   // Then it keeps still beside what the reader reads.

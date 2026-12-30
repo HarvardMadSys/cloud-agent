@@ -40,6 +40,7 @@ import pytest
 import yaml
 from fastapi.routing import APIRoute
 from pydantic import TypeAdapter
+from tests.support.storage import partial_storage
 
 from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
 
@@ -51,12 +52,11 @@ API_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile"
 WEB_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile.web"
 
 #: The main API's streams: answers that arrive a piece at a time, which the
-#: edge must pass on as they come. Four are SSE; the archive and the database
-#: backup can be gigabytes.
+#: edge must pass on as they come. The archive and the database backup can be
+#: gigabytes, and the others are SSE.
 STREAMS = {
     "/admin/agent/database-backup",
     "/v1/agent/changes",
-    "/v1/agent/jobs/{job_id}/stream",
     "/v1/agent/jobs/{job_id}/terminals/open",
     "/v1/agent/jobs/{job_id}/terminals/{terminal_id}/stream",
     "/v1/agent/jobs/{job_id}/trajectory/stream",
@@ -417,7 +417,7 @@ async def test_event_streams_also_tell_nginx_not_to_buffer_them() -> None:
     It covers a stream the edge's location does not list yet, and a parent
     site's nginx that has no such location at all.
     """
-    from cloud_agent.api import _live_stream, changes, threads, turn_stream, workspace
+    from cloud_agent.api import _live_stream, changes, turn_stream, workspace
     from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
 
     owner = {"user_id": "edge-buffering-owner"}
@@ -425,30 +425,21 @@ async def test_event_streams_also_tell_nginx_not_to_buffer_them() -> None:
     async def owns_job(**_scope: str) -> bool:
         return True
 
-    store = SimpleNamespace(conversation_queries=SimpleNamespace(owns_job=owns_job))
-    job_stream = await threads.stream_agent_job_events(
-        job_id="j1",
-        request=_Connected(),  # type: ignore[arg-type]
-        last_event_id=None,
-        after=0,
-        user=owner,
-        store=store,
-        signal=None,
-    )
+    store = partial_storage(conversation_queries=SimpleNamespace(owns_job=owns_job))
     turn = await turn_stream.stream_turn_trajectory(
         job_id="j1",
         request=_Connected(),  # type: ignore[arg-type]
         user=owner,
-        store=store,  # type: ignore[arg-type]
+        store=store,
         signal=None,
     )
     change_stream = await changes.stream_owner_changes(
         request=_Connected(),  # type: ignore[arg-type]
         user=owner,
-        store=SimpleNamespace(conversation_queries=None),
+        store=partial_storage(conversation_queries=None),
         signal=OwnerChangeSignal(),
     )
-    for response in (job_stream, turn, change_stream):
+    for response in (turn, change_stream):
         assert response.media_type == "text/event-stream"
         assert response.headers["x-accel-buffering"] == "no"
     # The terminal relay answers with the same headers.

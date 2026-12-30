@@ -40,10 +40,6 @@ layers = [
 [control_plane.exceptions]
 ports = [
     # Step 4, ports: the types move to `domain` or `schemas`.
-    "ports.context_queries -> context.context_dna (types)",
-    "ports.context_queries -> context.context_insights (types)",
-    "ports.context_queries -> context.context_request (types)",
-    "ports.file_activity -> file_activity.models (types)",
 ]
 foundation = [
     # Each owner hands its settings to the registry at assembly.
