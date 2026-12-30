@@ -6,6 +6,7 @@ import {
   startupPage,
   startupSummary,
 } from '../src/app/(agents)/admin/measurements/startups/startupTestFixtures';
+import { step, watchShifts } from './adminPages';
 import { routeStartups } from './adminStartupsFixtures';
 import { TURN_DETAIL } from './adminTabFixtures';
 import { noUnknownCalls } from './fixture';
@@ -298,12 +299,45 @@ for (const { width, touch } of [
       answer('summary');
       await expect(workspace(page)).toContainText('From one in 12 startups');
       await expect(workspace(page)).toContainText('Recorded since');
-      await expect(workspace(page)).toContainText('Cut short or under way');
+      await expect(workspace(page)).toContainText('5 failed');
       expect(await places()).toEqual(all);
       answer('startups');
       await expect(table(page, 'Startups')).not.toHaveAttribute('aria-busy', 'true');
       expect(await places()).toEqual(all);
     });
+
+    for (const order of [
+      ['trajectory', 'startups'],
+      ['startups', 'trajectory'],
+    ])
+      test(`one that a link names stays where it is, with its ${order[0]} first`, async ({
+        page,
+      }) => {
+        const gates = new Map(order.map((read) => [read, Promise.withResolvers<void>()]));
+        const asked = new Set<string>();
+        await watchShifts(page);
+        await routeStartups(page, {}, (read) => {
+          asked.add(read);
+          return gates.get(read)?.promise ?? Promise.resolve();
+        });
+        await page.goto(`${PATH}?turn=ajob_2&startup=2`);
+        const drawer = page.getByRole('dialog');
+        await expect(drawer.getByRole('status')).toHaveText('Loading the startup…');
+        await expect.poll(() => asked.size).toBe(2);
+        await settled(drawer);
+        for (const read of order) {
+          await step(page, read);
+          gates.get(read)!.resolve();
+          // Long enough for what it brings to be drawn.
+          await page.waitForTimeout(300);
+        }
+        await expect(drawer).toHaveAccessibleName('Startup · new sandbox');
+        await expect(drawer.getByRole('table', { name: 'Where the time went' })).toBeVisible();
+        await step(page, 'end');
+        const shifts = await page.evaluate(() => window.layoutShifts);
+        const total = shifts.reduce((sum, { value }) => sum + value, 0);
+        expect(total, JSON.stringify(shifts, null, 1)).toBeLessThan(0.01);
+      });
 
     test('its tables fit, and so does a startup in its drawer', async ({ page }) => {
       await routeStartups(page);

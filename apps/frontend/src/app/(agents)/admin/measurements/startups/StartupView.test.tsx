@@ -169,6 +169,23 @@ describe('the view Startup', () => {
     );
   });
 
+  it('says how many of those that did not finish failed', async () => {
+    counted.mockResolvedValue(startupSummary({ never_started: 0 }));
+    await open();
+    await table('Startups');
+    expect(figure('Not finished')).toHaveTextContent('135 failed');
+    expect(within(figure('Not finished')).getByText('5 failed')).toHaveAttribute(
+      'title',
+      '5 failed, 4 stopped, 3 cut off, 1 still under way',
+    );
+    cleanup();
+    const startups = { ...TOTALS, failed: 0 };
+    counted.mockResolvedValue(startupSummary({ never_started: 0, startups }));
+    await open('days=30');
+    await table('Startups');
+    expect(figure('Not finished')).toHaveTextContent('8Cut short or under way');
+  });
+
   it('shows a length that nothing gave as missing', async () => {
     const none = { min_ms: null, p50_ms: null, p95_ms: null, max_ms: null };
     counted.mockResolvedValue(
@@ -556,6 +573,29 @@ describe('one startup', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Startup · new sandbox' });
     expect(within(drawer).getByRole('link', { name: 'ajob_700' })).toBeVisible();
     expect(await within(drawer).findByRole('table', { name: 'Where the time went' })).toBeVisible();
+  });
+
+  it('shows its stages under what is known of it, whichever is read first', async () => {
+    const row = deferred<ReturnType<typeof startupPage>>();
+    listed.mockReturnValue(row.promise);
+    await open('turn=ajob_2&startup=2');
+    const drawer = await screen.findByRole('dialog', { name: 'Startup' });
+    await waitFor(() => expect(getAdminAttemptStages).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(within(drawer).queryByRole('table')).toBeNull();
+    expect(within(drawer).getByRole('status')).toHaveTextContent('Loading the startup…');
+    await act(async () => row.resolve(startupPage()));
+    expect(drawer).toHaveTextContent('Duration6.93 s');
+    expect(within(drawer).getByRole('table', { name: 'Where the time went' })).toBeVisible();
+    expect(within(drawer).queryByText('Loading the startup…')).toBeNull();
+  });
+
+  it('shows its stages also where the rest of it could not be read', async () => {
+    listed.mockRejectedValue(new APIError('list_failed', 'boom', 500));
+    await open('turn=ajob_2&startup=2');
+    const drawer = await screen.findByRole('dialog', { name: 'Startup' });
+    expect(await within(drawer).findByText('boom')).toBeVisible();
+    expect(within(drawer).getByRole('table', { name: 'Where the time went' })).toBeVisible();
   });
 
   it('gives the focus to the heading of the list when that has no row', async () => {

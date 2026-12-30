@@ -73,7 +73,11 @@ function figuresOf(summary: AdminStartupSummary): Figure[] {
             {number(never)} more never started
           </Note>
         ) : (
-          <Note title="Failed, stopped, cut off or still under way.">Cut short or under way</Note>
+          <Note
+            title={`${number(failed)} failed, ${number(stopped)} stopped, ${number(lost)} cut off, ${number(open)} still under way`}
+          >
+            {failed > 0 ? `${number(failed)} failed` : 'Cut short or under way'}
+          </Note>
         ),
     },
   ];

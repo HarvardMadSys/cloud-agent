@@ -184,9 +184,7 @@ describe('admin measurements page', () => {
     ]);
     expect(within(cells[0]).getByText('(5 not counted)')).toHaveAttribute(
       'title',
-      expect.stringMatching(
-        /3 with collection incomplete, 2 not successful.*one sample can be both/,
-      ),
+      expect.stringMatching(/3 partly measured, 2 not successful.*one sample can be both/),
     );
     expect(within(cells[3]).getByText('9 ms')).toHaveAttribute('title', '9,000 µs');
     // What a phone has no columns for stands under the name.
@@ -293,7 +291,7 @@ describe('admin measurements page', () => {
     expect(within(row1).getByText('12.40 s')).toHaveAttribute('title', '12,401,792 µs');
     const result = (name: HTMLElement) =>
       within(name.closest('tr')!).getAllByRole('cell')[1].textContent;
-    expect(result(startup)).toBe('OK');
+    expect(result(startup)).toBe('Done');
     expect(result(await sampleButton('File listing'))).toBe('Failed');
     expect(result(await sampleButton('File opening · read file'))).toBe('Partly measured');
   });
@@ -396,7 +394,7 @@ describe('admin measurements page', () => {
     // What the list knows is there at once.
     const drawer = screen.getByRole('dialog', { name: 'File listing' });
     expect(within(drawer).getByText('host-a')).toBeInTheDocument();
-    expect(within(drawer).getByText('OK')).toBeInTheDocument();
+    expect(within(drawer).getByText('Done')).toBeInTheDocument();
     const timeline = await within(drawer).findByRole('table', { name: 'Where the time went' });
     expect(vi.mocked(getMeasurement).mock.calls[0][0]).toBe('msm_1');
     expect(listMeasurements).toHaveBeenCalledTimes(1);
@@ -466,19 +464,16 @@ describe('admin measurements page', () => {
     render(<AdminMeasurementsPage />);
 
     const notice = await screen.findByRole('alert');
-    expect(within(notice).getByText(/Collection did not close/)).toBeInTheDocument();
-    expect(within(notice).getByText(/Failed at stage “sandbox.start”/)).toBeInTheDocument();
-    expect(within(notice).getByText(/sandbox_manager:call-1/)).toBeInTheDocument();
-    expect(
-      within(notice).getByText(/never answered: sandbox_manager:call-2:sandbox.start/),
-    ).toBeInTheDocument();
-    expect(within(notice).getByText(/never reported: Sandbox Manager/)).toBeInTheDocument();
+    expect(within(notice).getByText(/Not all of it was measured/)).toBeInTheDocument();
+    expect(within(notice).getByText(/Failed at the stage “Sandbox start”/)).toBeInTheDocument();
+    expect(within(notice).getByText(/time limit in call-1/)).toBeInTheDocument();
+    expect(within(notice).getByText(/no times for Sandbox start \(call-2\)/)).toBeInTheDocument();
     const timeline = screen.getByRole('table', { name: 'Where the time went' });
     const wake = within(timeline).getByText('Sandbox Manager wake').closest('tr')!;
     expect(within(wake).getByText('Failed')).toBeInTheDocument();
     expect(within(wake).getByText('900 µs')).toHaveAttribute(
       'title',
-      expect.stringMatching(/a floor/),
+      expect.stringMatching(/at least this long/),
     );
   });
 
