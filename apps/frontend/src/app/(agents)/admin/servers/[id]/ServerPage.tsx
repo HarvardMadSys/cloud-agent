@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import toast from 'react-hot-toast';
 
 import { BackLink } from '@/components/ui/BackLink';
@@ -12,7 +12,8 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { TabStrip } from '@/components/ui/TabStrip';
 import type { HostSettingDefinition } from '@/lib/api/admin';
-import type { ComputeAllocation, ComputeOperation } from '@/lib/api/compute';
+import type { ComputeOperation } from '@/lib/api/compute';
+import { useLoadWhen } from '@/lib/onDemand';
 
 import { AdminPage } from '../../AdminPage';
 import { auditHref } from '../../audit/filters';
@@ -24,24 +25,24 @@ import { useRunnerPool, type RunnerPool } from '../../hosts/useRunnerPool';
 import { useServerInventory, type ServerInventory } from '../../hosts/useServerInventory';
 import { GroupOutline, Outlined } from '../../outlines';
 import { ReadNotice } from '../../ReadNotice';
-import { SERVERS_HREF, serverHref, type ServerTab } from '../../serverName';
+import {
+  hasSettings,
+  SERVER_TABS,
+  SERVERS_HREF,
+  serverHref,
+  type ServerTab,
+} from '../../serverName';
 import { AdminRequired } from '../../shared';
+import { DeferredValueTabs } from './DeferredValueTabs';
 import { HistoryTab } from './HistoryTab';
-import { LeaseTab } from './LeaseTab';
 import { NodeBar } from './NodeBar';
-import { isGroup, serverNodes, type OneServer } from './oneServer';
+import { hasLease, isGroup, serverNodes, type OneServer } from './oneServer';
 import { OverviewTab } from './OverviewTab';
 import { ServerDialogs, type ServerDialog } from './ServerDialogs';
 import { ServerHead } from './ServerHead';
-import { SettingsTab } from './SettingsTab';
+import { TabPanel } from './TabPanel';
+import { TABS_LABEL } from './tabs';
 import { useServer } from './useServer';
-
-/** Whether the server's lease can be changed, and so has a tab. */
-function hasLease(allocation: ComputeAllocation | null): boolean {
-  return Boolean(
-    allocation?.allowed_actions.some((action) => action === 'policy' || action === 'extend'),
-  );
-}
 
 export default function ServerPage({ id, tab }: { id: string; tab: ServerTab }) {
   const pool = useRunnerPool();
@@ -65,6 +66,7 @@ export default function ServerPage({ id, tab }: { id: string; tab: ServerTab }) 
   const drawn = useDrawn(
     answered && (!server?.allocation || inventory.operationsRead !== 'waiting'),
   );
+  const unsaved = useRef<string[]>([]);
   if (pool.denied || inventory.denied)
     return <AdminRequired message="Your access to the servers was revoked." />;
 
@@ -80,9 +82,16 @@ export default function ServerPage({ id, tab }: { id: string; tab: ServerTab }) 
           pool={pool}
           inventory={inventory}
           actions={actions}
+          unsaved={unsaved}
         />
       ) : (
-        <NoServerYet id={id} missing={missing} pool={pool} inventory={inventory} />
+        <NoServerYet
+          id={id}
+          missing={missing}
+          lost={unsaved.current}
+          pool={pool}
+          inventory={inventory}
+        />
       )}
     </AdminPage>
   );
@@ -113,11 +122,14 @@ function Unread({ pool, inventory }: { pool: RunnerPool; inventory: ServerInvent
 function NoServerYet({
   id,
   missing,
+  lost,
   pool,
   inventory,
 }: {
   id: string;
   missing: boolean;
+  /** What was entered on the page of the server and not saved. */
+  lost: string[];
   pool: RunnerPool;
   inventory: ServerInventory;
 }) {
@@ -136,6 +148,9 @@ function NoServerYet({
             Look for it in the audit log
           </Link>
         </EmptyState>
+      )}
+      {gone && lost.length > 0 && (
+        <p className="text-sm">Your unsaved changes were lost: {lost.join(', ')}.</p>
       )}
       <Outlined
         name="admin:server"
@@ -170,6 +185,7 @@ function FoundServer({
   pool,
   inventory,
   actions,
+  unsaved,
 }: {
   id: string;
   tab: ServerTab;
@@ -177,6 +193,7 @@ function FoundServer({
   pool: RunnerPool;
   inventory: ServerInventory;
   actions: HostActions;
+  unsaved: MutableRefObject<string[]>;
 }) {
   const router = useRouter();
   const [dialog, setDialog] = useState<ServerDialog>(null);
@@ -187,16 +204,21 @@ function FoundServer({
   useEffect(() => {
     if (address !== id) window.history.replaceState(null, '', serverHref(address, tab));
   }, [address, id, tab]);
-  const nodes = serverNodes(server, pool.hosts, pool.executionProfile);
+  const { hosts, executionProfile } = pool;
+  const nodes = useMemo(
+    () => serverNodes(server, hosts, executionProfile),
+    [server, hosts, executionProfile],
+  );
   // The machine picked here, else the one the address names by a host on it.
   const node =
     nodes.find((item) => item.name === picked) ??
     nodes.find((item) => item.members.some((member) => member.host === id)) ??
     nodes[0];
-  const lease = hasLease(allocation);
-  const tabs = (['overview', 'settings', 'lease', 'history'] as const).filter(
-    (item) => item !== 'lease' || lease,
-  );
+  const tabs = SERVER_TABS.filter((item) => item !== 'lease' || hasLease(allocation));
+  // From then on both stay, with what is entered on them.
+  const [opened, setOpened] = useState(hasSettings(tab));
+  if (hasSettings(tab) && !opened) setOpened(true);
+  useLoadWhen(true, DeferredValueTabs);
 
   /** Shows an operation this page has started, or that was asked for. */
   const follow = (operation: ComputeOperation) => {
@@ -232,7 +254,7 @@ function FoundServer({
       </div>
       <TabStrip
         kind="link"
-        label="Server sections"
+        label={TABS_LABEL}
         current={tab}
         items={tabs.map((value) => ({
           value,
@@ -253,29 +275,22 @@ function FoundServer({
           onShowOperation={(operation) => setDialog({ operation })}
         />
       </TabPanel>
-      <TabPanel shown={tab === 'settings'}>
-        {nodeBar}
-        <SettingsTab
+      {opened && (
+        <DeferredValueTabs
+          tab={tab}
           server={server}
           nodes={nodes}
           node={node}
+          onNode={setPicked}
+          nodeBar={nodeBar}
+          address={address}
           pool={pool}
           inventory={inventory}
-          actions={actions}
+          unsaved={unsaved}
+          onOperation={follow}
+          onShowOperation={(operation) => setDialog({ operation })}
         />
-      </TabPanel>
-      <TabPanel shown={tab === 'lease'}>
-        {allocation && lease ? (
-          <LeaseTab
-            allocation={allocation}
-            inventory={inventory}
-            onOperation={follow}
-            onShowOperation={(operation) => setDialog({ operation })}
-          />
-        ) : (
-          <EmptyState>This server has no lease.</EmptyState>
-        )}
-      </TabPanel>
+      )}
       {tab === 'history' && (
         <HistoryTab
           server={server}
@@ -305,14 +320,5 @@ function FoundServer({
         onGone={() => router.replace(SERVERS_HREF)}
       />
     </>
-  );
-}
-
-/** What is typed in a tab is kept while another is shown. */
-function TabPanel({ shown, children }: { shown: boolean; children: ReactNode }) {
-  return (
-    <div hidden={!shown} className="flex flex-col gap-6 [&[hidden]]:hidden">
-      {children}
-    </div>
   );
 }

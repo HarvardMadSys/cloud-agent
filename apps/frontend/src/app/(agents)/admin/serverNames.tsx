@@ -17,6 +17,7 @@ export function useServerNames(refreshKey = 0): Map<string, ServerName> {
   return useMemo(() => (data ? serverNames(data) : UNREAD), [data]);
 }
 
+/** The link to a server, by its whole name: on several lines where it has not the room. */
 export function HostName({
   host,
   server,
@@ -29,7 +30,7 @@ export function HostName({
   return (
     <Link
       href={serverHref(server?.allocationId ?? host)}
-      className={`block truncate hover:underline ${className}`}
+      className={`block hover:underline [overflow-wrap:anywhere] ${className}`}
       title={server ? `${server.name} · ${host}` : host}
     >
       {server?.name ?? host}

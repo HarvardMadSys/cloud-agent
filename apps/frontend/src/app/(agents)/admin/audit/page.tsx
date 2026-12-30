@@ -56,16 +56,19 @@ const merge = (previous: AuditPage, next: AuditPage): AuditPage => ({
 
 const NO_ENTRIES: AdminAuditLogEntry[] = [];
 
-/** "Memory", or "Memory on cedar" for one server's own value. Its key where it has no name. */
+/** "Memory", or "Memory on cedar" for one of a server. Its key where it has no name. */
 function settingName(
-  { document, key, host }: SettingPlace,
+  { document, key, host, allocation_id: allocation }: SettingPlace,
   definitions: NamedSetting[],
   servers: ReadonlyMap<string, ServerName>,
 ): string {
-  // One server's own value is of a setting that every server has.
-  const among = document === 'server' ? 'servers' : document;
-  const named = definitions.find((one) => one.document === among && one.key === key);
-  return `${named?.label ?? key}${host ? ` on ${servers.get(host)?.name ?? host}` : ''}`;
+  const among = (where: string) =>
+    definitions.find((one) => one.document === where && one.key === key);
+  // One server's own value may be of a setting that every server has.
+  const named = among(document) ?? (document === 'server' ? among('servers') : undefined);
+  const ofLease = [...servers.values()].find((one) => one.allocationId === allocation);
+  const server = (host ? servers.get(host) : ofLease)?.name ?? host ?? allocation;
+  return `${named?.label ?? key}${server ? ` on ${server}` : ''}`;
 }
 
 const openEntry = ({ entry }: AuditFilters) => (entry === null ? null : String(entry));

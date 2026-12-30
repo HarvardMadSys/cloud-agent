@@ -1,4 +1,4 @@
-import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
+import { PHONE_LINE, WHOLE_IN_NARROW } from '@/components/features/admin/list/listFolds';
 import { RowLine, RowName, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { RowMenu } from '@/components/ui/RowMenu';
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
@@ -82,7 +82,7 @@ export function sandboxColumns({
           <RowName href={adminSandboxHref(row.sandbox.id)}>
             <TaskTitle title={row.sandbox.title} />
           </RowName>
-          <RowLine className="truncate">
+          <RowLine className={WHOLE_IN_NARROW}>
             <UntitledId title={row.sandbox.title} id={row.sandbox.origin_thread_id} />
             <span title={workplaceTitle(row.sandbox)}>
               {row.sandbox.repo ?? workplaceName(row.sandbox)}
@@ -103,16 +103,16 @@ export function sandboxColumns({
       key: 'owner',
       label: 'Owner',
       folds: 'phone',
-      width: 'w-[16%] list-narrow:w-[17%]',
+      width: 'w-[16%] list-narrow:w-[19%]',
       sorts: true,
       bones: ['w-24'],
-      cell: ({ sandbox }) => <AccountName id={sandbox.user_id} />,
+      cell: ({ sandbox }) => <AccountName id={sandbox.user_id} wraps />,
     },
     {
       key: 'host',
       label: 'Server',
       folds: 'phone',
-      width: 'w-[8%] list-narrow:w-[11%]',
+      width: 'w-[15%] list-narrow:w-[14%]',
       sorts: true,
       cell: (row) => (
         <>
@@ -125,7 +125,7 @@ export function sandboxColumns({
       key: 'activity',
       label: 'State',
       folds: 'phone',
-      width: 'w-[17%] list-narrow:w-[20%]',
+      width: 'w-[9.25rem] list-narrow:w-[20%]',
       sorts: true,
       bones: ['w-24'],
       cell: state,
@@ -134,7 +134,7 @@ export function sandboxColumns({
       key: 'cpu',
       label: 'CPU',
       folds: 'narrow',
-      width: 'w-[15%]',
+      width: 'w-[7.5rem]',
       sorts: true,
       bones: ['w-24'],
       cell: (row) => <UsageCell observation={row} of="cpu" />,
@@ -143,7 +143,7 @@ export function sandboxColumns({
       key: 'memory',
       label: 'Memory',
       folds: 'phone',
-      width: 'w-[15%] list-narrow:w-[16%]',
+      width: 'w-[7.5rem] list-narrow:w-[min(5.75rem,15cqi)]',
       sorts: true,
       bones: ['w-24'],
       cell: (row) => <UsageCell observation={row} of="memory" />,
