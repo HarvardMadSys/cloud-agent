@@ -31,7 +31,6 @@ from cloud_agent_host.kept_logins import (
     read_kept_login,
     sync_kept_login,
     take_kept_login,
-    take_new_sign_in,
 )
 from cloud_agent_host.resident_launch_config import resident_launch
 from cloud_agent_host.session_lifecycle import SessionBusy
@@ -40,6 +39,8 @@ from cloud_agent_host.subscription_sign_in import (
     SubscriptionSignInRequired,
     require_signed_in,
 )
+from cloud_agent_host.supervisor import member_sign_ins
+from cloud_agent_host.supervisor.member_sign_ins import take_new_sign_in
 from cloud_agent_host.turn.shared_live_attempt import _SharedLiveAttempt
 from cloud_agent_shared.contract.manager_start import SharedResidentLaunchConfig
 from cloud_agent_shared.kept_logins import (
@@ -811,12 +812,12 @@ def _launch(**changes: Any) -> ResidentLaunch:
 def test_the_supervisor_copies_a_leased_members_login_only_between_turns(monkeypatch) -> None:
     steps: list[tuple[str, dict[str, Any]]] = []
     monkeypatch.setattr(
-        host_kept,
+        member_sign_ins,
         "take_kept_login",
         lambda manager, spec, **who: steps.append(("read", {"spec": spec, **who})),
     )
     monkeypatch.setattr(
-        host_kept, "mark_kept_login", lambda manager, spec, **who: steps.append(("mark", who))
+        member_sign_ins, "mark_kept_login", lambda manager, spec, **who: steps.append(("mark", who))
     )
     member = SimpleNamespace(current_turn=None, transport=SimpleNamespace(launch=_launch()))
     sessions = _sessions(member)

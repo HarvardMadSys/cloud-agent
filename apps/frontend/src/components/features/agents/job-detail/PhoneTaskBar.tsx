@@ -6,13 +6,16 @@ import { DialogFrame } from '@/components/ui/DialogFrame';
 import { IconButton } from '@/components/ui/IconButton';
 import { MoreIcon } from '@/components/ui/icons';
 import { PartWaiting } from '@/components/ui/PartWaiting';
+import { Spinner } from '@/components/ui/Spinner';
 import { useAfterClose } from '@/components/ui/useAfterClose';
+import { useNetworkWatch } from '@/lib/api/serverReach';
 import { onDemand } from '@/lib/onDemand';
 import type { Translator } from '@/lib/i18n/translate';
 import { whenIdle } from '@/lib/whenIdle';
 import { RenameTaskDialog } from '../conversation/RenameTaskDialog';
 import { useTaskActions } from '../conversation/useTaskActions';
 import { BarContent, PhoneBar, type BarBack } from '../phoneBar';
+import { useConnectionText } from '../ReconnectingNotice';
 import { partName } from '../workspace/partNames';
 import { VIEW_LABELS } from './HeaderControls';
 import { NEXT_TURN, type JobDetailHeaderProps } from './JobDetailHeader';
@@ -124,6 +127,8 @@ export function PhoneTaskBar({ onRename, ...header }: JobDetailHeaderProps) {
   const turn = header.sending ? NEXT_TURN : job;
   const run = header.sending ? 'queued' : header.run;
   const seenAt = useFirstSeen(turn.id);
+  useNetworkWatch();
+  const lost = useConnectionText();
   const status = <RunLine {...{ job, turn, run, seenAt }} />;
   return (
     <>
@@ -133,7 +138,12 @@ export function PhoneTaskBar({ onRename, ...header }: JobDetailHeaderProps) {
           titleId={part?.id}
           title={part ? part.name : title}
           line={
-            part ? (
+            lost ? (
+              <span data-connection-lost="" className="flex min-w-0 items-center gap-1">
+                <Spinner className="text-muted" />
+                {lost}
+              </span>
+            ) : part ? (
               <>
                 <RunMark run={run} />
                 <span className="truncate">{title}</span>

@@ -2,7 +2,7 @@
 
 The colours, shadows, durations, spacing tokens and typefaces of the web app are in this folder. To
 change how the app looks, change it here. `tests/oneHome.test.ts` refuses a colour written
-elsewhere, apart from drawings and greys.
+elsewhere, greys included, apart from drawings.
 
 | To change                                                                                           | Edit                                                                                    |
 | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |

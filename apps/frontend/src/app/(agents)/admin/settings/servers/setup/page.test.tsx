@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { agentApiBase } from '@/config/env';
 import { listAdminAuditLog, type AdminAuditLogEntry } from '@/lib/api/admin';
 import * as api from '@/lib/api/compute';
 import type {
@@ -21,10 +22,11 @@ import { computeProviders } from '../../../reads/servers';
 import ServerSetupPage from './page';
 
 const toast = vi.hoisted(() => ({ success: vi.fn() }));
+const signedIn = vi.hoisted(() => ({ id: 'grace' }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
 vi.mock('@/components/providers/AuthProvider', async (original) => ({
   ...(await original<typeof import('@/components/providers/AuthProvider')>()),
-  useSignedInAccount: () => 'grace',
+  useSignedInAccount: () => signedIn.id,
 }));
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
@@ -122,6 +124,7 @@ const prepared = { profiles: ['a', 'b'].map((id) => ({ id, label: id })) };
 
 beforeEach(() => {
   sessionStorage.clear();
+  signedIn.id = 'grace';
   emptyAdminAnswers();
   window.history.replaceState(null, '', '/admin/settings/servers/setup');
   answer();
@@ -416,6 +419,36 @@ describe('Server setup', () => {
     expect(await screen.findByRole('button', { name: 'Prepare' })).toBeVisible();
   });
 
+  it('shows nobody else what an administrator typed for a run that was lost', async () => {
+    vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(new Error('Timed out.'));
+    await open();
+    fill();
+    send();
+    await screen.findByRole('alert');
+    cleanup();
+
+    signedIn.id = 'ada';
+    await open();
+    expect(screen.getByText('Not prepared')).toBeVisible();
+    expect(screen.getByLabelText('SSH address')).toHaveValue('');
+    expect(screen.getByLabelText('SSH user')).toHaveValue('');
+    cleanup();
+
+    signedIn.id = 'grace';
+    await open('Try again');
+    expect(screen.getByLabelText('SSH user')).toHaveValue('operator');
+  });
+
+  it('drops a run that was kept without the account that typed it', async () => {
+    sessionStorage.setItem(
+      `cloud-agent:automatic-server-setup:${agentApiBase}`,
+      JSON.stringify({ deployment_sha: RELEASE, request_id: 'lost', parameters }),
+    );
+    await open();
+    expect(screen.getByLabelText('SSH address')).toHaveValue('');
+    expect(sessionStorage).toHaveLength(0);
+  });
+
   const unfinished = {
     ...available,
     defaults: parameters,
@@ -513,6 +546,28 @@ describe('Server setup', () => {
         'control-key',
       );
       expect(sent()).toHaveLength(1);
+    });
+
+    it('keeps and sends nothing once the page has gone while the key was checked', async () => {
+      let release = () => {};
+      const released = new Promise<void>((resolve) => (release = resolve));
+      const check = vi.mocked(api.validateComputeConnection).getMockImplementation()!;
+      vi.mocked(api.validateComputeConnection).mockImplementation(async (...asked) => {
+        await released;
+        return check(...asked);
+      });
+      await open();
+      fill();
+      fireEvent.change(field(), { target: { value: LINE } });
+      send();
+      await waitFor(() => expect(api.validateComputeConnection).toHaveBeenCalled());
+
+      cleanup();
+      await act(async () => release());
+      await waitFor(() => expect(kept.status).toBe('verified'));
+      await act(async () => {});
+      expect(sent()).toHaveLength(0);
+      expect(sessionStorage).toHaveLength(0);
     });
 
     it('prepares nothing while they are for another machine', async () => {

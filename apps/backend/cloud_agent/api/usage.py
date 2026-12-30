@@ -10,7 +10,8 @@ from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.domain.attempt_totals import sum_tokens
-from cloud_agent.usage.turn_report import JobUsageResponse, usage_source
+from cloud_agent.schemas.usage import JobUsageResponse
+from cloud_agent.usage.turn_report import usage_source
 from cloud_agent_shared import log_context
 
 if TYPE_CHECKING:

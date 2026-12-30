@@ -13,7 +13,6 @@ from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
 from tests.support.usage import FakeUsageSums, reported_run
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import context
 from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.context.context_insights import (
@@ -21,6 +20,7 @@ from cloud_agent.context.context_insights import (
     InsightsFilters,
     context_cursor_scope,
 )
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.cursors import encode_cursor
 from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
 

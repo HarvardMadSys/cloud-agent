@@ -16,7 +16,7 @@ from cloud_agent_host.bounded_output import (
     protocol_lines,
     text_chunks,
 )
-from cloud_agent_host.container import chat_sandbox_writers as writers
+from cloud_agent_host.container import chat_sandbox_writers as writers, member_preparation
 from cloud_agent_host.container.chat_sandbox_exec import spawn_target
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
@@ -40,15 +40,14 @@ from cloud_agent_host.container.sandbox import (
     SandboxError,
     SandboxProcess,
 )
-from cloud_agent_host.member_setup import member_preparation
 
 if TYPE_CHECKING:
     import builtins
     import threading
     from collections.abc import Callable, Iterator
 
+    from cloud_agent_host.container.member_preparation import MemberPreparation
     from cloud_agent_host.container.sandbox_commands import SandboxCommands
-    from cloud_agent_host.member_setup.member_preparation import MemberPreparation
 
 
 MEMBER_REAPER_TARGET = "/usr/local/bin/member-process-reaper"

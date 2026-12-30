@@ -14,13 +14,13 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.owners import SESSIONS, account_record
 from tests.support.services import use_services
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import environments
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.application import chat_workspace
 from cloud_agent.application.chat_workspace import ChatWorkspace
 from cloud_agent.application.workspace_repositories import every_repository
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.environments.environments import EnvironmentAccessRevoked, EnvironmentNotFound
 from cloud_agent.schemas.environments import EnvironmentTeamView, described
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentScripts

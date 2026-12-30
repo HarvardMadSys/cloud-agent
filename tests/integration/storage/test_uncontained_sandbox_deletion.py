@@ -37,10 +37,10 @@ from cloud_agent.domain.sandbox_deletion import NEVER_CREATED_QUIET_SECONDS
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.storage._sql.hosts import HOST_RETAINED_GROUP
 from cloud_agent.workers import sandbox_deletion
-from cloud_agent_host.archive.sandbox_deletion_backup import SandboxDeletionBackupService
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec, RetainedChatLost
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+from cloud_agent_host.supervisor.sandbox_deletion_backup import SandboxDeletionBackupService
 from cloud_agent_shared.sandbox_restore import (
     CHECKPOINT_INVALID_RELEASE_REASON,
     INVALID_REPORTS_OF_ONE_HOST,

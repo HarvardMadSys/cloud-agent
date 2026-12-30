@@ -336,6 +336,29 @@ describe('the page of a sandbox', () => {
     expect(screen.getByRole('region', { name: 'Now' })).toHaveTextContent('0.25 of 2 cores');
   });
 
+  it('waits for readings that take longer than 30 seconds, and shows them', async () => {
+    fakePollTimers();
+    serve({ state: 'running' });
+    await open();
+    vi.mocked(getAdminSandbox).mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40_000));
+      return {
+        ...adminSandboxDetail('sandbox/one'),
+        sandbox: sandbox({ state: 'running', resource_usage: usage() }),
+        observed_at: '2026-10-10T10:00:30Z',
+      };
+    });
+    // The page draws only between two steps.
+    const later = async (seconds: number) => {
+      for (let left = seconds; left > 0; left -= 5)
+        await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    };
+    await later(65);
+    expect(getAdminSandbox).toHaveBeenCalledTimes(2);
+    await later(10);
+    expect(screen.getByRole('region', { name: 'Now' })).toHaveTextContent('0.25 of 2 cores');
+  });
+
   it('keeps its history and facts when only the readings cannot be read', async () => {
     serve({ state: 'running' });
     vi.mocked(getAdminSandbox).mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));

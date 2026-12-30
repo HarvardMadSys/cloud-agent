@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
-from cloud_agent.skills.models import (
+from cloud_agent.domain.skills import (
     SkillConflict,
     SkillError,
     skill_max_library,

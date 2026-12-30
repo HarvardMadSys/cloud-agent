@@ -49,6 +49,7 @@ from cloud_agent_host.supervisor.shared_session_state import (
     SharedSessionDescriptor,
     SharedSessionState,
 )
+from cloud_agent_host.supervisor.turn_leases import TurnLeases
 from cloud_agent_host.supervisor.workspace_copy import WorkspaceCopies
 from cloud_agent_host.supervisor.workspace_history import WorkspaceHistory
 from cloud_agent_host.supervisor.workspace_references import WorkspaceReferences
@@ -141,6 +142,7 @@ class SharedChatSessionSupervisor:
         self._history = WorkspaceHistory(self._state, lifecycle=self._lifecycle)
         self.sign_in_wait = partial(sign_in_wait, self._state)
         self.on_sign_in_end = partial(on_sign_in_end, self._state)
+        self.turn_leases = TurnLeases(self._state)
         self._bind_public_calls()
 
     def _bind_public_calls(self) -> None:

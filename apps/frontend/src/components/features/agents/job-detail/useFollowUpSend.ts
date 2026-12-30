@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import toast from 'react-hot-toast';
 import type { ThreadMessageRequest } from '@/lib/api/pendingMessages';
+import { TakenBack } from '@/lib/api/serverReach';
 import type { Translator } from '@/lib/i18n/translate';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { APIError } from '@/lib/utils/errors';
@@ -69,7 +70,7 @@ export function useFollowUpSend({
   isArchived: boolean;
   scroll: { followLatest: () => void };
 }) {
-  const { inherited, settings, attachments, mcp, ssh } = followUp;
+  const { inherited, settings, attachments, mcp, ssh, followUpBox } = followUp;
   const { choice, effort } = settings;
   const { chosenSkills, setChosenSkills, selectedSkills, setGoalHint } = followUp;
   const { action, submitting } = followUp;
@@ -149,7 +150,7 @@ export function useFollowUpSend({
     setChosenSkills((picked) => picked ?? kept);
   }
 
-  const { send, sendOwn } = useMessageSend<Exclude<FollowUpSubmission, 'draft'>>({
+  const { send, sendOwn, waiting } = useMessageSend<Exclude<FollowUpSubmission, 'draft'>>({
     action,
     threadId,
     queue,
@@ -182,7 +183,11 @@ export function useFollowUpSend({
       }
       // An earlier send that had arrived is shown where it waits or runs.
       const moved = name !== 'draft' && codeOf(cause) === 'conversation_changed';
-      if (moved || codeOf(cause) === 'message_already_arrived') void queue.refresh();
+      const arrived = codeOf(cause) === 'message_already_arrived';
+      // One taken back may have arrived too, with only its answer lost.
+      const takenBack = cause instanceof TakenBack;
+      if (moved || arrived || takenBack) void queue.refresh();
+      if (takenBack) followUpBox.current?.focus();
     },
   });
 
@@ -246,9 +251,12 @@ export function useFollowUpSend({
     blocked,
   });
 
+  const { shown } = outgoing;
   return {
     queue,
-    outgoing,
+    outgoing: useMemo(() => shown && { ...shown, waiting }, [shown, waiting]),
+    /** The message that waits for the server, where it is still in the box. */
+    waiting: shown ? null : waiting,
     canWatchPr,
     watchPr,
     resume: recovery('resume', t('outcome.resumePrompt'), resumeBlocker(recoveryInputs)),

@@ -144,10 +144,14 @@ export async function removeAgentRunnerHost(
   return requestJson(path, { method: 'POST' });
 }
 
-/** Every field is sent, null where it does not apply. */
-export type AdminAuditLogEntry = Omit<Required<ApiSchemas['AdminAuditLogEntry']>, 'actor_token'> & {
-  actor_token: Required<ApiSchemas['AuditActorToken']> | null;
-};
+/** Every field is sent, null where it does not apply; an earlier back end leaves out `changes`. */
+export type AdminAuditLogEntry = Omit<
+  Required<ApiSchemas['AdminAuditLogEntry']>,
+  'actor_token' | 'changes'
+> &
+  Pick<ApiSchemas['AdminAuditLogEntry'], 'changes'> & {
+    actor_token: Required<ApiSchemas['AuditActorToken']> | null;
+  };
 
 /** Null for an action this release does not know. */
 export type AdminAuditCategory = NonNullable<AdminAuditLogEntry['category']>;

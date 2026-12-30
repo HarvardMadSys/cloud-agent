@@ -17,6 +17,7 @@ import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { keepAnnouncementDraft, readAnnouncementDraft } from '@/lib/announcementDraft';
 import { endSession, getSessionUser } from '@/lib/api/session';
 import { AUTH_EXPIRED_EVENT, fetchWithAuth, pinAccount } from '@/lib/api/client';
+import { keepSetupDraft, readSetupDraft } from '@/lib/serverSetupDraft';
 import { APIError } from '@/lib/utils/errors';
 import { AuthProvider, hasAgentPermission, RETRY_TIMEOUT_MS, useAuth } from './AuthProvider';
 import { held } from '@/test/heldRequest';
@@ -269,13 +270,14 @@ it('clears only the signing-out user’s unsent side and composer drafts', async
   sessionStorage.clear();
 });
 
-it('clears the side and announcement drafts of an account whose session expired, and keeps its composer draft', async () => {
+it('clears the side and announcement drafts of an account whose session expired, and keeps what it may still send', async () => {
   getMe.mockResolvedValue({ id: 'draft-owner' });
   const side = sideChatKeys('draft-owner', 'main', 'side-chat-1').draft;
   sessionStorage.setItem(side, 'private draft');
   keepAnnouncementDraft('draft-owner', { subject: 'private draft' });
   const composer = composerDraftStorageKey('draft-owner', 'new-task');
   localStorage.setItem(composer, 'private draft');
+  keepSetupDraft('draft-owner', { slots: 2 });
   render(
     <Providers siteConfig={NEUTRAL_SITE_CONFIG}>
       <Consumer />
@@ -289,7 +291,9 @@ it('clears the side and announcement drafts of an account whose session expired,
   expect(sessionStorage.getItem(side)).toBeNull();
   expect(readAnnouncementDraft('draft-owner')).toBeNull();
   expect(localStorage.getItem(composer)).toBe('private draft');
+  expect(readSetupDraft('draft-owner')).toEqual({ slots: 2 });
   localStorage.removeItem(composer);
+  sessionStorage.clear();
 });
 
 describe('what a tab holds of an account that signs out in another', () => {

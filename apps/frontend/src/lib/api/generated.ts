@@ -223,6 +223,23 @@ export interface ApiSchemas {
     tool_timing_exact?: boolean;
     whole: boolean;
   };
+  /** Who acted, as a recorded row and the present state of the account tell it. */
+  AdminAuditActor: {
+    /** The acting account, for ``admin`` and ``user`` actors. */
+    actor_account_id?: string | null;
+    /** The acting account has since been deleted. */
+    actor_deleted?: boolean;
+    /** The acting account has since been erased; ``actor_deleted`` is then true too. */
+    actor_erased?: boolean;
+    /** ``admin:<account id>``, ``token:<token id>``, ``admin-token`` ... */
+    actor_id?: string | null;
+    /** The acting account's name when the row was written. */
+    actor_label?: string | null;
+    /** The named admin token that acted, for ``named_token`` actors. */
+    actor_token?: ApiSchemas['AuditActorToken'] | null;
+    /** ``break_glass`` is access belonging to no account, such as ADMIN_TOKEN. */
+    actor_type: 'admin' | 'named_token' | 'break_glass' | 'service' | 'system' | 'user' | 'anonymous';
+  };
   /** One recorded action, as the Audit log page shows it. */
   AdminAuditLogEntry: {
     /** Dotted action name, e.g. ``agent.runner_host.drain``. */
@@ -245,6 +262,8 @@ export interface ApiSchemas {
     admin_ip: string;
     /** The Audit log filter this action falls under, or null for none. */
     category?: 'accounts' | 'settings' | 'servers' | 'sandboxes' | 'measurements' | 'sensitive_access' | 'access_control' | 'admin_access' | null;
+    /** What ``details`` say was changed, whichever release wrote them. */
+    changes?: ApiSchemas['AuditedChange'][];
     created_at: string;
     details?: Record<string, unknown> | null;
     id: number;
@@ -2141,6 +2160,16 @@ export interface ApiSchemas {
     count: number;
     latest_at?: string | null;
   };
+  /** A field that a recorded action changed. */
+  AuditedChange: {
+    /** A row of an earlier release may not say it. */
+    has_previous: boolean;
+    key: string;
+    previous: unknown;
+    /** Then the values say only whether there was one. */
+    secret: boolean;
+    value: unknown;
+  };
   /** Whether this deployment offers sign-up, and its sign-in provider. Public; no secret. */
   AuthConfigResponse: {
     sign_in_provider?: ApiSchemas['SignInProviderOffer'] | null;
@@ -2874,30 +2903,17 @@ export interface ApiSchemas {
     settings: ApiSchemas['ChangedSetting'][];
     type: 'configuration_changed';
   };
-  /** Saves of the configuration, newest first. */
+  /** Changes of the configuration, newest first. */
   ConfigurationHistoryResponse: {
-    /** Pass it as before for the saves that follow. Absent at the end. */
+    changes: ApiSchemas['SettingChange'][];
+    /** Pass it as before for the changes that follow. null at the end. */
     next_before?: number | null;
-    saves: ApiSchemas['ConfigurationSave'][];
   };
   /** What administrators can configure, in the order the admin pages show it, and its values. */
   ConfigurationResponse: {
     /** All but server: one server's values are in the answer of the pool. */
     documents: Partial<Record<'application' | 'servers' | 'server' | 'sandbox-archive', ApiSchemas['DocumentState']>>;
     pages: ApiSchemas['SettingsPageView'][];
-  };
-  /** One save of one document, from the audit trail. */
-  ConfigurationSave: {
-    at: string;
-    by: string;
-    changes: ApiSchemas['RecordedSetting'][];
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive';
-    /** The server, for the document server. */
-    host?: string | null;
-    id: number;
-    note?: string | null;
-    /** A number missing between two saves is one whose record was lost. */
-    revision?: number | null;
   };
   /** The state of an authorization whose connect answer did not arrive. */
   ConnectOutcomeRequest: {
@@ -5274,17 +5290,6 @@ export interface ApiSchemas {
     turns_profiled: number;
     turns_truncated: number;
   };
-  /** What one save made of one setting. */
-  RecordedSetting: {
-    /** Why previous cannot be saved again. Absent when it can. */
-    final?: string | null;
-    key: string;
-    /** null on one server without a value of its own, or where final says so. */
-    previous: string | number | boolean | null;
-    /** Then the values say only whether it was set. */
-    secret: boolean;
-    value: string | number | boolean | null;
-  };
   /** One category's recorded content, estimated in tokens. */
   RecordedShare: {
     key: 'turn_prompts' | 'platform_context' | 'user_messages' | 'assistant' | 'reasoning' | 'tool_calls' | 'tool_results' | 'compaction_summary' | 'injected' | 'skills';
@@ -5804,6 +5809,33 @@ export interface ApiSchemas {
   SetTeamMemberRoleRequest: {
     expected_revision: number;
     role: 'admin' | 'member';
+  };
+  /** A value that one setting got, and who gave it, from the audit trail. */
+  SettingChange: {
+    at?: string | null;
+    by?: ApiSchemas['AdminAuditActor'] | null;
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive';
+    /** Why previous cannot be saved again. Absent when it can. */
+    final?: string | null;
+    /** The server, for the document server. */
+    host?: string | null;
+    /** Of the record, which all changes of a save share. */
+    id?: number | null;
+    /** Whether it is the value now. Only the history of one setting says so. */
+    in_use?: boolean | null;
+    key: string;
+    note?: string | null;
+    /** save has a record, which says who and when. In the history of one setting, two values may have none. earlier was there before the first record: it was saved before changes were recorded, or came from the environment. unrecorded is in use although the last record says another value: its record was lost, or it came with an update or from the site files. */
+    origin?: 'save' | 'earlier' | 'unrecorded';
+    /** null is the default, on one server the value for every server, or a value that was not recorded, as final says. */
+    previous: string | number | boolean | null;
+    /** Of the document after the save. A record of an earlier release has none. */
+    revision?: number | null;
+    /** Then the values say only whether it was set: false and true is set, true and true replaced, true and false removed. */
+    secret: boolean;
+    value: string | number | boolean | null;
+    /** Why value cannot be saved again. null when it can. */
+    value_final?: string | null;
   };
   /** One text a setting takes, and its name on the admin pages. */
   SettingChoice: {

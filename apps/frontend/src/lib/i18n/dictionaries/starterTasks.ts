@@ -17,7 +17,7 @@ export const starterTasksEn = english({
     'Make up monthly sales for one year and save them as sales.csv. Draw them as a line chart in sales.png, and tell me what stands out.',
   'starterTasks.script.title': 'Find duplicate files',
   'starterTasks.script.task':
-    'Write a Python script that finds duplicate files in a folder. Try it on a few sample files, and show me what it prints.',
+    'Write a Python script that finds duplicate files in a folder. Try it on a few small text files, and show me what it prints.',
   'starterTasks.explain.title': 'Explain this project',
   'starterTasks.explain.task':
     'Explain what this project does, how the code is organized and where to start reading. Do not change any files.',

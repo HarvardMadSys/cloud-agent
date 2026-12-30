@@ -19,11 +19,12 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from cloud_agent_host import native_memories, retained_workspace, sandbox_incidents, ssh_access
+from cloud_agent_host.container import member_preparation
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatFailStopped
 from cloud_agent_host.driver_errors import DriverError
 from cloud_agent_host.guest_json import load_guest_json
-from cloud_agent_host.member_setup import member_preparation, other_plugins
+from cloud_agent_host.member_setup import other_plugins
 from cloud_agent_host.member_setup.plugins import member_installer
 from cloud_agent_host.network.guest_network_check import GuestNetworkCheckMixin
 from cloud_agent_host.observe import guest_observer

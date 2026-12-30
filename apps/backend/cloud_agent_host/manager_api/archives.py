@@ -9,7 +9,6 @@ from fastapi import HTTPException
 from cloud_agent_host.archive.archive_failure_diagnostics import archive_failure_http_detail
 from cloud_agent_host.archive.sandbox_archive_presigned import SignedArchiveRequest
 from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace, disk_was_full
-from cloud_agent_host.archive.sandbox_deletion_backup import ArchiveIdentity
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.manager_api.context import shared_spec
@@ -23,6 +22,7 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
     SharedInitialArchiveStatusRequest,
 )
 from cloud_agent_host.manager_api.routing import route
+from cloud_agent_host.supervisor.sandbox_deletion_backup import ArchiveIdentity
 from cloud_agent_host.workspace_git import COMMIT_SHA
 
 if TYPE_CHECKING:

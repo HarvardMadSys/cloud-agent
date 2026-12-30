@@ -78,8 +78,8 @@ export function ChangedList({
           title={row.path}
           className={`ui-focus-ring flex min-h-10 w-full items-center gap-2 rounded-md py-2 pl-2 pr-2 text-left text-[13px] ${
             selected === row.path
-              ? 'bg-gray-200/60 dark:bg-white/10 text-gray-900 dark:text-gray-50'
-              : 'text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/10'
+              ? 'bg-border/80 text-foreground'
+              : 'text-foreground hover:bg-surface-hover'
           }`}
         >
           <FileGlyph name={basename(row.path)} />

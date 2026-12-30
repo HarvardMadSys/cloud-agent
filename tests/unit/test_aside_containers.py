@@ -23,10 +23,6 @@ from cloud_agent.application.superseded_removal import discard_container
 from cloud_agent.providers.compute.keep_scripts import _LIST_ASIDE, _PUT_BACK, _SET_ASIDE, KEPT
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.archive.aside_containers import DEFAULT_ASIDE_DIR
-from cloud_agent_host.archive.sandbox_deletion_backup import (
-    ArchiveIdentity,
-    SandboxDeletionBackupService,
-)
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_GENERATION_LABEL,
@@ -34,8 +30,12 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_THREAD_LABEL,
 )
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.sandbox_manager import create_app
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+from cloud_agent_host.supervisor.sandbox_deletion_backup import (
+    ArchiveIdentity,
+    SandboxDeletionBackupService,
+)
 
 IDENTITY = ArchiveIdentity("thread-origin", "delete-1", 2, "container-1", "")
 COMPOSE = Path(__file__).parents[2] / "deploy/host/docker-compose.sandbox.yml"

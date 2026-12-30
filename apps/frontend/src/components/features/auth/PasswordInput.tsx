@@ -52,7 +52,7 @@ export const PasswordInput = forwardRef<
       />
       <button
         type="button"
-        className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-muted transition-colors hover:text-gray-700 dark:hover:text-gray-200 focus:outline-none focus-visible:text-gray-900 dark:focus-visible:text-gray-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
+        className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-muted transition-colors hover:text-secondary focus:outline-none focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
         aria-label={toggleLabel}
         title={toggleLabel}
         aria-controls={id}
@@ -93,9 +93,7 @@ export function PasswordRules({ value, hint }: { value: string; hint: string }):
           >
             <span
               className={`flex h-3.5 w-3.5 items-center justify-center rounded-full ${
-                rule.met
-                  ? 'bg-status-success text-surface'
-                  : 'border border-gray-300 dark:border-gray-600'
+                rule.met ? 'bg-status-success text-surface' : 'border border-border-strong'
               }`}
             >
               {rule.met ? <TickIcon size={10} /> : null}

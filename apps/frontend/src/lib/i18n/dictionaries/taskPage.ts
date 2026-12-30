@@ -67,6 +67,10 @@ export const taskPageEn = english({
   'transcript.noOutputBeforeStop': 'No output was recorded before the call stopped.',
   'transcript.waitingResult': 'Still running.',
   'transcript.sending': 'Sending…',
+  'transcript.waitsForConnection': 'Waiting for connection',
+  'transcript.takeBack': 'Edit',
+  'transcript.leftUnsent': 'Not sent. The message is saved as a draft.',
+  'transcript.leftWithoutFiles': 'Not sent. The message is saved as a draft, without its files.',
   'transcript.alreadyArrived': 'This message had already arrived. Send again to run it once more.',
   'transcript.alreadyArrivedOn':
     'This message had already arrived and runs on {setup}. Send again to run it once more.',

@@ -308,7 +308,7 @@ code:
 
 - **Documented commands**, in operator guides and deploy scripts:
   `uvicorn cloud_agent.app:create_app`; `python -m` with
-  `cloud_agent.accounts.bootstrap_admin`, `cloud_agent.accounts.import_accounts`,
+  `cloud_agent.deployment.bootstrap_admin`, `cloud_agent.deployment.import_accounts`,
   `cloud_agent.deployment.deploy_readiness`, `deployment_keys`, `host_fence`
   and `identity_namespace`; `cloud_agent_host.runner` and `candidate_check`;
   and `cloud_agent.storage.dsn`, which `migrations/env.py` and the release
