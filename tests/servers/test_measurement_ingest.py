@@ -1,4 +1,4 @@
-"""What the control plane stores from a producer, and what it refuses."""
+"""What the control plane stores of an operation that it measured, and what it refuses."""
 
 from __future__ import annotations
 
@@ -7,100 +7,9 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
-import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
-from tests.support.fake_storage import (
-    FakeStorage,
-)
-from tests.support.jobs import (
-    _build_app,
-    _create_job,
-)
 
 from cloud_agent.measurement import measurement_ingest
 from cloud_agent.measurement.measurement_ingest import MeasurementRejected
-from cloud_agent.tokens import mint_worker_token
-
-
-class _MeasurementStore:
-    """An in-memory stand-in for the measurement capability."""
-
-    def __init__(self) -> None:
-        self.rows: list[dict[str, Any]] = []
-        self.runs: list[dict[str, Any]] = []
-        self.force: str | None = None
-
-    async def record_operation_measurement(self, *, measurement: Any, run: Any = None) -> str:
-        """Store one row unless a test forced a refusal."""
-        if self.force is not None:
-            return self.force
-        existing = next(
-            (row for row in self.rows if row["measurement_id"] == measurement["measurement_id"]),
-            None,
-        )
-        if existing is not None:
-            if existing["payload_hash"] == measurement["payload_hash"]:
-                return "duplicate"
-            return "conflict"
-        if run is not None:
-            self.runs.append(run)
-        self.rows.append(dict(measurement))
-        return "stored"
-
-
-@pytest.fixture(autouse=True)
-def _deployment_secrets(monkeypatch):
-    """The signing secrets and the one entitled repository, as the route tests use."""
-    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "api-test-secret")
-    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "session-test-secret-32-bytes-minimum!")
-    monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "owner/name,o/n,private/repo")
-
-
-class _MeasuringStorage(FakeStorage):
-    """The agent-jobs fake, plus the measurement capability."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.measurements = _MeasurementStore()
-        #: Attempts this job is known to have run, by id. A token names one;
-        #: only this decides whether it exists and with which generation.
-        self.attempts: dict[int, dict[str, Any]] = {
-            1: {
-                "attempt_id": 1,
-                "job_id": "",
-                "attempt_no": 1,
-                "lease_generation": 1,
-                "host_id": "host-e2e",
-                "status": "running",
-                "thread_sandbox": {"sandbox_id": "asbx_e2e", "host": "host-e2e"},
-            }
-        }
-
-    async def record_operation_measurement(self, *, measurement: Any, run: Any = None) -> str:
-        """Delegate to the in-memory measurement store."""
-        return await self.measurements.record_operation_measurement(
-            measurement=measurement, run=run
-        )
-
-    async def get_attempt(self, *, job_id: str, attempt_id: int) -> dict[str, Any] | None:
-        """Return the attempt this job ran, as the history query would."""
-        del job_id  # the fake holds one job's attempts; the real query scopes it
-        return self.attempts.get(attempt_id)
-
-
-@pytest.fixture
-def store() -> FakeStorage:
-    """Provide a fresh in-memory store carrying the measurement capability."""
-    return _MeasuringStorage()
-
-
-@pytest_asyncio.fixture()
-async def client(store: FakeStorage):
-    """Mount the router with auth stubbed, as the agent-jobs route tests do."""
-    app = _build_app(store)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as http:
-        yield http
 
 
 def _record(**overrides: Any) -> dict[str, Any]:
@@ -110,19 +19,19 @@ def _record(**overrides: Any) -> dict[str, Any]:
         "measurement_id": "msm_1",
         "interaction_id": "msm_1",
         "profiling_run_id": "run-1",
-        "operation": "attempt.startup",
+        "operation": "files.open",
         "boundary_version": 1,
-        "coverage_scope": "host_startup",
-        "start_boundary": "runner.claim.request",
-        "end_boundary": "supervisor.prompt.dispatched",
-        "producer": "runner",
+        "coverage_scope": "server_request",
+        "start_boundary": "control_plane.operation.selected",
+        "end_boundary": "control_plane.business_result.validated",
+        "producer": "control-plane",
         "producer_instance_id": "cp-1",
         "duration_us": 1234,
-        "outcome": "dispatched",
+        "outcome": "completed",
         "collection_complete": True,
         "end_to_end_complete": False,
         "observed_at": datetime.now(UTC).isoformat(),
-        "facts": {"operation": "attempt.startup", "request_kind": "attempt.startup"},
+        "facts": {"operation": "files.open", "request_kind": "files.open"},
     }
     record.update(overrides)
     return record
@@ -132,7 +41,7 @@ def _manifest(**overrides: Any) -> dict[str, Any]:
     """One experiment manifest, as the descriptor states it."""
     run: dict[str, Any] = {
         "run_id": "run-1",
-        "operations": ["attempt.startup"],
+        "operations": ["files.open"],
         "target": {"sandbox_id": "asbx_1"},
         "expires_at": (datetime.now(UTC) + timedelta(minutes=30)).isoformat(),
         "config_version": 1,
@@ -140,149 +49,6 @@ def _manifest(**overrides: Any) -> dict[str, Any]:
     }
     run.update(overrides)
     return run
-
-
-def _token_for(job: dict[str, Any], attempt_id: int = 1, generation: int = 1) -> str:
-    """Mint the runner's own full-scope capability token for one attempt."""
-    return mint_worker_token(
-        job_id=str(job["id"]), attempt_id=attempt_id, lease_generation=generation
-    )
-
-
-async def _claimed_job(client: AsyncClient, store: FakeStorage) -> dict[str, Any]:
-    """Create a job and return it, with the attempt its tokens will name."""
-    job_id = await _create_job(client)
-    job = store.jobs[job_id]
-    store.attempts[1]["job_id"] = job_id
-    return job
-
-
-# ---------------------------------------------------------------------------
-# The happy path
-# ---------------------------------------------------------------------------
-
-
-async def test_a_measurement_is_stored_under_the_row_it_authenticated_against(
-    client: AsyncClient, store: FakeStorage
-):
-    """Ownership comes from the database, not from the payload."""
-    job = await _claimed_job(client, store)
-    store.attempts[1]["host_id"] = "host-that-ran-it"
-    store.jobs[job["id"]]["thread_sandbox"] = {
-        "sandbox_id": "asbx_current",
-        "host": "host-serving-now",
-    }
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={"record": _record(), "run": _manifest()},
-        headers={"Authorization": f"Bearer {_token_for(job)}"},
-    )
-
-    assert response.status_code == 200
-    assert response.json() == {"result": "stored", "measurement_id": "msm_1", "reason": None}
-    row = store.measurements.rows[0]
-    assert row["job_id"] == job["id"]
-    assert row["thread_id"] == job["thread_id"]
-    assert row["owner_id"] == job["user_id"]
-    assert row["attempt_id"] == 1
-    assert row["lease_generation"] == 1
-    assert row["host_id"] == "host-that-ran-it"
-    assert row["sandbox_id"] == "asbx_e2e"
-    assert store.measurements.runs[0]["run_id"] == "run-1"
-
-
-async def test_a_payload_cannot_claim_a_different_owner(client: AsyncClient, store: FakeStorage):
-    """A record naming its own owner is refused, not believed and not corrected."""
-    job = await _claimed_job(client, store)
-    other = store.jobs[await _create_job(client)]
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={
-            "record": _record(
-                job_id=str(other["id"]),
-                owner_id="someone-else",
-                thread_id="athr_somewhere_else",
-            ),
-            "run": _manifest(),
-        },
-        headers={"Authorization": f"Bearer {_token_for(job)}"},
-    )
-
-    # Refused outright rather than quietly rewritten: a record that names an
-    # owner is not one this deployment stores, and accepting it after
-    # correcting the fields would leave the producer believing its own values
-    # had been kept.
-    assert response.status_code == 422
-    assert "unknown record field" in response.json()["detail"]["error"]["message"]
-    assert store.measurements.rows == []
-
-
-# ---------------------------------------------------------------------------
-# Refusals the producer must not retry
-# ---------------------------------------------------------------------------
-
-
-async def test_a_token_for_another_job_is_refused(client: AsyncClient, store: FakeStorage):
-    """A credential is scoped to the job in the path."""
-    job = await _claimed_job(client, store)
-    other = store.jobs[await _create_job(client)]
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{other['id']}/measurements",
-        json={"record": _record(), "run": _manifest()},
-        headers={"Authorization": f"Bearer {_token_for(job)}"},
-    )
-
-    assert response.status_code == 409
-
-
-async def test_an_id_that_already_names_other_contents_is_a_conflict(
-    client: AsyncClient, store: FakeStorage
-):
-    """The answer is an outcome the producer can act on, not a silent drop."""
-    job = await _claimed_job(client, store)
-    headers = {"Authorization": f"Bearer {_token_for(job)}"}
-    await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={"record": _record(), "run": _manifest()},
-        headers=headers,
-    )
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={"record": _record(duration_us=9999), "run": _manifest()},
-        headers=headers,
-    )
-
-    assert response.status_code == 200
-    assert response.json()["result"] == "conflict"
-    assert response.json()["reason"] == "this measurement id already names different contents"
-    assert store.measurements.rows[0]["duration_us"] == 1234
-
-
-async def test_a_second_manifest_for_one_run_is_reported_as_a_run_conflict(
-    client: AsyncClient, store: FakeStorage
-):
-    """The producer is told the experiment id is taken, and does not retry."""
-    job = await _claimed_job(client, store)
-    store.measurements.force = "run_conflict"
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={"record": _record(), "run": _manifest(target={"host": "other"})},
-        headers={"Authorization": f"Bearer {_token_for(job)}"},
-    )
-
-    assert response.status_code == 200
-    assert response.json()["result"] == "run_conflict"
-    assert "different experiment" in response.json()["reason"]
-
-
-# ---------------------------------------------------------------------------
-# The validation rules, at the unit level
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("schema_version", [4], ids=["newer"])
@@ -337,8 +103,8 @@ def test_a_record_nested_deeper_than_a_response_can_be_is_refused():
 
 
 def test_a_record_over_its_collection_caps_is_refused():
-    """The collector's own ceilings, not a second copy of the same numbers."""
-    too_many_stages = _record(stages=[{"stage": "x"}] * (measurement_ingest.MAX_SPANS + 1))
+    """A list of stages has a bound of its own, below the whole document's."""
+    too_many_stages = _record(stages=[{"stage": "x"}] * (measurement_ingest.MAX_STAGES + 1))
 
     with pytest.raises(MeasurementRejected, match="stages exceeds"):
         measurement_ingest.validate_measurement(too_many_stages)
@@ -358,6 +124,25 @@ def test_a_naive_timestamp_is_refused():
     """A timezone-less instant cannot be compared with anything stored."""
     with pytest.raises(MeasurementRejected, match="timezone"):
         measurement_ingest.validate_measurement(_record(observed_at="2026-01-02T12:00:00"))
+
+
+@pytest.mark.parametrize("beside", [[], ["files.open"]])
+def test_a_run_that_names_the_startup_is_catalogued(beside: list[str]):
+    """A deployment's configuration may name it, and so may a run that is in force."""
+    named = ["attempt.startup", *beside]
+
+    run = measurement_ingest.validate_run(_manifest(operations=named))
+
+    assert run["operations"] == named
+    if beside:
+        measurement_ingest.require_record_matches_its_experiment(
+            record=_record(), run=run, now=_now()
+        )
+
+
+def test_a_startup_is_not_an_operation_that_is_measured():
+    with pytest.raises(MeasurementRejected, match="unknown operation"):
+        measurement_ingest.validate_measurement(_record(operation="attempt.startup"))
 
 
 def test_a_manifest_naming_an_unknown_operation_is_refused():
@@ -387,7 +172,7 @@ def test_a_stored_record_keeps_no_more_than_the_whitelist_allows():
     stored = measurement_ingest.validate_measurement(
         _record(
             facts={
-                "request_kind": "attempt.startup",
+                "request_kind": "files.open",
                 "kind": "file",
                 "entry_count": 2,
                 "content": "secret",
@@ -401,7 +186,7 @@ def test_a_stored_record_keeps_no_more_than_the_whitelist_allows():
     )
 
     assert stored.record["facts"] == {
-        "request_kind": "attempt.startup",
+        "request_kind": "files.open",
         "kind": "file",
         "entry_count": 2,
     }
@@ -414,39 +199,17 @@ def test_a_stored_record_keeps_no_more_than_the_whitelist_allows():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("facts", "field", "expected"),
-    [
-        # The collector states these inside facts, and a reader that only
-        # looked at the top level would file every startup path as null...
-        ({"startup_path": "reuse_live"}, "startup_path", "reuse_live"),
-        # ...and every terminal request as the same empty string.
-        ({"request_kind": "terminal.create"}, "request_kind", "terminal.create"),
-    ],
-)
-def test_a_grouping_field_is_read_from_facts(facts: dict[str, Any], field: str, expected: str):
-    """The four startup paths must not all collapse into one null group."""
-    if field == "request_kind":
-        record = _record(
+@pytest.mark.parametrize("request_kind", ["terminal.create", "terminal.stream_attach"])
+def test_a_grouping_field_is_read_from_facts(request_kind: str):
+    """The collector states it there, and the requests of a terminal are told apart by it."""
+    stored = measurement_ingest.validate_measurement(
+        _record(
             operation="terminal.open",
-            producer="control-plane",
-            coverage_scope="server_request",
-            outcome="completed",
-            start_boundary="control_plane.operation.selected",
-            end_boundary="control_plane.business_result.validated",
-            facts={"operation": "terminal.open", **facts},
+            facts={"operation": "terminal.open", "request_kind": request_kind},
         )
-    else:
-        record = _record(
-            operation="attempt.startup",
-            producer="runner",
-            coverage_scope="host_startup",
-            facts={"operation": "attempt.startup", "request_kind": "attempt.startup", **facts},
-        )
+    )
 
-    stored = measurement_ingest.validate_measurement(record)
-
-    assert getattr(stored, field) == expected
+    assert stored.request_kind == request_kind
 
 
 @pytest.mark.parametrize(
@@ -454,11 +217,10 @@ def test_a_grouping_field_is_read_from_facts(facts: dict[str, Any], field: str, 
     [
         {"truncated": True},
         {"missing_producers": ["sandbox_manager"]},
-        {"dropped_spans": 1},
         {
             "facts": {
-                "operation": "attempt.startup",
-                "request_kind": "attempt.startup",
+                "operation": "files.open",
+                "request_kind": "files.open",
                 "profiling_stopped": "expired",
             }
         },
@@ -486,10 +248,9 @@ def test_run_ids_are_safe_admin_path_segments():
         {"coverage_scope": "browser_interaction"},
         {"interaction_id": None},
         {"end_to_end_complete": True},
-        {"producer": "control-plane"},
+        {"producer": "sandbox_manager"},
         {"start_boundary": None},
         {"end_boundary": None},
-        {"outcome": "completed"},
         {"stages": [{"stage": {"not": "text"}, "duration_us": 1}]},
         {"stages": [{"stage": "read", "duration_us": 1, "children": None}]},
         {"milestones": [{"name": "ready", "offset_us": 1, "source": {"not": "text"}}]},
@@ -509,69 +270,53 @@ def test_impossible_server_records_are_rejected(changes: dict[str, Any]):
 # ---------------------------------------------------------------------------
 
 
-def test_a_top_level_field_this_deployment_does_not_know_is_refused():
-    """A prompt at the top level must not reach the table."""
-    with pytest.raises(MeasurementRejected, match="unknown record field"):
-        measurement_ingest.validate_measurement(_record(prompt="what the user typed"))
-
-
 @pytest.mark.parametrize(
-    ("collection", "item", "foreign_field"),
+    "field",
     [
-        (
-            "stages",
-            {"stage": "read", "duration_us": 5, "span_id": "span-1"},
-            "span_id",
-        ),
-        (
-            "spans",
-            {
-                "span_id": "span-1",
-                "name": "read",
-                "ordinal": 0,
-                "start_offset_us": 0,
-                "duration_us": 5,
-                "outcome": "ok",
-                "stage": "read",
-            },
-            "stage",
-        ),
+        # What a user typed must not reach the table.
+        {"prompt": "what the user typed"},
+        # Who owns a record comes from the row it was authorized against, never from the record.
+        {"owner_id": "someone-else"},
+        # A record is timed in stages.
+        {"spans": []},
     ],
+    ids=lambda field: next(iter(field)),
 )
-def test_stage_and_span_fields_cannot_cross_shapes(
-    collection: str, item: dict[str, Any], foreign_field: str
-):
-    """A duration object cannot borrow identity from a different wire shape."""
-    with pytest.raises(
-        MeasurementRejected, match=rf"unknown {collection} entry field.*{foreign_field}"
-    ):
-        measurement_ingest.validate_measurement(_record(**{collection: [item]}))
+def test_a_top_level_field_this_deployment_does_not_know_is_refused(field: dict[str, Any]):
+    with pytest.raises(MeasurementRejected, match="unknown record field"):
+        measurement_ingest.validate_measurement(_record(**field))
 
 
-def test_optional_v3_span_and_milestone_fields_survive_ingest():
-    """Representative optional timing fields stay compatible and inspectable."""
-    stored = measurement_ingest.validate_measurement(
-        _record(
-            spans=[
+def test_a_stage_has_no_more_fields_than_a_stage_has():
+    with pytest.raises(MeasurementRejected, match=r"unknown stages entry field.*span_id"):
+        measurement_ingest.validate_measurement(
+            _record(stages=[{"stage": "read", "duration_us": 5, "span_id": "span-1"}])
+        )
+
+
+def test_the_optional_fields_of_stages_and_milestones_survive_ingest():
+    stages = [
+        {
+            "stage": "read",
+            "start_offset_us": 0,
+            "duration_us": 20,
+            "children": [
                 {
-                    "span_id": "span-2",
-                    "parent_span_id": "span-1",
-                    "name": "dispatch",
-                    "ordinal": 1,
-                    "start_offset_us": 10,
-                    "duration_us": 20,
+                    "stage": "exec",
+                    "duration_us": 10,
                     "outcome": "ok",
-                    "truncated": False,
-                    "attributes": {"path": "warm"},
+                    "source": "sandbox_manager",
+                    "call_id": "c1",
                 }
             ],
-            milestones=[{"name": "ready", "offset_us": 30, "source": "runner"}],
-        )
-    )
+        }
+    ]
+    milestones = [{"name": "read", "offset_us": 0, "source": "control-plane"}]
 
-    assert stored.record["spans"][0]["parent_span_id"] == "span-1"
-    assert stored.record["spans"][0]["attributes"] == {"path": "warm"}
-    assert stored.record["milestones"] == [{"name": "ready", "offset_us": 30, "source": "runner"}]
+    stored = measurement_ingest.validate_measurement(_record(stages=stages, milestones=milestones))
+
+    assert stored.record["stages"] == stages
+    assert stored.record["milestones"] == milestones
 
 
 def test_nested_children_are_walked_too():
@@ -631,151 +376,6 @@ def test_a_record_delivered_inside_the_grace_period_is_accepted():
         run=measurement_ingest.validate_run(_manifest(expires_at=just_ended)),
         now=_now(),
     )
-
-
-# ---------------------------------------------------------------------------
-# The attempt a credential names has to be one this job ran
-# ---------------------------------------------------------------------------
-
-
-async def test_a_token_from_a_superseded_generation_is_refused(
-    client: AsyncClient, store: FakeStorage
-):
-    """The generation is checked against the attempt, not taken on trust."""
-    job = await _claimed_job(client, store)
-    store.attempts[1]["lease_generation"] = 5
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={"record": _record(), "run": _manifest()},
-        headers={"Authorization": f"Bearer {_token_for(job, generation=1)}"},
-    )
-
-    assert response.status_code == 409
-    assert store.measurements.rows == []
-
-
-async def test_a_measurement_lands_after_its_attempt_has_just_ended(
-    client: AsyncClient, store: FakeStorage
-):
-    """No live lease is needed: a short turn can end before its record arrives."""
-    job = await _claimed_job(client, store)
-    store.attempts[1]["status"] = "finished"
-    store.attempts[1]["finished_at"] = datetime.now(UTC) - timedelta(minutes=5)
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={"record": _record(), "run": _manifest()},
-        headers={"Authorization": f"Bearer {_token_for(job)}"},
-    )
-
-    assert response.status_code == 200, response.text
-    assert len(store.measurements.rows) == 1
-
-
-@pytest.mark.parametrize(
-    "ended",
-    [
-        {"status": "finished", "finished_at": datetime.now(UTC) - timedelta(hours=2)},
-        # Not running, and no end on record: nothing says it ended recently.
-        {"status": "aborted", "finished_at": None},
-    ],
-    ids=["finished_hours_ago", "no_recorded_end"],
-)
-async def test_a_token_for_an_attempt_long_over_files_nothing(
-    client: AsyncClient, store: FakeStorage, ended: dict[str, Any]
-):
-    """A worker token carries no expiry, so the window has to end somewhere."""
-    job = await _claimed_job(client, store)
-    store.attempts[1].update(ended)
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={"record": _record(), "run": _manifest()},
-        headers={"Authorization": f"Bearer {_token_for(job)}"},
-    )
-
-    assert response.status_code == 409
-    assert response.json()["detail"]["error"]["type"] == "lease_lost"
-    assert store.measurements.rows == []
-
-
-async def test_a_record_for_another_run_is_refused_by_the_route(
-    client: AsyncClient, store: FakeStorage
-):
-    """One experiment's samples must not land in another's distribution."""
-    job = await _claimed_job(client, store)
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={"record": _record(profiling_run_id="run-other"), "run": _manifest()},
-        headers={"Authorization": f"Bearer {_token_for(job)}"},
-    )
-
-    assert response.status_code == 422
-    assert store.measurements.rows == []
-
-
-async def test_a_named_producer_cannot_exempt_itself_from_the_manifest(
-    client: AsyncClient, store: FakeStorage
-):
-    """The internal-caller exemption is decided by the path, not the payload."""
-    job = await _claimed_job(client, store)
-    control_plane_file_record = _record(
-        operation="files.list",
-        coverage_scope="server_request",
-        producer="control-plane",
-        outcome="completed",
-        start_boundary="control_plane.operation.selected",
-        end_boundary="control_plane.business_result.validated",
-        facts={"operation": "files.list", "request_kind": "files.list"},
-    )
-
-    for body in (
-        {"record": _record(producer="control-plane")},
-        {"record": control_plane_file_record, "run": _manifest(operations=["files.list"])},
-        {"record": _record(operation="something.unknown")},
-    ):
-        response = await client.post(
-            f"/v1/agent/worker/jobs/{job['id']}/measurements",
-            json=body,
-            headers={"Authorization": f"Bearer {_token_for(job)}"},
-        )
-        assert response.status_code == 422, body
-        error = response.json()["detail"]["error"]
-        assert error["type"] == "measurement_rejected"
-        assert "runner-rooted" in error["message"]
-    assert store.measurements.rows == []
-
-
-async def test_a_runner_record_without_its_manifest_is_refused(
-    client: AsyncClient, store: FakeStorage
-):
-    """Run identity and expiry cannot be skipped by omitting the envelope."""
-    job = await _claimed_job(client, store)
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={"record": _record()},
-        headers={"Authorization": f"Bearer {_token_for(job)}"},
-    )
-
-    assert response.status_code == 422
-    assert response.json()["detail"]["error"]["type"] == "measurement_rejected"
-    assert "manifest" in response.json()["detail"]["error"]["message"]
-    assert store.measurements.rows == []
-
-
-async def test_invalid_manifest_config_version_is_a_422(client: AsyncClient, store: FakeStorage):
-    """A bad operator manifest is rejected, not leaked as an internal error."""
-    job = await _claimed_job(client, store)
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={"record": _record(), "run": _manifest(config_version="two")},
-        headers={"Authorization": f"Bearer {_token_for(job)}"},
-    )
-
-    assert response.status_code == 422
-    assert store.measurements.rows == []
 
 
 def test_continuous_ingest_requires_an_explicit_untimed_manifest():

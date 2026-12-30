@@ -58,7 +58,6 @@ from cloud_agent_shared.ssh_access import (
     SshAccess,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent_shared.storable_fields import BIGINT_MAX, DbBigint, StorableName
-from cloud_agent_shared.storable_text import storable_json
 
 # Without this cap a worker could pick a lease that never expires, and its token
 # would be neither self-revoking nor cancellable. 15 minutes is far above any
@@ -601,25 +600,3 @@ class WorkerAckResponse(BaseModel):
 
     ok: bool
     state: str | None = None
-
-
-class WorkerMeasurementRequest(BaseModel):
-    """One finished measurement, opaque here: the route validates the record."""
-
-    record: dict[str, Any]
-    #: The experiment manifest the record is checked against.
-    run: dict[str, Any] | None = None
-
-    @field_validator("record", "run", mode="before")
-    @classmethod
-    def _storable(cls, value: Any) -> Any:
-        """Replace the characters Postgres cannot store, as in a host's other reports."""
-        return storable_json(value)
-
-
-class WorkerMeasurementResponse(BaseModel):
-    """What became of one measurement; a refused one must not be retried."""
-
-    result: Literal["stored", "duplicate", "conflict", "run_conflict", "rejected"]
-    measurement_id: str | None = None
-    reason: str | None = None

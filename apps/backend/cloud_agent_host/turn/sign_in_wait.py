@@ -34,7 +34,7 @@ _ASK_INTERVAL_S = 1.0
 #: Answers of a sandbox manager that is restarting or busy, which a later one may change.
 _ASK_AGAIN_STATUSES = frozenset({408, 500, 502, 503, 504})
 
-_Opened = tuple["ResidentLaunch", dict[str, Any], str | None]
+_Opened = tuple["ResidentLaunch", dict[str, Any]]
 
 
 def open_resident_signed_in(attempt: _SharedLiveAttempt, launch: ResidentLaunch) -> _Opened | None:
