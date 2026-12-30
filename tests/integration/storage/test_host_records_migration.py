@@ -8,7 +8,7 @@ from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_REVISION, _BEFORE = "0208_host_records", "0207_context_totals"
+_REVISION, _BEFORE = "0209_host_records", "0208_context_totals"
 _INDEX = "uq_agent_thread_messages_source"
 _DEFINITION_SQL = f"""
     SELECT pg_get_indexdef(indexrelid) FROM pg_index
