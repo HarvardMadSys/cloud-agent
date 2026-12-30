@@ -10,7 +10,7 @@ import { serverNames } from '@/lib/api/serverNames';
 
 import { useAdminSettings } from '../adminReads';
 import { computeConnections, computeServers } from '../reads/servers';
-import { configuration } from '../reads/settings';
+import { configuration, settingsOfOneServer } from '../reads/settings';
 import type { NamedSetting } from './changes';
 import { connectionsOf, unnamedIn } from './entryNames';
 import { recordNames, type RecordNames } from './recordNames';
@@ -18,9 +18,11 @@ import { useNamesFor } from './useNamesFor';
 
 const NO_DEFINITIONS: NamedSetting[] = [];
 
-const definitionsIn = (answer: Configuration | null): NamedSetting[] =>
-  answer?.pages.flatMap(({ groups }) => groups.flatMap(({ settings }) => settings)) ??
-  NO_DEFINITIONS;
+function definitionsIn(answer: Configuration | null): NamedSetting[] {
+  if (!answer) return NO_DEFINITIONS;
+  const groups = answer.pages.flatMap((page) => page.groups);
+  return [...groups.flatMap(({ settings }) => settings), ...settingsOfOneServer(answer)];
+}
 
 /** The names for the entries of a page, and what the settings are called, which this reads too. */
 export function useRecordNames(

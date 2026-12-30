@@ -3,11 +3,13 @@
 // another language is in that language throughout.
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import toast from 'react-hot-toast';
 import { afterEach, expect, it } from 'vitest';
 
 import { Editor, field, saver } from './editorTestFixture';
 import { ENGLISH_REVIEW_WORDS } from './reviewWords';
+import { SettingRow } from './SettingRow';
 import type { SaveOutcome, SettingField } from './types';
 import './ValueReview';
 import { ENGLISH_VALUE_WORDS, ValueWordsProvider } from './valueWords';
@@ -40,18 +42,26 @@ const FIELDS: SettingField[] = [
   field('r8', 'text', { label: 'F8' }),
 ].map((one) => ({ ...one, path: ['P1', 'P2'] }));
 
-const editor = (answers: SaveOutcome[] = [], everyServer = {}) =>
-  render(
-    <ValueWordsProvider words={WORDS} review={REVIEW}>
+const inWords = (children: ReactNode) => (
+  <ValueWordsProvider words={WORDS} review={REVIEW}>
+    {children}
+  </ValueWordsProvider>
+);
+const editor = (answers: SaveOutcome[] = [], everyServer = {}) => {
+  const server = saver(answers);
+  const draw = (fields: SettingField[]) =>
+    inWords(
       <Editor
-        fields={FIELDS}
+        fields={fields}
         initial={{ r1: 6, r4: true, r7: '' }}
         everyServer={everyServer}
-        server={saver(answers)}
+        server={server}
         takesNote
-      />
-    </ValueWordsProvider>,
-  );
+      />,
+    );
+  const { rerender } = render(draw(FIELDS));
+  return { hold: (fields: SettingField[]) => rerender(draw(fields)) };
+};
 
 const SAID = ['aria-label', 'placeholder', 'title', 'data-saving'];
 
@@ -93,6 +103,26 @@ it('in the rows, what they refuse, and the bar', async () => {
   type('r3', '1'.repeat(21));
   type('r4', '1');
   fireEvent.click(box('r6'));
+  expect(leftInEnglish()).toEqual([]);
+});
+
+it('of a value that is not in use yet', async () => {
+  const nothing = () => {};
+  const id = 'control-r1';
+  const row = { field: FIELDS[0], value: 8, everyServer: 6, own: true, inUse: 6, id };
+  render(inWords(<SettingRow {...row} onChange={nothing} onUndo={nothing} />));
+  expect(leftInEnglish()).toEqual([]);
+  fireEvent.click(screen.getByRole('button', { name: 'About F1' }));
+  const about = await screen.findByRole('dialog', { name: 'About F1' });
+  expect(about).toHaveTextContent('«In use now»');
+  expect(leftInEnglish()).toEqual([]);
+});
+
+it('of a change whose setting is gone', () => {
+  const { hold } = editor();
+  type('r1', '8');
+  hold(FIELDS.slice(1));
+  expect(screen.getByText(/will not be saved/)).toBeVisible();
   expect(leftInEnglish()).toEqual([]);
 });
 

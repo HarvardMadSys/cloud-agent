@@ -8,10 +8,11 @@ import { holdsConnection, textValue, unnamed, type RecordNames } from '../audit/
 import { entriesOf, type Catalogue } from './catalogue';
 
 /** What the records of a setting are asked for by. */
-export const placeOf = ({ document, host, key }: SettingField): SettingPlace => ({
+export const placeOf = ({ document, host, allocation, key }: SettingField): SettingPlace => ({
   document,
   key,
   ...(host ? { host } : {}),
+  ...(allocation ? { allocation_id: allocation } : {}),
 });
 
 /** What is said of a value for which no record names anybody. */
@@ -26,11 +27,11 @@ export const UNTOLD: Record<SettingChange['origin'], string> = {
  * of its own for are those of every server.
  */
 export function recordedField(
-  { published }: Catalogue,
+  { published, ofOneServer }: Catalogue,
   { document, key }: Pick<SettingPlace, 'document' | 'key'>,
 ): SettingField | undefined {
   const among = (one: string) =>
-    published.find((field) => field.document === one && field.key === key);
+    [...published, ...ofOneServer].find((field) => field.document === one && field.key === key);
   return among(document) ?? (document === 'server' ? among('servers') : undefined);
 }
 
