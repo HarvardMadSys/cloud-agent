@@ -8,6 +8,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from cloud_agent_host.cli_connection import (
+    EMPTY_RUNTIME_MCP_CONFIG,
+    ExactBaseUrl,
+    RuntimeConnectionUnsupportedError,
+    RuntimeMCPConfig,
+    SubscriptionBaseUrl,
+)
 from cloud_agent_host.runtimes.acp.failures import antigravity_failure, grok_error
 from cloud_agent_host.runtimes.acp.reports import (
     antigravity_usage,
@@ -23,15 +30,7 @@ from cloud_agent_shared.subscriptions import (
     SubscriptionVendor,
 )
 
-from ..base import (
-    EMPTY_RUNTIME_MCP_CONFIG,
-    AgentRuntime,
-    ExactBaseUrl,
-    RuntimeConnectionUnsupportedError,
-    RuntimeMCPConfig,
-    RuntimeMCPUnavailableError,
-    SubscriptionBaseUrl,
-)
+from ..base import AgentRuntime, RuntimeMCPUnavailableError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

@@ -13,6 +13,7 @@ export const pageTitlesZhCN: Record<keyof typeof pageTitlesEn, string> = {
   'pageTitle.admin.usage': '用量 · 管理后台',
   'pageTitle.admin.measurements': '测量 · 管理后台',
   'pageTitle.admin.database': '数据库 · 管理后台',
+  'pageTitle.admin.security': '安全 · 管理后台',
   'pageTitle.admin.audit': '审计日志 · 管理后台',
   'pageTitle.admin.settings': '设置 · 管理后台',
   'pageTitle.admin.githubApp': 'GitHub App · 管理后台',

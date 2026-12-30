@@ -386,7 +386,7 @@ describe('ContextView', () => {
     await screen.findByText('Context browser');
     const trend = card('Context trend');
     // One reported compaction, one marker, at request 3; request 4's drop has none.
-    expect(trend.querySelectorAll('path.fill-rose-400')).toHaveLength(1);
+    expect(trend.querySelectorAll('path.fill-context-summary')).toHaveLength(1);
     expect(within(strip()).getByText('Request 4 · run 2 · 2K')).toBeInTheDocument();
     expect(within(strip()).getByText(/−6K from the previous request/)).toBeInTheDocument();
     expect(within(strip()).queryByText(/after a compaction/)).not.toBeInTheDocument();

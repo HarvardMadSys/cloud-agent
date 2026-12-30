@@ -30,6 +30,7 @@ import type { TranscriptPresentation } from './transcriptPresentation';
 import { formatDuration } from '@/lib/metricFormat';
 import { IconButton } from '@/components/ui/IconButton';
 import { useFollowEnd } from '@/lib/useFollowEnd';
+import { SUBAGENT_INK } from '@/design/colors/trajectory';
 
 /** The element the pane is, which its toggle and resizer control. */
 export const SUBAGENT_PANE_ID = 'job-subagent-pane';
@@ -95,7 +96,7 @@ function SubagentBox({
       }`}
     >
       <header className="flex min-w-0 items-start gap-2 border-b border-gray-200 px-3.5 py-2 dark:border-white/10">
-        <ToolIcon kind="subagent" className="mt-px text-violet-600 dark:text-violet-400" />
+        <ToolIcon kind="subagent" className={`mt-px ${SUBAGENT_INK}`} />
         <div className="min-w-0 flex-1">
           <h3 id={titleId} className="break-words text-[13px] font-semibold text-foreground">
             {title}

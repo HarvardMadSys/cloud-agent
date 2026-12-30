@@ -16,6 +16,15 @@ import { hasPrimaryModifier, isComposingText } from '@/lib/keyboardShortcuts';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { CheckIcon } from '@/components/ui/icons';
 
+type GoalKind = 'active' | 'waiting' | 'paused' | 'complete';
+
+const KIND_TONE: Record<GoalKind, string> = {
+  active: 'bg-status-info-tint text-status-info',
+  waiting: 'bg-surface-hover text-secondary',
+  paused: 'bg-status-warning-tint text-status-warning',
+  complete: 'bg-status-success-tint text-status-success',
+};
+
 interface GoalBandState {
   live: boolean;
 }
@@ -75,6 +84,7 @@ export function GoalBar({
   const can = offeredActions(goal, unsupported);
   const needsInput = paused && goal.pauseReason === 'needs_input';
   const waiting = goal.state === 'active' && !state.live;
+  const kind = waiting ? 'waiting' : goal.state;
   const activeStatus = waiting ? 'goal.activeWaiting' : 'goal.active';
   const status = complete
     ? t('goal.complete')
@@ -122,17 +132,9 @@ export function GoalBar({
               className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs ${editing ? 'pt-1' : 'mt-1.5'}`}
             >
               <span
-                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 ${
-                  paused
-                    ? 'bg-amber-50 text-amber-800 dark:bg-amber-400/10 dark:text-amber-200'
-                    : waiting
-                      ? 'bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-gray-300'
-                      : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-200'
-                }`}
+                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 ${KIND_TONE[kind]}`}
               >
-                <StatusIcon
-                  kind={complete ? 'complete' : paused ? 'paused' : waiting ? 'waiting' : 'active'}
-                />
+                <StatusIcon kind={kind} />
                 {status}
               </span>
               <span className="text-gray-500 dark:text-gray-400">{rounds}</span>
@@ -432,7 +434,7 @@ function ResumeIcon() {
   );
 }
 
-function StatusIcon({ kind }: { kind: 'active' | 'waiting' | 'paused' | 'complete' }) {
+function StatusIcon({ kind }: { kind: GoalKind }) {
   if (kind === 'complete') return <CheckIcon size={12} />;
   return (
     <svg

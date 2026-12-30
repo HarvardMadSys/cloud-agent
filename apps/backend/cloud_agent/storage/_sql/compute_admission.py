@@ -7,7 +7,7 @@ none is held over a provider or SSH call.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from cloud_agent.domain.compute import OBSERVATION_FRESH_SECONDS, observation_error_blocks
 from cloud_agent.storage._sql.rows import load_json
@@ -36,7 +36,12 @@ async def host_compute_admission(conn: Any, host: str) -> tuple[bool, bool]:
     only until a known deadline/explicit all-claims restriction. No host status
     is changed, so renewal cannot undo an administrator's Drain.
     """
-    row = await conn.fetchrow(
+    return compute_admission(await host_compute_row(conn, host))
+
+
+async def host_compute_row(conn: Any, host: str) -> Any:
+    """What :func:`compute_admission` decides from, or ``None`` for a host that is not there."""
+    return await conn.fetchrow(
         """
         SELECT a.*, clock_timestamp() AS database_now,
                EXISTS (SELECT 1 FROM agent_host_admission_holds x WHERE x.host=h.host) AS held,
@@ -49,7 +54,34 @@ async def host_compute_admission(conn: Any, host: str) -> tuple[bool, bool]:
     """,
         host,
     )
-    return compute_admission(row)
+
+
+#: A server that is no more, as far as its provider knows.
+_ENDED = ("terminated", "absent", "failed")
+
+
+def provider_refuses(row: Any, *, new_group: bool) -> Literal["not_ready", "not_read"] | None:
+    """What its provider said last that keeps a turn from a host, whatever else holds it.
+
+    ``not_read`` is an answer too old, or without what a new group needs. A turn in a group that
+    exists goes on without one, until the server is known to have ended.
+    """
+    if row is None or row["id"] is None:
+        return None
+    if row["observed_state"] in _ENDED:
+        return "not_ready"
+    if not new_group:
+        return None
+    if (
+        row["observed_at"] is None
+        or (row["database_now"] - row["observed_at"]).total_seconds() > OBSERVATION_FRESH_SECONDS
+        or observation_error_blocks(row["observation_error"])
+    ):
+        return "not_read"
+    if row["observed_state"] != "ready":
+        return "not_ready"
+    complete = row["scope_complete"] and (row["expiration_known"] or not row["lease_managed"])
+    return None if complete else "not_read"
 
 
 def compute_admission(row: Any) -> tuple[bool, bool]:
@@ -63,21 +95,13 @@ def compute_admission(row: Any) -> tuple[bool, bool]:
     new = (
         not row["held"]
         and row["desired_state"] == "present"
-        and row["scope_complete"]
-        and row["observed_state"] == "ready"
+        and provider_refuses(row, new_group=True) is None
     )
-    claims = not row["all_held"] and row["release_committed_at"] is None
-    if row["observed_state"] in ("terminated", "absent", "failed"):
-        return False, False
-    if observation_error_blocks(row["observation_error"]):
-        new = False
-    if (row["lease_managed"] and not row["expiration_known"]) or row["observed_at"] is None:
-        new = False
-    if (
-        row["observed_at"] is not None
-        and (now - row["observed_at"]).total_seconds() > OBSERVATION_FRESH_SECONDS
-    ):
-        new = False
+    claims = (
+        not row["all_held"]
+        and row["release_committed_at"] is None
+        and provider_refuses(row, new_group=False) is None
+    )
     if row["expires_at"] is not None:
         remaining = (row["expires_at"] - now).total_seconds()
         if remaining <= max(0, float(policy.get("stop_new_groups_before_seconds", 1800))):

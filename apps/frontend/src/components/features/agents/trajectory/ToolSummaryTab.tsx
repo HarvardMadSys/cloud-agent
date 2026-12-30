@@ -229,12 +229,12 @@ export function ToolSummaryTab({
         </DetailSection>
       ) : null}
       {step.ambiguity === 'duplicate_call' ? (
-        <p role="note" className="text-[12px] text-amber-700 dark:text-amber-300">
+        <p role="note" className="text-[12px] text-status-warning">
           {t('stepDetails.duplicateCall')}
         </p>
       ) : null}
       {step.ambiguity === 'duplicate_result' ? (
-        <p role="note" className="text-[12px] text-amber-700 dark:text-amber-300">
+        <p role="note" className="text-[12px] text-status-warning">
           {t('stepDetails.duplicateResult')}
         </p>
       ) : null}

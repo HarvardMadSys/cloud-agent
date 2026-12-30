@@ -19,7 +19,7 @@ from typing import Any
 from cloud_agent_host.bounded_output import HeldOutput
 from cloud_agent_host.driver_errors import UnreadableLine
 from cloud_agent_host.runtimes.events import content_text
-from cloud_agent_host.runtimes.unreadable import (
+from cloud_agent_host.unreadable_fields import (
     OPTIONAL_FLAG,
     OPTIONAL_LIST,
     OPTIONAL_OBJECT,

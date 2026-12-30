@@ -74,7 +74,7 @@ export default function DinoProgress({
       >
         <div className="absolute inset-x-0 bottom-0 h-1 rounded-full bg-surface-muted" />
         <div
-          className="absolute bottom-0 left-0 h-1 rounded-full bg-accent transition-[width] duration-1000 ease-out"
+          className="absolute bottom-0 left-0 h-1 rounded-full bg-status-info-mark transition-[width] duration-1000 ease-out"
           style={{ width: `${value}%` }}
         />
         {/* Its nose reaches the end of the bar at 100%, never past it. */}

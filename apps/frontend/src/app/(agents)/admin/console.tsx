@@ -2,6 +2,7 @@ import type { InputHTMLAttributes, ReactNode } from 'react';
 
 import { About } from '@/components/ui/About';
 import { StatusLine } from '@/components/ui/ErrorText';
+import { RESOURCE_FILL, type Resource } from '@/design/colors/charts';
 
 import { CopyableId } from './CopyableId';
 
@@ -24,14 +25,25 @@ export const FINE_PRINT = 'text-xs leading-5 text-secondary';
  * the figure beside it, which the caller writes out, so it is hidden from a
  * screen reader.
  */
-export function Meter({ share, className = 'w-14' }: { share: number; className?: string }) {
+export function Meter({
+  share,
+  of = 'turns',
+  className = 'w-14',
+}: {
+  share: number;
+  of?: Resource;
+  className?: string;
+}) {
   const percent = Math.max(0, Math.min(100, Math.round(share * 100)));
   return (
     <span
       aria-hidden="true"
       className={`inline-block h-1 overflow-hidden rounded-full bg-border align-middle ${className}`}
     >
-      <span className="block h-full rounded-full bg-muted" style={{ width: `${percent}%` }} />
+      <span
+        className={`block h-full rounded-full ${RESOURCE_FILL[of]}`}
+        style={{ width: `${percent}%` }}
+      />
     </span>
   );
 }

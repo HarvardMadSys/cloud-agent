@@ -255,7 +255,7 @@ function ActionButton({
 function OnHold({ disabled, onContinue }: { disabled: boolean; onContinue: () => void }) {
   const t = useT();
   return (
-    <p className="flex flex-wrap items-center gap-x-2 pb-0.5 text-[12px] leading-4 text-amber-700 dark:text-amber-400">
+    <p className="flex flex-wrap items-center gap-x-2 pb-0.5 text-[12px] leading-4 text-status-warning">
       {t('queue.onHold')}
       <button
         type="button"
@@ -448,7 +448,7 @@ export function PendingMessageQueue({
     <section
       aria-label={t('queue.region')}
       data-testid="pending-message-queue"
-      className="mb-2 overflow-hidden [container-type:inline-size] rounded-xl border border-gray-200/80 bg-surface shadow-[0_8px_24px_-20px_rgba(17,24,39,0.35)] phone:rounded-2xl dark:border-white/10"
+      className="mb-2 overflow-hidden [container-type:inline-size] rounded-xl border border-gray-200/80 bg-surface shadow-queue phone:rounded-2xl dark:border-white/10"
     >
       {queue.refreshError && (
         <RetryNotice
@@ -482,7 +482,7 @@ export function PendingMessageQueue({
         ) : null}
         {queue.pausedReason ? (
           <div role="status" className="ml-auto flex min-w-0 items-center gap-2">
-            <span className="truncate text-xs text-amber-600 dark:text-amber-400">
+            <span className="truncate text-xs text-status-warning">
               {t(`queue.paused.${queue.pausedReason}`)}
             </span>
             <Button
@@ -614,10 +614,7 @@ export function PendingMessageQueue({
                     <OnHold disabled={disabled || busy} onContinue={() => void letGo(message)} />
                   ) : null}
                   {notes[message.id] ? (
-                    <p
-                      role="status"
-                      className="pb-0.5 text-[12px] leading-4 text-amber-700 dark:text-amber-400"
-                    >
+                    <p role="status" className="pb-0.5 text-[12px] leading-4 text-status-warning">
                       {notes[message.id]}
                     </p>
                   ) : null}
@@ -634,7 +631,7 @@ export function PendingMessageQueue({
                 {sending ? (
                   <span
                     title={t('queue.state.sendingTitle')}
-                    className="flex h-6 shrink-0 items-center text-[12px] text-sky-600 phone:h-11 phone:pr-2 dark:text-sky-400"
+                    className="flex h-6 shrink-0 items-center text-[12px] text-status-info phone:h-11 phone:pr-2"
                   >
                     {t('queue.state.sending')}
                   </span>

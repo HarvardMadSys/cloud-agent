@@ -24,6 +24,7 @@ from cloud_agent.storage._sql.local_accounts import (
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from datetime import datetime
 
     import asyncpg
 
@@ -242,19 +243,38 @@ class PolicyMixin(LocalAccountRepository):
         return [dict(row) for row in rows]
 
     @override
-    async def purge_login_events(
-        self, *, older_than_days: int | None = None, account_id: str | None = None
-    ) -> int:
+    async def login_events_before(self, before: datetime) -> tuple[int, datetime | None]:
         async with self._pool.acquire() as conn:
-            if older_than_days is None:
-                assert account_id is not None
-                return await delete_login_events(conn, account_id)
-            status = await conn.execute(
-                "DELETE FROM agent_local_login_events "
-                "WHERE created_at < NOW() - make_interval(days => $1)",
-                int(older_than_days),
+            row = await conn.fetchrow(
+                "SELECT (SELECT COUNT(*) FROM agent_local_login_events WHERE created_at < $1) "
+                "AS older, (SELECT MIN(created_at) FROM agent_local_login_events) AS oldest",
+                before,
             )
-        return int(status.split()[-1])
+        return row["older"], row["oldest"]
+
+    @override
+    async def purge_login_events_before(
+        self, before: datetime, *, actor_id: str, admin_ip: str
+    ) -> int:
+        async with self._pool.acquire() as conn, conn.transaction():
+            status = await conn.execute(
+                "DELETE FROM agent_local_login_events WHERE created_at < $1", before
+            )
+            deleted = int(status.split()[-1])
+            await write_audit(
+                conn,
+                action="agent.local_login_events.purge",
+                actor_id=actor_id,
+                admin_ip=admin_ip,
+                account_id=None,
+                details={"before": before.isoformat(), "deleted": deleted},
+            )
+        return deleted
+
+    @override
+    async def purge_login_events(self, *, account_id: str) -> int:
+        async with self._pool.acquire() as conn:
+            return await delete_login_events(conn, account_id)
 
     @override
     async def list_signup_domains(self) -> list[SignupDomain]:

@@ -399,14 +399,14 @@ def plan_waitlist_submission(record: AccountRecord) -> bool:
 UNDONE_BY_ADMIN_LIST = frozenset({"revoke_admin", "revoke", "reject"})
 
 
+def kept_admin_by_list(record: AccountRecord, listed: set[str]) -> bool:
+    """Whether the administrator address list makes the account one at each sign-in."""
+    return bool(record.email_proven and record.email and record.email.lower() in listed)
+
+
 def refuse_undone_by_admin_list(record: AccountRecord, action: str, listed: set[str]) -> None:
     """Refuse withdrawing what the administrator address list would grant back at sign-in."""
-    if (
-        action in UNDONE_BY_ADMIN_LIST
-        and record.email_proven
-        and record.email
-        and record.email.lower() in listed
-    ):
+    if action in UNDONE_BY_ADMIN_LIST and kept_admin_by_list(record, listed):
         raise AccountTransitionRefused(
             "This account's email is under Always administrators (Admin → Settings → "
             "Accounts), which makes it an administrator again when it signs in. Remove the "

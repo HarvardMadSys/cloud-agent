@@ -1,5 +1,4 @@
 import { getSandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
-import { listAdminTokens } from '@/lib/api/adminTokens';
 
 import { adminKept } from '../adminKept';
 
@@ -7,4 +6,3 @@ import { adminKept } from '../adminKept';
 export const archiveSettings = adminKept('archive-settings', async (signal) => ({
   settings: await getSandboxArchiveSettings(signal),
 }));
-export const adminTokens = adminKept('tokens', (signal) => listAdminTokens(signal));

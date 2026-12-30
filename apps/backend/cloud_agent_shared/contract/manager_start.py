@@ -284,6 +284,9 @@ class SharedTurnRequest(SharedLeaseRequest):
     reasoning_effort: str | None = Field(None, max_length=64)
 
 
+#: How long the start of a member's CLI may take.
+RESIDENT_START_S: Final = 180.0
+
 ACQUIRE: Final = Call(
     "POST",
     "/shared-sandboxes/{thread_id}/acquire",
@@ -304,7 +307,7 @@ OPEN_RESIDENT: Final = Call(
     refusals=(*CONFLICTS, GONE, SIGN_IN_REQUIRED, AGENT_NOT_STARTED, INVALID, UNAVAILABLE),
     refusal_facts=StagesHad,
     # One whose plugins are installed first is given longer by its caller.
-    timeout_s=180,
+    timeout_s=RESIDENT_START_S,
     # A turn that gets no answer fails or goes back to the queue.
     repeatable=False,
 )

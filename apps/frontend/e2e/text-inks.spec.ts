@@ -7,7 +7,7 @@ import { expect, test } from './network-change';
 
 const at = '2026-10-17T00:00:00Z';
 const CALLS = [
-  { name: 'Read', input: { file_path: 'apps/frontend/src/styles/globals.css' } },
+  { name: 'Read', input: { file_path: 'apps/frontend/src/design/globals.css' } },
   { name: 'Grep', input: { pattern: 'text-muted', path: 'apps/frontend/src' } },
   { name: 'Bash', input: { command: 'npm run lint' } },
   { name: 'Edit', input: { file_path: 'apps/frontend/tailwind.config.ts' } },
@@ -84,7 +84,7 @@ const PROCESS_CALLS = [
   },
   {
     name: 'Read',
-    input: { file_path: 'apps/frontend/src/styles/globals.css' },
+    input: { file_path: 'apps/frontend/src/design/globals.css' },
     parent: 'call_2',
   },
   { name: 'Grep', input: { pattern: '--ui-', path: 'apps/frontend/src' }, parent: 'call_2' },

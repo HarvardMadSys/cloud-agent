@@ -54,7 +54,7 @@ from cloud_agent_shared.model_connections import ModelConnectionAccess
 from cloud_agent_shared.subscriptions import CODEX_SUBSCRIPTION, SIGN_IN_REQUIRED
 
 if TYPE_CHECKING:
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_host.launch.facets import ResidentLaunch
 
 _THREAD = "athr_1"
 _MEMBER = {"slot_id": 2, "thread_id": _THREAD, "user_uid": 11003, "user_gid": 10001}

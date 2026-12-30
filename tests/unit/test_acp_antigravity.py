@@ -12,14 +12,11 @@ from tests.unit.test_acp_session import (
     _update,
 )
 
+from cloud_agent_host.cli_connection import RuntimeConnectionUnsupportedError, SubscriptionBaseUrl
 from cloud_agent_host.driver_errors import AgentChoiceRefused, NativeSessionGone
 from cloud_agent_host.drivers import DriverError, LaunchContext, TurnInput
 from cloud_agent_host.runtimes.acp.session import AcpSession
-from cloud_agent_host.runtimes.base import (
-    RuntimeConnectionUnsupportedError,
-    RuntimeEffortUnsupportedError,
-    SubscriptionBaseUrl,
-)
+from cloud_agent_host.runtimes.base import RuntimeEffortUnsupportedError
 from cloud_agent_host.runtimes.live import get_driver
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_shared.runtime_catalog import runtime_forks

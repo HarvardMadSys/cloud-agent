@@ -60,6 +60,7 @@ const OWNER_ACCOUNT = {
   email_verified: true,
   status: 'active',
   is_admin: true,
+  admin_by_setting: false,
   waitlist: {
     status: 'approved',
     purpose: '',
@@ -176,6 +177,20 @@ test.beforeEach(async ({ page }) => {
       },
     }),
   );
+  await page.route('**/api/admin/agent/overview/security-checks', (route) =>
+    route.fulfill({ json: { generated_at: '2026-12-21T08:00:00Z', checks: [] } }),
+  );
+  await page.route('**/api/v1/admin/accounts?*', (route) =>
+    route.fulfill({ json: { accounts: [OWNER_ACCOUNT], total: 1, counts: {} } }),
+  );
+  await page.route('**/api/v1/admin/accounts/listed-administrators', (route) =>
+    route.fulfill({ json: { accounts: [], without_account: 0 } }),
+  );
+  await page.route('**/api/admin/agent/audit-log?*', (route) =>
+    route.fulfill({
+      json: { entries: [], next_before: null, write_failures: { count: 0, latest_at: null } },
+    }),
+  );
   await page.route('**/api/admin/agent/sandbox-archive-settings', (route) =>
     route.fulfill({ json: null }),
   );
@@ -213,22 +228,32 @@ for (const width of [1100, 404]) {
         json: { tokens, default_expiry_days: 90, max_expiry_days: 365 },
       });
     });
+    // Where the list was until it got a page.
     await page.goto('/admin/settings?tab=admin-tokens');
-    const panel = page.getByRole('tabpanel', { name: 'Admin tokens' });
-    await expect(panel.getByRole('listitem', { name: 'deploy-bot' })).toBeVisible();
-    await expect(panel.getByRole('listitem', { name: 'nightly-servers' })).toContainText('Revoked');
-    const rotated = panel.getByRole('listitem', { name: 'fence-before-rotation' });
-    await expect(rotated).toContainText('Ended: the session secret was rotated');
-    await expect(rotated.getByRole('button')).toHaveText(['Revoke']);
+    await expect(page).toHaveURL(/\/admin\/security/);
+    const table = page.getByRole('table', { name: 'Admin tokens' });
+    const row = (name: string) =>
+      table.getByRole('row').filter({ has: page.getByRole('button', { name, exact: true }) });
+    await expect(row('deploy-bot')).toBeInViewport();
+    await expect(row('nightly-servers')).toContainText('Revoked');
+    await expect(row('fence-before-rotation')).toContainText('Ended');
     await noSidewaysScroll(page);
-    await panel
-      .getByRole('heading', { name: 'Tokens' })
-      .evaluate((heading) => heading.scrollIntoView({ block: 'start' }));
     await page.screenshot({ path: testInfo.outputPath('list.png') });
-    await rotated.evaluate((card) => card.scrollIntoView({ block: 'center' }));
-    await page.screenshot({ path: testInfo.outputPath('ended.png') });
 
-    await panel.getByRole('button', { name: 'Create token' }).click();
+    await row('fence-before-rotation').getByRole('button').first().click();
+    const details = page.getByRole('dialog', { name: 'fence-before-rotation' });
+    await expect(details).toContainText('Ended: the session secret was rotated');
+    await page.screenshot({ path: testInfo.outputPath('ended.png') });
+    await details.getByRole('button', { name: 'Revoke' }).click();
+    const revoke = page.getByRole('dialog', { name: 'Revoke fence-before-rotation?' });
+    await expect(revoke).toContainText('Its requests are refused already.');
+    await page.keyboard.press('Escape');
+    await expect(revoke).toHaveCount(0);
+    await expect(details).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(details).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Create token' }).click();
     const create = page.getByRole('dialog', { name: 'Create admin token' });
     await create.getByLabel('Name').fill('server-rotation');
     await create.getByLabel('Purpose').fill('Replaces servers whose lease ends.');
@@ -246,7 +271,7 @@ for (const width of [1100, 404]) {
     await expect(secret).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: testInfo.outputPath('secret.png') });
     await secret.getByRole('button', { name: 'Done' }).click();
-    await expect(panel.getByRole('listitem', { name: 'server-rotation' })).toBeVisible();
+    await expect(row('server-rotation')).toBeVisible();
   });
 
   test(`the Audit log names a token and its owner, and warns about the shared token at ${width}px`, async ({

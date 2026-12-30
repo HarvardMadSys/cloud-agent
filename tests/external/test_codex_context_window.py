@@ -17,9 +17,9 @@ import pytest
 from tests.external.test_codex_tool_windows_cli import _Provider
 from tests.external.test_model_protocol_compat_cli import _pinned
 
+from cloud_agent_host.cli_connection import ExactBaseUrl
 from cloud_agent_host.container.sandbox import _PopenProcess
 from cloud_agent_host.drivers import LaunchContext, TurnInput
-from cloud_agent_host.runtimes import ExactBaseUrl
 from cloud_agent_host.runtimes.codex.adapter import NATIVE_LAUNCHER, CodexRuntime
 from cloud_agent_host.runtimes.live import get_driver
 

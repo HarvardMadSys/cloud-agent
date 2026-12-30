@@ -34,7 +34,7 @@ const REFUSED: NimboReaction = {
  */
 const DROPPING = 'ui-composer-dropping';
 const CHIP = '[data-attachment-key]';
-const isRefused = (chip: Element) => chip.className.includes('amber');
+const isRefused = (chip: Element) => chip.className.includes('status-warning');
 
 /** The files in `frame` by their keys, and whether each was refused. */
 function filesIn(frame: Element): Map<string, boolean> {

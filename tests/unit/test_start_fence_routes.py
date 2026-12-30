@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
@@ -16,6 +17,8 @@ from tests.unit.test_sandbox_manager_routes import _app
 from cloud_agent.sandbox_manager import sandbox_manager_client
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.manager_api.context import _start_fence
+from cloud_agent_shared.contract import manager_files
+from cloud_agent_shared.contract.call import Bytes, Call
 from cloud_agent_shared.environment import BoundEnvironment
 
 if TYPE_CHECKING:
@@ -25,19 +28,18 @@ _CHAT, _TERMINAL, _POINT = "athr_one", "term_a", "0123456789abcdef"
 _JOB = {"job_id": "ajob_one"}
 _ACCESS: Any = SimpleNamespace(model_dump=lambda mode: {})
 
+_DECLARED = {name: call for name, call in vars(manager_files).items() if isinstance(call, Call)}
+
+
+async def _send(call: Call[Any, Any], host: SandboxManagerClient) -> Any:
+    send = host.open_stream if call.answer is Bytes else host.send
+    values = {"point": _POINT} if "{point}" in call.path else {}
+    return await send(call, call.request.model_construct(), workspace_id=_CHAT, **values)
+
+
 #: Each request that the control plane sends about a chat's workspace.
 _CALLS: dict[str, Callable[[SandboxManagerClient], Awaitable[Any]]] = {
-    "files": lambda host: host.files(_CHAT, ""),
-    "file_image": lambda host: host.file_image(_CHAT, "a.png"),
-    "file_bytes": lambda host: host.file_bytes(_CHAT, "a"),
-    "artifact_images": lambda host: host.artifact_images(_CHAT, 0.0),
-    "write_file": lambda host: host.write_file(_CHAT, "a", "x"),
-    "compare_files": lambda host: host.compare_files(_CHAT, _POINT),
-    "restore_files": lambda host: host.restore_files(_CHAT, _POINT, request_id="r", asked_at=1),
-    "workspace_archive": lambda host: host.workspace_archive(_CHAT),
-    "git": lambda host: host.git(_CHAT),
-    "git_metadata": lambda host: host.git_metadata(_CHAT),
-    "git_file": lambda host: host.git_file(_CHAT, "a"),
+    **{name: partial(_send, call) for name, call in _DECLARED.items()},
     "prepare_environment": lambda host: host.prepare_environment(
         _CHAT, BoundEnvironment(binding_id="bind")
     ),
@@ -54,6 +56,9 @@ _CALLS: dict[str, Callable[[SandboxManagerClient], Awaitable[Any]]] = {
     "resume_terminals": lambda host: host.resume_terminals(_CHAT, **_JOB),
     "resume_settled_terminals": lambda host: host.resume_settled_terminals(_CHAT, **_JOB),
 }
+
+#: What the types of the answers need, together.
+_ANSWER = {"path": "", "kind": "file", "size": 0, "images": [], "available": True}
 
 
 @pytest.fixture(scope="module")
@@ -82,7 +87,7 @@ async def test_a_request_counts_a_start_where_its_route_on_the_host_takes_the_fe
 
     def answer(request: httpx.Request) -> httpx.Response:
         sent.append(request)
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_ANSWER)
 
     def http() -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(answer))
@@ -100,4 +105,4 @@ async def test_a_request_counts_a_start_where_its_route_on_the_host_takes_the_fe
             if count_start.await_count:
                 counted.add(name)
     assert {route.name for route in host_routes if _takes_the_fence(route)} <= reached
-    assert counted == MAY_START
+    assert counted == MAY_START | {name for name, call in _DECLARED.items() if call.may_start}

@@ -757,8 +757,11 @@ cooldown below the minimum too, and for at least a minute whatever the cooldown 
 That minute doubles with each server in a row that the provider accepted and then
 failed without a node, up to an hour, and starts again when a server becomes ready or the settings are saved.
 It never holds more than **Maximum hosts**.
-While turns wait and it adds none, **Last decision** under **Current status**
-gives the reason.
+While turns wait and it adds none, **Auto-scaling** over the list in **Admin →
+Servers** says why in a few words. Press it for the whole reason, the last decision,
+the cooldown, the pool's servers and those that failed.
+**Not working** means that the controller has not looked at the pool for 10 minutes:
+read the control plane's log, where each look that fails is a `compute_autoscaler_failed`.
 
 - **A server that stops reporting.** After 15 minutes without a heartbeat it no
   longer counts toward the minimum, and the pool grows past it. It is still
@@ -777,7 +780,7 @@ gives the reason.
   SSH host keys in time, and adds another. It does the same with a server whose
   Host is installed but that the control plane does not reach within 30 minutes,
   if the records show that the server never took work. After three in a row it adds no more,
-  though it still releases idle servers; **Current status** says so and why the last
+  though it still releases idle servers; **Auto-scaling** says so and why the last
   one failed, and `compute_pool_failed_servers` alerts once. Check the account, the
   node types and the profile at the provider, then save a change to the pool's
   settings, or turn auto-scaling off and on. To look into a server that does not
@@ -786,15 +789,14 @@ gives the reason.
   node, usually because none was free, does not count, and the pool goes on trying.
 - **A server for which CloudLab places no node.** With a list of preferred node
   types its acquisition does not fail. It tries the next type, and each type again
-  an hour later, with no end. **Last decision** stays at `acquire_in_progress`, and
-  the message of the server's operation, under **Current status** and in **Admin →
-  Servers**, says which type CloudLab "could not place". A profile CloudLab cannot
+  an hour later, with no end. **Auto-scaling** stays at **Adding a server**, and
+  the message of the server's operation, there and under **Operations**, says which type CloudLab "could not place". A profile CloudLab cannot
   set up looks the same, so check the profile when this lasts.
 - **A release that its provider has not confirmed.** The server takes no work any
   more, is not renewed, and the pool adds and releases others meanwhile. The same
   holds for a server that failed and that the pool deletes. It may still exist, so
   it counts toward the maximum until the release is confirmed or its lease has
-  ended. **Last decision** says how many such servers there are when they keep the
+  ended. **Auto-scaling** says how many such servers there are when they keep the
   pool from growing. `compute_operation_failing` alerts for each one whose release
   stopped. If the provider no longer shows a failed server that had a node, the
   alert names it: look for it there, delete it if it is still there, then
@@ -811,14 +813,14 @@ gives the reason.
   restores, so these make the pool grow.
 - **A new server short of storage.** While a server that has not finished a turn
   yet is below the reserve, the pool adds no other, because that one could be the same.
-  **Last decision** is then `server_short_of_storage`. This happens when the reserve
+  **Auto-scaling** then says that a server lacks room. This happens when the reserve
   is larger than what a new server has free. Lower the reserve, free storage on the
   server, or choose a server type with a larger disk and remove this server. The
   pool goes on as soon as the server reports enough room or is gone.
 - **A server that filled up.** One that ran chats before does not keep the pool from
   adding another. When the pool is at its maximum and turns wait, it releases such a
   server once no chat is left on it, if releasing idle servers is on and enough
-  others remain for the minimum. Otherwise **Last decision** names the server: free
+  others remain for the minimum. Otherwise **Auto-scaling** names the server: free
   storage on it, or remove it.
 - **A restore that keeps failing.** After three failures in a row a sandbox that
   waits for its next restore no longer keeps idle servers from being released. The

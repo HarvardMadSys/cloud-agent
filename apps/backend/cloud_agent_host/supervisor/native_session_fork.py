@@ -20,11 +20,8 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DialectRuntime
-from cloud_agent_host.resident_transport import (
-    ResidentLaunch,
-    ResidentTransport,
-    ResidentTransportFactory,
-)
+from cloud_agent_host.launch.facets import ResidentLaunch
+from cloud_agent_host.resident_transport import ResidentTransport, ResidentTransportFactory
 from cloud_agent_host.session_lifecycle import (
     SessionBusy,
     SessionLeaseLost,
