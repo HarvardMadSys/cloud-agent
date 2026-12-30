@@ -10,12 +10,12 @@ import {
   type RefObject,
 } from 'react';
 import toast from 'react-hot-toast';
+import { AboutDialog } from '@/components/AboutDialog';
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { useTheme } from '@/components/providers/ThemeProvider';
-import { preloadLandingPage } from '@/components/features/landing/preloadLandingPage';
 import {
   BookIcon,
   ChartIcon,
@@ -212,6 +212,7 @@ export function AccountMenuPanel({
   signedInAs,
   close,
   showAbout,
+  preloadLandingPage,
 }: {
   menuRef: RefObject<HTMLDivElement>;
   submenuRef: RefObject<HTMLDivElement>;
@@ -220,7 +221,9 @@ export function AccountMenuPanel({
   /** The account's email, else its login name or phone. */
   signedInAs: string;
   close: (returnFocus?: boolean) => void;
-  showAbout: () => void;
+  showAbout: (dialog: typeof AboutDialog) => void;
+  /** Downloads the page that signing out ends on. */
+  preloadLandingPage: () => void;
 }) {
   const { t, locale, setLocale } = useLocale();
   const { preference, setPreference } = useTheme();
@@ -315,7 +318,7 @@ export function AccountMenuPanel({
   // About belongs to the agents layout, so it outlasts this menu when the task list folds.
   const openAbout = () => {
     close(false);
-    showAbout();
+    showAbout(AboutDialog);
   };
 
   const handleLogout = async () => {

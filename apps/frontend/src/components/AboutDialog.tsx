@@ -4,16 +4,7 @@
 // app's own pages, which keep the window's full height for the work instead of
 // a strip of credits and build details along its bottom edge.
 
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import type { RefObject } from 'react';
 import { DeploymentDate, DeploymentVersion, SiteLinks } from '@/components/DeploymentDetails';
 import { FooterCredit } from '@/components/ProjectCredit';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -23,13 +14,17 @@ import { Fact, Facts } from '@/components/ui/Facts';
 
 const LINK = 'ui-focus-ring rounded-sm ui-link';
 
-function AboutPanel({
-  onClose,
-  returnFocus,
-}: {
+export interface AboutDialogProps {
   onClose: () => void;
   returnFocus?: RefObject<HTMLElement>;
-}) {
+}
+
+/**
+ * The deployment's credit, release and date, with Terms, and Team and the
+ * source when the deployment declares them. Closing it gives focus back to
+ * `returnFocus`, the control that opened it.
+ */
+export function AboutDialog({ onClose, returnFocus }: AboutDialogProps) {
   const t = useT();
   const { branding } = useSiteConfig();
   return (
@@ -67,83 +62,4 @@ function AboutPanel({
       </p>
     </DialogFrame>
   );
-}
-
-/**
- * The deployment's credit, release and date, with Terms, and Team and the
- * source when the deployment declares them. Closing it gives focus back to
- * `returnFocus`, the control that opened it.
- */
-export function AboutDialog({
-  open,
-  onClose,
-  returnFocus,
-}: {
-  open: boolean;
-  onClose: () => void;
-  returnFocus?: RefObject<HTMLElement>;
-}) {
-  return open ? <AboutPanel onClose={onClose} returnFocus={returnFocus} /> : null;
-}
-
-type About = {
-  open: () => void;
-  /** Adds an account menu's button to those About can give focus back to. */
-  register: (trigger: RefObject<HTMLElement>) => () => void;
-};
-
-const AboutContext = createContext<About | null>(null);
-
-/**
- * The app shell's one About. It is held above the task list and the header,
- * so it stays open when the account menu that opened it unmounts: the task
- * list folds when a run's sandbox starts, and on a phone's width it goes back
- * under the page. Its clicks do not pass through the task list either, whose
- * link handler closes it there. Closing About gives focus to
- * whichever account menu button is on the page by then.
- */
-export function AboutProvider({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const triggers = useRef(new Set<RefObject<HTMLElement>>());
-  const about = useMemo<About>(
-    () => ({
-      open: () => setOpen(true),
-      register: (trigger) => {
-        triggers.current.add(trigger);
-        return () => {
-          triggers.current.delete(trigger);
-        };
-      },
-    }),
-    [],
-  );
-  const returnFocus = useMemo<RefObject<HTMLElement>>(
-    () => ({
-      get current() {
-        // The newest first: a phone's open list lies beside a page whose bar has one too.
-        for (const trigger of [...triggers.current].reverse())
-          if (trigger.current?.isConnected) return trigger.current;
-        return null;
-      },
-    }),
-    [],
-  );
-  return (
-    <AboutContext.Provider value={about}>
-      {children}
-      <AboutDialog open={open} onClose={() => setOpen(false)} returnFocus={returnFocus} />
-    </AboutContext.Provider>
-  );
-}
-
-/**
- * Opens the shell's About. While `trigger` is on the page, closing About gives
- * focus back to it. Must be inside an {@link AboutProvider}.
- */
-export function useOpenAbout(trigger: RefObject<HTMLElement>): () => void {
-  const about = useContext(AboutContext);
-  if (!about) throw new Error('useOpenAbout needs an AboutProvider');
-  const { register } = about;
-  useEffect(() => register(trigger), [register, trigger]);
-  return about.open;
 }
