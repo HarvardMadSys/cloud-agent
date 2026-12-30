@@ -25,6 +25,7 @@ from cloud_agent_host.container.sandbox import (
     SandboxError,
     build_backend_from_env,
 )
+from cloud_agent_host.container.sandbox_preflight import preflight
 from cloud_agent_host.control_plane_client import keepalive_client
 from cloud_agent_host.host_capacity import (
     HostCapacityCollector,
@@ -406,7 +407,7 @@ def _attest_host(
     if qualification is not None and qualification.refresh():
         qualification.backend.check_network()
     else:
-        backend.preflight()
+        preflight(backend)
 
     stamp = backend.version_stamp()
     capabilities = _shared_live_host_capabilities(backend, stamp)

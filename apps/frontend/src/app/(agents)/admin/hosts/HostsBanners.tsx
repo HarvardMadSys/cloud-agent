@@ -31,14 +31,14 @@ export default function HostsBanners({
 }: {
   error: string | null;
   onRetry: () => void;
-  notice: string | null;
+  notice: { text: string; error: boolean } | null;
   /** The pinned server, when it has stopped reporting. */
   quiet: QuietServer | undefined;
 }) {
   return (
     <>
       <ReadNotice error={error} onRetry={onRetry} />
-      {notice && <Notice>{notice}</Notice>}
+      <Notice error={notice?.error}>{notice?.text}</Notice>
       {quiet && (
         <p className={WARNING_TEXT}>
           {quiet.host} last reported <QuietAge {...quiet} />. New chats may be unavailable.

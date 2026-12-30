@@ -4,7 +4,8 @@ import { useCallback, useMemo } from 'react';
 
 import { useLiveClock } from '@/lib/liveClock';
 
-import { shortAge, silentFor } from './liveReadings';
+import { shortAge } from '../shared';
+import { silentFor } from './liveReadings';
 import type { SandboxObservation } from './present';
 
 /** Longer after a read than the next one takes to come, a host is judged as of the read. */

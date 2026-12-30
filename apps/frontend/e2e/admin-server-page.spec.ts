@@ -55,31 +55,35 @@ test("a server's tabs open without reading the server again, and Back returns", 
 /** Hosts added by hand, on one machine; `boxes` is what is left of them. */
 async function routeBoxes(page: Page, boxes: ReturnType<typeof host>[]) {
   await routeAdmin(page);
+  // Both reads tell of the same record of a host.
+  const heard = { last_heartbeat_at: new Date().toISOString() };
+  const observed_at = heard.last_heartbeat_at;
   await page.route('**/api/admin/agent/servers', (route) =>
     route.fulfill({
       json: {
         allocations: [],
         hosts: boxes.map((box) => ({
           host: box.host,
-          labels: box.labels,
+          physical_host: box.labels.physical_host,
           retained_groups: 0,
           status: box.status,
+          ...heard,
         })),
         active_host: null,
-        observed_at: null,
+        observed_at,
       },
     }),
   );
   await page.route('**/api/admin/agent/runner-hosts', (route) =>
     route.fulfill({
       json: {
-        hosts: boxes,
+        hosts: boxes.map((box) => ({ ...box, ...heard })),
         active_host: null,
         execution_profile: 'trusted-v1',
         host_settings: {},
         host_setting_definitions: [],
         runtime_versions: {},
-        observed_at: null,
+        observed_at,
       },
     }),
   );

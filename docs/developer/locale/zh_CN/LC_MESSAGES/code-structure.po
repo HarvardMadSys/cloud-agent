@@ -316,7 +316,7 @@ msgid "The container of one group: its members, files, terminals and markers"
 msgstr "一个沙箱组的容器：成员、文件、终端和标记"
 
 #: ../developer/code-structure.md
-msgid "`guard`"
+msgid "`network`"
 msgstr ""
 
 #: ../developer/code-structure.md
@@ -1596,10 +1596,13 @@ msgstr ""
 msgid ""
 "`container/sandbox.py` owns the container and process boundary. "
 "`container/sandbox_inventory.py` is the retained-container inventory the "
-"capacity report reads."
+"capacity report reads. `container/sandbox_preflight.py` checks, before a "
+"host claims work, its backend, a real sandbox group under Kata and the "
+"network."
 msgstr ""
 "`container/sandbox.py` 负责容器与进程的边界。`container/sandbox_inventory.py` "
-"是容量报告读取的保留容器清单。"
+"是容量报告读取的保留容器清单。`container/sandbox_preflight.py` "
+"在主机领取工作之前检查它的后端、Kata 下一个真实的沙箱组，以及网络。"
 
 #: ../developer/code-structure.md:208
 msgid ""

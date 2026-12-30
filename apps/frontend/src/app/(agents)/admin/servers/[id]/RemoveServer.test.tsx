@@ -13,6 +13,7 @@ import {
   host,
   managed,
   mocked,
+  OBSERVED_AT,
   pool,
   resetCalls,
   setDocumentHidden,
@@ -543,6 +544,22 @@ it('waits for one that has only missed reports, and says when it last reported',
   expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
   press(dialog, 'Remove');
   await waitFor(() => expect(mocked.remove).toHaveBeenCalledExactlyOnceWith('runner-a', false));
+});
+
+it('waits for one that reported between the reads of the pool and of the servers', async () => {
+  const heard = (seconds: number) => new Date(Date.parse(OBSERVED_AT) + seconds * 1000);
+  answerPool(pool([host({ ...SILENT, status: 'offline', slots_used: 1 })]));
+  vi.mocked(api.getComputeServers).mockResolvedValue(
+    snapshot({
+      observed_at: heard(30).toISOString(),
+      hosts: [serverHost('runner-a', 'draining', { last_heartbeat_at: heard(28).toISOString() })],
+    }),
+  );
+  openServer();
+  const dialog = await open('runner-a');
+  expect(dialog.getByText('1, waited for')).toBeInTheDocument();
+  expect(dialog.queryByText(/does not answer|last reported/)).not.toBeInTheDocument();
+  expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
 });
 
 it('waits for one that registered again and has not reported since', async () => {

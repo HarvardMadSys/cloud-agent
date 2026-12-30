@@ -14,6 +14,7 @@ from tests.support.process_backend import ProcessBackend
 
 from cloud_agent_host.container import runtime_epoch, sandbox
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
+from cloud_agent_host.container.sandbox_preflight import preflight
 from cloud_agent_host.network.network_guard import GUARD_RENEW_S, VERIFICATION_KEY
 from cloud_agent_host.service import runtime_qualification as qualification
 
@@ -47,12 +48,13 @@ def lab(tmp_path, monkeypatch):
     backend = ContainerBackend(image="fixture@sha256:abc", runtime=KATA_RUNTIME)
     probes: list[str] = []
 
-    def preflight(*, check_network=True):
+    def preflight(given, *, check_network=True):
+        assert given is backend
         assert check_network is False, "mutable network verification remains per turn"
         probes.append("probe")
         backend._kernel_probe = {"host_kernel": os.uname().release, "guest_kernel": "guest-kernel"}
 
-    monkeypatch.setattr(backend, "preflight", preflight)
+    monkeypatch.setattr(qualification, "preflight", preflight)
     monkeypatch.setattr(backend, "version_stamp", lambda **_: dict(backend._kernel_probe))
     host = qualification.HostQualification(backend, runtime_state_path=str(epoch))
     return SimpleNamespace(backend=backend, host=host, probes=probes, epoch=epoch, image=image)
@@ -149,7 +151,7 @@ def test_a_verdict_from_before_an_update_is_not_adopted(lab):
 
 @pytest.mark.parametrize("failure", ["epoch_change", "image_change", "probe_error"])
 def test_a_change_during_the_probe_leaves_no_verdict(lab, monkeypatch, failure):
-    def preflight(*, check_network):
+    def preflight(_backend, *, check_network):
         lab.backend._kernel_probe["guest_kernel"] = "guest-kernel"
         if failure == "epoch_change":
             _write_epoch(lab.epoch)
@@ -158,7 +160,7 @@ def test_a_change_during_the_probe_leaves_no_verdict(lab, monkeypatch, failure):
         else:
             raise SandboxError("probe failed")
 
-    monkeypatch.setattr(lab.backend, "preflight", preflight)
+    monkeypatch.setattr(qualification, "preflight", preflight)
     with pytest.raises(SandboxError):
         lab.host.refresh()
     assert lab.host.verdict() is None
@@ -169,14 +171,14 @@ def test_a_failing_probe_backs_off_instead_of_running_on_every_poll(lab, monkeyp
     monkeypatch.setattr(qualification.time, "monotonic", lambda: clock[0])
     failing = [True]
 
-    def preflight(*, check_network):
+    def preflight(_backend, *, check_network):
         lab.probes.append("probe")
         lab.backend._kernel_probe = {"host_kernel": os.uname().release, "guest_kernel": None}
         if failing[0]:
             raise SandboxError("observer self-test failed")
         lab.backend._kernel_probe["guest_kernel"] = "guest-kernel"
 
-    monkeypatch.setattr(lab.backend, "preflight", preflight)
+    monkeypatch.setattr(qualification, "preflight", preflight)
     for _ in range(3):
         with pytest.raises(SandboxError, match="self-test"):
             lab.host.refresh()
@@ -222,7 +224,7 @@ def test_a_runtime_update_stops_claims_turns_and_full_probes(lab, monkeypatch):
         lambda: (_ for _ in ()).throw(SandboxError("being updated")),
     )
     with pytest.raises(SandboxError, match="being updated"):
-        ContainerBackend(image="fixture", runtime=KATA_RUNTIME).preflight()
+        preflight(ContainerBackend(image="fixture", runtime=KATA_RUNTIME))
 
 
 @pytest.mark.parametrize(

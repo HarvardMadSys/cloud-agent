@@ -185,6 +185,18 @@ const usageLink = (since: number, until: number) =>
   `/admin/usage?since=${encodeURIComponent(iso(since))}&until=${encodeURIComponent(iso(until))}`;
 const WEEK_LINK = usageLink(NOW - 7 * DAY, NOW);
 
+/** Answers with these servers, and with the pool of their hosts. */
+function answerServers(servers: ComputeServerSnapshot) {
+  vi.mocked(getComputeServers).mockResolvedValue(servers);
+  vi.mocked(getAgentRunnerHosts).mockResolvedValue(
+    runnerPool({
+      execution_profile: 'trusted-v1',
+      hosts: servers.hosts.map(({ host, status }) => runnerHost({ host, status })),
+      observed_at: servers.observed_at,
+    }),
+  );
+}
+
 const part = (name: string) => screen.findByRole('region', { name });
 const texts = (scope: HTMLElement) =>
   within(scope)
@@ -200,14 +212,8 @@ beforeEach(() => {
   vi.mocked(getSecurityChecks).mockResolvedValue(securityChecks());
   vi.mocked(getAgentAdminSettings).mockResolvedValue(SETTINGS);
   vi.mocked(getAdminQueueStatus).mockResolvedValue(QUEUE);
-  vi.mocked(getComputeServers).mockResolvedValue(inventory());
+  answerServers(inventory());
   vi.mocked(getComputeOperations).mockResolvedValue({ operations: [] });
-  vi.mocked(getAgentRunnerHosts).mockResolvedValue(
-    runnerPool({
-      execution_profile: 'trusted-v1',
-      hosts: ['elm-host', 'oak-host', 'lab-box'].map((host) => runnerHost({ host })),
-    }),
-  );
   vi.mocked(listAdminAuditLog).mockResolvedValue(NOTHING_LOST);
   vi.mocked(getAdminSandboxes).mockResolvedValue(sandboxes([1, 0], [0, 0], [0, 2]));
   vi.mocked(getAdminUsage).mockImplementation(async (filters) => week(filters));
@@ -280,7 +286,7 @@ describe('the admin Overview', () => {
 
   it('gives each button a name of its own, by the server or the sandbox it opens', async () => {
     const servers = ['elm', 'maple', 'oak'];
-    vi.mocked(getComputeServers).mockResolvedValue({
+    answerServers({
       ...inventory(),
       allocations: servers.map((id) => allocation(id, { expires_at: iso(NOW + 2 * DAY + HOUR) })),
       hosts: servers.map((id) =>
@@ -399,7 +405,7 @@ describe('the admin Overview', () => {
   it('calls out a lease that nothing renews, and claims no renewal until those are read', async () => {
     let answer!: (read: { operations: [] }) => void;
     vi.mocked(getComputeOperations).mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    vi.mocked(getComputeServers).mockResolvedValue({
+    answerServers({
       ...inventory(),
       allocations: [
         allocation('elm', { ...RENEWED, expires_at: iso(NOW + 5 * DAY + HOUR) }),
@@ -459,7 +465,7 @@ describe('the admin Overview', () => {
   });
 
   it('says so when there is nothing to show', async () => {
-    vi.mocked(getComputeServers).mockResolvedValue({ ...inventory(), allocations: [], hosts: [] });
+    answerServers({ ...inventory(), allocations: [], hosts: [] });
     vi.mocked(getAdminOverview).mockResolvedValue(quietOverview());
     vi.mocked(getAdminUsage).mockImplementation(async (filters) => ({
       ...week(filters),
