@@ -86,18 +86,16 @@ function EncryptionKey({ onAnswer }: { onAnswer: () => void }) {
   );
 }
 
-/** Its own read, which is only sent while no setup is there. */
 function Setup({
+  read: { data, error, retry },
   keysReady,
-  onDenied,
   onPrepared,
 }: {
+  read: SetupRead;
   keysReady: boolean;
-  onDenied: () => void;
   onPrepared: () => void;
 }) {
   const account = useSignedInAccount();
-  const { data, error, retry } = useAdminRead(useAdminView(serverSetup), 0, onDenied, keysReady);
   const [open, setOpen] = useState(false);
   const label = 'Server setup';
   if (!keysReady)
@@ -151,12 +149,22 @@ function Setup({
   );
 }
 
-function missingParts(
-  { catalog, connections }: ServerChoices,
-  provider: ComputeProvider,
-  observeOnly: boolean,
-) {
-  const keyed = connections.some(({ id }) => id === catalog.ssh_connection_id);
+const hasKey = ({ catalog, connections }: ServerChoices) =>
+  connections.some(({ id }) => id === catalog.ssh_connection_id);
+
+/** The state of Server setup, which is only read while there is no setup and one can be made. */
+export function useMissingSetup(data: ServerChoices, onDenied: () => void) {
+  const { secret_store_configured: storesSecrets, deployment_profiles: setups } = data.catalog;
+  const wanted = setups.length === 0 && storesSecrets && hasKey(data);
+  const read = useAdminRead(useAdminView(serverSetup), 0, onDenied, wanted);
+  return { ...read, known: !wanted || read.answered };
+}
+
+type SetupRead = ReturnType<typeof useMissingSetup>;
+
+function missingParts(data: ServerChoices, provider: ComputeProvider, observeOnly: boolean) {
+  const { catalog, connections } = data;
+  const keyed = hasKey(data);
   return {
     encryption: !catalog.secret_store_configured,
     // What is only listed is never signed in to.
@@ -172,12 +180,12 @@ export function NeededFirst({
   connections,
   provider,
   observeOnly,
-  onDenied,
+  setup,
 }: {
   connections: ServerConnections;
   provider: ComputeProvider;
   observeOnly: boolean;
-  onDenied: () => void;
+  setup: SetupRead;
 }) {
   const { data, usable, saved, retry } = connections;
   const [adding, setAdding] = useState(false);
@@ -211,8 +219,8 @@ export function NeededFirst({
             ))}
           {missing.setup && (
             <Setup
+              read={setup}
               keysReady={!missing.encryption && !missing.key}
-              onDenied={onDenied}
               onPrepared={retry}
             />
           )}
