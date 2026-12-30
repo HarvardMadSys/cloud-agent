@@ -23,7 +23,7 @@ import {
   onAgentRecordsChanged,
   PUSH_FALLBACK_POLL_MS,
   QUESTION_BACKGROUND_POLL_MS,
-} from './agentPush';
+} from './pushedRecords';
 import {
   NOTIFICATION_PERMISSION_EVENT,
   useNotificationPreferences,

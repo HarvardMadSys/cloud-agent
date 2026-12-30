@@ -1,6 +1,6 @@
 // The reads a page sends as it opens, until its change stream says hello. That hello can say that
-// nothing changed since, and what was read is then kept (`agentPush.ts`). It cannot say that the
-// reads succeeded: one that did not is reported here, and the page then reads everything again.
+// nothing changed since, and what was read is then kept (`pushedRecords.ts`). It cannot say that
+// the reads succeeded: one that did not is reported here, and the page then reads everything again.
 
 /**
  * How long after hello a read may stay unanswered. One under way is most often only slow, so it is

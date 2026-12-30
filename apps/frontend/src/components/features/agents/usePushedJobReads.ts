@@ -4,7 +4,7 @@ import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } 
 
 import { getAgentJob, type AgentJobApi } from '@/lib/api/agents';
 
-import { onAgentRecordsChanged, overlayPushed } from './agentPush';
+import { onAgentRecordsChanged, overlayPushed } from './pushedRecords';
 
 /**
  * Follow a job's conversation on the owner's change stream. What a push sends is patched in at

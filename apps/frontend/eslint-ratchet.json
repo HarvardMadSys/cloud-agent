@@ -16,6 +16,7 @@
       "files": [
         "src/components/features/agents/conversation/NativeQuestionPrompt.tsx",
         "src/components/features/agents/conversation/useNativeQuestions.ts",
+        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/agents/trajectory/TrajectoryInspector.tsx"
       ],
       "rules": { "complexity": ["error", 17] }
@@ -24,7 +25,6 @@
       "files": [
         "src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx",
         "src/components/features/agents/composer/PendingMessageQueue.tsx",
-        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/settings/ProfileSettings.tsx",
         "src/components/features/teams/JoinTeamView.tsx"
       ],
