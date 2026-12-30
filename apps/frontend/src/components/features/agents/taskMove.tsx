@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, type ComponentProps, type MouseEvent } from 'react';
 import { COMPACT_QUERY } from '@/lib/phoneQuery';
 import { useAgentReads } from './AgentReadProvider';
-import { onTaskPage, showTask, showTurnOnPage, taskPath } from './conversation/turnAddress';
+import { onTaskPage, showTask, showTurnOnPage, taskPath } from './turnAddress';
 import { returnToPage } from './sectionOpening';
 import { openTask, restLeft } from './taskOpening';
 

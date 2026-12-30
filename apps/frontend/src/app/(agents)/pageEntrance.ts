@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { usePathname, useSelectedLayoutSegments } from 'next/navigation';
-import { conversationAt } from '@/components/features/agents/conversation/turnAddress';
+import { conversationAt } from '@/components/features/agents/turnAddress';
 import { isTaskRoute } from '@/components/features/agents/taskAddress';
 import { useSectionOpening, useTaskInSection } from '@/components/features/agents/sectionOpening';
 import { useTaskAhead, useTaskOpening } from '@/components/features/agents/taskOpening';

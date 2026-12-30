@@ -26,9 +26,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJobApi } from '@/lib/api/agents';
 import { recordFrame, turnFrame } from '@/lib/api/responseTestSupport';
 import { attemptLog, call, text, thinking } from '@/test/trajectories';
-import { PUSH_BATCH_MS, receiveJobChange, resetAgentPush } from './agentPush';
-import { STREAM_BATCH_MS } from './useTrajectoryLog';
-import { STREAM_RETRY_MAX_MS } from './useTurnStream';
+import {
+  PUSH_BATCH_MS,
+  receiveJobChange,
+  resetAgentPush,
+} from '@/components/features/agents/agentPush';
+import { STREAM_BATCH_MS } from '@/components/features/agents/useTrajectoryLog';
+import { STREAM_RETRY_MAX_MS } from '@/components/features/agents/useTurnStream';
 import { useAgentJob } from './useAgentJob';
 
 // A running turn that a page follows over its stream.

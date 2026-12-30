@@ -23,8 +23,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getAgentJobGitMetadata } from '@/lib/api/agents';
 import { drawReconnectsAt } from '@/lib/api/reconnectTestSupport';
 import { APIError } from '@/lib/utils/errors';
-import { PUSH_BATCH_MS, receiveJobChange, resetAgentPush, setAgentPushLive } from './agentPush';
-import { STREAM_RETRY_MAX_MS, STREAM_RETRY_MIN_MS } from './useTurnStream';
+import {
+  PUSH_BATCH_MS,
+  receiveJobChange,
+  resetAgentPush,
+  setAgentPushLive,
+} from '@/components/features/agents/agentPush';
+import {
+  STREAM_RETRY_MAX_MS,
+  STREAM_RETRY_MIN_MS,
+} from '@/components/features/agents/useTurnStream';
 import { useAgentJob } from './useAgentJob';
 
 // A running turn whose stream the server refuses, or cannot be reached for. Each wait is drawn at

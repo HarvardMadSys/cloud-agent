@@ -2023,6 +2023,16 @@ msgid ""
 msgstr "消息输入框、新任务输入区、模型和仓库选择器、排队中的消息"
 
 #: ../developer/code-structure.md
+msgid "`reading/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"The shown turn as the page reads it: its row and stream, the "
+"conversation's older turns, and the workspace's Git status"
+msgstr "页面读取的当前轮次：它的行和流、对话中更早的轮次，以及工作区的 Git 状态"
+
+#: ../developer/code-structure.md
 msgid "`sidebar/`"
 msgstr ""
 

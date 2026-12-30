@@ -6,7 +6,7 @@ import type { AgentJobApi, AgentThreadApi, StreamedTurn } from '@/lib/api/agents
 import type { Trajectory } from '@/lib/api/agents/spans';
 import { attemptsOf, NO_TRAJECTORY, ofTurns } from '@/lib/trajectory/trajectory';
 import { readThrough, streamPlace } from '@/lib/api/agents/trajectoryPlaces';
-import { createDisplayJobAdapter } from './adapt/jobAdapter';
+import { createDisplayJobAdapter } from '@/components/features/agents/adapt/jobAdapter';
 import {
   ALL_UNREAD,
   hasAllOf,
@@ -15,26 +15,39 @@ import {
   withoutRead,
   type StepsRead,
   type UnreadTurns,
-} from './stepsRead';
-import { withWholePrompts } from './conversation/threadHistory';
-import { useThreadHistory, type ThreadHistoryControl } from './conversation/useThreadHistory';
-import { useTrajectoryLog, type TrajectoryLog } from './useTrajectoryLog';
-import { useTurnStream } from './useTurnStream';
-import { useAgentReads } from './AgentReadProvider';
+} from '@/components/features/agents/stepsRead';
+import { withWholePrompts } from './threadHistory';
+import { useThreadHistory, type ThreadHistoryControl } from './useThreadHistory';
+import {
+  useTrajectoryLog,
+  type TrajectoryLog,
+} from '@/components/features/agents/useTrajectoryLog';
+import { useTurnStream } from '@/components/features/agents/useTurnStream';
+import { useAgentReads } from '@/components/features/agents/AgentReadProvider';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { pause } from '@/lib/api/reconnect';
 import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
 import { pollWhileVisible } from '@/lib/visiblePolling';
-import { jobReadError } from './readFailures';
+import { jobReadError } from '@/components/features/agents/readFailures';
 import { takesTaskAway, useKeepShownTask, useTaskStart, type LoadedTurn } from './shownTaskState';
-import type { AgentJob } from './types';
-import { isActiveJobState, isActiveConversationState } from './conversationJob';
-import { hasActiveGoal } from './goal/liveWork';
-import { leavingFor, restLeft, taskOpeningSeq } from './taskOpening';
-import { preserveResolvedTaskTitle, taskTitleNeedsGeneration } from './taskTitles';
-import { overlayPushed, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from './agentPush';
-import { usePushedJobReads } from './usePushedJobReads';
-import { useTurnGitMetadata } from './workspace/useTurnGitMetadata';
+import type { AgentJob } from '@/components/features/agents/types';
+import {
+  isActiveJobState,
+  isActiveConversationState,
+} from '@/components/features/agents/conversationJob';
+import { hasActiveGoal } from '@/components/features/agents/liveWork';
+import { leavingFor, restLeft, taskOpeningSeq } from '@/components/features/agents/taskOpening';
+import {
+  preserveResolvedTaskTitle,
+  taskTitleNeedsGeneration,
+} from '@/components/features/agents/taskTitles';
+import {
+  overlayPushed,
+  PUSH_FALLBACK_POLL_MS,
+  useAgentPushLive,
+} from '@/components/features/agents/agentPush';
+import { usePushedJobReads } from '@/components/features/agents/usePushedJobReads';
+import { useTurnGitMetadata } from './useTurnGitMetadata';
 
 /** How long a conversation that was read waits for its newest steps, to be drawn with them. */
 export const STEPS_WAIT_MS = 100;

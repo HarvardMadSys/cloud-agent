@@ -11,7 +11,7 @@ import { goalResponse } from '@/test/agentJobs';
 import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 
 import { GoalBar } from './GoalBar';
-import { hasActiveGoal, hasLiveWork } from './liveWork';
+import { hasActiveGoal, hasLiveWork } from '@/components/features/agents/liveWork';
 import type { AgentGoal } from '../types';
 
 vi.mock('@/lib/api/agents', () => ({

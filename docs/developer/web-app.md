@@ -893,7 +893,7 @@ status the previous turn read.
 
 Sources: [`useConversationQueue.ts`](../../apps/frontend/src/components/features/agents/job-detail/useConversationQueue.ts),
 [`useComposerDraft.ts`](../../apps/frontend/src/components/features/agents/composer/useComposerDraft.ts)
-and [`useTurnGitMetadata.ts`](../../apps/frontend/src/components/features/agents/workspace/useTurnGitMetadata.ts).
+and [`useTurnGitMetadata.ts`](../../apps/frontend/src/components/features/agents/reading/useTurnGitMetadata.ts).
 
 ### The composer's layout
 
@@ -2281,7 +2281,7 @@ which reloads whenever its stream fails, can use them up sooner. A read that is
 answered starts the six again. A refusal, such as a 403 or a 404, is not made
 again. The status is read again when the turn's state changes and when the
 reader leaves the Terminal tab, where a command may have changed a file
-([`useTurnGitMetadata.ts`](../../apps/frontend/src/components/features/agents/workspace/useTurnGitMetadata.ts)).
+([`useTurnGitMetadata.ts`](../../apps/frontend/src/components/features/agents/reading/useTurnGitMetadata.ts)).
 The status read names up to 200 changed files; a longer
 **Changes** list in Files is read when it is shown. From 1,000 files on the
 counts are rounded down to two figures with a plus, such as 2.4K+ in English

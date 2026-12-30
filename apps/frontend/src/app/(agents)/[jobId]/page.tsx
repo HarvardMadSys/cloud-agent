@@ -15,11 +15,11 @@ import {
   conversationAt,
   showTurn,
   useConversationOnPage,
-} from '@/components/features/agents/conversation/turnAddress';
+} from '@/components/features/agents/turnAddress';
 import { TaskOpeningView } from '@/components/features/agents/job-detail/TaskOpeningView';
 import { useShownTaskOpening, type TaskOpening } from '@/components/features/agents/taskOpening';
 import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
-import { useAgentJob } from '@/components/features/agents/useAgentJob';
+import { useAgentJob } from '@/components/features/agents/reading/useAgentJob';
 import { TASK_SKELETON_DELAY_MS, useSkeleton } from '@/lib/useSkeleton';
 import { ScreenMessage } from '@/components/ui/ScreenMessage';
 import { PageNotFound } from '@/components/PageNotFound';
