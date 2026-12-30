@@ -8,7 +8,7 @@ import type {
   SettingValue,
 } from '@/components/features/admin/values/types';
 import type { ValueReader } from '@/components/features/admin/values/useValueEditor';
-import { idOf, sameValue } from '@/components/features/admin/values/words';
+import { idOf, saidInRow, sameValue } from '@/components/features/admin/values/words';
 import type {
   Configuration,
   SettingDefinition,
@@ -227,7 +227,7 @@ export function savedIn(
   return {
     value: valueFrom(definition, definition.secret ? state?.configured : state?.value),
     revision,
-    problem: state?.problem ?? undefined,
+    problem: state?.problem ? saidInRow(field, state.problem) : undefined,
     ownOn: own.length
       ? own.map(([host, value]) => ({ server: nameOf(servers, host), value }))
       : undefined,

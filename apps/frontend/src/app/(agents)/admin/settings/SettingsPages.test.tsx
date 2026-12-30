@@ -324,6 +324,29 @@ describe('a stored value that cannot be used', () => {
     expect(server.read().documents.application!.settings[id]).toEqual({ value: 'starttls' });
   });
 
+  it('is not named again by what refuses it, at its row and in the review', async () => {
+    const named = 'Invalid value for Contact (site.contact_url)';
+    const why = 'Use an http:// or https:// address, or mailto: and one address.';
+    const server = settingsServer({
+      'application/site.docs_url': {
+        problem: 'Invalid value for Documentation (site.docs_url). Use https.; using the default',
+      },
+    });
+    await open('/admin/settings/general', server);
+    expect(row('application/site.docs_url')).toHaveTextContent('Invalid value. Use https.; using');
+    const settings = [
+      { document: 'application', key: 'site.contact_url', message: `${named}. ${why}` },
+    ];
+    save.mockRejectedValue(new APIError(api.SETTINGS_REFUSED, 'Refused.', 422, { settings }));
+    fireEvent.change(control('site.contact_url'), { target: { value: 'ftp://example.org' } });
+    const dialog = await openReview();
+    saveIn(dialog);
+    expect(await within(dialog).findByText(`Invalid value. ${why}`)).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(row('application/site.contact_url')).toHaveTextContent(`Invalid value. ${why}`);
+    expect(row('application/site.contact_url')).not.toHaveTextContent('Invalid value for');
+  });
+
   it('is brought on screen when it refuses the save of another setting', async () => {
     const server = settingsServer({
       'application/runtime_registry_url': { problem: LONG_PROBLEM },
