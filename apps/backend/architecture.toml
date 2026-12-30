@@ -111,7 +111,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 54
+max_exceptions = 37
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -120,9 +120,11 @@ layers = [
         "sandbox_incident_routes", "sandbox_manager", "sandbox_manager_client",
         "sandbox_manager_profiling_policy", "service", "terminal_session", "turn",
     ] },
-    { name = "supervisor", holds = "The life of a sandbox group, with its archives and checkpoints", modules = ["archive", "supervisor"] },
+    { name = "supervisor", holds = "The life of a sandbox group, with its archives and checkpoints", modules = [
+        "archive", "member_manifest", "supervisor",
+    ] },
     { name = "sessions", holds = "Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI", modules = [
-        "cli_connection", "drivers", "environment_preparation", "environment_process", "github_relay_trust", "kept_logins",
+        "cli_connection", "drivers", "environment_preparation", "environment_process", "kept_logins",
         "launch", "launch_record", "member_setup", "model_passthrough", "model_request_log",
         "native_memories", "native_process_input", "platform_instructions", "protocol_translator",
         "resident_launch_config", "resident_probe", "resident_transport", "retained_workspace", "runtimes",
@@ -132,9 +134,10 @@ layers = [
     { name = "sandbox", holds = "The container of one group: its members, files, terminals and markers", modules = [
         "container.chat_sandbox", "container.chat_sandbox_create", "container.chat_sandbox_exec",
         "container.chat_sandbox_listing", "container.chat_sandbox_members",
-        "container.chat_sandbox_observation", "container.chat_sandbox_writers", "container.retained_backend",
-        "container.sandbox_commands", "container.sandbox_files", "container.sandbox_markers",
-        "container.sandbox_terminals",
+        "container.chat_sandbox_observation", "container.chat_sandbox_writers",
+        "container.github_relay_trust", "container.install_locks", "container.member_preparation",
+        "container.retained_backend", "container.sandbox_commands", "container.sandbox_files",
+        "container.sandbox_markers", "container.sandbox_terminals",
     ] },
     { name = "guard", holds = "The network guard, and the observers of a sandbox", modules = ["network", "observe"] },
     { name = "engine", holds = "Docker and Kata, and facts about the host", modules = [
@@ -160,26 +163,13 @@ programs = [
     "runtime_qualification -> service.host_runtime",
     "service.host_service -> environment_tests",
 ]
-supervisor = [
-    # The group's state, declared beside the supervisor that uses it, moves down.
-    "archive.owed_checkpoints -> supervisor.shared_session_state (types)",
-    "archive.sandbox_archive_runtime -> supervisor.shared_session_state (types)",
-    "archive.sandbox_archives -> supervisor.shared_session_state (types)",
-    "archive.sandbox_checkpoint_store -> supervisor.shared_session_state (types)",
-    "archive.sandbox_checkpoints -> supervisor.shared_session_state (types)",
-    "archive.sandbox_deletion_backup -> supervisor.shared_session_supervisor (types)",
-    "archive.sandbox_deletion_diagnostics -> supervisor.shared_session_state (types)",
-    "archive.sandbox_deletion_diagnostics -> supervisor.shared_session_supervisor (types)",
-]
 sessions = [
-    # What these use of the programs and the supervisor, such as the path of a credential, moves down.
+    # What these use of the programs, such as the path of a credential, moves down.
     "environment_preparation -> service.enrollment",
-    "kept_logins -> supervisor.shared_session_state (types)",
     "native_memories -> claimed_job",
     "native_memories -> control_plane_client (types)",
     "native_memories -> sandbox_manager_client (types)",
     "resident_probe -> sandbox_manager_client",
-    "resident_probe -> supervisor.shared_session_state (types)",
     "retained_workspace -> manager_api.workspace_commands",
     "upload_import -> claimed_job (types)",
     "upload_import -> control_plane_client (types)",
@@ -194,13 +184,7 @@ sessions = [
 ]
 sandbox = [
     # Step 1, the splits of `ChatSandboxManager`.
-    "container.chat_sandbox -> archive.sandbox_checkpoints",
-    "container.chat_sandbox_create -> archive.sandbox_checkpoints",
     "container.chat_sandbox_create -> environment_process",
-    "container.chat_sandbox_exec -> github_relay_trust",
-    "container.chat_sandbox_exec -> member_setup.install_locks",
-    "container.chat_sandbox_members -> member_setup.member_preparation",
-    "container.chat_sandbox_observation -> member_setup.member_preparation",
     "container.chat_sandbox_writers -> environment_process",
     "container.retained_backend -> environment_process",
 ]
@@ -215,7 +199,6 @@ guard = [
 ]
 engine = [
     # Step 1, the splits on the host.
-    "container.exact_container -> archive.sandbox_checkpoints",
     "container.sandbox -> container.chat_sandbox",
     "container.sandbox -> network.network_guard",
     "container.sandbox -> network.network_guard_helper",

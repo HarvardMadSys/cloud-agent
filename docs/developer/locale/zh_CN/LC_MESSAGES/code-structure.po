@@ -1150,8 +1150,8 @@ msgstr ""
 #: ../developer/code-structure.md
 msgid ""
 "The Docker/Kata boundary: retained chat containers, their models and "
-"markers, and the exact-container identity gate"
-msgstr "Docker/Kata 边界：保留的对话容器、它们的数据模型和标记，以及精确容器的身份关卡"
+"markers, the commands run in them, and the exact-container identity gate"
+msgstr "Docker/Kata 边界：保留的对话容器、它们的数据模型和标记、在容器里运行的命令，以及精确容器的身份关卡"
 
 #: ../developer/code-structure.md
 msgid "`network/`"
@@ -1170,8 +1170,9 @@ msgstr ""
 #: ../developer/code-structure.md
 msgid ""
 "The shared-session supervisor: one group's lifecycle, registration and "
-"reconciliation, its members and their native sessions"
-msgstr "共享会话 supervisor：一个沙箱组的生命周期、注册与对账，以及组内成员和它们的原生会话"
+"reconciliation, its members and their native sessions, and the verified "
+"deletion of a stopped sandbox"
+msgstr "共享会话 supervisor：一个沙箱组的生命周期、注册与对账，组内成员和它们的原生会话，以及经过核实再删除已停止的沙箱"
 
 #: ../developer/code-structure.md
 msgid "`archive/`"
@@ -1179,9 +1180,9 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Sandbox archives, restorable checkpoints, verified deletion of stopped "
-"sandboxes, and the S3 client whose requests the control plane signs"
-msgstr "沙箱归档、可恢复的检查点、经过核实再删除已停止的沙箱，以及由控制平面为其请求签名的 S3 客户端"
+"Sandbox archives, restorable checkpoints, the upload a deletion makes, "
+"and the S3 client whose requests the control plane signs"
+msgstr "沙箱归档、可恢复的检查点、删除沙箱时的上传，以及由控制平面为其请求签名的 S3 客户端"
 
 #: ../developer/code-structure.md
 msgid "`observe/`"
@@ -1261,6 +1262,14 @@ msgid ""
 msgstr "保留容器中常驻的 CLI 进程，以及每个进程如何启动和复用"
 
 #: ../developer/code-structure.md
+msgid "`member_manifest`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "What the supervisor and the archives keep of one member"
+msgstr "supervisor 和归档为一个成员保存的内容"
+
+#: ../developer/code-structure.md
 msgid ""
 "`claimed_job`, `control_plane_client`, `event_sender`, "
 "`question_change_signals`"
@@ -1309,9 +1318,7 @@ msgid ""
 msgstr "与成员的 CLI 一起运行的回环服务：请求计量器和协议转换器"
 
 #: ../developer/code-structure.md
-msgid ""
-"`subscription_sign_in`, `kept_logins`, `github_relay_env`, "
-"`github_relay_trust`, `ssh_access`"
+msgid "`subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access`"
 msgstr ""
 
 #: ../developer/code-structure.md

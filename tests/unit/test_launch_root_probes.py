@@ -14,13 +14,13 @@ import pytest
 
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_inspect import container_inspection
+from cloud_agent_host.container.install_locks import install_lock
 from cloud_agent_host.container.sandbox import (
     RUNTIME_VERSION_LABEL_PREFIX,
     ContainerBackend,
     SandboxError,
 )
 from cloud_agent_host.member_setup import mcp_helpers, runtime_install
-from cloud_agent_host.member_setup.install_locks import install_lock
 from cloud_agent_host.runtimes.http_bridge.kilo_mcp import (
     KILO_MCP_PATCH_SHA256,
     KILO_MCP_VERSION,

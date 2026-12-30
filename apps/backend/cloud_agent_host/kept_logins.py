@@ -16,7 +16,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.session_lifecycle import SessionBusy
 from cloud_agent_host.subscription_sign_in import member_login_dir
 from cloud_agent_shared.kept_logins import (
     KEPT_LOGIN_MARKER,
@@ -36,13 +35,10 @@ if TYPE_CHECKING:
     import subprocess
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
-    from cloud_agent_host.supervisor.shared_session_state import SharedSessionState
 
 KEPT_STEP_TIMEOUT_S = 20.0
 #: How long a message waits for its chat's login to be compared with the kept one.
 COMPARE_TIMEOUT_S = 5.0
-#: How long the copy of a new sign-in waits for the CLI's start.
-TAKE_WAIT_S = 15.0
 _DIGEST = re.compile(rb"[0-9a-f]{64}")
 
 # The SHA-256 of the login file, or "-", then the marker, or "-", then the marker's time. Only the
@@ -357,94 +353,6 @@ def mark_kept_login(
     )
     if result.returncode != 0:
         raise SandboxError("the chat's kept sign-in could not be marked")
-
-
-def take_new_sign_in(
-    state: SharedSessionState,
-    manager: ChatSandboxManager,
-    thread_id: str,
-    *,
-    runtime_id: str,
-    slot_id: int,
-) -> KeptLoginCopy | None:
-    """Take the sign-in the owner just made in a chat's Terminal, to keep it.
-
-    This holds no lease and may run during a turn. ``None`` when the chat holds no sign-in that was
-    not sent yet.
-    """
-    from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
-
-    with state.lock:
-        group, member = state.member(thread_id)
-        if member.resident_slot_id != slot_id:
-            raise SandboxError("the chat's agent is no longer where its sign-in was made")
-        spec = group.spec
-    # The CLI's start ends the member's other processes, these steps included. After a start that
-    # takes longer than this, the turn's end gives the sign-in instead.
-    if not member.login_lock.acquire(timeout=TAKE_WAIT_S):
-        raise SessionBusy("the chat's agent is starting; its sign-in is kept when the turn ends")
-    try:
-        return take_kept_login(
-            manager,
-            spec,
-            runtime_id=runtime_id,
-            slot_id=slot_id,
-            thread_id=thread_id,
-            user_uid=MEMBER_UID_BASE + slot_id,
-            user_gid=manager.backend.gid,
-            new_only=True,
-        )
-    finally:
-        member.login_lock.release()
-
-
-def leased_kept_login(
-    state: SharedSessionState,
-    manager: ChatSandboxManager,
-    thread_id: str,
-    token: str,
-    *,
-    mark: str | None = None,
-    over: str = "",
-) -> KeptLoginCopy | None:
-    """A leased member's login when it changed since its marker; or put ``mark`` over ``over``.
-
-    The file is read and the marker written outside the lock: the lease keeps every other turn off
-    the member meanwhile.
-    """
-    from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
-
-    with state.lock:
-        group, member = state.leased_member(thread_id, token)
-        if member.current_turn is not None:
-            raise SessionBusy("cannot copy a member's login while its turn is running")
-        transport = member.transport
-        if transport is None or not transport.launch.inference_subscription:
-            raise SandboxError("no process of this member runs on its owner's sign-in")
-        launch = transport.launch
-        spec = group.spec
-    uid, gid = MEMBER_UID_BASE + launch.slot_id, manager.backend.gid
-    if mark is not None:
-        mark_kept_login(
-            manager,
-            spec,
-            slot_id=launch.slot_id,
-            thread_id=thread_id,
-            digest=mark,
-            over=over,
-            user_uid=uid,
-            user_gid=gid,
-        )
-        return None
-    return take_kept_login(
-        manager,
-        spec,
-        runtime_id=launch.runtime_id,
-        slot_id=launch.slot_id,
-        thread_id=thread_id,
-        user_uid=uid,
-        user_gid=gid,
-    )
 
 
 def take_kept_login(

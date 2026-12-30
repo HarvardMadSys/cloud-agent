@@ -28,6 +28,7 @@ from cloud_agent_host.driver_errors import (
 )
 from cloud_agent_host.environment_preparation import EnvironmentPreparation, EnvironmentScriptFailed
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.operation_call import SandboxManagerCall
 from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.retained_workspace import NOT_BEGUN, SAVE_S, RetainedWorkspaceError
@@ -41,7 +42,6 @@ from cloud_agent_host.session_lifecycle import (
     conflict_refusal,
 )
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
 from cloud_agent_shared import log_context
 from cloud_agent_shared.contract.call import INVALID, UNAVAILABLE
@@ -72,7 +72,6 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
     from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointStore
-    from cloud_agent_host.archive.sandbox_deletion_backup import SandboxDeletionBackupService
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
@@ -87,6 +86,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.manager_api.turn_suspensions import TurnSuspensions
     from cloud_agent_host.observe.sandbox_resources import SandboxResourceCollector
     from cloud_agent_host.sandbox_incidents import SandboxIncidents
+    from cloud_agent_host.supervisor.sandbox_deletion_backup import SandboxDeletionBackupService
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
     from cloud_agent_shared.owner_requests import WorkspaceGate
     from cloud_agent_shared.sandbox_manager_wire import SharedMember

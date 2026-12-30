@@ -21,11 +21,8 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
     from cloud_agent_host.loops import HostLoops
-    from cloud_agent_host.supervisor.shared_session_state import (
-        SharedMemberManifest,
-        SharedSessionState,
-        _Group,
-    )
+    from cloud_agent_host.member_manifest import SharedMemberManifest
+    from cloud_agent_host.supervisor.shared_session_state import SharedSessionState, _Group
 
 logger = logging.getLogger(__name__)
 

@@ -49,9 +49,9 @@ from cloud_agent_host.archive.sandbox_initial_uploads import (
     SpooledInitialUpload,
 )
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.sandbox_restore import CheckpointRestore

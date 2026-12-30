@@ -13,7 +13,6 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.launch.facets import launch_secrets
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
@@ -23,7 +22,6 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.launch.facets import ResidentLaunch
     from cloud_agent_host.resident_transport import ResidentTransport
-    from cloud_agent_host.supervisor.shared_session_state import SharedSessionState
 
 _REFUSAL_FIELDS = re.compile(r"\(differs: ([a-z_]+(?:,[a-z_]+)*)\)")
 _LEASE_STATES = frozenset({"starting", "restarting", "stopped", "live", "lost"})
@@ -48,16 +46,6 @@ def probe_refusal_fields(message: str) -> str:
     """The process-fixed fields a refused probe named, or ``other`` when it named none."""
     found = _REFUSAL_FIELDS.search(message or "")
     return found.group(1) if found else "other"
-
-
-def borrowed_secrets(state: SharedSessionState, thread_id: str, token: str) -> dict[str, str]:
-    """What the leased member's live process was started with and output must not show, by name.
-
-    The turn that borrows the process was sent none of it, and masks it in what it stores.
-    """
-    with state.lock:
-        _group, member = state.leased_member(thread_id, token)
-        return {} if member.transport is None else launch_secrets(member.transport.launch)
 
 
 def probe_lease_state(value: Any) -> str:
