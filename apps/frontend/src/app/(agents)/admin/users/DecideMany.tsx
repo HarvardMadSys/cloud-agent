@@ -151,7 +151,7 @@ function Results({ outcome, decision }: { outcome: Outcome; decision: Decision }
 const canDecide = (account: AccountEntry, decision: Decision) =>
   actionsFor(account).includes(decision);
 
-/** Why an account cannot be decided: its state, its application's, or what is known of its email. */
+/** Why an account cannot be decided: its state, its application's, or that of its email. */
 function WhyLeftOut({ account }: { account: AccountEntry }) {
   const t = useT();
   if (account.status !== 'active') return <AccountState account={account} />;

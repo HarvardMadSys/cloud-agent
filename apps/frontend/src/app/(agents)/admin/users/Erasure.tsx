@@ -85,7 +85,7 @@ export function ErasureSummary({ result }: { result: ErasureResult }) {
   );
 }
 
-/** With the way to the Audit log, which has the keys of what was kept: no summary shows them here. */
+/** With the way to the Audit log, which has the keys of what was kept: no summary shows them. */
 function WithRecord({ account, children }: { account: AccountEntry; children: string }) {
   const t = useT();
   return (
