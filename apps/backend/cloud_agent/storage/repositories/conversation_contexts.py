@@ -74,6 +74,7 @@ _CONVERSATION_SQL: Final = f"""
 """
 
 #: The requests of the attempts ``$1``. The end of an attempt is looked up for its last one alone.
+#: ``OFFSET 0`` as in ``JOIN_LOG_SQL``.
 _REQUESTS_SQL: Final = f"""
     SELECT r.attempt_id, r.no, r.place, r.compactions, r.carried, s.started_at AS at, s.facts,
            CASE WHEN s.started_at IS NOT NULL THEN GREATEST(0, COALESCE(
@@ -82,7 +83,10 @@ _REQUESTS_SQL: Final = f"""
                 WHERE attempt_id = r.attempt_id AND kind NOT IN ('process', 'stage'))
            ) - {STARTED_SQL}) END AS step_ms
     FROM ({CARRIED_SQL.format(spans="s.attempt_id = ANY($1::bigint[])")}) AS r
-    JOIN agent_spans s ON s.attempt_id = r.attempt_id AND s.no = r.no
+    JOIN LATERAL (
+        SELECT started_at, facts FROM agent_spans
+        WHERE attempt_id = r.attempt_id AND no = r.no OFFSET 0
+    ) AS s ON TRUE
 """
 
 

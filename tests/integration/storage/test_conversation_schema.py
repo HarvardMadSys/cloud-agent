@@ -13,7 +13,7 @@ from tests.support.agent_jobs import (
 )
 from tests.support.db import db_config
 
-from cloud_agent.ports.admin_queries import UsageSelection
+from cloud_agent.domain.usage_sums import UsageSelection
 from cloud_agent.schemas.admin_observability import RunFilters
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.storage.repositories.admin.runs import PostgresAdminRunQueries

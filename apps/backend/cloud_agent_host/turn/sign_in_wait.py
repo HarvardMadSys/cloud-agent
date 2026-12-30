@@ -22,7 +22,7 @@ from cloud_agent_shared.contract.manager_start import SignInNeeded
 from cloud_agent_shared.subscriptions import SIGN_IN_WAITING, SIGNED_IN
 
 if TYPE_CHECKING:
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_host.launch.facets import ResidentLaunch
     from cloud_agent_host.turn.shared_live_attempt import _SharedLiveAttempt
 
 logger = get_logger("cloud_agent_host.runner")

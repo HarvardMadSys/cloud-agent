@@ -7,11 +7,15 @@ import { deferred } from '@/test/deferred';
 
 import { sessions } from './reads/activity';
 import { auditLog } from './reads/audit';
-import { samples } from './reads/measurements';
+import { startups } from './reads/startups';
 import { people } from './reads/users';
 import { preloadAdminPages } from './adminPreload';
 import { selectionFromQuery } from './activity/filters';
-import { EMPTY_SELECTION, sampleFilters } from './measurements/selection';
+import {
+  listFilters,
+  NO_STARTUP_SELECTION,
+  rangeOf,
+} from './measurements/startups/startupSelection';
 import { CHANGES_SETTLED_MS, usePreloadedAdminPages } from './usePreloadedAdminPages';
 
 vi.unmock('@/lib/api/compute');
@@ -41,8 +45,7 @@ afterEach(cleanup);
 const ANSWERS: Record<string, unknown> = {
   '/accounts': { accounts: [], total: 0, counts: {} },
   '/audit-log': { entries: [], next_before: null },
-  '/profiling-runs': { runs: [{ run_id: 'run-2' }, { run_id: 'run-1' }] },
-  '/measurements': { measurements: [], next_cursor: null },
+  '/startups': { startups: [], next_cursor: null },
   '/sandboxes': { mode: 'delta', sandboxes: [], change_cursor: 'c', next_cursor: null },
 };
 /** Answers each request as it comes, until none is sent any more. The most there were at once. */
@@ -67,7 +70,10 @@ describe('reading the admin pages ahead', () => {
     expect(auditLog.last('admin', '')).not.toBeNull();
     const { days, filters } = selectionFromQuery('');
     expect(sessions.last('admin', days, filters)).not.toBeNull();
-    expect(samples.last('admin', sampleFilters(EMPTY_SELECTION, 'run-2'))).not.toBeNull();
+    const range = rangeOf(NO_STARTUP_SELECTION);
+    expect(startups.last('admin', range, listFilters(NO_STARTUP_SELECTION), null)).not.toBeNull();
+    // Measurements opens with Startup, which has nothing of the profiler.
+    expect(sent.filter(({ path }) => /profiling|measurement/.test(path))).toEqual([]);
   });
 
   it('asks for nothing that is heavy for the control plane, or that it asks another service', async () => {

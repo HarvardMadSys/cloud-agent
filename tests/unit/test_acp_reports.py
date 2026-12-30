@@ -22,7 +22,7 @@ from tests.unit.test_acp_session import (
 )
 
 from cloud_agent_host.drivers import DriverError, TurnInput
-from cloud_agent_host.runtimes.events import MESSAGE, TOOL_RESULT, TOOL_USE
+from cloud_agent_host.normalized_event import MESSAGE, TOOL_RESULT, TOOL_USE
 from cloud_agent_shared.event_payloads import SESSION_TITLE
 
 if TYPE_CHECKING:

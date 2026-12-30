@@ -24,9 +24,9 @@ from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fi
 )
 from tests.unit.test_secret_redaction import STRADDLED, held_pieces
 
-from cloud_agent_host import control_plane_client, question_change_signals, runtimes
+from cloud_agent_host import control_plane_client, normalized_event, question_change_signals
 from cloud_agent_host.claimed_job import LeaseLost
-from cloud_agent_host.runtimes import NormalizedEvent
+from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
 from cloud_agent_shared.errors import SourceRefused
@@ -405,7 +405,7 @@ def _left_to_runner(event_type: str, field: str, limit: int, **payload: Any) -> 
             {
                 "kind": "event",
                 "event_type": event_type,
-                "payload": runtimes.cut_by_runner(sent, **{field: limit}),
+                "payload": normalized_event.cut_by_runner(sent, **{field: limit}),
             },
             {"kind": "result", "status": "completed", "exit_code": 0},
         ]
@@ -473,7 +473,7 @@ _CUTS = {
         900,
     ),
     # A line the adapter did not recognize, as the sandbox manager sends it.
-    "raw line": _left_to_runner("raw", "text", runtimes.RAW_TEXT_CHARS, reason="not json"),
+    "raw line": _left_to_runner("raw", "text", normalized_event.RAW_TEXT_CHARS, reason="not json"),
     # A tool's output and a compaction's summary, as the drivers leave them
     # to the runner.
     "tool output": _left_to_runner("tool_result", "content", 4000, tool_use_id="t1"),

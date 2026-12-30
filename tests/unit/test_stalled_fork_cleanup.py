@@ -9,7 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from tests.support.storage import OneFake
+from tests.support.storage import OneFake, partial_storage
 
 from cloud_agent.workers import attempts as attempts_module
 from cloud_agent.workers.attempts import _cleanup_failed_session_fork, reap_expired_attempts
@@ -85,4 +85,6 @@ async def test_a_fork_whose_host_never_answers_is_abandoned_promptly(monkeypatch
     operation = _failed_fork(4)
     operation["cleanup_residencies"].append({"thread_id": "athr_5", "generation": 5})
 
-    await asyncio.wait_for(_cleanup_failed_session_fork(object(), operation), 2)
+    await asyncio.wait_for(
+        _cleanup_failed_session_fork(partial_storage(host_pool=object()), operation), 2
+    )

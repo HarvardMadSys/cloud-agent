@@ -14,7 +14,7 @@ import pytest
 from tests.support.local_sandbox import LocalProject, git, local_project
 
 from cloud_agent_host.container.sandbox import SandboxError, SandboxSpec
-from cloud_agent_host.turn.source_preparation import (
+from cloud_agent_host.source_preparation import (
     SourceRequest,
     _resident_base_ready,
     import_retained_base,

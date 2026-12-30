@@ -260,7 +260,7 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
     ),
     Loop(
         name="queue_monitor_task",
-        run=lambda needs: monitor_queue(needs.storage.host_pool),
+        run=lambda needs: monitor_queue(needs.storage),
         interval="queue_monitor_interval_s",
         stop_place=17,
         shares="the connections to hosts' Sandbox Managers, which of them refuse this "

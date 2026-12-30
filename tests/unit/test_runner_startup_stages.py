@@ -45,7 +45,7 @@ from cloud_agent_shared.trajectory.stages import CLAIM, STAGE, StageLog
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from cloud_agent_host.runtimes import NormalizedEvent
+    from cloud_agent_host.normalized_event import NormalizedEvent
 
 _FOLLOW_UP = [
     "validate",

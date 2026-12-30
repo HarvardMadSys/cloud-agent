@@ -80,36 +80,39 @@ CONTROL PLANE  cloud_agent/
 
 HOST  cloud_agent_host/
   programs      archive_relay  candidate_check  claimed_job  control_plane_answers
-                control_plane_client  environment_tests  ephemeral_sign_in  manager_api
-                ordered_sender  question_change_signals  runner  runtime_downloads
-                runtime_probe  runtime_probe_model  sandbox_incident_routes  sandbox_manager
+                control_plane_client  ephemeral_sign_in  manager_api  ordered_sender
+                question_change_signals  runner  runtime_downloads  runtime_probe
+                runtime_probe_model  sandbox_incident_routes  sandbox_manager
                 sandbox_manager_client  sandbox_manager_profiling_policy  service
-                terminal_session  turn  turn_log
+                source_prefetch  source_preparation  terminal_session  turn  turn_log
   supervisor    archive  member_manifest  supervisor
-  sessions      cli_connection  drivers  environment_preparation  environment_process
-                kept_logins  launch  launch_record  loopback_service  member_setup
-                model_passthrough  model_request_log  native_memories  native_process_input
+  sessions      cli_connection  drivers  environment_preparation  environment_run  kept_logins
+                launch  launch_record  loopback_service  member_setup  model_passthrough
+                model_request_log  native_memories  native_process_input
                 platform_instructions  protocol_translator  resident_launch_config
                 resident_probe  resident_transport  retained_workspace  runtimes
                 sandbox_browser  sandbox_incidents  sandbox_mcp  setup  ssh_access
-                subscription_sign_in  upload_import  workspace_download  workspace_git
+                subscription_sign_in  workspace_commands  workspace_download  workspace_git
                 workspace_history
   sandbox       container.chat_sandbox  container.chat_sandbox_create
                 container.chat_sandbox_exec  container.chat_sandbox_listing
                 container.chat_sandbox_members  container.chat_sandbox_observation
-                container.chat_sandbox_writers  container.github_relay_trust
-                container.guest_observer_warmup  container.install_locks
-                container.member_preparation  container.retained_backend
-                container.sandbox_commands  container.sandbox_files  container.sandbox_markers
+                container.chat_sandbox_writers  container.environment_process
+                container.github_relay_trust  container.guest_observer_warmup
+                container.install_locks  container.member_preparation
+                container.retained_backend  container.sandbox_commands
+                container.sandbox_files  container.sandbox_markers
                 container.sandbox_terminals
   guard         network  observe
-  engine        action_receipts  container  host_capacity  memory_room  network.network_guard
-                network.network_guard_helper  storage_admission  storage_attestation
+  engine        action_receipts  container  host_capacity  local_settings  memory_room
+                network.network_guard  network.network_guard_helper  storage_admission
+                storage_attestation
   foundation    atomic_file  bounded_output  driver_errors  error_pages  github_relay_env
                 guest_json  harness_event  host_credential  line_guard  logging_utils  loops
-                measurement_delivery  operation_call  project_repositories  refused_call
-                reply_preview  request_meter  session_lifecycle  shared_client
+                measurement_delivery  normalized_event  operation_call  project_repositories
+                refused_call  reply_preview  request_meter  session_lifecycle  shared_client
                 shortened_record  stream_deltas  stream_redaction  unreadable_fields
+                upload_receipts
 ```
 
 | Program | Layer | What it holds |
@@ -246,13 +249,11 @@ a new one.
 
 | Port of | The work that changes it | It can be removed when |
 |---|---|---|
-| `settings`, `compute_resources` | The administrator settings move into one saved configuration | Every administrator setting is saved there |
-| `host_pool` | Administrators are told why a turn waits | The reason is shown |
-| `local_accounts` | The administrator pages show more about an account and how it signs in | The pages show both |
+| `compute_resources`, `local_accounts` | The administrator settings move into one saved configuration | Every administrator setting is saved there |
 | `subscription_logins` | The remaining quota of a person's subscription is shown | The quota is shown |
-| `attempt_commands`, `conversation_queries`, `goal_wakeups`, `pending_messages` | The rules for starting a chat's next turn move to one place | They are in one place |
+| `conversation_queries`, `goal_wakeups`, `pending_messages` | The rules for starting a chat's next turn move to one place | They are in one place |
 | `metrics` | Every background queue reports how it stands | The queue figures are reported |
-| `admin_runs`, `admin_usage`, `attempt_summaries`, `command_executions`, `context_queries`, `execution_queries`, `file_activity_queries` | The readers of a run's events move to its spans | Nothing reads the events any more |
+| `attempt_commands`, `attempt_summaries`, `command_executions`, `context_queries`, `execution_queries`, `file_activity_queries` | A run's events give way to its spans | Nothing writes or reads the events any more |
 
 A test gives a route or a flow `partial_storage(teams=...)` from
 `tests/support/storage.py`, a `Storage` with only the capabilities it names.
@@ -315,9 +316,9 @@ The host package groups its modules by concern. Paths below are relative to
 
 | Package | Owns |
 |---|---|
-| `service/` | The long-lived host service: enrollment, heartbeats, the claim loop, draining, what the host advertises, the proof of its Kata runtime, and starting each turn's child |
-| `turn/` | One claimed turn in its child process: reservation, source preparation, the attempt's stages, and the stream it relays |
-| `container/` | The Docker/Kata boundary: retained chat containers, their models and markers, the commands run in them, the images of downloaded CLI versions, and the exact-container identity gate |
+| `service/` | The long-lived host service: enrollment, heartbeats, the claim loop, draining, what the host advertises, the proof of its Kata runtime, environment tests and prebuilds, and starting each turn's child |
+| `turn/` | One claimed turn in its child process: reservation, the import of attachments and of a CLI's notes, the attempt's stages, and the stream it relays |
+| `container/` | The Docker/Kata boundary: retained chat containers, their models and markers, the commands and scripts run in them, the images of downloaded CLI versions, and the exact-container identity gate |
 | `network/` | The sandbox network: this deployment's host rules, and per-group bridges |
 | `supervisor/` | The shared-session supervisor: one group's lifecycle, registration and reconciliation, its members and their native sessions, the check of every container behind the host rules, and the verified deletion of a stopped sandbox |
 | `archive/` | Sandbox archives, restorable checkpoints, the upload a deletion makes, and the S3 client whose requests the control plane signs |
@@ -334,7 +335,7 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 
 | Top-level modules | Own |
 |---|---|
-| `drivers`, `driver_errors`, `harness_event`, `reply_preview`, `unreadable_fields`, `line_guard`, `cli_connection`, `native_process_input` | The Driver, Session and Turn contract, its errors and stream items, what a CLI is connected to, and its stdin |
+| `drivers`, `driver_errors`, `harness_event`, `normalized_event`, `reply_preview`, `unreadable_fields`, `line_guard`, `cli_connection`, `native_process_input` | The Driver, Session and Turn contract, its errors and stream items, the events they become, what a CLI is connected to, and its stdin |
 | `resident_transport`, `launch_record`, `resident_launch_config`, `resident_probe`, `session_lifecycle` | Live CLI processes in retained containers, and how each is launched and reused |
 | `member_manifest` | What the supervisor and the archives keep of one member |
 | `claimed_job`, `control_plane_client`, `turn_log`, `ordered_sender`, `question_change_signals` | A turn's claim, its worker HTTP calls, and its log with the uploads of it |
@@ -342,11 +343,12 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 | `runtime_downloads`, `runtime_probe`, `runtime_probe_model` | Agent CLI versions downloaded on demand and their checks |
 | `model_passthrough`, `protocol_translator`, `loopback_service`, `model_request_log`, `request_meter` | The loopback services beside a member's CLI: the request meter, the protocol translator and what they share |
 | `subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
-| `environment_preparation`, `environment_process`, `environment_tests`, `setup`, `action_receipts` | Repository environments: preparation, script processes, tests, the setup script and manual commands |
-| `retained_workspace`, `workspace_git`, `workspace_download`, `upload_import`, `terminal_session` | Workspace files, Git views, downloads, attachments and terminals |
+| `source_preparation`, `source_prefetch` | The trusted Git work that prepares the source of a chat or of an environment's test |
+| `environment_preparation`, `environment_run`, `setup`, `action_receipts` | Repository environments: preparation, the group of a test or prebuild, the setup script and manual commands |
+| `retained_workspace`, `workspace_git`, `workspace_commands`, `workspace_download`, `upload_receipts`, `terminal_session` | Workspace files, Git views, the commands behind them, downloads, which attachments a container has, and terminals |
 | `sandbox_browser`, `sandbox_mcp`, `native_memories`, `platform_instructions` | The sandbox's browser and MCP servers, the notes a CLI keeps, and what the platform tells an agent |
 | `sandbox_incidents`, `sandbox_incident_routes`, `storage_admission` | Sandbox incidents, and refusing new sandboxes when storage is short |
-| `host_credential` | Where a host keeps the credential it enrolled with |
+| `host_credential`, `local_settings` | Where a host keeps the credential it enrolled with, and its own values for the settings |
 | `loops` | When each background loop of the Sandbox Manager last succeeded, and what is logged while one fails |
 | `stream_deltas`, `stream_redaction`, `bounded_output`, `shortened_record`, `error_pages`, `guest_json`, `atomic_file`, `logging_utils` | Merging and masking streamed text, bounded reads of what a sandbox writes, durable files and logging |
 
@@ -405,7 +407,7 @@ each claim carries. Each claimed turn runs in a child process,
 - `turn/startup_requests.py` repeats the requests made before the prompt, and
   asks the control plane whether a turn that could not start is tried again;
 - `turn/turn_stream.py` relays the admitted turn;
-- `turn/source_preparation.py` does the trusted Git work on the chat's source,
+- `source_preparation.py` does the trusted Git work on the chat's source,
   outside the sandbox.
 
 `claimed_job.py` defines claim payloads and lease errors.
@@ -470,7 +472,6 @@ packages by itself:
 | Module | Responsibility |
 |---|---|
 | `base.py` | Adapter contracts, capabilities, MCP configuration, and runtime errors |
-| `events.py` | Normalized event vocabulary and bounded payload helpers |
 | `member_launch.py` | The steps one CLI adds to a member's launch, with a CLI-free default |
 | `claude/` | Claude Code: its launch and event parsing (`adapter`), live session (`session`), background tasks (`background`), plugins (`plugins`), and member config, launch steps and native Fork (`member`) |
 | `codex/` | Codex: its app-server launch (`adapter`), notification readings (`app_server`), live session (`session`), MCP relay policy (`mcp`), plugins (`plugins`), and member home, launch steps and Fork recovery (`member`) |

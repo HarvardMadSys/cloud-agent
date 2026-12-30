@@ -26,7 +26,7 @@ from cloud_agent.storage._sql.attempt_totals import (
     totals_of_row,
 )
 from cloud_agent.storage._sql.jobs import WAITING_FOR_SIGN_IN_SQL
-from cloud_agent.storage._sql.trajectory import SPAN_COLUMNS_SQL, span_of_row
+from cloud_agent.storage._sql.trajectory import JOIN_LOG_SQL, SPAN_COLUMNS_SQL, span_of_row
 from cloud_agent.storage._sql.trajectory_events import whole_sql
 from cloud_agent_shared.storable_fields import BIGINT_MAX
 
@@ -136,8 +136,7 @@ _TOLD_SPANS_SQL = f"""
         ORDER BY attempt_id DESC, opened
         LIMIT $6
     ) AS s
-    LEFT JOIN agent_records opening ON opening.attempt_id = s.attempt_id AND opening.seq = s.opened
-    LEFT JOIN agent_records ending ON ending.attempt_id = s.attempt_id AND ending.seq = s.ended
+    {JOIN_LOG_SQL}
     LEFT JOIN LATERAL (
         SELECT JSONB_OBJECT_AGG(said.key, said.value ORDER BY note.seq)
                    FILTER (WHERE s.ended IS NULL OR note.seq < s.ended) AS before,
@@ -176,19 +175,23 @@ _RECORD_COLUMNS = "r.attempt_id, r.seq, r.no, r.record, r.at, r.stored_at"
 #: ``$4``: one row without a record when there is none. A record nobody is shown has no value, and
 #: a log that is not whole has none for anybody.
 _NEWS_SQL = f"""
-    SELECT j.state, j.current_attempt_id, j.published_pr_url,
-           {WAITING_FOR_SIGN_IN_SQL} AS waiting_for_sign_in,
-           (
-               SELECT STRING_AGG(CONCAT_WS(
-                   ' ', id, status, finished_at, continuity_mode, context_status,
-                   {whole_sql("agent_attempts.id")}
-               ), ',' ORDER BY id)
-               FROM agent_attempts WHERE job_id = j.id
-           ) AS attempts,
-           {_RECORD_COLUMNS},
+    WITH turn AS MATERIALIZED (
+        SELECT j.id, j.state, j.current_attempt_id, j.published_pr_url,
+               {WAITING_FOR_SIGN_IN_SQL} AS waiting_for_sign_in,
+               (
+                   SELECT STRING_AGG(CONCAT_WS(
+                       ' ', id, status, finished_at, continuity_mode, context_status,
+                       {whole_sql("agent_attempts.id")}
+                   ), ',' ORDER BY id)
+                   FROM agent_attempts WHERE job_id = j.id
+               ) AS attempts
+        FROM agent_jobs j
+        WHERE j.id = $1 AND {_IS_OWN_SQL}
+    )
+    SELECT turn.*, {_RECORD_COLUMNS},
            CASE WHEN s.kind = ANY($6::text[]) OR (s.kind = 'event' AND r.record = 'grow') THEN NULL
                 ELSE {_OPEN_VALUE} END AS value
-    FROM agent_jobs j
+    FROM turn
     LEFT JOIN LATERAL (
         SELECT own.* FROM agent_attempts a
         CROSS JOIN LATERAL (
@@ -197,12 +200,11 @@ _NEWS_SQL = f"""
             ORDER BY seq
             LIMIT $5
         ) AS own
-        WHERE a.job_id = j.id AND a.id >= $3 AND {whole_sql("a.id")}
+        WHERE a.job_id = turn.id AND a.id >= $3 AND {whole_sql("a.id")}
         ORDER BY own.attempt_id, own.seq
         LIMIT $5
     ) AS r ON TRUE
     LEFT JOIN agent_spans s ON s.attempt_id = r.attempt_id AND s.no = r.no
-    WHERE j.id = $1 AND {_IS_OWN_SQL}
     ORDER BY r.attempt_id, r.seq
 """
 

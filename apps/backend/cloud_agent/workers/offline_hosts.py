@@ -14,7 +14,8 @@ from cloud_agent.settings import number_setting
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from cloud_agent.ports import HostPoolRepository
+    from cloud_agent.storage.assembly import Storage
+
 
 logger = get_logger("cloud_agent.app")
 
@@ -29,9 +30,7 @@ class OfflineHostAlerts:
     What waits here ends with the process.
     """
 
-    def __init__(
-        self, store: HostPoolRepository, *, clock: Callable[[], float] = time.monotonic
-    ) -> None:
+    def __init__(self, store: Storage, *, clock: Callable[[], float] = time.monotonic) -> None:
         """Report nothing yet."""
         self._store = store
         self._clock = clock
@@ -52,7 +51,7 @@ class OfflineHostAlerts:
 
     async def _report(self, due: set[str]) -> None:
         try:
-            offline = await self._store.offline_hosts(hosts=due)
+            offline = await self._store.host_pool.offline_hosts(hosts=due)
         except Exception:
             self._waiting |= due
             logger.warning("Offline hosts could not be read for their alert", exc_info=True)

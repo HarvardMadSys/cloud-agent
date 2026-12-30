@@ -12,10 +12,10 @@ from tests.support.turn_clock import MIDNIGHT
 from cloud_agent.schemas.events import WorkerBatchEvent
 from cloud_agent.schemas.resources import WorkerResourcesRequest
 from cloud_agent_host.harness_event import HarnessEvent
+from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_host.observe import turn_clock, turn_recorder
 from cloud_agent_host.observe.turn_clock import TurnClock
 from cloud_agent_host.observe.turn_recorder import TurnRecorder
-from cloud_agent_host.runtimes import NormalizedEvent
 from cloud_agent_host.stream_redaction import StreamRedactors
 from cloud_agent_host.turn.turn_stream import _event_as_read
 from cloud_agent_host.turn_log import TurnLog

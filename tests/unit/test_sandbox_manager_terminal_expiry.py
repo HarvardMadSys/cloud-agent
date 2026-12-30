@@ -19,9 +19,9 @@ from tests.unit.test_agent_sandbox_manager import (
 )
 
 from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+from cloud_agent_host.container.environment_process import ActionUser
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.container.sandbox_terminals import _RetainedTerminalProcess
-from cloud_agent_host.environment_process import ActionUser
 from cloud_agent_host.terminal_session import _TerminalLimits, _TerminalSession
 
 

@@ -11,7 +11,7 @@ import asyncio
 import contextlib
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.detached_work import finishes_at_shutdown, under_way
 from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
@@ -32,7 +32,8 @@ from cloud_agent_shared.shared_protocol import (
 if TYPE_CHECKING:
     from collections.abc import Coroutine
 
-    from cloud_agent.ports import ConversationQueries, HostPoolRepository, PendingMessageRepository
+    from cloud_agent.storage.assembly import Storage
+
 
 logger = get_logger(__name__)
 
@@ -50,14 +51,6 @@ HAND_OVER_RECOVERY_DEADLINE_S = 35.0
 TARGET_ENDED = "target_ended"
 CLAIM_TIMEOUT = "claim_timeout"
 GIVEN_BACK = "given_back"
-
-
-class SendNowStorage(Protocol):
-    """Capabilities used by both the request and recovery paths."""
-
-    conversation_queries: ConversationQueries
-    host_pool: HostPoolRepository
-    pending_messages: PendingMessageRepository
 
 
 @dataclass(frozen=True)
@@ -101,7 +94,7 @@ def failure_status(reason: str) -> str:
 
 
 async def hand_over(
-    store: SendNowStorage, *, thread_id: str, attempt_id: int, message: dict[str, Any]
+    store: Storage, *, thread_id: str, attempt_id: int, message: dict[str, Any]
 ) -> str | None:
     """Give the exact attempt's host the message, or return its refusal word."""
     sandbox_manager = await sandbox_manager_for_attempt(store.host_pool, attempt_id)
@@ -131,9 +124,7 @@ async def hand_over(
     raise SandboxManagerError(502, "The shared chat supervisor returned invalid input status.")
 
 
-async def deliver_handoff(
-    store: SendNowStorage, *, message_id: str, revision: int
-) -> HandoffOutcome:
+async def deliver_handoff(store: Storage, *, message_id: str, revision: int) -> HandoffOutcome:
     """Claim and deliver one handoff under its revision lease.
 
     The host call happens outside the transaction: a later owner increments ``revision``,
@@ -177,9 +168,7 @@ async def deliver_handoff(
     )
 
 
-async def deliver_waiting(
-    store: SendNowStorage, *, job_id: str, outcomes: list[HandoffOutcome]
-) -> None:
+async def deliver_waiting(store: Storage, *, job_id: str, outcomes: list[HandoffOutcome]) -> None:
     """Deliver what waits to go into a turn one after another, in the order it was sent.
 
     A lost answer raises, and ends it: a later message may not overtake that one. ``outcomes``
@@ -199,7 +188,7 @@ async def deliver_waiting(
 
 
 async def wait_for_handoff(
-    store: SendNowStorage,
+    store: Storage,
     *,
     job_id: str,
     message: dict[str, Any],
@@ -279,7 +268,7 @@ def start_send_now_handover(handover: Coroutine[Any, Any, None]) -> None:
     task.add_done_callback(_hand_overs.discard)
 
 
-async def recover_handoffs(store: SendNowStorage) -> dict[str, int]:
+async def recover_handoffs(store: Storage) -> dict[str, int]:
     """Replay abandoned handoffs and return stale unclaimed work to its queue."""
     outcomes: list[HandoffOutcome] = []
     candidates = await store.pending_messages.recoverable_send_now_handoffs(

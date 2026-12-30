@@ -20,7 +20,7 @@ import pytest
 from tests.support.record_plane import RecordPlane, client_of
 
 from cloud_agent.schemas.events import WorkerEventRequest
-from cloud_agent_host.runtimes import NormalizedEvent
+from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_shared.event_payloads import (
     FLATTENING_NOTICE,
     MAX_EVENT_PAYLOAD_BYTES,

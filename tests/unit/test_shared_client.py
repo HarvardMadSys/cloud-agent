@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from cloud_agent_host.control_plane_client import ControlPlane, keepalive_client
-from cloud_agent_host.runtimes import NormalizedEvent
+from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.service.profiling_policy import ProfilingPolicySync
 from cloud_agent_host.shared_client import SharedClient

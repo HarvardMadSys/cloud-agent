@@ -16,7 +16,7 @@ from cloud_agent.schemas.capacity_protocol import admin_capacity_view
 from cloud_agent_shared.host_settings import admin_values, reported_values
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import HostPoolRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 def untrusted_without_disk_quota(row: dict[str, Any]) -> bool:
@@ -88,7 +88,7 @@ def host_item(row: dict[str, Any], *, now: datetime | None = None) -> AgentRunne
     )
 
 
-async def pool_snapshot(store: HostPoolRepository) -> ListAgentRunnerHostsResponse:
+async def pool_snapshot(store: Storage) -> ListAgentRunnerHostsResponse:
     """The pool as it stands, read in one transaction.
 
     ``active_host`` is the policy's own value, which the claim gate enforces, and
@@ -96,8 +96,8 @@ async def pool_snapshot(store: HostPoolRepository) -> ListAgentRunnerHostsRespon
     """
     # Before the pool, whose active host it counts too: a value may be newer than the
     # revision, never older.
-    settings_revision, global_settings = await store.host_settings()
-    rows, active, selected_versions, observed_at = await store.runner_pool()
+    settings_revision, global_settings = await store.host_pool.host_settings()
+    rows, active, selected_versions, observed_at = await store.host_pool.runner_pool()
     return ListAgentRunnerHostsResponse(
         execution_profile=default_execution_profile().value,
         hosts=[host_item(row, now=observed_at) for row in rows],

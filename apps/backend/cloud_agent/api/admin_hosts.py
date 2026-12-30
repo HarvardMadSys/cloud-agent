@@ -58,8 +58,6 @@ from cloud_agent_shared.sandbox_archive_settings import (
 if TYPE_CHECKING:
     from collections.abc import Awaitable
 
-    from cloud_agent.ports import HostPoolRepository
-
 
 router = admin_router("/admin")
 
@@ -90,13 +88,13 @@ class _PoolChange:
         self.actor = actor
 
     @property
-    def pool(self) -> HostPoolRepository:
+    def store(self) -> Storage:
         """Read on use: a dependency's own 503 would come before the body's 422."""
-        return require_store(self._store).host_pool
+        return require_store(self._store)
 
     @property
     def commands(self) -> HostCommands:
-        return HostCommands(self.pool)
+        return HostCommands(self.store)
 
     @property
     def admin_ip(self) -> str:
@@ -111,7 +109,7 @@ async def list_agent_runner_hosts(
     store: Storage | None = Depends(get_storage),
 ) -> ListAgentRunnerHostsResponse:
     """List every machine in the agent runner pool, and the pinned one."""
-    return await pool_snapshot(require_store(store).host_pool)
+    return await pool_snapshot(require_store(store))
 
 
 @router.put("/agent/runner-hosts/active", response_model=ListAgentRunnerHostsResponse)
@@ -123,11 +121,11 @@ async def set_active_agent_runner_host(
     Running jobs finish where they are, and existing chats stay on their owning host.
     """
     await _apply(
-        SandboxPlacement(change.pool).set_active(
+        SandboxPlacement(change.store).set_active(
             payload.host, actor_id=change.actor, admin_ip=change.admin_ip
         )
     )
-    return await pool_snapshot(change.pool)
+    return await pool_snapshot(change.store)
 
 
 @router.put("/agent/runtime-versions", response_model=ListAgentRunnerHostsResponse)
@@ -146,7 +144,7 @@ async def set_agent_runtime_version(
             admin_ip=change.admin_ip,
         )
     )
-    return await pool_snapshot(change.pool)
+    return await pool_snapshot(change.store)
 
 
 @router.put("/agent/host-settings", response_model=ListAgentRunnerHostsResponse)
@@ -154,10 +152,10 @@ async def set_agent_host_settings(
     payload: SetHostSettingsRequest, change: _PoolChange = Depends()
 ) -> ListAgentRunnerHostsResponse:
     """Set or clear runtime settings for every server; each applies them from its next heartbeat."""
-    await change.pool.set_host_settings(
+    await change.store.host_pool.set_host_settings(
         changes=payload.settings, actor_id=change.actor, admin_ip=change.admin_ip
     )
-    return await pool_snapshot(change.pool)
+    return await pool_snapshot(change.store)
 
 
 @router.get("/agent/sandbox-archive-settings", response_model=SandboxArchiveSettingsResponse)
@@ -178,7 +176,7 @@ async def set_sandbox_archive_settings(
     The bucket is set once: a change is refused (409, ``archive_bucket_locked``) while it
     holds a checkpoint or snapshot that may still be read. An omitted ``s3_uri`` keeps it.
     """
-    previous = await change.pool.sandbox_archive_settings()
+    previous = await change.store.host_pool.sandbox_archive_settings()
     settings = payload.model_dump(exclude={"revision"})
     if settings["s3_uri"] is None:
         settings["s3_uri"] = previous["s3_uri"]
@@ -197,7 +195,7 @@ async def set_sandbox_archive_settings(
         )
         # Store the resolved switch, never "on" beside disabled archives.
         settings["checkpoints_enabled"] = checked.checkpoints_enabled
-        updated = await change.pool.set_sandbox_archive_settings(
+        updated = await change.store.host_pool.set_sandbox_archive_settings(
             expected_revision=payload.revision,
             settings=settings,
             actor_id=change.actor,
@@ -224,7 +222,7 @@ async def set_agent_runner_host_settings(
             host=host, changes=payload.settings, actor_id=change.actor, admin_ip=change.admin_ip
         )
     )
-    return await pool_snapshot(change.pool)
+    return await pool_snapshot(change.store)
 
 
 @router.delete("/agent/runner-hosts/{host}", response_model=ListAgentRunnerHostsResponse)
@@ -237,7 +235,7 @@ async def forget_agent_runner_host(
     """
     await _apply(change.commands.forget(host))
     await change.record_change("agent.runner_host.forget", {"host": host})
-    return await pool_snapshot(change.pool)
+    return await pool_snapshot(change.store)
 
 
 @router.post("/agent/runner-hosts/enroll-token", response_model=IssueHostEnrollTokenResponse)
@@ -284,7 +282,7 @@ async def drain_agent_runner_host(
         )
     )
     await change.record_change("agent.runner_host.drain", {"host": host})
-    return await pool_snapshot(change.pool)
+    return await pool_snapshot(change.store)
 
 
 @router.post("/agent/runner-hosts/{host}/undrain", response_model=ListAgentRunnerHostsResponse)
@@ -305,7 +303,7 @@ async def undrain_agent_runner_host(
         else change.commands.release_drain_fence(host=host, fence_token=payload.fence_token)
     )
     await change.record_change("agent.runner_host.undrain", {"host": host, "force": force})
-    return await pool_snapshot(change.pool)
+    return await pool_snapshot(change.store)
 
 
 @router.post("/agent/runner-hosts/{host}/remove", response_model=ListAgentRunnerHostsResponse)
@@ -355,7 +353,7 @@ async def remove_agent_runner_host(
             "deferred": deferred,
         },
     )
-    return await pool_snapshot(change.pool)
+    return await pool_snapshot(change.store)
 
 
 @router.put("/agent/runner-hosts/{host}/slots", response_model=ListAgentRunnerHostsResponse)
@@ -372,7 +370,7 @@ async def set_agent_runner_host_slots(
             host=host, slots=payload.slots, actor_id=change.actor, admin_ip=change.admin_ip
         )
     )
-    return await pool_snapshot(change.pool)
+    return await pool_snapshot(change.store)
 
 
 @router.get(

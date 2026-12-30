@@ -57,8 +57,8 @@ from cloud_agent.domain.context_insights import (
 from cloud_agent.domain.conversation_context import Side  # noqa: TC001 — as above.
 from cloud_agent.domain.cursors import decode_cursor, encode_cursor
 from cloud_agent.domain.span_ids import read_span_id
+from cloud_agent.domain.usage_sums import UsageQueryUnavailable, UsageSelection
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
 from cloud_agent.usage.usage_range import RangePreset  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent_shared import log_context
 from cloud_agent_shared.storable_fields import DbBigint

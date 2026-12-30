@@ -53,7 +53,7 @@ from cloud_agent.storage.assembly import Storage
 from cloud_agent_shared.shared_protocol import INPUT_TURN_ENDED
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable
+    from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 
     from tests.integration.servers.test_pending_message_queue import Api
 
@@ -325,9 +325,14 @@ async def _message_into_a_turn_that_ends(
     )
     with pytest.MonkeyPatch.context() as patch:
         _route_input_to(patch, host)
+        # The request looks for later messages beside its own last read, on a second connection.
+        # Here that begins once the request has its answer, so that one connection does both.
+        later: list[Coroutine[Any, Any, None]] = []
+        patch.setattr(send_now_delivery, "start_send_now_handover", later.append)
         async with around:
             assert (await _send_now(scene.api, scene.chat, waiting)).status_code == 200
-            await send_now_delivery.close_send_now_handovers()
+            [look_for_later_messages] = later
+            await look_for_later_messages
 
 
 @_place

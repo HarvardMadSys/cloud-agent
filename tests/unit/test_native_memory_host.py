@@ -17,6 +17,7 @@ from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.manager_wire import client_over
 
 import cloud_agent_host.native_memories as host_native
+import cloud_agent_host.supervisor.member_notes as member_notes
 import cloud_agent_host.supervisor.member_sessions as member_sessions
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.container.chat_sandbox_models import (
@@ -26,13 +27,10 @@ from cloud_agent_host.container.chat_sandbox_models import (
 )
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.control_plane_client import ControlPlane
-from cloud_agent_host.native_memories import (
-    NATIVE_MEMORY_DIRS,
-    give_native_memories,
-    leased_member_notes,
-    read_native_memories,
-)
+from cloud_agent_host.native_memories import NATIVE_MEMORY_DIRS, read_native_memories
 from cloud_agent_host.session_lifecycle import SessionBusy
+from cloud_agent_host.supervisor.member_notes import leased_member_notes
+from cloud_agent_host.turn.memory_import import give_native_memories
 from cloud_agent_shared.native_memories import (
     NATIVE_MEMORY_MAX_NOTE_BYTES,
     NATIVE_MEMORY_MAX_NOTES,
@@ -220,7 +218,7 @@ def test_a_leased_members_notes_are_read_only_between_its_turns(monkeypatch) -> 
         reads.append({"spec": spec, **who})
         return [NativeMemoryNote(name="a.md", content="Use pnpm.")]
 
-    monkeypatch.setattr(host_native, "read_native_memories", read)
+    monkeypatch.setattr(member_notes, "read_native_memories", read)
     manager = SimpleNamespace(backend=SimpleNamespace(gid=10001))
     member = SimpleNamespace(current_turn=None, transport=SimpleNamespace(launch=_launch()))
     state = _State(member)
@@ -252,7 +250,7 @@ def test_a_note_holding_any_live_members_secret_is_left_out(monkeypatch, caplog)
         NativeMemoryNote(name="c.md", content=f"Call tools with {mine}."),
         NativeMemoryNote(name="d.md", content=f"Ask the model with {unknown}."),
     ]
-    monkeypatch.setattr(host_native, "read_native_memories", lambda *_a, **_k: list(read))
+    monkeypatch.setattr(member_notes, "read_native_memories", lambda *_a, **_k: list(read))
     manager = SimpleNamespace(backend=SimpleNamespace(gid=10001))
     member = SimpleNamespace(current_turn=None, transport=SimpleNamespace(launch=_launch(mcp=mine)))
     state = _State(

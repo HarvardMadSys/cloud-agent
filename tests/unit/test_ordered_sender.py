@@ -13,8 +13,9 @@ from tests.support.record_plane import RECORDS, WAIT_S, Held, RecordPlane, clien
 
 from cloud_agent_host import control_plane_client, ordered_sender
 from cloud_agent_host.claimed_job import LeaseLost
+from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_host.ordered_sender import Batch
-from cloud_agent_host.runtimes import ClaudeCodeRuntime, NormalizedEvent
+from cloud_agent_host.runtimes import ClaudeCodeRuntime
 from cloud_agent_host.stream_redaction import Row
 from cloud_agent_host.turn_log import TurnLog
 from cloud_agent_shared.secret_redaction import SecretRedactor

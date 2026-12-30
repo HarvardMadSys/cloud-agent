@@ -31,14 +31,12 @@ from cloud_agent_host.container.sandbox import SandboxBackend, SandboxError
 from cloud_agent_host.control_plane_client import ControlPlane, _log_control_failure
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.github_relay_env import residency_github_launch
-from cloud_agent_host.launch.facets import launch_secrets
+from cloud_agent_host.launch.facets import ResidentLaunch, launch_secrets
+from cloud_agent_host.local_settings import host_setting, source_import_max_bytes
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_HANDOFF_DRAIN_S
-from cloud_agent_host.native_memories import give_native_memories
+from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_host.observe.resources import shared_member_resource_rollup
-from cloud_agent_host.resident_probe import probe_live_resident
-from cloud_agent_host.resident_transport import ResidentLaunch
-from cloud_agent_host.runtimes import AgentRuntime, NormalizedEvent
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
@@ -51,8 +49,17 @@ from cloud_agent_host.service.attempt_lease import (
     send_failure,
     send_finish,
 )
-from cloud_agent_host.service.local_settings import host_setting, source_import_max_bytes
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
+from cloud_agent_host.source_preparation import (
+    GitSourcePrefetch,
+    SourceRequest,
+    WorktreeError,
+    _choose_environment_snapshot,
+    _resident_base_ready,
+    _retained_head,
+    import_retained_base,
+    missing_repository_bases,
+)
 from cloud_agent_host.turn import prepared_workspace
 from cloud_agent_host.turn.acquire_retry import (
     AcquireStopped,
@@ -71,6 +78,8 @@ from cloud_agent_host.turn.interrupted_turn import (
     leave_sandbox_manager,
     tell_control_plane,
 )
+from cloud_agent_host.turn.live_resident import probe_live_resident
+from cloud_agent_host.turn.memory_import import give_native_memories
 from cloud_agent_host.turn.native_session import AnotherSession, verified_native_session_id
 from cloud_agent_host.turn.restore_point import RestorePointRequest
 from cloud_agent_host.turn.run_failure import (
@@ -89,16 +98,6 @@ from cloud_agent_host.turn.run_failure import (
 )
 from cloud_agent_host.turn.sandbox_room import SandboxRoom, sandbox_room
 from cloud_agent_host.turn.sign_in_wait import open_resident_signed_in
-from cloud_agent_host.turn.source_preparation import (
-    GitSourcePrefetch,
-    SourceRequest,
-    WorktreeError,
-    _choose_environment_snapshot,
-    _resident_base_ready,
-    _retained_head,
-    import_retained_base,
-    missing_repository_bases,
-)
 from cloud_agent_host.turn.startup_requests import (
     HandBack,
     ask_control_plane,
@@ -116,7 +115,7 @@ from cloud_agent_host.turn.turn_stream import (
     _stream_shared_agent_turn,
     _TurnOutcome,
 )
-from cloud_agent_host.upload_import import import_uploads as _import_uploads
+from cloud_agent_host.turn.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.contract.manager_members import (
     DISK_FULL,
@@ -143,6 +142,7 @@ from cloud_agent_shared.subscriptions import subscription_vendor
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from cloud_agent_host.runtimes import AgentRuntime
     from cloud_agent_shared.environment import BoundEnvironment
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
 

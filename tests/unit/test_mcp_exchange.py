@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 import pytest
+from tests.support.virtual_clock import VirtualClockLoop
 
 from cloud_agent.mcp.transports import MAX_EXCHANGE_BYTES, Reply, TransportError, exchange
 from cloud_agent.outbound.addresses import (
@@ -83,7 +84,7 @@ def test_a_byte_order_mark_is_not_part_of_the_document() -> None:
     assert Reply(200, b'\xef\xbb\xbf{"issuer": "i"}').document() == {"issuer": "i"}
 
 
-async def test_a_connection_never_made_still_says_that_nothing_was_sent() -> None:
+def test_a_connection_never_made_still_says_that_nothing_was_sent() -> None:
     """The refresh path retries at once only when it knows no token was used."""
 
     class _Unreachable(httpx.AsyncBaseTransport):
@@ -91,9 +92,17 @@ async def test_a_connection_never_made_still_says_that_nothing_was_sent() -> Non
             await asyncio.sleep(request.extensions["timeout"]["connect"])
             raise httpx.ConnectTimeout("no connection", request=request)
 
-    async with httpx.AsyncClient(transport=_Unreachable()) as client:
-        with pytest.raises(httpx.ConnectTimeout):
-            await exchange(_ENDPOINT, "GET", timeout=httpx.Timeout(0.05), headers={}, client=client)
+    async def ended_after() -> float:
+        async with httpx.AsyncClient(transport=_Unreachable()) as client:
+            with pytest.raises(httpx.ConnectTimeout):
+                await exchange(
+                    _ENDPOINT, "GET", timeout=httpx.Timeout(5), headers={}, client=client
+                )
+        return asyncio.get_running_loop().time()
+
+    # On a virtual clock: a pause of the machine cannot use up the time for the whole exchange.
+    with asyncio.Runner(loop_factory=VirtualClockLoop) as runner:
+        assert runner.run(ended_after()) == pytest.approx(5)
 
 
 async def test_an_answer_that_trickles_is_ended_at_the_deadline_and_closed() -> None:
