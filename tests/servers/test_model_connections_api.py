@@ -28,7 +28,6 @@ from tests.support.services import use_services
 from cloud_agent.api import model_connections as api
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_owner_directory, get_storage
-from cloud_agent.application import session_fork
 from cloud_agent.application.messages.follow_ups import prepare_follow_up
 from cloud_agent.application.messages.pending_messages import prepare_message
 from cloud_agent.application.models import (
@@ -43,6 +42,7 @@ from cloud_agent.application.models.model_connections import (
     residency_credential,
     translator_token,
 )
+from cloud_agent.application.turns import session_fork
 from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.model_connections import (
     ModelConnectionConflict,

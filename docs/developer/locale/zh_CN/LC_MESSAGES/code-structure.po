@@ -634,6 +634,20 @@ msgid "What a sent message must pass, or when it is delivered, changes"
 msgstr "已发送消息必须通过的检查或送达时机发生变化"
 
 #: ../developer/code-structure.md
+msgid "`application/turns/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Starting a chat's next turn, handing a claimed one to its host, stopping "
+"it, and native Forks"
+msgstr "启动对话的下一个轮次，把已认领的轮次交给主机，停止轮次，以及原生 Fork"
+
+#: ../developer/code-structure.md
+msgid "What starts, or what a turn is given at its claim, changes"
+msgstr "启动什么，或轮次在认领时获得的内容发生变化"
+
+#: ../developer/code-structure.md
 msgid "`providers/`"
 msgstr ""
 

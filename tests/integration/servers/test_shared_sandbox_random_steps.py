@@ -36,9 +36,9 @@ from tests.support.session_requests import REGISTERED, fork_receipt
 
 from cloud_agent import settings
 from cloud_agent.api import worker
-from cloud_agent.application import session_fork
 from cloud_agent.application.messages import send_now as send_now_delivery
 from cloud_agent.application.residency import finish_ended_residencies
+from cloud_agent.application.turns import session_fork
 from cloud_agent.domain.conversation_refusals import (
     SelectedSessionForking,
     SelectedSessionsNotFound,
