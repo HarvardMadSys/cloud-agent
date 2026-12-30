@@ -8,8 +8,8 @@ import httpx
 import pytest
 
 from cloud_agent import settings
-from cloud_agent.application import model_sign_in as flow
-from cloud_agent.application.model_connection_save import SAVE_TIMEOUT_S
+from cloud_agent.application.models import model_sign_in as flow
+from cloud_agent.application.models.model_connection_save import SAVE_TIMEOUT_S
 from cloud_agent.domain.errors import Unavailable
 from cloud_agent.domain.model_sign_in import (
     SignInProvider,

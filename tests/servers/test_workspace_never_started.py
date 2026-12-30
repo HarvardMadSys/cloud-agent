@@ -21,7 +21,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     store,
 )
 
-from cloud_agent.application import chat_workspace
+from cloud_agent.application.workspace import chat_workspace
 
 if TYPE_CHECKING:
     from tests.support.fake_storage import (

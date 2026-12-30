@@ -17,9 +17,9 @@ from tests.support.model_connections import ALL_SUPPORTED
 from tests.support.services import use_services
 
 from cloud_agent.api.deps import get_storage
-from cloud_agent.application import model_sign_in_secret
-from cloud_agent.application.model_connection_stream import CheckStop
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models import model_sign_in_secret
+from cloud_agent.application.models.model_connection_stream import CheckStop
+from cloud_agent.application.models.model_connections import (
     model_connection_cipher,
     operator_connection_cipher,
 )

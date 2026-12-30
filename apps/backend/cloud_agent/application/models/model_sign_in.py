@@ -24,20 +24,20 @@ from urllib.parse import urlencode, urlsplit
 
 import httpx
 
-from cloud_agent.application.growing_connection import ConnectionDeleted, GrowingConnection
-from cloud_agent.application.model_connection_check import (
+from cloud_agent.application.models.growing_connection import ConnectionDeleted, GrowingConnection
+from cloud_agent.application.models.model_connection_check import (
     CHECKS_PER_HOUR,
     CheckStop,
     guard_base_url,
 )
-from cloud_agent.application.model_connection_save import CheckLimitReached
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models.model_connection_save import CheckLimitReached
+from cloud_agent.application.models.model_connections import (
     model_connection_cipher,
     model_connections_enabled,
     new_connection_id,
 )
-from cloud_agent.application.model_sign_in_secret import secret_headers
-from cloud_agent.application.owner_model_connections import OwnerModelConnections
+from cloud_agent.application.models.model_sign_in_secret import secret_headers
+from cloud_agent.application.models.owner_model_connections import OwnerModelConnections
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.model_connections import (
     MAX_NAME_CHARS,
@@ -72,10 +72,10 @@ from cloud_agent_shared.model_connections import valid_api_key
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Mapping
 
-    from cloud_agent.application.model_connection_check import ReportProgress
+    from cloud_agent.application.models.model_connection_check import ReportProgress
     from cloud_agent.storage.assembly import Storage
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.model_sign_in")
 
 #: The ``agent_oauth_states.provider`` of a sign-in, apart from every source-control one.
 STATE_PROVIDER = "model-sign-in"
