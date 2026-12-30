@@ -234,8 +234,8 @@ for (const width of [390, 1440]) {
     const before = await mail.boundingBox();
     answer();
     await expect(page.getByText(/^Account mail is not configured/)).toBeVisible();
-    await expect(mail).toContainText('FromNot set up');
     expect(await mail.boundingBox()).toEqual(before);
+    await expect(mail).toContainText('FromNot set up');
   });
 }
 
