@@ -135,8 +135,10 @@ test('Run keeps the message in view as the new task’s first bubble while it lo
   const workspace = page.locator('#agents-workspace');
   const opening = page.locator('[data-task-opening]');
   await expect(workspace.getByRole('heading', { level: 1, name: message })).toBeVisible();
-  const bubble = () => workspace.locator('p', { hasText: message }).last();
-  await expect(opening.locator('p', { hasText: message })).toBeVisible();
+  const sent = '[data-sent-text]';
+  const bubble = () => workspace.locator(sent, { hasText: message }).last();
+  const markup = () => bubble().evaluate((node) => node.outerHTML);
+  await expect(opening.locator(sent, { hasText: message })).toBeVisible();
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toHaveCount(0);
   // The message, and the outline under it once it is due: neither arrives with a movement.
   const entrances = opening.locator('.ui-enter');
@@ -145,13 +147,16 @@ test('Run keeps the message in view as the new task’s first bubble while it lo
     await expect(entrance).toHaveCSS('animation-name', 'none');
   }
   const before = (await bubble().boundingBox())!;
+  const drawnAs = await markup();
 
   thread.release();
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeEnabled();
   await expect(opening).toHaveCount(0);
   // Its fading copy (`lib/exitGhost.tsx`) holds the message too, for a moment more.
-  await expect(workspace.locator('p', { hasText: message })).toHaveCount(1);
+  await expect(workspace.locator(sent, { hasText: message })).toHaveCount(1);
   const after = (await bubble().boundingBox())!;
   expect(Math.abs(after.y - before.y)).toBeLessThan(2);
   expect(Math.abs(after.x - before.x)).toBeLessThan(2);
+  expect(Math.abs(after.height - before.height)).toBeLessThan(2);
+  expect(await markup()).toBe(drawnAs);
 });

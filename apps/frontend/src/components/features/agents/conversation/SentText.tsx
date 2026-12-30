@@ -40,7 +40,10 @@ function Linked({ text }: { text: string }) {
 
 function SentTextView({ text }: { text: string }) {
   return (
-    <div className="whitespace-pre-wrap break-words text-sm leading-relaxed [unicode-bidi:plaintext] phone:text-[16px]">
+    <div
+      data-sent-text=""
+      className="whitespace-pre-wrap break-words text-sm leading-relaxed [unicode-bidi:plaintext] phone:text-[16px]"
+    >
       {cutAt(text, FENCED).map((part, index) =>
         index % 2 === 0 ? (
           <Linked key={index} text={part} />
