@@ -2775,9 +2775,9 @@ msgstr ""
 
 #: ../../ENVIRONMENT.md:504
 msgid ""
-"CPU is entered in vCPU and stored in millicores (1 vCPU = 1000); memory "
-"and disk take MiB or GiB."
-msgstr "CPU 以 vCPU 为单位输入，以毫核存储（1 vCPU = 1000）；内存和磁盘可用 MiB 或 GiB。"
+"CPU is entered in cores and stored in millicores (1 core = 1000); memory "
+"and disk take MiB, GiB or TiB."
+msgstr "CPU 以核为单位输入，以毫核存储（1 核 = 1000 毫核）；内存和磁盘可用 MiB、GiB 或 TiB。"
 
 #: ../../ENVIRONMENT.md:508
 msgid ""
