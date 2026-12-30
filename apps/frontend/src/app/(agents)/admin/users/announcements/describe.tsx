@@ -49,7 +49,7 @@ export function MailState({ entry, className }: { entry: MailEntry; className?: 
 }
 
 /** How many the mail server did not confirm, where there are any. Some of them may have arrived. */
-export function FailedCount({ entry: { failed_count: count = 0 } }: { entry: MailEntry }) {
+export function FailedCount({ entry: { failed_count: count } }: { entry: MailEntry }) {
   const { t } = useLocale();
   if (count === 0) return null;
   return (
