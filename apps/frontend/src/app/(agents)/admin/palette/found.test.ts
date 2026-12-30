@@ -93,6 +93,18 @@ describe('the settings that the console’s search finds', () => {
     );
   });
 
+  it('lead to a form for what it shows with the saved values, else to what to change first', () => {
+    const at = '/admin/settings/auto-scaling';
+    const hrefs = (asked: string, provider: string) =>
+      rows(asked, { 'autoscaling/provider_id': { value: provider } })
+        .map(({ href }) => href)
+        .filter((href) => href.startsWith(at));
+    expect(hrefs('chameleon.image', 'chameleon')).toContain(`${at}#chameleon.image`);
+    expect(hrefs('chameleon.image', 'cloudlab')).toEqual([`${at}#provider_id`]);
+    expect(hrefs('auto-scaling project', 'cloudlab')).toContain(`${at}#cloudlab.group`);
+    expect(hrefs('auto-scaling project', 'chameleon')).toEqual([`${at}#provider_id`]);
+  });
+
   it('are six at most', () => {
     expect(rows('limit')).toHaveLength(FOUND);
   });

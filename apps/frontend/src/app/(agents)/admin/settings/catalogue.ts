@@ -247,7 +247,7 @@ export function governorOf(catalogue: Catalogue, field: SettingField, valueOf: V
   const unmet = governorsOf(catalogue, field)
     .flat()
     .find((governor) => valueOf(governor) !== governor.value);
-  return catalogue.fields.find((one) => unmet && idOf(one) === idOf(unmet)) ?? null;
+  return catalogue.published.find((one) => unmet && idOf(one) === idOf(unmet)) ?? null;
 }
 
 /** `a`, `a and b`, `a, b and c`. */

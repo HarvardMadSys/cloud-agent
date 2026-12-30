@@ -49,6 +49,8 @@ function wordsAround(subject: Subject): Map<string, string[]> {
   return words;
 }
 
+const wordsOfTitle = (title: string) => `${title} ${WORDS_OF_TITLES[title] ?? ''}`;
+
 const namesOf = ({ label, former }: SettingField) => (former ? [label, former] : [label]);
 
 function wordsOf(field: SettingField, around: string[] = []): string[] {
@@ -79,22 +81,22 @@ export function findSettings(
     const before = found.get(id);
     if (!before || rank < before.rank) found.set(id, { rank, hit });
   };
-  for (const field of fields) {
-    const rank = rankIn(namesOf(field), wordsOf(field, around.get(idOf(field))), asked);
-    const shown = rank === null ? null : insteadOf(field);
-    if (rank === null || !shown) continue;
-    if (shown === field) add(idOf(field), rank, { field, former: formerIn(field, rank, asked) });
-    else add(idOf(shown), 3, { field: shown });
-  }
   const rows = new Set(fields);
   for (const field of published) {
-    if (rows.has(field)) continue;
-    // One without a row is in a form of its own, which its address opens.
-    const { label, path } = field;
-    const words = path.map((title) => `${title} ${WORDS_OF_TITLES[title] ?? ''}`);
+    const words = around.get(idOf(field)) ?? field.path.map(wordsOfTitle);
     const rank = rankIn(namesOf(field), wordsOf(field, words), asked);
-    const href = hrefIn({ subjects }, field);
-    if (rank !== null) add(href, rank, { place: { label, path: path.join(' › '), href } });
+    const shown = rank === null ? null : insteadOf(field);
+    if (rank === null || !shown) continue;
+    const own = shown === field;
+    if (rows.has(shown)) {
+      const former = own ? formerIn(field, rank, asked) : undefined;
+      add(idOf(shown), own ? rank : 3, { field: shown, former });
+    } else {
+      // One without a row is in a form of its own, which its address opens.
+      const { label, path } = shown;
+      const href = hrefIn({ subjects }, shown);
+      add(href, own ? rank : 3, { place: { label, path: path.join(' › '), href } });
+    }
   }
   for (const place of SEARCH_PLACES) {
     const rank = rankIn([place.label], [place.path, place.words], asked);

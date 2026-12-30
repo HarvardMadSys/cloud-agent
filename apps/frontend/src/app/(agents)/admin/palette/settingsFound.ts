@@ -29,7 +29,7 @@ function placeOf([subject, ...rest]: string[]): string {
  */
 export function settingsIn(configuration: Configuration): (asked: string) => PaletteItem[] {
   const catalogue = catalogueOf(configuration, NO_SERVERS);
-  const byId = new Map(catalogue.fields.map((field) => [idOf(field), field]));
+  const byId = new Map(catalogue.published.map((field) => [idOf(field), field]));
   const saved: ValueReader = (setting) => {
     const field = byId.get(idOf(setting));
     return field && savedIn(configuration, catalogue, NO_SERVERS, field).value;
