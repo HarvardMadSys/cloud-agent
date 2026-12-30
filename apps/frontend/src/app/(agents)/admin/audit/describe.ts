@@ -1,5 +1,6 @@
 import { fullMoment } from '@/components/features/admin/list/listTime';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
+import { formatDuration } from '@/lib/metricFormat';
 import { asRecord } from '@/lib/record';
 import { shortId } from '@/lib/shortId';
 
@@ -10,11 +11,11 @@ import {
   auditChanges,
   changeField,
   changeValue,
-  definitionsFor,
   SETTING_SAVES,
   settingChanges,
   type NamedSetting,
 } from './changes';
+import { fieldsOf } from './recordedFields';
 import type { RecordNames } from './recordNames';
 
 type Details = Record<string, unknown>;
@@ -98,12 +99,15 @@ export function auditOutcome(
   return entry.outcome === 'replayed' || recorded === 'replayed' ? 'replayed' : 'done';
 }
 
-/** What came of a request recorded before it ran; null for a row that recorded its own result. */
-export function describeResult(entry: AdminAuditLogEntry): string | null {
+/**
+ * What came of a request recorded before it ran; null for a row that recorded its own result. `say`
+ * words how long it took.
+ */
+export function describeResult(entry: AdminAuditLogEntry, say = formatDuration): string | null {
   if (entry.outcome !== 'requested') return null;
   if (entry.result === null) return 'Still in progress';
   if (entry.result === 'unrecorded') return 'Outcome no longer recorded';
-  const later = entry.result_at ? ` ${after(entry.created_at, entry.result_at)} later` : '';
+  const later = entry.result_at ? ` ${after(entry.created_at, entry.result_at, say)} later` : '';
   if (entry.result === 'applied') return `Completed${later}`;
   if (entry.result === 'failed') return `Failed${later}`;
   return 'Cancelled';
@@ -166,13 +170,9 @@ type Sentence = (row: {
   names?: RecordNames;
 }) => string;
 
-/** "2 min" or "3 h". */
-function after(from: string, to: string): string {
-  const seconds = Math.max(0, (new Date(to).getTime() - new Date(from).getTime()) / 1000);
-  if (seconds < 60) return 'moments';
-  if (seconds < 3_600) return `${Math.floor(seconds / 60)} min`;
-  if (seconds < 86_400) return `${Math.floor(seconds / 3_600)} h`;
-  return `${Math.floor(seconds / 86_400)} d`;
+function after(from: string, to: string, say = formatDuration): string {
+  const length = Date.parse(to) - Date.parse(from);
+  return (length >= 60_000 && say(length)) || 'moments';
 }
 
 function subject(entry: AdminAuditLogEntry): string {
@@ -284,7 +284,7 @@ function tokenName(details: Details, entry: AdminAuditLogEntry): string {
 /** How long one shared-token entry stands for. */
 function windowLength(details: Details): string {
   const seconds = count(details.window_s) ?? 3_600;
-  return seconds === 3_600 ? 'hour' : `${Math.round(seconds / 60)} min`;
+  return seconds === 3_600 ? 'hour' : (formatDuration(seconds * 1000) ?? 'hour');
 }
 
 const TOKEN_SENTENCES: Record<string, Sentence> = {
@@ -384,7 +384,7 @@ const SENTENCES: Record<string, Sentence> = {
   'agent.runner_host.set_settings': ({ details, host, definitions }) => {
     const lines = hostSettingChanges(details, definitions, {
       where: `on ${host}`,
-      inherited: 'the Settings value',
+      inherited: 'the value of every server',
     });
     return lines.length > 0 ? lines.join('; ') : `Changed sandbox settings on ${host}`;
   },
@@ -444,7 +444,8 @@ export function describeAuditEntry(
   const sentence = SENTENCES[entry.action];
   if (sentence) {
     const details = withServerNames(asRecord(entry.details), names);
-    return sentence({ details, host: text(details.host) ?? 'a server', definitions, entry, names });
+    const host = text(details.host) ?? 'a server';
+    return sentence({ details, host, definitions: fieldsOf(entry, definitions), entry, names });
   }
   return FIXED[entry.action] ?? actionWords(entry.action);
 }
@@ -455,28 +456,48 @@ function fieldName(field: string, definitions: NamedSetting[]): string {
   return name === field ? field.replace(/[._]/g, ' ') : name;
 }
 
-/** The values an entry changed, each with its field. */
+interface RecordedChange {
+  key: string;
+  field: string;
+  before: string;
+  after: string;
+  /** What was added to a list and taken from it. */
+  moved?: string;
+}
+
+/** The values an entry changed, each with its field, by its key and as it is called. */
 export function recordedChanges(
   entry: AdminAuditLogEntry,
   definitions: NamedSetting[],
   names?: RecordNames,
-): { field: string; before: string; after: string; moved?: string }[] {
+): RecordedChange[] {
   const save = SETTING_SAVES[entry.action];
-  const known = definitionsFor(entry.action, definitions);
+  const fields = fieldsOf(entry, definitions);
   const show = (value: unknown, field: string) =>
-    save && value === null ? save.cleared : changeValue(value, field, known, names);
+    value === null && save?.cleared ? save.cleared : changeValue(value, field, fields, names);
   return auditChanges(entry.details).map(({ field, before, after: value, moved }) => ({
-    field: fieldName(field, known),
+    key: field,
+    field: fieldName(field, fields),
     before: show(before, field),
     after: show(value, field),
     moved,
   }));
 }
 
+/** `4 GiB → 8 GiB`. Of a list, `Added lab.edu`. */
+const change = ({ before, after: value, moved }: Omit<RecordedChange, 'key' | 'field'>) =>
+  moved ?? `${before} → ${value}`;
+
+/** Each in a line, `Memory: 4 GiB → 8 GiB`, without the number of the document's revision. */
+export const changesInWords = (...entry: Parameters<typeof recordedChanges>): string[] =>
+  recordedChanges(...entry)
+    .filter(({ key }) => key !== 'revision')
+    .map((one) => `${one.field}: ${change(one)}`);
+
 /** An entry as a list has it. */
 export interface ListedEntry {
   what: string;
-  /** The account it was about, where `what` does not name it. */
+  /** The account it was about, or the servers whose setting it was, where `what` has neither. */
   target: string | null;
   /**
    * `4 GiB → 8 GiB`, or `Memory: 4 GiB → 8 GiB` for each of several, where `what` has none. Of a
@@ -494,19 +515,16 @@ export function describeRow(
   definitions: NamedSetting[] = [],
   names?: RecordNames,
 ): ListedEntry {
-  const { host } = withServerNames(asRecord(entry.details), names);
-  const changes = recordedChanges(entry, definitions, names).filter(
-    ({ field }) => field !== 'revision',
-  );
-  const pairs = changes.map(({ before, after: value, moved }) => moved ?? `${before} → ${value}`);
-  const each = changes.map(({ field }, at) => `${field}: ${pairs[at]}`);
+  const each = changesInWords(entry, definitions, names);
   const save = SETTING_SAVES[entry.action];
-  if (save && changes.length > 0) {
-    const what = changes.length === 1 ? changes[0].field : `${changes.length} settings`;
+  if (save && each.length > 0) {
+    const { host } = withServerNames(asRecord(entry.details), names);
+    const [first] = recordedChanges(entry, definitions, names);
+    const one = each.length === 1;
     return {
-      what: `Changed ${what}${save.where(text(host) ?? 'a server')}`,
-      target: null,
-      values: changes.length === 1 ? pairs : each,
+      what: `Changed ${one ? first.field : `${each.length} settings`}`,
+      target: save.on(text(host) ?? 'One server'),
+      values: one ? [change(first)] : each,
     };
   }
   const what = describeAuditEntry(entry, definitions, names);

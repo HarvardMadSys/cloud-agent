@@ -178,7 +178,7 @@ export function useOverview(onDenied: () => void) {
     [inventory.data],
   );
   const { names, definitions, ...connections } = useRecordNames(
-    servers?.names ?? NO_SERVERS,
+    { names: servers?.names ?? NO_SERVERS, reading: inventory.loading && servers === null },
     overview.data?.sensitive_events ?? NO_ENTRIES,
     refreshKey,
   );

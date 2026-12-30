@@ -1,21 +1,13 @@
 'use client';
 
-import type { SettingChange } from '@/lib/api/adminConfiguration';
-
 import { useAdminView } from '../adminKept';
-import { describeActorByName } from '../audit/actors';
+import { ActorInWords } from '../audit/ActorInWords';
 import { recentSaves } from '../reads/settings';
 import { Time } from '../shared';
 import { useAdminRead } from '../useAdminRead';
 
 /** The settings' own read says so. */
 const ignoreDenied = () => {};
-
-/** Who saved it: a person by name, and access that belongs to nobody as what it is. */
-export function Actor({ by }: { by: NonNullable<SettingChange['by']> }) {
-  const { label, title } = describeActorByName(by, null);
-  return <span title={title}>{label}</span>;
-}
 
 /** When the settings of one stored document were saved last, and by whom. */
 export function LastSaved({
@@ -36,7 +28,7 @@ export function LastSaved({
       Last saved {last.at ? <Time value={last.at} /> : null}{' '}
       {last.by ? (
         <>
-          by <Actor by={last.by} />
+          by <ActorInWords by={last.by} inLine />
         </>
       ) : null}
     </p>

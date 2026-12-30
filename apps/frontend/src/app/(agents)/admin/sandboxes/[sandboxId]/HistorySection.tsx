@@ -23,6 +23,7 @@ import { DETAIL_LINK } from '../../console';
 import { LoadMore } from '../../CursorList';
 import { ago, Time, TimeWithUtc } from '../../shared';
 import { useQueryFilters } from '../../useQueryFilters';
+import { withoutRepeats } from './historyEvents';
 import { changeOf, deletedAt, eventLabel } from './historyWords';
 
 function detailValue(value: unknown): string {
@@ -212,13 +213,14 @@ export function HistorySection({
   list: ComponentProps<typeof LoadMore>['list'];
 }) {
   const [opened, setOpened] = useQueryFilters(openedFromQuery, queryFromOpened, openEvent);
-  const rows = useMemo(() => [...events].reverse(), [events]);
+  const rows = useMemo(() => withoutRepeats(events).reverse(), [events]);
   const deletions = useMemo(() => deletedAt(events), [events]);
   const columns = useMemo(
     () => eventColumns((event) => setOpened({ event }), deletions),
     [setOpened, deletions],
   );
-  const shown = rows.find((event) => eventKey(event) === opened.event);
+  // Of all, since an address may name one that repeats another.
+  const shown = events.find((event) => eventKey(event) === opened.event);
   return (
     <HistoryFrame sandboxId={sandboxId} observedAt={observedAt}>
       <ListArea>

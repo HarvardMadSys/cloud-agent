@@ -49,6 +49,17 @@ function Value({ children }: { children: ReactNode }) {
   );
 }
 
+export const Code = ({ children }: { children: ReactNode }) => (
+  <span className="break-all font-mono text-[13px]">{children}</span>
+);
+
+/** `2 CPU, 4g memory, 10 GiB disk`. */
+export const limitsSet = ({
+  cpu_limit: cpu,
+  memory_limit: memory,
+  disk_limit_mib: disk,
+}: SandboxObservation['sandbox']) => `${cpu} CPU, ${memory} memory, ${formatDiskLimit(disk)}`;
+
 /** Everything the server measured or said about the sandbox that the strip has no room for. */
 function Readings({ observation }: { observation: SandboxObservation }) {
   const nowMs = useLiveClock();
@@ -79,10 +90,7 @@ function Readings({ observation }: { observation: SandboxObservation }) {
     ['Sampled', <Time key="sampled" value={usage?.sampled_at} />],
     ['Received', <Time key="received" value={usage?.received_at} />],
     ['Memory limit reported', formatBytes(usage?.memory_limit_bytes)],
-    [
-      'Limits set',
-      `${sandbox.cpu_limit} CPU, ${sandbox.memory_limit} memory, ${formatDiskLimit(sandbox.disk_limit_mib)}`,
-    ],
+    ['Limits set', limitsSet(sandbox)],
     ['Sandbox’s age', lengthOf((now - created) / 1000)],
     ['Container name', <Code key="name">{sandbox.container_name}</Code>],
     [
@@ -100,10 +108,6 @@ function Readings({ observation }: { observation: SandboxObservation }) {
     </Facts>
   );
 }
-
-const Code = ({ children }: { children: ReactNode }) => (
-  <span className="break-all font-mono text-[13px]">{children}</span>
-);
 
 /** `8s ago`, in the words over the strip, live. */
 function ReadAt({ observation }: { observation: SandboxObservation }) {

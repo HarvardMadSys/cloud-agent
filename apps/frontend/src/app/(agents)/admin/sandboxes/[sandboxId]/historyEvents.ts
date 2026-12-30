@@ -11,6 +11,21 @@ export function orderedEvents(events: AdminSandboxHistoryEvent[]): AdminSandboxH
   );
 }
 
+const changeAt = ({ created_at, from_state, to_state }: AdminSandboxHistoryEvent) =>
+  [created_at, from_state, to_state].join(' ');
+
+/**
+ * The events without those that say another one again. The database records each change of a state,
+ * at the same moment as the event of whatever made it: `deletion_state_changed` with
+ * `deletion_completed`, for example.
+ */
+export function withoutRepeats(events: AdminSandboxHistoryEvent[]): AdminSandboxHistoryEvent[] {
+  const byDatabase = ({ event_type: type, to_state: to }: AdminSandboxHistoryEvent) =>
+    type.endsWith('_changed') && to !== null;
+  const told = new Set(events.filter((event) => !byDatabase(event)).map(changeAt));
+  return events.filter((event) => !byDatabase(event) || !told.has(changeAt(event)));
+}
+
 export function mergeEvents(
   current: AdminSandboxHistoryEvent[],
   incoming: AdminSandboxHistoryEvent[],
