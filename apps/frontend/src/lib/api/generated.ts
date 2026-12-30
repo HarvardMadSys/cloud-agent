@@ -194,7 +194,7 @@ export interface ApiSchemas {
     started_at: string;
     status: string;
   };
-  /** An attempt's tool calls and processes, and what the sandbox measured of them together. */
+  /** An attempt with the spans asked for, and what the sandbox measured of its processes. */
   AdminAttemptTrajectory: {
     attempt_id: number;
     attempt_no: number;
@@ -655,6 +655,110 @@ export interface ApiSchemas {
   AdminSecurityChecks: {
     checks: (ApiSchemas['SignupSecurityCheck'] | ApiSchemas['CaptchaSecurityCheck'] | ApiSchemas['SettingSecurityCheck'] | ApiSchemas['AdminTokenSecurityCheck'] | ApiSchemas['WeakCredentialsSecurityCheck'])[];
     generated_at: string;
+  };
+  /** The startup of one attempt of a turn. */
+  AdminStartup: {
+    attempt_id: number;
+    attempt_no: number;
+    container_action: string | null;
+    /** Null for one that did not end. */
+    duration_ms: number | null;
+    execution_profile: string;
+    host: string | null;
+    job_id: string;
+    path: string | null;
+    /** The host's physical server name, else its ID; null when no host claimed it. */
+    physical_host: string | null;
+    resident_action: string | null;
+    runtime: string;
+    runtime_version: string | null;
+    /** When the turn was claimed. */
+    started_at: string;
+    /** `open` is still under way. `lost` was cut off with its attempt. */
+    state: 'open' | 'done' | 'failed' | 'stopped' | 'lost';
+    thread_id: string;
+    turn_no: number;
+    workspace_action: string | null;
+  };
+  /** The startups of one agent version, in one execution profile, that took one path. */
+  AdminStartupGroup: {
+    count: number;
+    execution_profile: string;
+    failed: number;
+    /** Of those that are done; null when none is. */
+    max_ms: number | null;
+    /** Of those that are done; null when none is. */
+    min_ms: number | null;
+    /** Of those that are done; null when none is. */
+    p50_ms: number | null;
+    /** Of those that are done; null when none is. */
+    p95_ms: number | null;
+    /** What the start had to do for a running agent, from `new_group` to `reuse_live`. Null when it ended before that was known. */
+    path: string | null;
+    runtime: string;
+    /** Null when it was not recorded. */
+    runtime_version: string | null;
+  };
+  /** A stable window of startups, newest first, and a keyset page within it. */
+  AdminStartupList: {
+    /** Null on the last page. One page looks at a bounded number of attempts, so it can have fewer startups than asked for, or none, and still have a next one. */
+    next_cursor?: string | null;
+    /** Null when all of a turn's startups are listed. */
+    since: string | null;
+    startups: ApiSchemas['AdminStartup'][];
+    until: string;
+  };
+  /** One stage of the startups. Stages can overlap, so they add up to nothing. */
+  AdminStartupStage: {
+    count: number;
+    failed: number;
+    /** Null for a stage that this release does not know. */
+    name: string | null;
+    /** Of those that are done; null when none is. */
+    p50_ms: number | null;
+    /** Of those that are done; null when none is. */
+    p95_ms: number | null;
+    /** Which part of a host ran it. */
+    part: 'runner' | 'sandbox_manager';
+    /** The runner's stage it ran inside, if any. */
+    within: string | null;
+  };
+  /** How the turns of a time window started. */
+  AdminStartupSummary: {
+    /** The attempts of turns in the window, whatever the filters, since stages are recorded. */
+    attempts: number;
+    /** Those with most startups first. */
+    groups: ApiSchemas['AdminStartupGroup'][];
+    /** Attempts that ended without a startup, since their process never started. `attempts` counts them too, and no other figure does. */
+    never_started: number;
+    /** When stages were first recorded; null if none are. Nothing is counted from before then. */
+    recorded_since: string | null;
+    since: string;
+    /** In about the order they run, each followed by those that ran inside it. */
+    stages: ApiSchemas['AdminStartupStage'][];
+    /** The stages are those of one startup in this many. 1 means every startup, as for all but very many. Every other figure is of them all. */
+    stages_one_in: number;
+    startups: ApiSchemas['AdminStartupTotals'];
+    until: string;
+  };
+  /** All the startups, by how each stands. */
+  AdminStartupTotals: {
+    count: number;
+    done: number;
+    failed: number;
+    /** Cut off with its attempt: a process died or a lease ran out. */
+    lost: number;
+    /** Of those that are done; null when none is. */
+    max_ms: number | null;
+    /** Of those that are done; null when none is. */
+    min_ms: number | null;
+    /** Still under way. */
+    open: number;
+    /** Of those that are done; null when none is. */
+    p50_ms: number | null;
+    /** Of those that are done; null when none is. */
+    p95_ms: number | null;
+    stopped: number;
   };
   /** One audit event with the people it names. */
   AdminTeamAuditEvent: {

@@ -1,7 +1,7 @@
 # The stages of a turn's startup
 
 - **Date**: 2026-12-29.
-- **Status**: Steps 1 to 3 of the order of work are built. The Trajectory view and the page of measurements are not.
+- **Status**: Steps 1 to 3 of the order of work are built, and the reads of step 5. The Trajectory view and the page of measurements are not.
 - **Builds on**: [One trajectory](2026-12-29-trajectory.md), whose spans, records and storage it uses. Beside [What the service records, and where](2026-12-29-what-is-recorded.md).
 
 ## What is wrong today
@@ -46,7 +46,7 @@ Until then the runner sends one new type of event, `stage`: one as each of its s
 
 ## Admin → Measurements
 
-The page keeps reading the profiler, and nothing on it changes, until the owner has decided this:
+The owner decided on 2026-12-29 that the page reads startup from the spans. What changes with that:
 
 | Figure today | From spans |
 |---|---|
@@ -62,7 +62,17 @@ The page keeps reading the profiler, and nothing on it changes, until the owner 
 | "Partly measured", and the parts that are missing | Gone. A stage that did not end is `lost` |
 | Attempts whose process never started | Counted from the attempts, without stages |
 
-If the owner accepts the right column, the page reads the length and the path of startup from each attempt's totals, the runner stops measuring, and its delivery and the route for it go. If not, the profiler keeps timing startup when it is turned on, and the page keeps reading it.
+The page reads the stages themselves, and does not wait for an attempt's totals to exist. The runner then stops measuring startup, and its delivery and the route for it go. The profiler goes on timing the opening of terminals and files, which are no part of a turn. Startup samples that it stored stay in its table and stay readable. Nothing is deleted.
+
+### How startups are read
+
+`GET /admin/agent/startups/summary` sums up the startups of a period, `GET /admin/agent/startups` lists them, and the admin route for the trajectory of an attempt returns the stages of one when it is asked for the kind `stage`.
+
+- **A period is one of the attempts' `started_at`.** That is the control plane's clock, where a stage has its host's, and every attempt has it, also one without stages. It never changes, so an index on it costs nothing after the row is written.
+- **No index holds a state or a length.** Postgres updates a row in place, without touching an index, only while no index of the table uses a column that changed. A span ends in such an update, so an index with its state would make the end of every span of every kind write to every index of the table. The indexes name an attempt's startup and its stages, and the figures come from the rows.
+- **Counts and lengths are exact.** On a made-up month of 300,000 attempts with 125 spans each, on a busy machine, they took 0.9 seconds for seven days (70,000 attempts) and 3 seconds for all thirty. A period past five seconds is refused.
+- **Above 3,000 startups the stages are those of a part of them**, and the answer says of one in how many. There are 25 rows for each startup and they are only shown as percentiles, for which that many are enough.
+- **The parts of a startup are never added up.** A clone runs beside the other stages.
 
 ## Order of work
 
@@ -70,6 +80,6 @@ If the owner accepts the right column, the page reads the length and the path of
 2. **The reader turns the events into spans**: in step 3 of the trajectory's plan before that is merged, or else in one pull request with the next step, never after it. A log made without it would keep each stage as an `event`.
 3. **The runner sends the stages**, with the recorder and the corrected names, and Chat folds them.
 4. **The Trajectory view** shows them inside the setup step, after step 4 of the trajectory's plan.
-5. **The page of measurements**, once the owner has decided.
+5. **The page of measurements**: first the reads, then the page, and last the profiler, which stops timing startups.
 
 Tests: a CLI's line in the form of a `stage` event makes no span, and a runner sends no stage to a control plane that does not read them. For as long as both exist, the spans of a turn agree with its measurement, stage by stage.
