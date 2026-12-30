@@ -252,11 +252,16 @@ class EnrollmentMixin(HostPoolBase):
         disabled row all answer ``None``. Compared in SQL so a revocation that
         commits mid-request is seen by the next call rather than by the next
         restart.
+
+        The row also carries ``cpu_logical_count``, from the host's last capacity
+        report, or ``None``.
         """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
-                SELECT {HOST_COLUMNS} FROM agent_runner_hosts
+                SELECT {HOST_COLUMNS},
+                       capacity_snapshot->'cpu_logical_count' AS cpu_logical_count
+                FROM agent_runner_hosts
                 WHERE host = $1 AND credential_hash IS NOT NULL AND credential_hash = $2
                   AND status <> '{HOST_DISABLED}'
                 """,

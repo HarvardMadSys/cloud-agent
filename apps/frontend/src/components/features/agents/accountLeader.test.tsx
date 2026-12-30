@@ -16,6 +16,8 @@ import { FakeBroadcastChannel, FakeLocks } from '@/test/browserTabs';
 const shared = vi.hoisted(() => ({
   streams: [] as Array<StreamAgentChangesOptions & { user?: string }>,
   open: 0,
+  /** The stream says hello only when the test does. */
+  heldHello: false,
   shown: [] as string[],
   list: vi.fn(),
   get: vi.fn(),
@@ -26,7 +28,7 @@ vi.mock('@/lib/api/agentChanges', () => ({
   streamAgentChanges: (opts: StreamAgentChangesOptions) => {
     shared.streams.push(opts);
     shared.open += 1;
-    queueMicrotask(() => opts.onSync(true));
+    if (!shared.heldHello) queueMicrotask(() => opts.onSync(true));
     return new Promise((resolve) =>
       opts.signal.addEventListener(
         'abort',
@@ -131,6 +133,7 @@ beforeEach(() => {
   localStorage.clear();
   shared.streams.length = 0;
   shared.open = 0;
+  shared.heldHello = false;
   shared.shown.length = 0;
   server.jobs.clear();
   server.log.length = 0;
@@ -277,6 +280,26 @@ describe('one tab per account does the account-wide work', () => {
       false,
     ]);
     expect(live).toEqual([true, false]);
+  });
+
+  it('relays the quiet time, so each tab decides by its own age whether to read again', async () => {
+    shared.heldHello = true;
+    const tabs = [await openTab('tab-1'), await openTab('tab-2')];
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    const resyncs = tabs.map((tab) => {
+      const seen: boolean[] = [];
+      tab.onAgentRecordsChanged((change) => seen.push(change.resync));
+      return seen;
+    });
+
+    act(() => shared.streams[0].onSync(true, Number.MAX_SAFE_INTEGER));
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(resyncs).toEqual([[], []]);
+
+    // Later the pages are no longer opening.
+    act(() => shared.streams[0].onSync(true, Number.MAX_SAFE_INTEGER));
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(resyncs).toEqual([[true], [true]]);
   });
 
   it('hands the work to a waiting tab as soon as the leading tab closes or crashes', async () => {
