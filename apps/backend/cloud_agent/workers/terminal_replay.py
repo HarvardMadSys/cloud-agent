@@ -31,7 +31,7 @@ class ReplayCursor:
 
 
 async def _resume(store: Storage, job: dict[str, Any]) -> None:
-    from cloud_agent.application.terminal_coordination import resume_settled_terminal
+    from cloud_agent.application.workspace.terminal_coordination import resume_settled_terminal
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
     from cloud_agent.sandbox_manager.sandbox_manager_routing import (
         hydrate_shared_sandbox_manager,

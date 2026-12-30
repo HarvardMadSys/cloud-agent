@@ -10,7 +10,7 @@ from httpx import ASGITransport, AsyncClient, Response
 from tests.servers.test_worker_claim import _ATTEMPT, _JOB, _app, _ClaimStore
 
 from cloud_agent.api.deps import get_agent_app_credentials
-from cloud_agent.application.claim_credentials import (
+from cloud_agent.application.turns.claim_credentials import (
     mint_clone_token,
     mint_repository_clone_tokens,
 )

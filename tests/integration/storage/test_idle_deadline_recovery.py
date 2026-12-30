@@ -29,6 +29,7 @@ from tests.support.host_heartbeats import (
 from tests.support.process_backend import ProcessBackend
 from tests.support.supervisor_stand_ins import StandInManager
 
+from cloud_agent.storage._sql.sandbox_observations import STOPPED_REPORTS_SETTLE_S
 from cloud_agent.storage._sql.sandbox_transitions import PREPARE_SESSION_FORK_GROUP_SQL
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.sandbox import SandboxError
@@ -450,3 +451,88 @@ async def test_a_stopped_report_that_races_a_fork_sees_the_operation_it_opened(
 
     group = await _group(ledger_db)
     assert (group["active_operation_count"], group["idle_deadline"]) == (1, None)
+
+
+async def _idle_group(db, store) -> dict:
+    """A running group with most of its idle window left, as its last idle beat left it."""
+    job = await _awake(db, store)
+    await _report(store, job, running=True, idle_remaining_seconds=1500.0)
+    assert (await _group(db))["terminal_count"] == 0
+    return job
+
+
+async def _report(store, job: dict, *, running: bool, **changes: Any) -> str | None:
+    [answer] = await store.sandbox.reconcile_thread_sandbox_observations(
+        host=HOST,
+        observations=[
+            _observed(
+                job,
+                SANDBOX,
+                running=running,
+                **{"activity_active": False, "terminal_count": 0 if running else None, **changes},
+            )
+        ],
+    )
+    return answer
+
+
+async def _settle(db) -> None:
+    """Let the time pass that a group must go unchanged before stopped reports stop it."""
+    await _set(
+        db, f"updated_at = updated_at - make_interval(secs => {STOPPED_REPORTS_SETTLE_S + 1})"
+    )
+
+
+async def test_a_container_reported_stopped_beat_after_beat_is_recorded_stopped(
+    ledger_db, ledger_store
+):
+    """An early stop or an update leaves most of the idle window; the reports do not wait for it."""
+    job = await _idle_group(ledger_db, ledger_store)
+    # However long the group went unchanged before, the first report only starts the count.
+    await _settle(ledger_db)
+    assert await _report(ledger_store, job, running=False) is None
+    assert await _report(ledger_store, job, running=False) is None
+    group = await _group(ledger_db)
+    assert group["state"] == "running"
+    assert group["idle_deadline"] > datetime.now(UTC) + timedelta(seconds=1000)
+
+    await _settle(ledger_db)
+    assert await _report(ledger_store, job, running=False) == "stopped"
+    group = await _group(ledger_db)
+    assert (group["state"], group["idle_deadline"]) == ("stopped", None)
+    assert (await _membership(ledger_db, job["thread_id"]))["resident_state"] == "stopped"
+
+
+async def test_a_running_report_in_between_starts_the_count_again(ledger_db, ledger_store):
+    job = await _idle_group(ledger_db, ledger_store)
+    await _report(ledger_store, job, running=False)
+    await _settle(ledger_db)
+    assert await _report(ledger_store, job, running=True, idle_remaining_seconds=1400.0)
+    await _settle(ledger_db)
+
+    assert await _report(ledger_store, job, running=False) is None
+    assert (await _group(ledger_db))["state"] == "running"
+
+
+@pytest.mark.parametrize("since", ["start", "activity", "operation", "container"])
+async def test_a_stopped_report_does_not_stop_a_sandbox_used_since(ledger_db, ledger_store, since):
+    """A report sampled before a start arrives after it, and must not undo it."""
+    job = await _idle_group(ledger_db, ledger_store)
+    await _report(ledger_store, job, running=False)
+    await _settle(ledger_db)
+    changes: dict[str, Any] = {}
+    if since == "start":
+        # What every request that may start the container takes first.
+        fenced = await ledger_store.sandbox.fence_workspace_start(
+            thread_id=job["thread_id"], host=HOST, generation=1
+        )
+        assert fenced is not None and fenced[0] == "running"
+    elif since == "activity":
+        changes = {"activity_active": True}
+    elif since == "operation":
+        await _set(ledger_db, "active_operation_count = 1")
+    else:
+        await _set(ledger_db, "container_id = 'container-newer'")
+
+    assert await _report(ledger_store, job, running=False, **changes) is None
+    assert (await _group(ledger_db))["state"] == "running"

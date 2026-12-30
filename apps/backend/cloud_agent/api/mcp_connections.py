@@ -36,7 +36,7 @@ from cloud_agent.api.mcp_connections_shared import (
 from cloud_agent.api.mcp_thread_bindings import (
     router as thread_bindings_router,
 )
-from cloud_agent.application import mcp_connection_inputs as inputs
+from cloud_agent.application.integrations import mcp_connection_inputs as inputs
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import config_import, sandbox_servers as sandbox

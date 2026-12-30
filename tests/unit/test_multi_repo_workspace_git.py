@@ -16,7 +16,7 @@ from tests.support.jobs import _attach_shared_workspace, _build_app
 from tests.support.owners import on_connection, use_session_secret
 from tests.support.process_backend import ProcessBackend
 
-from cloud_agent.application.chat_workspace import ChatWorkspace
+from cloud_agent.application.workspace.chat_workspace import ChatWorkspace
 from cloud_agent.schemas.workspace import (
     AgentGitWorkspaceMetadataResponse,
     AgentGitWorkspaceResponse,
