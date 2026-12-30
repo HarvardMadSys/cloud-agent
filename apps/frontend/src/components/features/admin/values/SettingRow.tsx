@@ -33,7 +33,8 @@ import {
  */
 const BESIDE = {
   row: 'grid-cols-[minmax(0,1fr)_auto] max-[899px]:gap-x-3',
-  control: 'items-end max-[899px]:max-w-[212px] max-[899px]:self-start',
+  control:
+    'items-end max-[899px]:max-w-[212px] max-[899px]:self-start [@media(pointer:coarse)]:self-start',
   controls: 'justify-end',
   refusal: 'max-w-[220px] max-[899px]:max-w-[196px] xl:max-w-[320px]',
 };
@@ -49,6 +50,8 @@ const LINK =
   'ui-focus-ring shrink-0 rounded-sm font-medium text-accent hover:underline [@media(pointer:coarse)]:relative [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-x-3';
 /** Those 44px go down from the line, since the (i) of the name is over it. */
 const LINK_UNDER = `${LINK} [@media(pointer:coarse)]:after:-bottom-7 [@media(pointer:coarse)]:after:top-0`;
+/** With the row's own padding, that room under a line that has such a word. */
+const ROOM_UNDER = '[@media(pointer:coarse)]:[&:has(button)]:mb-5';
 /** On both sides of it, where a phone has the line under the field. */
 const LINK_BELOW = `${LINK_UNDER} [@media(pointer:coarse)]:max-[899px]:after:-bottom-5 [@media(pointer:coarse)]:max-[899px]:after:-top-2`;
 
@@ -401,7 +404,7 @@ function RowName({
       {line ? (
         <div
           id={`${id}-line`}
-          className={`min-w-0 text-xs leading-4 text-muted ${over ? 'flex items-baseline gap-1 max-[899px]:order-1 max-[899px]:-mt-1 [@media(pointer:coarse)]:max-[899px]:[&:has(button)]:mb-4' : ''}`}
+          className={`min-w-0 text-xs leading-4 text-muted ${ROOM_UNDER} ${over ? 'flex items-baseline gap-1 max-[899px]:order-1 max-[899px]:-mt-1' : ''}`}
         >
           {line}
         </div>
@@ -460,7 +463,7 @@ function UnderRow({
           needs={needs}
           quiet={quiet}
           onGo={onShow}
-          className={`${AFTER_LINE} mt-1.5 justify-self-end text-left text-xs leading-4 max-[899px]:justify-self-start ${quiet ? '' : '[@media(pointer:coarse)]:mt-6'}`}
+          className={`${AFTER_LINE} mt-1.5 justify-self-end text-left text-xs leading-4 max-[899px]:justify-self-start ${quiet ? '' : '[@media(pointer:coarse)]:mt-2'}`}
         />
       ) : null}
       {warning ? (
@@ -490,7 +493,7 @@ function SecretAgain({ id, secret, onShow }: Pick<SettingRowProps, 'id' | 'secre
   return (
     <p
       id={`${id}-secret`}
-      className={`${AFTER_LINE} mt-1 text-right text-xs leading-4 max-[899px]:mt-0 max-[899px]:text-left`}
+      className={`${AFTER_LINE} mt-1 text-right text-xs leading-4 max-[899px]:mt-0 max-[899px]:text-left ${ROOM_UNDER}`}
     >
       <button type="button" onClick={() => onShow?.(secret)} className={LINK_UNDER}>
         {settings.enterAgain(secret.label)}

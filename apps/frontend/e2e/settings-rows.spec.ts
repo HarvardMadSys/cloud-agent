@@ -166,6 +166,19 @@ test.describe('with a finger', () => {
       44,
     );
 
+    // Under a number, on one line and on two.
+    for (const key of ['min_hosts', 'max_hosts', 'renewal_policy.stop_new_groups_before_seconds']) {
+      const one = row(page, key);
+      const { top } = await box(one.getByRole('textbox'));
+      const from = (await box(one)).top;
+      await one.getByRole('textbox').fill('7');
+      expect(await fingerHeight(one.getByRole('button', { name: /^Undo/ }))).toBeGreaterThanOrEqual(
+        44,
+      );
+      const now = (await box(one.getByRole('textbox'))).top - (await box(one)).top;
+      expect(now).toBeCloseTo(top - from, 0);
+    }
+
     const project = row(page, 'cloudlab.project');
     await project.getByRole('textbox').fill('another-project');
     const undo = project.getByRole('button', { name: /^Undo/ });
