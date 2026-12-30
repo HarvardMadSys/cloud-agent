@@ -38,7 +38,7 @@ const PARTS = {
   /** `LoadMore` reads the next page of a list, and says why that failed. */
   more: {
     pattern: /\b(?:moreLoading|loadingMore) \?|(?:^\s*|>)(?:Load|Show) (?:more|older)\b/,
-    part: 'CursorList or LoadMore',
+    part: 'LoadMore',
     within: ADMIN,
   },
   /** `RefreshButton` reads a page or a list again, in a page's own words where it has some. */
