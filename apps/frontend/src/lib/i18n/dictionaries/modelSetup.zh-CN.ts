@@ -2,7 +2,7 @@ import type { modelSetupEn } from './modelSetup';
 
 export const modelSetupZhCN: Record<keyof typeof modelSetupEn, string> = {
   'modelSetup.running': '正在设置你的模型',
-  'modelSetup.usable': '现在可以开始了',
+  'modelSetup.usable': '你的第一个模型已就绪',
   'modelSetup.done': '你的模型已就绪',
   'modelSetup.account': '正在创建账号',
   'modelSetup.key': '正在获取 key',

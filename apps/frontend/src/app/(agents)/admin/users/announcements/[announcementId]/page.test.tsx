@@ -101,6 +101,7 @@ describe('one announcement', () => {
   it('says its state, its times with their zone, who gets it and who wrote it', async () => {
     render(<AnnouncementPage />);
     expect(await screen.findByRole('heading', { name: 'Upgrade' })).toBeInTheDocument();
+    expect(document.title).toMatch(/^Announcement · Users · Admin/);
     expect(screen.getByText('Scheduled')).toBeInTheDocument();
     const facts = document.querySelector('dl')!;
     expect(facts).toHaveTextContent(/Goes out10 Dec 2026, 07:00/);
