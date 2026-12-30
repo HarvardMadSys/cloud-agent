@@ -1,0 +1,249 @@
+{
+  "server": [
+    {
+      "title": "Turns",
+      "advanced": false,
+      "when": [],
+      "settings": [
+        {
+          "document": "server",
+          "key": "slots",
+          "label": "Turns at once",
+          "kind": "integer",
+          "unset": "The number from its installation",
+          "minimum": 2,
+          "maximum": 128,
+          "comma_separated": false,
+          "ordered": false,
+          "multiline": false,
+          "secret": false,
+          "applies_to": "New turns",
+          "consequence": {
+            "text": "Turns above the new limit finish first.",
+            "when": "lowered"
+          }
+        }
+      ]
+    }
+  ],
+  "lease": [
+    {
+      "title": "Renewal",
+      "advanced": false,
+      "when": [],
+      "settings": [
+        {
+          "document": "lease",
+          "key": "management_mode",
+          "label": "This deployment",
+          "description": "Only a lease it manages is renewed, replaced or released here.",
+          "kind": "string",
+          "default": "observe",
+          "maximum_length": 4096,
+          "choices": [
+            {
+              "value": "observe",
+              "label": "Watches the lease",
+              "consequence": "The lease is no longer renewed, replaced or released from here."
+            },
+            {
+              "value": "manage",
+              "label": "Manages the lease",
+              "consequence": "You authorize lifecycle management of this entire allocation and all its nodes, including renewal and release after dependency checks."
+            }
+          ],
+          "comma_separated": false,
+          "ordered": false,
+          "multiline": false,
+          "secret": false
+        },
+        {
+          "document": "lease",
+          "key": "enabled",
+          "label": "Renew automatically",
+          "kind": "boolean",
+          "default": false,
+          "comma_separated": false,
+          "ordered": false,
+          "multiline": false,
+          "secret": false,
+          "consequence": {
+            "text": "Requests already sent still complete.",
+            "to": false
+          }
+        },
+        {
+          "document": "lease",
+          "key": "reason",
+          "label": "Reason given",
+          "kind": "string",
+          "default": "",
+          "maximum_length": 2000,
+          "comma_separated": false,
+          "ordered": false,
+          "multiline": false,
+          "secret": false
+        },
+        {
+          "document": "lease",
+          "key": "renew_before_seconds",
+          "label": "Ask before the end",
+          "kind": "integer",
+          "default": 3600,
+          "minimum": 60,
+          "maximum": 604800,
+          "unit": "seconds",
+          "comma_separated": false,
+          "ordered": false,
+          "multiline": false,
+          "secret": false
+        },
+        {
+          "document": "lease",
+          "key": "extend_to_horizon_seconds",
+          "label": "Extend by",
+          "description": "Counted from the request, so the new end is this far ahead of it.",
+          "kind": "integer",
+          "default": 14400,
+          "minimum": 120,
+          "maximum": 2592000,
+          "unit": "seconds",
+          "comma_separated": false,
+          "ordered": false,
+          "multiline": false,
+          "secret": false
+        },
+        {
+          "document": "lease",
+          "key": "stop_new_groups_before_seconds",
+          "label": "Refuse sandboxes before the end",
+          "kind": "integer",
+          "default": 1800,
+          "minimum": 0,
+          "maximum": 604800,
+          "unit": "seconds",
+          "comma_separated": false,
+          "ordered": false,
+          "multiline": false,
+          "secret": false
+        },
+        {
+          "document": "lease",
+          "key": "stop_claims_before_seconds",
+          "label": "Refuse turns before the end",
+          "kind": "integer",
+          "default": 300,
+          "minimum": 0,
+          "maximum": 604800,
+          "unit": "seconds",
+          "comma_separated": false,
+          "ordered": false,
+          "multiline": false,
+          "secret": false
+        }
+      ]
+    },
+    {
+      "title": "Renewal",
+      "advanced": false,
+      "when": [
+        {
+          "rotation_enabled": false
+        }
+      ],
+      "settings": [
+        {
+          "document": "lease",
+          "key": "move_out_before_seconds",
+          "label": "Move sandboxes before the end",
+          "kind": "integer",
+          "default": 7200,
+          "minimum": 0,
+          "maximum": 604800,
+          "unit": "seconds",
+          "zero": "Never",
+          "comma_separated": false,
+          "ordered": false,
+          "multiline": false,
+          "secret": false
+        }
+      ]
+    },
+    {
+      "title": "Replacement",
+      "advanced": false,
+      "when": [],
+      "settings": [
+        {
+          "document": "lease",
+          "key": "rotation_enabled",
+          "label": "Replace the node",
+          "description": "When a renewal is refused or the node gets old. Sandboxes move together, and new turns wait until the server has moved.",
+          "kind": "boolean",
+          "default": false,
+          "comma_separated": false,
+          "ordered": false,
+          "multiline": false,
+          "secret": false
+        }
+      ]
+    },
+    {
+      "title": "Replacement",
+      "advanced": false,
+      "when": [
+        {
+          "rotation_enabled": true
+        }
+      ],
+      "settings": [
+        {
+          "document": "lease",
+          "key": "max_node_age_seconds",
+          "label": "Replace a node after",
+          "kind": "integer",
+          "default": 604800,
+          "minimum": 3600,
+          "maximum": 2592000,
+          "unit": "seconds",
+          "comma_separated": false,
+          "ordered": false,
+          "multiline": false,
+          "secret": false
+        }
+      ]
+    },
+    {
+      "title": "Replacement",
+      "advanced": false,
+      "when": [],
+      "settings": [
+        {
+          "document": "lease",
+          "key": "node_types",
+          "label": "Node types, in order",
+          "description": "Order matters: the first type with a free node is taken.",
+          "kind": "string",
+          "default": "",
+          "maximum_length": 4096,
+          "comma_separated": true,
+          "ordered": true,
+          "multiline": false,
+          "secret": false
+        },
+        {
+          "document": "lease",
+          "key": "node_type_binding",
+          "label": "Node type parameter",
+          "kind": "string",
+          "default": "phystype",
+          "maximum_length": 4096,
+          "comma_separated": false,
+          "ordered": false,
+          "multiline": false,
+          "secret": false
+        }
+      ]
+    }
+  ]
+}
