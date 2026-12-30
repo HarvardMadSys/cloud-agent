@@ -17,7 +17,7 @@ import { useGoToTask } from '../taskMove';
 import type { AgentJob } from '../types';
 import { sayIfTooLate } from '../conversation/stopTooLate';
 import { useEscape } from '@/components/ui/escapeLayers';
-import { isPageEscape } from './escapeStopsRun';
+import { isPageEscape } from '@/components/features/agents/composer/escapeStopsRun';
 
 /** A new task made of this one, waiting for the owner to confirm it. */
 interface ForkRequest {
