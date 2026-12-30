@@ -138,9 +138,9 @@ class OwnerChangeSignal:
 
     channel = OWNER_CHANGES_CHANNEL
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self) -> None:
         """Start with nobody subscribed and no connection listening yet."""
-        self._clock = clock
+        self.clock: Callable[[], float] = time.monotonic
         self._listening_since = 0.0
         #: When each owner's last change was heard, oldest first.
         self._changed_at: dict[str, float] = {}
@@ -179,7 +179,7 @@ class OwnerChangeSignal:
     def changed(self, user_id: str, kind: str, row_id: str) -> None:
         """One row of ``user_id``'s changed: add it to each of their streams' pending set."""
         self.sequence += 1
-        now = self._clock()
+        now = self.clock()
         self._changed_at.pop(user_id, None)
         self._changed_at[user_id] = now
         while (oldest := next(iter(self._changed_at))) != user_id:
@@ -197,7 +197,7 @@ class OwnerChangeSignal:
         """
         if not self.listening:
             return 0.0
-        now = self._clock()
+        now = self.clock()
         heard = self._changed_at.get(user_id, self._listening_since)
         return now - max(heard, self._listening_since, now - QUIET_KEPT_S)
 
@@ -210,7 +210,7 @@ class OwnerChangeSignal:
         if not listening and not self.listening:
             return
         self.listening = listening
-        self._listening_since = self._clock()
+        self._listening_since = self.clock()
         for waiting in self._waiting.values():
             for subscription in waiting:
                 subscription.resync()

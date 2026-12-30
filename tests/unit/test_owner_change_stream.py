@@ -127,7 +127,8 @@ class Clock:
 
 
 def _listening(clock: Clock | None = None) -> OwnerChangeSignal:
-    signal = OwnerChangeSignal(clock or Clock())
+    signal = OwnerChangeSignal()
+    signal.clock = clock or Clock()
     signal.reset(listening=True)
     return signal
 
@@ -188,7 +189,8 @@ async def test_no_change_falls_between_the_quiet_time_of_hello_and_the_pushes():
 
 def test_quiet_reaches_back_to_the_owners_last_change_and_only_as_far_as_was_heard():
     clock = Clock()
-    signal = OwnerChangeSignal(clock)
+    signal = OwnerChangeSignal()
+    signal.clock = clock
     clock.now += 5
     assert signal.quiet_s(OWNER) == 0, "nothing listens"
     signal.reset(listening=True)
