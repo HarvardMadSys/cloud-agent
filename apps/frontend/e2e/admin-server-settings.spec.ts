@@ -119,17 +119,15 @@ for (const width of [1440, 390])
     await page.setViewportSize({ width, height: 844 });
     const saved = await routeServer(page);
     const asked = new Set<string>();
-    const save = {
-      ...{ document: 'lease', allocation_id: 'alloc-0', host: 'compute-000' },
-      by: ADA,
-    };
-    const whole = { secret: false, note: null, origin: 'save', final: null, previous_cut: null };
-    const record = { ...save, ...whole, value_final: null, value_cut: null };
+    const lease = { document: 'lease', allocation_id: 'alloc-0', host: 'compute-000' };
+    const whole = { secret: false, final: null, value_final: null };
+    const cut = { value_cut: null, previous_cut: null };
+    const record = { ...lease, ...whole, ...cut, by: ADA, note: null, origin: 'save' };
     const changes = [
       { value: 7200, previous: 18_000, in_use: true, id: 2, revision: 4 },
       { value: 18_000, previous: 3600, in_use: false, id: 1, revision: 3 },
     ].map((one) => ({ ...record, ...one, at: `2026-12-0${one.id}T10:00:00Z` }));
-    await page.route('**/configuration/history?*', (route) => {
+    await page.route('**/configuration/history?*key=*', (route) => {
       const { searchParams } = new URL(route.request().url());
       searchParams.delete('limit');
       asked.add(searchParams.toString());
