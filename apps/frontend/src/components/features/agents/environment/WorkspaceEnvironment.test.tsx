@@ -167,6 +167,26 @@ it('starts a task on a newer version inside the app', async () => {
   );
 });
 
+it.each([
+  ['its environment', {}, 'environment.newVersionAvailable', 'environment.newWorkspace'],
+  [
+    'the global variables, without an environment',
+    { environment_id: null, environment_name: null, revision: 0 },
+    'environment.newGlobalsAvailable',
+    'environment.newWorkspaceValues',
+  ],
+])('says what was saved since the task started: %s', async (_, bound, said, link) => {
+  vi.mocked(getWorkspaceEnvironment).mockResolvedValue({
+    ...binding,
+    ...bound,
+    has_new_version: true,
+  });
+  render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
+  expect(await screen.findByRole('link', { name: link })).toBeInTheDocument();
+  expect(screen.getAllByText(/environment\.new.*Available/)).toHaveLength(1);
+  expect(screen.getByText(said)).toBeInTheDocument();
+});
+
 it('opens the saved environment as it is now in the shared editor', async () => {
   vi.mocked(getWorkspaceEnvironment).mockResolvedValue(binding);
   vi.mocked(listEnvironments).mockResolvedValue({

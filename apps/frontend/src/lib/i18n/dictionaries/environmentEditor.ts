@@ -68,6 +68,12 @@ export const environmentEditorEn = english({
   'environment.value': 'Value',
   'environment.type': 'Type',
   'environment.secretSet': 'Saved — type to replace',
+  'environment.secretEmpty': 'No value — type to set one',
+  'environment.emptyValue': 'No value',
+  'environment.secretLineBreaks':
+    'Line breaks kept: {count}. To change this value, clear it and enter it again.',
+  'environment.clearValue': 'Clear',
+  'environment.clearValueOf': 'Clear the value of {name}',
   'environment.moreOptions': 'More options for {name}',
   'environment.removeVariable': 'Remove {name}',
   'environment.phase': 'Available during',
@@ -114,6 +120,7 @@ export const environmentEditorEn = english({
   'environment.olderTest': 'This result is for an earlier version.',
   'environment.testedCommit': 'Commit {sha}',
   'environment.historyEmpty': 'No earlier versions.',
+  'environment.olderVersions': 'Show older versions',
   'environment.restore': 'Restore',
   'environment.restoreConfirm':
     'This saves the version again as version {revision}. Unsaved changes are discarded.',
