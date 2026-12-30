@@ -40,7 +40,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       'components/ui/SuggestionInput.tsx': 'opens the list from its field',
       [`${AGENTS}/composer/Picker.tsx`]: 'opens the list from its button',
       [`${AGENTS}/composer/RunSettings.tsx`]: 'opens the panel from its button',
-      [`${AGENTS}/sidebar/AccountMenu.tsx`]: 'into a submenu and out of it',
+      [`${AGENTS}/sidebar/AccountMenuPanel.tsx`]: 'into a submenu and out of it',
       [`${AGENTS}/sidebar/AgentsSidebar.tsx`]: 'from the search field to its results',
       [`${AGENTS}/goal/useGoalCommand.ts`]: 'leaves Home and End to the message box',
       // The home page is downloaded whole by a reader who signs out, so it brings no part of the

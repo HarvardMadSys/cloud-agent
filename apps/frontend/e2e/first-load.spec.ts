@@ -12,8 +12,8 @@ import { NO_SESSION } from './session';
 
 // In bytes, so that a limit can move by less than a kilobyte.
 for (const [name, page, limit] of [
-  ['New task', '/(agents)/page', 324_270],
-  ['a task', '/(agents)/[jobId]/page', 515_970],
+  ['New task', '/(agents)/page', 320_810],
+  ['a task', '/(agents)/[jobId]/page', 512_305],
   ['the sign-in page', '/login/page', 172_392],
   ['a page of the settings', '/(agents)/admin/settings/(subjects)/[subject]/page', 363_600],
 ] as const) {
