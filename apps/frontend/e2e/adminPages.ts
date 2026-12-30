@@ -102,7 +102,6 @@ const auditEntry = (index: number) => ({
   created_at: iso(index + 1),
 });
 
-/** The newest changes, as the Overview asks for them. */
 const auditLog = (size: Size) => ({
   entries: rows(size, 2, 5, auditEntry),
   next_before: null,
@@ -130,6 +129,7 @@ const overview = (size: Size) => ({
       requested_at: iso(90 - index),
     })),
   },
+  sensitive_events: rows(size, 2, 6, auditEntry),
 });
 
 const securityChecks = (size: Size) => {

@@ -75,22 +75,20 @@ class OverviewUnfinishedDeletions(BaseModel):
 
 
 class AdminOverview(BaseModel):
-    """The admin Overview's counts."""
+    """The admin Overview's counts, and the newest changes that matter most."""
 
     generated_at: datetime
     pending_applications: OverviewPendingApplications
     turns: OverviewTurns
     failed_turns: OverviewFailedTurns
     unfinished_deletions: OverviewUnfinishedDeletions
-    # The page of the release before reads this, and may be open while the service is updated.
-    # Step Z1 of the admin redesign removes it.
     sensitive_events: list[AdminAuditLogEntry] = Field(
-        description="Replaced by the Audit log's ``kind=change`` and removed soon: the latest "
-        "``SENSITIVE_ACTIONS`` taken by people, newest first."
+        description="The latest changes by people to who may use the service, to the settings and "
+        "to what is rented, newest first. The Audit log has every change."
     )
 
 
-# Step Z1 of the admin redesign removes this, with its route.
+# COMPAT(remove-after=2027-01-31): it goes with its route, ``/top-users``.
 class OverviewTopUsers(BaseModel):
     """The accounts with the most reported tokens over the window, as the Usage page ranks them."""
 

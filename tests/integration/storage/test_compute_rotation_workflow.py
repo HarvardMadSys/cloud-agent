@@ -17,12 +17,13 @@ from tests.support.compute_rotation import (
 )
 
 from cloud_agent.domain.compute import ComputeRefusal
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.external.compute_provider import (
     ProviderError,
     ProviderReceipt,
 )
-from cloud_agent.schemas.compute import RenewalPolicy, RotateComputeRequest, UpdateComputePolicy
+from cloud_agent.schemas.compute import RotateComputeRequest, UpdateComputePolicy
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]

@@ -22,6 +22,7 @@ from cloud_agent.application import compute_setup
 from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.application.compute_setup import AutomaticComputeSetup, validate_host_bundle
 from cloud_agent.domain.compute import ComputeRefusal
+from cloud_agent.domain.compute_values import AutomaticDeploymentSetup
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError, SshConnection
 from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
@@ -32,7 +33,6 @@ from cloud_agent.providers.compute.setup_tunnels import (
     generate_tunnel_key,
     tunnel_username,
 )
-from cloud_agent.schemas.compute import AutomaticDeploymentSetup
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

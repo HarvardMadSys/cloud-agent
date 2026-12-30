@@ -55,6 +55,13 @@ function resolveRef(schema: Schema): Schema {
   return resolveRef(found);
 }
 
+/** The values that a schema's property can have, for words that must cover them all. */
+export function contractValues(schema: string, property: string): unknown[] {
+  const found = document().components.schemas[schema]?.properties?.[property]?.enum;
+  if (!found) throw new Error(`the contract has no values for ${schema}.${property}`);
+  return found;
+}
+
 /** The contract path a concrete URL path is, preferring literal segments over parameters. */
 function route(path: string): string | null {
   const segments = path.split('/');

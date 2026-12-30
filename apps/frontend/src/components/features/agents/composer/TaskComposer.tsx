@@ -709,7 +709,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         setPlugins={setPlugins}
         pluginBlockedReason={pluginBlockedReason}
         config={config}
-        selectedSkills={selectedSkills}
+        selectedSkills={skills.knownSkills}
         setChosenSkills={skills.setChosenSkills}
       />
       <ComposerProjectDialog

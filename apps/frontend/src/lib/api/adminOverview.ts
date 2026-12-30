@@ -1,3 +1,4 @@
+import type { AdminAuditLogEntry } from './admin';
 import type { ApiSchemas } from './generated';
 import { getJson } from './request';
 
@@ -11,6 +12,8 @@ type FailedTurns = ApiSchemas['OverviewFailedTurns'];
  */
 export type AdminOverview = Pick<Sent, 'generated_at'> &
   Partial<Pick<Sent, 'turns' | 'unfinished_deletions'>> & {
+    /** The newest changes that matter most, newest first. */
+    sensitive_events: AdminAuditLogEntry[];
     pending_applications: Pick<Applications, 'count' | 'oldest_submitted_at'> &
       Partial<Pick<Applications, 'names'>>;
     failed_turns: Omit<FailedTurns, 'most_on'> & Partial<Pick<FailedTurns, 'most_on'>>;

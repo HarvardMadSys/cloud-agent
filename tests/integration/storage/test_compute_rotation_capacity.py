@@ -23,6 +23,7 @@ from tests.support.saved_settings import adopt_settings
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_release import NEVER_CREATED
 from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import (
@@ -38,7 +39,7 @@ from cloud_agent.providers.compute.compute_registry import (
     ComputeProviderRegistry,
 )
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
-from cloud_agent.schemas.compute import RenewalPolicy, RotateComputeRequest, UpdateComputePolicy
+from cloud_agent.schemas.compute import RotateComputeRequest, UpdateComputePolicy
 from cloud_agent.workers.compute_resources import ComputeResourceWorker
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]

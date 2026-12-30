@@ -72,16 +72,3 @@ export function SkillSelectionFrame({
     </DialogFrame>
   );
 }
-
-/** The dialog while its own code is downloading: the same one, still loading. */
-export function SkillSelectionLoading({
-  onClose,
-  returnFocus,
-}: {
-  onClose: () => void;
-  returnFocus?: RefObject<HTMLElement>;
-}) {
-  return (
-    <SkillSelectionFrame standIn phase="loading" onClose={onClose} returnFocus={returnFocus} />
-  );
-}

@@ -120,9 +120,17 @@ ATTEMPT_TIMES_SQL: Final = f"""
     HAVING MIN(s.started) IS NOT NULL
 """
 
+#: The row of the attempt ``a``, as ``{name}``. It is read by its key, behind ``OFFSET 0``: joined
+#: freely, a planner that takes the table for empty reads a whole index of it for every attempt.
+_KEPT_ROW_SQL: Final = """
+    LEFT JOIN LATERAL (
+        SELECT * FROM agent_attempt_totals WHERE attempt_id = a.id OFFSET 0
+    ) AS {name} ON TRUE
+"""
+
 #: Joins the attempt ``a`` with what it adds up to, as ``totals``: nulls if it has no spans.
 JOIN_TOTALS_SQL: Final = f"""
-    LEFT JOIN agent_attempt_totals AS stored ON stored.attempt_id = a.id
+    {_KEPT_ROW_SQL.format(name="stored")}
     LEFT JOIN LATERAL (
         SELECT {", ".join(f"stored.{name}" for name in TOTALS)}
         WHERE stored.attempt_id IS NOT NULL
@@ -136,7 +144,7 @@ TOTALS_COLUMNS_SQL: Final = ", ".join(f"totals.{name}" for name in TOTALS)
 
 #: Joins the attempt ``a`` with what its requests carried, as ``context``. Each has a row.
 JOIN_CONTEXT_SQL: Final = f"""
-    LEFT JOIN agent_attempt_totals AS kept ON kept.attempt_id = a.id
+    {_KEPT_ROW_SQL.format(name="kept")}
     LEFT JOIN LATERAL (
         SELECT {", ".join(f"kept.{name}" for name in CONTEXT_TOTALS)}
         WHERE kept.requests IS NOT NULL

@@ -50,6 +50,13 @@ from cloud_agent.domain.compute import (
     rotation_outlived_source,
     rotation_switching,
 )
+from cloud_agent.domain.compute_values import (
+    PROVIDER_DEFAULTS,
+    ChameleonDefaults,
+    CloudLabAutoscalingPolicy,
+    CloudLabDefaults,
+    RenewalPolicy,
+)
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
@@ -58,20 +65,13 @@ from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_config import observation_seconds
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 from cloud_agent.providers.compute.setup_tunnels import tunnel_leftovers
-from cloud_agent.schemas.compute import (
-    PROVIDER_DEFAULTS,
-    AddComputeConnection,
-    ChameleonDefaults,
-    CloudLabAutoscalingPolicy,
-    CloudLabDefaults,
-    RenewalPolicy,
-    SignInKey,
-)
+from cloud_agent.schemas.compute import AddComputeConnection, SignInKey
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from cloud_agent.application.compute_setup import AutomaticComputeSetup
+    from cloud_agent.domain.compute_values import AutomaticDeploymentSetup
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
     from cloud_agent.ports.external.host_bootstrap import HostBootstrap
     from cloud_agent.providers.compute.compute_registry import (
@@ -82,7 +82,6 @@ if TYPE_CHECKING:
     from cloud_agent.schemas.compute import (
         AddDeploymentProfile,
         AddServerRequest,
-        AutomaticDeploymentSetup,
         CheckServerRequest,
         ExtendComputeRequest,
         ImportComputeRequest,

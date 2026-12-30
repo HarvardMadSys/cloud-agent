@@ -74,6 +74,8 @@ class _ResidentProcess:
     def kill(self) -> None:
         self._end(-9)
 
+    abandon = kill
+
     def _end(self, code: int) -> None:
         if self._exit is None:
             self._exit = code

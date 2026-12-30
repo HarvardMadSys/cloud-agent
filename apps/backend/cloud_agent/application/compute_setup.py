@@ -36,13 +36,13 @@ from cloud_agent.tokens import signing_key_configured
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from cloud_agent.domain.compute_values import AutomaticDeploymentSetup, SetupMachine
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
     from cloud_agent.providers.compute.compute_secrets import (
         ComputeSecretResolver,
         ComputeSecretStore,
     )
     from cloud_agent.providers.compute.setup_tunnels import SshTunnelSetup
-    from cloud_agent.schemas.compute import AutomaticDeploymentSetup, SetupMachine
 
 
 #: The model-tunnel's alias and port on the group bridges, from the host Compose file.

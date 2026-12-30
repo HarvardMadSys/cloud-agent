@@ -23,6 +23,11 @@ from cloud_agent.application.compute_resources import (
 )
 from cloud_agent.domain.audit import actor_account_id
 from cloud_agent.domain.compute import ComputeRefusal
+from cloud_agent.domain.compute_values import (
+    AutomaticDeploymentSetup,  # noqa: TC001 — FastAPI resolves annotations at runtime.
+    ChameleonDefaults,  # noqa: TC001 — FastAPI resolves annotations at runtime.
+    CloudLabDefaults,  # noqa: TC001 — FastAPI resolves annotations at runtime.
+)
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode
 from cloud_agent.schemas.compute import (
@@ -30,11 +35,8 @@ from cloud_agent.schemas.compute import (
     AddComputeConnection,
     AddDeploymentProfile,
     AddServerRequest,
-    AutomaticDeploymentSetup,
     CancelComputeOperation,
-    ChameleonDefaults,
     CheckServerRequest,
-    CloudLabDefaults,
     ComputeOperationAction,
     ExtendComputeRequest,
     GenerateSshKey,

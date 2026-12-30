@@ -47,7 +47,10 @@ vi.mock('@/lib/api/environments', () => ({
   rebuildEnvironmentSnapshot: vi.fn(),
   setEnvironmentDefault: vi.fn(),
 }));
-vi.mock('@/lib/api/teams', () => ({ listTeams: vi.fn() }));
+vi.mock('@/lib/api/teams', () => ({
+  listTeams: vi.fn(),
+  listOwnJoinRequests: vi.fn(async () => []),
+}));
 vi.mock('./EnvironmentDialog', () => ({
   EnvironmentDialog: ({
     initial,

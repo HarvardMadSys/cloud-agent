@@ -46,6 +46,7 @@ vi.mock('@/lib/api/adminTeams', async (importOriginal) => ({
 }));
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
+  useRouter: () => null,
   useSearchParams: () => new URLSearchParams(window.location.search),
   useParams: () => ({ sandboxId: 'sbx_1', threadId: 'thread_1', jobId: 'job_1', teamId: 'team_1' }),
 }));

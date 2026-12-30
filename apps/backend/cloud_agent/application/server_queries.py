@@ -15,7 +15,7 @@ from cloud_agent.domain.compute import (
     rotation_needs_source,
     rotation_stuck,
 )
-from cloud_agent.schemas.compute import RenewalPolicy
+from cloud_agent.domain.compute_values import RenewalPolicy
 
 if TYPE_CHECKING:
     from collections.abc import Callable

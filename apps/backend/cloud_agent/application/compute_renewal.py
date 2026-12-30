@@ -19,8 +19,9 @@ from cloud_agent.domain.compute import (
     ComputeRefusal,
     move_out_window_seconds,
 )
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.schemas.compute import ExtendComputeRequest, RenewalPolicy
+from cloud_agent.schemas.compute import ExtendComputeRequest
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

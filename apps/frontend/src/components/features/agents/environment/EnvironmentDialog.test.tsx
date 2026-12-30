@@ -648,3 +648,41 @@ describe('typing while a request is out', () => {
     expect(other).toHaveAttribute('aria-busy', 'false');
   });
 });
+
+it('lets go of a repository and a team that the newest lists no longer have', async () => {
+  vi.mocked(saveEnvironment).mockResolvedValue({ ...config, id: 'created' });
+  const form = (repos: string[], teams: (typeof platform)[]) => (
+    <EnvironmentDialog
+      initial={{ ...config, id: null, repo: '', name: '', revision: 0 }}
+      globals={globals}
+      repos={repos}
+      teams={teams}
+      onSaved={vi.fn()}
+      onClose={vi.fn()}
+    />
+  );
+  const { rerender } = render(form(['org/web', 'org/api'], [platform]));
+  fireEvent.change(screen.getByPlaceholderText('environment.namePlaceholder'), {
+    target: { value: 'Shared' },
+  });
+  const repository = () => screen.getByLabelText('environment.repository');
+  chooseOption(repository(), 'org/api');
+  chooseOption(screen.getByLabelText('environment.owner'), 'environment.ownerTeam');
+
+  rerender(form(['org/web'], []));
+  expect(repository()).toHaveTextContent('environment.chooseRepository');
+  expect(screen.queryByText('environment.teamNew')).toBeNull();
+  const save = screen.getByRole('button', { name: 'environment.save' });
+  fireEvent.click(save);
+  expect(await screen.findByRole('alert')).toHaveTextContent('environment.repositoryRequired');
+  expect(saveEnvironment).not.toHaveBeenCalled();
+
+  chooseOption(repository(), 'org/web');
+  fireEvent.click(save);
+  await waitFor(() => expect(saveEnvironment).toHaveBeenCalledOnce());
+  expect(vi.mocked(saveEnvironment).mock.calls[0][0]).toMatchObject({
+    name: 'Shared',
+    repo: 'org/web',
+    team: null,
+  });
+});

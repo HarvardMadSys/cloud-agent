@@ -13,10 +13,11 @@ from tests.support.compute_workflow import rig, run_next
 
 from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.application.compute_reconcile import ComputeReconciler
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.ports.external.compute_provider import (
     ProviderReceipt,
 )
-from cloud_agent.schemas.compute import RenewalPolicy, RetireComputeRequest
+from cloud_agent.schemas.compute import RetireComputeRequest
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
