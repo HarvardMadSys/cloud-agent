@@ -100,7 +100,7 @@ export interface ApiSchemas {
     /** Messages waiting in a conversation's queue. */
     waiting_messages: number;
   };
-  /** The accounts that exist among the ids asked for, so a page can name them. */
+  /** The accounts that exist among the ids asked for, or that a search found. */
   AccountLookupResponse: {
     accounts: ApiSchemas['AccountEntry'][];
   };

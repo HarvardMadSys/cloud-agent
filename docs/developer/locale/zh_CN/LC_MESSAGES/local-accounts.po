@@ -2025,6 +2025,20 @@ msgid ""
 msgstr "按列表中的样子返回单个账号，供其页面使用；没有账号使用该 ID 时返回 404 `not_found`"
 
 #: ../developer/local-accounts.md
+msgid "`GET /v1/admin/accounts/lookup`"
+msgstr ""
+
+#: ../developer/local-accounts.md
+msgid ""
+"Accounts without what the list adds (teams, last activity, counts): those"
+" behind up to 200 `id`s, in the order asked, or the newest `limit` (20 at"
+" most) that `q` finds in the list. Exactly one of `id` and `q`, else 422 "
+"`invalid_lookup`"
+msgstr ""
+"不含列表附加信息（团队、最近活动、计数）的账号：最多 200 个 `id` 对应的账号，按请求的顺序返回；或 `q` 在列表中能找到的最新 "
+"`limit` 个（最多 20 个）。`id` 和 `q` 必须且只能给出一个，否则返回 422 `invalid_lookup`"
+
+#: ../developer/local-accounts.md
 #, python-brace-format
 msgid "`PATCH /v1/admin/accounts/{id}`"
 msgstr "`PATCH /v1/admin/accounts/{id}`"
