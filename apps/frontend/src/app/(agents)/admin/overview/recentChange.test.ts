@@ -46,6 +46,24 @@ describe('a recent change', () => {
     ).toEqual(['Changed 2 settings', 'Most servers: 4 → 6 and 1 more']);
   });
 
+  it('says which sign-up domains were added and removed', () => {
+    expect(
+      said({
+        action: 'agent.settings.update',
+        details: {
+          changes: {
+            'accounts.signup_domains': {
+              previous: 'a.edu',
+              value: 'a.edu, lab.edu',
+              added: ['lab.edu'],
+              removed: [],
+            },
+          },
+        },
+      })[1],
+    ).toBe('Added lab.edu');
+  });
+
   it('says the unit of an amount, and which setting where two have one name', () => {
     const definitions = [
       { key: 'email.region', label: 'Region' },
