@@ -135,6 +135,7 @@ export function DailyChart({
                 ) : (
                   <DayBar
                     share={parts?.[index].share}
+                    measure={measure === 'cost' ? 'cost' : 'work'}
                     shown={index === shown}
                     partial={partial}
                     height={height}

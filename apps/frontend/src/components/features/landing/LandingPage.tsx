@@ -18,7 +18,7 @@ import '@/lib/i18n/dictionaries/landing';
 // the page's styles instead of after them. Its path alone is the same on the server and in the
 // browser.
 const TITLE_FONT = new URL(
-  '../../../styles/fonts/zilla-slab-latin-600-normal.woff2',
+  '../../../design/fonts/zilla-slab-latin-600-normal.woff2',
   import.meta.url,
 ).pathname;
 

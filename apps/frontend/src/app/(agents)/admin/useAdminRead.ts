@@ -6,6 +6,13 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useAgainAfterChange, type AdminView } from './adminKept';
 import { accessDenied } from './shared';
+import { useFailure } from './useFailure';
+
+/** One read behind a part of a page: what it holds, and why it holds nothing newer. */
+export interface PartRead<T> {
+  data: T | null;
+  error: string | null;
+}
 
 /** What a read answered, and which view and request it answers. */
 interface Answer<T> {
@@ -100,4 +107,10 @@ export function useAdminRead<T>(
   const error = loading ? null : (own?.error ?? null);
   const stale = error !== null && data !== null;
   return { data, error, loading, stale, answered: own !== null, retry, replace };
+}
+
+/** `useAdminRead` for one part of a page, which says that it has no reading until it has one. */
+export function usePartRead<T>(...asked: Parameters<typeof useAdminRead<T>>) {
+  const read = useAdminRead(...asked);
+  return { ...read, error: useFailure(read.error, read.loading) };
 }

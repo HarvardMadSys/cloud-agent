@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { read, sources } from '@/styles/colorTestSupport';
+import { read, sources } from '@/design/tests/colorTestSupport';
 
 /**
  * Fails when a list whose rows can go, a section that opens in place, or what a table row opens is

@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { STEER_CHIP } from '@/design/colors/trajectory';
 import type { TrajectoryStep } from './trajectorySteps';
 
 /**
@@ -30,7 +31,7 @@ export function SteerBadge({
       title={
         step === null ? t('trajectory.steerTitle') : t('trajectory.steerDuringStepTitle', { step })
       }
-      className={`inline-block shrink-0 whitespace-nowrap rounded bg-sky-50 px-1.5 text-[12px] font-medium text-sky-700 dark:bg-sky-500/10 dark:text-sky-400 ${
+      className={`inline-block shrink-0 whitespace-nowrap rounded px-1.5 text-[12px] font-medium ${STEER_CHIP} ${
         shrinks ? 'max-sm:min-w-0 max-sm:max-w-[40%] max-sm:shrink max-sm:truncate' : ''
       } ${pending ? 'invisible' : ''}`}
     >

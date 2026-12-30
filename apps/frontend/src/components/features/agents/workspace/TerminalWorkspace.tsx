@@ -1,6 +1,6 @@
 'use client';
 
-import '@/styles/terminal.css';
+import '@/design/styles/terminal.css';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
@@ -529,7 +529,7 @@ export function TerminalWorkspace({
           // A terminal opened while the listing was out hides the empty state's Retry, and nothing
           // more opens until the listing lands.
           onRetry={loadFailed && visible.length ? retryLoad : undefined}
-          className="mb-2 shrink-0 rounded-lg bg-red-50 dark:bg-red-500/10 px-3 py-2 text-xs"
+          className="mb-2 shrink-0 rounded-lg bg-status-error-tint px-3 py-2 text-xs"
         />
       ) : null}
       {visible.length ? (

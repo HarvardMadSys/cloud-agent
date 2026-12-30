@@ -14,6 +14,7 @@ export function MenuButton({
   note,
   width = 208,
   busy = false,
+  held,
 }: {
   label: string;
   items: RowMenuItem[];
@@ -22,11 +23,14 @@ export function MenuButton({
   width?: number;
   /** Ignores presses, but keeps the focus. An open menu closes. */
   busy?: boolean;
+  /** The same, while something else has to end first. */
+  held?: boolean;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const waiting = busy || held;
   const popup = usePopupMenu({
     open,
     onOpenChange: setOpen,
@@ -35,10 +39,10 @@ export function MenuButton({
     placement: { width },
   });
   useLayoutEffect(() => {
-    if (!busy || !open) return;
+    if (!waiting || !open) return;
     if (menu.current?.contains(document.activeElement)) trigger.current?.focus();
     setOpen(false);
-  }, [busy, open]);
+  }, [waiting, open]);
   return (
     <>
       <Button
@@ -47,9 +51,10 @@ export function MenuButton({
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         busy={busy}
+        held={held}
         onClick={() => setOpen(!open)}
         onKeyDown={(event) => {
-          if (!busy) popup.triggerKeyDown(event);
+          if (!waiting) popup.triggerKeyDown(event);
         }}
         className="shrink-0"
       >

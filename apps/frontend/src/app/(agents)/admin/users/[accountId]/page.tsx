@@ -26,7 +26,7 @@ import { AccountPanel } from '../AccountPanel';
 import { ConnectedCredentials } from '../ConnectedCredentials';
 import { peopleHref } from '../filters';
 import { accountName, signInLabel } from '../naming';
-import { AccountStates, AccountSummary } from '../UserTable';
+import { AccountStates, AccountSummary } from '../AccountFacts';
 import { useAdminRead } from '../../useAdminRead';
 
 /** The account as the page heads it: its name, and how it signs in with its id. */

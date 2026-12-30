@@ -28,8 +28,9 @@ from cloud_agent_host.container.chat_sandbox import (
 from cloud_agent_host.container.chat_sandbox_models import claude_member_config_dir
 from cloud_agent_host.container.sandbox import SandboxProcess
 from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.member_setup.plugins import run_plugin_command
-from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+from cloud_agent_host.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.claude.plugins import install_claude_plugins
 from cloud_agent_host.runtimes.codex import member as codex_member

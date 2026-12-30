@@ -26,7 +26,7 @@ import { WindowFigures, NoTurns, type Whole } from './WindowFigures';
 import type { ChartMeasure } from './chartDays';
 import { IDENTITY_LABELS, previousWindow } from './dashboard';
 import { useHeldRow } from './heldRow';
-import { DATES, PeriodDays, PeriodSelect } from './Period';
+import { DATES, PERIOD, PeriodDays, PeriodSelect } from './Period';
 import {
   activityHref,
   daysOf,
@@ -223,6 +223,10 @@ function asOfNow(view: UsageView): UsageView {
 const movingWindow = ({ linked, windowKey, filters }: UsageView) =>
   linked ? null : (lengthOf(windowKey) ?? openDays(filters));
 
+/** The field that is there whatever the page is held to. */
+const focusPeriod = () =>
+  document.querySelector<HTMLElement>(`[aria-label="${PERIOD}"]`)?.focus({ preventScroll: true });
+
 export default function AdminUsagePage() {
   const [view, setView] = useQueryFilters(viewFromQuery, queryFromView);
   const { filters, error: linkError } = view;
@@ -239,7 +243,7 @@ export default function AdminUsagePage() {
       setView((last) => ({ ...last, filters: { ...last.filters, ...next } })),
     [setView],
   );
-  const { press, letGo } = useHeldRow(read.settling);
+  const { press, letGo } = useHeldRow(read.settling, focusPeriod);
   const narrow = useCallback(
     (dimension: RankedDimension, key: string | null) => {
       const row = key ?? filters[dimension];
@@ -248,7 +252,7 @@ export default function AdminUsagePage() {
     },
     [change, filters, press],
   );
-  /** Ends some of what the page is held to, and goes back to the row it was chosen with. */
+  /** Ends some of what the page is held to, and goes back to the row it was chosen with, if any. */
   const release = (keys: readonly IdentityKey[]) => {
     const ranked = keys.find((key) => (key === 'user_id' || key === 'model') && filters[key]);
     letGo((ranked && filters[ranked]) ?? null);
@@ -425,6 +429,7 @@ function Identities({
         });
       })}
       onClear={onClear}
+      onEmptied={focusPeriod}
     />
   );
 }

@@ -8,11 +8,11 @@ from cloud_agent.domain.execution import CANCELLED, QUEUED, RUNNING
 from cloud_agent.domain.pending_messages import QUEUE_PAUSED_STOPPED
 from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.storage._sql.fences import leased_attempt_sql
-from cloud_agent.storage._sql.goals import arm_stopped_turn_wakeup, goal_after_terminal
+from cloud_agent.storage._sql.goals import arm_stopped_turn_wakeup
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
-from cloud_agent.storage._sql.jobs import fail_discontinuous_follow_ups, lock_conversation_by_job
+from cloud_agent.storage._sql.jobs import lock_conversation_by_job
 from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
-from cloud_agent.storage._sql.turn_ledger import Finished, end_turns
+from cloud_agent.storage._sql.turn_ledger import Finished, StoppedInQueue, end_turns
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase
 
 if TYPE_CHECKING:
@@ -113,20 +113,7 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                 await conn.execute(PAUSE_QUEUE_SQL, [row["thread_id"]], QUEUE_PAUSED_STOPPED)
                 await arm_stopped_turn_wakeup(conn, thread_id=row["thread_id"], job_id=job_id)
             if state == QUEUED:
-                await conn.execute(
-                    "UPDATE agent_jobs SET state = 'cancelled', cancel_requested = TRUE, "
-                    "terminal_resume_pending = TRUE, updated_at = NOW() WHERE id = $1",
-                    job_id,
-                )
-                # An automatic round's goal stops in the same transaction.
-                await goal_after_terminal(
-                    conn,
-                    job_id=job_id,
-                    thread_id=row["thread_id"],
-                    state=CANCELLED,
-                    detail="the automatic round was cancelled before it ran",
-                )
-                await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
+                await end_turns(conn, StoppedInQueue(job_id, row["thread_id"]))
                 return CANCELLED
             if state == RUNNING:
                 # No goal write: the wakeup above decides once the turn has ended.

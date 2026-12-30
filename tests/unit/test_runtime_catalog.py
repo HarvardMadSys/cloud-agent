@@ -13,6 +13,7 @@ from cloud_agent_host import runtimes
 from cloud_agent_host.driver_errors import session_gone
 from cloud_agent_host.runtimes.registry import agent_clis
 from cloud_agent_shared import runtime_catalog
+from cloud_agent_shared.subscriptions import subscription_vendor
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -40,6 +41,14 @@ def test_shared_catalog_matches_the_host_registry() -> None:
     for definition in definitions:
         adapter = runtimes.get_runtime(definition.name)
         assert adapter.definition is definition
+
+
+def test_a_sign_in_starts_the_program_that_a_turn_starts() -> None:
+    """The sign-in in the Terminal takes the name from the catalog, and a turn from the adapter."""
+    signs_in = [e for e in runtime_catalog.RUNTIME_CATALOG if subscription_vendor(e.name)]
+    assert signs_in
+    for entry in signs_in:
+        assert runtimes.get_runtime(entry.name).binary == entry.binary
 
 
 def test_the_host_knows_where_each_cli_keeps_its_notes() -> None:

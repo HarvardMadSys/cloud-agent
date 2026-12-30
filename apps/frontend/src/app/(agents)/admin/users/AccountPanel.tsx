@@ -13,7 +13,7 @@ import { ActionEditor } from './AccountActions';
 import { AccountNotes, SignInHistory } from './AccountDetails';
 import { RunningTurnsCap } from './RunningTurnsCap';
 import { SameNameNotice } from './SameNameNotice';
-import { AccountFacts } from './UserTable';
+import { AccountFacts } from './AccountFacts';
 
 export function AccountPanel({
   account,

@@ -401,6 +401,8 @@ class AccountEntry(BaseModel):
     email_verified: bool
     status: Literal["active", "suspended", "deleted"]
     is_admin: bool
+    #: Its proven email is in ``accounts.admin_emails``: each sign-in makes it an administrator.
+    admin_by_setting: bool = False
     waitlist: WaitlistEntry
     created_at: datetime
     identity: AccountIdentity | None = None
@@ -425,6 +427,13 @@ class AdminAccountsResponse(BaseModel):
     accounts: list[AccountEntry]
     total: int
     counts: dict[str, int] = Field(default_factory=dict)
+
+
+class ListedAdministratorsResponse(BaseModel):
+    """Who is in ``accounts.admin_emails`` and is no administrator yet."""
+
+    accounts: list[AccountEntry]
+    without_account: int = Field(description="How many of the addresses no account has.")
 
 
 class AccountLookupResponse(BaseModel):
@@ -598,6 +607,16 @@ class ProviderLinksResponse(BaseModel):
     administrators: int
     provider_only: int = Field(description="Accounts with no other way to sign in.")
     includes_you: bool = Field(description="The administrator asking is one of the accounts.")
+
+
+class LoginEventsBeforeResponse(BaseModel):
+    """What a purge of everyone's sign-in events up to one moment would delete."""
+
+    before: datetime = Field(description="The moment asked about: events older than it count.")
+    count: int
+    oldest_at: datetime | None = Field(
+        description="The oldest sign-in event of all, whether or not it is among the counted."
+    )
 
 
 class PurgedResponse(BaseModel):

@@ -93,7 +93,7 @@ function ArchivedRow({
           </time>
           {active ? (
             <span
-              className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300"
+              className="inline-flex items-center gap-1 text-status-info"
               title={t('archive.runningHint')}
             >
               <span className="h-1 w-1 rounded-full bg-current" />

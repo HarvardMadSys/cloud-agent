@@ -152,6 +152,18 @@ const sandbox = {
 };
 
 /** Each read's answer, by its path under `/api`. */
+/** A healthy writer of samples. */
+export const NOTHING_LOST = {
+  counts: {
+    rejected: 0,
+    conflict: 0,
+    dropped_full: 0,
+    dropped_timeout: 0,
+    dropped_shutdown: 0,
+    failed: 0,
+  },
+};
+
 const ANSWERS: Record<string, unknown> = {
   '/admin/agent/settings': settings(),
   '/admin/agent/queue-status': answerTo('queue', 'many'),
@@ -170,6 +182,7 @@ const ANSWERS: Record<string, unknown> = {
   '/admin/agent/compute-providers': answerTo('providers', 'many'),
   '/admin/agent/compute-connections': answerTo('connections', 'many'),
   '/admin/agent/compute-operations': answerTo('operations', 'many'),
+  '/admin/agent/compute-autoscaling/cloudlab': answerTo('autoScaling', 'many'),
   '/admin/agent/sandboxes': answerTo('sandboxes', 'many'),
   '/admin/agent/database/tables': answerTo('tables', 'many'),
   '/admin/agent/database-tools': answerTo('pgAdmin', 'many'),
@@ -192,7 +205,7 @@ const ANSWERS: Record<string, unknown> = {
     limit: 50,
     next_cursor: null,
   },
-  '/admin/agent/measurement-writer': { counts: {} },
+  '/admin/agent/measurement-writer': NOTHING_LOST,
   '/admin/agent/profiling-control': {
     revision: 3,
     configured: true,
@@ -208,6 +221,7 @@ const ANSWERS: Record<string, unknown> = {
   '/admin/agent/operator-model-connections': answerTo('modelConnections', 'few'),
   '/admin/agent/operator-model-connections/oconn_0/usage': answerTo('modelUsage', 'few'),
   '/v1/admin/accounts': answerTo('accounts', 'many'),
+  '/v1/admin/accounts/listed-administrators': answerTo('listed', 'many'),
   '/v1/admin/accounts/signup-domains': { domains: [], approval_policy: 'manual' },
   '/v1/admin/account-mail': { broadcasts: [], total: 0 },
   [`/v1/admin/accounts/${account(0).id}`]: account(0),
@@ -268,6 +282,7 @@ export const ADMIN_TABS = [
   { name: 'Overview', path: '/admin', heading: 'Overview', answered: '87' },
   { name: 'Users', path: '/admin/users', heading: 'Users', answered: 'Researcher 2' },
   { name: 'Usage', path: '/admin/usage', heading: 'Usage', answered: MODEL },
+  { name: 'Security', path: '/admin/security', heading: 'Security', answered: 'Status page' },
   {
     name: 'Audit log',
     path: '/admin/audit',
@@ -346,6 +361,8 @@ export async function routeAdmin(
           url.searchParams.getAll('id').includes(id),
         ),
       };
+    if (path === '/v1/admin/accounts' && url.searchParams.has('admin'))
+      return answerTo('administrators', 'many');
     return ANSWERS[path];
   };
   for (const pattern of ['**/api/admin/**', '**/api/v1/admin/**'])

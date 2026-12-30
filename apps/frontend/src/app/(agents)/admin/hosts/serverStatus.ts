@@ -130,6 +130,15 @@ export function existingServers(
   return servers;
 }
 
+/** Taken out of use with all its hosts. Its records stay, under Removed. */
+const isRemoved = ({ members }: ExistingServer) =>
+  members.every(({ status }) => status === 'disabled');
+
+/** `existingServers` without those removed. */
+export function existingServersInUse(...asked: Parameters<typeof existingServers>) {
+  return existingServers(...asked).filter((server) => !isRemoved(server));
+}
+
 /** One current server as a summary names it: its status, and its lease's end if it has one. */
 export interface ServerSummary {
   key: string;
@@ -152,7 +161,7 @@ export function currentServers(
       status: serverStatus(allocation, allocationHosts(allocation, inventory)),
       expiresAt: allocation.expires_at,
     })),
-    ...existingServers(current, inventory, serverGroups).map((server) => ({
+    ...existingServersInUse(current, inventory, serverGroups).map((server) => ({
       key: server.host,
       name: server.name,
       status: existingServerStatus(server),

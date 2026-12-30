@@ -393,6 +393,19 @@ async def read_terminal_control_route(
     )
 
 
+def _restore_wait(attempts: str, extra_wait_s: float) -> str:
+    delays = ", ".join(repr(delay + extra_wait_s) for delay in RESTORE_RETRY_DELAYS_S)
+    return (
+        f"make_interval(secs => (ARRAY[{delays}]::double precision[])"
+        f"[LEAST({attempts}, {len(RESTORE_RETRY_DELAYS_S)})])"
+    )
+
+
+def restore_due_at(attempts: str, failed_at: str) -> str:
+    """SQL: when :func:`restore_claim_due` lets a group be claimed that has failed ``attempts``."""
+    return f"({failed_at} + {_restore_wait(attempts, 0)})"
+
+
 def restore_claim_due(attempts: str, failed_at: str, *, extra_wait_s: float = 0) -> str:
     """SQL: whether a cold group may be claimed for another restore now.
 
@@ -400,12 +413,8 @@ def restore_claim_due(attempts: str, failed_at: str, *, extra_wait_s: float = 0)
     stamps as ``last_activity_at``. After the n-th failure it waits the n-th of
     ``RESTORE_RETRY_DELAYS_S``, and ``extra_wait_s`` more.
     """
-    delays = ", ".join(repr(delay + extra_wait_s) for delay in RESTORE_RETRY_DELAYS_S)
-    return (
-        f"({attempts} = 0 OR {failed_at} <= clock_timestamp() - make_interval(secs => "
-        f"(ARRAY[{delays}]::double precision[])"
-        f"[LEAST({attempts}, {len(RESTORE_RETRY_DELAYS_S)})]))"
-    )
+    wait = _restore_wait(attempts, extra_wait_s)
+    return f"({attempts} = 0 OR {failed_at} <= clock_timestamp() - {wait})"
 
 
 def restore_host_due(*, host: str, last_host: str, attempts: str, failed_at: str) -> str:

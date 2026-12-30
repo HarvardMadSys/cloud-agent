@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import HeldOutput
+from cloud_agent_host.cli_connection import ResponsesViaChatUrl, SubscriptionBaseUrl
 from cloud_agent_host.driver_errors import ForkPointTooFar, place_in_history, session_gone
 from cloud_agent_host.drivers import (
     INTERRUPT_REQUEST_PREFIX,
@@ -37,8 +38,6 @@ from cloud_agent_host.runtimes import (
     TOOL_USE,
     USAGE,
     CodexRuntime,
-    ResponsesViaChatUrl,
-    SubscriptionBaseUrl,
     cut_by_runner,
     one_of,
     raw_payload,
@@ -63,10 +62,10 @@ from cloud_agent_host.runtimes.codex.moved_connection import (
     refused_argv,
 )
 from cloud_agent_host.runtimes.codex.open_reasoning import OpenReasoning
-from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, require, unreadable
 from cloud_agent_host.shortened_record import LISTS_CUT, SHORTENED, shortened_payload
 from cloud_agent_host.stream_deltas import StreamDelta
 from cloud_agent_host.subscription_sign_in import refused_sign_in
+from cloud_agent_host.unreadable_fields import OPTIONAL_TEXT, require, unreadable
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
     INPUT_REFUSED,

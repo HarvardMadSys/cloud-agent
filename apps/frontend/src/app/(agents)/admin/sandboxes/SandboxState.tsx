@@ -16,13 +16,16 @@ const STATES: Record<string, { label: string; tone?: StatusTone }> = {
 };
 
 /** A sandbox's state in the console's words. A finished deletion stands for the state it leaves. */
-export function sandboxState(sandbox: AdminSandbox): { label: string; tone?: StatusTone } {
+export function sandboxState(sandbox: AdminSandbox): {
+  label: string;
+  tone?: StatusTone | 'busy';
+} {
   if (deletionStatus(sandbox) === 'deleted') return { label: 'Deleted' };
   if (sandbox.state !== 'running') return STATES[sandbox.state] ?? { label: sandbox.state };
   const turns = sandbox.active_attempt_count;
   if (turns > 0)
     return { label: turns === 1 ? 'Running a turn' : `Running ${turns} turns`, tone: 'info' };
-  return { label: sandbox.active_operation_count > 0 ? 'In use' : 'Idle' };
+  return sandbox.active_operation_count > 0 ? { label: 'In use', tone: 'busy' } : { label: 'Idle' };
 }
 
 const DELETION: Record<string, { label: string; ink: string }> = {

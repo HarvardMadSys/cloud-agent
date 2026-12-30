@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from tests.support.virtual_clock import VirtualClockLoop
 
 from cloud_agent.mcp import package_pins
 from cloud_agent.mcp.config_import import ImportResult, parse_import
@@ -344,7 +345,7 @@ async def test_each_package_is_looked_up_once_however_many_servers_name_it(
     }
 
 
-async def test_each_lookup_waits_at_most_the_time_left(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_each_lookup_waits_at_most_the_time_left(monkeypatch: pytest.MonkeyPatch) -> None:
     """A stalled lookup ends through its own timeout by the deadline; none starts after."""
     monkeypatch.setattr(package_pins, "LOOKUP_DEADLINE_S", 0.5)
     timeouts: list[float] = []
@@ -357,9 +358,17 @@ async def test_each_lookup_waits_at_most_the_time_left(monkeypatch: pytest.Monke
 
     releases = package_pins.Releases(transport=httpx.MockTransport(stalled))
     monkeypatch.setattr(package_pins, "releases", releases)
-    async with asyncio.timeout(5):
-        result = await package_pins.pin_import(parse_import(json.dumps(_servers(12))))
 
+    async def pin() -> tuple[ImportResult, float]:
+        result = await package_pins.pin_import(parse_import(json.dumps(_servers(12))))
+        return result, asyncio.get_running_loop().time()
+
+    # On this clock only the waits take time. A real one also runs while the process builds its
+    # TLS context, or stands still, and may reach the deadline before the lookups start.
+    with asyncio.Runner(loop_factory=VirtualClockLoop) as runner:
+        result, took_s = runner.run(pin())
+
+    assert took_s == pytest.approx(0.5)
     assert len(timeouts) == package_pins.CONCURRENT_LOOKUPS
     assert all(0 < timeout <= 0.5 for timeout in timeouts)
     assert all("could not be looked up" in (draft.unpinned or "") for draft in result.drafts)

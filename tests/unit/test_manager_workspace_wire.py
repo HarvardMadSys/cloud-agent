@@ -11,32 +11,66 @@ import io
 import json
 import re
 import tarfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
-from tests.support.workspace_manager import BASE, CHAT, SHELL, WorkspaceManager, signs_in_as
+from pydantic import BaseModel
+from tests.support.process_state import forget_profiling
+from tests.support.workspace_manager import BASE, CHAT, SHELL, WorkspaceManager, asks, signs_in_as
 
 from cloud_agent.application.chat_workspace import workspace_missing
-from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent.sandbox_manager.sandbox_manager_client import (
+    SandboxManagerClient,
+    SandboxManagerError,
+)
+from cloud_agent_host import retained_workspace
+from cloud_agent_host.container.chat_sandbox_models import SandboxNotRunning
 from cloud_agent_host.manager_api import terminal_manager, workspaces
+from cloud_agent_host.workspace_history.guest_files import HistoryError
+from cloud_agent_shared.contract.manager_files import (
+    COMPARE_FILES,
+    DOWNLOAD_WORKSPACE,
+    LIST_IMAGES,
+    OPEN_IMAGE,
+    OPEN_PATH,
+    READ_BASE_FILE,
+    READ_BYTES,
+    READ_GIT,
+    RESTORE_FILES,
+    SAVE_FILE,
+    ArtifactImagesRequest,
+    FileWriteRequest,
+    GitFileRequest,
+    GitRequest,
+    RestoreRequest,
+    WorkspaceFileRequest,
+    WorkspacePathRequest,
+)
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentAction, EnvironmentVariable
-from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
+from cloud_agent_shared.operation_profiling import (
+    ENV_PROFILING_MODE,
+    MODE_ENVIRONMENT,
+    PROFILING_CONTEXT_HEADER,
+)
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER
 from cloud_agent_shared.ssh_access import SshAccess
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 
     from tests.support.control_plane_wire import Exchange
-
-    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 
     type Send = Callable[[SandboxManagerClient], Awaitable[Any]]
     type Arranged = Callable[[WorkspaceManager], Awaitable[None]]
 
 #: A digest of the workspace's state, which holds the times of its files.
 REVISION = "a-digest"
+#: The commit that :meth:`WorkspaceManager.add_repository` makes.
+FIRST_COMMIT = "c0a8baffff50da00cfc7e1ff4d37481adb343891"
 POINT = "0123456789abcdef"
 ENVIRONMENT = BoundEnvironment(
     binding_id="bind",
@@ -47,6 +81,23 @@ ENVIRONMENT = BoundEnvironment(
     ],
 )
 RUN = "01234567-89ab-4cde-8f01-23456789abcd"
+MOUNTS = (
+    f'[{{"repo":"org/api","mount_path":"api","base_sha":"{FIRST_COMMIT}"}},'
+    '{"repo":"org/web","mount_path":"web","base_sha":null,"closed":"no_access"}]'
+)
+SENT_MOUNTS = (
+    "%5B%7B%22repo%22%3A%22org%2Fapi%22%2C%22mount_path%22%3A%22api%22%2C"
+    f"%22base_sha%22%3A%22{FIRST_COMMIT}%22%7D%2C%7B%22repo%22%3A%22org%2Fweb%22%2C"
+    "%22mount_path%22%3A%22web%22%2C%22base_sha%22%3Anull%2C%22closed%22%3A%22no_access%22%7D%5D"
+)
+MEASURED = {
+    "run_id": "run-1",
+    "interaction_id": "msm_interaction",
+    "measurement_id": "msm_1",
+    "operations": ["files.list", "files.open"],
+    "call_id": "c1",
+    "expires_at": 2**31,
+}
 
 
 @dataclass(frozen=True)
@@ -70,6 +121,8 @@ class Asked:
     arranged: Arranged | None = None
     #: What the client asks before it.
     asked_first: tuple[str, ...] = ()
+    #: The most of an answer that the client reads.
+    most_mib: int = 16
 
 
 def _shell(**changed: Any) -> str:
@@ -98,10 +151,50 @@ async def _action_folder(manager: WorkspaceManager) -> None:
     )
 
 
-async def _two_repositories(manager: WorkspaceManager) -> None:
-    manager.monkeypatch.setattr(
-        workspaces, "run_multi_git", lambda *_args, **_options: {"available": True}
-    )
+async def _a_repository_in_a_folder(manager: WorkspaceManager) -> None:
+    assert manager.add_repository("org/api", "api") == FIRST_COMMIT
+
+
+async def _links(manager: WorkspaceManager) -> None:
+    (manager.folder / "link").symlink_to("api")
+
+
+async def _short_previews(manager: WorkspaceManager) -> None:
+    settings = manager.context.settings
+    settings.workspace = replace(settings.workspace, file_preview_bytes=3)
+
+
+async def _short_downloads(manager: WorkspaceManager) -> None:
+    await _a_repository_in_a_folder(manager)
+    manager.monkeypatch.setattr(workspaces, "IMAGE_MAX_BYTES", 3)
+
+
+async def _a_measurement(manager: WorkspaceManager) -> None:
+    run = {**MEASURED, "expires_at": "2099-01-01T00:00:00+00:00", "max_operations": 10}
+    manager.monkeypatch.setenv(ENV_PROFILING_MODE, MODE_ENVIRONMENT)
+    manager.monkeypatch.setenv(ENV_PROFILING_RUN, json.dumps(run))
+    forget_profiling()
+
+
+async def _ends_after_a_save(manager: WorkspaceManager) -> None:
+    def ended(*_args: Any, **_options: Any) -> None:
+        raise SandboxNotRunning("gone")
+
+    manager.monkeypatch.setattr(retained_workspace, "read_retained_file", ended)
+
+
+def _history_refuses(code: str, **named: Any) -> Arranged:
+    """The history of the workspace's files refuses, for the reason ``code``."""
+
+    async def arrange(manager: WorkspaceManager) -> None:
+        def refuse(*_args: Any, **_options: Any) -> None:
+            raise HistoryError(code, "for the host's log", **named)
+
+        manager.supervisor.history = SimpleNamespace(
+            compare_with_point=refuse, restore_point=refuse
+        )
+
+    return arrange
 
 
 async def _ended_shell(manager: WorkspaceManager) -> None:
@@ -117,13 +210,39 @@ GIT_VIEW = (
     f'"commits":[{{"sha":"{BASE}","short_sha":"{BASE[:7]}","subject":"First","author":"Alice",'
     '"authored_at":"2026-01-02T03:04:05+00:00"}]}'
 )
+#: The same of a project's two repositories, one of which is closed.
+API, WEB = '"repo":"org/api","mount_path":"api"', '"repo":"org/web","mount_path":"web"'
+API_CHANGE = f'{{"code":" M","path":"api/README.md",{API}}}'
+WEB_CHANGE = f'{{"code":" M","path":"web/",{WEB}}}'
+WEB_LEFT_OUT = f'{{"reason":"no_access","path":"web/",{WEB}}}'
+API_PATCH = (
+    '"diff --git a/api/README.md b/api/README.md\\nindex 5626abf..f719efd 100644\\n'
+    '--- a/api/README.md\\n+++ b/api/README.md\\n@@ -1 +1 @@\\n-one\\n+two\\n"'
+)
+API_COMMIT = (
+    f'{{"sha":"{FIRST_COMMIT}","short_sha":"{FIRST_COMMIT[:7]}","subject":"First","author":"Alice",'
+    f'"authored_at":"2026-01-02T03:04:05+00:00",{API}}}'
+)
+BOTH_VIEWS = (
+    f'{{"available":true,"revision":"{REVISION}","branch":"main",'
+    f'"changes":[{API_CHANGE},{WEB_CHANGE}],"change_count":2'
+)
+API_VIEW = (
+    f'{{{API},"base_sha":"{FIRST_COMMIT}","revision":"{REVISION}","branch":"main",'
+    f'"changes":[{API_CHANGE}],"change_count":1'
+)
+WEB_VIEW = (
+    f'{{{WEB},"base_sha":null,"revision":"{REVISION}","branch":"",'
+    f'"changes":[{WEB_CHANGE}],"change_count":1'
+)
 NO_FILES = '{"count":0,"paths":[]}'
 ONE_FILE = '{"count":1,"paths":["Über.txt"]}'
+EACH_RUN = '"finished_restore":null,"interrupted_restore":null,"restarted":false'
 
 #: Every request about a workspace, to a Sandbox Manager that does each.
 ASKED = {
     "list a folder": Asked(
-        lambda host: host.files(CHAT, ""),
+        asks(OPEN_PATH, WorkspacePathRequest(path="")),
         "GET",
         f"{W}/files?path=",
         '{"path":"","kind":"directory","entries":['
@@ -134,14 +253,15 @@ ASKED = {
         '{"name":"README.md","path":"README.md","kind":"file",'
         '"size":16,"binary":false,"truncated":false,"status":null,"omitted_reason":null}'
         '],"truncated":false,"writable":true,"source":"workspace"}',
+        most_mib=32,
     ),
     "open a file": Asked(
-        lambda host: host.files(
-            CHAT,
-            "README.md",
-            editing=True,
+        asks(
+            OPEN_PATH,
+            WorkspacePathRequest(
+                path="README.md", editing=True, closed='["web=org/web","+api=org/api"]'
+            ),
             profiling={"unknown": "ü"},
-            closed=["web=org/web", "+api=org/api"],
         ),
         "GET",
         f"{W}/files?path=README.md&editing=true"
@@ -150,98 +270,198 @@ ASKED = {
         '"media_type":null,"size":16,"binary":false,"truncated":false,"writable":true,'
         '"source":"workspace","omitted_reason":null}',
         sent_with={PROFILING_CONTEXT_HEADER.lower(): '{"unknown":"\\u00fc"}'},
+        most_mib=32,
+    ),
+    "a file that is too large to show": Asked(
+        asks(OPEN_PATH, WorkspacePathRequest(path="README.md")),
+        "GET",
+        f"{W}/files?path=README.md",
+        '{"path":"README.md","kind":"file","content":null,"size":16,"binary":false,'
+        '"truncated":true,"writable":false,"source":"workspace","omitted_reason":"too_large"}',
+        arranged=_short_previews,
+        most_mib=32,
+    ),
+    "a link": Asked(
+        asks(OPEN_PATH, WorkspacePathRequest(path="link")),
+        "GET",
+        f"{W}/files?path=link",
+        '{"path":"link","kind":"symlink","size":3,"writable":false,"source":"workspace",'
+        '"omitted_reason":"symlink"}',
+        arranged=_links,
+        most_mib=32,
+    ),
+    "a listing that is measured": Asked(
+        asks(OPEN_PATH, WorkspacePathRequest(path="api"), profiling=MEASURED),
+        "GET",
+        f"{W}/files?path=api",
+        '{"path":"api","kind":"directory","entries":[],"truncated":false,"writable":true,'
+        '"source":"workspace","profiling_call_id":"c1","profiling_recorded":true,'
+        '"profiling_operation":"files.list","stages":['
+        '{"name":"admission","duration_us":1,"outcome":"ok","operation":"files.list"},'
+        '{"name":"exec","duration_us":1,"outcome":"ok","operation":"files.list"}]}',
+        sent_with={PROFILING_CONTEXT_HEADER.lower(): json.dumps(MEASURED, separators=(",", ":"))},
+        arranged=_a_measurement,
+        most_mib=32,
     ),
     "a picture": Asked(
-        lambda host: host.file_image(CHAT, ".cloud-agent-artifacts/plot.png"),
+        asks(OPEN_IMAGE, WorkspaceFileRequest(path=".cloud-agent-artifacts/plot.png")),
         "GET",
         f"{W}/files/image?path=.cloud-agent-artifacts%2Fplot.png",
         '{"path":".cloud-agent-artifacts/plot.png","kind":"file","content":null,'
         '"content_base64":"iVBORw0KGgoAaW1hZ2U=","media_type":"image/png","size":14,"binary":true,'
         '"truncated":false,"writable":false,"source":"workspace","omitted_reason":"binary"}',
+        most_mib=32,
+    ),
+    "a picture that is none": Asked(
+        asks(OPEN_IMAGE, WorkspaceFileRequest(path="README.md")),
+        "GET",
+        f"{W}/files/image?path=README.md",
+        '{"path":"README.md","kind":"file","content":null,"size":16,"binary":false,'
+        '"truncated":false,"writable":false,"source":"workspace","omitted_reason":"not_an_image"}',
+        most_mib=32,
     ),
     "a file's bytes": Asked(
-        lambda host: host.file_bytes(CHAT, "README.md", closed=["web=org/web"]),
+        asks(READ_BYTES, WorkspaceFileRequest(path="README.md", closed='["web=org/web"]')),
         "GET",
         f"{W}/files/bytes?path=README.md&closed=%5B%22web%3Dorg%2Fweb%22%5D",
         '{"path":"README.md","kind":"file","content_base64":"b25lCnR3byDigJwy4oCdCg==","size":16,'
         '"source":"workspace"}',
+        most_mib=32,
     ),
     "the screenshots": Asked(
-        lambda host: host.artifact_images(CHAT, 1_766_999_999),
+        asks(LIST_IMAGES, ArtifactImagesRequest(since=1_766_999_999)),
         "GET",
         f"{W}/artifacts/images?since=1766999999.0",
         '{"images":[{"path":".cloud-agent-artifacts/plot.png","size":14,'
         '"modified_at":1767000000.0}],"truncated":false}',
     ),
     "save a file": Asked(
-        lambda host: host.write_file(CHAT, "new “a”.txt", "ä\n", closed=["web=org/web"]),
+        asks(
+            SAVE_FILE,
+            FileWriteRequest(content="ä\n"),
+            in_query=WorkspaceFileRequest(path="new “a”.txt", closed='["web=org/web"]'),
+        ),
         "PUT",
         f"{W}/files?path=new+%E2%80%9Ca%E2%80%9D.txt&closed=%5B%22web%3Dorg%2Fweb%22%5D",
         '{"path":"new “a”.txt","kind":"file","content":"ä\\n","content_base64":null,'
         '"media_type":null,"size":3,"binary":false,"truncated":false,"writable":true,'
         '"source":"workspace","omitted_reason":null}',
         body='{"content":"ä\\n"}',
+        most_mib=32,
+    ),
+    "a save after which the sandbox ends": Asked(
+        asks(
+            SAVE_FILE,
+            FileWriteRequest(content="ä"),
+            in_query=WorkspaceFileRequest(path="new.txt"),
+        ),
+        "PUT",
+        f"{W}/files?path=new.txt",
+        '{"path":"new.txt","kind":"file","content":"ä","size":2,"truncated":false,'
+        '"writable":true,"source":"workspace","omitted_reason":null}',
+        body='{"content":"ä"}',
+        arranged=_ends_after_a_save,
+        most_mib=32,
     ),
     "compare with a point": Asked(
-        lambda host: host.compare_files(CHAT, POINT),
+        asks(COMPARE_FILES, point=POINT),
         "GET",
         f"{W}/history/{POINT}",
-        f'{{"returns":{NO_FILES},"changes":{ONE_FILE},"goes":{NO_FILES}}}',
+        f'{{"returns":{NO_FILES},"changes":{ONE_FILE},"goes":{NO_FILES},"left_alone":{NO_FILES},'
+        f"{EACH_RUN}}}",
         timeout_s=110.0,
     ),
+    "compare with a point that is not saved": Asked(
+        asks(COMPARE_FILES, point=POINT),
+        "GET",
+        f"{W}/history/{POINT}",
+        '{"error":"unknown_point","path":null,"before":null}',
+        timeout_s=110.0,
+        arranged=_history_refuses("unknown_point"),
+    ),
     "restore a point": Asked(
-        lambda host: host.restore_files(CHAT, POINT, request_id="restore-1", asked_at=5),
+        asks(RESTORE_FILES, RestoreRequest(request_id="restore-1", asked_at=5), point=POINT),
         "POST",
         f"{W}/history/{POINT}/restore",
-        f'{{"before":"ffffffffffffffff","returns":{NO_FILES},"changes":{ONE_FILE}}}',
+        '{"before":"ffffffffffffffff","now":"eeeeeeeeeeeeeeee","repeated":false,'
+        f'"unequal":["Über.txt"],"unkept":[],"returns":{NO_FILES},"changes":{ONE_FILE},'
+        f'"goes":{NO_FILES},"left_alone":{{"count":1,"paths":["link"]}},'
+        f'"ended_restores":[{{"id":"restore-0","before":null,"returns":{NO_FILES},'
+        f'"changes":{ONE_FILE},"goes":{NO_FILES},"left_alone":{NO_FILES},"unequal":[]}}],'
+        f'"heard":{{"since":1,"until":5}},{EACH_RUN}}}',
         body='{"request_id":"restore-1","asked_at":5}',
         timeout_s=1200.0,
     ),
+    "a restore that stops half way": Asked(
+        asks(RESTORE_FILES, RestoreRequest(request_id="restore-1", asked_at=5), point=POINT),
+        "POST",
+        f"{W}/history/{POINT}/restore",
+        '{"error":"unfinished_restore","path":"Über.txt","before":"ffffffffffffffff"}',
+        body='{"request_id":"restore-1","asked_at":5}',
+        timeout_s=1200.0,
+        arranged=_history_refuses("unfinished_restore", path="Über.txt", before="f" * 16),
+    ),
     "Git's view": Asked(
-        lambda host: host.git(CHAT, BASE),
+        asks(READ_GIT, GitRequest(base_sha=BASE)),
         "GET",
         f"{W}/git?base_sha={BASE}",
         f'{{"available":true,"revision":"{REVISION}",{GIT_VIEW}',
         timeout_s=130.0,
+        most_mib=32,
     ),
     "Git's view without a commit": Asked(
-        lambda host: host.git(CHAT),
+        asks(READ_GIT, GitRequest()),
         "GET",
         f"{W}/git",
         f'{{"available":true,"revision":"{REVISION}",{GIT_VIEW}',
         timeout_s=130.0,
+        most_mib=32,
     ),
     "Git's view of two repositories": Asked(
-        lambda host: host.git(
-            CHAT,
-            mounts=[
-                {"repo": "org/api", "mount_path": "api", "base_sha": BASE},
-                {"repo": "org/web", "mount_path": "web", "closed": "no_access"},
-            ],
-        ),
+        asks(READ_GIT, GitRequest(mounts=MOUNTS)),
         "GET",
-        f"{W}/git?mounts=%5B%7B%22repo%22%3A%22org%2Fapi%22%2C%22mount_path%22%3A%22api%22%2C"
-        f"%22base_sha%22%3A%22{BASE}%22%7D%2C%7B%22repo%22%3A%22org%2Fweb%22%2C"
-        "%22mount_path%22%3A%22web%22%2C%22base_sha%22%3Anull%2C%22closed%22%3A%22no_access%22"
-        "%7D%5D",
-        '{"available":true}',
+        f"{W}/git?mounts={SENT_MOUNTS}",
+        f'{BOTH_VIEWS},"patch":{API_PATCH},"left_out":[{WEB_LEFT_OUT}],"commits":[{API_COMMIT}],'
+        f'"repositories":[{API_VIEW},"patch":{API_PATCH},"left_out":[],"commits":[{API_COMMIT}]}},'
+        f'{WEB_VIEW},"patch":"","left_out":[{WEB_LEFT_OUT}],"commits":[]}}]}}',
         timeout_s=130.0,
-        arranged=_two_repositories,
+        arranged=_a_repository_in_a_folder,
+        most_mib=32,
+    ),
+    "Git's summary of two repositories": Asked(
+        asks(READ_GIT, GitRequest(metadata=True, mounts=MOUNTS)),
+        "GET",
+        f"{W}/git?metadata=true&mounts={SENT_MOUNTS}",
+        f'{BOTH_VIEWS},"repositories":[{API_VIEW}}},{WEB_VIEW}}}]}}',
+        timeout_s=130.0,
+        arranged=_a_repository_in_a_folder,
+        most_mib=32,
     ),
     "Git's summary": Asked(
-        lambda host: host.git_metadata(CHAT, BASE, 5),
+        asks(READ_GIT, GitRequest(metadata=True, base_sha=BASE, changes_limit=5)),
         "GET",
         f"{W}/git?metadata=true&base_sha={BASE}&changes_limit=5",
         f'{{"available":true,"revision":"{REVISION}",{CHANGES},'
         '"changes_omitted":false,"too_large":false}',
         timeout_s=130.0,
+        most_mib=32,
     ),
     "a file as it was": Asked(
-        lambda host: host.git_file(CHAT, "README.md", BASE),
+        asks(READ_BASE_FILE, GitFileRequest(path="README.md", base_sha=BASE)),
         "GET",
         f"{W}/git/file?path=README.md&base_sha={BASE}",
         '{"path":"README.md","kind":"file","size":4,"content_base64":"b25lCg=="}',
         timeout_s=130.0,
+        most_mib=32,
+    ),
+    "a file as it was that is too large": Asked(
+        asks(READ_BASE_FILE, GitFileRequest(path="api/README.md", mounts=MOUNTS)),
+        "GET",
+        f"{W}/git/file?path=api%2FREADME.md&mounts={SENT_MOUNTS}",
+        '{"path":"api/README.md","kind":"file","size":4,"omitted_reason":"too_large"}',
+        timeout_s=130.0,
+        arranged=_short_downloads,
+        most_mib=32,
     ),
     "prepare the environment": Asked(
         lambda host: host.prepare_environment(CHAT, ENVIRONMENT),
@@ -381,7 +601,7 @@ ASKED = {
 #: The same for the two that are answered with a stream.
 STREAMED = {
     "download the workspace": Asked(
-        lambda host: host.workspace_archive(CHAT),
+        asks(DOWNLOAD_WORKSPACE),
         "GET",
         f"{W}/archive",
         "",
@@ -411,8 +631,10 @@ _OF_THE_RUNNER = {("POST", "/workspaces/{workspace_id}/environment/cancel")}
 
 
 @pytest.fixture
-def manager(tmp_path, monkeypatch) -> WorkspaceManager:
-    return WorkspaceManager(tmp_path, monkeypatch)
+def manager(tmp_path, monkeypatch) -> Iterator[WorkspaceManager]:
+    yield WorkspaceManager(tmp_path, monkeypatch)
+    # A process keeps the first mode that it read.
+    forget_profiling()
 
 
 async def _sent(manager: WorkspaceManager, send: Send) -> Any:
@@ -421,7 +643,8 @@ async def _sent(manager: WorkspaceManager, send: Send) -> Any:
     async def seventh() -> int:
         return 7
 
-    return await send(manager.wire.client.with_start_fence(seventh))
+    returned = await send(manager.wire.client.with_start_fence(seventh))
+    return returned.model_dump(exclude_unset=True) if isinstance(returned, BaseModel) else returned
 
 
 def _assert_asked(exchange: Exchange, asked: Asked) -> None:
@@ -467,8 +690,74 @@ async def test_a_request_and_its_answer(manager, asked):
     assert tuple(asked_first.path for asked_first in first) == asked.asked_first
     _assert_asked(exchange, asked)
     answer = re.sub(r'(?<="revision":")[0-9a-f]{64}', REVISION, exchange.answer.decode())
-    assert answer == asked.answer
+    assert re.sub(r'(?<="duration_us":)\d+', "1", answer) == asked.answer
     assert returned == json.loads(exchange.answer)
+
+
+async def _failure(
+    asked: Asked, answer: Callable[[httpx.Request], httpx.Response]
+) -> SandboxManagerError:
+    """What the client makes of a host that gives ``answer`` to the request."""
+
+    def host(request: httpx.Request) -> httpx.Response:
+        if request.url.path in asked.asked_first:
+            return httpx.Response(200, json={"ok": True})
+        return answer(request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(host)) as http:
+        with pytest.raises(SandboxManagerError) as failed:
+            await asked.send(SandboxManagerClient("http://sandbox_manager", "token", client=http))
+    return failed.value
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asked", ASKED.values(), ids=ASKED.keys())
+async def test_how_much_of_an_answer_is_read(asked):
+    read = 0
+
+    async def endless() -> AsyncIterator[bytes]:
+        nonlocal read
+        while True:
+            read += 1
+            yield b" " * 1024 * 1024
+
+    failure = await _failure(asked, lambda _request: httpx.Response(200, content=endless()))
+
+    assert (failure.status_code, failure.message) == (
+        502,
+        "The live workspace returned more data than the control plane accepts.",
+    )
+    # The one that passes the limit is dropped with the rest.
+    assert read == asked.most_mib + 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", [b"", b"[", b"[]"])
+@pytest.mark.parametrize("asked", ASKED.values(), ids=ASKED.keys())
+async def test_an_answer_that_is_no_object(asked, answer):
+    failure = await _failure(asked, lambda _request: httpx.Response(200, content=answer))
+
+    assert (failure.status_code, failure.message, failure.answered) == (
+        502,
+        "The live workspace returned an invalid response.",
+        True,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asked", ASKED.values(), ids=ASKED.keys())
+async def test_a_host_that_does_not_answer(asked):
+    def silent(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("no answer", request=request)
+
+    failure = await _failure(asked, silent)
+
+    assert (failure.status_code, failure.message, failure.answered, failure.sent) == (
+        503,
+        "The live workspace is temporarily unavailable.",
+        False,
+        True,
+    )
 
 
 @pytest.mark.asyncio

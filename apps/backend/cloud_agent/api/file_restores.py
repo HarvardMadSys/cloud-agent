@@ -34,6 +34,12 @@ from cloud_agent.schemas.file_restores import (
     FileRestoreList,
     FileRestoreRequest,
 )
+from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.manager_files import (
+    COMPARE_FILES,
+    RESTORE_FILES,
+    RestoreRequest,
+)
 from cloud_agent_shared.contract.manager_workspaces import RUNS_NOT_ENDED
 from cloud_agent_shared.shared_protocol import LOST_RUN_CLEANUP_CAPABILITY
 
@@ -195,7 +201,7 @@ async def preview_file_restore(
         job, user, store=job_store, app_credentials=app_credentials, whole=True
     )
     try:
-        answer = await workspace.host.compare_files(workspace.id, target.point)
+        answer = await workspace.ask(COMPARE_FILES, NoFields(), point=target.point)
     except SandboxManagerError as exc:
         raise host_failure(exc) from exc
     if answer.get("error"):
@@ -249,11 +255,10 @@ async def restore_files(
     if begun.outdated:
         raise _outdated()
     try:
-        answer = await workspace.host.restore_files(
-            workspace.id,
-            target.point,
-            request_id=body.request_id,
-            asked_at=asked_at(asked),
+        answer = await workspace.ask(
+            RESTORE_FILES,
+            RestoreRequest.model_construct(request_id=body.request_id, asked_at=asked_at(asked)),
+            point=target.point,
         )
     except SandboxManagerError as exc:
         # A server that refuses did nothing. Any other failure may have come after its work.

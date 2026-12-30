@@ -20,7 +20,6 @@ const SECTION_ORDER = [
   'compute',
   'sandbox',
   category('Operations'),
-  'admin-tokens',
 ];
 
 function rank({ id }: SettingsTab): number {

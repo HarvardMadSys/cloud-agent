@@ -24,6 +24,7 @@ import httpx
 import pytest
 import pytest_asyncio
 from tests.support.db import db_config
+from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.local_accounts import LOCAL_SECRET, PASSWORD, make_account
 from tests.support.process_state import (
     forget_measured_interactions,
@@ -55,6 +56,7 @@ from cloud_agent_host.measurement_delivery import (
 from cloud_agent_host.service import measurement_sender
 from cloud_agent_host.turn import turn_stream
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.contract.manager_files import OPEN_PATH
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,
@@ -125,7 +127,7 @@ class _UnusedClient:
         return None
 
 
-class _SandboxManager:
+class _SandboxManager(AnswersCalls):
     """A sandbox manager that answers the fragment protocol as the real one does.
 
     It uses :class:`operation_call.SandboxManagerCall`, so a real selection is
@@ -171,13 +173,13 @@ class _SandboxManager:
         if self.fail is not None:
             raise self.fail
 
-    async def files(
-        self, workspace_id: str, path: str, *, profiling: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    @answers(OPEN_PATH)
+    async def files(self, asked: Asked) -> dict[str, Any]:
         """Answer one file or directory read."""
-        self.calls.append({"op": "files", "workspace_id": workspace_id, "path": path})
+        path = asked.request.path
+        self.calls.append({"op": "files", "workspace_id": asked.workspace_id, "path": path})
         candidates = ["files.list", "files.open"] if path else ["files.list"]
-        call = self._open(profiling, *candidates)
+        call = self._open(asked.profiling, *candidates)
         self._check()
         with call.stage("exec"):
             pass

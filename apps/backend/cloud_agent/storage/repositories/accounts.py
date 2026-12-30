@@ -492,6 +492,20 @@ class PostgresLocalAccountRepository(
         return [record(row) for row in rows]
 
     @override
+    async def accounts_by_email(self, emails: set[str]) -> list[AccountRecord]:
+        if not emails:
+            return []
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT {ACCOUNT_COLUMNS} {ACCOUNT_FROM} WHERE a.id IN "
+                "(SELECT account_id FROM agent_local_login_identities "
+                "WHERE kind = 'email' AND value_normalized = ANY($1::text[])) "
+                "ORDER BY a.created_at, a.id",
+                sorted(emails),
+            )
+        return [record(row) for row in rows]
+
+    @override
     async def account_emails(self, account_ids: list[str]) -> dict[str, str]:
         if not account_ids:
             return {}
@@ -514,6 +528,7 @@ class PostgresLocalAccountRepository(
         query: str | None = None,
         sort: str = "created",
         team_id: str | None = None,
+        is_admin: bool | None = None,
     ) -> tuple[list[AccountRecord], int]:
         term = _like_term(query)
         order = (
@@ -523,13 +538,13 @@ class PostgresLocalAccountRepository(
         )
         where = (
             "WHERE ($1::text IS NULL OR m.status = $1) AND ($2::text IS NULL OR a.status = $2) "
-            f"AND {_SEARCH_SQL} AND {_TEAM_SQL}"
+            f"AND {_SEARCH_SQL} AND {_TEAM_SQL} AND ($5::boolean IS NULL OR a.is_admin = $5)"
         )
-        filters = (admission_status, account_status, term, team_id)
+        filters = (admission_status, account_status, term, team_id, is_admin)
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"SELECT {ACCOUNT_COLUMNS} {ACCOUNT_FROM} {where} "
-                f"ORDER BY {order} LIMIT $5 OFFSET $6",
+                f"ORDER BY {order} LIMIT $6 OFFSET $7",
                 *filters,
                 limit,
                 offset,

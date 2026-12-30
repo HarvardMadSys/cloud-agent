@@ -27,10 +27,28 @@ if TYPE_CHECKING:
 _WAIT_S = 10.0
 
 
+class _Written(io.StringIO):
+    """Standard error of a process that starts now.
+
+    A server that an earlier test left in the middle of a request still prints when that request
+    fails. Such a line goes where it would go without this.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._before = sys.stderr
+        self._earlier = set(threading.enumerate()) - {threading.current_thread()}
+
+    def write(self, text: str) -> int:
+        if threading.current_thread() in self._earlier:
+            return self._before.write(text)
+        return super().write(text)
+
+
 @contextlib.contextmanager
 def process_logs(monkeypatch: pytest.MonkeyPatch) -> Iterator[io.StringIO]:
     """A process that has not set up its logging yet, and what it writes to standard error."""
-    written = io.StringIO()
+    written = _Written()
     monkeypatch.setattr(sys, "stderr", written)
     monkeypatch.setattr(logging_utils, "_process_handler", None)
     root = logging.getLogger()

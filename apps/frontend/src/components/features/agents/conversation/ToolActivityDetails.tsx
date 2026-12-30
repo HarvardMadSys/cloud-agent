@@ -95,7 +95,7 @@ function TaskMark({ status }: { status?: string }) {
       aria-hidden="true"
       className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[10px] ${
         done
-          ? 'border-emerald-300 text-status-success dark:border-emerald-500/40'
+          ? 'border-status-success/30 text-status-success'
           : 'border-gray-300 text-muted dark:border-gray-600'
       }`}
     >
@@ -333,9 +333,7 @@ export function DelegationReplyDetails({
         <div
           id={bodyId}
           className={`min-w-0 [overflow-wrap:anywhere] ${
-            reply.state === 'failed'
-              ? 'text-rose-700 dark:text-rose-300'
-              : 'text-gray-700 dark:text-gray-200'
+            reply.state === 'failed' ? 'text-status-error' : 'text-gray-700 dark:text-gray-200'
           } ${
             collapsed
               ? 'max-h-40 overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]'
@@ -348,7 +346,7 @@ export function DelegationReplyDetails({
         <ReplyNote>{t('toolActivity.noText')}</ReplyNote>
       )}
       {reply.truncated ? (
-        <p role="note" className="text-[12px] text-amber-700 dark:text-amber-300">
+        <p role="note" className="text-[12px] text-status-warning">
           {t('toolActivity.truncated')}
         </p>
       ) : null}

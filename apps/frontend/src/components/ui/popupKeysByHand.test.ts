@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { read, sources } from '@/styles/colorTestSupport';
+import { read, sources } from '@/design/tests/colorTestSupport';
 
 /**
  * Fails when a popup closes itself, a list answers the arrow keys, or a field tells an input

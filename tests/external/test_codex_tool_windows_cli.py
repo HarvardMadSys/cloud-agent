@@ -26,11 +26,11 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.external.test_model_protocol_compat_cli import _pinned
 
+from cloud_agent_host.cli_connection import ExactBaseUrl
 from cloud_agent_host.container.sandbox import _PopenProcess
 from cloud_agent_host.drivers import LaunchContext, TurnInput
 from cloud_agent_host.observe import tool_windows
 from cloud_agent_host.observe.tool_windows import ToolMarkReader, ToolWindowTracker
-from cloud_agent_host.runtimes import ExactBaseUrl
 from cloud_agent_host.runtimes.codex.adapter import NATIVE_LAUNCHER
 from cloud_agent_host.runtimes.live import get_driver
 

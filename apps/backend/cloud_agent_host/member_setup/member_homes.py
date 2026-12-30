@@ -23,8 +23,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.launch_record import LaunchRecord
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
-    from cloud_agent_host.resident_transport import ResidentLaunch
 
 # These CLIs perform owner-only chmod, SQLite or project-lock operations on their homes, so
 # fork siblings, which run as distinct UIDs, cannot share one. The state captured at a fork
@@ -84,7 +84,7 @@ PRIVATE_MEMBER_HOME_PROLOGUE = (
 NEW_PRIVATE_MEMBER_HOME_PROLOGUE = _PRIVATE_MEMBER_HOME_CHECK + _PRIVATE_MEMBER_HOME_CLAIM
 
 
-def member_state_dir(launch: ResidentLaunch) -> str:
+def member_state_dir(launch: LaunchRecord) -> str:
     """This member's private provider home, or the shared state root for a CLI without one."""
     root = PRIVATE_MEMBER_STATE_ROOTS.get(launch.runtime_id)
     if root is None:
@@ -329,7 +329,7 @@ for path in (home.parent, home):
 def prepare_member_cli_home(
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
-    launch: ResidentLaunch,
+    launch: LaunchRecord,
     *,
     home: str,
     what: str,

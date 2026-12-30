@@ -8,12 +8,16 @@ import threading
 from dataclasses import replace
 
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.unit.test_guest_observer_warmup import _CONTAINER, _proven_manager, _spec
+from tests.unit.test_shared_session_supervisor import _Manager, _members, _spec as _group_spec
 
 from cloud_agent_host.container.chat_sandbox_exec import install_once
 from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET
-from cloud_agent_host.member_setup import first_launch_warmup as warmup, runtime_install
+from cloud_agent_host.launch import first_launch_warmup as warmup
+from cloud_agent_host.member_setup import runtime_install
 from cloud_agent_host.member_setup.compat_helper import helper_key, install_compat_helper
+from cloud_agent_host.supervisor import member_sessions
 
 
 @pytest.fixture
@@ -108,3 +112,26 @@ def test_a_launch_that_waited_for_an_install_does_not_repeat_it(guest):
     launch.join(30)
 
     assert installs == ["warm-up"]
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_only_an_activation_that_boots_the_guest_prepares_its_first_launch(monkeypatch, running):
+    prepared: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        member_sessions,
+        "warm_first_launch",
+        lambda _manager, spec, container_id: prepared.append((spec.container_name, container_id)),
+    )
+    manager, spec = _Manager(), _group_spec()
+    manager.items[spec.container_name] = manager._inspection(spec, running=running)
+
+    lease = hooked_supervisor(manager).acquire(
+        spec,
+        thread_id="athr_source",
+        owner="attempt:1",
+        activation_generation=1,
+        has_settled_context=True,
+        manifest=_members(),
+    )
+
+    assert prepared == ([] if running else [(spec.container_name, lease.container_id)])
