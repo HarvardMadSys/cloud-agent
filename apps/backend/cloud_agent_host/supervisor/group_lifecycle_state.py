@@ -25,10 +25,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.archive.running_retry import RunningRetry
-    from cloud_agent_host.supervisor.shared_session_state import (
-        SharedMemberManifest,
-        _LifecycleCheck,
-    )
+    from cloud_agent_host.member_manifest import SharedMemberManifest
+    from cloud_agent_host.supervisor.shared_session_state import _LifecycleCheck
 
 logger = logging.getLogger("cloud_agent_host.supervisor.group_lifecycle")
 

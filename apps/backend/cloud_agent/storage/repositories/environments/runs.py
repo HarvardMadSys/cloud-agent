@@ -5,10 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.environments.environments import EnvironmentConflict, EnvironmentNotFound
-from cloud_agent.ports.environments import EnvironmentRunRepository, EnvironmentWorkspaceRepository
 from cloud_agent.storage._sql import environment_runs
 from cloud_agent.storage._sql.environment_claims import claim_environment_run as claim_queued_run
 from cloud_agent.storage.repositories.environments._common import _id, _json, redacted_steps
@@ -19,15 +18,15 @@ if TYPE_CHECKING:
     import builtins
 
 
-class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRepository):
-    """Find, claim, update and maintain environment runs."""
+class RunsMixin(BindingsMixin):
+    """Find, claim, update and maintain environment runs, and actions in a retained workspace."""
 
     _next_gc: float
 
-    @override
     async def find_environment_run(
         self, user_id: str, key: str, selection: dict[str, Any], ref: str | None
     ) -> dict[str, Any] | None:
+        """Return the original logical test request before resolving a branch."""
         fingerprint = hashlib.sha256(
             json.dumps([selection, ref], sort_keys=True).encode()
         ).hexdigest()
@@ -43,7 +42,6 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
             raise EnvironmentConflict("Idempotency key already used for another test")
         return self._environment_run_view(row)
 
-    @override
     async def fail_environment_preflight(
         self,
         run_id: str,
@@ -51,6 +49,7 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
         generation: int,
         detail: str = "Environment credentials or repository access are unavailable",
     ) -> bool:
+        """Release a fenced test claim before any host execution starts."""
         async with self._pool.acquire() as conn:
             result = await conn.execute(
                 "UPDATE agent_environment_runs SET state='failed',cleanup_complete=TRUE,detail=$4,"
@@ -62,8 +61,11 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
             )
         return result == "UPDATE 1"
 
-    @override
     async def requeue_environment_run(self, run_id: str, host: str, generation: int) -> bool:
+        """Put a claimed run that nothing executed yet back in the queue, for a later claim.
+
+        False when it was claimed too often, was cancelled, or is not this claim's any more.
+        """
         async with self._pool.acquire() as conn:
             result = await conn.execute(
                 "UPDATE agent_environment_runs SET state='queued',host=NULL,lease_expires_at=NULL,"
@@ -76,8 +78,8 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
             )
         return result == "UPDATE 1"
 
-    @override
     async def get_environment_run(self, user_id: str, run_id: str) -> dict[str, Any]:
+        """Read an owned test run and sanitized output."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT * FROM agent_environment_runs WHERE id=$1 AND user_id=$2", run_id, user_id
@@ -86,8 +88,8 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
                 raise EnvironmentNotFound("Environment test not found")
             return self._environment_run_view(row)
 
-    @override
     async def cancel_environment_run(self, user_id: str, run_id: str) -> dict[str, Any]:
+        """Fence cancellation and release queued or running tests."""
         async with self._pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_environment_runs SET cancel_requested=TRUE,cleanup_complete=(host IS NULL),state='cancelled',finished_at=NOW(),updated_at=NOW() WHERE id=$1 AND user_id=$2 AND state IN ('queued','running')",
@@ -96,8 +98,8 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
             )
         return await self.get_environment_run(user_id, run_id)
 
-    @override
     async def list_environment_orphans(self, host: str) -> builtins.list[dict[str, Any]]:
+        """Return this host's fenced tests awaiting exact cleanup."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT * FROM agent_environment_runs WHERE host=$1 AND NOT cleanup_complete AND state IN ('failed','cancelled')",
@@ -105,8 +107,8 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
             )
             return [self._environment_run_view(row) for row in rows]
 
-    @override
     async def maintain_environments(self) -> None:
+        """Expire tests and collect only released archived references."""
         async with self._pool.acquire() as conn:
             await conn.execute(
                 f"UPDATE agent_environment_runs SET state='failed',detail='Environment test host lease expired',finished_at=NOW(),updated_at=NOW() WHERE state='running' AND {environment_runs.env_run_stale()}"
@@ -136,13 +138,13 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
         # the next maintenance interval.
         self._next_gc = time.monotonic() + 3600
 
-    @override
     async def claim_environment_run(
         self,
         host: str,
         credential_hash: str,
         attestation: dict[str, Any],
     ) -> dict[str, Any] | None:
+        """Lease a queued test or prebuild within slot capacity."""
         return await claim_queued_run(
             self._pool,
             host,
@@ -151,10 +153,10 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
             run_view=self._environment_run_view,
         )
 
-    @override
     async def update_environment_run(
         self, run_id: str, host: str, generation: int, update: dict[str, Any]
     ) -> bool:
+        """Heartbeat or finish only the live matching test execution, with bounded masked output."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow("SELECT * FROM agent_environment_runs WHERE id=$1", run_id)
         if row is None or row["host"] != host or row["lease_generation"] != generation:
@@ -217,10 +219,13 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
             )
             return result == "UPDATE 1"
 
-    @override
     async def create_environment_action_run(
         self, user_id: str, thread_id: str, binding_id: str, action_id: str, key: str
     ) -> dict[str, Any]:
+        """Reserve an idempotent owner operation in a retained workspace.
+
+        ``created`` is true in the answer to the call that made the run, and absent for a repeat.
+        """
         bound = await self.get_environment_binding(user_id, binding_id)
         if not any(a.id == action_id for a in bound.actions):
             raise EnvironmentNotFound("Action not found in this workspace version")
@@ -254,8 +259,8 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
             )
             return {**row, "created": True}
 
-    @override
     async def get_environment_action_run(self, user_id: str, run_id: str) -> dict[str, Any]:
+        """Read one owned manual operation."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT a.*, (SELECT j.id FROM agent_jobs j WHERE j.thread_id=a.thread_id AND j.user_id=a.user_id ORDER BY j.turn_no DESC LIMIT 1) AS job_id FROM agent_environment_action_runs a WHERE a.id=$1 AND a.user_id=$2",
@@ -266,10 +271,10 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
                 raise EnvironmentNotFound("Action run not found")
             return dict(row)
 
-    @override
     async def update_environment_action_run(
         self, user_id: str, run_id: str, update: dict[str, Any]
     ) -> dict[str, Any]:
+        """Record terminal identity and masked terminal status."""
         row = await self.get_environment_action_run(user_id, run_id)
         redactor = await self._environment_redactor(user_id, row["binding_id"])
         output = redactor.text(str(update.get("output", row["output"])))
@@ -285,10 +290,10 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
             )
         return await self.get_environment_action_run(user_id, run_id)
 
-    @override
     async def record_environment_preparation(
         self, user_id: str, thread_id: str, receipt: dict[str, Any]
     ) -> None:
+        """Persist host receipts against the matching owned group binding."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT m.sandbox_id,t.environment_binding_id FROM agent_threads t JOIN agent_thread_sandbox_memberships m ON m.thread_id=t.id WHERE t.id=$1 AND t.user_id=$2",
@@ -313,10 +318,10 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
                 redacted_steps(redactor, receipt.get("steps", [])),
             )
 
-    @override
     async def record_worker_environment_preparation(
         self, job_id: str, attempt_id: int, generation: int, receipt: dict[str, Any]
     ) -> bool:
+        """Persist a lifecycle receipt only under the matching live attempt fence."""
         async with self._pool.acquire() as conn:
             job = await conn.fetchrow(
                 "SELECT t.user_id,t.environment_binding_id FROM agent_jobs j JOIN agent_threads t ON t.id=j.thread_id WHERE j.id=$1",

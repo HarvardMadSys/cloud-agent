@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from cloud_agent.domain.goals import GoalReport
-from cloud_agent.goals.decision import GoalContext, decide
-from cloud_agent.goals.models import MAX_REASON_CHARS
+from cloud_agent.application.goals.decision import GoalContext, decide
+from cloud_agent.domain.goals import MAX_REASON_CHARS, GoalReport
 
 
 def context(**overrides) -> GoalContext:

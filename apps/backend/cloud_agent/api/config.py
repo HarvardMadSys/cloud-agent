@@ -26,7 +26,7 @@ from cloud_agent.application.operator_models import (
 )
 from cloud_agent.application.subscriptions import subscription_sources
 from cloud_agent.application.weather import weather_enabled
-from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES
+from cloud_agent.domain.goals import GOAL_REPORT_RUNTIMES
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.profile.model_preference import resolve_connection_default
 from cloud_agent.schemas.config import (

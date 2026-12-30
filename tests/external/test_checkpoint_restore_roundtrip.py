@@ -25,12 +25,12 @@ from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveReceipt
 from cloud_agent_host.archive.sandbox_checkpoints import (
     SandboxCheckpointCapture,
     SandboxCheckpointStore,
-    checkpoint_image_reference,
 )
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_CHECKPOINT_LABEL,
     CHAT_NAMESPACE_LABEL,
+    checkpoint_image_reference,
 )
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy

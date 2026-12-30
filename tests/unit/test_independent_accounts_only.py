@@ -21,9 +21,9 @@ from tests.support.owners import (
     account_record,
     use_session_secret,
 )
+from tests.support.storage import partial_storage
 
 from cloud_agent.accounts import config
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.directory import (
     LocalOwnerDirectory,
     OwnerDirectoryError,
@@ -31,6 +31,7 @@ from cloud_agent.accounts.directory import (
 from cloud_agent.application.job_admission import _admit_effort
 from cloud_agent.application.model_connections import model_connections_enabled
 from cloud_agent.bootstrap.identity import bind_identity_source
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.schemas.jobs import AgentJobCreate
 
 pytestmark = pytest.mark.asyncio
@@ -107,7 +108,8 @@ async def test_a_job_on_the_owners_connection_is_admitted(monkeypatch):
         model=CONNECTION_MODEL,
         model_connection_id=CONNECTION_ID,
     )
-    assert await _admit_effort(body, _OWNER, connections=FakeConnections()) is None
+    store = partial_storage(model_connections=FakeConnections())
+    assert await _admit_effort(body, _OWNER, store=store) is None
 
 
 async def test_an_account_that_cannot_sign_in_holds_nothing():

@@ -17,4 +17,15 @@ describe('withStarter', () => {
       'Verify with: npm test\nVerify with: ',
     );
   });
+
+  it('puts a whole task in the place of another one, and never of the reader’s own words', () => {
+    const instead = ['Make a game.', 'Draw a chart.'];
+    const chart = { text: 'Draw a chart.', instead };
+    expect(withStarter('', chart)).toBe('Draw a chart.');
+    expect(withStarter('Make a game.\n', chart)).toBe('Draw a chart.');
+    expect(withStarter('Make a game. With sound.', chart)).toBe(
+      'Make a game. With sound.\nDraw a chart.',
+    );
+    expect(withStarter('My words\nDraw a chart.', chart)).toBe('My words\nDraw a chart.');
+  });
 });

@@ -263,8 +263,10 @@ async def test_the_stages_of_a_startup_are_read_when_they_are_asked_for(setup):
     read = (await _read_attempt(app, kind="stage")).json()
 
     assert store.trajectories.attempt.await_args.kwargs["kinds"] == ("attempt", "stage")
+    # As it is stored: what is open in an attempt that was cut off was lost with it.
+    assert read["status"] == "superseded"
     assert [(span["name"], span["parent"], span["state"]) for span in read["spans"]] == [
-        ("startup", 0, "lost"),
+        ("startup", 0, "open"),
         (None, 1, "done"),
     ]
     assert read["spans"][0]["facts"] == {"startup_path": "new_group"}

@@ -231,6 +231,12 @@ The runner and the Sandbox Manager stay two programs. The program that runs Git 
 
 The suspension of terminals goes from the runner to the Sandbox Manager directly, keyed by the turn and its activation. The marker, the replay and the control plane's own suspension stay until the Sandbox Manager is shown to end the suspension of a dead attempt by itself.
 
+The Sandbox Manager notes each turn's suspension with the lease under which the turn asked. It ends the suspension when the turn resumes the terminals, or when the turn settles or abandons its lease, also if the Supervisor had already ended that lease. While a step that the Sandbox Manager runs for the turn still works in the workspace, the suspension stays, and it ends with that step if the turn is done by then. A later turn of the chat ends what an older one left behind, once it has prepared the workspace.
+
+The first design also had the runner report a turn whose process died, so that its terminals go on at once. This was built and taken out again, because the process's commands go on without it. Docker unpacks a checkout whose copy has begun, and no process in the container shows that. A `docker exec` whose client was killed leaves its command running. A test with stand-ins for Docker, killed in the middle of each, showed all remaining files written afterwards. Ending the clients stopped only the copy, and only after what Docker had already received. The terminals must not run beside such a command, so they wait for the control plane's replay, as before: the rest of the lease, the reaper and the replay, which was 149 to 172 seconds in measurements.
+
+This is what still needs the control plane's own suspension, the marker and the replay. `cloud_agent_host/turn/terminal_suspension.py` lists the conditions for removing them.
+
 ### An agent CLI
 
 One entry in the shared catalog and one package under `runtimes/`. The catalog holds every fact that both sides and the web app need. A test adds a made-up CLI and fails if any other file has to name it.

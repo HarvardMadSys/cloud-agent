@@ -67,7 +67,7 @@ address. The same file lists the modules that still open their own, and
 CONTROL PLANE  cloud_agent/
   programs      app  bootstrap
   routes        api  metrics  relays  workers
-  application   application  deployment  goals
+  application   application  deployment
   adapters      providers  sandbox_manager  storage
   capabilities  accounts  attachments  context  environments  file_activity  insights  mcp
                 measurement  memory  profile  profiling  sandbox_archive  skills
@@ -75,7 +75,8 @@ CONTROL PLANE  cloud_agent/
   ports         ports
   schemas       schemas
   domain        domain  settings_pages  task_titles
-  foundation    crypto  logging_utils  outbound  setting_definition  settings  tokens
+  foundation    crypto  logging_utils  outbound  processes  setting_definition  settings
+                tokens
 
 HOST  cloud_agent_host/
   programs      archive_relay  candidate_check  claimed_job  control_plane_answers
@@ -84,10 +85,10 @@ HOST  cloud_agent_host/
                 runtime_probe_model  runtime_qualification  sandbox_incident_routes
                 sandbox_manager  sandbox_manager_client  sandbox_manager_profiling_policy
                 service  terminal_session  turn
-  supervisor    archive  supervisor
+  supervisor    archive  member_manifest  supervisor
   sessions      cli_connection  drivers  environment_preparation  environment_process
-                github_relay_trust  kept_logins  launch  launch_record  member_setup
-                model_passthrough  model_request_log  native_memories  native_process_input
+                kept_logins  launch  launch_record  member_setup  model_passthrough
+                model_request_log  native_memories  native_process_input
                 platform_instructions  protocol_translator  resident_launch_config
                 resident_probe  resident_transport  retained_workspace  runtimes
                 sandbox_browser  sandbox_incidents  sandbox_mcp  setup  ssh_access
@@ -96,8 +97,10 @@ HOST  cloud_agent_host/
   sandbox       container.chat_sandbox  container.chat_sandbox_create
                 container.chat_sandbox_exec  container.chat_sandbox_listing
                 container.chat_sandbox_members  container.chat_sandbox_observation
-                container.chat_sandbox_writers  container.retained_backend
-                container.sandbox_commands  container.sandbox_files  container.sandbox_markers
+                container.chat_sandbox_writers  container.github_relay_trust
+                container.install_locks  container.member_preparation
+                container.retained_backend  container.sandbox_commands
+                container.sandbox_files  container.sandbox_markers
                 container.sandbox_terminals
   guard         network  observe
   engine        action_receipts  container  host_capacity  memory_room  runtime_images
@@ -119,7 +122,7 @@ HOST  cloud_agent_host/
 | Control plane | `ports` | Interfaces that a layer above implements |
 | Control plane | `schemas` | The wire models of the API, the hosts and the workers |
 | Control plane | `domain` | Rules and vocabulary, without I/O |
-| Control plane | `foundation` | Requests to outside addresses, settings, encryption, tokens and logging |
+| Control plane | `foundation` | Requests to outside addresses, settings, encryption, tokens, logging, and work in a process of its own |
 | Host | `programs` | The runner and the Sandbox Manager: their commands, routes, claims and turns |
 | Host | `supervisor` | The life of a sandbox group, with its archives and checkpoints |
 | Host | `sessions` | Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI |
@@ -178,7 +181,7 @@ a field of their listener's class in `workers/process_services.py`,
 | `bootstrap/` | Resources and lifecycle | A component must be constructed, started, or closed |
 | `metrics/` | The private Prometheus listener and what it measures | An operator needs another metric |
 | `mcp/` | MCP hosting, transport, policy, and process-local runtime | Protocol or upstream session behavior changes |
-| `goals/` | Goal orchestration and retry policy | Goal scheduling or progress policy changes |
+| `application/goals/` | Goal orchestration and retry policy | Goal scheduling or progress policy changes |
 | `providers/` | External provider implementations, compute adapters in `compute/` | A provider's integration behavior changes |
 
 The other packages each own one feature or concern, which the flows and routes
@@ -187,16 +190,17 @@ call:
 | Package | Owns |
 |---|---|
 | `accounts/` | Sign-up, sign-in, sessions, the waiting list, admission and account mail |
-| `attachments/` | A task's uploaded files: their bounds, paths and prompt |
+| `attachments/` | Which uploaded files a turn takes, and how its prompt names them |
 | `context/` | A conversation's context: its profile, timing, events, insights and views |
 | `crypto/` | Domain-separated encryption for stored credentials |
-| `deployment/` | Deployment commands and setup: keys, readiness, the host drain fence, pgAdmin, alerts and site content |
+| `deployment/` | Deployment commands and setup: keys, readiness, the first administrator, imported accounts, the host drain fence, pgAdmin, alerts and site content |
 | `environments/` | Owner environments: their domain failures and repository facts |
 | `file_activity/` | A conversation's recorded file operations, grouped per file |
 | `insights/` | Work insights for the home page, from the owner's own requests |
 | `measurement/` | The operation measurements: taking in hosts' reports, finding each one's root operation, and storing them with the control plane's own |
 | `memory/` | Durable memories, the memory tools, and memories made from an agent's own notes |
 | `outbound/` | The HTTP clients for addresses outside the deployment, and the check and the pinned dial of an address that a person names |
+| `processes/` | A process that does one piece of work on untrusted bytes at a time, apart from the event loop |
 | `profile/` | An owner's display name, picture, avatar and model preference |
 | `profiling/` | Which deployment's operation-profiling settings this process controls |
 | `sandbox_archive/` | Sandbox deletion archives in S3, the encrypted access key, and signing hosts' archive requests |
@@ -226,9 +230,8 @@ Storage and errors follow four rules:
   `providers/` and `sandbox_manager/` follow the same rule, although storage
   does not import them all.
 - A port stays in `ports/` only if it has several implementations, as
-  `ChangeWakes` and the adapters in `ports/external/` do. The other storage
-  ports each repeat one repository and are to be removed:
-  `tests/unit/test_storage_ports.py` lists them and refuses a new one. A port
+  `ChangeWakes` and the adapters in `ports/external/` do. The storage ports in
+  the table below each repeat one repository and are to be removed. A port
   imports only `domain/`, `schemas/`, `cloud_agent_shared`, other ports and
   libraries, because its callers and its implementations depend on what it
   names.
@@ -236,6 +239,20 @@ Storage and errors follow four rules:
   (`domain/errors.py`), never HTTP errors; `api/errors.py` maps them to a
   status, headers and body. A test refuses FastAPI and Starlette imports in
   `application/` and `domain/`.
+
+These storage ports are left only because other work is changing them or their
+repositories. `tests/unit/test_storage_ports.py` lists them as well and refuses
+a new one.
+
+| Port of | The work that changes it | It can be removed when |
+|---|---|---|
+| `settings`, `compute_resources` | The administrator settings move into one saved configuration | Every administrator setting is saved there |
+| `host_pool` | Administrators are told why a turn waits | The reason is shown |
+| `local_accounts` | The administrator pages show more about an account and how it signs in | The pages show both |
+| `subscription_logins` | The remaining quota of a person's subscription is shown | The quota is shown |
+| `attempt_commands`, `conversation_queries`, `goal_wakeups`, `pending_messages` | The rules for starting a chat's next turn move to one place | They are in one place |
+| `metrics` | Every background queue reports how it stands | The queue figures are reported |
+| `admin_runs`, `admin_usage`, `attempt_summaries`, `command_executions`, `context_queries`, `execution_queries`, `file_activity_queries` | The readers of a run's events move to its spans | Nothing reads the events any more |
 
 A test gives a route or a flow `partial_storage(teams=...)` from
 `tests/support/storage.py`, a `Storage` with only the capabilities it names.
@@ -300,10 +317,10 @@ The host package groups its modules by concern. Paths below are relative to
 |---|---|
 | `service/` | The long-lived host service: enrollment, heartbeats, the claim loop, draining, what the host advertises, and starting each turn's child |
 | `turn/` | One claimed turn in its child process: reservation, source preparation, the attempt's stages, and the stream it relays |
-| `container/` | The Docker/Kata boundary: retained chat containers, their models and markers, and the exact-container identity gate |
+| `container/` | The Docker/Kata boundary: retained chat containers, their models and markers, the commands run in them, and the exact-container identity gate |
 | `network/` | The sandbox network: this deployment's host rules, per-group bridges, and the workloads that depend on them |
-| `supervisor/` | The shared-session supervisor: one group's lifecycle, registration and reconciliation, its members and their native sessions |
-| `archive/` | Sandbox archives, restorable checkpoints, verified deletion of stopped sandboxes, and the S3 client whose requests the control plane signs |
+| `supervisor/` | The shared-session supervisor: one group's lifecycle, registration and reconciliation, its members and their native sessions, and the verified deletion of a stopped sandbox |
+| `archive/` | Sandbox archives, restorable checkpoints, the upload a deletion makes, and the S3 client whose requests the control plane signs |
 | `observe/` | The guest observer, member execution windows, tool windows, and Docker resource samples |
 | `member_setup/` | What the trusted host installs into a member before its CLI starts: plugins, MCP helpers, runtimes, trusted files |
 | `launch/`, `runtimes/`, `manager_api/` | Launch facets, the Agent CLI adapters, and the Sandbox Manager's HTTP layer |
@@ -319,11 +336,12 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 |---|---|
 | `drivers`, `driver_errors`, `harness_event`, `reply_preview`, `unreadable_fields`, `line_guard`, `cli_connection`, `native_process_input` | The Driver, Session and Turn contract, its errors and stream items, what a CLI is connected to, and its stdin |
 | `resident_transport`, `launch_record`, `resident_launch_config`, `resident_probe`, `session_lifecycle` | Live CLI processes in retained containers, and how each is launched and reused |
+| `member_manifest` | What the supervisor and the archives keep of one member |
 | `claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals` | A turn's claim, its worker HTTP calls and its event uploads |
 | `sandbox_manager_client`, `refused_call`, `sandbox_manager_profiling_policy`, `operation_call`, `measurement_delivery` | The runner's client for the Sandbox Manager, the manager's answer when it declines a call, its copy of the profiling policy, and call measurements and their delivery |
 | `runtime_downloads`, `runtime_images`, `runtime_probe`, `runtime_probe_model`, `runtime_qualification` | Agent CLI versions downloaded on demand and their checks, and the Kata proof |
 | `model_passthrough`, `protocol_translator`, `model_request_log`, `request_meter` | The loopback services beside a member's CLI: the request meter and the protocol translator |
-| `subscription_sign_in`, `kept_logins`, `github_relay_env`, `github_relay_trust`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
+| `subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
 | `environment_preparation`, `environment_process`, `environment_tests`, `setup`, `action_receipts` | Repository environments: preparation, script processes, tests, the setup script and manual commands |
 | `retained_workspace`, `workspace_git`, `workspace_download`, `upload_import`, `terminal_session` | Workspace files, Git views, downloads, attachments and terminals |
 | `sandbox_browser`, `sandbox_mcp`, `native_memories`, `platform_instructions` | The sandbox's browser and MCP servers, the notes a CLI keeps, and what the platform tells an agent |

@@ -25,11 +25,11 @@ from tests.unit.test_runner_host_service import (
 )
 
 from cloud_agent_host import runtime_downloads, runtime_images
-from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_reference
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_NAMESPACE_LABEL,
     CHAT_RUNTIME_LABEL,
     CHAT_RUNTIME_VERSION_LABEL,
+    checkpoint_image_reference,
 )
 from cloud_agent_host.container.sandbox import RUNTIME_VERSION_LABEL_PREFIX
 from cloud_agent_host.member_setup import runtime_install, tree_copy

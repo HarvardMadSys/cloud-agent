@@ -9,7 +9,7 @@ passes fences the advance too, and it only moves forward.
 
 from __future__ import annotations
 
-from cloud_agent.ports.file_restores import UNKNOWN
+from cloud_agent.domain.file_restores import UNKNOWN
 from cloud_agent_shared.sandbox_incidents import (
     FILES_RESTORED_KIND,
     KINDS_ENDED_BY_CHECKPOINT,

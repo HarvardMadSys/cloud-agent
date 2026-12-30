@@ -25,11 +25,11 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.owners import use_session_secret
 from tests.support.services import use_services
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.tokens import admin_token_hash, new_admin_token
 from cloud_agent.api import admin_compute, admin_token_access, deps
 from cloud_agent.api.deps import verify_admin_access
 from cloud_agent.application import detached_work
+from cloud_agent.domain.agent_access import AgentAccess
 
 pytestmark = pytest.mark.asyncio
 
@@ -495,7 +495,7 @@ async def test_a_recorded_use_is_sent_to_the_alert_webhook(door, monkeypatch) ->
         sent.append((event, details))
 
     monkeypatch.setenv("AGENT_ALERT_WEBHOOK_URL", "https://hooks.example.test/alert")
-    monkeypatch.setattr("cloud_agent.deployment.operational_health.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.providers.alert_webhook.deliver_event", deliver)
 
     await door.client.get("/admin/agent/runner-hosts", headers=_bearer(SHARED))
     await asyncio.gather(*detached_work.under_way)
@@ -515,7 +515,7 @@ async def test_a_webhook_that_fails_does_not_log_its_message(door, monkeypatch, 
         raise RuntimeError("https://hooks.example.test/secret-path refused")
 
     monkeypatch.setenv("AGENT_ALERT_WEBHOOK_URL", "https://hooks.example.test/secret-path")
-    monkeypatch.setattr("cloud_agent.deployment.operational_health.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.providers.alert_webhook.deliver_event", deliver)
 
     response = await door.client.get("/admin/agent/runner-hosts", headers=_bearer(SHARED))
     await asyncio.gather(*detached_work.under_way)

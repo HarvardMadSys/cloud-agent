@@ -5,6 +5,9 @@ to end well, and starts the CLI again. Each member counts the sign-ins its termi
 the refusal carries the count from before that start, so a sign-in that ends while the CLI is being
 refused is never missed. The counts are kept in memory only: a restarted sandbox manager knows no
 lease either, which ends the wait.
+
+A login is also copied out from here to be kept, since that reads the member under the supervisor's
+lock. ``kept_logins`` holds the steps that run in the sandbox.
 """
 
 from __future__ import annotations
@@ -17,12 +20,15 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
-from cloud_agent_host.kept_logins import replaces_login
+from cloud_agent_host.kept_logins import mark_kept_login, replaces_login, take_kept_login
+from cloud_agent_host.session_lifecycle import SessionBusy
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired, required_vendor
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
+    from cloud_agent_host.kept_logins import KeptLoginCopy
     from cloud_agent_host.launch.facets import ResidentLaunch
     from cloud_agent_host.supervisor.shared_session_state import (
         SharedSessionState,
@@ -33,6 +39,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
 
+#: How long the copy of a new sign-in waits for the CLI's start.
+COPY_WAIT_S = 15.0
 #: How long a CLI's start waits for a sign-in being copied out, which takes two short steps.
 _TAKE_WAIT_S = 45.0
 #: How long after a comparison with the kept sign-in, or its copy into the chat, failed the next one
@@ -51,9 +59,9 @@ def starting_cli(
 ) -> Iterator[None]:
     """Start a member's CLI; its refusal for want of a sign-in says how many were finished before.
 
-    A start ends the member's other processes but an open sign-in, so it waits for one that copies a new sign-in
-    out (:func:`~cloud_agent_host.kept_logins.take_new_sign_in`). With ``borrow_only``, refuses a
-    live CLI that runs on an older sign-in (:func:`_refuse_outdated_sign_in`).
+    A start ends the member's other processes but an open sign-in, so it waits for one that copies a
+    new sign-in out (:func:`take_new_sign_in`). With ``borrow_only``, refuses a live CLI that runs
+    on an older sign-in (:func:`_refuse_outdated_sign_in`).
     """
     with state.lock:
         finished, process = member.sign_ins, member.process_generation
@@ -203,3 +211,87 @@ def sign_in_wait(state: SharedSessionState, thread_id: str, token: str) -> dict[
             "stopped": member.stopped_owner is not None
             and member.stopped_owner == member.lease_owner,
         }
+
+
+def take_new_sign_in(
+    state: SharedSessionState,
+    manager: ChatSandboxManager,
+    thread_id: str,
+    *,
+    runtime_id: str,
+    slot_id: int,
+) -> KeptLoginCopy | None:
+    """Take the sign-in the owner just made in a chat's Terminal, to keep it.
+
+    This holds no lease and may run during a turn. ``None`` when the chat holds no sign-in that was
+    not sent yet.
+    """
+    with state.lock:
+        group, member = state.member(thread_id)
+        if member.resident_slot_id != slot_id:
+            raise SandboxError("the chat's agent is no longer where its sign-in was made")
+        spec = group.spec
+    # The CLI's start ends the member's other processes, these steps included. After a start that
+    # takes longer than this, the turn's end gives the sign-in instead.
+    if not member.login_lock.acquire(timeout=COPY_WAIT_S):
+        raise SessionBusy("the chat's agent is starting; its sign-in is kept when the turn ends")
+    try:
+        return take_kept_login(
+            manager,
+            spec,
+            runtime_id=runtime_id,
+            slot_id=slot_id,
+            thread_id=thread_id,
+            user_uid=MEMBER_UID_BASE + slot_id,
+            user_gid=manager.backend.gid,
+            new_only=True,
+        )
+    finally:
+        member.login_lock.release()
+
+
+def leased_kept_login(
+    state: SharedSessionState,
+    manager: ChatSandboxManager,
+    thread_id: str,
+    token: str,
+    *,
+    mark: str | None = None,
+    over: str = "",
+) -> KeptLoginCopy | None:
+    """A leased member's login when it changed since its marker; or put ``mark`` over ``over``.
+
+    The file is read and the marker written outside the lock: the lease keeps every other turn off
+    the member meanwhile.
+    """
+    with state.lock:
+        group, member = state.leased_member(thread_id, token)
+        if member.current_turn is not None:
+            raise SessionBusy("cannot copy a member's login while its turn is running")
+        transport = member.transport
+        if transport is None or not transport.launch.inference_subscription:
+            raise SandboxError("no process of this member runs on its owner's sign-in")
+        launch = transport.launch
+        spec = group.spec
+    uid, gid = MEMBER_UID_BASE + launch.slot_id, manager.backend.gid
+    if mark is not None:
+        mark_kept_login(
+            manager,
+            spec,
+            slot_id=launch.slot_id,
+            thread_id=thread_id,
+            digest=mark,
+            over=over,
+            user_uid=uid,
+            user_gid=gid,
+        )
+        return None
+    return take_kept_login(
+        manager,
+        spec,
+        runtime_id=launch.runtime_id,
+        slot_id=launch.slot_id,
+        thread_id=thread_id,
+        user_uid=uid,
+        user_gid=gid,
+    )

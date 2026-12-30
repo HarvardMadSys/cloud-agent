@@ -228,7 +228,7 @@ export interface AgentGoal {
   completionBasis?: 'model_reported';
 }
 
-/** What an agent says about its goal at the end of a message (`goals/report.py`). */
+/** What an agent says about its goal at the end of a message (`application/goals/report.py`). */
 export interface GoalReport {
   outcome: GoalReportOutcome;
   reason: string;

@@ -1,0 +1,25 @@
+The owner stops a turn that no host has yet, with a message behind it.
+
+starts nothing
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+  - agent_environment_bindings #1: key share
+    agent_notification_changes turn-2 job: no key update
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+  - agent_environment_bindings #1: key share
+
+rows
+agent_jobs turn-2: updated
+  state: "queued" -> "cancelled"
+  cancel_requested: false -> true
+  terminal_resume_pending: false -> true
+  renewed updated_at, revision
+agent_threads chat-1: updated
+  queue_paused_reason: null -> "stopped"
+  queue_settled_job_id: "turn-1" -> "turn-2"
+  renewed revision, last_activity_at

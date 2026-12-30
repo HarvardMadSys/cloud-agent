@@ -14,13 +14,13 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.owners import SESSIONS, account_record
 from tests.support.services import use_services
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import environments
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.application import chat_workspace
 from cloud_agent.application.chat_workspace import ChatWorkspace
 from cloud_agent.application.workspace_repositories import every_repository
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.environments.environments import EnvironmentAccessRevoked, EnvironmentNotFound
 from cloud_agent.schemas.environments import EnvironmentTeamView, described
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentScripts
@@ -396,7 +396,7 @@ async def test_an_action_stopped_while_preparing_does_not_run_untracked(monkeypa
 async def test_a_preparation_retry_counts_its_start_once_the_host_answered(monkeypatch, answers):
     """A host that is down prepares nothing, and its chat keeps the restore point it can move with."""
     from cloud_agent.api import _owner_auth
-    from cloud_agent.ports.sandbox import TerminalControlRoute
+    from cloud_agent.domain.sandbox_group import TerminalControlRoute
     from cloud_agent.sandbox_manager import sandbox_manager_routing
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 

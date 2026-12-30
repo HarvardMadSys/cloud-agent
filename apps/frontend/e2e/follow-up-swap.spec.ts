@@ -126,6 +126,7 @@ async function answerTimings(page: Page, claims: Record<string, string>) {
       const attempt = {
         attempt_id: job_id === 'source' ? 1 : 2,
         attempt_no: 1,
+        status: 'finished',
         continuity_mode: null,
         context_status: null,
         started_at: claims[job_id],

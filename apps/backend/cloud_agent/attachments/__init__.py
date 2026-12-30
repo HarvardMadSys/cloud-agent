@@ -1,1 +1,1 @@
-"""Per-task uploaded files: their bounds, their paths, and their prompt."""
+"""Which uploaded files a turn takes, and how its prompt names them."""

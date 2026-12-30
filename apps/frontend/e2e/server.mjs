@@ -53,8 +53,10 @@ async function quit(error) {
 }
 for (const { child } of [app, readingApp]) child.once('exit', () => void quit());
 // The apps hold no test state, so the workers share them.
+// A proxy never hangs up on a quiet test. After Node's 5 seconds it would, even on a request that
+// already waits while the computer is busy, and that request fails with ECONNRESET.
 const proxyTo = (fixture) =>
-  createServer(async (req, res) => {
+  createServer({ keepAliveTimeout: 0 }, async (req, res) => {
     try {
       if (await fixture.handle(req, res)) return;
       const upstream = proxyRequest(

@@ -21,10 +21,10 @@ import pytest
 from fastapi.testclient import TestClient
 from tests.support.services import use_services
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_owner_directory
 from cloud_agent.app import create_app
+from cloud_agent.domain.agent_access import AgentAccess
 
 JSON = {"Content-Type": "application/json"}
 #: A body whose one key is the first half of an emoji's surrogate pair, as JSON

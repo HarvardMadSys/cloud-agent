@@ -7,12 +7,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.supervisor.shared_session_state import (
-    SharedMemberManifest,
-    SharedSessionState,
-    _Group,
-    _Member,
-)
+from cloud_agent_host.supervisor.shared_session_state import SharedSessionState, _Group, _Member
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import (
@@ -20,6 +15,7 @@ if TYPE_CHECKING:
         ChatSandboxManager,
         ChatSandboxSpec,
     )
+    from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_host.supervisor.group_lifecycle_controller import StoppedFinal, StopReason
     from cloud_agent_host.supervisor.group_lifecycle_state import Hold
 

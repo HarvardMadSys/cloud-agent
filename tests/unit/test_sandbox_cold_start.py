@@ -29,8 +29,8 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.guest_root_exec import GUEST_SYNC_FAILED
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.network.guest_network_check import _GUEST_NETWORK_CHECK
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_shared.operation_profiling import StageRecorder
 
 _SETPRIV = "/usr/bin/setpriv"

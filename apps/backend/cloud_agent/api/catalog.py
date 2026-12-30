@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
@@ -40,18 +40,12 @@ from cloud_agent.schemas.conversations import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import ConversationCommands, ConversationQueries, HostPoolRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 router = APIRouter(prefix="/v1/agent")
 
 logger = get_logger("cloud_agent.api.routes")
-
-
-class _CatalogStorage(Protocol):
-    conversation_commands: ConversationCommands
-    conversation_queries: ConversationQueries
-    host_pool: HostPoolRepository
 
 
 @router.get("/sessions", response_model=AgentSessionListResponse)
@@ -66,7 +60,7 @@ async def list_agent_sessions(
     temporary: TemporaryFilter = False,
     state: AgentSessionState | None = Query(None),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _CatalogStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentSessionListResponse:
     """Search complete conversations by stable title, project and display state."""
     require_single_project_filter(repo, temporary, project_id)
@@ -107,7 +101,7 @@ async def list_agent_sessions(
 async def archive_agent_sessions(
     body: AgentSessionArchiveRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _CatalogStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentSessionArchiveResponse:
     """Archive or unarchive an explicit owner-selected snapshot atomically."""
     result = await require_store(store).conversation_commands.set_sessions_archived(
@@ -129,7 +123,7 @@ async def archive_agent_sessions(
 async def delete_agent_sessions(
     body: AgentSessionSelection,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _CatalogStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentSessionDeleteResponse:
     """Permanently hide sessions from their owner, retaining audit data."""
     job_store = require_store(store)
@@ -150,7 +144,7 @@ async def list_agent_read_receipts(
     cursor: int | None = Query(None, ge=0, le=9223372036854775807),
     limit: int = Query(READ_RECEIPT_BATCH_SIZE, ge=1, le=READ_RECEIPT_BATCH_SIZE),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _CatalogStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentReadReceiptsResponse:
     """Restore account read progress, including chats outside the sidebar page."""
     response.headers["Cache-Control"] = "no-store"
@@ -165,7 +159,7 @@ async def merge_agent_read_receipts(
     body: AgentReadReceiptsRequest,
     response: Response,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _CatalogStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentReadReceiptsResponse:
     """Persist explicit completed attempts without ever marking later results read."""
     response.headers["Cache-Control"] = "no-store"
@@ -183,7 +177,7 @@ async def get_agent_notification_state(
     limit: int = Query(200, ge=1, le=200),
     cursor: str | None = Query(None, min_length=1, max_length=32768),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _CatalogStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentNotificationStateResponse:
     """Bootstrap live turns, then page only durable owner changes."""
     response.headers["Cache-Control"] = "no-store"
@@ -229,7 +223,7 @@ async def list_agent_conversations(
     limit: int = Query(50, ge=1, le=200),
     cursor: str | None = Query(None, min_length=1, max_length=2048),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _CatalogStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentConversationListResponse:
     """Search owned conversation titles and repositories across all history."""
     require_single_project_filter(repo, temporary, project_id)
@@ -268,7 +262,7 @@ async def list_agent_projects(
     response: Response,
     archived: bool = Query(False),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _CatalogStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentProjectListResponse:
     """Summarize the caller's projects for the sidebar's task tree."""
     response.headers["Cache-Control"] = "no-store"

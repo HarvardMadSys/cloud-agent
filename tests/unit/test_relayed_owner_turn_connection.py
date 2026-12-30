@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from tests.support.owners import CONNECTION_ID, TEST_PROVIDER_KEY, connection_row
+from tests.support.storage import partial_storage
 
 from cloud_agent.application import model_sign_in_secret as secret
 from cloud_agent.application.model_connections import (
@@ -100,7 +101,7 @@ _FENCE = {"job_id": "ajob_1", "attempt_id": 7, "lease_generation": 1}
 
 
 async def test_the_claim_is_relayed_and_holds_no_key(provider_secret) -> None:
-    access = await access_for_job(_Connections(), _job())
+    access = await access_for_job(partial_storage(model_connections=_Connections()), _job())
     assert access is not None and access.relayed
     assert access.api_key == ""
     assert access.source == f"{CONNECTION_ID}@1"
@@ -110,7 +111,7 @@ async def test_the_claim_is_relayed_and_holds_no_key(provider_secret) -> None:
 
 
 async def test_without_a_secret_the_claim_is_what_it_was() -> None:
-    access = await access_for_job(_Connections(), _job())
+    access = await access_for_job(partial_storage(model_connections=_Connections()), _job())
     assert access is not None and not access.relayed
     assert access.api_key == TEST_PROVIDER_KEY
     assert "inference_relayed" not in access.launch_fields()
@@ -118,7 +119,7 @@ async def test_without_a_secret_the_claim_is_what_it_was() -> None:
 
 async def test_a_connection_to_any_other_provider_is_untouched(provider_secret) -> None:
     connections = _Connections(base_url="https://other.example/v1")
-    access = await access_for_job(connections, _job())
+    access = await access_for_job(partial_storage(model_connections=connections), _job())
     assert access is not None and not access.relayed
     assert access.api_key == TEST_PROVIDER_KEY
 

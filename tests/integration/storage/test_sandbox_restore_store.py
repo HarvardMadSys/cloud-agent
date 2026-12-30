@@ -41,14 +41,14 @@ from cloud_agent.domain.sandbox_group import (
     SandboxRestoreRow,
     ThreadSandboxRow,
 )
-from cloud_agent.ports.session_fork import ForkRefused
+from cloud_agent.domain.session_fork import ForkRefused
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.sandbox_restore import (
     INVALID_REPORTS_OF_ONE_HOST,

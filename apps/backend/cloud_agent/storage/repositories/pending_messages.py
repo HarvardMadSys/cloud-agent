@@ -13,7 +13,7 @@ from typing import Any, override
 
 import asyncpg
 
-from cloud_agent.attachments.models import AttachmentError
+from cloud_agent.domain.attachments import AttachmentError
 from cloud_agent.domain.conversation_refusals import (
     AttachmentsUnavailable,
     ClientRequestConflict,

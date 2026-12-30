@@ -27,7 +27,7 @@ if TYPE_CHECKING:
         SandboxCheckpointStore,
     )
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
-    from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+    from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_shared.sandbox_incidents import UnarchivedKind
     from cloud_agent_shared.sandbox_restore import SandboxCheckpointMember
 

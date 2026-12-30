@@ -1203,6 +1203,13 @@ run in Admin read the new tables. For a turn from before the update they stay em
 until the worker has come to it, and so they do for one that runs during the update
 until it has ended.
 
+`0205_record_notes_index` indexes the notes in `agent_records`, which a page of a
+conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`:
+records go on being written, and the build waits for the transactions already
+running to finish. When it is interrupted, apply the revision again, which drops the
+invalid index and builds it anew. The control plane being replaced serves on it, and
+the downgrade drops the index.
+
 ### Hosts report whether their loops work
 
 `0197_host_loops` adds the column `agent_runner_hosts.host_loops`, empty at first.
@@ -1282,6 +1289,15 @@ each build waits for the transactions already running to finish. The two on
 interrupted, apply it again, which drops an invalid index and builds it anew. The
 control plane being replaced serves on this revision, and the downgrade drops the
 three.
+
+### Two account commands have new names
+
+`python -m cloud_agent.accounts.bootstrap_admin` is now
+`python -m cloud_agent.deployment.bootstrap_admin`, and
+`python -m cloud_agent.accounts.import_accounts` is now
+`python -m cloud_agent.deployment.import_accounts`. The old names are gone. The
+arguments, the output and what each writes are the same. No deployment script of
+this repository runs either; change the name in your own scripts.
 
 ### Records stored by earlier builds
 

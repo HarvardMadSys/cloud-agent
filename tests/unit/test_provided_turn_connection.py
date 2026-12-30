@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from tests.support.owners import CONNECTION_ID, connection_row
+from tests.support.storage import partial_storage
 
 from cloud_agent.application.job_admission import require_connection_source
 from cloud_agent.application.model_connections import (
@@ -83,14 +84,14 @@ async def _resolve(connections, **changes: Any):
         "model": "model-1",
         **changes,
     }
-    return await resolve_turn_connection(connections, **turn)
+    return await resolve_turn_connection(partial_storage(model_connections=connections), **turn)
 
 
 async def test_any_admitted_owner_runs_on_it() -> None:
     """Admission admits a listed model with no limit of its own, for every owner."""
     for user_id in ("owner", "somebody-else"):
         await require_connection_source(
-            _connections(),
+            partial_storage(model_connections=_connections()),
             user_id=user_id,
             connection_id=PROVIDED,
             runtime="codex",
@@ -123,7 +124,7 @@ async def test_the_master_switch_stops_provided_models_too(monkeypatch) -> None:
     monkeypatch.setenv("AGENT_MODEL_CONNECTIONS_ENABLED", "0")
     with pytest.raises(Refused) as refused:
         await require_connection_source(
-            _connections(),
+            partial_storage(model_connections=_connections()),
             user_id="owner",
             connection_id=PROVIDED,
             runtime="codex",
@@ -151,9 +152,13 @@ def _job(**changes: Any) -> dict[str, Any]:
 async def test_a_translated_member_gets_its_own_token_without_the_owner_key_configured() -> None:
     row = _row()
     row["model_checks"]["model-1"]["protocols"] = {"chat_completions": {"status": "supported"}}
-    access = await access_for_job(_connections(row), _job(runtime="codex"))
+    access = await access_for_job(
+        partial_storage(model_connections=_connections(row)), _job(runtime="codex")
+    )
     assert access is not None and access.plan.translated and len(access.local_token) == 64
-    sibling = await access_for_job(_connections(row), _job(runtime="codex"), member="athr_2")
+    sibling = await access_for_job(
+        partial_storage(model_connections=_connections(row)), _job(runtime="codex"), member="athr_2"
+    )
     assert sibling is not None and sibling.local_token != access.local_token
 
 
@@ -192,7 +197,9 @@ async def test_an_agent_that_works_by_it_is_told_the_listed_context_size_of_its_
 
 async def test_what_a_fork_sends_a_host_never_names_the_context_size() -> None:
     """A Fork has no claim that says whether its host reads the field."""
-    access = await access_for_job(_connections(), _job(runtime="pi"))
+    access = await access_for_job(
+        partial_storage(model_connections=_connections()), _job(runtime="pi")
+    )
     assert "inference_context_length" not in access.launch_fields()
 
 
@@ -274,7 +281,7 @@ async def test_nothing_falls_back_between_the_two_kinds() -> None:
 
     with pytest.raises(ModelConnectionUnusable) as refused:
         await resolve_turn_connection(
-            _OwnerOnly(),
+            partial_storage(model_connections=_OwnerOnly()),
             user_id="owner",
             connection_id=CONNECTION_ID,
             runtime="codex",

@@ -129,7 +129,7 @@ the owner can read. When the account store cannot answer, none of them goes
 ahead: the goal and the message wait for the next check, and the claim returns
 to the queue without spending an attempt.
 
-Code: [`accounts/agent_access.py`](../../apps/backend/cloud_agent/accounts/agent_access.py),
+Code: [`domain/agent_access.py`](../../apps/backend/cloud_agent/domain/agent_access.py),
 [`accounts/directory.py`](../../apps/backend/cloud_agent/accounts/directory.py),
 [`api/deps.py`](../../apps/backend/cloud_agent/api/deps.py) and
 [`api/session.py`](../../apps/backend/cloud_agent/api/session.py).
@@ -314,10 +314,10 @@ same from the command line. The password is read from standard input or a
 prompt, never from the arguments:
 
 ```bash
-python -m cloud_agent.accounts.bootstrap_admin --create-login-name ops < password.txt
-python -m cloud_agent.accounts.bootstrap_admin --create-email a@lab.edu --member
-python -m cloud_agent.accounts.bootstrap_admin --find-email admin@example.org
-python -m cloud_agent.accounts.bootstrap_admin --account-id <id> --approve
+python -m cloud_agent.deployment.bootstrap_admin --create-login-name ops < password.txt
+python -m cloud_agent.deployment.bootstrap_admin --create-email a@lab.edu --member
+python -m cloud_agent.deployment.bootstrap_admin --find-email admin@example.org
+python -m cloud_agent.deployment.bootstrap_admin --account-id <id> --approve
 ```
 
 `--create-*` makes a verified, approved account, which is an administrator
@@ -363,8 +363,8 @@ The file holds password hashes: keep it readable by its owner only, copy it
 over SSH, and delete it after the import. Then, on the control plane:
 
 ```bash
-python -m cloud_agent.accounts.import_accounts users.jsonl          # dry run
-python -m cloud_agent.accounts.import_accounts users.jsonl --apply
+python -m cloud_agent.deployment.import_accounts users.jsonl          # dry run
+python -m cloud_agent.deployment.import_accounts users.jsonl --apply
 ```
 
 Without `--apply` nothing is written. Both report how many accounts are (or
@@ -732,8 +732,9 @@ repeating a password or token.
 | `GET /v1/admin/accounts/listed-administrators` | The accounts at an address of `accounts.admin_emails` that are no administrators yet, and `without_account`, how many of its addresses no account has |
 | `GET /v1/admin/accounts/{id}` | One account as the list shows it, for its page; 404 `not_found` for an id no account has |
 | `PATCH /v1/admin/accounts/{id}` | `approve`, `reject`, `revoke`, `suspend`, `restore`, `grant_admin`, `revoke_admin`, `delete` (**Close account** in the console) or `resume` (**Reopen account**), at `expected_version`. Approval and rejection are mailed |
-| `PATCH /v1/admin/accounts/{id}/running-turns` | The account's own [limit on running turns](operations.md#running-turns-per-user), at `expected_version`: `{mode: "default"}` follows the setting, `{mode: "unlimited"}` sets no limit, and `{mode: "limited", limit}` sets a number. Each account read answers it as `running_turns`, with the setting as `default_limit` (`null` for no limit) |
-| `PATCH /v1/admin/accounts/{id}/notes`, `GET /{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | The note (never shown to the account) and the suspension message (shown at sign-in), sign-in history, erasure, and the teams a closed account owns |
+| `PATCH /v1/admin/accounts/{id}/values` | What administrators set for one account, saved together or not at all at `expected_version`. `running_turns` is its own [limit on running turns](operations.md#running-turns-per-user): `{mode: "default"}` follows the setting, `{mode: "unlimited"}` sets no limit, and `{mode: "limited", limit}` sets a number. Each account read answers it with the setting as `default_limit` (`null` for no limit). `admin_note` is never shown to the account; `suspension_message` is shown at sign-in. A value left out stays as it is. `null` clears a value, and so does an empty text; without its own limit the account follows the setting. A value that is as it was is not recorded, and where nothing differs the version stays. An erased account takes none (409). `note`, of at most 300 characters, says why in the audit log |
+| `PATCH /v1/admin/accounts/{id}/running-turns`, `PATCH /{id}/notes` | The same for the limit alone (`{mode, limit?}`) and for the two texts, without `note` |
+| `GET /v1/admin/accounts/{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | Sign-in history, erasure, and the teams a closed account owns |
 | `GET /v1/admin/accounts/{id}/impact`, `GET /v1/admin/accounts/provider-links?issuer=` | What withdrawing access, suspending, closing or erasing the account would reach, counted now ([below](#what-an-action-reaches)); the accounts linked at an issuer, which the review of an Issuer change counts. Both only read |
 | `GET /v1/admin/accounts/{id}/credentials` | [What the account has connected](#what-an-account-has-connected), read-only and without any secret; 404 `not_found` for an id no account has |
 | `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}` | The signup domain list |

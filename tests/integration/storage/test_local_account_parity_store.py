@@ -1305,7 +1305,7 @@ async def test_concurrent_senders_claim_a_broadcast_once_and_a_stale_claim_resum
 
 
 async def test_the_operator_creates_a_verified_administrator_without_mail(storage):
-    from cloud_agent.accounts.bootstrap_admin import BootstrapRefused, create_account
+    from cloud_agent.deployment.bootstrap_admin import BootstrapRefused, create_account
 
     account_id = await create_account(
         storage.local_accounts, email=None, login_name="Ops", password=PASSWORD, admin=True

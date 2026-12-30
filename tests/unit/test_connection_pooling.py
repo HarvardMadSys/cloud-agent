@@ -28,7 +28,7 @@ from tests.support.owners import use_session_secret
 
 from cloud_agent.app import lifespan
 from cloud_agent.application.chat_workspace import registered_host
-from cloud_agent.ports.sandbox import TerminalControlRoute
+from cloud_agent.domain.sandbox_group import TerminalControlRoute
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.source_control.github_app import AppConfig, GitHubAppCredentials
 from cloud_agent_shared.contract.manager_files import OPEN_PATH, WorkspacePathRequest

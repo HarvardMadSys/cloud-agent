@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.turn_endings import Tries, fails_instead
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.manager_members import SETTLE
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 
 if TYPE_CHECKING:
@@ -90,3 +91,21 @@ def tries_of(job: ClaimedJob) -> Tries:
 def decide_retries(control: Mock, job: ClaimedJob) -> None:
     """Have the stand-in ``control`` decide by the real rules whether ``job`` is tried again."""
     control.start_failed.side_effect = lambda reason: not fails_instead(reason, tries_of(job))
+
+
+def settlements(supervisor: Mock) -> list[Any]:
+    """The settlements among the steps that a turn sent to its stand-in sandbox manager."""
+    return [step for step in supervisor.send_step.call_args_list if step.args[0] is SETTLE]
+
+
+def lose_first_settlement(supervisor: Mock, lost: Exception, answer: dict[str, Any]) -> None:
+    """Fail the first settlement with ``lost`` and answer the next; other steps succeed."""
+    answers = iter([lost, answer])
+
+    def send_step(call: object, *_asked: object) -> dict[str, Any]:
+        given = next(answers) if call is SETTLE else {}
+        if isinstance(given, Exception):
+            raise given
+        return given
+
+    supervisor.send_step.side_effect = send_step

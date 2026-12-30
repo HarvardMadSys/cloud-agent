@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
 
-from cloud_agent.goals.controller import run_goal_wakeups
+from cloud_agent.application.goals.controller import run_goal_wakeups
 
 if TYPE_CHECKING:
     from tests.integration.servers.test_pending_message_queue import Api

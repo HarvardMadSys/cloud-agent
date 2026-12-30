@@ -6,6 +6,7 @@ spelling out literals.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, TypedDict
 
@@ -219,3 +220,40 @@ class ThreadSandboxRow(TypedDict):
     start_seq: int
     restore_attempts: int
     restore: SandboxRestoreRow | None
+
+
+@dataclass(frozen=True, slots=True)
+class LostRestorePoint:
+    """The checkpoint a lost sandbox would be restored from, as its receipt records it."""
+
+    checkpoint_id: str
+    object_key: str
+    version_id: str
+    size_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
+class TerminalControlRoute:
+    """What an attached terminal's input, resize or kill needs, read at once.
+
+    The answers of three reads for the job's owner: the job itself,
+    ``Storage.sandbox.thread_workspace_ready``, and the host
+    ``host_for_job`` names. Every other workspace request takes its group's
+    state and host from here too, before it reaches the host.
+    """
+
+    thread_id: str | None
+    #: Whether the chat's group lets its owner change the workspace now.
+    workspace_ready: bool
+    #: A settled turn's terminals still wait for the manager to resume them.
+    terminal_resume_pending: bool
+    #: The state of the chat's group; ``None`` when the chat has none.
+    group_state: str | None
+    #: Whether the group's host was removed from the pool.
+    host_revoked: bool
+    #: ``host`` and ``sandbox_manager_url``, as ``host_for_job`` returns them,
+    #: or ``None`` when the job names no host.
+    host: dict[str, Any] | None
+    #: Whether the chat runs a team's environment whose owner is no longer the
+    #: member who bound it: they left, or left and rejoined, or the team is gone.
+    team_access_revoked: bool = False

@@ -267,7 +267,7 @@ async def require_entitled_repository(
     access = await chat_repository_access(
         claim,
         claim["user_id"],
-        source_control=store.source_control,
+        store=store,
         app_credentials=app_credentials,
     )
     if isinstance(access, Unknown):
