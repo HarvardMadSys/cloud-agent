@@ -272,14 +272,14 @@ msgstr ""
 #: ../developer/upgrade-notes.md:136
 msgid ""
 "Mail sent through SMTP shows the code from this release on. Mail sent "
-"through Tencent SES shows it once **Admin → Settings → Accounts** names a"
-" verification template with the code, approved with `{{code}}` beside "
-"`{{link}}` and `{{site_name}}`; until then it carries its link alone, and"
-" the account pages ask for no code."
+"through Tencent SES shows it once **Admin → Settings → Email and SMS** "
+"names a verification template with the code, approved with `{{code}}` "
+"beside `{{link}}` and `{{site_name}}`; until then it carries its link "
+"alone, and the account pages ask for no code."
 msgstr ""
 "通过 SMTP 发送的邮件从这个版本起显示验证码。通过 Tencent SES 发送的邮件，要等 **Admin → Settings → "
-"Accounts** 指定一个带验证码的验证模板后才显示；该模板须经审核，除 `{{link}}` 和 `{{site_name}}` 外还含 "
-"`{{code}}`。在此之前，邮件只带链接，账号页面也不要求输入验证码。"
+"Email and SMS** 指定一个带验证码的验证模板后才显示；该模板须经审核，除 `{{link}}` 和 `{{site_name}}` "
+"外还含 `{{code}}`。在此之前，邮件只带链接，账号页面也不要求输入验证码。"
 
 #: ../developer/upgrade-notes.md:142
 msgid "Notes kept in sandboxes become repository memories"
@@ -385,13 +385,13 @@ msgid ""
 "user)). An upgraded deployment follows the new defaults unless its saved "
 "settings already hold a value: one that first started on a release with "
 "these settings saved `0`, no limit, and keeps it. Check both under "
-"**Admin → Settings → Operations**."
+"**Admin → Settings → Tasks**."
 msgstr ""
 "现在一个用户默认最多可以同时运行 `4` 个轮次，另有 `20` "
 "个轮次排队等待；此前默认不限制（[每个用户同时运行的轮次数](operations.md#running-turns-per-"
 "user)、[每个用户排队的轮次数](operations.md#queued-turns-per-"
 "user)）。升级后的部署会采用新的默认值，除非已保存的设置中有这两项的值：如果部署首次启动时的版本已经包含这两项设置，它保存的是 "
-"`0`（不限制），并会继续使用该值。请在 **Admin → Settings → Operations** 下检查这两项。"
+"`0`（不限制），并会继续使用该值。请在 **Admin → Settings → Tasks** 下检查这两项。"
 
 #: ../developer/upgrade-notes.md:201
 msgid "Running turns are indexed by user"
@@ -583,15 +583,15 @@ msgstr ""
 " `CHECK` "
 "时，会在持有账号表锁的情况下读一遍该表。这个修订最多等待该锁五秒，拿不到就不做任何改动并失败；重新应用即可。被替换的控制平面既不写也不读这一列，因此在被替换之前，它可以继续在这个修订上提供服务。降级会删除这一列及其计数。"
 
-#: ../developer/upgrade-notes.md:289
+#: ../developer/upgrade-notes.md:304
 msgid ""
 "From this release a code also never verifies an address listed in **Admin"
-" → Settings → Accounts** as an administrator's, since proving it makes "
-"the account an administrator, nor an address on a sign-up domain the "
+" → Settings → Sign-in** as an administrator's, since proving it makes the"
+" account an administrator, nor an address on a sign-up domain the "
 "approval policy lists, since proving it approves the account; "
 "verification mail to such an address shows its link alone."
 msgstr ""
-"从这个版本起，验证码也永远不能验证在 **Admin → Settings → Accounts** "
+"从这个版本起，验证码也永远不能验证在 **Admin → Settings → Sign-in** "
 "中列为管理员的地址，因为证明这个地址会让账号成为管理员；也不能验证审批策略所列注册域名下的地址，因为证明这个地址就会批准该账号；发往这类地址的验证邮件只带链接。"
 
 #: ../developer/upgrade-notes.md:295
@@ -624,32 +624,46 @@ msgstr ""
 msgid "Settings have shorter names"
 msgstr "设置的名称更短了"
 
-#: ../developer/upgrade-notes.md:310
+#: ../developer/upgrade-notes.md:325
 msgid ""
 "Most settings in Admin → Settings have a shorter name, and a unit is "
 "written beside the value instead of in the name: **Session lifetime "
-"(days)** is now **Sign in again after**, with `30 days`. Search settings "
-"still finds each one by the name it had before. Keys, values, environment"
-" variables and the admin API's routes are the same."
+"(days)** is now **Sign in again after**, with `30 days`. **Find a "
+"setting** still finds each one by the name it had before. Keys, values, "
+"environment variables and the admin API's routes are the same."
 msgstr ""
 "Admin → Settings 中的大多数设置有了更短的名称，单位写在值旁边，不再写在名称里：**Session lifetime "
-"(days)** 现在是 **Sign in again after**，值为 `30 "
-"days`。用以前的名称搜索，仍能找到每个设置。键、值、环境变量和管理 API 的路由都没有变。"
+"(days)** 现在是 **Sign in again after**，值为 `30 days`。用以前的名称在 **Find a "
+"setting** 中搜索，仍能找到每个设置。键、值、环境变量和管理 API 的路由都没有变。"
+
+#: ../developer/upgrade-notes.md:331
+msgid "Settings have a page for each subject"
+msgstr "每个主题的设置有自己的页面"
+
+#: ../developer/upgrade-notes.md:333
+msgid ""
+"The tabs of Admin → Settings are now eleven pages, such as "
+"`/admin/settings/sign-in`, and a setting may be on another one than "
+"before. An address with `?tab=` opens the page that took the tab's place,"
+" and a link to a setting still opens that setting."
+msgstr ""
+"Admin → Settings 的标签页现在是十一个页面，例如 `/admin/settings/sign-"
+"in`，某个设置可能不在原来的位置。带 `?tab=` 的地址会打开取代该标签页的页面，指向某个设置的链接仍会打开这个设置。"
 
 #: ../developer/upgrade-notes.md:308
 msgid "Mail settings take only the values they list"
 msgstr "邮件设置只接受列出的值"
 
-#: ../developer/upgrade-notes.md:318
+#: ../developer/upgrade-notes.md:340
 msgid ""
-"**Send email with** and **SMTP security** in **Admin → Settings → "
-"Accounts** no longer take any text. A wrong value saved earlier stays, "
-"and keeps account mail off as before, until a listed one replaces it. A "
+"**Send email with** and **SMTP security** in **Admin → Settings → Email "
+"and SMS** no longer take any text. A wrong value saved earlier stays, and"
+" keeps account mail off as before, until a listed one replaces it. A "
 "value that differs from a listed one only in case or surrounding space "
 "now stands for it: a provider saved as `SMTP`, which kept account mail "
 "off, sends mail after the upgrade."
 msgstr ""
-"**Admin → Settings → Accounts** 中的 **Send email with** 和 **SMTP "
+"**Admin → Settings → Email and SMS** 中的 **Send email with** 和 **SMTP "
 "security** "
 "不再接受任意文本。以前保存的错误值会保留，并且和以前一样不发送账户邮件，直到换成列出的值为止。只在大小写或首尾空格上与列出的值不同的值，现在视为那个值：保存为"
 " `SMTP` 的邮件服务商以前会使账户邮件无法发送，升级后会发送邮件。"
@@ -2353,6 +2367,10 @@ msgstr "控制平面会在轮次运行时写入这两张表，同时照常存储
 msgid "The measurements in a run's details, the time its tools took, and the resources of a run in Admin read the new tables. For a turn from before the update they stay empty until the worker has come to it, and so they do for one that runs during the update until it has ended."
 msgstr "运行详情中的测量数据、工具用时以及 Admin 中一次运行的资源都读取新表。对于更新之前的轮次，在后台任务处理到它之前这些数据是空的；更新期间正在运行的轮次，则要等它结束之后才有。"
 
+#: ../developer/upgrade-notes.md
+msgid "`0205_record_notes_index` indexes the notes in `agent_records`, which a page of a conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`: records go on being written, and the build waits for the transactions already running to finish. When it is interrupted, apply the revision again, which drops the invalid index and builds it anew. The control plane being replaced serves on it, and the downgrade drops the index."
+msgstr "`0205_record_notes_index` 为 `agent_records` 中的 note 建立索引，对话页面按 span 查找它们。它不修改任何行。索引以 `CONCURRENTLY` 方式建立：记录可以继续写入，建立过程会等待已在运行的事务结束。如果中途被打断，请重新应用该修订：它会删除无效的索引并重新建立。被替换的控制平面可以在此修订上运行，降级会删除该索引。"
+
 #: ../developer/upgrade-notes.md:1118
 msgid "Hosts report whether their loops work"
 msgstr "主机上报各循环是否正常"
@@ -2408,10 +2426,6 @@ msgid ""
 msgstr ""
 "`0200_settled_outcome` 新增 `agent_jobs.settled_outcome`。如果主机在结算和 `finish` "
 "之间失联，这一轮会按这一列保存的主机决定结束；以前它会失败。数据库中已有的行，这一列都为空。主机和控制平面可以按任意顺序更新。上一个版本的主机不发送结果，上一个版本的控制平面不读取结果，所以只要其中一方是旧版本，这样的轮次仍会像以前一样失败。这个修订只改动系统目录，等待该表的锁最多五秒。即将被替换的控制平面可以在它上面继续提供服务。降级会删除这一列。"
-
-#: ../developer/upgrade-notes.md
-msgid "`0205_record_notes_index` indexes the notes in `agent_records`, which a page of a conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`: records go on being written, and the build waits for the transactions already running to finish. When it is interrupted, apply the revision again, which drops the invalid index and builds it anew. The control plane being replaced serves on it, and the downgrade drops the index."
-msgstr "`0205_record_notes_index` 为 `agent_records` 中的 note 建立索引，对话页面按 span 查找它们。它不修改任何行。索引以 `CONCURRENTLY` 方式建立：记录可以继续写入，建立过程会等待已在运行的事务结束。如果中途被打断，请重新应用该修订：它会删除无效的索引并重新建立。被替换的控制平面可以在此修订上运行，降级会删除该索引。"
 
 #: ../developer/upgrade-notes.md
 msgid "Token counts and times come from the trajectories"

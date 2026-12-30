@@ -8,11 +8,13 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 
 import { primaryClass } from '../hosts/compute-ui';
+import { SSH_KEY_SECTION } from '../hosts/ComputeCredentials';
 import SshKeyFacts from '../hosts/SshKeyFacts';
 import SshKeyName from '../hosts/SshKeyName';
 import type { ReviewOutcome } from './ReviewChangesDialog';
 import { OpenReview, useReview } from './ReviewedEditing';
 import { FieldRow } from './settingRows';
+import { useAddressedControl } from './useAddressedControl';
 
 /**
  * The one saved SSH key new servers sign in with. A new cloud node is given its public half; an
@@ -34,6 +36,7 @@ export default function SshKeySetting({
   useEffect(() => setDraft(current ?? ''), [current]);
   const chosen = keys.find((key) => key.id === draft);
   const review = useReview<string>();
+  useAddressedControl(SSH_KEY_SECTION, { ready: true });
   const changed = draft !== '' && draft !== (current ?? '');
   const nameOf = (id: string | null) =>
     id ? (keys.find((key) => key.id === id)?.name ?? 'A key that is no longer saved') : 'None';

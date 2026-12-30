@@ -134,7 +134,7 @@ replacement does. The downgrade drops both columns: a code already mailed
 stops working, and its link keeps working.
 
 Mail sent through SMTP shows the code from this release on. Mail sent through
-Tencent SES shows it once **Admin → Settings → Accounts** names a verification
+Tencent SES shows it once **Admin → Settings → Email and SMS** names a verification
 template with the code, approved with `{{code}}` beside `{{link}}` and
 `{{site_name}}`; until then it carries its link alone, and the account pages
 ask for no code.
@@ -196,7 +196,7 @@ default was no limit ([Running turns per user](operations.md#running-turns-per-u
 [Queued turns per user](operations.md#queued-turns-per-user)). An upgraded
 deployment follows the new defaults unless its saved settings already hold a
 value: one that first started on a release with these settings saved `0`, no
-limit, and keeps it. Check both under **Admin → Settings → Operations**.
+limit, and keeps it. Check both under **Admin → Settings → Tasks**.
 
 ### Running turns are indexed by user
 
@@ -302,7 +302,7 @@ column, so it serves on this revision until its replacement does. The
 downgrade drops the column and its count.
 
 From this release a code also never verifies an address listed in
-**Admin → Settings → Accounts** as an administrator's, since proving it makes
+**Admin → Settings → Sign-in** as an administrator's, since proving it makes
 the account an administrator, nor an address on a sign-up domain the approval
 policy lists, since proving it approves the account; verification
 mail to such an address shows its link alone.
@@ -324,13 +324,20 @@ hostname.
 
 Most settings in Admin → Settings have a shorter name, and a unit is written
 beside the value instead of in the name: **Session lifetime (days)** is now
-**Sign in again after**, with `30 days`. Search settings still finds each one by
+**Sign in again after**, with `30 days`. **Find a setting** still finds each one by
 the name it had before. Keys, values, environment variables and the admin API's
 routes are the same.
 
+### Settings have a page for each subject
+
+The tabs of Admin → Settings are now eleven pages, such as
+`/admin/settings/sign-in`, and a setting may be on another one than before. An
+address with `?tab=` opens the page that took the tab's place, and a link to a
+setting still opens that setting.
+
 ### Mail settings take only the values they list
 
-**Send email with** and **SMTP security** in **Admin → Settings → Accounts** no
+**Send email with** and **SMTP security** in **Admin → Settings → Email and SMS** no
 longer take any text. A wrong value saved earlier stays, and keeps account mail
 off as before, until a listed one replaces it. A value that differs from a
 listed one only in case or surrounding space now stands for it: a provider saved

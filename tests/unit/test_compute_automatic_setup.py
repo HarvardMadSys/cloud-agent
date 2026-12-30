@@ -405,7 +405,7 @@ async def test_setup_signs_in_with_the_one_key_and_asks_for_it_when_none_is_name
     with pytest.raises(ComputeRefusal) as refused:
         await harness.commands().create_automatic_setup(request(), **BY_ADMIN)
     assert refused.value.code == "ssh_connection_required"
-    assert "Settings → Compute" in str(refused.value)
+    assert "Settings → Servers" in str(refused.value)
     assert harness.repository.profiles == {}
 
 

@@ -33,13 +33,13 @@ export function initialCredential(provider: ComputeProvider | undefined): Creden
   return { name: '', values: initialFields(provider?.connection_fields ?? []), secret: '' };
 }
 
-/** Settings' Compute tab. */
-export const CREDENTIALS_SETUP = '/admin/settings?tab=compute';
-/** The pool that adds and removes servers by itself, in the Compute tab. */
-export const AUTOSCALING_SETTINGS = `${CREDENTIALS_SETUP}#compute-setting-autoscaling`;
+/** The settings of the servers. */
+export const CREDENTIALS_SETUP = '/admin/settings/servers';
+/** The settings of the pool that adds and removes servers by itself. */
+export const AUTOSCALING_SETTINGS = '/admin/settings/auto-scaling';
 /** The one SSH key every server and Server setup's machine sign in with. */
 export const SSH_KEY_SECTION = 'compute-setting-ssh-key';
-/** A provider's saved defaults in the Compute tab, such as CloudLab's. */
+/** A provider's saved defaults there, such as CloudLab's. */
 export function providerSettingsSection(providerId: string): string {
   return `compute-setting-${providerId}`;
 }

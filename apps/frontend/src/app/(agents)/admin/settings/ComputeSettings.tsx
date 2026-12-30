@@ -16,11 +16,14 @@ import { computeConnections, computeProviders, computeServers } from '../reads/s
 import CloudLabAutoscaling from '../hosts/CloudLabAutoscaling';
 import { accessDenied } from '../shared';
 import { EMPTY_VALUE, Notice } from '../console';
+import { useKeepsWayBack } from '../servers/add/fromAddServer';
 import ChameleonSettings from './ChameleonSettings';
 import CloudLabSettings from './CloudLabSettings';
 import { CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from './servers/addresses';
 import { SETTING_GROUP, SETTING_LABEL, SETTING_ROW } from './settingRows';
+import type { Addressed } from './settingsInForms';
 import SshKeySetting from './SshKeySetting';
+import { AddressedSetting } from './useAddressedControl';
 import { useVisited } from './useVisited';
 import { SSH_KEY_SECTION } from '../hosts/ComputeCredentials';
 
@@ -89,12 +92,17 @@ function PageRow({
   /** Nothing until it is read. */
   children: ReactNode;
 }) {
+  const keepWayBack = useKeepsWayBack();
   return (
     <div id={id} className={`${SETTING_ROW} scroll-mt-6`}>
       <span className={SETTING_LABEL}>{label}</span>
       <div className="flex min-h-8 items-center justify-between gap-4 text-sm leading-6">
         <span className="min-w-0 break-words text-foreground">{children}</span>
-        <Link href={href} aria-label={`Manage ${label}`} className={buttonClass('secondary', 'sm')}>
+        <Link
+          href={keepWayBack(href)}
+          aria-label={`Manage ${label}`}
+          className={buttonClass('secondary', 'sm')}
+        >
           Manage
         </Link>
       </div>
@@ -127,7 +135,7 @@ function NewServers({ catalog, connections }: Pick<ServerSetupData, 'catalog' | 
   );
 }
 
-/** One section of the tab. Links land on its frame. */
+/** One section. Links land on its frame. */
 function ComputeSection({
   id,
   title,
@@ -156,18 +164,23 @@ function ComputeSection({
   );
 }
 
-/** What new servers get, and the pool that adds them. Admin → Servers adds a server from it. */
+/**
+ * What today's forms save of the servers and of their auto-scaling, each with an Edit of its own,
+ * until the subjects hold it in rows. Mounted for both, so that a move between the subjects keeps
+ * what is being edited.
+ */
 export default function ComputeSettings({
-  selected,
-  hosted,
+  subject,
+  addressed = null,
   onAccessDenied,
 }: {
-  selected: boolean;
-  /** The application settings this tab hosts. */
-  hosted: ReactNode;
+  /** The subject on screen, or null for another one. */
+  subject: 'servers' | 'auto-scaling' | null;
+  /** The setting that a link led to, which one of the forms may have. */
+  addressed?: Addressed | null;
   onAccessDenied: (cause: unknown) => void;
 }) {
-  const visited = useVisited(selected);
+  const visited = useVisited(subject !== null);
   const { catalog, connections, activeHost, error, reload } = useServerSetupData(
     visited,
     onAccessDenied,
@@ -176,17 +189,18 @@ export default function ComputeSettings({
   // A link from Admin → Servers names a section; it is drawn only once read.
   const loaded = catalog !== null;
   useEffect(() => {
-    if (!loaded || !selected) return;
+    if (!loaded || !subject) return;
     const id = window.location.hash.slice(1);
     if (id) document.getElementById(id)?.scrollIntoView?.({ block: 'start' });
-  }, [loaded, selected]);
+  }, [loaded, subject]);
+  if (!visited) return null;
   return (
-    <>
-      {visited && (
-        <>
-          <Notice error className="my-3">
-            {error}
-          </Notice>
+    <AddressedSetting.Provider value={subject && addressed}>
+      <div hidden={subject === null} className={SETTING_GROUP}>
+        <Notice error className="my-3">
+          {error}
+        </Notice>
+        <div hidden={subject !== 'servers'}>
           <ComputeSection
             id={SSH_KEY_SECTION}
             title="SSH key"
@@ -213,7 +227,9 @@ export default function ComputeSettings({
                 ?.fields.find((field) => field.key === 'duration')?.max
             }
           />
-          {catalog && (
+        </div>
+        <div hidden={subject !== 'auto-scaling'}>
+          {catalog ? (
             <ComputeSection id="compute-setting-autoscaling" label="Auto-scaling">
               <CloudLabAutoscaling
                 catalog={catalog}
@@ -221,10 +237,11 @@ export default function ComputeSettings({
                 activeHost={activeHost}
               />
             </ComputeSection>
+          ) : (
+            <LoadingLine>Loading auto-scaling…</LoadingLine>
           )}
-        </>
-      )}
-      {hosted}
-    </>
+        </div>
+      </div>
+    </AddressedSetting.Provider>
   );
 }

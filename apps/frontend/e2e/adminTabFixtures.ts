@@ -207,7 +207,8 @@ const ANSWERS: Record<string, unknown> = {
   '/admin/agent/database/tables': answerTo('tables', 'many'),
   '/admin/agent/database-tools': answerTo('pgAdmin', 'many'),
   '/admin/agent/database-backup': answerTo('backup', 'many'),
-  '/admin/agent/sandbox-archive-settings': null,
+  '/admin/agent/configuration': answerTo('configuration', 'many'),
+  '/admin/agent/configuration/history': answerTo('recentSaves', 'many'),
   '/admin/agent/audit-log': {
     entries: [auditEntry],
     next_before: null,
@@ -323,7 +324,7 @@ export const ADMIN_TABS = [
     name: 'Settings',
     path: '/admin/settings',
     heading: 'Settings',
-    answered: 'Appearance setting 0',
+    answered: 'Settings',
   },
 ] as const;
 

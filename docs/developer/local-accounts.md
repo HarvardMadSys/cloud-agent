@@ -301,7 +301,7 @@ accounts.
 | `AGENT_WEB_BASE_URL` | Seeds the **Web address** setting (Admin → Settings → General), which first-run setup also asks for. It is the only base for emailed links; a request's `Host` is never used. |
 | `AGENT_PUBLIC_API_URL` | Seeds the **API address** setting, beside it: this API's public address, which OAuth callbacks name. |
 
-Everything else is under **Admin → Settings → Accounts**, imported once from
+Everything else is under **Sign-in** and **Email and SMS** in **Admin → Settings**, imported once from
 its variable ([ENVIRONMENT.md](../../ENVIRONMENT.md)): public sign-up and
 email verification, the approval policy (`manual`, or `domains` with the
 signup domain list), administrator notices and email addresses, the Terms of
@@ -316,7 +316,7 @@ The web server must reach the same control plane (`AGENT_CONTROL_PLANE_URL`);
 it reads `GET /v1/auth/config` and `GET /v1/auth/options` to learn what its
 sign-in pages offer, and `GET /v1/session/me` to render a page for the reader
 who asked for it. Hosts need nothing for accounts beyond their
-control-plane, MCP and model-relay tunnels. In **Admin → Settings → Compute →
+control-plane, MCP and model-relay tunnels. In **Admin → Settings → Servers →
 Server setup**, administrators select only the control-plane machine.
 
 ### The first administrator
@@ -473,7 +473,7 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   again, and retries. Until it has an email or phone, the account is known by
   its id, in Admin and where deleting it asks for its identifier.
 
-Configure it under **Admin → Settings → Accounts → Sign-in provider**: the name
+Configure it under **Admin → Settings → Sign-in → Single sign-on**: the name
 the button shows, the authorization page, the token address, the keys address,
 the issuer, and the client id (`cloud-agent` by default). Two switches decide
 about new people: **Allow sign-up with this provider** (on by default) and
@@ -534,7 +534,7 @@ off. Only `link` and `operator` prove
 a mailbox, which the administrator address list and the signup domain list
 require.
 
-**Verify email addresses** (Admin → Settings → Accounts, on by default)
+**Verify email addresses** (Admin → Settings → Sign-in, on by default)
 decides how a new email address is verified. Off, sign-up accepts it at once,
 as `policy`, and sends no link, so sign-up works without mail; the address
 proves nothing until a link sent to it is followed. Accounts created while it

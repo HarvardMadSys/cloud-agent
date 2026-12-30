@@ -59,7 +59,7 @@ PAGE = SettingsPage(
                     env="AGENT_COMPUTE_SECRET_KEY",
                     description=(
                         "A random key of at least 32 bytes that protects the cloud accounts and "
-                        "SSH keys under Compute. Changing it needs a separate re-encryption."
+                        "SSH keys under Servers. Changing it needs a separate re-encryption."
                     ),
                     guide="configuration.md#optional-compute-resource-management",
                 ),

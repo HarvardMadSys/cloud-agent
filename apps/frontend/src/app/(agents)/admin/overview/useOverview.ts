@@ -22,7 +22,7 @@ import {
 } from '../reads/servers';
 import { usage } from '../reads/usage';
 import type { SandboxInventorySnapshot } from '../sandboxes/inventorySync';
-import { listed } from '../settings/settingSecrets';
+import { listed } from '../settings/catalogue';
 import { usePartRead, type PartRead } from '../useAdminRead';
 import { useFailure } from '../useFailure';
 import { windowFor } from '../usage/present';

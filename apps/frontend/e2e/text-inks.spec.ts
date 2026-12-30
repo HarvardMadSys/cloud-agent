@@ -1,6 +1,7 @@
 import { type Page } from '@playwright/test';
 import { configure, noUnknownCalls, STANDARD_ACTIVITY } from './fixture';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 import { attempt, call, text } from './turns';
 
 // The muted ink is left to timestamps, counts, keyboard hints, placeholders and short states; a
@@ -235,6 +236,7 @@ async function asAdministrator(page: Page) {
       },
     }),
   );
+  await new SettingsServer().route(page);
   await page.route('**/api/admin/agent/settings', (route) =>
     route.fulfill({
       json: {

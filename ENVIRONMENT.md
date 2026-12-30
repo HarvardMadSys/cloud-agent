@@ -86,12 +86,12 @@ imports nothing, a setting the saved values lack takes its default, and no
 saved value is overwritten, even an empty one. The other listeners wait for the
 saved settings and use the same values.
 
-After that, edit values in **Admin → Settings**. **Reset** restores the built-in
-default (empty for a credential), never an old environment value. Listeners pick
-up changes within five seconds, and the web server reads saved appearance on
-every request, with no rebuild or restart. Existing user and compute encryption
-keys cannot be replaced or reset in the editor; that needs a separate
-re-encryption procedure.
+After that, edit values in **Admin → Settings**. **Use default**, or **Remove**
+for a credential, restores the built-in default, never an old environment value.
+Listeners pick up changes within five seconds, and the web server reads saved
+appearance on every request, with no rebuild or restart. Existing user and
+compute encryption keys cannot be replaced or reset in the editor; that needs a
+separate re-encryption procedure.
 
 The Settings page shows missing required fields and incomplete integrations.
 A new deployment's first administrator signs in with the one-time setup code
@@ -100,7 +100,7 @@ in, an operator with `ADMIN_TOKEN` can open `/setup`, which uses the same
 audited settings API and keeps the token in page memory only.
 
 The table below lists every saved setting an environment variable imports: its
-group and label in Admin → Settings, its built-in default and the values it
+page and label in Admin → Settings, its built-in default and the values it
 accepts. The rows in the sections further down say what each one does. The
 table is generated from
 [`cloud_agent/settings_pages/`](apps/backend/cloud_agent/settings_pages), which
@@ -110,101 +110,101 @@ After changing one, run `uv run python scripts/render_environment_settings.py`;
 
 <!-- saved-settings:begin: generated, edit the registry instead -->
 
-| Variable | Admin group | Admin label | Default | Accepts |
+| Variable | Admin page | Admin label | Default | Accepts |
 |---|---|---|---|---|
-| `AGENT_LOCAL_ADMIN_EMAILS` | Accounts | Always administrators | Empty |  |
-| `AGENT_LOCAL_EMAIL_PROVIDER` | Accounts | Send email with | `smtp` | `smtp`, `tencent_ses` |
-| `AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN` | Accounts | Sign-ins per account | 50 per 15 minutes | 1 to 10,000 per 15 minutes |
-| `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_15MIN` | Accounts | Sign-ins per account and address | 5 per 15 minutes | 1 to 1,000 per 15 minutes |
-| `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_HOUR_PER_IP` | Accounts | Sign-ins per address | 20 per hour | 1 to 10,000 per hour |
-| `AGENT_LOCAL_SESSION_TTL_DAYS` | Accounts | Sign in again after | 30 days | 1 to 365 days |
-| `AGENT_LOCAL_SIGNUP_ADMIN_NOTIFY` | Accounts | Email administrators about applications | `true` |  |
-| `AGENT_LOCAL_SIGNUP_APPROVAL` | Accounts | Approval | `manual` | `manual`, `domains` |
-| `AGENT_LOCAL_SIGNUP_ENABLED` | Accounts | Public sign-up | `true` |  |
-| `AGENT_LOCAL_SIGNUP_NOTIFY_EMAILS` | Accounts | Send applications to | Empty |  |
-| `AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_DAY` | Accounts | Sign-ups per address, daily | 10 per day | 1 to 10,000 per day |
-| `AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_HOUR` | Accounts | Sign-ups per address | 5 per hour | 1 to 1,000 per hour |
-| `AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION` | Accounts | Verify email addresses | `true` |  |
-| `AGENT_LOCAL_SIGNUP_REQUIRE_RESOLVED_CLIENT_IP` | Accounts | Refuse sign-up without a client address | `false` |  |
-| `AGENT_LOCAL_SMS_ALLOWED_PREFIXES` | Accounts | Allowed country codes | Empty |  |
-| `AGENT_LOCAL_SMS_DEFAULT_COUNTRY_CODE` | Accounts | Default country code | Empty |  |
-| `AGENT_LOCAL_SMS_ENABLED` | Accounts | Phone sign-in | `false` |  |
-| `AGENT_LOCAL_SMS_PROVIDER` | Accounts | Send text messages with | `none` | `none`, `tencent` |
-| `AGENT_LOCAL_TERMS_TEXT` | Accounts | Terms text | Empty |  |
-| `AGENT_LOCAL_TERMS_URL` | Accounts | Terms address | Empty | URL |
-| `AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_DAY` | Accounts | Sign-ups without an address, daily | 10 per day | 1 to 10,000 per day |
-| `AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_HOUR` | Accounts | Sign-ups without an address | 5 per hour | 1 to 1,000 per hour |
-| `AGENT_SMTP_FROM` | Accounts | Sender address | Empty |  |
-| `AGENT_SMTP_HOST` | Accounts | SMTP host | Empty |  |
-| `AGENT_SMTP_PASSWORD` | Accounts | SMTP password | Empty | Secret, encrypted |
-| `AGENT_SMTP_PORT` | Accounts | SMTP port | 0 | 0 to 65535 |
-| `AGENT_SMTP_SECURITY` | Accounts | SMTP security | `starttls` | `starttls`, `tls`, `none` |
-| `AGENT_SMTP_USERNAME` | Accounts | SMTP username | Empty |  |
-| `AGENT_TENCENT_CLOUD_SECRET_ID` | Accounts | SecretId | Empty | Secret, encrypted |
-| `AGENT_TENCENT_CLOUD_SECRET_KEY` | Accounts | SecretKey | Empty | Secret, encrypted |
-| `AGENT_TENCENT_CLOUD_TOKEN` | Accounts | Session token | Empty | Secret, encrypted |
-| `AGENT_TENCENT_SES_FROM_EMAIL` | Accounts | Sender address | Empty |  |
-| `AGENT_TENCENT_SES_FROM_NAME` | Accounts | Sender name | Empty |  |
-| `AGENT_TENCENT_SES_REGION` | Accounts | Region | `ap-guangzhou` | `ap-guangzhou`, `ap-hongkong` |
-| `AGENT_TENCENT_SES_TEMPLATE_ADMIN_SIGNUP` | Accounts | New application | 0 | 0 to 2,147,483,647 |
-| `AGENT_TENCENT_SES_TEMPLATE_APPROVAL` | Accounts | Approved | 0 | 0 to 2,147,483,647 |
-| `AGENT_TENCENT_SES_TEMPLATE_NOTICE` | Accounts | Plain notice | 0 | 0 to 2,147,483,647 |
-| `AGENT_TENCENT_SES_TEMPLATE_PASSWORD_RESET` | Accounts | Reset password | 0 | 0 to 2,147,483,647 |
-| `AGENT_TENCENT_SES_TEMPLATE_REJECTION` | Accounts | Declined | 0 | 0 to 2,147,483,647 |
-| `AGENT_TENCENT_SES_TEMPLATE_VERIFICATION` | Accounts | Verify address | 0 | 0 to 2,147,483,647 |
-| `AGENT_TENCENT_SES_TEMPLATE_VERIFICATION_CODE` | Accounts | Verify address with a code | 0 | 0 to 2,147,483,647 |
-| `AGENT_TENCENT_SMS_REGION` | Accounts | Region | `ap-guangzhou` |  |
-| `AGENT_TENCENT_SMS_SDK_APP_ID` | Accounts | Application ID | Empty |  |
-| `AGENT_TENCENT_SMS_SIGN_NAME` | Accounts | Signature | Empty |  |
-| `AGENT_TENCENT_SMS_TEMPLATE_ID` | Accounts | Template ID | Empty |  |
-| `AGENT_TURNSTILE_SECRET_KEY` | Accounts | Turnstile secret key | Empty | Secret, encrypted |
-| `AGENT_TURNSTILE_SITE_KEY` | Accounts | Turnstile site key | Empty |  |
-| `AGENT_RUNTIME_REGISTRY_URL` | Agent versions | Package registry | Empty |  |
-| `AGENT_WEB_APP_NAME` | Appearance | Service name | `Cloud Agent` |  |
-| `AGENT_WEB_CONTACT_URL` | Appearance | Contact | Empty | URL |
-| `AGENT_WEB_DOCS_URL` | Appearance | Documentation | Empty | URL |
-| `AGENT_WEB_ORG_NAME` | Appearance | Organization name | Empty |  |
-| `AGENT_WEB_ORG_URL` | Appearance | Organization address | Empty | URL |
-| `AGENT_WEB_STATUS_URL` | Appearance | Status page | Empty | URL |
-| `AGENT_CLOUDLAB_API_URL` | Compute | API address | Empty | HTTPS URL |
-| `AGENT_COMPUTE_REGISTRATION_URL` | Compute | Registration address | Empty | HTTPS URL |
-| `AGENT_PGADMIN_PUBLIC_URL` | Database tools | pgAdmin, public address | Empty | URL |
-| `AGENT_PGADMIN_URL` | Database tools | pgAdmin, private address | Empty | URL |
-| `AGENT_DEFAULT_EXECUTION_PROFILE` | Execution | Isolation | `trusted-v1` | `trusted-v1`, `untrusted-kata-v1` |
-| `AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS` | Execution | Allowed sandbox manager addresses | Empty |  |
-| `AGENT_MCP_ALLOW_PLAIN_HTTP` | MCP | Plain HTTP | `false` |  |
-| `AGENT_MCP_ALLOW_PRIVATE_TARGETS` | MCP | Private addresses | `false` |  |
-| `AGENT_MCP_GITHUB_CLIENT_ID` | MCP | GitHub client ID | Empty |  |
-| `AGENT_MCP_GITHUB_CLIENT_SECRET` | MCP | GitHub client secret | Empty | Secret, encrypted |
-| `AGENT_MCP_PUBLIC_BASE_URL` | MCP | OAuth callback address | Empty | URL |
-| `AGENT_ALERT_WEBHOOK_URL` | Operations | Webhook | Empty | Secret, encrypted |
-| `AGENT_API_DOCS` | Operations | Public API documentation | `false` |  |
-| `AGENT_LOG_FORMAT` | Operations | Format | `text` | `text`, `json` |
-| `AGENT_LOG_LEVEL` | Operations | Level | `INFO` | `CRITICAL`, `ERROR`, `WARNING`, `INFO`, `DEBUG`, `NOTSET` |
-| `AGENT_MAX_STREAMS_PER_USER` | Operations | Open live views | 24 | 1 to 1,000,000 |
-| `AGENT_RESIDENCY_TTL_S` | Operations | Keep a sandbox reserved for | 1,800 seconds | 120 to 86,400 seconds |
+| `AGENT_PUBLIC_API_URL` | General | API address | Empty | URL |
+| `AGENT_WEB_APP_NAME` | General | Service name | `Cloud Agent` |  |
+| `AGENT_WEB_BASE_URL` | General | Web address | Empty | URL |
+| `AGENT_WEB_CONTACT_URL` | General | Contact | Empty | URL |
+| `AGENT_WEB_DOCS_URL` | General | Documentation | Empty | URL |
+| `AGENT_WEB_ORG_NAME` | General | Organization name | Empty |  |
+| `AGENT_WEB_ORG_URL` | General | Organization address | Empty | URL |
+| `AGENT_WEB_STATUS_URL` | General | Status page | Empty | URL |
+| `AGENT_LOCAL_ADMIN_EMAILS` | Sign-in | Always administrators | Empty |  |
+| `AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN` | Sign-in | Sign-ins per account | 50 per 15 minutes | 1 to 10,000 per 15 minutes |
+| `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_15MIN` | Sign-in | Sign-ins per account and address | 5 per 15 minutes | 1 to 1,000 per 15 minutes |
+| `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_HOUR_PER_IP` | Sign-in | Sign-ins per address | 20 per hour | 1 to 10,000 per hour |
+| `AGENT_LOCAL_SESSION_TTL_DAYS` | Sign-in | Sign in again after | 30 days | 1 to 365 days |
+| `AGENT_LOCAL_SIGNUP_ADMIN_NOTIFY` | Sign-in | Email administrators about applications | `true` |  |
+| `AGENT_LOCAL_SIGNUP_APPROVAL` | Sign-in | Approval | `manual` | `manual`, `domains` |
+| `AGENT_LOCAL_SIGNUP_ENABLED` | Sign-in | Public sign-up | `true` |  |
+| `AGENT_LOCAL_SIGNUP_NOTIFY_EMAILS` | Sign-in | Send applications to | Empty |  |
+| `AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_DAY` | Sign-in | Sign-ups per address, daily | 10 per day | 1 to 10,000 per day |
+| `AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_HOUR` | Sign-in | Sign-ups per address | 5 per hour | 1 to 1,000 per hour |
+| `AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION` | Sign-in | Verify email addresses | `true` |  |
+| `AGENT_LOCAL_SIGNUP_REQUIRE_RESOLVED_CLIENT_IP` | Sign-in | Refuse sign-up without a client address | `false` |  |
+| `AGENT_LOCAL_SMS_ALLOWED_PREFIXES` | Sign-in | Allowed country codes | Empty |  |
+| `AGENT_LOCAL_SMS_DEFAULT_COUNTRY_CODE` | Sign-in | Default country code | Empty |  |
+| `AGENT_LOCAL_SMS_ENABLED` | Sign-in | Phone sign-in | `false` |  |
+| `AGENT_LOCAL_TERMS_TEXT` | Sign-in | Terms text | Empty |  |
+| `AGENT_LOCAL_TERMS_URL` | Sign-in | Terms address | Empty | URL |
+| `AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_DAY` | Sign-in | Sign-ups without an address, daily | 10 per day | 1 to 10,000 per day |
+| `AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_HOUR` | Sign-in | Sign-ups without an address | 5 per hour | 1 to 1,000 per hour |
+| `AGENT_SESSION_COOKIE_SECURE` | Sign-in | HTTPS only | `true` |  |
+| `AGENT_TURNSTILE_SECRET_KEY` | Sign-in | Turnstile secret key | Empty | Secret, encrypted |
+| `AGENT_TURNSTILE_SITE_KEY` | Sign-in | Turnstile site key | Empty |  |
+| `AGENT_LOCAL_EMAIL_PROVIDER` | Email and SMS | Send email with | `smtp` | `smtp`, `tencent_ses` |
+| `AGENT_LOCAL_SMS_PROVIDER` | Email and SMS | Send text messages with | `none` | `none`, `tencent` |
+| `AGENT_SMTP_FROM` | Email and SMS | Sender address | Empty |  |
+| `AGENT_SMTP_HOST` | Email and SMS | SMTP host | Empty |  |
+| `AGENT_SMTP_PASSWORD` | Email and SMS | SMTP password | Empty | Secret, encrypted |
+| `AGENT_SMTP_PORT` | Email and SMS | SMTP port | 0 | 0 to 65535 |
+| `AGENT_SMTP_SECURITY` | Email and SMS | SMTP security | `starttls` | `starttls`, `tls`, `none` |
+| `AGENT_SMTP_USERNAME` | Email and SMS | SMTP username | Empty |  |
+| `AGENT_TENCENT_CLOUD_SECRET_ID` | Email and SMS | SecretId | Empty | Secret, encrypted |
+| `AGENT_TENCENT_CLOUD_SECRET_KEY` | Email and SMS | SecretKey | Empty | Secret, encrypted |
+| `AGENT_TENCENT_CLOUD_TOKEN` | Email and SMS | Session token | Empty | Secret, encrypted |
+| `AGENT_TENCENT_SES_FROM_EMAIL` | Email and SMS | Sender address | Empty |  |
+| `AGENT_TENCENT_SES_FROM_NAME` | Email and SMS | Sender name | Empty |  |
+| `AGENT_TENCENT_SES_REGION` | Email and SMS | Region | `ap-guangzhou` | `ap-guangzhou`, `ap-hongkong` |
+| `AGENT_TENCENT_SES_TEMPLATE_ADMIN_SIGNUP` | Email and SMS | New application | 0 | 0 to 2,147,483,647 |
+| `AGENT_TENCENT_SES_TEMPLATE_APPROVAL` | Email and SMS | Approved | 0 | 0 to 2,147,483,647 |
+| `AGENT_TENCENT_SES_TEMPLATE_NOTICE` | Email and SMS | Plain notice | 0 | 0 to 2,147,483,647 |
+| `AGENT_TENCENT_SES_TEMPLATE_PASSWORD_RESET` | Email and SMS | Reset password | 0 | 0 to 2,147,483,647 |
+| `AGENT_TENCENT_SES_TEMPLATE_REJECTION` | Email and SMS | Declined | 0 | 0 to 2,147,483,647 |
+| `AGENT_TENCENT_SES_TEMPLATE_VERIFICATION` | Email and SMS | Verify address | 0 | 0 to 2,147,483,647 |
+| `AGENT_TENCENT_SES_TEMPLATE_VERIFICATION_CODE` | Email and SMS | Verify address with a code | 0 | 0 to 2,147,483,647 |
+| `AGENT_TENCENT_SMS_REGION` | Email and SMS | Region | `ap-guangzhou` |  |
+| `AGENT_TENCENT_SMS_SDK_APP_ID` | Email and SMS | Application ID | Empty |  |
+| `AGENT_TENCENT_SMS_SIGN_NAME` | Email and SMS | Signature | Empty |  |
+| `AGENT_TENCENT_SMS_TEMPLATE_ID` | Email and SMS | Template ID | Empty |  |
+| `AGENT_MAX_STREAMS_PER_USER` | Tasks | Open live views | 24 | 1 to 1,000,000 |
+| `AGENT_RESIDENCY_TTL_S` | Tasks | Keep a sandbox reserved for | 1,800 seconds | 120 to 86,400 seconds |
+| `AGENT_GITHUB_API` | Integrations | GitHub API address | `https://api.github.com` | HTTPS URL |
+| `AGENT_GITHUB_APP_CLIENT_ID` | Integrations | OAuth client ID | Empty |  |
+| `AGENT_GITHUB_APP_CLIENT_SECRET` | Integrations | OAuth client secret | Empty | Secret, encrypted |
+| `AGENT_GITHUB_APP_ID` | Integrations | App ID | Empty |  |
+| `AGENT_GITHUB_APP_INSTALL_URL` | Integrations | Installation page | Empty | URL |
+| `AGENT_GITHUB_APP_PRIVATE_KEY` | Integrations | Private key | Empty | Secret, encrypted |
+| `AGENT_GITHUB_COAUTHOR` | Integrations | Commit co-author | Empty |  |
+| `AGENT_GITLAB_OAUTH_CLIENT_ID` | Integrations | OAuth client ID | Empty |  |
+| `AGENT_GITLAB_OAUTH_CLIENT_SECRET` | Integrations | OAuth client secret | Empty | Secret, encrypted |
+| `AGENT_GITLAB_OAUTH_REDIRECT_URI` | Integrations | Callback address | Empty | URL |
+| `AGENT_MCP_ALLOW_PLAIN_HTTP` | Integrations | Plain HTTP | `false` |  |
+| `AGENT_MCP_ALLOW_PRIVATE_TARGETS` | Integrations | Private addresses | `false` |  |
+| `AGENT_MCP_GITHUB_CLIENT_ID` | Integrations | GitHub client ID | Empty |  |
+| `AGENT_MCP_GITHUB_CLIENT_SECRET` | Integrations | GitHub client secret | Empty | Secret, encrypted |
+| `AGENT_MCP_PUBLIC_BASE_URL` | Integrations | OAuth callback address | Empty | URL |
+| `AGENT_REPO_ALLOWLIST` | Integrations | Allowed repositories | Empty |  |
+| `BRAVE_SEARCH_API_KEY` | Integrations | Brave Search API key | Empty | Secret, encrypted |
+| `PARALLEL_API_KEY` | Integrations | Parallel API key | Empty | Secret, encrypted |
+| `SERPER_API_KEY` | Integrations | Serper API key | Empty | Secret, encrypted |
+| `WEB_SEARCH_PROVIDER` | Integrations | Search with | `auto` | `auto`, `serper`, `brave`, `parallel` |
+| `AGENT_DEFAULT_EXECUTION_PROFILE` | Sandboxes | Isolation | `trusted-v1` | `trusted-v1`, `untrusted-kata-v1` |
+| `AGENT_CLOUDLAB_API_URL` | Servers | API address | Empty | HTTPS URL |
+| `AGENT_COMPUTE_REGISTRATION_URL` | Servers | Registration address | Empty | HTTPS URL |
+| `AGENT_RUNTIME_REGISTRY_URL` | Servers | Package registry | Empty |  |
+| `AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS` | Servers | Allowed sandbox manager addresses | Empty |  |
+| `AGENT_API_DOCS` | Security | Public API documentation | `false` |  |
 | `AGENT_COMPUTE_SECRET_KEY` | Security | Server credential key | Generated on first start | Secret, encrypted |
 | `AGENT_CONTROL_TOKEN_SECRET` | Security | Server signing key | Generated on first start | Secret, encrypted |
-| `AGENT_SESSION_COOKIE_SECURE` | Security | HTTPS only | `true` |  |
+| `AGENT_PGADMIN_PUBLIC_URL` | Security | pgAdmin, public address | Empty | URL |
+| `AGENT_PGADMIN_URL` | Security | pgAdmin, private address | Empty | URL |
 | `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` | Security | User credential key | Generated on first start | Secret, encrypted |
 | `AGENT_TRUST_PROXY_HEADERS` | Security | Trust client addresses from the proxy | `false` |  |
-| `AGENT_PUBLIC_API_URL` | Sign-in | API address | Empty | URL |
-| `AGENT_WEB_BASE_URL` | Sign-in | Web address | Empty | URL |
-| `AGENT_GITHUB_API` | Source control | GitHub API address | `https://api.github.com` | HTTPS URL |
-| `AGENT_GITHUB_APP_CLIENT_ID` | Source control | OAuth client ID | Empty |  |
-| `AGENT_GITHUB_APP_CLIENT_SECRET` | Source control | OAuth client secret | Empty | Secret, encrypted |
-| `AGENT_GITHUB_APP_ID` | Source control | App ID | Empty |  |
-| `AGENT_GITHUB_APP_INSTALL_URL` | Source control | Installation page | Empty | URL |
-| `AGENT_GITHUB_APP_PRIVATE_KEY` | Source control | Private key | Empty | Secret, encrypted |
-| `AGENT_GITHUB_COAUTHOR` | Source control | Commit co-author | Empty |  |
-| `AGENT_GITLAB_OAUTH_CLIENT_ID` | Source control | OAuth client ID | Empty |  |
-| `AGENT_GITLAB_OAUTH_CLIENT_SECRET` | Source control | OAuth client secret | Empty | Secret, encrypted |
-| `AGENT_GITLAB_OAUTH_REDIRECT_URI` | Source control | Callback address | Empty | URL |
-| `AGENT_REPO_ALLOWLIST` | Source control | Allowed repositories | Empty |  |
-| `BRAVE_SEARCH_API_KEY` | Web search | Brave Search API key | Empty | Secret, encrypted |
-| `PARALLEL_API_KEY` | Web search | Parallel API key | Empty | Secret, encrypted |
-| `SERPER_API_KEY` | Web search | Serper API key | Empty | Secret, encrypted |
-| `WEB_SEARCH_PROVIDER` | Web search | Search with | `auto` | `auto`, `serper`, `brave`, `parallel` |
+| `AGENT_ALERT_WEBHOOK_URL` | Alerts and logs | Webhook | Empty | Secret, encrypted |
+| `AGENT_LOG_FORMAT` | Alerts and logs | Format | `text` | `text`, `json` |
+| `AGENT_LOG_LEVEL` | Alerts and logs | Level | `INFO` | `CRITICAL`, `ERROR`, `WARNING`, `INFO`, `DEBUG`, `NOTSET` |
 
 <!-- saved-settings:end -->
 
@@ -339,14 +339,14 @@ saved connections persist in `agent-pgadmin`.
 
 Every control-plane listener reads `AGENT_LOCAL_SESSION_SECRET` from the process
 environment only. Every other variable here is the initial value of a setting in
-Admin → Settings → Accounts, imported once and edited there afterwards; the
+Admin → Settings, imported once and edited there afterwards; the
 [Saved settings](#saved-settings) table gives each one's default and range. Saved
 secrets are encrypted and never shown again. See
 [accounts](docs/developer/local-accounts.md).
 
 | Variable | Value / who provisions |
 |---|---|
-| `AGENT_LOCAL_SESSION_SECRET` | Required: at least 32 random bytes; the `keys` service generates it on a new installation. Keys the hashes of session cookies, emailed tokens, named admin tokens and abuse counters. Rotating it ends every session, outstanding link and named admin token; **Admin → Settings → Admin tokens** then shows each token as ended. |
+| `AGENT_LOCAL_SESSION_SECRET` | Required: at least 32 random bytes; the `keys` service generates it on a new installation. Keys the hashes of session cookies, emailed tokens, named admin tokens and abuse counters. Rotating it ends every session, outstanding link and named admin token; **Admin → Security** then shows each token as ended. |
 | `AGENT_LOCAL_SIGNUP_ENABLED` | Defaults to on. `false` closes public sign-up, by email and by phone; existing accounts still sign in. Signing up never grants Agent use. |
 | `AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION` | Defaults to `true`. `false` treats a new email account as verified at sign-up and sends it no link, so sign-up works without SMTP. Such an address is accepted, not proven: it matches neither the signup domain list nor `AGENT_LOCAL_ADMIN_EMAILS` until a link sent to it is followed. Accounts created while it was on still verify. |
 | `AGENT_LOCAL_SIGNUP_APPROVAL` | `manual` (default): every account waits for an administrator. `domains`: a verified account whose proven email domain is on the signup domain list (Admin → Users → Sign-up policy) is approved at once; with an empty list, every verified account is. |
@@ -375,7 +375,7 @@ secrets are encrypted and never shown again. See
 ### Sandbox archives
 
 Automatic lifecycle archives and **Archive and delete** share one policy,
-set only in **Admin → Settings → Sandbox**; no environment variable sets it or
+set only in **Admin → Settings → Sandboxes**; no environment variable sets it or
 its destination. Archives go to `s3://<bucket>/cloud-agent/sandbox`, and the
 bucket defaults to `freeinference`. The policy holds the bucket, region, upload
 size limits, and either an AWS access key, whose secret is encrypted with the
@@ -410,10 +410,10 @@ lists the permissions, retention and verification requirements.
 | `AGENT_SITE_CONTENT_DIR` | Host-side directory of [site content files](#site-content-files) mounted read-only by the control plane at `/etc/cloud-agent/site`. Default `./site-content`, relative to the Compose file: the recipe's empty directory, which configures none of them. |
 | `AGENT_NETWORK_NAME` | Control-plane Compose network name, default `cloud-agent`. Use distinct names for independent stacks. |
 | `AGENT_SESSION_COOKIE_SECURE` | *Initial import*, default on. Set `false` **only** for a whole stack on plain `http://localhost`: a cookie without `Secure` can be taken by anyone on the network path. On, the session and device cookies are `__Host-cloud_agent_local_session` and `__Host-cloud_agent_device`, names another host on the same site cannot set. Off, they use the plain names `cloud_agent_local_session` and `cloud_agent_device`, which are never read while it is on. |
-| `AGENT_API_DOCS` | *Initial import.* Saved as **Public API documentation** in Admin → Settings → Operations, under Advanced; default off, checked on every request. On, the main API serves `/docs`, `/redoc` and `/openapi.json`; turn it on only on a development stack, because the schema is unauthenticated and the two pages load scripts from a CDN at a floating version. The MCP-only listener never serves them. |
-| `AGENT_MAX_STREAMS_PER_USER` | *Initial import.* Saved as **Open live views** in Admin → Settings → Operations, under Advanced (default and range: [Saved settings](#saved-settings)), checked when a stream opens: how many live-update streams (the change stream and the streams of running turns) one account may hold open on one control-plane process. One more answers 429 with `Retry-After`, which the web app backs off on. A browser tab holds one change stream plus one per conversation it watches. |
+| `AGENT_API_DOCS` | *Initial import.* Saved as **Public API documentation** in Admin → Settings → Security; default off, checked on every request. On, the main API serves `/docs`, `/redoc` and `/openapi.json`; turn it on only on a development stack, because the schema is unauthenticated and the two pages load scripts from a CDN at a floating version. The MCP-only listener never serves them. |
+| `AGENT_MAX_STREAMS_PER_USER` | *Initial import.* Saved as **Open live views** in Admin → Settings → Tasks (default and range: [Saved settings](#saved-settings)), checked when a stream opens: how many live-update streams (the change stream and the streams of running turns) one account may hold open on one control-plane process. One more answers 429 with `Retry-After`, which the web app backs off on. A browser tab holds one change stream plus one per conversation it watches. |
 | `AGENT_TRUST_PROXY_HEADERS` | *Initial import*, default off. The shipped edge needs no setting: the control plane believes `X-Forwarded-For` from it alone, recognising it as the peer its Compose service name, `edge`, resolves to, and the edge overwrites the header with the client it derived (`deploy/control-plane/edge.nginx.conf`: the header of a hop on loopback or a private network is believed, a load balancer with a public address has to be named there). Set `true` only when a proxy of your own is the only way to the control plane and writes `X-Forwarded-For`: the header is then believed from every peer, so anything else that reaches the API, a host through its tunnel for one, chooses its own address. Only the rightmost entry, the one that proxy wrote, is read, as an address, for the audit trail and the per-address rate limits: a port after it is dropped, with the brackets around an IPv6 address (`198.51.100.7:40001` and `[2001:db8::7]:40001` count as `198.51.100.7` and `2001:db8::7`), the address is recorded in one spelling (`::ffff:198.51.100.7` as `198.51.100.7`, `2001:DB8:0::7` as `2001:db8::7`), and an entry that still names no IP address counts as the socket peer, as a request without the header does. An address in a loopback, private or link-local range is a proxy's or a local network's, not one client's: it keys no per-address limit. Sign-in attempts, mail and phone-code sends from all such addresses share one window per limit, at ten times it, beside the per-account and per-number windows, device cookies and the captcha (sign-up treats them as clients it cannot resolve), and the control plane logs `agent_client_addresses_collapsed` once. |
-| `AGENT_RUNTIME_REGISTRY_URL` | *Initial import.* Saved as **Package registry** in Admin → Settings → Compute; empty is `https://registry.npmjs.org`. Version lists come from it, and each heartbeat answer tells hosts to download from it. Until every online host that downloads agent versions reports the saved registry, the Agents page names the hosts still missing it and updates are refused. On a host, this variable is only the registry before its first heartbeat answer. An unreachable registry blocks updating and nothing else. |
+| `AGENT_RUNTIME_REGISTRY_URL` | *Initial import.* Saved as **Package registry** in Admin → Settings → Servers; empty is `https://registry.npmjs.org`. Version lists come from it, and each heartbeat answer tells hosts to download from it. Until every online host that downloads agent versions reports the saved registry, **Agent versions** there names the hosts still missing it and updates are refused. On a host, this variable is only the registry before its first heartbeat answer. An unreachable registry blocks updating and nothing else. |
 | `AGENT_DEPLOYMENT_SHA` | The exact commit this API serves. The production Compose stack requires it and `deploy/control-plane/deploy.sh` exports it; do not edit it by hand during a rollout. A host replica claims new retained groups only while it advertises the completed marker for this commit, so a pending or failed host deployment cannot claim through a freshly started API. The local stack generates its own marker. |
 
 ### Source control
@@ -478,7 +478,7 @@ minute. The MCP tunnel is a host setting
 ### Sandbox settings from the admin pages
 
 The host settings in the table below are set from the admin pages, not in each
-host's `.env`. **Admin → Settings → Sandbox** sets a value for every server
+host's `.env`. **Admin → Settings → Sandboxes** sets a value for every server
 (`PUT /admin/agent/host-settings`), with the terminal, workspace and storage
 limits and **Move a turn after silence of** under Advanced, and a server's
 settings under **Servers** set one for that server alone

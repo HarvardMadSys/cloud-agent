@@ -196,7 +196,7 @@ function SetupForm({
       onCreated(next);
     } catch (cause: unknown) {
       // It saves the address before the steps that can fail.
-      settingsChangeFailed(account, controller.signal, cause);
+      settingsChangeFailed(account, cause, controller.signal);
       if (controller.signal.aborted) return;
       if (accessDenied(cause)) {
         onDenied();

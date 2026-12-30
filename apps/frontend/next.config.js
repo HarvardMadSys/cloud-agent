@@ -199,6 +199,18 @@ function serveExtensionHost(config) {
   );
 }
 
+/** The tabs Admin → Settings had before its subjects had addresses, and where each is now. */
+const SETTINGS_TABS = {
+  general: 'general',
+  accounts: 'sign-in',
+  content: 'tasks',
+  operations: 'tasks',
+  'models-category': 'models',
+  integrations: 'integrations',
+  compute: 'servers',
+  sandbox: 'sandboxes',
+};
+
 const nextConfig = {
   reactStrictMode: true,
   output: 'standalone',
@@ -274,6 +286,22 @@ const nextConfig = {
         destination: '/admin/security#admin-tokens',
         permanent: false,
       },
+      // The form for an account has a page of its own.
+      {
+        source: '/admin/settings',
+        has: [
+          { type: 'query', key: 'tab', value: 'compute' },
+          { type: 'query', key: 'add' },
+        ],
+        destination: '/admin/settings/servers/cloud-accounts',
+        permanent: false,
+      },
+      ...Object.entries(SETTINGS_TABS).map(([tab, subject]) => ({
+        source: '/admin/settings',
+        has: [{ type: 'query', key: 'tab', value: tab }],
+        destination: `/admin/settings/${subject}`,
+        permanent: false,
+      })),
     ];
   },
 };

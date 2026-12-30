@@ -19,9 +19,6 @@ export interface ReviewRow {
   note?: ReactNode;
 }
 
-export const CHANGED_SINCE_REVIEW =
-  'Settings changed after this review. Go back to editing to see the current values, then review the changes again.';
-
 export interface ReviewOutcome {
   saved: boolean;
   refusal?: string;
@@ -145,7 +142,7 @@ function ReviewRowValues({ row, reset }: { row: ReviewRow; reset: boolean }) {
           </svg>
         </span>
         <div
-          className={`min-w-0 rounded-xl border p-3.5 ${reset ? 'border-status-error/20 bg-status-error/5' : 'border-border-strong bg-surface'}`}
+          className={`min-w-0 rounded-xl border p-3.5 ${reset ? 'border-status-error/30 bg-status-error-tint' : 'border-border-strong bg-surface'}`}
         >
           <dt className="mb-2 text-xs font-medium text-secondary">
             {row.nextHeading ?? 'New value'}

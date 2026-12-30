@@ -968,7 +968,7 @@ async def test_every_server_signs_in_with_the_one_key_settings_name(compute_api)
     unset = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
     assert unset.status_code == 422, unset.text
     assert unset.json()["detail"]["code"] == "ssh_connection_required"
-    assert "Settings → Compute" in unset.json()["detail"]["message"]
+    assert "Settings → Servers" in unset.json()["detail"]["message"]
 
     unknown = await client.put(
         "/admin/agent/compute-ssh-key", headers=ADMIN, json={"ssh_connection_id": "no-such-key"}

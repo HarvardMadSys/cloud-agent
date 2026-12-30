@@ -1,7 +1,7 @@
 import { setAgentAdminSettings } from '@/lib/api/adminSettings';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 
-import { readAdminSettings, saveAdminSettings } from '../../adminReads';
+import { readAdminSettings, settingsChanged, settingsChangeFailed } from '../../adminReads';
 
 /**
  * Makes the key that encrypts the credentials of accounts, SSH keys and setups, and saves it. The
@@ -14,7 +14,11 @@ export async function createEncryptionKey(account: string | undefined): Promise<
   const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('');
-  await saveAdminSettings(appQueryClient, account, signal, () =>
-    setAgentAdminSettings({ compute_encryption_key: key }, revision, signal),
-  );
+  try {
+    await setAgentAdminSettings({ compute_encryption_key: key }, revision, signal);
+  } catch (cause) {
+    settingsChangeFailed(account, cause);
+    throw cause;
+  }
+  settingsChanged(account);
 }

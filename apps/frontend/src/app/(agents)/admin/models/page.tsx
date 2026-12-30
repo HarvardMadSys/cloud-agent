@@ -21,7 +21,7 @@ import { useRefocus } from '@/lib/useRefocus';
 import { AdminPage } from '../AdminPage';
 import { Outlined } from '../outlines';
 import { ReadNotice } from '../ReadNotice';
-import { categoryTabKey } from '../settings/settingsOrganization';
+import { subjectHref } from '../settings/subjects';
 import { AdminRequired } from '../shared';
 import { ConnectionDialog } from './ConnectionDialog';
 import { ConnectionOutline, ConnectionSection } from './ConnectionSection';
@@ -30,7 +30,7 @@ import '@/lib/i18n/dictionaries/providedModels';
 import '@/lib/i18n/dictionaries/modelConnections';
 
 /** How owners sign in with a model provider, and which agents run on their own subscriptions. */
-const MODEL_SETTINGS = `/admin/settings?tab=${categoryTabKey('Models')}`;
+const MODEL_SETTINGS = subjectHref('models');
 
 export default function AdminModelsPage() {
   const [denied, setDenied] = useState(false);

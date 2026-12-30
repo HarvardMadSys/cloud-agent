@@ -397,7 +397,7 @@ const READY_POLICY = policy({
   },
 });
 
-const SSH_MISSING = 'Choose the SSH key new servers sign in with, under SSH key above.';
+const SSH_MISSING = 'Choose the SSH key new servers sign in with, in Settings → Servers.';
 
 function view(over: Partial<Parameters<typeof autoscalingView>[0]> = {}) {
   const draft = over.draft ?? asDraft(READY_POLICY, DEFAULTS);
@@ -542,7 +542,10 @@ describe('autoscalingView: blockers', () => {
 
     expect(
       view({ draft: asDraft(chameleon, DEFAULTS), connections: [unverifiedKey] }).saveBlockers,
-    ).toEqual(['Select a verified Chameleon account connection.', 'Check Lab key under SSH keys.']);
+    ).toEqual([
+      'Select a verified Chameleon account connection.',
+      'Check Lab key in Settings → Servers, under SSH keys.',
+    ]);
   });
 
   it('orders renewal, then configuration, then enable-only blockers, and reports the timing error on its own', () => {

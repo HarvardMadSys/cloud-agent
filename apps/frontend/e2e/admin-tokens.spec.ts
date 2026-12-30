@@ -1,6 +1,7 @@
 import { type Page } from '@playwright/test';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 
 const OWNER = { account_id: '01KQGM0E6VEG598F', label: 'grace@example.test', deleted: false };
 // Built here, so that no committed file holds a string of a real token's shape.
@@ -191,9 +192,7 @@ test.beforeEach(async ({ page }) => {
       json: { entries: [], next_before: null, write_failures: { count: 0, latest_at: null } },
     }),
   );
-  await page.route('**/api/admin/agent/sandbox-archive-settings', (route) =>
-    route.fulfill({ json: null }),
-  );
+  await new SettingsServer().route(page);
 });
 
 test.afterEach(noUnknownCalls);

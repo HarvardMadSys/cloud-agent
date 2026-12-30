@@ -450,7 +450,7 @@ describe('CloudLab auto-scaling panel', () => {
     const preferences = () => screen.getByLabelText('Preferred node types (top to bottom)');
     await waitFor(() => expect(preferences()).toHaveValue('r650'));
 
-    // Saving defaults in Settings → Compute reads the catalog again.
+    // Saving defaults in Settings → Servers reads the catalog again.
     view.rerender(form(['c6620', 'r650']));
 
     await waitFor(() => expect(preferences()).toHaveValue('c6620\nr650'));
@@ -839,7 +839,7 @@ describe('CloudLab auto-scaling panel', () => {
     });
     expect(reviewButton()).toBeDisabled();
     expect(screen.getByText('Select a verified CloudLab account connection.')).toBeInTheDocument();
-    const noKey = 'Choose the SSH key new servers sign in with, under SSH key above.';
+    const noKey = 'Choose the SSH key new servers sign in with, in Settings → Servers.';
     expect(screen.getByText(noKey)).toBeInTheDocument();
     // Autoscaled servers sign in with the one key Settings names: none is chosen here.
     expect(screen.queryByLabelText('Verified SSH key')).not.toBeInTheDocument();

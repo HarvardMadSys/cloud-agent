@@ -26,7 +26,7 @@ export function settingShown(field: ComputeField): string {
 }
 
 /**
- * The one SSH key every server signs in with, named in Settings → Compute,
+ * The one SSH key every server signs in with, named in Settings → Servers,
  * and whether this server needs it: every server does, except a resource only
  * tracked, or a cloud server not set up for sandboxes.
  */
