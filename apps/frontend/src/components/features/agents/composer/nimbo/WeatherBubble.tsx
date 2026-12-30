@@ -9,7 +9,6 @@ import { announce } from '@/lib/announce';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import '@/lib/i18n/dictionaries/nimbo';
 import type { NimboWeather } from './NimboWeather';
-import { useSpeaksInPlace } from './useSpeaksInPlace';
 import { WeatherSource } from './WeatherSource';
 
 const HEAVY: Partial<Record<NimboWeather['sky'], TranslationKey>> = {
@@ -37,7 +36,6 @@ export default function WeatherBubble({
 }) {
   const t = useT();
   const bubble = useRef<HTMLDivElement>(null);
-  useSpeaksInPlace(bubble);
   /** Where Escape leaves the reader: where they were. */
   const before = useRef<HTMLElement | null>(null);
   useEffect(() => {

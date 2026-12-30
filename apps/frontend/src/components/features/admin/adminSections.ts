@@ -12,6 +12,7 @@ export const ADMIN_SECTION_GROUPS: { name?: string; sections: AdminSection[] }[]
     sections: [
       { key: 'overview', label: 'Overview', href: '/admin' },
       { key: 'users', label: 'Users', href: '/admin/users' },
+      { key: 'settings', label: 'Settings', href: '/admin/settings' },
     ],
   },
   {
@@ -37,7 +38,6 @@ export const ADMIN_SECTION_GROUPS: { name?: string; sections: AdminSection[] }[]
       { key: 'security', label: 'Security', href: '/admin/security' },
       { key: 'audit', label: 'Audit log', href: '/admin/audit' },
       { key: 'database', label: 'Database', href: '/admin/database' },
-      { key: 'settings', label: 'Settings', href: '/admin/settings' },
     ],
   },
 ];
