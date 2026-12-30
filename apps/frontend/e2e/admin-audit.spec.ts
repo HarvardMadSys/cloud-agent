@@ -426,13 +426,12 @@ test.describe('at the width an administrator reads it', () => {
   });
 
   test('nothing in an entry moves as the email of a person arrives', async ({ page }) => {
-    await asAdministrator(page, []);
+    await asAdministrator(page, [], [entry(1, { actor_label: null })]);
     let answer = () => {};
     const held = new Promise<void>((resolve) => (answer = resolve));
     await page.route('**/api/v1/admin/accounts/lookup?*', async (route) => {
       await held;
-      const lead = { ...account(0), id: '01LEAD', email: 'lead@example.test' };
-      return route.fulfill({ json: { accounts: [lead] } });
+      return route.fulfill({ json: { accounts: [{ ...account(0), id: '01LEAD' }] } });
     });
     await page.goto('/admin/audit');
     await page.locator('[data-row="1"]').getByRole('button').first().click();
@@ -447,7 +446,7 @@ test.describe('at the width an administrator reads it', () => {
     const before = await facts();
     answer();
     await expect(by.locator('.ui-bone')).toHaveCount(0);
-    await expect(by).toContainText('Researcher 0 lead@example.test');
+    await expect(by).toContainText('Researcher 0 researcher-0@example.test');
     expect(await facts()).toEqual(before);
   });
 

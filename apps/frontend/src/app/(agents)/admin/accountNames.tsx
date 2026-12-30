@@ -314,7 +314,8 @@ function Words({
   if (stacked) {
     return (
       <span className="min-w-0 [overflow-wrap:anywhere]">
-        <span className={idAlone ? 'font-mono' : ''}>
+        {/* Another font makes a line taller, unless its own line is lower. */}
+        <span className={idAlone ? 'font-mono leading-4' : ''}>
           <EmailText>{label ?? shown.primary}</EmailText>
         </span>
         {secondary && ' '}
