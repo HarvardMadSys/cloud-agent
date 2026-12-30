@@ -52,7 +52,7 @@ export function unreadInWords({ what }: Unread, refer: ReadonlySet<string>): str
 
 /** The auto-scaling pool as it is now, not its settings. */
 export interface PoolNow extends PoolRead {
-  /** Whether it has been read, or could not be. */
+  /** Whether it and its account have been read, or could not be. */
   answered: boolean;
 }
 
@@ -164,5 +164,10 @@ export function useServerChoices(withPool: boolean): NamedServers {
     'ssh-key': why(accounts),
     'server-setup': why(setups),
   };
-  return { servers, pool: autoscaling, unread: { what, retry: readAgain }, readAgain };
+  return {
+    servers,
+    pool: { ...autoscaling, answered: autoscaling.answered && accounts.answered },
+    unread: { what, retry: readAgain },
+    readAgain,
+  };
 }

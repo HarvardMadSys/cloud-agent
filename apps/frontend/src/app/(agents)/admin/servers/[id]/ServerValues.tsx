@@ -33,7 +33,7 @@ import { appliesIn, governorOf, type ServerChoices } from '../../settings/catalo
 import { configurationSave } from '../../settings/configurationSave';
 import { SettingHistoryProvider } from '../../settings/SettingHistoryProvider';
 import { useUnfolded } from '../../settings/SubjectGroups';
-import type { Wanted } from '../../settings/useConfiguration';
+import { useWanted, type Wanted } from '../../settings/useWanted';
 import { accessDenied } from '../../shared';
 import { useAdminRead } from '../../useAdminRead';
 import { isAboutTheEnd, refusedTogether, SAVING_THE_LEASE } from './leaseRules';
@@ -125,6 +125,8 @@ function whyGone({ host, allocation: lease }: SettingField, { server, nodes }: S
     : 'The server has no lease any more.';
 }
 
+const tabOf = ({ document }: Wanted) => (document === 'lease' ? 'lease' : 'settings');
+
 /** Every setting of the server and its lease in one editor, whichever tab is on screen. */
 function useServerValuesState(props: ServerValuesProps) {
   const { server, nodes, node, onNode, address, tab, pool } = props;
@@ -146,15 +148,15 @@ function useServerValuesState(props: ServerValuesProps) {
   );
 
   const router = useRouter();
-  const [wanted, setWanted] = useState<Wanted | null>(null);
+  const { wanted, want, arrived, land } = useWanted();
   const folds = useUnfolded();
   const { unfold } = folds;
-  const show = (field: SettingField) => {
-    const place = field.document === 'lease' ? 'lease' : 'settings';
+  const lead = (field: SettingField) => {
+    const place = tabOf(field);
     const machine = nodes.find(({ host }) => host.host === field.host);
     if (machine) onNode(machine.name);
     if (place !== tab) router.push(serverHref(address, place));
-    setWanted(field);
+    want(field);
   };
 
   const { save: send, readAgain: readValues } = useServerSave(props, configuration);
@@ -203,7 +205,10 @@ function useServerValuesState(props: ServerValuesProps) {
     governor: (field, valueOf) => governorOf(catalogue, field, valueOf),
     whyGone: (field) => whyGone(field, props),
     check: (changes) => refusedTogether(settings, changes),
-    onShow: show,
+    onShow: (field) => {
+      arrived();
+      lead(field);
+    },
   });
 
   const linked = useLinkedEdits(editor, catalogue.fields, savedOf);
@@ -212,11 +217,16 @@ function useServerValuesState(props: ServerValuesProps) {
     const field = catalogue.fields.find(
       (one) => one.key === key && (!one.host || one.host === node?.host.host),
     );
-    if (field) show(governorOf(catalogue, field, editor.valueOf) ?? field);
+    if (field) lead(governorOf(catalogue, field, editor.valueOf) ?? field);
   };
+  const led = useRef(wanted);
+  led.current = wanted;
+  // Another tab is another address. A setting on it may have led there.
+  useEffect(() => {
+    if (!led.current || tabOf(led.current) !== tab) arrived();
+  }, [arrived, tab]);
   useAddressedSetting(reveal, hasSettings(tab) && catalogue.fields.length > 0, tab);
 
-  const found = useCallback(() => setWanted(null), []);
   return {
     ...settings,
     /** Whether something of the lease is not saved. */
@@ -231,7 +241,7 @@ function useServerValuesState(props: ServerValuesProps) {
     savedOf,
     editor: { ...editor, ...linked },
     wanted,
-    found,
+    land,
     folds,
   };
 }

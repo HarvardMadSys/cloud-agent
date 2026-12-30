@@ -14,7 +14,8 @@ import { useAction } from '@/lib/useAction';
 
 import { useAdminView } from '../../adminKept';
 import { SSH_KEY_SETTING } from '../../hosts/ComputeCredentials';
-import { serverSetup, type ServerChoices } from '../../reads/connections';
+import type { ServerChoices } from '../../reads/connections';
+import { serverSetup } from '../../reads/serverSetup';
 import { SERVER_SETUP } from '../../settings/servers/addresses';
 import { ConnectionDialog } from '../../settings/servers/ConnectionDialog';
 import { FirstKey } from '../../settings/servers/FirstKey';

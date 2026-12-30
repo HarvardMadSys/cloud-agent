@@ -19,13 +19,13 @@ import type { ComputeConnection } from '@/lib/api/compute';
 import { EMPTY_VALUE } from '../../console';
 import { ReadNotice } from '../../ReadNotice';
 import type { ServerSetup } from '../../reads/connections';
-import type { useAdminRead } from '../../useAdminRead';
 import { CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from './addresses';
 import { tokensNeeded } from './connectionStates';
 import { FirstKey } from './FirstKey';
 import { KeyNames } from './KeyNames';
 import { PageRow, type RowBox } from './PageRow';
 import { PrepareDialog, signInKey, unfinishedRun } from './setup/PrepareDialog';
+import type { SetupRead } from './useServerSetup';
 
 const SETUP =
   'Preparing gives new servers their environment and their tunnel credentials. A change of the ' +
@@ -34,11 +34,6 @@ const SETUP =
 const names = (items: ComputeConnection[]) =>
   items.map(({ name }) => name).join(', ') || <span className={EMPTY_VALUE}>None</span>;
 const isKey = ({ provider_id }: ComputeConnection) => provider_id === 'existing_ssh';
-
-export type SetupRead = Pick<
-  ReturnType<typeof useAdminRead<ServerSetup>>,
-  'data' | 'error' | 'stale' | 'retry'
->;
 
 interface RowProps {
   setup: ServerSetup | null;

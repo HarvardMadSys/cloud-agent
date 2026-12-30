@@ -19,10 +19,13 @@ import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
 import { autoscalingMember, autoscalingPool } from '@/test/autoscaling';
 import { connectionFields, providerFields } from '@/test/compute';
+import { deferred } from '@/test/deferred';
 import { runnerPool } from '@/test/runnerPool';
 import { ADA, settingsServer } from '@/test/settings';
 
 import { openAbout } from '../aboutTestFixtures';
+import { autoScaling } from '../reads/servers';
+import { serverSetup } from '../reads/serverSetup';
 import { SettingsPages } from './SettingsPages';
 
 vi.mock('next/navigation', async () => (await import('@/test/windowNavigation')).windowNavigation);
@@ -122,9 +125,12 @@ function answer({
 
 const save = vi.mocked(api.saveConfiguration);
 
-/** The page at `address`, over a server that has `states` saved. */
-async function open(address: string, server = settingsServer()) {
-  vi.mocked(api.getConfiguration).mockImplementation(async () => server.read());
+/** The page at `address`, over a server that has `states` saved. It is read once `answers` is. */
+async function open(address: string, server = settingsServer(), answers?: Promise<void>) {
+  vi.mocked(api.getConfiguration).mockImplementation(async () => {
+    await answers;
+    return server.read();
+  });
   save.mockImplementation(async (change) => {
     const settings = server.changedSince(change);
     if (settings.length) {
@@ -145,6 +151,19 @@ async function open(address: string, server = settingsServer()) {
   return view;
 }
 
+/** Follows the link to a subject beside the settings. */
+const goTo = (name: string) =>
+  fireEvent.click(
+    within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', {
+      name: new RegExp(`^${name}`),
+    }),
+  );
+/** Has the setup of new servers wait for `answer`. */
+function heldSetup() {
+  const gate = deferred();
+  vi.mocked(compute.getComputeAutomaticSetup).mockReturnValue(gate.promise.then(() => prepared));
+  return { answer: () => act(async () => gate.resolve()) };
+}
 const at = () => `${window.location.pathname}${window.location.hash}`;
 const group = (name: string) => screen.getByRole('region', { name });
 const row = (id: string) =>
@@ -236,6 +255,101 @@ describe('Settings, Servers', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('keeps the settings, with what is typed, while others are on screen', async () => {
+    await open(SERVERS);
+    fireEvent.change(control('cloudlab.duration'), { target: { value: '12' } });
+    goTo('General');
+    expect(row('compute/cloudlab.duration')).toBeNull();
+    // As after any change in the console: what was read before it is outdated.
+    serverSetup.forgetAll();
+    vi.mocked(compute.getComputeAutomaticSetup).mockReturnValue(new Promise(() => {}));
+    goTo('Servers');
+    expect(control('cloudlab.duration')).toHaveValue('12');
+    expect(line('Server setup')).toHaveTextContent('2 prepared');
+    expect(screen.queryByText('Loading settings…')).toBeNull();
+  });
+
+  it('draws the settings without the rest at once when they are gone back to', async () => {
+    vi.mocked(compute.getComputeAutomaticSetup).mockReturnValue(new Promise(() => {}));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await open(SERVERS);
+      await act(() => vi.advanceTimersByTimeAsync(3_000));
+      expect(row('compute/ssh_connection_id')).toBeVisible();
+      goTo('General');
+      goTo('Servers');
+      expect(row('compute/ssh_connection_id')).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows what was read while others were on screen', async () => {
+    const setup = heldSetup();
+    await open(SERVERS);
+    goTo('General');
+    await setup.answer();
+    vi.mocked(compute.getComputeAutomaticSetup).mockReturnValue(new Promise(() => {}));
+    goTo('Servers');
+    expect(line('Server setup')).toHaveTextContent('2 prepared');
+  });
+
+  it('reads the rest with the settings, and again only after a change of them', async () => {
+    const server = settingsServer(READY);
+    const settings = deferred();
+    vi.mocked(compute.getComputeAutomaticSetup).mockClear();
+    await open(SERVERS, server, settings.promise);
+    expect(compute.getComputeAutomaticSetup).toHaveBeenCalledTimes(1);
+    await act(async () => settings.resolve());
+    expect(line('Server setup')).toHaveTextContent('2 prepared');
+    expect(compute.getComputeAutomaticSetup).toHaveBeenCalledTimes(1);
+    fireEvent.change(control('server_setup.slots'), { target: { value: '4' } });
+    saveIn(await openReview());
+    await waitFor(() => expect(compute.getComputeAutomaticSetup).toHaveBeenCalledTimes(2));
+  });
+
+  it('says once that the settings are loading, whatever they wait for', async () => {
+    const settings = deferred();
+    const setup = heldSetup();
+    const said = new Set<Node>();
+    const watch = new MutationObserver(() =>
+      screen.queryAllByText('Loading settings…').forEach((one) => said.add(one)),
+    );
+    watch.observe(document.body, { childList: true, subtree: true });
+    await open(SERVERS, settingsServer(), settings.promise);
+    await act(async () => settings.resolve());
+    expect(screen.getByText('Loading settings…')).toBeInTheDocument();
+    await setup.answer();
+    expect(line('Server setup')).toHaveTextContent('2 prepared');
+    watch.disconnect();
+    expect(said.size).toBe(1);
+  });
+
+  it('forgets the setting of a link that was left before its row came', async () => {
+    const setup = heldSetup();
+    await open(`${SERVERS}#cloudlab.duration`);
+    goTo('General');
+    goTo('Servers');
+    await setup.answer();
+    expect(row('compute/cloudlab.duration')).toBeVisible();
+    expect(control('cloudlab.duration')).not.toHaveFocus();
+  });
+
+  it.each([
+    ['gives the focus to the setting of a link that comes late', false],
+    ['leaves the focus to who has gone to find another setting by then', true],
+  ])('%s', async (_, goes) => {
+    const setup = heldSetup();
+    await open(`${SERVERS}#cloudlab.duration`);
+    const find = screen.getByRole('searchbox', { name: 'Find a setting' });
+    if (goes) {
+      fireEvent.pointerDown(find);
+      find.focus();
+    }
+    await setup.answer();
+    expect(goes ? find : control('cloudlab.duration')).toHaveFocus();
   });
 
   it('gives new servers their first key here', async () => {
@@ -378,6 +492,25 @@ describe('Settings, Servers', () => {
 });
 
 describe('Settings, Auto-scaling', () => {
+  it('keeps the settings while others are on screen, also with an outdated answer', async () => {
+    await open(POOL);
+    expect(row('autoscaling/enabled')).toBeVisible();
+    goTo('General');
+    autoScaling.forgetAll();
+    vi.mocked(compute.getCloudLabAutoscaling).mockReturnValue(new Promise(() => {}));
+    goTo('Auto-scaling');
+    expect(row('autoscaling/enabled')).toBeVisible();
+  });
+
+  it('waits for no accounts that may not be read', async () => {
+    vi.mocked(compute.getComputeConnections).mockRejectedValue(
+      new APIError('FORBIDDEN', 'Forbidden', 403),
+    );
+    await open(POOL);
+    await act(async () => {});
+    expect(row('autoscaling/enabled')).toBeVisible();
+  });
+
   const LEASE = 'autoscaling.cloudlab.duration';
   /** One node type with free nodes. */
   const FREE = {

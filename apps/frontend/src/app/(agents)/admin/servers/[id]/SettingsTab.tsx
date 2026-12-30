@@ -146,7 +146,7 @@ function NodeRows({
       places: { groups: [...settings.capacity, { title: '', fields: rows }], advanced: rest },
     };
   }, [settings, savedOf]);
-  useReveal(places, { wanted: shown ? values.wanted : null, found: values.found }, values.folds);
+  useReveal(places, { wanted: shown ? values.wanted : null, land: values.land }, values.folds);
   const shared = { settings: values, address };
   return (
     <>

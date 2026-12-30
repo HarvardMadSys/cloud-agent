@@ -12,14 +12,16 @@ import type { ConfigurationState } from '../useConfiguration';
 import { unreadInWords, type PoolNow, type Unread } from '../useServerChoices';
 import { FreeNodesButton, type OnlyType } from './FreeNodesButton';
 import { KeyNames } from './KeyNames';
-import { NewServersRows, type SetupRead } from './NewServersRows';
+import { NewServersRows } from './NewServersRows';
 import { NodeTypeNamed } from './NodeTypeNamed';
 import { isObject, namedNodeType, withNodeType, withoutNodeType } from './nodeTypes';
 import { PageRow } from './PageRow';
 import { PoolStopped } from './PoolStopped';
+import type { SetupRead } from './useServerSetup';
 
 export interface ComputeParts {
   pool: PoolNow;
+  setup: SetupRead;
   unread: Unread;
   /** The accounts, the keys, the setups or the settings are others now. */
   onChanged: () => void;
@@ -49,8 +51,7 @@ const freeNodes = (settings: ConfigurationState, document: string, only?: OnlyTy
 /** What stands beside the settings of new servers. */
 export function serversParts(
   settings: ConfigurationState,
-  { unread, onChanged, onDenied }: ComputeParts,
-  setup: SetupRead,
+  { setup, unread, onChanged, onDenied }: ComputeParts,
 ): GroupParts {
   const saved = settings.configuration?.documents.compute?.settings;
   return {

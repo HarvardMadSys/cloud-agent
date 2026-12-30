@@ -12,6 +12,7 @@ import {
   needingSetup,
   step,
   watchShifts,
+  withoutLongTimers,
   type AdminPath,
   type Read,
   type Size,
@@ -32,18 +33,6 @@ const ALARM = {
   alarm: 'execution_unconfigured',
   queue: { control_signing_key_missing: 1, control_signing_key_in_environment: 1 },
 };
-
-/**
- * Timers of three seconds or more never fire. A page stops waiting for a read that hangs after
- * that long, and a slow machine may hold the last answer back for longer.
- */
-async function withoutLongTimers(page: Page) {
-  await page.addInitScript(() => {
-    const setTimer = window.setTimeout.bind(window);
-    window.setTimeout = ((run: TimerHandler, delay = 0, ...rest: unknown[]) =>
-      setTimer(run, delay >= 3_000 ? 2 ** 30 : delay, ...rest)) as typeof window.setTimeout;
-  });
-}
 
 /**
  * Opens the page with every read held, then answers them one at a time in the order given. `last`

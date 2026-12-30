@@ -86,7 +86,8 @@ export interface ServerSetup {
   prepared: AdminAuditLogEntry | null;
 }
 
-export const serverSetup = adminKept('server-setup', async (signal): Promise<ServerSetup> => {
+/** The read behind `serverSetup`. */
+export async function readServerSetup(signal: AbortSignal): Promise<ServerSetup> {
   const [status, { setups }, catalog, { connections }, prepared] = await Promise.all([
     getComputeAutomaticSetup(signal),
     getComputeSetups(signal),
@@ -98,4 +99,4 @@ export const serverSetup = adminKept('server-setup', async (signal): Promise<Ser
     ).catch(() => null),
   ]);
   return { status, setups, catalog, connections, prepared: prepared?.entries[0] ?? null };
-});
+}

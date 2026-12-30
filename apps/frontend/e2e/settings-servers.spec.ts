@@ -1,7 +1,8 @@
 import { type Page } from '@playwright/test';
 import { connectionFields } from '../src/test/compute';
 import { noUnknownCalls } from './fixture';
-import { heldAdministrator, readsOf } from './adminPages';
+import { heldAdministrator, readsOf, withoutLongTimers, type Read } from './adminPages';
+import { holdParts } from './buildParts';
 import { expect, test } from './network-change';
 import { SettingsServer } from './settingsServer';
 
@@ -59,3 +60,80 @@ for (const [width, most] of [
     await expect(page.getByText('New servers have no key to accept yet.')).toBeVisible();
     expect(await heightOf(page, 'SSH keys')).toBeLessThan(most);
   });
+
+const LEASE = `${PAGE}#cloudlab.duration`;
+const lease = (page: Page) =>
+  page.locator('[data-setting="compute//cloudlab.duration"]').getByRole('textbox');
+const find = (page: Page) => page.getByRole('searchbox', { name: 'Find a setting' });
+const subjects = (page: Page) => page.getByRole('navigation', { name: 'Settings' });
+
+/** Opens `address` with every read answered but `last`, whose answers come with `answer`. */
+async function openWithout(page: Page, address: string, last: Read) {
+  await withoutLongTimers(page);
+  const { answer } = await heldAdministrator(page, 'few');
+  for (const read of readsOf(PAGE)) if (read !== last) await answer(read);
+  await page.goto(address);
+  await expect(page.locator('[data-outline]')).toHaveCount(1);
+  return { answer: () => answer(last) };
+}
+
+test('the settings are there at once when they are gone back to after a save', async ({ page }) => {
+  await open(page, []);
+  await expect(lease(page)).toBeVisible();
+  await subjects(page).getByRole('link', { name: 'General' }).click();
+  await page.locator('[data-setting$="/site.app_name"]').getByRole('textbox').fill('Lab agents');
+  const bar = page.getByRole('region', { name: 'Unsaved changes' });
+  await bar.getByRole('button', { name: /^Review/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(bar).toBeHidden();
+  // From now on it does not answer.
+  await page.route('**/api/admin/agent/compute-automatic-setup', () => undefined);
+  await subjects(page).getByRole('link', { name: 'Servers' }).click();
+  await expect(lease(page)).toBeVisible({ timeout: 1_000 });
+  await expect(page.getByRole('link', { name: 'Manage Server setup' })).toBeVisible();
+});
+
+test('the settings are awaited under one outline, which is said once', async ({ page }) => {
+  await page.addInitScript(() => {
+    const said = ((window as unknown as { said: Node[] }).said = []) as Node[];
+    new MutationObserver(() => {
+      for (const one of document.querySelectorAll('[role="status"]'))
+        if (one.textContent === 'Loading settings…' && !said.includes(one)) said.push(one);
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await withoutLongTimers(page);
+  const code = await holdParts(page, ['ComputeGroups']);
+  const { answer } = await heldAdministrator(page, 'few');
+  for (const read of readsOf(PAGE))
+    if (read !== 'configuration' && read !== 'setupStatus') await answer(read);
+  await page.goto(PAGE);
+  await expect(page.locator('[data-outline]')).toHaveCount(1);
+  await answer('configuration');
+  await expect(find(page)).toBeVisible();
+  code.release();
+  await expect(page.getByText('Loading settings…')).toHaveCount(1);
+  await answer('setupStatus');
+  await expect(lease(page)).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { said: Node[] }).said.length)).toBe(1);
+});
+
+for (const last of ['configuration', 'setupStatus'] as const) {
+  test(`a setting that comes late with the ${last} has the focus`, async ({ page }) => {
+    const { answer } = await openWithout(page, LEASE, last);
+    await answer();
+    await expect(lease(page)).toBeFocused();
+    await expect(lease(page)).toBeInViewport();
+  });
+
+  test(`a setting that comes late with the ${last} takes no focus from another`, async ({
+    page,
+  }) => {
+    const { answer } = await openWithout(page, LEASE, last);
+    await find(page).click();
+    await answer();
+    await expect(lease(page)).toBeInViewport();
+    await page.keyboard.type('12');
+    await expect(find(page)).toHaveValue('12');
+    await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeHidden();
+  });
+}

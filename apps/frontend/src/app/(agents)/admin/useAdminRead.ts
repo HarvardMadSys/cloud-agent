@@ -67,7 +67,8 @@ export function useAdminRead<T>(
   if (asked.view !== view || asked.enabled !== enabled) {
     setAsked({ view, enabled });
     if (asked.view !== view) setAnswer(keptAnswer(view));
-    else if (enabled) setAnswer((last) => last && { ...last, nonce: null });
+    // What it asked for last may have been answered after it was left.
+    else if (enabled) setAnswer((last) => keptAnswer(view) ?? (last && { ...last, nonce: null }));
   }
 
   useEffect(() => {
