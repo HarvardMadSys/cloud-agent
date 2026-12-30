@@ -1,5 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
-// Loaded on first use: here before the first test, so that no wait includes it.
+// Loaded on first use, and both before the review is shown: here before the first test, so that no
+// wait includes them.
+import './savedMessage';
 import './ValueReview';
 
 /** For tests: the bar of unsaved changes, which stays in the page while there are none. */
