@@ -165,7 +165,9 @@ The (i) also says when the setting was changed last and by whom. **History** the
 lists every value it has had, with who saved it, when and with which note. **Use
 again** puts an earlier value into the setting, where it waits for the review.
 Of a credential the history says only when it was set, replaced or removed, and of
-a text over 4,096 characters it has the start; neither can be used again.
+a text over 4,096 characters it has the start; neither can be used again. A
+server's **Settings** and **Lease** tabs have the same for the values of that
+server alone.
 
 When the server refuses a change, the review stays open and says why at that
 change. When somebody else has saved the same setting since you opened it, the
