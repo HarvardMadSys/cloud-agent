@@ -8,7 +8,7 @@ import { listAllAgentThreadEvents, listSideChats } from '@/lib/api/agents';
 import { stubMedia } from '@/lib/mediaTestSupport';
 import { PHONE_QUERY } from '@/lib/phoneQuery';
 import { appQueryClient } from '@/lib/query/appQueryClient';
-import { PhoneBarPlace } from '../phoneBar';
+import { PhoneBarPlace } from '@/components/ui/phoneBar';
 import { taskList } from '../taskList';
 import type { AgentJob } from '../types';
 import { header, job, type Lists } from './headerTestSupport';

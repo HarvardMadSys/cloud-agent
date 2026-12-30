@@ -44,7 +44,7 @@ export function SettingsSection({
       description={description}
       actions={action}
       ruled={false}
-      className={`mt-10 ${className}`}
+      className={`mt-10 phone:mt-6 ${className}`}
     >
       {children}
     </Section>
@@ -52,7 +52,7 @@ export function SettingsSection({
 }
 
 const GROUP =
-  'ui-rows mt-3 divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface';
+  'ui-rows mt-3 phone:mt-2 divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface';
 
 export function SettingsGroup({
   as: Tag = 'div',
@@ -78,6 +78,13 @@ export function SettingsGroup({
     </MovingRows>
   );
 }
+
+/**
+ * On a phone the controls wrap under the title. The last of them ends that line, and a field takes
+ * what the others leave of it.
+ */
+const LINE_OF_ITS_OWN =
+  'flex-wrap phone:grow phone:[&>:last-child:not(:first-child)]:ml-auto phone:[&>input]:min-w-40 phone:[&>input]:flex-1';
 
 /**
  * One row of a group. `details` is drawn under the row, inside it, for what opens in place; the
@@ -123,8 +130,8 @@ export function SettingsRow({
   disclosed?: boolean;
 }) {
   const titleClass = mono
-    ? 'font-mono text-[13px] leading-5'
-    : `text-sm leading-5 ${plain ? '' : 'font-medium'}`;
+    ? 'font-mono text-[13px] leading-5 phone:text-[14px]'
+    : `text-sm leading-5 phone:text-[16px] phone:leading-[22px] ${plain ? '' : 'font-medium phone:font-normal'}`;
   return (
     <Disclosing
       as={as}
@@ -136,7 +143,7 @@ export function SettingsRow({
         {/* Beside a `fill` side, whose share is 1, the title still takes the free width. */}
         <div className="min-w-0 flex-[999_1_14rem]">
           {title ? (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 phone:flex-nowrap">
               <span id={titleId} className={`min-w-0 break-words text-foreground ${titleClass}`}>
                 {title}
               </span>
@@ -152,7 +159,7 @@ export function SettingsRow({
           {description ? (
             <div
               id={descriptionId}
-              className={`max-w-lg text-pretty break-words text-[13px] leading-5 text-secondary ${title ? 'mt-0.5' : ''}`}
+              className={`max-w-lg text-pretty break-words text-[13px] leading-5 text-secondary phone:text-[14px] ${title ? 'mt-0.5' : ''}`}
             >
               {description}
             </div>
@@ -160,7 +167,7 @@ export function SettingsRow({
         </div>
         {children ? (
           <div
-            className={`flex min-w-0 items-center gap-x-2.5 gap-y-1.5 text-[13px] leading-5 ${fill ? 'grow' : 'flex-wrap'}`}
+            className={`flex min-w-0 items-center gap-x-2.5 gap-y-1.5 text-[13px] leading-5 phone:text-[14px] ${fill ? 'grow' : LINE_OF_ITS_OWN}`}
           >
             {children}
           </div>

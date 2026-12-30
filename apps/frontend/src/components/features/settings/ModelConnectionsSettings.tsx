@@ -15,6 +15,7 @@ import { useRefocus } from '@/lib/useRefocus';
 import { ModelConnectionCard, cardFocus } from './ModelConnectionCard';
 import { ModelConnectionForm } from './ModelConnectionForm';
 import { ModelSignInCard } from '@/components/features/agents/models/ModelSignInButton';
+import { PageAction } from '@/components/ui/PageAction';
 import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { MovingRows } from '@/components/ui/MovingRows';
 import { APIError } from '@/lib/utils/errors';
@@ -210,9 +211,11 @@ function Connections({
     setEditing((current) => current ?? 'new');
     onAdding(false);
   }, [adding, available, onAdding]);
+  // Its words stand in the page where there is no header to be in.
+  const Add = actionSlot === undefined ? Button : PageAction;
   const add =
     available && !editing ? (
-      <Button
+      <Add
         ref={addButton}
         onClick={() => {
           // The section may be folded shut: the form opens inside it.
@@ -221,7 +224,7 @@ function Connections({
         }}
       >
         {t('connections.add')}
-      </Button>
+      </Add>
     ) : null;
   return (
     <>
@@ -412,7 +415,7 @@ function ConnectionsSection({
       </Disclosing>
       {drawn ? null : (
         <AddPlace slot={actionSlot ?? null}>
-          <Button onClick={() => onAdding(true)}>{t('connections.add')}</Button>
+          <PageAction onClick={() => onAdding(true)}>{t('connections.add')}</PageAction>
         </AddPlace>
       )}
     </>
