@@ -4,6 +4,7 @@ import type { RuntimeUpgradeItem, RuntimeVersions } from '@/lib/api/adminRuntime
 
 import { runtimeMenu, serverInventory } from '../hosts/format';
 import type { NamedHost } from '../hosts/HostSettings';
+import { poolHosts } from '../hosts/hostState';
 import { compareAgents } from './agentNames';
 
 const NAMED_SERVERS = 2;
@@ -28,7 +29,7 @@ export interface Agent {
 
 /** Every server but the disabled ones, under its own name. */
 export function agentServers(pool: AgentRunnerHostPool): NamedHost[] {
-  return serverInventory(pool.hosts, pool.execution_profile ?? 'untrusted-kata-v1').flatMap(
+  return serverInventory(poolHosts(pool), pool.execution_profile ?? 'untrusted-kata-v1').flatMap(
     ({ name, host }) => (host && host.status !== 'disabled' ? [{ name, host }] : []),
   );
 }

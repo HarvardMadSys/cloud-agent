@@ -73,7 +73,6 @@ export function summarizeSandboxes(
 ) {
   const summary = {
     sandboxCount: observations.length,
-    activeTurns: 0,
     idle: 0,
     sessions: 0,
     hosts: new Set<string>(),
@@ -84,7 +83,6 @@ export function summarizeSandboxes(
     sampleCoverage: 0,
   };
   for (const { sandbox, observedAtMs } of observations) {
-    summary.activeTurns += finiteMetric(sandbox.active_attempt_count) ?? 0;
     if (isIdle(sandbox) && !silent?.has(sandbox.host)) summary.idle += 1;
     summary.sessions += finiteMetric(sandbox.member_count) ?? 0;
     summary.hosts.add(sandbox.host);

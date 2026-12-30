@@ -2,6 +2,7 @@ import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 
 import { finiteMetric } from '@/lib/metricFormat';
 
+import { taskName } from '../taskTitle';
 import type { SandboxObservation } from './present';
 import { doesActivity, type SandboxActivityFilter } from './sandboxKinds';
 
@@ -62,7 +63,7 @@ function dateValue(value: string | null): number | null {
 
 const sortValues: Record<SandboxSortKey, (sandbox: AdminSandbox) => string | number | null> = {
   id: (sandbox) => sandbox.id,
-  name: (sandbox) => sandbox.title ?? sandbox.origin_thread_id,
+  name: (sandbox) => taskName({ title: sandbox.title, id: sandbox.origin_thread_id }),
   owner: (sandbox) => sandbox.user_id,
   host: (sandbox) => sandbox.host,
   state: (sandbox) => sandbox.state,
