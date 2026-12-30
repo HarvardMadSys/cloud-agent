@@ -5,7 +5,7 @@ import type { AdminRunFilters } from '@/lib/api/adminRuns';
 import type { AgentJobApiState } from '@/lib/api/agents';
 
 import { useAccountNames } from '../accountNames';
-import { useServerNames } from '../serverNames';
+import { useDistinctNames } from '../serverNames';
 import { agentName } from '../agents/agentNames';
 import type { ActivityLevel } from './filters';
 
@@ -54,7 +54,7 @@ export function useActivityFilters(
   change: (change: Partial<AdminRunFilters>) => void,
 ): ListFilter[] {
   const seen = useSeen(now);
-  const servers = useServerNames();
+  const servers = useDistinctNames();
   const nameOf = useAccountNames([...seen.user_id, filters.user_id]);
   const one = (
     key: 'user_id' | 'runtime' | 'model' | 'host' | 'repo',
@@ -94,13 +94,7 @@ export function useActivityFilters(
     one('user_id', 'User', 'Any user', seen.user_id, (id) => nameOf(id) ?? id),
     one('runtime', 'Agent', 'Any agent', seen.runtime, agentName),
     one('model', 'Model', 'Any model', seen.model),
-    one(
-      'host',
-      'Server',
-      'Any server',
-      [...servers.keys()],
-      (host) => servers.get(host)?.name ?? host,
-    ),
+    one('host', 'Server', 'Any server', [...servers.keys()], (host) => servers.get(host) ?? host),
     one('repo', 'Repository', 'Any repository', seen.repo),
   ];
 }

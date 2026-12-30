@@ -16,7 +16,7 @@ import {
 } from './servers/addresses';
 import { CLOUDLAB_ADDRESS, ENCRYPTION_KEY } from './servers/missingKeys';
 import { needsToken, toDoFirst } from './servers/connectionStates';
-import { setupsMissing, unfitSetup } from './servers/references';
+import { setupName, setupsMissing, unfitSetup } from './servers/references';
 
 /**
  * What a provider has to be told of every server and may be saved empty, by the last part of the
@@ -87,7 +87,8 @@ function setupsNeeded(chosen: string[], most: number, { setups }: ServerChoices)
   for (const id of setups ? chosen : []) {
     const one = setups?.find((setup) => setup.id === id);
     const unfit = one ? unfitSetup(one) : 'no longer saved';
-    if (unfit) return { message: `${one?.label ?? id} is ${unfit}.`, place, unsure: true };
+    const name = one && setups ? setupName(one, setups) : id;
+    if (unfit) return { message: `${name} is ${unfit}.`, place, unsure: true };
   }
   return null;
 }

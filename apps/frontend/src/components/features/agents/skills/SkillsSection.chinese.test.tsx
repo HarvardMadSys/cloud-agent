@@ -77,6 +77,10 @@ it('writes a skill in Chinese', async () => {
   expect(await dialog.findByText(/^支持 Markdown，最大/)).toBeVisible();
   expect(dialog.getByLabelText('名称')).toBeVisible();
   expect(english()).toEqual([]);
+  fireEvent.change(dialog.getByLabelText('名称'), { target: { value: 'review' } });
+  fireEvent.click(dialog.getByRole('button', { name: '取消' }));
+  expect(await screen.findByRole('dialog', { name: '放弃未保存的修改？' })).toBeVisible();
+  expect(english()).toEqual([]);
 });
 
 it('imports a skill in Chinese, and says there why it cannot', async () => {

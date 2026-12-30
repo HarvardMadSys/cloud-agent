@@ -198,7 +198,8 @@ class TurnNews:
 class ConversionPass(NamedTuple):
     """What one window of attempts still needed, and where the next older one starts."""
 
-    #: Events read to convert the attempts that lacked something, and how many those are.
+    #: Events read, or spans summed up again, for the attempts that lacked something, and how many
+    #: attempts those are.
     events: int
     attempts: int
     #: Whether every ended attempt of the window is now converted.

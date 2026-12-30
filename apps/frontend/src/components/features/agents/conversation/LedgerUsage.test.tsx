@@ -15,6 +15,7 @@ import { LedgerUsage as UsageView, useLedgerUsage } from './LedgerUsage';
 import {
   PUSH_BATCH_MS,
   receiveHint,
+  receiveSync,
   receiveJobChange,
   resetAgentPush,
   setAgentPushLive,
@@ -223,6 +224,26 @@ describe('LedgerUsage', () => {
 });
 
 describe('LedgerUsage with the owner change stream', () => {
+  it.each(['done', 'running'] as const)(
+    'reads a %s turn once as the stream comes up, and again at a break and after it',
+    async (turn) => {
+      await mount({ ...job, state: turn });
+      act(() => setAgentPushLive(true));
+      await advance(PUSH_BATCH_MS);
+      expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
+      act(() => setAgentPushLive(false));
+      await advance(0);
+      expect(getAgentJobUsage).toHaveBeenCalledTimes(2);
+      // A hello after a break, or after a first read that failed, asks for everything again.
+      act(() => {
+        setAgentPushLive(true);
+        receiveSync();
+      });
+      await advance(PUSH_BATCH_MS);
+      expect(getAgentJobUsage).toHaveBeenCalledTimes(3);
+    },
+  );
+
   it('reads a pushed usage change at once, and only for its own job', async () => {
     act(() => setAgentPushLive(true));
     await mount({ ...job, state: 'running' });

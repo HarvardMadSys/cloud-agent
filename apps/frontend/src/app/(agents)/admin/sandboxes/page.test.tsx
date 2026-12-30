@@ -22,6 +22,7 @@ import {
   SANDBOX_OBSERVED_AT as observedAt,
 } from '@/test/adminSandboxes';
 import { quietOverview } from '@/test/adminOverview';
+import { serverHost, serversNamed } from '@/test/compute';
 import { deferred } from '@/test/deferred';
 import { fakePollTimers } from '@/test/pollTimers';
 
@@ -289,6 +290,17 @@ describe('the list of sandboxes', () => {
     expect(line).toHaveTextContent('owner-one');
     expect(line).toHaveTextContent('Idle');
     expect(within(line).getAllByText('No reading')).toHaveLength(2);
+  });
+
+  it('names a server that was added by hand by what its machine reported', async () => {
+    vi.mocked(getComputeServers).mockResolvedValue({
+      ...serversNamed({}),
+      hosts: [serverHost('host-one', 'online', { physical_host: 'box' })],
+    });
+    await open([adminSandbox('sandbox/one', { title: 'Fix login' })]);
+    const link = await within(row('Fix login')).findByRole('link', { name: 'box' });
+    expect(link).toHaveAttribute('href', '/admin/servers/host-one');
+    expect(link).toHaveAttribute('title', 'box · host-one');
   });
 
   it('calls a task without a title what Activity does, with the end of its ID in the second line', async () => {
