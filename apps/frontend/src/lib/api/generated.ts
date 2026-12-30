@@ -5819,6 +5819,8 @@ export interface ApiSchemas {
     at?: string | null;
     by?: ApiSchemas['AdminAuditActor'] | null;
     document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling' | 'lease';
+    /** Of a value without a record: where changes of this setting are recorded that its history does not have. */
+    elsewhere?: string | null;
     /** Why previous cannot be saved again. null when it can. */
     final?: string | null;
     /** The server, for the document server. In a history also that of a lease, where the record names one. */
@@ -5879,6 +5881,8 @@ export interface ApiSchemas {
     description?: string | null;
     /** The settings that are stored and saved together with it. */
     document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling' | 'lease';
+    /** What each of the entries is; `*.` before a domain means its subdomains. */
+    entries?: 'domain' | null;
     /** The name the admin pages showed before, a search word. */
     former_label?: string | null;
     /** The guide section that explains the setting, as page.md#section. */
@@ -5909,6 +5913,8 @@ export interface ApiSchemas {
     unit?: 'seconds' | 'hours' | 'days' | 'bytes' | 'KiB' | 'MiB' | 'millicores' | 'per 15 minutes' | 'per hour' | 'per day' | 'port' | null;
     /** What no value means where the service does not know the value, such as the number from the installation of a server. */
     unset?: string | null;
+    /** What an empty text means, where that needs a warning. */
+    when_empty?: string | null;
     /** What 0 means where it is not an amount, such as "No limit". */
     zero?: string | null;
   };

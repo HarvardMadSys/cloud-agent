@@ -175,6 +175,8 @@ identifiers only, and the listener reads the rows: the channel names are in
 | `agent_start_incident_cursor` | `agent_thread_sandbox_memberships`: an insert, or a move to another group | Starts the conversation's incident cursor at its group's newest incident, so the chat hears only of later ones. |
 | `agent_rotate_host_drain_fence_epoch`, `agent_guard_active_host_drain_fence_delete` | `agent_runner_hosts`: update; delete | Give the host a new drain-fence epoch when its status, credential, fence or compute node changes; refuse to delete a host whose drain fence is active. |
 | `agent_environment_immutable` | `agent_environment_versions`, `agent_environment_version_variables`: update | Refuses: a saved version never changes. |
+| `agent_signup_domains_to_setting` | `agent_local_signup_domains` | Locks the row of `agent_settings` before the change, and after it writes the domains of the table into the setting `accounts.signup_domains`, with a new `revision`. |
+| `agent_signup_domains_from_setting` | `agent_settings`: a change of `accounts.signup_domains` | Makes the rows of `agent_local_signup_domains` those of the setting. |
 | `agent_count_measurement` | `agent_operation_measurements` | Keeps each profiling run's measurement count in `agent_operation_measurement_counts`, in 64 shards. |
 
 ## Tables by area
@@ -211,7 +213,7 @@ passwords as Argon2id hashes.
 | `agent_local_auth_rate_limits` | One fixed-window abuse counter for a bucket and a hashed key. Ended windows are deleted as new ones open. | `baseline/accounts.py` |
 | `agent_local_access_terminations` | One revocation, suspension or deletion whose running work must be stopped, at the account version it produced. Kept after it completes. `reported_at` (`0190_termination_reported.py`) is when the operator was last told that it stays open. | `baseline/accounts.py` |
 | `agent_local_setup` | First-run setup: the pending one-time setup code, or the time setup closed. | `baseline/accounts.py` |
-| `agent_local_signup_domains` | One email domain on the approval policy's allowlist, exact or with its subdomains. | `baseline/accounts.py` |
+| `agent_local_signup_domains` | One email domain whose people need no approval, exact or with its subdomains, as the release before `0213_sign_up_domains_setting.py` stores it. The setting `accounts.signup_domains` holds the list now, and triggers keep the two the same until a later release drops the table. | `baseline/accounts.py` |
 | `agent_local_broadcasts` | One administrator mail to accounts: its audience, its body and its send state. | `baseline/accounts.py` |
 | `agent_local_broadcast_recipients` | One account a broadcast goes to, with the address it had when the broadcast was created and the delivery outcome. | `baseline/accounts.py` |
 | `agent_user_profiles` | An owner's display name, profile picture and chosen companion. | `baseline/accounts.py` |

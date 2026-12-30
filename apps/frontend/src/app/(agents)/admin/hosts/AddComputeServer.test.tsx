@@ -207,6 +207,7 @@ describe('adding an existing SSH server', () => {
     expect(
       screen.getByText(/'\/home\/agent\/cloud-agent \/home\/agent\/cloud-agent none bind 0 0'/),
     ).toBeVisible();
+    expect(screen.getByText('Fix the server, then press Check and add again.')).toBeVisible();
     expect(api.createComputeServer).not.toHaveBeenCalled();
     expect(receive).not.toHaveBeenCalled();
 

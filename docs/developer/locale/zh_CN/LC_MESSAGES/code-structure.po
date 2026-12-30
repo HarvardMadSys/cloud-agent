@@ -864,18 +864,6 @@ msgstr "显示个人订阅的剩余额度"
 msgid "The quota is shown"
 msgstr "额度已经显示"
 
-#: ../developer/code-structure.md
-msgid "`attempt_commands`"
-msgstr "`attempt_commands`"
-
-#: ../developer/code-structure.md
-msgid "A run's events give way to its spans"
-msgstr "运行的事件由 span 取代"
-
-#: ../developer/code-structure.md
-msgid "Nothing writes or reads the events any more"
-msgstr "不再有代码写入或读取这些事件"
-
 #: ../developer/code-structure.md:109
 msgid ""
 "A test gives a route or a flow `partial_storage(teams=...)` from "

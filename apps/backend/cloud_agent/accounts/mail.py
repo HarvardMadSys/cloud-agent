@@ -16,7 +16,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from cloud_agent.accounts.mail_threads import hand_over
-from cloud_agent.accounts.policy import ascii_domain
+from cloud_agent.domain.signup_domains import ascii_domain
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import application_name, integer_setting, setting_env
 

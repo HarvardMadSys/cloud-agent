@@ -9,7 +9,7 @@ import { expect, test } from './network-change';
 // what a page shows after it was there before.
 
 /** The last reads that Admin sends ahead of any click. */
-const AHEAD = ['/v1/admin/accounts/signup-domains', '/v1/admin/account-mail'];
+const AHEAD = ['/v1/admin/account-mail'];
 
 /**
  * Not read ahead: they add up many records, or ask another service. So Usage is outlined on a first

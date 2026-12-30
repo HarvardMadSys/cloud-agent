@@ -12,11 +12,9 @@ docstrings are its contract, and callers reach them through
 from __future__ import annotations
 
 from cloud_agent.ports.accounts import LocalAccountRepository
-from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
 
 __all__ = [
-    "AttemptCommands",
     "LocalAccountRepository",
     "SubscriptionLoginRepository",
 ]
