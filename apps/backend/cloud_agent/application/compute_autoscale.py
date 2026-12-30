@@ -36,7 +36,6 @@ from cloud_agent.settings import integer_setting
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
 
-    from cloud_agent.ports.compute_resources import ComputeResourceRepository
     from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
@@ -328,12 +327,11 @@ class CloudLabAutoscaler:
     def __init__(
         self,
         *,
-        repository: ComputeResourceRepository,
         store: Storage,
         expected_deployment_sha: str | None = None,
         alert: Callable[[str, dict[str, str]], Awaitable[None]] = deliver_event,
     ) -> None:
-        self.repository = repository
+        self.repository = store.compute_resources
         self.alert = alert
         self.store = store
         self.expected_deployment_sha = (

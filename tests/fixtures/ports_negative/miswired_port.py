@@ -24,7 +24,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     # Imported for types only, which is how every real caller takes a port.
     # The rejection below must not depend on the port existing at runtime.
-    from cloud_agent.ports import AttemptCommands, ComputeResourceRepository
+    from cloud_agent.ports import AttemptCommands
+    from cloud_agent.storage.repositories.compute import PostgresComputeResourceRepository
 
 
 class NotAnAttemptStore:
@@ -122,7 +123,7 @@ def wire_attempts(store: AttemptCommands) -> None:
     """Takes the attempt surface."""
 
 
-def wire_compute_resources(store: ComputeResourceRepository) -> None:
+def wire_compute_resources(store: PostgresComputeResourceRepository) -> None:
     """Takes the compute-resource surface."""
 
 
