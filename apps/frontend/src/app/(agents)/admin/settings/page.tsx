@@ -63,7 +63,6 @@ import { BackToAddServer } from '../servers/add/fromAddServer';
 import { addAccountHref } from './servers/addresses';
 import type { NamedHost } from '../hosts/HostSettings';
 import { runtimeMenu, serverInventory } from '../hosts/format';
-import { poolHosts } from '../hosts/hostState';
 import { Below, Outlined } from '../outlines';
 import { accessDenied, AdminRequired } from '../shared';
 import '@/lib/i18n/dictionaries/providedModels';
@@ -361,7 +360,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   };
 
   const servers: NamedHost[] = serverInventory(
-    pool ? poolHosts(pool) : [],
+    pool?.hosts ?? [],
     pool?.execution_profile ?? 'untrusted-kata-v1',
   ).flatMap(({ name, host }) => (host && host.status !== 'disabled' ? [{ name, host }] : []));
   const definitions = pool?.host_setting_definitions ?? [];

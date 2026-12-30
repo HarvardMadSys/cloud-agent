@@ -453,7 +453,8 @@ describe('its history', () => {
         step(8, 'inventory_visibility_changed', 'visible', 'archived'),
         step(7, 'state_changed', 'stopped', 'lost'),
         step(6, 'deletion_state_changed', 'pending', 'deleted'),
-        step(5, 'state_changed', 'stopped', 'lost'),
+        // One step of the control plane, at one moment.
+        { ...step(5, 'state_changed', 'stopped', 'lost'), created_at: '2026-10-10T09:06:00Z' },
         step(4, 'deletion_state_changed', 'none', 'pending'),
         step(3, 'admin_delete_requested', null, null),
         step(2, 'state_changed', 'running', 'stopped'),
@@ -485,6 +486,30 @@ describe('its history', () => {
     fireEvent.click(screen.getByRole('button', { name: 'List entry changed' }));
     expect(await screen.findByRole('dialog')).toHaveTextContent('#8, inventory_visibility_changed');
   });
+
+  it.each([
+    ['stopped', 'stopped → container removed'],
+    ['cold', 'checkpoint only → deleted'],
+  ])(
+    'says how a deleted sandbox went that was %s, with no event from before',
+    async (from, went) => {
+      const at = '2026-10-10T09:06:00Z';
+      serve(DELETED, {
+        events: [
+          event(6, 'deletion_state_changed', at, { from_state: 'archived', to_state: 'deleted' }),
+          event(5, 'state_changed', at, { from_state: from, to_state: 'lost' }),
+        ],
+        next_cursor: 'older',
+      });
+      await open();
+      const [, , lost] = within(
+        within(screen.getByRole('region', { name: 'History' })).getByRole('table'),
+      ).getAllByRole('row');
+      expect(lost).toHaveTextContent(went);
+      fireEvent.click(within(lost).getByRole('button', { name: 'State changed' }));
+      expect(await screen.findByRole('dialog')).toHaveTextContent(went);
+    },
+  );
 
   it('is found by its old address, and links to the audit log of the sandbox', async () => {
     await open();

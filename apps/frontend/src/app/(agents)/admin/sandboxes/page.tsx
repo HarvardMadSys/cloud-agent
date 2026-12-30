@@ -286,7 +286,7 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
   const { all, rows, ofAnyKind, silent: silentHosts } = useRows(snapshot, filters, servers);
   const fleet = useFleet(filters, { snapshot, error }, onDenied);
   const overview = useFigure(useAdminView(overviewSummary), REFRESH_MS, onDenied);
-  const elsewhere = useElsewhere(filters, servers, onDenied);
+  const elsewhere = useElsewhere(filters, { snapshot, error }, servers, onDenied);
   const ticks = useTicks(snapshot && rows, loading, listName(filters));
   const { ask, open, close, returnFocus } = useAsk();
   const columns = useMemo(
@@ -307,6 +307,7 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
   function reload() {
     refresh();
     fleet.refresh();
+    elsewhere?.refresh();
     overview.retry();
   }
 

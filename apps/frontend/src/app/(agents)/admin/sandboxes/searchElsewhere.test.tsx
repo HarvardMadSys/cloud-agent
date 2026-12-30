@@ -117,12 +117,29 @@ it('says that no tab has a match, and reads the others for a search alone', asyn
   expect(reads()).toBe(1);
 });
 
-it('says when the others cannot be searched', async () => {
+it('says when the others cannot be searched, until Refresh reads them', async () => {
   const answer = vi.mocked(getAdminSandboxes).getMockImplementation()!;
   vi.mocked(getAdminSandboxes).mockImplementation(async (filters, signal) => {
     if (everything(filters)) throw new APIError('SERVER_ERROR', 'boom', 500);
     return answer(filters, signal);
   });
-  search('nothing such');
+  search('login page');
   expect(await screen.findByText('The other tabs could not be searched.')).toBeInTheDocument();
+  vi.mocked(getAdminSandboxes).mockImplementation(answer);
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByRole('button', { name: '1 under Stopped' })).toBeInTheDocument();
+});
+
+it('searches what the list of the removed ones has read, and reads nothing beside it', async () => {
+  const reads = () =>
+    vi.mocked(getAdminSandboxes).mock.calls.filter(([filters]) => everything(filters)).length;
+  const show = within(screen.getByRole('group', { name: 'Show' }));
+  fireEvent.click(show.getByRole('button', { name: /^Removed/ }));
+  await waitFor(() => expect(titles()).toEqual(['Old report']));
+  const before = reads();
+  search('login');
+  expect(await screen.findByRole('button', { name: '1 under Running' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '1 under Stopped' })).toBeInTheDocument();
+  await act(async () => {});
+  expect(reads()).toBe(before);
 });

@@ -14,6 +14,7 @@ import {
 
 import { useAdminView } from '../adminKept';
 import { Notice } from '../console';
+import { isReporting } from '../hosts/format';
 import { poolHosts } from '../hosts/hostState';
 import { runnerPool } from '../reads/servers';
 import { INPUT } from '../shared';
@@ -33,7 +34,7 @@ const GROUPS: { group: MeasurementOperationGroup; label: string }[] = [
 function useServerChoices(onDenied: () => void) {
   const { data, error } = useAdminRead(useAdminView(runnerPool), 0, onDenied);
   const servers = (data ? poolHosts(data.pool) : []).filter(
-    (item) => item.enrolled && ['online', 'draining'].includes(item.status),
+    (item) => item.enrolled && isReporting(item),
   );
   return { servers, serversError: error };
 }

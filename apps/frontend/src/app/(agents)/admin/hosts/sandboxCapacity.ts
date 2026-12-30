@@ -31,6 +31,7 @@ const REASON_LABELS: Record<string, string> = {
   docker_timeout: 'The Docker container listing timed out',
   duplicate_sandbox_id: 'One sandbox id was seen on two containers',
   sources_not_summed: 'Two sources cannot be proven to describe the same Docker host',
+  source_stale: 'An expired observation is not among the counts',
   inventory_not_reported: 'At least one enrollment on this server reported no inventory',
 };
 
@@ -479,6 +480,8 @@ function perEnvironment(
   { reasons, perSource, missing }: ServerReports,
   countable: InventoryReport[],
 ): SandboxSummary {
+  // The explanation of a total names them. This one has its own.
+  if (missing.length > 0) reasons.add('source_stale');
   return {
     text: countable
       .map(

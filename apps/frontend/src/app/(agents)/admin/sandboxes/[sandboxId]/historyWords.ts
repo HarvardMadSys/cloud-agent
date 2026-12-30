@@ -34,27 +34,38 @@ function wordsFor(type: string): Record<string, string> {
   return type.includes('delet') && !type.includes('stop') ? DELETION : SANDBOX;
 }
 
+/** The states of a sandbox with a container. One with only its checkpoint has none, for example. */
+const WITH_CONTAINER = new Set(['running', 'stopping', 'stopped']);
+
 /** `idle → stopped`, or null for an event that changed no state. */
 export function changeOf(
   { event_type, from_state: from, to_state: to }: AdminSandboxHistoryEvent,
-  /** A deletion took the container away. Nothing else of it is lost by that. */
-  removed = false,
+  /** The sandbox was deleted by it, and not lost. */
+  deleted = false,
 ): string | null {
   if (!from && !to) return null;
   const words = wordsFor(event_type);
   const word = (state: string) => words[state] ?? state.replaceAll('_', ' ');
   if (!from) return word(to!);
-  return `${word(from)} → ${removed ? 'container removed' : to ? word(to) : 'unknown'}`;
+  const end = WITH_CONTAINER.has(from) ? 'container removed' : 'deleted';
+  return `${word(from)} → ${deleted ? end : to ? word(to) : 'unknown'}`;
 }
 
-/** The events, in their order, at which a deletion took the container away. */
-export function containerRemovals(events: AdminSandboxHistoryEvent[]): ReadonlySet<number> {
-  const removals = new Set<number>();
-  let deleting = false;
-  for (const { id, event_type, to_state } of events) {
-    if (event_type === 'deletion_state_changed')
-      deleting = to_state === 'pending' || to_state === 'archived';
-    else if (deleting && event_type === 'state_changed' && to_state === 'lost') removals.add(id);
-  }
-  return removals;
+/**
+ * The events at which a sandbox went because its deletion was carried out. The control plane
+ * records both changes at the same moment, so what happened before them need not be read for it.
+ */
+export function deletedAt(events: AdminSandboxHistoryEvent[]): ReadonlySet<number> {
+  const ends = new Set(
+    events
+      .filter((event) => event.event_type === 'deletion_state_changed')
+      .filter(({ to_state }) => to_state === 'deleted')
+      .map(({ created_at }) => created_at),
+  );
+  return new Set(
+    events
+      .filter(({ event_type, to_state }) => event_type === 'state_changed' && to_state === 'lost')
+      .filter(({ created_at }) => ends.has(created_at))
+      .map(({ id }) => id),
+  );
 }

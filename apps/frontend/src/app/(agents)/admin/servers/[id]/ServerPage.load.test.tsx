@@ -151,6 +151,11 @@ describe('capacity panel', () => {
     openServer('gpu-box-kata');
     await serverShown('gpu-box');
 
+    // Why the count is partial is on the page, since a phone has nothing to point with.
+    expect(
+      screen.getByText(/^Expired observations are excluded from the total: gpu-box-runc\./),
+    ).toBeVisible();
+
     // The default is the enrollment the row's own numbers came from.
     const switcher = await screen.findByLabelText('Curve source');
     expect(switcher).toHaveTextContent('gpu-box-kata');

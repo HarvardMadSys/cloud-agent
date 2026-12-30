@@ -899,6 +899,10 @@ async def test_pinned_placement_blocks_actions_and_slot_mutation() -> None:
     assert pool.slot_writes == []
     assert repository.slot_target_writes == []
     assert repository.state["runtime"]["blocker_code"] == "placement_pinned"
+    # By the names that the console gives the control and its choice.
+    message = repository.state["runtime"]["blocker_message"]
+    assert "New sandbox location" in message
+    assert "Any server" in message
 
 
 @pytest.mark.asyncio

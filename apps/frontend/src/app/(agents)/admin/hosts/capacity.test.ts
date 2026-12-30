@@ -158,6 +158,15 @@ describe('cells', () => {
     expect(offline.title).toContain('offline');
   });
 
+  it('says the same of one held from new turns that has gone silent', () => {
+    const held = { slots_used: 0, slots_total: 3, slots_desired: 6, status: 'draining' };
+    const cell = (silentMs: number | null) =>
+      executionSlotsCell({ ...held, launch_error: null, new_sandbox_error: null, silentMs });
+    expect(cell(null).note).toBe('3 free · applying 6');
+    expect(cell(300_000).note).toBe('3 free · 6 not applied');
+    expect(cell(300_000).title).toMatch(/is silent and cannot take it up until it reports in/);
+  });
+
   it('reports the facts behind the cell separately', () => {
     const facts = concurrencyFacts({
       status: 'online',

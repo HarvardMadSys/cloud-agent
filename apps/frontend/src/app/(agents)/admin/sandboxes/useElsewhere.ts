@@ -45,19 +45,26 @@ const PLACES: { where: string; held: Held; has: (sandbox: AdminSandbox) => boole
 
 const NONE: SandboxObservation[] = [];
 
+/** The list on screen, as it was last read. */
+type Listed = Pick<ReturnType<typeof useSandboxInventory>, 'snapshot' | 'error'>;
+
 /**
  * What a search finds in the lists beside the view on screen, for which every sandbox is read. The
- * filter of what they do is left out: only running ones do anything. Null while nothing is sought.
+ * list of the removed ones has read them all itself. The filter of what they do is left out: only
+ * running ones do anything. Null while nothing is sought.
  */
 export function useElsewhere(
   filters: SandboxFilters,
+  listed: Listed,
   servers: ReturnType<typeof useServerNames>,
   onDenied: () => void,
-): { matches: Match[] | null; failed: boolean } | null {
+): { matches: Match[] | null; failed: boolean; refresh: () => void } | null {
   const { search, host, sort } = filters;
   const view = viewOf(filters);
   const off = view === null || search.trim() === '';
-  const { snapshot, error } = useSandboxInventory('all', true, onDenied, { off });
+  const inList = view === 'removed';
+  const own = useSandboxInventory('all', true, onDenied, { off: off || inList });
+  const { snapshot, error } = inList ? listed : own;
   const all = (!off && snapshot?.sandboxes) || NONE;
   const owner = useShownNames(all.map(({ sandbox }) => sandbox.user_id));
   const matches = useMemo(() => {
@@ -69,5 +76,9 @@ export function useElsewhere(
     })).filter(({ held, count }) => count > 0 && held !== (view && inView(view)));
   }, [all, search, host, sort, servers, owner, view]);
   if (off) return null;
-  return { matches: snapshot && matches, failed: error !== null && !snapshot };
+  return {
+    matches: snapshot && matches,
+    failed: error !== null && !snapshot,
+    refresh: own.refresh,
+  };
 }

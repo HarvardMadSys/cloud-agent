@@ -23,7 +23,7 @@ import { DETAIL_LINK } from '../../console';
 import { LoadMore } from '../../CursorList';
 import { ago, Time, TimeWithUtc } from '../../shared';
 import { useQueryFilters } from '../../useQueryFilters';
-import { changeOf, containerRemovals, eventLabel } from './historyWords';
+import { changeOf, deletedAt, eventLabel } from './historyWords';
 
 function detailValue(value: unknown): string {
   if (value === null) return 'null';
@@ -62,8 +62,8 @@ const eventKey = (event: AdminSandboxHistoryEvent) => String(event.id);
 
 function eventColumns(
   onOpen: (key: string) => void,
-  /** The events at which a deletion took the container away. */
-  removals: ReadonlySet<number>,
+  /** The events at which the sandbox went because it was deleted. */
+  deletions: ReadonlySet<number>,
 ): ListColumn<AdminSandboxHistoryEvent>[] {
   return [
     {
@@ -72,7 +72,7 @@ function eventColumns(
       cell: (event) => (
         <>
           <RowName onOpen={() => onOpen(eventKey(event))}>{eventLabel(event.event_type)}</RowName>
-          <RowLine>{changeOf(event, removals.has(event.id)) ?? `Event #${event.id}`}</RowLine>
+          <RowLine>{changeOf(event, deletions.has(event.id)) ?? `Event #${event.id}`}</RowLine>
         </>
       ),
     },
@@ -99,12 +99,12 @@ function eventColumns(
 
 interface Shown {
   event: AdminSandboxHistoryEvent;
-  /** A deletion took the container away at it. */
-  removed: boolean;
+  /** The sandbox went at it because it was deleted. */
+  deleted: boolean;
 }
 
-function EventFacts({ event, removed }: Shown) {
-  const change = changeOf(event, removed);
+function EventFacts({ event, deleted }: Shown) {
+  const change = changeOf(event, deleted);
   const details = Object.entries(event.details ?? {});
   const facts: [string, ReactNode][] = [
     ['When', <TimeWithUtc key="when" value={event.created_at} />],
@@ -144,7 +144,7 @@ function EventFacts({ event, removed }: Shown) {
 
 const LIST = 'admin:sandbox:history';
 
-function EventDrawer({ event, removed, onClose }: Shown & { onClose: () => void }) {
+function EventDrawer({ event, deleted, onClose }: Shown & { onClose: () => void }) {
   const opener = useMemo(() => rowOpener(eventKey(event), LIST), [event]);
   return (
     <Drawer
@@ -154,7 +154,7 @@ function EventDrawer({ event, removed, onClose }: Shown & { onClose: () => void 
       returnFocus={opener}
       lang="en"
     >
-      <EventFacts key={event.id} {...{ event, removed }} />
+      <EventFacts key={event.id} {...{ event, deleted }} />
     </Drawer>
   );
 }
@@ -213,10 +213,10 @@ export function HistorySection({
 }) {
   const [opened, setOpened] = useQueryFilters(openedFromQuery, queryFromOpened, openEvent);
   const rows = useMemo(() => [...events].reverse(), [events]);
-  const removals = useMemo(() => containerRemovals(events), [events]);
+  const deletions = useMemo(() => deletedAt(events), [events]);
   const columns = useMemo(
-    () => eventColumns((event) => setOpened({ event }), removals),
-    [setOpened, removals],
+    () => eventColumns((event) => setOpened({ event }), deletions),
+    [setOpened, deletions],
   );
   const shown = rows.find((event) => eventKey(event) === opened.event);
   return (
@@ -239,7 +239,7 @@ export function HistorySection({
       {shown ? (
         <EventDrawer
           event={shown}
-          removed={removals.has(shown.id)}
+          deleted={deletions.has(shown.id)}
           onClose={() => setOpened({ event: null })}
         />
       ) : null}
