@@ -26,10 +26,6 @@ const BY_HAND = new RegExp(
   'g',
 );
 
-/** Measurements keeps the seconds, by what `shared` has for it. */
-const FOR_MEASUREMENTS =
-  /import \{[^}]*\b(?:dateTime|timeTitle|TimeWithUtc)\b[^}]*\} from '[./]+shared'|\bform: '(?:short|time)'/;
-
 /** How often another file writes one, and why. */
 const ALLOWED: Record<string, [times: number, why: string]> = {
   // What a date field of the browser holds, which the browser writes in its own form.
@@ -74,16 +70,6 @@ describe('dates in the admin pages', () => {
     ).toEqual(Object.fromEntries(allowed));
   });
 
-  it('have seconds by default only in Measurements', () => {
-    const having = files
-      .filter(({ source }) => FOR_MEASUREMENTS.test(source))
-      .map(({ name }) => name);
-    expect(
-      having.filter((name) => !name.includes('admin/measurements/')),
-      `use ${DATES} and admin/Time`,
-    ).toEqual([]);
-  });
-
   it.each([
     "new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' })",
     "cachedDateTimeFormat(locale, 'day', { month: 'short' })",
@@ -110,14 +96,6 @@ describe('dates in the admin pages', () => {
   });
 
   it.each([
-    "import { ago, dateTime } from '../shared';",
-    "import {\n  number,\n  TimeWithUtc,\n} from '../../shared';",
-    "dateTime(value, { form: 'short' })",
-  ])('finds what is for Measurements in %s', (line) => {
-    expect(FOR_MEASUREMENTS.test(line)).toBe(true);
-  });
-
-  it.each([
     "count.toLocaleString('en-US')",
     "result.elapsed_ms.toLocaleString('en-US', { maximumFractionDigits: 1 })",
     'since: new Date(now).toISOString(),',
@@ -130,9 +108,5 @@ describe('dates in the admin pages', () => {
     "runtime.split('/')",
   ])('leaves %s alone', (line) => {
     expect(written(line)).toEqual([]);
-  });
-
-  it('leaves other imports from shared alone', () => {
-    expect(FOR_MEASUREMENTS.test("import { Time } from '../shared';")).toBe(false);
   });
 });

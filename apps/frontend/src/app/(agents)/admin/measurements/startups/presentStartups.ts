@@ -1,4 +1,4 @@
-import { listDay } from '@/components/features/admin/list/listTime';
+import { clockTime } from '@/components/features/admin/dates';
 import type {
   AdminStartup,
   AdminStartupGroup,
@@ -9,7 +9,7 @@ import type {
 import { agentName } from '../../agents/agentNames';
 import { isolationName } from '../../isolation';
 import { periodWords } from '../../Period';
-import { dateTime, number } from '../../shared';
+import { number } from '../../shared';
 import { milliseconds, type FormattedDuration, type TimingRow } from '../present';
 import { pathName, startupStageName } from './startupNames';
 import type { StartupSelection } from './startupSelection';
@@ -140,10 +140,6 @@ export function recordedLate({ recorded_since, since }: AdminStartupSummary): st
     : null;
 }
 
-/** `27 Dec, 07:00`, as the list says its times. */
-const instant = (value: string) =>
-  `${listDay(new Date(value))}, ${dateTime(value, { form: 'time' })}`;
-
 /** Why a range has no startup, in a sentence, or null for one that has. */
 export function whyNone(
   summary: AdminStartupSummary,
@@ -154,11 +150,11 @@ export function whyNone(
   const { attempts, recorded_since: recorded, never_started: never } = summary;
   if (recorded === null) return 'No startup has been recorded yet. Every turn records its own.';
   if (Date.parse(recorded) >= Date.parse(summary.until))
-    return `Startups are recorded since ${instant(recorded)}, after this period.`;
+    return `Startups are recorded since ${clockTime(recorded)}, after this period.`;
   const on = serverName === null ? '' : ` on ${serverName}`;
   const when = `${on} ${periodWords(selection.days, selection)}`;
   const late = recordedLate(summary);
-  const since = late ? ` Startups are recorded since ${instant(late)}.` : '';
+  const since = late ? ` Startups are recorded since ${clockTime(late)}.` : '';
   if (never > 0) {
     const ended =
       never === 1 ? '1 run ended before its' : `${number(never)} runs ended before their`;

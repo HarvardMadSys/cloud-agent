@@ -1,21 +1,8 @@
-import type { ComponentProps } from 'react';
-import * as dates from '@/components/features/admin/dates';
+import { listDay } from '@/components/features/admin/dates';
 import { APIError } from '@/lib/utils/errors';
 import { ScreenMessage } from '@/components/ui/ScreenMessage';
-import * as times from './Time';
 
 export { Time } from './Time';
-
-// These three are for Measurements, where the seconds are part of what is measured. Every other
-// page has them from `dates` and `Time`, without seconds unless it asks for them.
-export { timeTitle } from '@/components/features/admin/dates';
-
-export const dateTime: typeof dates.dateTime = (value, options) =>
-  dates.dateTime(value, { seconds: true, ...options });
-
-export const TimeWithUtc = (props: ComponentProps<typeof times.TimeWithUtc>) => (
-  <times.TimeWithUtc seconds {...props} />
-);
 
 export function accessDenied(error: unknown): boolean {
   return error instanceof APIError && (error.statusCode === 401 || error.statusCode === 403);
@@ -68,7 +55,7 @@ export function ago(value: string | null | undefined, now: number = Date.now()):
   const seconds = Math.floor((now - time) / 1000);
   if (seconds < 60) return 'just now';
   if (seconds < 7 * 86_400) return formatAge(seconds);
-  return dates.listDay(new Date(time), now);
+  return listDay(new Date(time), now);
 }
 
 const ENGLISH_NUMBER = new Intl.NumberFormat('en-US');

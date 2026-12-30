@@ -133,23 +133,13 @@ export function clockTime(
   return at.day === null ? at.clock : join(at.day, at.clock, locale);
 }
 
-/**
- * A moment in full: `28 Dec 2026, 23:46`, or `28 Dec 2026, 23:46:12 EST` with `seconds` and `zone`.
- * Measurements asks for a `form`: `short` is `clockTime`, and `time` only the clock.
- */
+/** In full: `28 Dec 2026, 23:46`, or `28 Dec 2026, 23:46:12 EST` with `seconds` and `zone`. */
 export function dateTime(
   value: string | null | undefined,
-  {
-    locale = 'en',
-    seconds,
-    zone,
-    form,
-  }: { locale?: Locale; seconds?: boolean; zone?: boolean; form?: 'short' | 'time' } = {},
+  { locale = 'en', seconds, zone }: { locale?: Locale; seconds?: boolean; zone?: boolean } = {},
 ): string {
   if (!readable(value)) return ENGLISH.unavailable;
-  if (form === 'short') return clockTime(value);
   const at = new Date(value);
-  if (form === 'time') return clockOf(at);
   const moment = join(fullDay(at, locale), clockOf(at, { seconds }), locale);
   return zone ? `${moment} ${zoneOf(at, locale)}` : moment;
 }

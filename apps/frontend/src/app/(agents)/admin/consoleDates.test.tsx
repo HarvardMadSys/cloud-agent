@@ -20,7 +20,6 @@ import * as models from '@/lib/api/adminOperatorModels';
 import { ConnectionSection } from './models/ConnectionSection';
 import { providedConnection } from './models/modelsTestFixtures';
 import { ago } from './shared';
-import * as measured from './shared';
 import { Time, TimeWithUtc } from './Time';
 import { AccountFacts } from './users/AccountFacts';
 import { AccountHistory } from './users/AccountHistory';
@@ -92,17 +91,11 @@ describe('an English page', () => {
     expect(screen.queryByText(/UTC/)).not.toBeInTheDocument();
   });
 
-  it('has the seconds where they are asked for, and in Measurements unless they are not', () => {
+  it('has the seconds where they are asked for', () => {
     const local = '10 Dec 2026, 07:00:00';
     const utc = '10 Dec 2026, 12:00:00 UTC';
     render(<TimeWithUtc value={NOON} seconds />);
     expect(screen.getByText(local).nextElementSibling).toHaveTextContent(utc);
-    cleanup();
-
-    render(<measured.TimeWithUtc value={NOON} />);
-    expect(screen.getByText(local).nextElementSibling).toHaveTextContent(utc);
-    expect(measured.dateTime(NOON)).toBe(local);
-    expect(measured.dateTime(NOON, { form: 'time' })).toBe('07:00');
   });
 
   it('says what it cannot read, with nothing to hover', () => {
