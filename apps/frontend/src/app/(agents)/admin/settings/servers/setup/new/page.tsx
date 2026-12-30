@@ -4,6 +4,8 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import toast from 'react-hot-toast';
 
+import { LeaveQuestion } from '@/components/features/admin/values/LeaveQuestion';
+import { useLeaveGuard } from '@/components/features/admin/values/useLeaveGuard';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { FormField } from '@/components/ui/FormField';
@@ -27,6 +29,15 @@ const TUNNELS = [
   ['control.known_hosts', 'Control verified hosts'],
 ] as const;
 
+const NAMES = {
+  label: 'Name',
+  id: 'ID',
+  sha: 'Release revision',
+  root: 'Install folder on the server',
+  environment: 'Host environment',
+} as const;
+const BUNDLE = 'Release bundle';
+
 const EMPTY = { label: '', id: '', sha: '', root: '/opt/cloud-agent', environment: '' };
 
 /** A setup whose release, environment and credentials an administrator brings. */
@@ -37,6 +48,15 @@ export default function NewSetupPage() {
   const [files, setFiles] = useState<Record<string, string>>({});
   const { busy, error, run } = useAction();
   const sending = busy !== false;
+  // They are kept nowhere else, since there are keys among them.
+  const entered = [
+    ...(Object.keys(NAMES) as (keyof typeof NAMES)[])
+      .filter((key) => fields[key] !== EMPTY[key])
+      .map((key) => NAMES[key]),
+    ...(bundle ? [BUNDLE] : []),
+    ...TUNNELS.filter(([name]) => files[name]).map(([, label]) => label),
+  ];
+  const { leave, stay } = useLeaveGuard(entered.length > 0);
 
   const field = (key: keyof typeof EMPTY) => ({
     required: true,
@@ -77,12 +97,12 @@ export default function NewSetupPage() {
       >
         <fieldset disabled={sending} className="m-0 min-w-0 space-y-9 border-0 p-0">
           <Section title="Setup">
-            <FormField layout="setting" label="Name">
+            <FormField layout="setting" label={NAMES.label}>
               <input {...field('label')} className={INPUT} autoComplete="off" />
             </FormField>
             <FormField
               layout="setting"
-              label="ID"
+              label={NAMES.id}
               hint="Starts with a small letter; then letters, digits, - and _."
             >
               <input
@@ -95,7 +115,7 @@ export default function NewSetupPage() {
             </FormField>
             <FormField
               layout="setting"
-              label="Release revision"
+              label={NAMES.sha}
               about="The reviewed revision that this setup installs."
               hint="The full Git commit, 40 characters."
             >
@@ -107,7 +127,7 @@ export default function NewSetupPage() {
                 spellCheck={false}
               />
             </FormField>
-            <FormField layout="setting" label="Release bundle">
+            <FormField layout="setting" label={BUNDLE}>
               <input
                 className={INPUT}
                 type="file"
@@ -116,12 +136,12 @@ export default function NewSetupPage() {
                 onChange={(event) => setBundle(event.target.files?.[0] ?? null)}
               />
             </FormField>
-            <FormField layout="setting" label="Install folder on the server">
+            <FormField layout="setting" label={NAMES.root}>
               <input {...field('root')} className={CODE} spellCheck={false} />
             </FormField>
             <FormField
               layout="setting"
-              label="Host environment"
+              label={NAMES.environment}
               about="Its secrets, and the tunnel credentials below, are encrypted before they are stored and are never shown again."
               hint="The completed compute-host.env template."
             >
@@ -166,6 +186,7 @@ export default function NewSetupPage() {
           </Button>
         </div>
       </form>
+      {leave ? <LeaveQuestion names={entered} onStay={stay} onLeave={leave} /> : null}
     </ServerSettingsPage>
   );
 }

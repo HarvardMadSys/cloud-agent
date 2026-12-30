@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { saveComputeDeploymentProfile } from '@/lib/api/compute';
@@ -67,4 +67,39 @@ it('saves a setup made by hand, keeps it with a refusal, and goes back to the se
     install_prerequisites: true,
     timeout_seconds: 3600,
   });
+});
+
+it('asks before what was entered is left, by a link or a reload, and keeps none of it', async () => {
+  render(<NewSetupPage />);
+  /** Whether the browser may reload the page without asking. */
+  const reloads = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  const link = document.createElement('a');
+  link.href = '/admin/users';
+  const followed = vi.fn((event: MouseEvent) => event.preventDefault());
+  link.addEventListener('click', followed);
+  document.body.append(link);
+  fireEvent.click(link);
+  expect(followed).toHaveBeenCalledTimes(1);
+  expect(reloads()).toBe(true);
+
+  const enter = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  enter('Name', 'Primary Kata host');
+  enter('MCP private key', 'a pasted key');
+  expect(reloads()).toBe(false);
+  fireEvent.click(link);
+  const question = await screen.findByRole('dialog', { name: 'Leave without saving?' });
+  expect(question).toHaveTextContent('2 changes are not saved: Name, MCP private key.');
+  fireEvent.click(within(question).getByRole('button', { name: 'Stay' }));
+  expect(followed).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText('MCP private key')).toHaveValue('a pasted key');
+  expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain('pasted');
+
+  // Cancel is a way out like any other.
+  fireEvent.click(screen.getByRole('link', { name: 'Cancel' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Stay' }));
+  fireEvent.click(link);
+  fireEvent.click(await screen.findByRole('button', { name: 'Leave' }));
+  expect(followed).toHaveBeenCalledTimes(2);
+  link.remove();
 });
