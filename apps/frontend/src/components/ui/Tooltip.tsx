@@ -318,7 +318,7 @@ export function Tooltip({
             onPointerLeave={leave}
             // It fades in each time it is shown, except straight after
             // another one. Opacity only: it is placed by measuring its box.
-            className={`${self.instant ? '' : 'ui-enter '}fixed left-0 top-0 z-[110] w-max max-w-[min(18rem,calc(100vw-1rem))] rounded-md bg-foreground px-2 py-1 text-xs leading-snug text-surface shadow-lg`}
+            className={`${self.instant ? '' : 'ui-enter '}fixed left-0 top-0 z-[110] w-max max-w-[min(18rem,calc(100vw-1rem))] rounded-md bg-foreground whitespace-pre-line px-2 py-1 text-xs leading-snug text-surface shadow-lg`}
           >
             {content}
             {shortcut ? (

@@ -30,6 +30,7 @@ import { inTimeZone } from '@/test/timeZone';
 import { ADMIN_UNANSWERED_CHANGE_MS } from '../../adminKept';
 import { changeUnderWay } from '../../changeUnderWay';
 import { sandboxInventory } from '../../reads/sandboxes';
+import { dateTime } from '../../shared';
 import AdminSandboxPage from './page';
 
 vi.mock('@/lib/api/adminConfiguration', () => ({
@@ -766,6 +767,7 @@ describe('its deletion', () => {
     await open();
     expect(screen.getByText(archive)).toHaveProperty('tagName', 'CODE');
     expect(screen.getByText(/Archive size: 12,345 bytes/)).toBeInTheDocument();
+    expect(screen.getByText(/^SHA-256:/)).toHaveTextContent(`SHA-256: ${DELETED.deletion_sha256}`);
     for (const link of screen.getAllByRole('link'))
       expect(link).not.toHaveAttribute('href', archive);
   });
@@ -893,8 +895,13 @@ describe('its deletion', () => {
     const attempts = screen.getByRole('region', { name: 'Deletion attempts' });
     expect(attempts).toHaveTextContent('Attempt 2 · retrying · archive upload');
     expect(attempts).toHaveTextContent('corr-001');
-    expect(attempts).toHaveTextContent('Sandbox manager HTTP 503');
-    expect(attempts).toHaveTextContent('Retry scheduled: yes · Cleanup: acknowledged');
+    expect(within(attempts).getByText(dateTime(observedAt))).toBeInTheDocument();
+    expect(attempts).toHaveTextContent(
+      'Failure: sandbox_manager_unavailable · Sandbox manager HTTP 503',
+    );
+    expect(attempts).toHaveTextContent(
+      'Retry class: transient · Retry scheduled: yes · Cleanup: acknowledged',
+    );
     await choose('Archive and delete');
     yes();
     await waitFor(() => expect(deleteAdminSandbox).toHaveBeenCalledOnce());
