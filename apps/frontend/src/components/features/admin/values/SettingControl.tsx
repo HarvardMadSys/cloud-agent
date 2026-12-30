@@ -215,6 +215,7 @@ function NumberControl({ field, value, onChange, ...props }: ValueControlProps) 
       label={field.label}
       value={typeof value === 'number' ? value : null}
       unit={field.unit}
+      whole={field.integer}
       zero={field.zero}
       minimum={field.minimum}
       maximum={field.maximum}

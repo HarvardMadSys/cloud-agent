@@ -715,7 +715,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   useEscape(searching, 'page', showAll);
 
   return (
-    <AdminPage section="settings">
+    <AdminPage section="settings" page={own ? listed?.title : undefined}>
       {/* The capture comes before the links' own handlers, which would ask the server. */}
       <div onClickCapture={follow} className="contents">
         <SettingsHead
