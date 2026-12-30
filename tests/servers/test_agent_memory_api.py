@@ -47,13 +47,13 @@ def app(monkeypatch):
     application.include_router(agent_memory.router)
     install_admin_no_store(application)
     repository = AsyncMock()
-    repository.list_memories.side_effect = lambda user_id, repo: {
+    repository.list_memories.side_effect = lambda user_id, repo, **_scope: {
         "repo": repo,
         "enabled": True,
         "memories": [memory(repo=repo)],
         "archived": [],
     }
-    repository.add_memory.side_effect = lambda user_id, repo, content: memory(
+    repository.add_memory.side_effect = lambda user_id, repo, content, **_scope: memory(
         repo=repo, content=content
     )
     repository.update_memory.side_effect = lambda user_id, memory_id, **kw: memory(
@@ -120,15 +120,18 @@ async def test_owner_writes_reach_the_repository_with_normalized_content(app):
     assert moved.status_code == 200 and moved.json()["repo"] == "owner/api"
     assert deleted.status_code == cleared.status_code == 204
     assert restored.status_code == 200
-    repository.add_memory.assert_awaited_once_with("owner-1", None, "以后都用中文回复")
+    repository.add_memory.assert_awaited_once_with(
+        "owner-1", None, "以后都用中文回复", project_id=None
+    )
     assert repository.update_memory.await_args.kwargs == {
         "content": "Use pnpm",
         "repo": "owner/api",
         "expected_version": 0,
+        "project_id": None,
     }
     repository.delete_memory.assert_awaited_once_with("owner-1", "m1", expected_version=1)
     repository.restore_memory.assert_awaited_once_with("owner-1", "m1", expected_version=2)
-    repository.clear_memories.assert_awaited_once_with("owner-1", "owner/api")
+    repository.clear_memories.assert_awaited_once_with("owner-1", "owner/api", project_id=None)
 
 
 async def test_only_its_owner_approves_an_imported_memory(app):
@@ -162,7 +165,9 @@ async def test_archive_cursor_is_forwarded_with_authenticated_scope(app):
         )
     assert response.status_code == 200
     assert response.json()["archived_next_cursor"] == "next-page"
-    repository.list_memories.assert_awaited_once_with("owner-1", "owner/api", archive_cursor=cursor)
+    repository.list_memories.assert_awaited_once_with(
+        "owner-1", "owner/api", project_id=None, archive_cursor=cursor
+    )
 
 
 async def test_malformed_archive_cursor_returns_validation_error_without_echo(app):
@@ -209,7 +214,9 @@ async def test_an_owner_saves_a_rule_that_only_names_a_credential(app):
             headers=headers(),
         )
     assert (added.status_code, edited.status_code) == (201, 200)
-    app.state.repository.add_memory.assert_awaited_once_with("owner-1", None, content)
+    app.state.repository.add_memory.assert_awaited_once_with(
+        "owner-1", None, content, project_id=None
+    )
 
 
 @pytest.mark.parametrize(
@@ -255,7 +262,7 @@ async def test_repository_failures_use_fixed_answers(app, error, status, kind):
 
 async def test_switches_and_project_lists_are_owner_scoped(app):
     repository = app.state.repository
-    repository.set_memory_enabled.side_effect = lambda user_id, repo, enabled: {
+    repository.set_memory_enabled.side_effect = lambda user_id, repo, enabled, **_scope: {
         "repo": repo,
         "enabled": enabled,
         "memories": [],
@@ -271,7 +278,9 @@ async def test_switches_and_project_lists_are_owner_scoped(app):
         anonymous = await http.put(PATH + "/settings", json={"repo": None, "enabled": True})
     assert paused.status_code == 200 and paused.json()["enabled"] is False
     assert paused.headers["cache-control"] == "no-store"
-    repository.set_memory_enabled.assert_awaited_once_with("owner-1", "owner/api", False)
+    repository.set_memory_enabled.assert_awaited_once_with(
+        "owner-1", "owner/api", False, project_id=None
+    )
     assert projects.json() == {"projects": ["owner/api", "owner/web"]}
     repository.memory_projects.assert_awaited_once_with("owner-1")
     assert invalid.status_code == 422 and anonymous.status_code == 401
@@ -279,7 +288,7 @@ async def test_switches_and_project_lists_are_owner_scoped(app):
 
 async def test_only_its_owner_switches_a_repositorys_note_import(app):
     repository = app.state.repository
-    repository.set_native_import.side_effect = lambda user_id, repo, enabled: {
+    repository.set_native_import.side_effect = lambda user_id, repo, enabled, **_scope: {
         "repo": repo,
         "enabled": True,
         "native_import": enabled,
@@ -301,7 +310,7 @@ async def test_only_its_owner_switches_a_repositorys_note_import(app):
     assert turned_on.status_code == 200 and turned_on.json()["native_import"] is True
     assert turned_off.headers["cache-control"] == "no-store"
     assert repository.set_native_import.await_args_list == [
-        call("owner-1", "owner/api", False),
-        call("owner-1", "owner/api", True),
+        call("owner-1", "owner/api", False, project_id=None),
+        call("owner-1", "owner/api", True, project_id=None),
     ]
     assert user_scope.status_code == 422 and anonymous.status_code == 401

@@ -266,9 +266,9 @@ async def _listed_subscription_models(
 
 
 async def _named_projects_for_user(store: Storage | None, user_id: str) -> list[Any]:
-    """The owner's active named projects; none when the store does not carry them."""
-    projects = getattr(store, "projects", None)
-    list_fn = getattr(projects, "list_named_projects", None)
-    if list_fn is None:
+    """The owner's active named projects; none without a store."""
+    if store is None:
         return []
-    return [_project_response(row) for row in await list_fn(user_id=user_id)]
+    return [
+        _project_response(row) for row in await store.projects.list_named_projects(user_id=user_id)
+    ]

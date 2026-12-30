@@ -391,9 +391,9 @@ async def test_admin_permission_is_scoped_separately(admin_env, permissions, exp
 
 async def test_the_machine_token_stays_independent_of_directory_permissions(admin_env):
     directory = _Directory(outage=True)
-    async with AsyncClient(
-        transport=ASGITransport(app=_app(directory)), base_url="https://test"
-    ) as client:
+    app = _app(directory)
+    app.dependency_overrides[get_storage] = lambda: None
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
         response = await client.post(
             "/admin/probe", headers={"Authorization": "Bearer the-machine-token"}
         )
