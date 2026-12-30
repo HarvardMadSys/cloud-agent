@@ -1,6 +1,6 @@
 // The server applies every filter, so paging and export see the rows the list does.
 
-import type { AdminAuditCategory, AdminAuditLogQuery } from '@/lib/api/admin';
+import type { AdminAuditCategory, AdminAuditLogQuery, SettingPlace } from '@/lib/api/admin';
 
 import actions from './actions.json';
 import { actionWords } from './describe';
@@ -42,6 +42,8 @@ export interface AuditFilters {
   /** One account's history: rows about it or about what it owns. */
   user: string | null;
   object: { type: string; id: string } | null;
+  /** One setting's history: the rows that changed it. */
+  setting: SettingPlace | null;
   /** The entry that is open. It narrows nothing. */
   entry: number | null;
 }
@@ -58,6 +60,7 @@ export const NO_FILTERS: AuditFilters = {
   to: '',
   user: null,
   object: null,
+  setting: null,
   entry: null,
 };
 
@@ -84,6 +87,15 @@ function period(value: string | null, from: string, to: string): AuditFilters['p
   return value === '24h' || value === '7d' ? value : '';
 }
 
+/** Null for one that says too little. A server's own value names the server. */
+function setting(params: URLSearchParams): SettingPlace | null {
+  const [document, key] = [params.get('document'), params.get('setting')];
+  if (!document || !key) return null;
+  if (document !== 'server') return { document, key };
+  const host = params.get('host');
+  return host ? { document, key, host } : null;
+}
+
 export function auditFiltersFromQuery(query: string): AuditFilters {
   const params = new URLSearchParams(query);
   const [from, to] = [day(params.get('from')), day(params.get('to'))];
@@ -102,6 +114,7 @@ export function auditFiltersFromQuery(query: string): AuditFilters {
     to,
     user: params.get('user') || null,
     object: type && id ? { type, id } : null,
+    setting: setting(params),
     entry: Number.isSafeInteger(entry) && entry > 0 ? entry : null,
   };
 }
@@ -112,6 +125,12 @@ export function queryFromAuditFilters(filters: AuditFilters): string {
   if (filters.object) {
     params.set('target_type', filters.object.type);
     params.set('target_id', filters.object.id);
+  }
+  if (filters.setting) {
+    const { document, key, host } = filters.setting;
+    params.set('document', document);
+    params.set('setting', key);
+    if (host) params.set('host', host);
   }
   if (filters.category) params.set('category', filters.category);
   if (filters.everyone) params.set('actors', 'all');
@@ -137,8 +156,10 @@ export function isFiltered(filters: AuditFilters): boolean {
  * is: each has a chip that ends it.
  */
 export function clearedFilters(filters: AuditFilters): AuditFilters {
-  const { user, object, everyone } = filters;
-  return user === null && object === null ? NO_FILTERS : { ...NO_FILTERS, user, object, everyone };
+  const { user, object, setting, everyone } = filters;
+  return user || object || setting
+    ? { ...NO_FILTERS, user, object, setting, everyone }
+    : NO_FILTERS;
 }
 
 /** Whether `clearedFilters` changes which rows there are. */
@@ -164,6 +185,7 @@ export function auditQuery(filters: AuditFilters, now = Date.now()): AdminAuditL
     actors: filters.everyone ? 'all' : 'people',
     user: filters.user,
     target: filters.object,
+    setting: filters.setting,
     action: filters.action || null,
     actor: filters.actor || null,
     targetText: filters.target || null,
