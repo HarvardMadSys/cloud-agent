@@ -121,29 +121,40 @@ describe('a server being created', () => {
     expect(table.queryByText(/enrolling/i)).toBeNull();
   });
 
-  it('says that its setup stopped before that its lease waits for the same account', () => {
-    const reason = { code: 'credential_address_changed', message: 'Enter the token again.' };
+  const token = { code: 'credential_address_changed', message: 'Enter the token again.' };
+  const kvm = { code: 'kvm', message: 'KVM is missing.' };
+  it.each([
+    [
+      'its account needs the token',
+      token,
+      [token],
+      /^Enter the token again\. Retry the setup once/,
+    ],
+    ['of the node, and the account needs its token', kvm, [token], /^Enter the token again\.$/],
+    ['of the node alone', kvm, [], /^KVM is missing\. Retry the setup once/],
+  ])('leads to the account only beside its reason: %s', (_, stoppedBy, now, text) => {
     const table = status(
       creating({
         management_mode: 'manage',
         policy: renewalPolicy({ enabled: true }),
         connection_id: 'main',
-        blocked_reasons: [reason],
+        blocked_reasons: now,
         creation: {
           id: 'op-1',
           kind: 'acquire',
           state: 'blocked',
-          message: 'The server was not requested.',
-          blocked_reasons: [reason],
+          message: '',
+          blocked_reasons: [stoppedBy],
           can_retry: true,
         },
       }),
     );
-    expect(table.getByText(/Enter the token again\. Retry the setup once/)).toBeInTheDocument();
-    expect(table.getByRole('link', { name: 'Open the account' })).toHaveAttribute(
-      'href',
-      '/admin/settings/servers/cloud-accounts?edit=main',
-    );
+    expect(table.getByText('Setup stopped')).toBeInTheDocument();
+    const link = table.getByRole('link', { name: now.length ? 'Open the account' : 'Review' });
+    const account = '/admin/settings/servers/cloud-accounts?edit=main';
+    if (now.length) expect(link).toHaveAttribute('href', account);
+    else expect(link).not.toHaveAttribute('href', account);
+    expect(table.getByText(text, { ignore: 'a' })).toBeInTheDocument();
   });
 });
 

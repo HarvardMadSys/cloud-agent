@@ -37,6 +37,10 @@ const RENEWED = {
   reason: 'Keep the evaluation',
   node_types: ['r6615'],
 };
+const NEEDS_TOKEN = {
+  code: 'credential_address_changed',
+  message: 'Edit the account to enter the token again.',
+};
 const AUTOSCALED = {
   code: 'autoscaling_managed',
   message: 'Lifecycle is managed by CloudLab autoscaling.',
@@ -479,6 +483,9 @@ describe('the replacement of a node', () => {
     cleanup();
     await openLease(lease({}, { node_types: ['r6615'] }));
     expect(screen.queryByText(waits)).not.toBeInTheDocument();
+    cleanup();
+    await openLease(lease({ blocked_reasons: [NEEDS_TOKEN] }));
+    expect(screen.queryByText(waits)).not.toBeInTheDocument();
   });
 });
 
@@ -646,6 +653,22 @@ describe('a lease that cannot be changed', () => {
     expect(screen.getAllByText(why).filter((one) => !one.closest('[hidden]'))).toHaveLength(1);
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
     expect(screen.getAllByText('Cannot be changed now')).not.toHaveLength(0);
+  });
+
+  it.each([
+    ['nothing renews it', {}],
+    ['it would be renewed', RENEWED],
+  ])('says once where to enter the token that its account needs: %s', async (_when, policy) => {
+    await openLease(
+      lease({ allowed_actions: ['policy', 'retire'], blocked_reasons: [NEEDS_TOKEN] }, policy),
+    );
+    expect(screen.queryByRole('button', { name: 'Extend now' })).not.toBeInTheDocument();
+    const said = screen.getAllByText(NEEDS_TOKEN.message).filter((one) => !one.closest('[hidden]'));
+    expect(said).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Open the account' })).toHaveAttribute(
+      'href',
+      '/admin/settings/servers/cloud-accounts?edit=cloudlab-account',
+    );
   });
 
   it('has its tab where the provider names no end, for how it is renewed', async () => {

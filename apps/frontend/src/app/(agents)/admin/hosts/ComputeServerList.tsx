@@ -349,6 +349,29 @@ function groupNodes(
   ];
 }
 
+/**
+ * What is wrong with a server. The token that its account needs comes before why its creation
+ * stopped, and only that reason has the link to the account.
+ */
+function warningOf(
+  allocation: ComputeAllocation,
+  hosts: InventoryHost[],
+  waits: boolean,
+): Pick<ServerEntry, 'warning' | 'warningHref'> {
+  const account = tokenNeededAt(allocation);
+  if (!account) return { warning: serverWarning(allocation, hosts) };
+  const needsToken = ({ code }: { code: string }) => code === 'credential_address_changed';
+  const creation = stoppedCreation(allocation, hosts);
+  // The creation says the same, and what to do with the server after that.
+  if (creation?.blocked_reasons.some(needsToken))
+    return { warning: serverWarning(allocation, hosts), warningHref: account };
+  const why =
+    waits && !creation
+      ? 'Its lease is not renewed: its CloudLab account needs its token again.'
+      : allocation.blocked_reasons.find(needsToken)?.message;
+  return { warning: why, warningHref: account };
+}
+
 /** Every current server, managed ones first. */
 function listedServers({
   allocations,
@@ -384,11 +407,7 @@ function listedServers({
         lease: allocation.expires_at
           ? { expiresAt: allocation.expires_at, nodes: allocation.nodes.length, waits }
           : undefined,
-        warning:
-          waits && !stoppedCreation(allocation, hosts)
-            ? 'Its lease is not renewed: its CloudLab account needs its token again.'
-            : serverWarning(allocation, hosts),
-        warningHref: tokenNeededAt(allocation) ?? undefined,
+        ...warningOf(allocation, hosts, waits),
         open: hosts.some(takesNewSandboxes),
         making: isBeingCreated(allocation, hosts),
         nodes: groupNodes(allocation, hosts, loadOf),
