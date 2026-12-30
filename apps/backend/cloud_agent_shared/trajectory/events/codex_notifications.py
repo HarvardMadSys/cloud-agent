@@ -155,9 +155,13 @@ def _call(stage: str, item: Mapping[str, Any], *, cut: bool) -> Told | None:
         return "tool_use", call
     if stage == "updated":
         return None
+    chosen = {}
     if kind == "collabAgentToolCall":
+        # The model a new agent has is known only now, and is no part of what the call returned.
+        chosen = {key: told[key] for key in ("model", "reasoningEffort") if told.get(key)}
         told = {key: item.get(key) for key in ("receiverThreadIds", "agentsStates")}
     return "tool_use", {
+        **chosen,
         **call,
         "output": told,
         "native_tool_status": status or "completed",
