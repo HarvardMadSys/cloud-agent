@@ -10,7 +10,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { Section } from '@/components/ui/Section';
 import { useAgainAfterChange } from '../adminKept';
-import { settingHref } from '../overview/security';
+import { settingHref } from '../settings/subjects';
 import { databaseTools } from '../reads/database';
 import { settingsChanged, settingsChangeFailed } from '../adminReads';
 import { accessDenied } from '../shared';

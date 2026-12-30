@@ -8,6 +8,7 @@ import type { ComputeConnection } from '@/lib/api/compute';
 import type { Catalogue } from './catalogue';
 import type { ServerChoices } from './choices';
 import { addAccountHref, CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from './servers/addresses';
+import { CLOUDLAB_ADDRESS, ENCRYPTION_KEY } from './servers/missingKeys';
 import { setupsMissing, unfitSetup } from './servers/references';
 
 /**
@@ -18,6 +19,12 @@ const ASKED_FOR: Record<string, string[]> = {
   cloudlab: ['project', 'profile_project', 'profile_name', 'ssh_username'],
 };
 
+/** What a provider is turned on with. */
+const TURNED_ON_WITH: Record<string, Needed['place']> = {
+  cloudlab: { label: 'CloudLab API address', href: CLOUDLAB_ADDRESS },
+};
+const NO_VALUE = 'Auto-scaling needs a value.';
+
 const POOL = 'autoscaling';
 type Need = Pick<Needed, 'message' | 'place' | 'unsure'> | null;
 
@@ -27,6 +34,19 @@ function unusable(connections: ServerChoices['connections'], id: string): string
   const one = connections.find((connection: ComputeConnection) => connection.id === id);
   if (!one) return 'The one that is chosen is no longer saved.';
   return one.status === 'verified' ? null : `Check ${one.name} first.`;
+}
+
+function providerNeeded(provider: string, { providers }: ServerChoices): Need {
+  const place = TURNED_ON_WITH[provider];
+  if (!place || !providers || providers.includes(provider)) return null;
+  return { message: NO_VALUE, place, unsure: true };
+}
+
+/** Without the key no saved credential can be read. */
+function credentialsNeeded({ keepsCredentials }: ServerChoices): Need {
+  if (keepsCredentials !== false) return null;
+  const place = { label: 'Server credential key', href: ENCRYPTION_KEY };
+  return { message: NO_VALUE, place, unsure: true };
 }
 
 function accountNeeded(account: string, provider: string, { connections }: ServerChoices): Need {
@@ -54,10 +74,12 @@ function setupsNeeded(chosen: string[], most: number, { setups }: ServerChoices)
     const canChoose = setups?.some((one) => !chosen.includes(one.id) && !unfitSetup(one));
     return !setups || canChoose ? { message } : { message, place };
   }
-  const unready = setups?.find((one) => chosen.includes(one.id) && !one.ready);
-  return unready
-    ? { message: `${unready.label} is chosen and not ready.`, place, unsure: true }
-    : null;
+  for (const id of setups ? chosen : []) {
+    const one = setups?.find((setup) => setup.id === id);
+    const unfit = one ? unfitSetup(one) : 'no longer saved';
+    if (unfit) return { message: `${one?.label ?? id} is ${unfit}.`, place, unsure: true };
+  }
+  return null;
 }
 
 /** Each with the setting or the page where it is solved. */
@@ -85,6 +107,8 @@ export function poolNeeds(
   const key = naming('compute', 'ssh-key');
   const pinned = naming('servers', 'server');
 
+  add(credentialsNeeded(servers), pool('enabled'));
+  add(providerNeeded(provider, servers), pool('provider_id'));
   add(accountNeeded(text(pool('connection_id')), provider, servers), pool('connection_id'));
   add(keyNeeded(text(key), servers), key);
   if (most < 1) add({ message: 'Allow one server or more.' }, pool('max_hosts'));
@@ -92,7 +116,7 @@ export function poolNeeds(
   add(setupsNeeded(chosen, Math.max(most, 1), servers), pool('deployment_profiles'));
   for (const path of ASKED_FOR[provider] ?? []) {
     const asked = pool(`${provider}.${path}`);
-    if (!text(asked)) add({ message: 'Auto-scaling needs a value.' }, asked);
+    if (!text(asked)) add({ message: NO_VALUE }, asked);
   }
   if (text(pinned)) {
     add({ message: 'New sandboxes start on one chosen server. Choose Any server.' }, pinned);

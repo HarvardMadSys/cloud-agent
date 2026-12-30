@@ -330,6 +330,8 @@ export interface CloudLabAutoscalingMember {
   latest_acquire_message: string | null;
   /** Why its provider or its setup failed. */
   latest_acquire_failure?: string | null;
+  /** Nothing is left of its server, whether or not anybody removed it here. */
+  ended?: boolean;
   /** The pool stopped setting it up, and deletes it. */
   given_up?: boolean;
   /** Its sandboxes are moving to other servers as its lease ends. */

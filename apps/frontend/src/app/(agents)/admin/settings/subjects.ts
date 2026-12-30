@@ -6,6 +6,9 @@ export const SETTINGS = '/admin/settings';
 export const subjectHref = (subject: string, key?: string) =>
   `${SETTINGS}/${subject}${key ? `#${key}` : ''}`;
 
+/** The address of the setting `key`, whichever subject it is in. */
+export const settingHref = (key: string) => `${SETTINGS}#${encodeURIComponent(key)}`;
+
 /** The subjects before the server has published them, so that a page opens with its title. */
 export const EXPECTED_SUBJECTS = [
   { key: 'general', title: 'General', section: 'Service' },

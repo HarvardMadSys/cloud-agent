@@ -393,6 +393,8 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                         member["latest_operation_state"]
                     ),
                     "latest_operation_message": member["latest_operation_message"],
+                    # Nothing is left of its server. The pool may take another provider then.
+                    "ended": member["observed_state"] in TERMINAL_STATES,
                     "given_up": bool(member["given_up"]),
                     # Its release is committed, or its failed acquisition is deleting it.
                     "leaving": bool(member["release_committed_at"] or member["given_up"]),

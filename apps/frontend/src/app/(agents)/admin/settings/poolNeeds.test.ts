@@ -93,11 +93,26 @@ describe('what auto-scaling needs before it can be on', () => {
       ...READ,
       connections: [connection('lab', 'cloudlab', 'rejected')],
       setups: [setup('one', false)],
+      providers: ['existing_ssh'],
+      keepsCredentials: false,
     } as unknown as ServerChoices;
     expect(needed({}, servers)).toEqual([
+      ['/admin/settings#compute_encryption_key', 'Auto-scaling needs a value.', true],
+      ['/admin/settings#compute.cloudlab_api_url', 'Auto-scaling needs a value.', true],
       ['/admin/settings/servers/cloud-accounts', 'Check lab first.', true],
       ['/admin/settings/servers/ssh-keys', 'The one that is chosen is no longer saved.', true],
-      ['/admin/settings/servers/setup', 'one is chosen and not ready.', true],
+      ['/admin/settings/servers/setup', 'one is not ready.', true],
     ]);
+  });
+
+  it.each([
+    ['is no longer saved', []],
+    ['is being prepared', [{ ...setup('one'), pending: true }]],
+    ['is used by elm', [{ ...setup('one'), servers: [{ id: 'a', name: 'elm' }] }]],
+    ['', [{ ...setup('one'), servers: [{ id: 'a', name: 'elm' }], autoscaling: true }]],
+  ])('knows why a chosen setup cannot be taken: %s', (why, setups) => {
+    const servers = { ...READ, setups } as unknown as ServerChoices;
+    const place = '/admin/settings/servers/setup';
+    expect(needed({}, servers)).toEqual(why ? [[place, `one ${why}.`, true]] : []);
   });
 });

@@ -472,6 +472,45 @@ describe('Settings, Auto-scaling', () => {
     expect(row('autoscaling/provider_id')).toHaveTextContent('CloudLab');
   });
 
+  it('lets the provider be changed once nothing is left of the servers', async () => {
+    vi.mocked(compute.getCloudLabAutoscaling).mockResolvedValue({
+      ...autoscalingPool(),
+      members: [
+        { ...autoscalingMember('elm'), state: 'blocked', ended: true },
+        { ...autoscalingMember('oak'), state: 'released' },
+      ],
+    });
+    await open(POOL, settingsServer(ON));
+    await waitFor(() => expect(compute.getCloudLabAutoscaling).toHaveResolved());
+    const provider = within(row('autoscaling/provider_id'));
+    expect(await provider.findByRole('combobox')).toBeInTheDocument();
+    expect(provider.queryByText(/Remove every server/)).toBeNull();
+  });
+
+  it('says at the switch what the control plane would refuse', async () => {
+    answer();
+    vi.mocked(compute.getComputeProviders).mockResolvedValue({
+      ...catalog,
+      providers: [provider('existing_ssh', 'Existing server')],
+      secret_store_configured: false,
+    });
+    await open(POOL, settingsServer(READY));
+    await waitFor(() =>
+      expect(needs()).toHaveTextContent(
+        'Server credential key: Auto-scaling needs a value.' +
+          'CloudLab API address: Auto-scaling needs a value.',
+      ),
+    );
+    // The way there keeps what is not saved: both are settings of the same editor.
+    fireEvent.click(within(needs()!).getByRole('link', { name: 'CloudLab API address' }));
+    await waitFor(() => expect(window.location.pathname).toBe(SERVERS));
+    await waitFor(() =>
+      expect(row('application/compute.cloudlab_api_url')).toContainElement(
+        document.activeElement as HTMLElement | null,
+      ),
+    );
+  });
+
   it('shows the SSH key that it signs in with, and leads to it', async () => {
     await open(POOL, settingsServer(READY));
     const change = within(group('Pool')).getByRole('link', { name: 'Change SSH key' });

@@ -71,7 +71,10 @@ export function useServerChoices(withPool: boolean): NamedServers {
   const { data: catalog } = usePartRead(useAdminView(computeProviders), round, ignoreDenied);
   const autoscaling = usePartRead(useAdminView(autoScaling), round, ignoreDenied, withPool);
   const members = autoscaling.data?.members;
-  const poolInUse = members ? members.some(({ state }) => state !== 'released') : null;
+  // As the control plane has it when it saves another provider.
+  const poolInUse = members
+    ? members.some(({ state, ended }) => state !== 'released' && !ended)
+    : null;
   const pool = hosts.data?.pool ?? null;
   // The same until a name or a place changes, and not with every heartbeat.
   const said = JSON.stringify(
@@ -102,6 +105,8 @@ export function useServerChoices(withPool: boolean): NamedServers {
       available,
       connections: accounts.data?.connections ?? null,
       setups: setups.data,
+      providers: catalog?.providers.map(({ id }) => id) ?? null,
+      keepsCredentials: catalog?.secret_store_configured,
       poolInUse,
       folders: Object.fromEntries(
         (catalog?.providers ?? []).flatMap(({ id, provision_storage_path: path }) =>
