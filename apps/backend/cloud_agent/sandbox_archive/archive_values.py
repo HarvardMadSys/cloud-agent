@@ -9,8 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import open_archive_secret
-from cloud_agent.setting_definition import Setting
-from cloud_agent.settings_pages import SETTINGS_PAGES
+from cloud_agent.settings_pages import settings_of
 from cloud_agent_shared.sandbox_archive_settings import (
     SandboxArchivePolicyError,
     archive_bucket,
@@ -20,13 +19,7 @@ from cloud_agent_shared.sandbox_archive_settings import (
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
-ARCHIVE_SETTINGS: dict[str, Setting] = {
-    setting.key: setting
-    for page in SETTINGS_PAGES
-    for group in page.groups
-    for setting in group.settings
-    if isinstance(setting, Setting) and setting.document == "sandbox-archive"
-}
+ARCHIVE_SETTINGS = settings_of("sandbox-archive")
 
 
 def unfit_archive_values(values: Mapping[str, Any], refused: Collection[str]) -> dict[str, str]:

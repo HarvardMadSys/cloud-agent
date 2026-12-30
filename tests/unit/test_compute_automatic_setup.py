@@ -750,6 +750,31 @@ async def test_hosts_pull_the_release_s_published_sandbox_image_when_there_is_on
 
 
 @pytest.mark.asyncio
+async def test_values_saved_since_a_run_are_what_the_next_one_starts_from(
+    harness: Harness,
+) -> None:
+    harness.tunnels.fail_control_once = True
+    with pytest.raises(ProviderError):
+        await harness.restart().create(request(), **BY_ADMIN)
+    status = await harness.restart().read_status()
+    assert (status["values_changed"], status["pending_request_id"]) == (False, "prepare-one")
+
+    saved = harness.repository.defaults["automatic_setup"]
+    values = {key: value for key, value in saved["request"].items() if key != "request_id"}
+    # As a save stores them, with the key the run named.
+    saved["values"] = values
+    assert (await harness.restart().read_status())["values_changed"] is False
+
+    saved["values"] = {**values, "slots": 5}
+    del saved["values"]["dns_server"]
+    status = await harness.restart().read_status()
+    # The interrupted run had other values, so it is not offered again.
+    assert (status["values_changed"], status["pending_request_id"]) == (True, None)
+    control = {k: v for k, v in values["control"].items() if k != "connection_id"}
+    assert status["defaults"] == {**values, "control": control, "slots": 5}
+
+
+@pytest.mark.asyncio
 async def test_setup_uses_only_the_control_machine_and_records_no_inference_machine(
     harness: Harness,
 ) -> None:

@@ -113,7 +113,7 @@ export function OpeningShell({
     <div className={`ui-opening ${SHELL_FRAME} ${PAGE_EDGES}`}>
       <ShellHeader
         className={hasList ? 'hidden compact:flex' : ''}
-        toggle={hasList ? <SidebarToggleGhost /> : null}
+        toggle={hasList ? <SidebarToggleGhost phone /> : null}
         account={<AccountMenuOutline variant="header" />}
         page={isChatPath(pathname) && pathname !== '/' ? <BarOutline /> : null}
       />

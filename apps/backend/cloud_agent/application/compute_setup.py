@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 from dotenv import dotenv_values
 
 from cloud_agent.domain.compute import SSH_KEY_REQUIRED, ComputeRefusal, fingerprint
+from cloud_agent.domain.compute_forms import SERVER_SETUP, default_of, flattened, nested
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import SshConnection
 from cloud_agent.providers.compute.sandbox_image import find_published_sandbox_image
@@ -43,7 +44,6 @@ if TYPE_CHECKING:
         ComputeSecretStore,
     )
     from cloud_agent.providers.compute.setup_tunnels import SshTunnelSetup
-
 
 #: The model-tunnel's alias and port on the group bridges, from the host Compose file.
 _SANDBOX_MODEL_RELAY_URL = "http://agent-models:8000"
@@ -180,6 +180,21 @@ def load_control_plane_host_release(directory: Path | None = None) -> HostReleas
     return release
 
 
+def _shown(values: dict[str, Any]) -> dict[str, Any]:
+    """The setup values an administrator sees, by path; one that is not stored is its default.
+
+    The SSH key of the control-plane machine is none of them: each run names its own.
+    """
+    stored = flattened(values)
+    shown = {}
+    for path in SERVER_SETUP.fields:
+        value = stored.get(path)
+        value = default_of(f"{SERVER_SETUP.name}.{path}") if value is None else value
+        if value is not None:
+            shown[path] = value
+    return shown
+
+
 class AutomaticComputeSetup:
     """Generate setup inputs without exposing them through the administrator API."""
 
@@ -244,13 +259,14 @@ class AutomaticComputeSetup:
         """Restore non-secret infrastructure inputs and interrupted request identity."""
         status = await asyncio.to_thread(self.status)
         saved = await self.repository.provider_defaults("automatic_setup")
-        request = saved.get("request")
+        request, values = saved.get("request"), saved.get("values")
         if not isinstance(request, dict):
-            status["machine_defaults"] = {
-                "control": {
-                    "address": os.environ.get("AGENT_CONTROL_PLANE_SSH_HOST", "").strip(),
-                },
-            }
+            first = nested(flattened(values or {}))
+            control = first.setdefault("control", {})
+            if not control.get("address"):
+                named = os.environ.get("AGENT_CONTROL_PLANE_SSH_HOST", "")
+                control["address"] = named.strip()
+            status["machine_defaults"] = first
             return status
         defaults = {key: value for key, value in request.items() if key != "request_id"}
         request_id = request.get("request_id")
@@ -268,9 +284,16 @@ class AutomaticComputeSetup:
             own = [slot for slot in slots if slot.get("request_id") == request_id]
             if len(own) != defaults.get("slots") or not all(slot.get("ready") for slot in own):
                 pending = request_id
-        status["defaults"] = defaults
-        status["pending_request_id"] = pending
         status["finished_request_ids"] = sorted(finished - {pending})
+        given = _shown(request)
+        entered = given if values is None else _shown(values)
+        changed = entered != given
+        status["values_changed"] = changed
+        # Without the key of the last run, which the next one need not use. The form needs each
+        # value, so one that was cleared is shown as the run had it.
+        status["defaults"] = nested({**given, **entered}) if changed else defaults
+        # An interrupted run had other values, so it cannot be taken up again with these.
+        status["pending_request_id"] = None if changed else pending
         return status
 
     async def _connection(self, machine: SetupMachine) -> SshConnection:

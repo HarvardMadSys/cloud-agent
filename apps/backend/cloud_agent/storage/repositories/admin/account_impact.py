@@ -98,9 +98,14 @@ WHERE v.kind = 'provider' AND starts_with(v.value_normalized, $1 || ' ')
   AND a.erased_at IS NULL
 """
 
+#: A row whose tokens GitHub refused (``clear_github_tokens``) stays, empty.
+_GITHUB_TOKENS_SQL = (
+    "SELECT count(*) FROM agent_github_accounts WHERE access_token_ciphertext IS NOT NULL"
+)
+
 
 class PostgresAdminAccountImpactQueries:
-    """Counts behind an administrator's confirmation of an account action or an issuer change.
+    """Counts behind an administrator's confirmation of an account action or a changed address.
 
     Nothing here is fenced by ownership: the routes that read it require an administrator.
     """
@@ -155,3 +160,8 @@ class PostgresAdminAccountImpactQueries:
             "provider_only": int(row["provider_only"]),
             "includes_you": bool(row["includes_you"]),
         }
+
+    async def github_tokens(self) -> int:
+        """The users whose saved GitHub token goes to whatever address the settings name."""
+        async with self._pool.acquire() as conn:
+            return int(await conn.fetchval(_GITHUB_TOKENS_SQL))

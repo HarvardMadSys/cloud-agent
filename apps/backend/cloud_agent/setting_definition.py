@@ -75,7 +75,7 @@ class Setting:
     #: The name the admin pages showed before, which their search still finds.
     former_label: str = ""
     #: The settings that are stored, given a revision and saved together with this one.
-    document: Literal["application", "servers", "sandbox-archive"] = "application"
+    document: Literal["application", "servers", "sandbox-archive", "compute"] = "application"
     #: What else the search of the admin pages finds it by: words of its guide that its
     #: description leaves out.
     search_words: str = ""
@@ -99,9 +99,11 @@ class Setting:
     #: What follows from a change, said before it is saved.
     consequence: Consequence | None = None
     #: What a text names, where it is not free: the page offers what there is.
-    refers_to: Literal["server"] | None = None
+    refers_to: Literal["server", "ssh-key"] | None = None
     #: A text of entries separated by commas.
     comma_separated: bool = False
+    #: Of such a text: the first entry is tried first.
+    ordered: bool = False
     #: A text of several lines.
     multiline: bool = False
     secret: bool = False

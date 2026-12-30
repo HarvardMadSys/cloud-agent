@@ -764,6 +764,7 @@ async def test_what_is_saved_is_read_with_what_each_server_uses(saves):
         ("application", 2),
         ("servers", 1),
         ("sandbox-archive", 0),
+        ("compute", 0),
     ]
     assert documents[0].values["accounts.signup_per_hour"] == 7
     assert documents[1].values == {"sandbox_memory_mib": 1024, "active_host": "birch"}
@@ -778,6 +779,19 @@ async def test_an_encryption_key_that_is_in_use_is_said_to_stay(saves):
     await saves.save(_application(1, compute_encryption_key="k" * 40))
     documents, _ = await saves.store.configuration.read()
     assert "compute_encryption_key" in documents[0].fixed
+
+
+async def test_a_value_that_is_the_default_is_stored_without_a_change(saves):
+    """A later release may have another default, and somebody chose this value."""
+    await saves.save(_application(1, max_attempts=None))
+    recorded = await _records(saves)
+    chosen = settings.SETTINGS_BY_KEY["max_attempts"].default
+
+    assert await saves.save(_application(1, max_attempts=chosen)) == {"application": 1}
+
+    assert await _records(saves) == recorded
+    _, values = await saves.store.settings.read_settings()
+    assert values["max_attempts"] == chosen
 
 
 async def test_a_stored_default_is_forgotten_without_a_change(saves):

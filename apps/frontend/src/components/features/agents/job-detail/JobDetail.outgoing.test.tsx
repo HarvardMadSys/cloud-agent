@@ -200,6 +200,25 @@ describe('a follow-up that starts the next turn', () => {
     expect(within(transcript()).getAllByText(PROMPT)).toHaveLength(1);
     expect(box).toHaveValue('');
   });
+
+  it('keeps what was written in the chat opened again when a send of before fails', async () => {
+    vi.mocked(getThreadQueue).mockResolvedValue(queue('succeeded'));
+    const first = heldSend();
+    const box = () => screen.findByRole('textbox');
+    const open = async () => {
+      cleanup();
+      render(<JobDetail job={turn(1)} userId="alice" />);
+      return box();
+    };
+    await open();
+    await send(PROMPT);
+    const again = await open();
+    expect(again).toHaveValue(PROMPT);
+    fireEvent.change(again, { target: { value: 'And then the empty file' } });
+    await first.refuse(new Error('The server did not answer'));
+    expect(again).toHaveValue('And then the empty file');
+    expect(await open()).toHaveValue('And then the empty file');
+  });
 });
 
 describe.each([

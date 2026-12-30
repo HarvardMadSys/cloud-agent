@@ -15,6 +15,7 @@ from cloud_agent.domain.audited_changes import (
     recorded_changes,
     recorded_value,
 )
+from cloud_agent.domain.compute_forms import as_text
 from cloud_agent.domain.configuration import (
     ChangedDestination,
     ConfigurationChanged,
@@ -155,9 +156,9 @@ class Document:
         return self.seen(key, self.before.get(key))
 
     def now(self, key: str) -> Any:
-        """The same as it is told: of a secret only whether it is set."""
+        """The same as it is told: a list as a text, and of a secret only whether it is set."""
         value = self.current(key)
-        return bool(value) if key in self.secrets else value
+        return bool(value) if key in self.secrets else as_text(value)
 
     def record(self) -> tuple[str, dict[str, Any]]:
         """The action that records the save, and what its details hold beside the changes."""
@@ -185,12 +186,16 @@ class Document:
         return audited_changes(before, after, secrets=self.secrets)
 
     @property
-    def forgotten(self) -> list[str]:
-        """The stored values that only repeat the default, and are no longer stored."""
+    def unseen(self) -> list[str]:
+        """The settings that are stored differently although their value stays.
+
+        One is set to what is its default, or returned to a default that it repeated.
+        """
+        changes = self.changes
         return [
             key
             for key in self.edit.changes
-            if key in self.before and key not in self.after and key not in self.changes
+            if key not in changes and self.before.get(key) != self.after.get(key)
         ]
 
     async def records(self, conn: Any, after: int) -> list[Record]:
@@ -215,7 +220,8 @@ class Document:
             key = cls.former_names.get((action, one.key), one.key)
             if key in cls.secrets:
                 one = replace(one, previous=bool(one.previous), value=bool(one.value), secret=True)
-            changes[key] = replace(one, key=key)
+            previous, value = as_text(one.previous), as_text(one.value)
+            changes[key] = replace(one, key=key, previous=previous, value=value)
         return list(changes.values())
 
     @classmethod
@@ -238,9 +244,8 @@ async def save_documents(
 ) -> list[SavedDocument]:
     """Save every document or none; each as it is now, in the order given.
 
-    A document in which nothing changes keeps its revision and is not recorded, also when a stored
-    value that repeats the default is removed: it follows the default of a later release from then
-    on.
+    A document in which no value changes keeps its revision and is not recorded, also when one is
+    stored that is the default, or no longer stored: only what a later release makes of it differs.
 
     Raises:
         ConfigurationChanged: Somebody else changed a setting of the save since it was reviewed.
@@ -264,7 +269,7 @@ async def save_documents(
     for document in ordered:
         changes = document.changes
         if not changes:
-            if document.forgotten:
+            if document.unseen:
                 # What everybody sees stays, so there is nothing to conflict with or to record.
                 await document.write(conn, raised=0)
             else:
@@ -297,8 +302,8 @@ def _answered(key: str, change: Mapping[str, Any], *, saved: bool) -> RecordedCh
     One that was not saved has no value to go back to; the record says which default was in use.
     """
     secret = "secret" in change
-    previous = change["previous"] if saved or secret else None
-    return RecordedChange(key, True, previous, change["value"], secret=secret)
+    previous = as_text(change["previous"]) if saved or secret else None
+    return RecordedChange(key, True, previous, as_text(change["value"]), secret=secret)
 
 
 @dataclass(frozen=True)

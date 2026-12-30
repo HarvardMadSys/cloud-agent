@@ -220,8 +220,10 @@ test.describe('on a phone', () => {
     expect(await sideways(page)).toBe(0);
     const field = page.getByRole('searchbox', { name: 'User' });
     expect(await field.evaluate((element) => getComputedStyle(element).fontSize)).toBe('16px');
+    // Not the task list's own, which lies under the page.
+    const search = page.getByRole('main').locator('[data-search-field]');
     for (const control of [
-      page.locator('[data-search-field]'),
+      search,
       page.getByLabel('Period'),
       page.getByRole('button', { name: 'Filter' }),
       page.getByRole('button', { name: 'Refresh' }),
@@ -233,7 +235,7 @@ test.describe('on a phone', () => {
       expect(box.x + box.width).toBeLessThanOrEqual(390);
     }
     // The search has a line of its own, wide enough to read an email in.
-    expect((await page.locator('[data-search-field]').boundingBox())!.width).toBeGreaterThan(300);
+    expect((await search.boundingBox())!.width).toBeGreaterThan(300);
   });
 });
 

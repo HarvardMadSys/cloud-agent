@@ -213,11 +213,13 @@ to its default and removes the saved value. Writes appear in the Audit log.
 
 `PUT /admin/agent/configuration` saves changes to several documents together, or
 none of them: `application`, `servers` (the settings of every server and the
-server for new sandboxes), `sandbox-archive` and `server` (one server's own
-settings and its turns at once, with `host`). Each names in `reviewed_revision`
-the revision its changes were reviewed against, and in `reviewed` that of each
-setting that was reviewed at another one, such as `{"slots": 9}`. `note` is
-recorded as the reason:
+server for new sandboxes), `sandbox-archive`, `compute` (the SSH key, the
+defaults of new CloudLab and Chameleon servers and the values of Server setup)
+and `server` (one server's own settings and its turns at once, with `host`).
+Saving the values of Server setup starts nothing: they are what its next run
+starts from. Each names in `reviewed_revision` the revision its changes were
+reviewed against, and in `reviewed` that of each setting that was reviewed at
+another one, such as `{"slots": 9}`. `note` is recorded as the reason:
 
 ```json
 {"note": "Builds ran out of memory",
@@ -2880,8 +2882,8 @@ the chat is terminal.
 
 #### Removing a server
 
-Open the server's page under **Admin → Servers** and choose **Remove server** in the menu beside its
-name. The dialog lists what is on the server and asks for its name. While a host of it is at work,
+Under **Admin → Servers**, choose **Remove server** in the menu of the server, in the list or on its
+page. The dialog lists what is on the server and asks for its name. While a host of it is at work,
 this [takes the server out of use](operations-compute.md#recovery-and-release-boundaries) and keeps
 its records: those of a server added by hand are then under **Removed** on the Servers page, with
 **Forget**. Once no host is at work, the same dialog removes the records, which cannot be recovered:
@@ -4248,7 +4250,11 @@ a server as a dial: around it a segment for each turn it runs at once, lit where
 runs (one unbroken arc from 37 turns), and inside it an arc for CPU and one for memory, amber from 80%. A server of several
 machines adds up their turns and shows the highest CPU and memory among them, with each
 machine and its own figures beside the dial. **Table** shows
-the same servers in rows, and the choice is kept in the browser. The
+the same servers in rows, and the choice is kept in the browser. A server that has not
+reported for 90 seconds is **Offline**; one that is paused, updated or being removed stays so
+and says how long it has been silent. The menu of a server
+pauses it or puts it back to work, sends new sandboxes to it, releases it or removes it, as
+its own page does. The
 **New sandbox location** selector over the list picks where a chat with no sandbox is
 created; the default, **Automatic**, lets whichever host polls first take it.
 Once a group exists, only its owning host can claim its turns. Runners pull work,
