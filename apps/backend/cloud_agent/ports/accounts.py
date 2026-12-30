@@ -411,6 +411,10 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """
         ...
 
+    async def find_accounts(self, *, query: str, limit: int) -> list[AccountRecord]:
+        """Return the newest accounts ``list_accounts`` finds for ``query``, without the total."""
+        ...
+
     async def promote_listed_admin(self, *, account_id: str, actor_id: str) -> AccountRecord | None:
         """Make an account whose verified email is a configured admin address an administrator.
 
