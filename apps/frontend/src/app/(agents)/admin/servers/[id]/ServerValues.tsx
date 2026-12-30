@@ -18,7 +18,7 @@ import type { Save, SettingField, SettingValue } from '@/components/features/adm
 import { useValueEditor } from '@/components/features/admin/values/useValueEditor';
 import { ValueEditing } from '@/components/features/admin/values/ValueEditing';
 import { idOf, refOf } from '@/components/features/admin/values/words';
-import { saveConfiguration } from '@/lib/api/adminConfiguration';
+import { saveConfiguration, type Configuration } from '@/lib/api/adminConfiguration';
 import { useMountedRef } from '@/lib/useMountedRef';
 
 import { useAdminView } from '../../adminKept';
@@ -26,7 +26,7 @@ import type { RunnerPool } from '../../hosts/useRunnerPool';
 import type { ServerInventory } from '../../hosts/useServerInventory';
 import { computeServers, runnerPool } from '../../reads/servers';
 import { configuration as configurationRead } from '../../reads/settings';
-import { SERVER_TABS, serverHref, type ServerTab } from '../../serverName';
+import { hasSettings, SERVER_TABS, serverHref, type ServerTab } from '../../serverName';
 import { appliesIn, governorOf } from '../../settings/catalogue';
 import { configurationSave } from '../../settings/configurationSave';
 import { useUnfolded } from '../../settings/SubjectGroups';
@@ -37,7 +37,7 @@ import { changesWith, refusedTogether } from './leaseRules';
 import type { OneServer, ServerNode } from './oneServer';
 import { NO_SETTINGS, settingsOf, type ServerSettings } from './serverSettings';
 
-interface ServerValuesProps {
+export interface ServerValuesProps {
   server: OneServer;
   nodes: ServerNode[];
   /** The machine that is shown. */
@@ -50,20 +50,10 @@ interface ServerValuesProps {
   inventory: ServerInventory;
 }
 
-/** Whether a tab shows settings, which are read once it is opened. */
-const hasSettings = (tab: ServerTab) => tab === 'settings' || tab === 'lease';
-
-/** What the settings are, once a tab that shows some was open. */
-function useDefinitions(tab: ServerTab, onDenied: () => void) {
-  const [opened, setOpened] = useState(hasSettings(tab));
-  if (hasSettings(tab) && !opened) setOpened(true);
-  return { opened, ...useAdminRead(useAdminView(configurationRead), 0, onDenied, opened) };
-}
-
 /** Saves, and reads what this page shows of it again before it answers. */
 function useServerSave(
   { server, nodes, pool, inventory }: ServerValuesProps,
-  configuration: ReturnType<typeof useDefinitions>['data'],
+  configuration: Configuration | null,
 ) {
   const account = useSignedInAccount();
   const mounted = useMountedRef();
@@ -116,7 +106,7 @@ function useServerSave(
 /** Every setting of the server and its lease in one editor, whichever tab is on screen. */
 function useServerValuesState(props: ServerValuesProps) {
   const { server, nodes, node, onNode, address, tab, pool } = props;
-  const definitions = useDefinitions(tab, pool.deny);
+  const definitions = useAdminRead(useAdminView(configurationRead), 0, pool.deny);
   const { data: configuration } = definitions;
   const everyServer = pool.pool?.hostSettings;
   const { name, allocation } = server;
@@ -208,10 +198,9 @@ function useServerValuesState(props: ServerValuesProps) {
   const found = useCallback(() => setWanted(null), []);
   return {
     ...settings,
-    opened: definitions.opened,
     /** Why the settings are not here, or are from before. */
     failed: definitions.error,
-    loading: definitions.opened && configuration === null && definitions.error === null,
+    loading: configuration === null && definitions.error === null,
     retry: definitions.retry,
     readAgain,
     savedOf,
@@ -258,15 +247,13 @@ export function ServerValues({ children, ...props }: ServerValuesProps & { child
   return (
     <Values.Provider value={values}>
       {children}
-      {values.opened ? (
-        <div className="max-w-[46rem]">
-          <ValueEditing
-            editor={values.editor}
-            takesNote
-            inside={(pathname) => SERVER_TABS.some((tab) => serverHref(address, tab) === pathname)}
-          />
-        </div>
-      ) : null}
+      <div className="max-w-[46rem]">
+        <ValueEditing
+          editor={values.editor}
+          takesNote
+          inside={(pathname) => SERVER_TABS.some((tab) => serverHref(address, tab) === pathname)}
+        />
+      </div>
     </Values.Provider>
   );
 }

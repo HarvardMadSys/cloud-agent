@@ -17,12 +17,6 @@ import { LeaseSettings } from './LeaseSettings';
 import { ReplaceServer } from './ReplaceServer';
 import { isAutoscaled } from './serverSettings';
 
-/** Whether there is anything to say of a lease: when it ends, or how it is renewed. */
-export const hasLease = (allocation: ComputeAllocation | null): boolean =>
-  allocation !== null &&
-  (allocation.expires_at !== null ||
-    allocation.allowed_actions.some((action) => action === 'policy' || action === 'extend'));
-
 /** Why nothing can be asked of the provider now, in the control plane's words. */
 const HINDRANCES = new Set(['provider_unavailable', 'credential_rejected', 'observation_stale']);
 

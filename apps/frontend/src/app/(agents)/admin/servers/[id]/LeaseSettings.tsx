@@ -49,7 +49,7 @@ export function LeaseSettings({
   const places = useMemo(() => ({ groups: lease, advanced: [] }), [lease]);
   useReveal(places, { wanted: shown ? values.wanted : null, found: values.found }, values.folds);
   const applying = new Set(editor.fields.map(idOf));
-  const unread = values.opened && !values.loading && !values.failed && !lease.length;
+  const unread = !values.loading && !values.failed && !lease.length;
   return (
     <>
       <SettingsUnread values={values} />

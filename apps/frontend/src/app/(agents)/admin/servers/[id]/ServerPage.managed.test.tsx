@@ -107,6 +107,16 @@ describe('a managed server', () => {
     expect(dialog.getByText('Cloud Agent stops using it.', { exact: false })).toBeInTheDocument();
   });
 
+  it('says at the address of its Lease tab that it has no lease', async () => {
+    answerPool(pool([]), [
+      managed({ provider_id: 'existing_ssh', allowed_actions: ['retire'], expires_at: null }),
+    ]);
+    openServer('resource-a', 'lease');
+    await serverShown(NAME);
+    expect(screen.getByText('This server has no lease.')).toBeVisible();
+    expect(screen.queryByLabelText('Lease', { selector: 'dl' })).not.toBeInTheDocument();
+  });
+
   it('says on Settings that no agent reports, where the providers cannot be read either', async () => {
     vi.mocked(api.getComputeProviders).mockRejectedValue(new Error('Gateway down'));
     answerPool(pool([]), [managed()]);

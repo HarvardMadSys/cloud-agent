@@ -105,6 +105,12 @@ export function namesOf(id: string, before: OneServer | null, hosts: AgentRunner
   return left.includes(id) ? [id, ...left, before.name] : [...left, id, before.name];
 }
 
+/** Whether there is anything to say of a lease: when it ends, or how it is renewed. */
+export const hasLease = (allocation: ComputeAllocation | null): boolean =>
+  allocation !== null &&
+  (allocation.expires_at !== null ||
+    allocation.allowed_actions.some((action) => action === 'policy' || action === 'extend'));
+
 export type ServerNode = ReturnType<typeof serverInventory>[number] & { host: AgentRunnerHost };
 
 /**
