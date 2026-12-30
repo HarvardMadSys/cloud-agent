@@ -18,6 +18,15 @@ describe('ComingName', () => {
     expect(screen.getByText('(…ZY92YR)')).toHaveClass('whitespace-nowrap');
   });
 
+  it('keeps it in one piece in words that have one line', () => {
+    render(
+      <ComingName coming={false} className="w-32">
+        {WORDS}
+      </ComingName>,
+    );
+    expect(screen.getByText('(…ZY92YR)')).toHaveClass('whitespace-nowrap');
+  });
+
   it('leaves words without an ID as they are', () => {
     const { container } = render(
       <ComingName coming={false} className="w-44" keepsLines>
