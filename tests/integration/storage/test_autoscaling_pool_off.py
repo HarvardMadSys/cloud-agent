@@ -51,7 +51,7 @@ async def _save_policy(repo, *, enabled: bool) -> None:
 
 def _autoscaler(repo, hosts) -> CloudLabAutoscaler:
     return CloudLabAutoscaler(
-        repository=repo, store=partial_storage(host_pool=hosts), expected_deployment_sha=""
+        store=partial_storage(compute_resources=repo, host_pool=hosts), expected_deployment_sha=""
     )
 
 

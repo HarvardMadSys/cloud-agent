@@ -32,26 +32,32 @@ LEASE_GROUPS = (
             ),
             LEASE.setting("reason", "Reason given", applies_to=None),
             LEASE.setting(
-                "renew_before_seconds", "Ask before the end", applies_to=None, unit="seconds"
+                "renew_before_seconds",
+                "Ask before the end",
+                applies_to=None,
+                unit="seconds",
+                description="Longer than Refuse sandboxes before the end.",
             ),
             LEASE.setting(
                 "extend_to_horizon_seconds",
                 "Extend by",
                 applies_to=None,
                 unit="seconds",
-                description=EXTENDS_FROM_THE_REQUEST,
+                description=f"{EXTENDS_FROM_THE_REQUEST} Longer than Ask before the end.",
             ),
             LEASE.setting(
                 "stop_new_groups_before_seconds",
                 "Refuse sandboxes before the end",
                 applies_to=None,
                 unit="seconds",
+                description="Shorter than Ask before the end.",
             ),
             LEASE.setting(
                 "stop_claims_before_seconds",
                 "Refuse turns before the end",
                 applies_to=None,
                 unit="seconds",
+                description="Not longer than Refuse sandboxes before the end.",
             ),
         ),
     ),
@@ -88,20 +94,21 @@ LEASE_GROUPS = (
             LEASE.setting(
                 "max_node_age_seconds", "Replace a node after", applies_to=None, unit="seconds"
             ),
+        ),
+        when=({"rotation_enabled": True},),
+    ),
+    # Replacing the server by hand uses these too, so they show whether it is replaced by itself.
+    SettingGroup(
+        "Replacement",
+        (
             LEASE.setting(
                 "node_types",
                 "Node types, in order",
                 applies_to=None,
                 description="Order matters: the first type with a free node is taken.",
             ),
+            LEASE.setting("node_type_binding", "Node type parameter", applies_to=None),
         ),
-        when=({"rotation_enabled": True},),
-    ),
-    SettingGroup(
-        "Replacement",
-        (LEASE.setting("node_type_binding", "Node type parameter", applies_to=None),),
-        advanced=True,
-        when=({"rotation_enabled": True},),
     ),
 )
 

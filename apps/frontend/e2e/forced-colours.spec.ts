@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
+import { routeAdmin } from './adminTabFixtures';
 import { routeContext } from './contextFixture';
 import { configure, noUnknownCalls, openTrajectory } from './fixture';
 import { STEPS } from './lookSteps';
@@ -48,6 +49,20 @@ for (const colorScheme of ['light', 'dark'] as const) {
         page,
         page.getByLabel('Execution time in order').locator('[class*="bg-context-"]').first(),
       );
+    });
+
+    test('a server’s rings have the colours of the figures beside them', async ({ page }) => {
+      await routeAdmin(page);
+      await page.goto('/admin/servers');
+      const servers = page.getByRole('list', { name: 'Server inventory' });
+      const card = servers.getByRole('listitem').first();
+      for (const part of ['turns', 'cpu', 'memory']) {
+        const dot = card.locator(`dl [data-part="${part}"] [aria-hidden]`);
+        await keeps(page, dot);
+        const colour = await dot.evaluate((it) => getComputedStyle(it).backgroundColor);
+        const ring = card.locator(`svg g:has(> [data-part="${part}"]) > [class*="mark"]`).first();
+        await expect(ring).toHaveCSS('stroke', colour);
+      }
     });
 
     test('Trajectory says which step is open', async ({ page, request }) => {
