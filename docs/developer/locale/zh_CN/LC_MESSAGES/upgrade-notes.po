@@ -2803,25 +2803,6 @@ msgstr ""
 "**pi 对话**。如果较早的 pi 对话有某个插件带有运行插件自身代码的命令，对它的 Fork "
 "会被拒绝。如果服务器退回上一个版本后又再次升级，那么期间在上一个版本上运行过的、带插件的 pi 对话，其 Fork 可能停在错误的轮次。"
 
-#: ../developer/upgrade-notes.md:1472
-msgid "The archive settings have no routes of their own"
-msgstr "归档设置不再有自己的路由"
-
-#: ../developer/upgrade-notes.md:1474
-msgid ""
-"`GET` and `PUT /admin/agent/sandbox-archive-settings` are gone. "
-"`/admin/agent/configuration` holds these settings with all the others, "
-"and **Admin → Settings** already saves them there. A script must follow: "
-"`bucket` replaces `s3_uri`, and a change of a bucket that stored archives"
-" still need answers 422 `settings_refused`, not 409 "
-"`archive_bucket_locked`. Reload an Admin page that was open since before "
-"the upgrade."
-msgstr ""
-"`GET` 和 `PUT /admin/agent/sandbox-archive-settings` 已移除。这些设置与其他所有设置一起由 "
-"`/admin/agent/configuration` 保存，**Admin → Settings** 早已保存到那里。脚本需要跟着改：`bucket` 取代 "
-"`s3_uri`；如果已存储的归档仍需要原来的存储桶，更换它时返回的是 422 `settings_refused`，而不再是 409 "
-"`archive_bucket_locked`。升级前就打开着的 Admin 页面需要重新加载。"
-
 #: ../developer/upgrade-notes.md:1068
 msgid "When a change needs a note here"
 msgstr "哪些改动要在这里说明"
