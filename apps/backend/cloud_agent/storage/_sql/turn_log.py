@@ -151,13 +151,14 @@ async def _add(
 ) -> list[Change]:
     """Add ``notices`` and then ``records`` to the log.
 
-    Recording never fails a turn: what the log cannot hold is left out of it, which it then says.
+    Recording never fails a turn: what the log cannot hold is left out of it, which it then says if
+    it can hold that.
     """
     own = await _own_records(conn, attempt_id, notices)
     changes, refused = await _append_what_fits(conn, attempt_id, [*own, *records])
     if refused:
         lost = await _own_records(conn, attempt_id, [records_lost(records=refused)])
-        await append_records(conn, attempt_id, lost)
+        await _append_what_fits(conn, attempt_id, lost)
     return changes
 
 

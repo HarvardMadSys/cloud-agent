@@ -196,8 +196,9 @@ async def test_a_record_that_the_log_refuses_costs_no_other_of_its_upload(
     assert tries < 30
 
 
-async def test_a_fault_of_every_record_does_not_take_a_try_for_each(
-    job_store, job_pool, monkeypatch
+@pytest.mark.parametrize("notes", [True, False], ids=["notes are stored", "nothing is"])
+async def test_a_fault_of_every_record_fails_no_turn_and_does_not_take_a_try_for_each(
+    job_store, job_pool, monkeypatch, notes
 ) -> None:
     claim = await _claimed(job_store)
     append, tries = turn_log.append_records, 0
@@ -205,15 +206,18 @@ async def test_a_fault_of_every_record_does_not_take_a_try_for_each(
     async def refuse(conn, attempt_id, records, **kwargs):
         nonlocal tries
         tries += 1
-        if all(record.no < 0 for record in records):
+        if notes and all(record.no < 0 for record in records):
             return await append(conn, attempt_id, records, **kwargs)
         raise KeyError("a fault of ours")
 
     monkeypatch.setattr(turn_log, "append_records", refuse)
     assert await _send(job_store, claim, 1, *(_text(no, "x") for no in range(1, 1001))) is False
-    [(_, lost)], _ = await _log(job_pool, claim)
-    assert lost.data == {"records": 1000}
     assert tries < 100
+    assert await job_store.attempt_commands.transition(
+        job_id=claim["id"], **_fence(claim), to_state="failed", uploads=2
+    )
+    log, _ = await _log(job_pool, claim)
+    assert [lost.data for _, lost in log] == [{"records": 1000}, {"uploads": 1}][: 2 * notes]
 
 
 @pytest.mark.parametrize(
