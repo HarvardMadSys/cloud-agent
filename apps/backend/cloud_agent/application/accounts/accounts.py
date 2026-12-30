@@ -40,7 +40,7 @@ from cloud_agent.accounts.policy import (
     is_email_domain_blocked,
     require_email_verification,
 )
-from cloud_agent.application.account_mail import while_due
+from cloud_agent.application.accounts.account_mail import while_due
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable

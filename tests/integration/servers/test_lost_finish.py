@@ -22,7 +22,7 @@ from tests.integration.servers.test_pending_message_send_now import (
 )
 from tests.support.due_chats import advance_due
 
-from cloud_agent.application import send_now as send_now_delivery
+from cloud_agent.application.messages import send_now as send_now_delivery
 
 if TYPE_CHECKING:
     from tests.integration.servers.test_pending_message_queue import Api

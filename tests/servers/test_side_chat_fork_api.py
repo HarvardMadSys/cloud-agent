@@ -15,7 +15,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     store,
 )
 
-from cloud_agent.application import session_fork
+from cloud_agent.application.turns import session_fork
 from cloud_agent.domain.session_fork import ForkRefused
 
 if TYPE_CHECKING:

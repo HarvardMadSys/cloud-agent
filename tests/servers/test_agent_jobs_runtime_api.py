@@ -45,7 +45,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 )
 from tests.support.owners import on_connection
 
-from cloud_agent.application.follow_ups import PreparedFollowUp
+from cloud_agent.application.messages.follow_ups import PreparedFollowUp
 from cloud_agent.application.workspace.sandbox_incidents import BROWSER_NOTE
 from cloud_agent.domain.conversation_refusals import (
     ClientRequestConflict,

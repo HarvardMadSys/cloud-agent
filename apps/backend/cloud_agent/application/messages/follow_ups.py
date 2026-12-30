@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.conversation_access import chat_repository_access, require_allowed
-from cloud_agent.application.job_admission import (
+from cloud_agent.application.messages.job_admission import (
     model_connection_required,
     require_connection_source,
     resolve_attachment_selection,

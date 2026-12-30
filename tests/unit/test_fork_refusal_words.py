@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import get_args
 
-from cloud_agent.application import session_fork
+from cloud_agent.application.turns import session_fork
 from cloud_agent.domain.session_fork import ForkRefusalCode, ForkRefused
 
 

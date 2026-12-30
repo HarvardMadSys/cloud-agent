@@ -21,8 +21,8 @@ from cloud_agent.accounts import captcha, config, device_cookie, passwords, poli
 from cloud_agent.accounts.mail import AccountMail, render
 from cloud_agent.accounts.sms_tencent import TencentSms
 from cloud_agent.accounts.tencent_cloud import signed_headers
-from cloud_agent.application import accounts as flows_module
-from cloud_agent.application.accounts import (
+from cloud_agent.application.accounts import accounts as flows_module
+from cloud_agent.application.accounts.accounts import (
     AccountDeleted,
     AccountSuspended,
     EmailNotVerified,
@@ -33,7 +33,7 @@ from cloud_agent.application.accounts import (
     parse_identifier,
     refuse_unusable_account,
 )
-from cloud_agent.application.phone_accounts import (
+from cloud_agent.application.accounts.phone_accounts import (
     InvalidPhone,
     InvalidPhoneCode,
     PhoneCooldown,

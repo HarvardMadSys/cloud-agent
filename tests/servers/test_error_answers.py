@@ -32,7 +32,8 @@ from cloud_agent.api import (
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
 from cloud_agent.app import create_app
-from cloud_agent.application import conversation_access, pending_messages, prompt_rewrite
+from cloud_agent.application import conversation_access
+from cloud_agent.application.messages import pending_messages, prompt_rewrite
 from cloud_agent.application.models import model_connection_service
 from cloud_agent.application.models.model_connection_stream import CheckStop
 from cloud_agent.application.models.model_connections import ResidencyGone

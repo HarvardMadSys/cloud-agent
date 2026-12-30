@@ -16,7 +16,10 @@ from cloud_agent.accounts.captcha import captcha_checked, site_key
 from cloud_agent.accounts.config import signup_flag_enabled
 from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import ENV_ADMIN_TOKEN, get_required_storage
-from cloud_agent.application.sign_in_provider import approves_new_accounts, offered_provider
+from cloud_agent.application.accounts.sign_in_provider import (
+    approves_new_accounts,
+    offered_provider,
+)
 from cloud_agent.schemas.admin_security_checks import (
     AdminSecurityChecks,
     AdminTokenSecurityCheck,

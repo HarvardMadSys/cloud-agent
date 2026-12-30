@@ -169,8 +169,9 @@ msgstr "分层"
 #: ../developer/code-structure.md:49
 msgid ""
 "A module imports only from its own layer and the layers below it, and the"
-" packages of one layer do not import each other in a circle. Imports "
-"inside functions and for types count too. "
+" packages of one layer do not import each other in a circle, nor do the "
+"packages and modules directly in `application/`. Imports inside functions"
+" and for types count too. "
 "[`apps/backend/architecture.toml`](../../apps/backend/architecture.toml) "
 "names the layers. No import breaks these rules, and "
 "`tests/unit/test_layers.py` refuses one that does. After a change to a "
@@ -178,7 +179,8 @@ msgid ""
 "picture and table. In the picture, `container` stands for the modules of "
 "`container/` that no other layer names."
 msgstr ""
-"模块只能导入自己所在的层和更低的层，同一层的包之间不能循环导入。函数内的导入和只为类型的导入也算在内。[`apps/backend/architecture.toml`](../../apps/backend/architecture.toml)"
+"模块只能导入自己所在的层和更低的层，同一层的包之间不能循环导入，直接位于 `application/` "
+"下的包和模块之间也不能。函数内的导入和只为类型的导入也算在内。[`apps/backend/architecture.toml`](../../apps/backend/architecture.toml)"
 " 列出各层。目前没有导入违反这些规则，`tests/unit/test_layers.py` 会拒绝违反规则的导入。改动分层之后，运行 `uv "
 "run python scripts/render_layers.py`，它会重新写出下面的图和表。图中的 `container` 指 "
 "`container/` 里没有被其他层列出的模块。"
@@ -620,6 +622,46 @@ msgid ""
 msgstr "谁可以打开工作区或终端，或对话会得知哪些沙箱事件发生变化"
 
 #: ../developer/code-structure.md
+msgid "`application/messages/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Rewriting a draft, admitting a new task or message, sending waiting "
+"messages in order, and delivering one into a running turn"
+msgstr "改写草稿，准入新任务或消息，按顺序发送等待中的消息，以及把一条消息送入正在运行的轮次"
+
+#: ../developer/code-structure.md
+msgid "What a sent message must pass, or when it is delivered, changes"
+msgstr "已发送消息必须通过的检查或送达时机发生变化"
+
+#: ../developer/code-structure.md
+msgid "`application/turns/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Starting a chat's next turn, handing a claimed one to its host, stopping "
+"it, and native Forks"
+msgstr "启动对话的下一个轮次，把已认领的轮次交给主机，停止轮次，以及原生 Fork"
+
+#: ../developer/code-structure.md
+msgid "What starts, or what a turn is given at its claim, changes"
+msgstr "启动什么，或轮次在认领时获得的内容发生变化"
+
+#: ../developer/code-structure.md
+msgid "`application/accounts/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Accounts and teams: sign-in, mail to owners, termination and erasure"
+msgstr "账户和团队：登录、发给所有者的邮件、终止和数据清除"
+
+#: ../developer/code-structure.md
+msgid "What an account or a team may do, or what ends with it, changes"
+msgstr "账户或团队可以做的事，或随其终止的内容发生变化"
+
+#: ../developer/code-structure.md
 msgid "`providers/`"
 msgstr ""
 
@@ -925,12 +967,12 @@ msgstr ""
 msgid ""
 "`mcp/runtime.py` owns MCP sessions: lazy host construction, fenced "
 "reaping, maintenance and closing. The relay's handlers and bootstrap both"
-" call it directly. `application/send_now.py` owns the eager send-now "
+" call it directly. `application/messages/send_now.py` owns the eager send-now "
 "handoff tasks; crash recovery stays with the durable delivery rows and "
 "their recovery worker."
 msgstr ""
 "`mcp/runtime.py` 负责 MCP 会话：延迟构建宿主、带栅栏的回收、维护和关闭。中继的处理函数和 bootstrap "
-"都直接调用它。`application/send_now.py` 负责立即发送的交接任务；崩溃恢复仍由持久的投递记录及其恢复 worker 负责。"
+"都直接调用它。`application/messages/send_now.py` 负责立即发送的交接任务；崩溃恢复仍由持久的投递记录及其恢复 worker 负责。"
 
 #: ../developer/code-structure.md
 msgid ""

@@ -26,15 +26,19 @@ export function KeyNames({
     <>
       {keys.map((key, index) => (
         <Fragment key={key.id}>
-          {index ? ', ' : null}
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            onClick={() => setShown(key.id)}
-            className={`max-w-full text-right [overflow-wrap:anywhere] ${DETAIL_LINK} ${LINK_REACH}`}
-          >
-            {nameOf(key)}
-          </button>
+          {index ? ' ' : null}
+          {/* The comma stays with a name that takes several lines. */}
+          <span className="inline-flex max-w-full items-end">
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => setShown(key.id)}
+              className={`min-w-0 text-right [overflow-wrap:anywhere] ${DETAIL_LINK} ${LINK_REACH}`}
+            >
+              {nameOf(key)}
+            </button>
+            {index < keys.length - 1 ? ',' : null}
+          </span>
         </Fragment>
       ))}
       {sshKey ? (
