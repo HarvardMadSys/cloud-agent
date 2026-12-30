@@ -39,10 +39,10 @@ const FAILURE: NimboReaction = {
 const onLook = vi.fn();
 const taskBox = createRef<HTMLTextAreaElement>();
 
-function page({ played = 0, quiet = false } = {}) {
+function page({ played = 0, quiet = false, hushed = false } = {}) {
   return (
     <LocaleProvider>
-      <NimboMind account="reader" taskBox={taskBox} quiet={quiet} played={played} onLook={onLook} />
+      <NimboMind account="reader" {...{ taskBox, quiet, hushed, played, onLook }} />
     </LocaleProvider>
   );
 }
@@ -255,4 +255,17 @@ it('notes the tricks among what it shows and says, and nothing of trouble', () =
   expect(JSON.parse(localStorage.getItem(tricksStorageKey('reader'))!)).toEqual({
     paste: '2026-06-15',
   });
+});
+
+it('says only what informs while it is hushed, and the rest once it is not', () => {
+  given.sources = [HELLO];
+  const view = render(page({ hushed: true }));
+  expect(line()).not.toBeInTheDocument();
+  view.rerender(page());
+  expect(line()).toHaveTextContent('Partly cloudy');
+  cleanup();
+  forgetNimboLines();
+  given.sources = [FAILURE];
+  render(page({ hushed: true }));
+  expect(announced()).toHaveTextContent('You can turn this off in My settings.');
 });

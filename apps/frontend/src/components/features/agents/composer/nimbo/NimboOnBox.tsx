@@ -23,6 +23,7 @@ export function NimboOnBox({
   taskBox,
   cheering,
   reasoning,
+  hushed = false,
 }: Pick<NimboRoom, 'reasoning'> & {
   account?: string;
   locked: boolean;
@@ -32,6 +33,8 @@ export function NimboOnBox({
   taskBox: RefObject<HTMLTextAreaElement>;
   /** A task is being started. */
   cheering: boolean;
+  /** It says only what informs: a newcomer reads the title first, which its bubble lies over. */
+  hushed?: boolean;
 }) {
   const modelNotice = useModelNotice(config, modes);
   const hidden = locked || noRepositories || Boolean(modelNotice);
@@ -65,6 +68,7 @@ export function NimboOnBox({
         reasoning={reasoning}
         starting={cheering}
         quiet={talks && weather !== null}
+        hushed={hushed}
         played={played}
         onLook={setLook}
       />

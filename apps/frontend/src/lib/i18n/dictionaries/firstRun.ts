@@ -7,4 +7,10 @@ export const firstRunEn = {
   'firstRun.workspaceCreated': 'The sandbox starts from an empty folder.',
   'firstRun.doneTitle': 'Your first pull request is ready',
   'firstRun.doneBody': 'Review and merge it on GitHub, or reply below to ask for changes.',
+  'firstRun.taskDoneTitle': 'Your first task is done',
+  'firstRun.taskDoneReply': 'Reply below to ask for more.',
+  'firstRun.taskDoneScratch':
+    'See the files with View changes, or download them. Reply below to ask for more.',
+  'firstRun.taskDoneRepository':
+    'See them with View changes. Reply below to ask for more, or for a pull request.',
 };

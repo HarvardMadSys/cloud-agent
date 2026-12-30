@@ -10,15 +10,14 @@ import {
   ArrowIcon,
   GitHubStep,
   leavesForGitHub,
-  SkipControl,
+  SkipButton,
   StepAction,
   stepLabel,
   useSkip,
 } from '@/components/features/agents/composer/GettingStartedSteps';
 
-// One quiet row above Settings for someone who has not started a task yet: the next step of the
-// app's first-run answer, and a way to put it away. On the new-task page the checklist lists every
-// step, and this row leaves the next one to it.
+// One quiet row above Settings for someone who has at most one task: the next step of the app's
+// first-run answer, and a way to put it away. It leaves the step to a page that says it itself.
 
 const ROW =
   'ui-focus-ring group mt-2 flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left text-[13px] font-medium text-foreground transition-colors hover:bg-surface-hover active:bg-border [@media(pointer:coarse)]:min-h-11';
@@ -48,13 +47,13 @@ function StepIcon({ step }: { step: FirstRunStep['next'] }) {
 export function GettingStarted() {
   const t = useT();
   const headingId = useId();
-  const { step, listed } = useFirstRun();
+  const { step, onPage } = useFirstRun();
   const { skipButton, onSkip, note } = useSkip('shrink-0 px-3 pb-3');
   // Which GitHub step is open; another step coming next closes it.
   const [open, setOpen] = useState<FirstRunStep['next'] | null>(null);
 
   if (note) return note;
-  if (!step || listed) return null;
+  if (!step || onPage) return null;
 
   const next = step.next;
   const summary = (
@@ -72,7 +71,13 @@ export function GettingStarted() {
         <h2 id={headingId} className="font-medium tracking-[0.04em]">
           {t('gettingStarted.title')}
         </h2>
-        <SkipControl done={step.done} total={step.total} skipButton={skipButton} onSkip={onSkip} />
+        <span className="flex items-center gap-1">
+          <span className="tabular-nums">
+            {t('gettingStarted.progress', { done: step.done, total: step.total })}
+          </span>
+          <span aria-hidden="true">·</span>
+          <SkipButton skipButton={skipButton} onSkip={onSkip} />
+        </span>
       </div>
       <div aria-hidden="true" className="mx-2 mt-2 flex gap-1">
         {Array.from({ length: step.total }, (_, index) => (
