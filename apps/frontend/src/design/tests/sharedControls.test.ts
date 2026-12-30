@@ -37,11 +37,13 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
   {
     name: 'a dot that pulses',
     use: 'components/ui/LiveDot',
-    pattern: /(?<![\w:-])ui-pulse\b/,
+    pattern: /(?<![\w-])ui-pulse\b/,
     allowed: {
       'components/ui/LiveDot.tsx': 'the dot',
       'components/features/agents/job-detail/ComposerStatusLine.tsx': 'the ring of a new to-do',
       'components/features/agents/job-detail/RunStatusPill.tsx': 'in the colour of the run’s state',
+      'components/features/agents/sidebar/SidebarRows.tsx':
+        'the words of a row that is being saved',
     },
   },
   {
