@@ -2889,7 +2889,7 @@ Set a host's concurrency on its server's **Settings** tab (**Turns at once**), o
 with `PUT /admin/agent/runner-hosts/<host>/slots` and `{"slots": N}`. An empty
 field, or `null`, returns it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a side chat
 runs beside its parent) to 128. The limit is how many turns the host runs at
-once; the rest wait in the queue. A sandbox gets 2 vCPU and 4 GiB by default, so
+once; the rest wait in the queue. A sandbox gets 2 cores and 4 GiB by default, so
 budget roughly that per slot. Environment runs and [sign-ins made before a
 task](#bring-your-own-subscription) hold slots too. The host reads a new limit from its next heartbeat
 answer, so nothing restarts.
@@ -3068,7 +3068,7 @@ lifetime closes terminals already past it at the next sweep. The repository size
 limit holds for each new import: by a chat's first turn, an environment test or a
 prebuild.
 
-Container size applies to each new group (default 2 vCPU, 4 GiB, disk 0, meaning
+Container size applies to each new group (default 2 cores, 4 GiB, disk 0, meaning
 no quota) and stays with it through follow-ups, restarts, snapshots and Fork. An
 environment test or a prebuild gets a container of the size set when it starts.
 The CPU and memory also size an agent-version download's containers and its
