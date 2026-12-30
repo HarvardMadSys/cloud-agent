@@ -29,7 +29,8 @@ def next_turn_sql(columns: str, *, thread: str, turn_no: str, before: str) -> st
 #: compares with what a prompt told. The files of a fork in the same sandbox have been through every
 #: restore; its cursor began at the newest row, and what came since is told without a copy. A copy
 #: of the files has been through those asked for before it was made, or, at a point, before the turn
-#: that the point belongs to began. That sandbox also gets the notes its conversation knows, with
+#: that the point belongs to began: a turn is claimed again only while its prompt was not admitted, so
+#: its last attempt took the point. That sandbox also gets the notes its conversation knows, with
 #: the scope ``heard``: a fork of an earlier turn may not.
 TELL_FORK_OF_RESTORES_SQL = f"""
 WITH RECURSIVE fork AS (
@@ -59,7 +60,7 @@ WITH RECURSIVE fork AS (
     FROM origin JOIN agent_jobs j ON j.id = origin.fork_source_job_id
 ), ran AS (
     SELECT max(k.through_id) FILTER (WHERE origin.which = 'last') AS heard,
-           min(a.started_at) FILTER (WHERE origin.which = 'next') AS next_began
+           max(a.started_at) FILTER (WHERE origin.which = 'next') AS next_began
     FROM origin
     JOIN agent_attempts a ON a.job_id = origin.id
     LEFT JOIN agent_attempt_incident_marks k ON k.attempt_id = a.id
