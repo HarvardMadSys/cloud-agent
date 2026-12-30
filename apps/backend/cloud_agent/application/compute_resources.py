@@ -31,7 +31,9 @@ from cloud_agent.application.compute_setup import (
 from cloud_agent.application.compute_source_files import source_holds_files
 from cloud_agent.application.server_queries import ServerQueries, operation_projection
 from cloud_agent.domain.compute import (
+    CONNECTION_NEEDS_TOKEN,
     CONNECTION_REJECTED,
+    CONNECTION_UNUSABLE,
     NOT_SET_UP_HERE_REASON,
     RECLAIMED_QUIET_SECONDS,
     SOURCE_SILENT_COPY_KEPT,
@@ -40,6 +42,7 @@ from cloud_agent.domain.compute import (
     bootstrap_reasons,
     fingerprint,
     last_copy_reason,
+    needs_token_reason,
     normalize_host_keys,
     pool_checks,
     provisioned_storage_path,
@@ -550,6 +553,7 @@ class ComputeCommands:
             secret_ciphertext=self.secrets.encrypt(connection_id, entry.id, secret),
             masked_summary=f"{entry.secret_label} configured",
             status="unverified",
+            entered=True,
         )
         return public_connection(row)
 
@@ -598,10 +602,11 @@ class ComputeCommands:
             masked_summary=f"{entry.secret_label} configured",
             # Renaming the account must not make a refused credential usable again.
             status=(
-                CONNECTION_REJECTED
-                if request.secret is None and old.get("status") == CONNECTION_REJECTED
+                None
+                if request.secret is None and old.get("status") in CONNECTION_UNUSABLE
                 else "unverified"
             ),
+            entered=request.secret is not None,
             expected_revision=request.expected_revision,
         )
         # A saved credential does not inherit the health of the previous one.
@@ -1292,6 +1297,7 @@ class ComputeCommands:
                 "one under Cloud accounts, then try again.",
                 status=422,
             )
+        self._require_present_address(account.get("status"), account.get("entered_for"))
         if not self.secrets.configured:
             raise ComputeRefusal(
                 "secret_store_unavailable", "Compute secret storage is not configured.", status=503
@@ -1335,6 +1341,16 @@ class ComputeCommands:
                 "working one under Cloud accounts, then try again.",
                 status=422,
             )
+        ComputeCommands._require_present_address(
+            row.get("connection_status"), row.get("connection_entered_for")
+        )
+
+    @staticmethod
+    def _require_present_address(status: str | None, entered_for: str | None) -> None:
+        """Refuse a provider call with a token that was entered for another address."""
+        if status == CONNECTION_NEEDS_TOKEN:
+            reason = needs_token_reason(entered_for)
+            raise ComputeRefusal(reason["code"], reason["message"], status=422)
 
     def _require_managed(self, row: dict[str, Any], capability: str) -> None:
         caps = self.registry.get(row["provider_id"]).provider.capabilities()

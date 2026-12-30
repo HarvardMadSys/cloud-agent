@@ -9,6 +9,7 @@ from cloud_agent.providers.compute.compute_secrets import (
     ComputeSecretError,
     ComputeSecretResolver,
     ComputeSecretStore,
+    CredentialElsewhere,
 )
 
 
@@ -63,6 +64,32 @@ async def test_resolution_separates_private_credentials_from_verified_host_keys(
         await secrets.resolve("ssh:known_hosts")
     with pytest.raises(ComputeSecretError, match="no longer exists"):
         await secrets.resolve("missing")
+
+
+@pytest.mark.asyncio
+async def test_a_token_is_given_only_for_the_address_it_was_entered_for() -> None:
+    connections = Connections()
+    secrets = ComputeSecretStore(connections, key="k" * 32)
+    resolver = ComputeSecretResolver(secrets)
+    home = "https://portal.example.org"
+    for name, entered_for in (("lab", home), ("unknown", None), ("site", None)):
+        provider = "chameleon" if name == "site" else "cloudlab"
+        connections.rows[name] = {
+            "provider_id": provider,
+            "configuration": {},
+            "secret_ciphertext": secrets.encrypt(name, provider, "token-canary"),
+            "entered_for": entered_for,
+        }
+    assert await resolver.resolve("lab", address=home) == "token-canary"
+    # A caller that does not say where the token goes gets none.
+    for address in ("https://other.example.org", "", None):
+        with pytest.raises(CredentialElsewhere, match="another CloudLab API address") as refused:
+            await resolver.resolve("lab", address=address)
+        assert "canary" not in str(refused.value)
+        with pytest.raises(CredentialElsewhere, match="not known which CloudLab API address"):
+            await resolver.resolve("unknown", address=address)
+    # Its site is saved with the credential.
+    assert await resolver.resolve("site") == "token-canary"
 
 
 @pytest.mark.asyncio

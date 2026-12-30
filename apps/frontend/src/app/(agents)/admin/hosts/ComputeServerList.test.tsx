@@ -5,7 +5,13 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
-import { allocationFields, hostFields, nodeAddress, serverHost } from '@/test/compute';
+import {
+  allocationFields,
+  hostFields,
+  nodeAddress,
+  renewalPolicy,
+  serverHost,
+} from '@/test/compute';
 
 import ComputeServerList from './ComputeServerList';
 import { State } from './serverCells';
@@ -114,6 +120,42 @@ describe('a server being created', () => {
     ).toBeInTheDocument();
     expect(table.queryByText(/enrolling/i)).toBeNull();
   });
+
+  const token = { code: 'credential_address_changed', message: 'Enter the token again.' };
+  const kvm = { code: 'kvm', message: 'KVM is missing.' };
+  it.each([
+    [
+      'its account needs the token',
+      token,
+      [token],
+      /^Enter the token again\. Retry the setup once/,
+    ],
+    ['of the node, and the account needs its token', kvm, [token], /^Enter the token again\.$/],
+    ['of the node alone', kvm, [], /^KVM is missing\. Retry the setup once/],
+  ])('leads to the account only beside its reason: %s', (_, stoppedBy, now, text) => {
+    const table = status(
+      creating({
+        management_mode: 'manage',
+        policy: renewalPolicy({ enabled: true }),
+        connection_id: 'main',
+        blocked_reasons: now,
+        creation: {
+          id: 'op-1',
+          kind: 'acquire',
+          state: 'blocked',
+          message: '',
+          blocked_reasons: [stoppedBy],
+          can_retry: true,
+        },
+      }),
+    );
+    expect(table.getByText('Setup stopped')).toBeInTheDocument();
+    const link = table.getByRole('link', { name: now.length ? 'Open the account' : 'Review' });
+    const account = '/admin/settings/servers/cloud-accounts?edit=main';
+    if (now.length) expect(link).toHaveAttribute('href', account);
+    else expect(link).not.toHaveAttribute('href', account);
+    expect(table.getByText(text, { ignore: 'a' })).toBeInTheDocument();
+  });
 });
 
 describe('the dot beside a status', () => {
@@ -141,8 +183,9 @@ describe("a server's row", () => {
   function row(
     loadOf?: Parameters<typeof ComputeServerList>[0]['loadOf'],
     expiresAt = ready.expires_at,
+    over: Partial<ComputeAllocation> = {},
   ) {
-    const server = { ...ready, expires_at: expiresAt };
+    const server = { ...ready, expires_at: expiresAt, ...over };
     render(
       <ComputeServerList
         allocations={[server]}
@@ -185,6 +228,28 @@ describe("a server's row", () => {
     const lease = cells.getByText(text);
     if (soon) expect(lease).toHaveClass('text-status-warning');
     else expect(lease).not.toHaveClass('text-status-warning');
+  });
+
+  it('says of a lease that waits for its account at any time before its end', () => {
+    const far = new Date(Date.now() + 30.5 * 86_400_000).toISOString();
+    const reason = { code: 'credential_address_changed', message: 'Enter it again.' };
+    const waiting = {
+      management_mode: 'manage',
+      policy: renewalPolicy({ enabled: true }),
+      connection_id: 'main',
+      blocked_reasons: [reason],
+    } satisfies Partial<ComputeAllocation>;
+    const { cells } = row(undefined, far, waiting);
+    expect(cells.getByText('30 days left')).toHaveClass('text-status-warning');
+    expect(cells.getByText(/Its lease is not renewed: its CloudLab account/)).toBeInTheDocument();
+    const account = '/admin/settings/servers/cloud-accounts?edit=main';
+    expect(cells.getByRole('link', { name: 'Open the account' })).toHaveAttribute('href', account);
+    cleanup();
+    // One that is not to be renewed says why nothing is asked of its provider.
+    const other = row(undefined, far, { ...waiting, policy: renewalPolicy() }).cells;
+    expect(other.getByText('30 days left')).not.toHaveClass('text-status-warning');
+    expect(other.getByText(/Enter it again\./)).toBeInTheDocument();
+    expect(other.getByRole('link', { name: 'Open the account' })).toHaveAttribute('href', account);
   });
 
   it('reads across the columns the table names', () => {
