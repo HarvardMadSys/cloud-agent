@@ -19,9 +19,11 @@ import { BelowRead } from '@/components/ui/BelowRead';
 import { BackLink } from '@/components/ui/BackLink';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { PartWaiting } from '@/components/ui/PartWaiting';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SearchField } from '@/components/ui/SearchField';
+import { onDemand } from '@/lib/onDemand';
 import { APIError } from '@/lib/utils/errors';
 
 import { AtFoot } from '../AdminNoticePlace';
@@ -39,7 +41,7 @@ import { useBackToAddServer } from '../servers/add/fromAddServer';
 import { AdminRequired, dateTime } from '../shared';
 import { AllSettings } from './AllSettings';
 import { rollout, rolloutOf, type ServerChoices, type Subject } from './catalogue';
-import ComputeSettings from './ComputeSettings';
+import type { ComputeSettingsProps } from './ComputeSettings';
 import { GitHubAppRow } from './GitHubAppRow';
 import { IssuerConsequence } from './IssuerChangeImpact';
 import { ListChips } from './ListChips';
@@ -62,6 +64,12 @@ import { useTests } from './TestButtons';
 import { useConfiguration, type ConfigurationState } from './useConfiguration';
 import { useFindShortcut, useSearch } from './useSearch';
 import { useServerChoices } from './useServerChoices';
+
+/** The forms of the servers and of auto-scaling. No other subject needs their code. */
+const ComputeSettings = onDemand<ComputeSettingsProps>(
+  async () => (await import('./ComputeSettings')).default,
+  ({ subject }, waiting) => (subject ? <PartWaiting {...waiting} /> : null),
+);
 
 const COUNTS = { provider_links: IssuerConsequence };
 

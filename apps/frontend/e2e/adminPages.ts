@@ -787,23 +787,33 @@ export async function heldAdministrator(
   };
 }
 
-/** Answers what the forms of new servers start from. */
-export function computeDefaults(page: Page) {
-  return page.route('**/api/admin/agent/compute-defaults/cloudlab', (route) =>
-    route.fulfill({
-      json: {
-        defaults: {
-          project: 'example-lab',
-          duration: 24,
-          node_types: ['xl170'],
-          profile_project: 'example-lab',
-          profile_name: 'agent-server',
-          node_type_binding: 'phystype',
-          ssh_username: 'operator',
-        },
-      },
-    }),
-  );
+const COMPUTE_DEFAULTS = {
+  cloudlab: {
+    project: 'example-lab',
+    duration: 24,
+    node_types: ['xl170'],
+    profile_project: 'example-lab',
+    profile_name: 'agent-server',
+    node_type_binding: 'phystype',
+    ssh_username: 'operator',
+  },
+  chameleon: {
+    duration: 72,
+    node_types: ['compute_zen3'],
+    image: 'CC-Ubuntu24.04',
+    flavor: 'baremetal',
+    network: 'sharednet1',
+    public_network: 'public',
+    ssh_username: 'cc',
+  },
+};
+
+/** Answers what new servers start from, after `heldAdministrator`, which refuses to say it. */
+export async function computeDefaults(page: Page) {
+  for (const [provider, defaults] of Object.entries(COMPUTE_DEFAULTS))
+    await page.route(`${ADMIN}/compute-defaults/${provider}`, (route) =>
+      route.fulfill({ json: { defaults } }),
+    );
 }
 
 export interface Shift {
