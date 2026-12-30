@@ -114,7 +114,7 @@ export function SubagentConversation({
           <p className="ml-auto w-fit max-w-[88%] text-[12px] text-secondary">
             {t('subagent.fromMain')}
           </p>
-          <UserMessage text={activity.prompt} />
+          <UserMessage text={activity.prompt} markdown />
         </div>
       ) : null}
 

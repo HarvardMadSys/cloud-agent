@@ -73,6 +73,45 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   return <MarkdownLink href={src}>{label}</MarkdownLink>;
 }
 
+// Set inside a block whose direction its text decides, for what the block holds to follow it.
+const DirectedContext = createContext(false);
+
+/**
+ * A block that is laid out in the direction of its first letter outside code, right to left for
+ * Arabic. A list, a quote and a table are one block each, so that their bullets, rule and columns
+ * are on the side where their text starts.
+ */
+function Block({
+  as: Tag,
+  children,
+  ...props
+}: {
+  as: 'p' | 'ul' | 'ol' | 'h3' | 'h4' | 'h5' | 'h6' | 'blockquote' | 'div';
+  className: string;
+  children?: ReactNode;
+}) {
+  const dir = useContext(DirectedContext) ? undefined : 'auto';
+  return (
+    <Tag dir={dir} {...props}>
+      <DirectedContext.Provider value={true}>{children}</DirectedContext.Provider>
+    </Tag>
+  );
+}
+
+/** The mark of a task, which an answer cannot change. The task's text follows it. */
+function TaskMark({ checked }: { checked?: boolean }) {
+  const t = useT();
+  return (
+    <input
+      type="checkbox"
+      checked={checked}
+      disabled
+      aria-label={t('conversation.markdownTaskDone')}
+      className="me-1.5 !h-3.5 !w-3.5 translate-y-[2px]"
+    />
+  );
+}
+
 // react-markdown does not tell `code` whether it is fenced, and an unlabelled fence has no class,
 // so `pre` marks its subtree.
 const FencedContext = createContext(false);
@@ -107,6 +146,7 @@ function FencedCode({ className, children }: { className?: string; children?: Re
   );
 }
 
+/** Code reads left to right, whatever the text around it does. */
 export function MarkdownCode({
   className,
   children,
@@ -115,13 +155,19 @@ export function MarkdownCode({
   children?: ReactNode;
 }) {
   if (useContext(FencedContext)) return <FencedCode className={className}>{children}</FencedCode>;
-  return <code className={INLINE_CODE}>{children}</code>;
+  return (
+    <code dir="ltr" className={INLINE_CODE}>
+      {children}
+    </code>
+  );
 }
 
 export function MarkdownPre({ className, children }: { className: string; children?: ReactNode }) {
   return (
     <FencedContext.Provider value={true}>
-      <pre className={className}>{children}</pre>
+      <pre dir="ltr" className={className}>
+        {children}
+      </pre>
     </FencedContext.Provider>
   );
 }
@@ -139,35 +185,80 @@ const HEADING = {
 // On a phone a table has lines between its rows only, and its first column starts where the text
 // does.
 const TABLE_CELL =
-  'border border-border px-2.5 py-1.5 phone:border-x-0 phone:border-t-0 phone:py-2.5 phone:pl-0 phone:pr-4';
+  'border border-border px-2.5 py-1.5 phone:border-x-0 phone:border-t-0 phone:py-2.5 phone:ps-0 phone:pe-4';
 
 // Prose stops at `--prose-measure` where a column sets one; code and tables keep the full width.
 const PROSE = 'max-w-[var(--prose-measure,none)]';
-const LIST = 'space-y-1 phone:mb-3 phone:space-y-1.5 phone:pl-[22px]';
+const LIST = 'space-y-1 phone:mb-3 phone:space-y-1.5 phone:ps-[22px]';
 
 // The typography plugin is not installed, so every element is styled here.
 const components: Components = {
-  p: ({ children }) => <p className={`mb-2 leading-relaxed phone:mb-3 ${PROSE}`}>{children}</p>,
+  p: ({ children }) => (
+    <Block as="p" className={`mb-2 leading-relaxed phone:mb-3 ${PROSE}`}>
+      {children}
+    </Block>
+  ),
   a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,
   img: ({ src, alt }) => (
     <MarkdownImage src={typeof src === 'string' ? src : undefined} alt={alt} />
   ),
-  ul: ({ children }) => <ul className={`mb-2 list-disc pl-5 ${LIST} ${PROSE}`}>{children}</ul>,
-  ol: ({ children }) => <ol className={`mb-2 list-decimal pl-5 ${LIST} ${PROSE}`}>{children}</ol>,
-  li: ({ children }) => <li className="leading-relaxed">{children}</li>,
-  h1: ({ children }) => <h3 className={`${HEADING.h1} ${PROSE}`}>{children}</h3>,
-  h2: ({ children }) => <h3 className={`${HEADING.h2} ${PROSE}`}>{children}</h3>,
-  h3: ({ children }) => <h4 className={`${HEADING.h3} ${PROSE}`}>{children}</h4>,
-  h4: ({ children }) => <h5 className={`${HEADING.h4} ${PROSE}`}>{children}</h5>,
-  h5: ({ children }) => <h6 className={`${HEADING.h5} ${PROSE}`}>{children}</h6>,
-  h6: ({ children }) => <h6 className={`${HEADING.h6} ${PROSE}`}>{children}</h6>,
-  strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
-  blockquote: ({ children }) => (
-    <blockquote
-      className={`mb-2 border-l-2 border-border-control pl-3 italic text-secondary ${PROSE}`}
+  ul: ({ children }) => (
+    <Block as="ul" className={`mb-2 list-disc ps-5 ${LIST} ${PROSE}`}>
+      {children}
+    </Block>
+  ),
+  ol: ({ children }) => (
+    <Block as="ol" className={`mb-2 list-decimal ps-5 ${LIST} ${PROSE}`}>
+      {children}
+    </Block>
+  ),
+  // The checkbox of a task stands for its bullet. A numbered task keeps its number.
+  li: ({ className, children }) => (
+    <li
+      className={`leading-relaxed ${className?.includes('task-list-item') ? '[ul>&]:list-none' : ''}`}
     >
       {children}
-    </blockquote>
+    </li>
+  ),
+  input: ({ checked }) => <TaskMark checked={checked} />,
+  h1: ({ children }) => (
+    <Block as="h3" className={`${HEADING.h1} ${PROSE}`}>
+      {children}
+    </Block>
+  ),
+  h2: ({ children }) => (
+    <Block as="h3" className={`${HEADING.h2} ${PROSE}`}>
+      {children}
+    </Block>
+  ),
+  h3: ({ children }) => (
+    <Block as="h4" className={`${HEADING.h3} ${PROSE}`}>
+      {children}
+    </Block>
+  ),
+  h4: ({ children }) => (
+    <Block as="h5" className={`${HEADING.h4} ${PROSE}`}>
+      {children}
+    </Block>
+  ),
+  h5: ({ children }) => (
+    <Block as="h6" className={`${HEADING.h5} ${PROSE}`}>
+      {children}
+    </Block>
+  ),
+  h6: ({ children }) => (
+    <Block as="h6" className={`${HEADING.h6} ${PROSE}`}>
+      {children}
+    </Block>
+  ),
+  strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+  blockquote: ({ children }) => (
+    <Block
+      as="blockquote"
+      className={`mb-2 border-s-2 border-border-control ps-3 italic text-secondary ${PROSE}`}
+    >
+      {children}
+    </Block>
   ),
   hr: () => <hr className="my-3 border-border" />,
   pre: ({ children }) => (
@@ -177,16 +268,16 @@ const components: Components = {
   ),
   code: ({ className, children }) => <MarkdownCode className={className}>{children}</MarkdownCode>,
   table: ({ children }) => (
-    <div data-table="" className="mb-3 max-w-full overflow-x-auto">
+    <Block as="div" data-table="" className="mb-3 max-w-full overflow-x-auto">
       <table className="border-collapse text-[13px] leading-normal phone:w-full phone:text-[15px] phone:leading-[22px] phone:tabular-nums">
         {children}
       </table>
-    </div>
+    </Block>
   ),
   th: ({ children, style }) => (
     <th
       style={style}
-      className={`${TABLE_CELL} bg-surface-hover/50 text-left align-bottom font-semibold phone:bg-transparent phone:text-[13px] phone:font-medium phone:text-muted`}
+      className={`${TABLE_CELL} bg-surface-hover/50 text-start align-bottom font-semibold phone:bg-transparent phone:text-[13px] phone:font-medium phone:text-muted`}
     >
       {children}
     </th>

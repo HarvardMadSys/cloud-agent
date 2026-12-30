@@ -8,7 +8,15 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import type { AttemptLog, ToldSpan } from '@/lib/api/agents/spans';
-import { answer, attemptLog, call, happened, text, thinking } from '@/test/trajectories';
+import {
+  answer,
+  attemptLog,
+  call,
+  happened,
+  ownerMessage,
+  text,
+  thinking,
+} from '@/test/trajectories';
 import { InspectorHarness } from '@/test/trajectoryHarness';
 
 import type { StepTab } from './trajectoryInspectorTabs';
@@ -83,6 +91,12 @@ describe('an assistant message', () => {
     fireEvent.click(within(section('Tool calls')).getByRole('button', { name: /Bash.*pytest -q/ }));
     expect(screen.getByText('Tool · Run 7 · Step 2')).toBeInTheDocument();
   });
+});
+
+it('shows what the owner sent as it was typed', () => {
+  const { container } = inspect(turn([ownerMessage('Fix __init__.py\n- 2*3*4 &amp;')]), 1);
+  expect(container.querySelector('strong, em, li')).toBeNull();
+  expect(screen.getByText(/__init__\.py/).textContent).toBe('Fix __init__.py\n- 2*3*4 &amp;');
 });
 
 describe('a tool call', () => {

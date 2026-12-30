@@ -86,3 +86,52 @@ test('a heading keeps more room above than below, and a table its own size', asy
   const replyWidth = await reply.evaluate((node) => node.getBoundingClientRect().width);
   expect(width).toBeLessThan(replyWidth / 2);
 });
+
+test('right-to-left text starts at the right, and code in it still reads left to right', async ({
+  page,
+  request,
+}) => {
+  const blocks = ['# عنوان', '`npm test` فقرة (123).', '- بند', '```\ncode\n```', 'English.'];
+  await configure(request, { attempts: [attempt([text(blocks.join('\n\n'))])] });
+  await page.goto('/source');
+  const reply = page.getByText('English.').locator('..');
+  const direction = (element: Locator) =>
+    element.evaluate((node) => getComputedStyle(node).direction);
+  const heading = reply.getByRole('heading', { name: 'عنوان' });
+  const list = reply.getByRole('list');
+  for (const block of [heading, reply.getByText('فقرة'), list]) {
+    expect(await direction(block)).toBe('rtl');
+  }
+  for (const block of [
+    reply.locator('pre'),
+    reply.getByText('npm test'),
+    reply.getByText('English.'),
+  ]) {
+    expect(await direction(block)).toBe('ltr');
+  }
+  // The bullet has its room at the right.
+  const room = await list.evaluate((node) => {
+    const item = node.firstElementChild!.getBoundingClientRect();
+    const box = node.getBoundingClientRect();
+    return { left: item.left - box.left, right: box.right - item.right };
+  });
+  expect(room.left).toBe(0);
+  expect(room.right).toBeGreaterThan(10);
+});
+
+test('a task shows its checkbox and no bullet', async ({ page, request }) => {
+  await configure(request, {
+    attempts: [attempt([text('- [ ] Write it\n- [x] Test it\n- Plain\n\n1. [x] Numbered')])],
+  });
+  await page.goto('/source');
+  await expect(page.getByRole('checkbox', { name: 'Done' })).toHaveCount(3);
+  const mark = (words: string) =>
+    page
+      .getByRole('listitem')
+      .filter({ hasText: words })
+      .evaluate((node) => getComputedStyle(node).listStyleType);
+  expect(await mark('Write it')).toBe('none');
+  expect(await mark('Test it')).toBe('none');
+  expect(await mark('Plain')).toBe('disc');
+  expect(await mark('Numbered')).toBe('decimal');
+});

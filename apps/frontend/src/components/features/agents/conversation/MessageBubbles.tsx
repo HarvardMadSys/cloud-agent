@@ -9,6 +9,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { useT } from '@/components/providers';
 import { Button } from '@/components/ui/Button';
 import { announce } from '@/lib/announce';
+import { SentText } from '../SentText';
 import type { AttachedFile } from '../types';
 import { RewindIcon } from '@/components/features/agents/messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
@@ -52,13 +53,13 @@ function MessageActions({
   );
 }
 
-function MessageContent({ text }: { text: string }) {
+function MessageContent({ text, markdown }: { text: string; markdown: boolean }) {
   const t = useT();
   const { copied, press } = useCopyMessage(text);
   return (
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
-        <Markdown text={text} />
+        {markdown ? <Markdown text={text} /> : <SentText text={text} />}
       </div>
       <IconButton
         label={t('transcript.copyMessage')}
@@ -150,8 +151,11 @@ export function UserMessage({
   badge,
   attachments,
   sending = false,
+  markdown = false,
 }: {
   text: string;
+  /** An agent wrote the text, in Markdown. What a person typed is shown as typed. */
+  markdown?: boolean;
   /** The server does not have it yet. */
   sending?: boolean;
   blockKey?: string;
@@ -174,7 +178,7 @@ export function UserMessage({
       <div
         className={`${above ? 'ml-auto w-fit max-w-full' : ''} min-w-0 rounded-2xl rounded-tr-md bg-surface-hover py-2 pl-3.5 pr-2 text-sm leading-6 text-foreground ring-1 ring-inset ring-foreground/5`}
       >
-        <MessageContent text={text} />
+        <MessageContent text={text} markdown={markdown} />
       </div>
       {onRewind ? (
         <MessageActions align="end" className="mt-0">
