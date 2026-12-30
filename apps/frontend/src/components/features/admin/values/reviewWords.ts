@@ -45,8 +45,6 @@ export interface ReviewWords {
   /** Read out before the two values. */
   from: string;
   to: string;
-  showAll: string;
-  showLess: string;
   appliesTo: (what: string) => string;
   leaveOut: (label: string) => string;
   note: string;
@@ -77,8 +75,6 @@ export const ENGLISH_REVIEW_WORDS: ReviewWords = {
   title: (count) => `Review ${countOf(count, 'change')}`,
   from: 'From',
   to: 'to',
-  showAll: 'Show all',
-  showLess: 'Show less',
   appliesTo: (what) => `Applies to ${what}`,
   leaveOut: (label) => `Leave out ${label}`,
   note: 'Note (optional)',

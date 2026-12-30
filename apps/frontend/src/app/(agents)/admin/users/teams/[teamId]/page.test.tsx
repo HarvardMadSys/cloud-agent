@@ -174,6 +174,7 @@ describe('Admin → Teams → one team', () => {
     render(<AdminTeamPage />);
 
     expect(await screen.findByText('Platform')).toBeInTheDocument();
+    expect(document.title).toMatch(/^Team · Users · Admin/);
     const members = screen.getByRole('region', { name: 'Members (2)' });
     const rows = within(members).getAllByRole('row').slice(1);
     expect(rows.map((row) => within(row).getAllByRole('cell')[0].textContent)).toEqual([

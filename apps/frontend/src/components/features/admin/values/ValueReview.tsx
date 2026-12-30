@@ -104,7 +104,7 @@ function OldAndNew({ unsaved: { field, saved, change, after } }: { unsaved: Unsa
       </div>
       {cut || open ? (
         <ShowMore open={open} onClick={() => setOpen(!open)}>
-          {open ? says.showLess : says.showAll}
+          {open ? words.showLess : words.showAll}
         </ShowMore>
       ) : null}
     </>

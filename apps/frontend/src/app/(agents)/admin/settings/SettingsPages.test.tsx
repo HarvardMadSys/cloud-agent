@@ -146,6 +146,14 @@ describe('the settings pages', () => {
       expect([...seen].sort()).toEqual(published.sort());
     });
 
+  it("names the subject in the browser's tab before the settings, and only them over all of them", async () => {
+    await open('/admin/settings/sign-in');
+    expect(document.title).toMatch(/^Sign-in · Settings · Admin/);
+    cleanup();
+    await open('/admin/settings');
+    expect(document.title).toMatch(/^Settings · Admin/);
+  });
+
   it('says where a key is that the deployment mounts, and that it stays without the saved one', async () => {
     const source = "Set by this deployment's key file. Change it there, or save another one here.";
     const deployment = { value: 'From a file', source };
