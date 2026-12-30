@@ -5,7 +5,6 @@ import { asRecord } from '@/lib/record';
 import type { ToldSpan } from '@/lib/api/agents/spans';
 import { endOf } from '@/lib/trajectory/spans';
 import type { AgentEvent, CallResult } from '../types';
-import { toolErrorCount } from '../trajectory/runOutcome';
 import { isScriptFailureMessage, ownerFailureMessage } from './jobState';
 import { sandboxIncidentMessage, sandboxIncidentText } from './sandboxIncidentNotice';
 
@@ -44,9 +43,18 @@ function retryRow({ data, output, started_at: at }: ToldSpan): RetryRow {
 /** A line a CLI prints about itself, such as Claude Code's `[ede_diagnostic] result_type=user`. */
 const DIAGNOSTIC_LINE = /^\[[\w-]*diagnostic\]/i;
 
+/** The host's count of failed calls. "N tool call(s) failed" is from older stored runs. */
+const TOOL_ERROR_COUNT = /^(\d+) tool call(?:s|\(s\))? failed$/;
+
+/** The number of failed calls an error record counts, or null for any other error. */
+export function toolErrorCount(text: string): number | null {
+  const match = TOOL_ERROR_COUNT.exec(text);
+  return match ? Number(match[1]) : null;
+}
+
 function errorRow({ output }: ToldSpan): AgentEvent | null {
   const text = readableValue(output) || 'An error occurred';
-  // The host's count of failed calls (`runOutcome.ts`): each call already shows that it failed.
+  // Each call already shows that it failed.
   if (toolErrorCount(text) !== null) return null;
   const reasons = text.split('; ').filter((reason) => !DIAGNOSTIC_LINE.test(reason.trim()));
   return reasons.length === 0

@@ -3,7 +3,6 @@
 import { useMemo, useState, type ComponentProps } from 'react';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { usePhone } from '@/lib/phoneScreen';
-import { changedFileCount, knownChangeCount } from '../workspace/workspaceGitMetadata';
 import { useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
 import { Button, buttonClass } from '@/components/ui/Button';
@@ -20,9 +19,11 @@ import {
 } from '../conversation/TurnBackgroundCommands';
 import { TurnActionRow } from '../conversation/TurnActionRow';
 import {
+  changedFileCount,
   hasLostContext,
   isActiveJobState,
   isSuccessfulState,
+  knownChangeCount,
   lostContextCause,
   ownerRunNote,
   workspaceStarted,
