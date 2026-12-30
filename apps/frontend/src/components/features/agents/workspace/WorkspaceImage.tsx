@@ -5,6 +5,8 @@ import { useT } from '@/components/providers';
 import { getAgentJobImage } from '@/lib/api/agents';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 
+import { DrawingFrame } from './DrawingFrame';
+
 const IMAGE_NAME = /\.(png|jpe?g|gif|webp)$/i;
 
 /** Whether a path's name says image. The server decides from the bytes. */
@@ -58,8 +60,7 @@ export function useWorkspaceImage(
 
 /**
  * As large as the rest of its column allows, but never larger than itself. The column must have a
- * height of its own to share out. A `drawing` has lines rather than pixels: it lies on the white it
- * is usually drawn for, and with `fill` it takes all the room.
+ * height of its own to share out. A `drawing` is an SVG, and with `fill` it takes all the room.
  */
 export function FittedImage({
   src,
@@ -72,6 +73,18 @@ export function FittedImage({
   onError?: () => void;
   drawing?: { fill: boolean };
 }) {
+  if (drawing)
+    return (
+      <div className="relative min-h-0 flex-1">
+        <DrawingFrame
+          url={src}
+          name={alt}
+          layout={drawing.fill ? 'fill' : 'fit'}
+          onError={onError}
+          className="absolute inset-4 h-[calc(100%-2rem)] w-[calc(100%-2rem)]"
+        />
+      </div>
+    );
   return (
     <div className="relative min-h-0 flex-1">
       {/* Placed absolutely, the picture takes its size from this space alone. */}
@@ -81,9 +94,7 @@ export function FittedImage({
         src={src}
         alt={alt}
         onError={onError}
-        className={`absolute inset-0 m-auto max-h-[calc(100%-2rem)] max-w-[calc(100%-2rem)] rounded object-contain ${
-          drawing ? 'bg-white dark:bg-white' : ''
-        } ${drawing?.fill ? 'h-full w-full' : ''}`.trimEnd()}
+        className="absolute inset-0 m-auto max-h-[calc(100%-2rem)] max-w-[calc(100%-2rem)] rounded object-contain"
       />
     </div>
   );
