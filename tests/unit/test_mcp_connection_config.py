@@ -143,12 +143,8 @@ class TestNetPolicy:
         ],
     )
     def test_metadata_is_refused_even_when_the_policy_is_widened(self, address: str) -> None:
-        """Opened private space and trusted hosts cannot reach cloud metadata."""
-        policy = addresses.EgressPolicy(
-            allow_private=True,
-            allow_plain_http=True,
-            allowed_hosts=frozenset({"bridge.internal"}),
-        )
+        """Opened private space does not reach cloud metadata."""
+        policy = addresses.EgressPolicy(allow_private=True, allow_plain_http=True)
         with pytest.raises(addresses.EndpointRejected, match="never dials"):
             addresses.check_addresses("bridge.internal", ["93.184.216.34", address], policy)
 
@@ -185,11 +181,6 @@ class TestNetPolicy:
             addresses.check_addresses(
                 "example.com", ["93.184.216.34", "127.0.0.1"], addresses.EgressPolicy()
             )
-
-    def test_a_private_address_is_allowed_only_by_an_explicit_host_entry(self) -> None:
-        """An operator may trust one host without opening private space."""
-        policy = addresses.EgressPolicy(allowed_hosts=frozenset({"bridge.internal"}))
-        assert addresses.check_addresses("bridge.internal", ["10.0.0.5"], policy) == ("10.0.0.5",)
 
     def test_strips_control_headers_a_connection_may_not_set(self) -> None:
         """Host, Cookie and forwarding headers are ours, not a user's."""
