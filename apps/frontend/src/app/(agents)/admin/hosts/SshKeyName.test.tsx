@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { ComputeConnection } from '@/lib/api/compute';
 import { connectionFields } from '@/test/compute';
 
-import { timeTitle } from '../shared';
+import { timeTitle } from '@/components/features/admin/dates';
 import SshKeyName from './SshKeyName';
 
 afterEach(cleanup);

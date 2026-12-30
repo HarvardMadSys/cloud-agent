@@ -156,8 +156,8 @@ describe('Admin tokens', () => {
       'settings and the audit log, and pauses and resumes new work on a server.',
     );
     expect(live).toHaveTextContent('just now from 203.0.113.9');
-    expect(live).toHaveTextContent('Dec 1, 2026');
-    expect(live).toHaveTextContent('Mar 1, 2027');
+    expect(live).toHaveTextContent('1 Dec 2026');
+    expect(live).toHaveTextContent('1 Mar 2027');
     expect(within(live).getByRole('link', { name: 'Show in audit log' })).toHaveAttribute(
       'href',
       '/admin/audit?actor=token%3Aatk_1',
@@ -168,7 +168,7 @@ describe('Admin tokens', () => {
     fireEvent.click(within(live).getByRole('button', { name: 'Close' }));
 
     const revoked = details('old-servers');
-    expect(revoked).toHaveTextContent('Revoked Dec 10, 2026.');
+    expect(revoked).toHaveTextContent('Revoked 10 Dec 2026.');
     expect(within(revoked).queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
     fireEvent.click(within(revoked).getByRole('button', { name: 'Close' }));
 

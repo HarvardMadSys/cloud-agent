@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AdminUsageAggregate } from '@/lib/api/adminUsage';
+import { inYear } from '@/test/inYear';
 
 import {
   change,
@@ -16,9 +17,10 @@ import {
   previousWindow,
   reportedTokens,
   share,
-  shortDay,
   shortUsd,
 } from './dashboard';
+
+inYear(2026);
 
 function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggregate {
   return {
@@ -125,8 +127,8 @@ describe('the previous window', () => {
     expect(previousDaysName({ first_day: '2026-09-02', last_day: '2026-09-02' })).toBe(
       'previous UTC day',
     );
-    expect(dayRange('2026-09-03', '2026-09-10')).toBe('Sep 3 – Sep 10');
-    expect(dayRange('2026-09-03', '2026-09-03')).toBe('Sep 3');
+    expect(dayRange('2026-09-03', '2026-09-10')).toBe('3 Sep to 10 Sep');
+    expect(dayRange('2026-09-03', '2026-09-03')).toBe('3 Sep');
   });
 
   it('measures a change only against a recorded, non-zero value', () => {
@@ -207,12 +209,6 @@ describe('share', () => {
 });
 
 describe('days', () => {
-  it('names a UTC day briefly', () => {
-    expect(shortDay('2026-09-23')).toBe('Sep 23');
-    expect(shortDay('2026-09-23T23:30:00Z')).toBe('Sep 23');
-    expect(shortDay('soon')).toBe('—');
-  });
-
   it('tells a day cut by the window from a whole one', () => {
     const usage = aggregate();
     expect(

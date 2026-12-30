@@ -34,6 +34,9 @@ describe('where a run stands', () => {
     expect(
       latestState({ ...running, liveStage: 'agent', liveNote: 'Receiving LLM response' }),
     ).toBe('thinking');
+    expect(latestState({ ...running, liveStage: 'agent', liveNote: 'Retrying the request' })).toBe(
+      'retrying',
+    );
     expect(latestState({ ...running, liveStage: 'agent', liveNote: 'Running tool call' })).toBe(
       'runningTool',
     );
@@ -109,6 +112,7 @@ describe('where a run stands', () => {
       'starting',
       'awaitingFirst',
       'thinking',
+      'retrying',
       'runningTool',
       'finishing',
       'stopping',

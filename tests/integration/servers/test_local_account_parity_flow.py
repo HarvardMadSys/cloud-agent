@@ -900,7 +900,7 @@ async def test_administrators_search_annotate_mail_outcomes_and_erase(env):
         await _admin(http, env, rejected_id, "reject", reason="Not a lab member")
         assert mailer.last("rejected").details["reason"] == "Not a lab member"
         notes = await http.patch(
-            f"/v1/admin/accounts/{applicant}/notes",
+            f"/v1/admin/accounts/{applicant}/values",
             json={
                 "admin_note": "Known collaborator",
                 "suspension_message": "Contact the lab office.",

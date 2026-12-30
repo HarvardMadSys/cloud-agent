@@ -15,14 +15,16 @@ import json
 import random
 import sys
 from collections import Counter
+from dataclasses import replace
 from datetime import UTC, datetime as real_datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import asyncpg
 import httpx
 from tests.support.agent_jobs import SHARED_HOST_CAPABILITIES, shared_claim_attestation
-from tests.support.audit import BY_ADMIN
+from tests.support.configuration import save_pool, save_settings
 from tests.support.db import db_config
 from tests.support.deletions import OwningHost
 from tests.support.saved_settings import adopt_settings
@@ -41,8 +43,8 @@ from cloud_agent.ports.external.host_bootstrap import (
 )
 from cloud_agent.providers.compute.cloudlab import CloudLabProvider
 from cloud_agent.providers.compute.compute_registry import (
-    ComputeProviderRegistration,
     ComputeProviderRegistry,
+    build_registry,
 )
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 from cloud_agent.storage.assembly import Storage
@@ -429,8 +431,6 @@ class World:
             server_settings={"search_path": "simclock, public, pg_catalog"},
         )
         self.clock.pool = self.pool
-        policy = dict(policy)
-        configuration = policy.pop("configuration", {})
         install_python_clock(monkeypatch, self.clock)
         self.store = Storage(self.pool)
         self.hosts = self.store.host_pool
@@ -468,13 +468,8 @@ class World:
             resolver=secrets,
             client=httpx.AsyncClient(transport=httpx.MockTransport(self.portal.respond)),
         )
-        self.registry = ComputeProviderRegistry(
-            [
-                ComputeProviderRegistration(
-                    id="cloudlab", label="CloudLab", provider=self.provider, fields=()
-                )
-            ]
-        )
+        cloudlab = build_registry(resolver=secrets, transport=SimpleNamespace()).get("cloudlab")
+        self.registry = ComputeProviderRegistry([replace(cloudlab, provider=self.provider)])
         for connection_id, provider_id, secret in (
             ("lab", "cloudlab", "token"),
             ("key", "existing_ssh", private_key()),
@@ -488,7 +483,7 @@ class World:
                 masked_summary="configured",
                 status="verified",
             )
-        await repo.set_sign_in_key("key", **BY_ADMIN)
+        await save_settings(self.store, "compute", {"ssh_connection_id": "key"})
         self.commands = ComputeCommands(
             store=partial_storage(compute_resources=repo), registry=self.registry, secrets=secrets
         )
@@ -521,48 +516,30 @@ class World:
             if name.startswith("cloud_agent.") and "deliver_event" in vars(module):
                 monkeypatch.setattr(module, "deliver_event", alert)
         self.alert = alert
-        await repo.update_cloudlab_autoscaling(
-            expected_revision=0,
-            policy={
+        await save_pool(
+            self.store,
+            {
                 "enabled": True,
-                "provider_id": "cloudlab",
                 "connection_id": "lab",
-                "configuration": {
-                    "credential_ref": "lab",
-                    "project": "lab",
-                    "profile_name": "cloud-agent-node",
-                    "profile_project": "lab",
-                    "duration": 6,
-                    "ssh_username": "agent",
-                    "ssh_credential_ref": "key",
-                    "host_key_source": "registration",
-                    "node_types": ["t1", "t2", "t3"],
-                    "node_type_binding": "phystype",
-                    **configuration,
-                },
-                "deployment_profiles": routes,
-                "sandbox_storage_path": None,
-                "scale_up_sustain_seconds": 120,
+                "cloudlab.project": "lab",
+                "cloudlab.profile_name": "cloud-agent-node",
+                "cloudlab.profile_project": "lab",
+                "cloudlab.duration": 6,
+                "cloudlab.ssh_username": "agent",
+                "cloudlab.node_types": "t1, t2, t3",
+                "deployment_profiles": ", ".join(routes),
                 "scale_down_idle_seconds": 1800,
-                "cooldown_seconds": 600,
                 "scale_down_enabled": True,
-                "renewal_policy": {
-                    "enabled": True,
-                    "reason": "evaluation",
-                    "renew_before_seconds": 7200,
-                    "extend_to_horizon_seconds": 5 * 3600,
-                    "stop_new_groups_before_seconds": 1800,
-                    "stop_claims_before_seconds": 300,
-                    "move_out_before_seconds": 0,
-                    "rotation_enabled": False,
-                    "max_node_age_seconds": 604800,
-                    "node_types": [],
-                    "node_type_binding": "phystype",
-                },
+                "renewal_policy.enabled": True,
+                "renewal_policy.reason": "evaluation",
+                "renewal_policy.renew_before_seconds": 7200,
+                "renewal_policy.extend_to_horizon_seconds": 5 * 3600,
+                "renewal_policy.stop_new_groups_before_seconds": 1800,
+                "renewal_policy.stop_claims_before_seconds": 300,
+                "renewal_policy.move_out_before_seconds": 0,
                 **policy,
             },
-            profile_snapshots={n: p.model_dump(mode="json") for n, p in profiles.items()},
-            **BY_ADMIN,
+            commands=self.commands,
         )
         self.restart()
 

@@ -3,7 +3,7 @@
 import { useMemo } from 'react';
 
 import { rowOpener } from '@/components/features/admin/list/listKeyboard';
-import { listTime } from '@/components/features/admin/list/listTime';
+import { listTime } from '@/components/features/admin/dates';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { Drawer } from '@/components/ui/Drawer';
@@ -18,7 +18,7 @@ import type {
 import { useAdminView } from '../adminKept';
 import { ReadNotice } from '../ReadNotice';
 import { sampleDetail } from '../reads/measurements';
-import { Time, TimeWithUtc } from '../shared';
+import { Time, TimeWithUtc } from '../Time';
 import { useAdminRead } from '../useAdminRead';
 import { DrawerOutline, RawRecord, To } from './drawerParts';
 import {
@@ -144,10 +144,10 @@ function SampleFacts({
         </Fact>
       ) : null}
       <Fact label="Time">
-        <TimeWithUtc value={sample.observed_at} />
+        <TimeWithUtc value={sample.observed_at} seconds />
       </Fact>
       <Fact label="Received">
-        <TimeWithUtc value={sample.received_at} />
+        <TimeWithUtc value={sample.received_at} seconds />
       </Fact>
     </Facts>
   );

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from fastapi.responses import JSONResponse
 
+from cloud_agent.api._sensitive_routes import no_store
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.measurement import measurement_writer
 from cloud_agent.measurement.measurement_ingest import Owner
@@ -123,8 +124,8 @@ def measured_body(model: Any, measure: Selection | None, payload: dict[str, Any]
 
 
 def measured_response(model: Any, measure: Selection | None, payload: dict[str, Any]) -> Response:
-    """Serialize a response without changing the profiling-off wire shape."""
-    return JSONResponse(measured_body(model, measure, payload))
+    """Serialize an uncacheable response without changing the profiling-off wire shape."""
+    return no_store(JSONResponse(measured_body(model, measure, payload)))
 
 
 def profiling_answer_headers(measure: Selection | None) -> dict[str, str]:

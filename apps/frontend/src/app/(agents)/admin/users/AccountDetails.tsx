@@ -3,15 +3,15 @@
 // in HybridInference's user detail.
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
-import { useLocale } from '@/components/providers/LocaleProvider';
+import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { listLoginEvents, purgeLoginEvents, type LoginEvent } from '@/lib/api/accountAdmin';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
 import { Notice } from '../console';
-import { Time } from '../shared';
 import { TypedConfirmation } from '../TypedConfirmation';
 import { FLAT_CONFIRMATION, HISTORY_ROW } from './detail';
+import { ListedTime } from './ListedTime';
 import { accountLabel, signInLabel } from './naming';
 
 // What the control plane records of a sign-in attempt, as codes.
@@ -53,7 +53,7 @@ function attemptLine(t: Translator, event: LoginEvent): string {
 }
 
 export function SignInHistory({ account }: { account: AccountEntry }) {
-  const { locale, t } = useLocale();
+  const t = useT();
   const accountId = account.id;
   const [events, setEvents] = useState<LoginEvent[] | null>(null);
   const reading = useAction();
@@ -117,11 +117,9 @@ export function SignInHistory({ account }: { account: AccountEntry }) {
               <span className="min-w-0 flex-[1_1_14rem] [overflow-wrap:anywhere]">
                 {attemptLine(t, event)}
               </span>
-              <Time
-                value={event.created_at}
-                locale={locale}
-                className="shrink-0 tabular-nums text-muted"
-              />
+              <span className="shrink-0 tabular-nums text-muted">
+                <ListedTime value={event.created_at} />
+              </span>
             </li>
           ))}
         </ul>

@@ -252,8 +252,8 @@ administrator can clear it while turns run. Until one is saved, nothing it signs
 can be verified, and every request that needs it is refused:
 
 - Worker requests of running turns, and the MCP, model and GitHub relays, answer
-  503 with `Retry-After`. A runner retries an event upload for up to 60 seconds
-  and its lease renewal until the lease runs out, 120 seconds by default after the
+  503 with `Retry-After`. A runner retries an upload of the turn's log for up to
+  60 seconds and its lease renewal until the lease runs out, 120 seconds by default after the
   last one. If the same key is saved again before either ends, the turn goes on;
   otherwise it ends as failed or lost.
 - Host requests answer 503 with `Retry-After`. A host gets no work, but keeps

@@ -29,16 +29,9 @@ from cloud_agent_host.cli_connection import (
     RuntimeMCPConfig,
     SubscriptionBaseUrl,
 )
-from cloud_agent_host.container.sandbox import STATE_MOUNT_TARGET
-from cloud_agent_host.driver_errors import (
-    DriverError,
-    QuestionWriteRefused,
-    StaleActivationWrite,
-)
-from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.line_guard import events_or_raw_line
-from cloud_agent_host.native_process_input import NativeProcessInput
-from cloud_agent_host.normalized_event import (
+from cloud_agent_host.cli_events.harness_event import LINE, HarnessEvent
+from cloud_agent_host.cli_events.line_guard import events_or_raw_line
+from cloud_agent_host.cli_events.normalized_event import (
     ERROR,
     LIFECYCLE,
     MESSAGE,
@@ -46,10 +39,17 @@ from cloud_agent_host.normalized_event import (
     NormalizedEvent,
     one_of,
 )
-from cloud_agent_host.reply_preview import ReplyPreview
-from cloud_agent_host.request_meter import MeterRecord, TurnMeter
-from cloud_agent_host.stream_deltas import DeltaBatcher, StreamDelta
-from cloud_agent_host.unreadable_fields import unreadable_text
+from cloud_agent_host.cli_events.reply_preview import ReplyPreview
+from cloud_agent_host.cli_events.request_meter import MeterRecord, TurnMeter
+from cloud_agent_host.cli_events.stream_deltas import DeltaBatcher, StreamDelta
+from cloud_agent_host.cli_events.unreadable_fields import unreadable_text
+from cloud_agent_host.container.sandbox import STATE_MOUNT_TARGET
+from cloud_agent_host.driver_errors import (
+    DriverError,
+    QuestionWriteRefused,
+    StaleActivationWrite,
+)
+from cloud_agent_host.native_process_input import NativeProcessInput
 from cloud_agent_shared.event_payloads import parsed_cli_line, subagent_owned
 from cloud_agent_shared.log_context import LogIds
 from cloud_agent_shared.secret_redaction import SecretRedactor

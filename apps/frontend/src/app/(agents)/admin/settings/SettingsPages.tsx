@@ -12,6 +12,7 @@ import {
   type RefObject,
 } from 'react';
 
+import { clockTime } from '@/components/features/admin/dates';
 import { ValueEditing } from '@/components/features/admin/values/ValueEditing';
 import type { SettingField } from '@/components/features/admin/values/types';
 import { idOf, rolloutInWords } from '@/components/features/admin/values/words';
@@ -34,7 +35,7 @@ import { DETAIL_LINK, HEAD_LINK } from '../console';
 import { Outlined } from '../outlines';
 import { ReadNotice } from '../ReadNotice';
 import { useBackToAddServer } from '../servers/add/fromAddServer';
-import { AdminRequired, dateTime } from '../shared';
+import { AdminRequired } from '../shared';
 import { AllSettings, Summary } from './AllSettings';
 import { fieldsOf, rollout, rolloutOf, type ServerChoices, type Subject } from './catalogue';
 import { COUNTS } from './counts';
@@ -339,7 +340,7 @@ function StaleNotice({ failed, readAt, reading, retry }: ConfigurationState) {
       <RetryNotice
         tone="warning"
         className="pointer-events-auto mt-2 rounded-[10px] border border-border bg-surface-raised px-4 py-2 text-sm shadow-card"
-        message={`Could not refresh. Showing ${dateTime(new Date(readAt).toISOString(), { form: 'time' })}.`}
+        message={`Could not refresh. Showing ${clockTime(readAt)}.`}
         detail={failed}
         label="Try again"
         busy={reading}

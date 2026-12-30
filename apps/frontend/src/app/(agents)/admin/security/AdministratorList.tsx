@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 
-import { fullDay } from '@/components/features/admin/list/listTime';
+import { fullDay } from '@/components/features/admin/dates';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { Section } from '@/components/ui/Section';
