@@ -6,12 +6,14 @@ import contextlib
 import io
 import json
 import subprocess
+import tempfile
 import threading
 import time
 import zipfile
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
 from tests.support.archive_policy import hooked_supervisor
@@ -36,9 +38,6 @@ from cloud_agent_host.supervisor.group_stop import detach_members_locked
 from cloud_agent_host.supervisor.unresumed_writers import freeze_writers
 from cloud_agent_host.workspace_history import program, restoring
 from cloud_agent_host.workspace_history.guest_files import HistoryError
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 _SOURCE, _PEER = "athr_source", "athr_peer"
 #: Only a test that fails waits this long. A busy disk can hold up the real program for seconds.
@@ -885,15 +884,18 @@ def test_the_installed_program_is_the_same_every_time_and_runs_by_itself(tmp_pat
     assert "cloud_agent_host/workspace_history/program.py" in names
     program = tmp_path / "history.pyz"
     program.write_bytes(content)
-    (tmp_path / "workspace").mkdir()
-    request = {
-        "command": "capture",
-        "workspace": str(tmp_path / "workspace"),
-        "store": str(tmp_path / "store"),
-    }
-    done = subprocess.run(
-        ["python3", "-I", str(program), json.dumps(request)], capture_output=True, text=True
-    )
+    # In memory: the program waits until all that the machine writes to this filesystem is there.
+    with tempfile.TemporaryDirectory(dir="/dev/shm") as memory:
+        workspace = Path(memory, "workspace")
+        workspace.mkdir()
+        request = {
+            "command": "capture",
+            "workspace": str(workspace),
+            "store": str(Path(memory, "store")),
+        }
+        done = subprocess.run(
+            ["python3", "-I", str(program), json.dumps(request)], capture_output=True, text=True
+        )
     assert (done.returncode, done.stderr) == (0, "")
     assert json.loads(done.stdout)["files"] == 0
 

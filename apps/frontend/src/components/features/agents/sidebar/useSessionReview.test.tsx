@@ -3,8 +3,8 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listThreadQuestions, type AgentQuestionsApi } from '@/lib/api/questions';
 import { deferred } from '@/test/deferred';
-import { resetAgentPush } from '../agentPush';
-import { QUESTION_BACKGROUND_POLL_MS, QUESTION_POLL_MS } from '../conversation/useNativeQuestions';
+import { QUESTION_BACKGROUND_POLL_MS, resetAgentPush } from '../agentPush';
+import { QUESTION_POLL_MS } from '../conversation/useNativeQuestions';
 import { useSessionReview } from './useSessionReview';
 
 vi.mock('@/lib/api/questions', () => ({
