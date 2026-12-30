@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from httpx import Response
 
 ADMIN = {"Authorization": "Bearer admin-startups-test"}
-LIST = "/admin/agent/startups"
+LIST = "/v1/admin/startups"
 SUMMARY = f"{LIST}/summary"
 NOON = datetime(2026, 12, 29, 12, tzinfo=UTC)
 WEEK = timedelta(days=7)

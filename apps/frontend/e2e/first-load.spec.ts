@@ -63,10 +63,10 @@ const nextStep = (page: Page) =>
 /** Somebody without a task, whose steps are known after `until`. Counts the reads of them. */
 async function routeNewcomer(page: Page, until: Promise<void> = Promise.resolve()) {
   let reads = 0;
-  await page.route('**/api/v1/agent/conversations?*', (route) =>
+  await page.route('**/api/v1/conversations?*', (route) =>
     route.fulfill({ json: { conversations: [], next_cursor: null } }),
   );
-  await page.route('**/api/v1/agent/config', async (route) => {
+  await page.route('**/api/v1/config', async (route) => {
     reads += 1;
     await until;
     const config = await (await route.fetch()).json();
@@ -201,7 +201,7 @@ test('the environment editor says that its download failed, over the page, and t
   page,
 }) => {
   const editor = part('EnvironmentDialog');
-  await page.route('**/api/v1/agent/environments?**', (route) =>
+  await page.route('**/api/v1/environments?**', (route) =>
     route.fulfill({
       json: {
         environments: [],

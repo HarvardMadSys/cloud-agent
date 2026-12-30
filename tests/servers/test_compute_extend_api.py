@@ -11,7 +11,7 @@ pytestmark = pytest.mark.asyncio
 async def _extend(client, target: str):
     _body, operation = await allocation(client)
     return await client.post(
-        f"/admin/agent/compute-allocations/{operation['allocation_id']}/extend",
+        f"/v1/admin/compute-allocations/{operation['allocation_id']}/extend",
         headers=ADMIN,
         json={
             "request_id": "extend-once",

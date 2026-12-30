@@ -5,7 +5,7 @@ import type { Sent } from './sent';
 // These routes need an administrator's session or the recovery token: a named token cannot manage
 // tokens.
 
-const ROOT = '/admin/agent/admin-tokens';
+const ROOT = '/v1/admin/admin-tokens';
 
 /**
  * `read` leaves out accounts, account mail, admin tokens, pgAdmin, conversations and sandbox

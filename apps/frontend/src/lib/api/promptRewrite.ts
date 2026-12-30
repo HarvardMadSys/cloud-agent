@@ -31,7 +31,7 @@ export async function rewritePrompt(
   signal?: AbortSignal,
 ): Promise<RewritePromptResult> {
   return requestJson<RewritePromptResult>(
-    '/v1/agent/prompts/rewrite',
+    '/v1/prompts/rewrite',
     jsonRequest('POST', body, signal),
   ).catch(worded(REFUSALS));
 }

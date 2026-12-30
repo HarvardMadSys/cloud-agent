@@ -256,7 +256,7 @@ def test_default_control_is_available_but_collection_is_disabled(monkeypatch) ->
     """A fresh deployment returns exactly the state that exposes Enable."""
     monkeypatch.delenv("AGENT_OPERATION_PROFILING_DEPLOYMENT", raising=False)
     with _client(_FakeStorage()) as client:
-        response = client.get("/admin/agent/profiling-control")
+        response = client.get("/v1/admin/profiling-control")
     assert response.status_code == 200
     control = response.json()
     assert control["deployment"] == "default"
@@ -277,7 +277,7 @@ def test_a_malformed_deployment_name_falls_back_and_says_so(monkeypatch, caplog)
     caplog.set_level(logging.WARNING, logger=profiling_control_config.__name__)
     with _client(_FakeStorage()) as client:
         for _ in range(3):
-            response = client.get("/admin/agent/profiling-control")
+            response = client.get("/v1/admin/profiling-control")
             assert response.status_code == 200
             assert response.json()["deployment"] == "default"
     refusals = [
@@ -295,7 +295,7 @@ def test_a_start_creates_the_experiment_and_reports_it() -> None:
     storage = _FakeStorage()
     with _client(storage) as client:
         response = client.post(
-            "/admin/agent/profiling-runs",
+            "/v1/admin/profiling-runs",
             json={
                 "request_id": "req-1",
                 "expected_revision": 0,
@@ -325,9 +325,9 @@ def test_a_page_of_the_release_before_is_told_that_startups_are_not_measured() -
     """A page that was open at the upgrade offers them until it reads the control again."""
     storage = _FakeStorage()
     with _client(storage) as client:
-        offered = client.get("/admin/agent/profiling-control").json()["operations"]["selectable"]
+        offered = client.get("/v1/admin/profiling-control").json()["operations"]["selectable"]
         response = client.post(
-            "/admin/agent/profiling-runs",
+            "/v1/admin/profiling-runs",
             json={
                 "request_id": "req-1",
                 "expected_revision": 0,
@@ -347,7 +347,7 @@ def test_a_stale_revision_is_refused_with_the_number_to_re_read() -> None:
     storage = _FakeStorage()
     with _client(storage) as client:
         first = client.post(
-            "/admin/agent/profiling-runs",
+            "/v1/admin/profiling-runs",
             json={
                 "request_id": "req-1",
                 "expected_revision": 0,
@@ -358,7 +358,7 @@ def test_a_stale_revision_is_refused_with_the_number_to_re_read() -> None:
         )
         assert first.status_code == 201
         second = client.post(
-            "/admin/agent/profiling-runs",
+            "/v1/admin/profiling-runs",
             json={
                 "request_id": "req-2",
                 "expected_revision": 0,
@@ -438,12 +438,12 @@ def test_invalid_requests_are_refused_without_touching_the_control_row() -> None
                 422,
             ),
         ):
-            response = client.post("/admin/agent/profiling-runs", json=payload)
+            response = client.post("/v1/admin/profiling-runs", json=payload)
             assert response.status_code == expected, response.text
         for revision, duration in ((str(2**70), "600"), ("0", "1e400"), ("1e400", "600")):
             # As text: Python's encoder has no spelling for a number past a float.
             response = client.post(
-                "/admin/agent/profiling-runs",
+                "/v1/admin/profiling-runs",
                 content=f'{{"request_id": "r", "expected_revision": {revision}, "target": {{}},'
                 f'"operations": ["files.open"], "duration_seconds": {duration}}}',
                 headers={"Content-Type": "application/json"},
@@ -459,7 +459,7 @@ def test_stop_is_idempotent_and_states_what_it_stopped() -> None:
     storage = _FakeStorage()
     with _client(storage) as client:
         started = client.post(
-            "/admin/agent/profiling-runs",
+            "/v1/admin/profiling-runs",
             json={
                 "request_id": "req-1",
                 "expected_revision": 0,
@@ -470,10 +470,10 @@ def test_stop_is_idempotent_and_states_what_it_stopped() -> None:
         )
         run_id = started.json()["run_id"]
         first = client.post(
-            f"/admin/agent/profiling-runs/{run_id}/stop", json={"request_id": "stop-1"}
+            f"/v1/admin/profiling-runs/{run_id}/stop", json={"request_id": "stop-1"}
         )
         second = client.post(
-            f"/admin/agent/profiling-runs/{run_id}/stop", json={"request_id": "stop-2"}
+            f"/v1/admin/profiling-runs/{run_id}/stop", json={"request_id": "stop-2"}
         )
     assert first.status_code == 200, first.text
     assert first.json()["revision"] == 2
@@ -499,7 +499,7 @@ def test_an_accepted_start_or_stop_wakes_this_processs_policy_loop() -> None:
     use_services(app, profiling_policy_worker=worker)
     with TestClient(app, headers=ADMIN) as client:
         refused = client.post(
-            "/admin/agent/profiling-runs",
+            "/v1/admin/profiling-runs",
             json={
                 "request_id": "req-0",
                 "expected_revision": 7,
@@ -511,7 +511,7 @@ def test_an_accepted_start_or_stop_wakes_this_processs_policy_loop() -> None:
         assert refused.status_code == 409, refused.text
         worker.wake.assert_not_called()
         started = client.post(
-            "/admin/agent/profiling-runs",
+            "/v1/admin/profiling-runs",
             json={
                 "request_id": "req-1",
                 "expected_revision": 0,
@@ -523,7 +523,7 @@ def test_an_accepted_start_or_stop_wakes_this_processs_policy_loop() -> None:
         assert started.status_code == 201, started.text
         assert worker.wake.call_count == 1
         stopped = client.post(
-            f"/admin/agent/profiling-runs/{started.json()['run_id']}/stop",
+            f"/v1/admin/profiling-runs/{started.json()['run_id']}/stop",
             json={"request_id": "stop-1"},
         )
         assert stopped.status_code == 200, stopped.text
@@ -536,7 +536,7 @@ def test_a_page_open_on_an_old_experiment_cannot_stop_the_new_one() -> None:
     control = storage.profiling_control
     with _client(storage) as client:
         started = client.post(
-            "/admin/agent/profiling-runs",
+            "/v1/admin/profiling-runs",
             json={
                 "request_id": "req-1",
                 "expected_revision": 0,
@@ -552,7 +552,7 @@ def test_a_page_open_on_an_old_experiment_cannot_stop_the_new_one() -> None:
         assert control.control is not None
         control.control["current_run_id"] = "admin-someone-elses-run"
         refusal = client.post(
-            f"/admin/agent/profiling-runs/{run_id}/stop", json={"request_id": "stop-1"}
+            f"/v1/admin/profiling-runs/{run_id}/stop", json={"request_id": "stop-1"}
         )
     assert refusal.status_code == 409, refusal.text
     assert refusal.json()["detail"]["error"]["type"] == "run_already_finished"
@@ -569,7 +569,7 @@ def test_a_deployment_without_admin_control_says_so() -> None:
     storage = _FakeStorage()
     with _client(storage) as client:
         storage.profiling_control.control = None
-        snapshot = client.get("/admin/agent/profiling-control")
+        snapshot = client.get("/v1/admin/profiling-control")
     assert snapshot.status_code == 200
     body = snapshot.json()
     assert body["status"] == "unavailable"
@@ -584,9 +584,9 @@ def test_environment_mode_reports_itself_as_unmanaged(monkeypatch) -> None:
     forget_profiling()
     storage = _FakeStorage()
     with _client(storage) as client:
-        snapshot = client.get("/admin/agent/profiling-control")
+        snapshot = client.get("/v1/admin/profiling-control")
         refused = client.post(
-            "/admin/agent/profiling-runs",
+            "/v1/admin/profiling-runs",
             json={
                 "request_id": "r",
                 "expected_revision": 0,
@@ -605,9 +605,9 @@ def test_the_control_surface_refuses_an_anonymous_caller() -> None:
     """The control surface is admin-only, on both the read and the write."""
     storage = _FakeStorage()
     with TestClient(_control_app(storage)) as anonymous:
-        assert anonymous.get("/admin/agent/profiling-control").status_code in {401, 403}
+        assert anonymous.get("/v1/admin/profiling-control").status_code in {401, 403}
         assert anonymous.post(
-            "/admin/agent/profiling-runs",
+            "/v1/admin/profiling-runs",
             json={
                 "request_id": "r",
                 "expected_revision": 0,

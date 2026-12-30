@@ -36,15 +36,15 @@ logger = get_logger(__name__)
 
 #: Paths whose answers no intermediary may store, matched whole or as a prefix.
 _NO_STORE_PREFIXES = (
-    "/admin",
-    "/v1/agent/memories",
-    "/v1/agent/insights",
-    "/v1/agent/profile",
-    "/v1/agent/config",
-    "/v1/agent/projects",
-    "/v1/agent/named-projects",
-    "/v1/agent/skills",
-    "/v1/agent/conversations/read-receipts",
+    "/v1/admin",
+    "/v1/memories",
+    "/v1/insights",
+    "/v1/profile",
+    "/v1/config",
+    "/v1/projects",
+    "/v1/named-projects",
+    "/v1/skills",
+    "/v1/conversations/read-receipts",
 )
 
 

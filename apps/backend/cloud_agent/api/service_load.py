@@ -27,7 +27,7 @@ class ServiceLoadResponse(BaseModel):
             "`normal`; `busy` (most of the servers' places for tasks are taken, so a new task "
             "may start slower); or `full` (none is free, so a new task waits for one). "
             "`normal` too when the load could not be measured, and when no server takes new "
-            "tasks at all, which `GET /v1/agent/queue-status` reports. It changes at most "
+            "tasks at all, which `GET /v1/queue-status` reports. It changes at most "
             "every half minute and falls back only after the load has stayed lower."
         )
     )
@@ -41,7 +41,7 @@ def get_service_load_reader() -> ServiceLoadReader:
     return _READER
 
 
-router = APIRouter(prefix="/v1/agent", tags=["jobs"], dependencies=[Depends(never_cached)])
+router = APIRouter(prefix="/v1", tags=["jobs"], dependencies=[Depends(never_cached)])
 
 
 @router.get("/service-load", response_model=ServiceLoadResponse)

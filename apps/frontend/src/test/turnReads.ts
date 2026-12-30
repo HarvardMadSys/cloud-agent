@@ -307,7 +307,7 @@ function openStream({ jobId, query, signal }: Asked): Response {
   return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } });
 }
 
-const PATH = /^\/v1\/agent\/jobs\/([^/?]+)(\/thread|\/thread\/trajectory|\/trajectory\/stream)?$/;
+const PATH = /^\/v1\/jobs\/([^/?]+)(\/thread|\/thread\/trajectory|\/trajectory\/stream)?$/;
 const PARTS: Record<string, Part> = {
   '/thread': 'thread',
   '/thread/trajectory': 'steps',

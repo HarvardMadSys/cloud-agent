@@ -176,7 +176,7 @@ class AgentConfigResponse(BaseModel):
     )
     kept_models: bool = Field(
         default=False,
-        description="Whether `/v1/agent/model-connections/kept-models` may have models to add.",
+        description="Whether `/v1/model-connections/kept-models` may have models to add.",
     )
     default_model_connection_id: str | None = Field(
         default=None, description="The connection `default_model` last ran on."
@@ -191,7 +191,7 @@ class AgentConfigResponse(BaseModel):
     )
     weather_enabled: bool = Field(
         default=False,
-        description="Whether `GET /v1/agent/weather` may have weather for the mascot to show.",
+        description="Whether `GET /v1/weather` may have weather for the mascot to show.",
     )
     vscode_enabled: bool = Field(
         default=False,

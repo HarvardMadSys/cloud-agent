@@ -60,9 +60,9 @@ describe('agent memory API client', () => {
   it('reads a scope by its repository, and the user scope with no query', async () => {
     answer({ repo: null, enabled: true, memories: [], archived: [] });
     await getMemories(null);
-    expect(lastCall().path).toBe('/v1/agent/memories');
+    expect(lastCall().path).toBe('/v1/memories');
     await getMemories('acme/app');
-    expect(lastCall().path).toBe('/v1/agent/memories?repo=acme%2Fapp');
+    expect(lastCall().path).toBe('/v1/memories?repo=acme%2Fapp');
     expect(lastCall().init.cache).toBe('no-store');
   });
 
@@ -70,18 +70,18 @@ describe('agent memory API client', () => {
     answer(memory);
     await updateMemory(memory, 'Run make check.', null);
     expect(lastCall()).toMatchObject({
-      path: '/v1/agent/memories/amem%2F1',
+      path: '/v1/memories/amem%2F1',
       init: { method: 'PATCH' },
       body: { content: 'Run make check.', repo: null, expected_version: 7 },
     });
     await restoreMemory(memory);
     expect(lastCall()).toMatchObject({
-      path: '/v1/agent/memories/amem%2F1/restore',
+      path: '/v1/memories/amem%2F1/restore',
       body: { expected_version: 7 },
     });
     await approveMemory(memory);
     expect(lastCall()).toMatchObject({
-      path: '/v1/agent/memories/amem%2F1/approve',
+      path: '/v1/memories/amem%2F1/approve',
       init: { method: 'POST' },
       body: { expected_version: 7 },
     });
@@ -107,7 +107,7 @@ describe('agent memory API client', () => {
     answer({ repo: 'acme/app', enabled: true, native_import: false, memories: [], archived: [] });
     const scope = await setNativeImport('acme/app', false);
     expect(lastCall()).toMatchObject({
-      path: '/v1/agent/memories/settings/native-import',
+      path: '/v1/memories/settings/native-import',
       init: { method: 'PUT' },
       body: { repo: 'acme/app', enabled: false },
     });
@@ -118,7 +118,7 @@ describe('agent memory API client', () => {
     vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(null, { status: 204 }));
     await clearMemories('acme/app');
     expect(lastCall()).toMatchObject({
-      path: '/v1/agent/memories?repo=acme%2Fapp',
+      path: '/v1/memories?repo=acme%2Fapp',
       init: { method: 'DELETE' },
     });
     expect(lastCall().init.body).toBeUndefined();

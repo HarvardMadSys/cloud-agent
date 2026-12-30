@@ -63,9 +63,9 @@ machine you already have must hold it in the SSH user's
 asks for no key. Servers already added keep the key they were added with.
 
 A script can save it as `ssh_connection_id` of the document `compute`, with
-[`PUT /admin/agent/configuration`](operations.md#admin-settings). It is audited as
+[`PUT /v1/admin/configuration`](operations.md#admin-settings). It is audited as
 `agent.compute.ssh_key.set`. The catalog, `GET
-/admin/agent/compute-providers`, reports it as `ssh_connection_id`. Until one is
+/v1/admin/compute-providers`, reports it as `ssh_connection_id`. Until one is
 chosen, **Add server** creates and connects no server except one it only lists,
 and autoscaling cannot be enabled. On a fresh deployment, a key created or
 added in **Server setup** or **Add server** is named once its check passes,
@@ -78,7 +78,7 @@ Wherever the console names a saved SSH key (**Sign-in to this server** in a
 server's settings, **SSH key** and the **SSH keys** page in Settings → Servers,
 **Add server**, autoscaling and Server setup), it shows the key's name, the
 SHA-256 fingerprint of its public half as `ssh-keygen -l` prints it, and when
-the key was added and by whom. `GET /admin/agent/compute-connections` returns
+the key was added and by whom. `GET /v1/admin/compute-connections` returns
 these as `public_key_fingerprint`, `created_at` and `added_by`. `added_by` is
 the actor of the key's `agent.compute.connection.create` audit row, named as the
 Audit log names it, and `null` if that row was never written or could not be
@@ -149,7 +149,7 @@ names each part that failed: a daemon off its default storage, another mount or
 link at the daemon stores, or data already in them. Setup checks again before it
 installs anything. A CloudLab node does not exist until its server is added, so
 setup checks it once it boots. The API for the check is `POST
-/admin/agent/servers/check`, with the provider, credential, configuration and
+/v1/admin/servers/check`, with the provider, credential, configuration and
 storage path of the server it would add; it records nothing.
 
 If setup stops after a server is added, the server's **Overview** shows why,
@@ -378,7 +378,7 @@ A rollout waits while a Host carries a deployment drain fence. If the fence
 stays 30 minutes on a Host off the control plane's commit,
 `compute_host_release_blocked` alerts once per release. Release the fence from
 the deployment that drained the Host, or override it with
-`POST /admin/agent/runner-hosts/<host>/undrain?force=true`.
+`POST /v1/admin/runner-hosts/<host>/undrain?force=true`.
 
 When the registry in `AGENT_COMPUTE_SANDBOX_IMAGE_REPOSITORY` (default
 `ghcr.io/harvardmadsys/cloud-agent-sandbox`) holds `sandbox-<commit>` for this release, and the
@@ -478,7 +478,7 @@ never sourced as shell. The supported substitutions are `{deploy_root}`,
 
 ### Removing an unused setup or account
 
-`GET /admin/agent/compute-deployment-profiles` lists every saved setup, ready or
+`GET /v1/admin/compute-deployment-profiles` lists every saved setup, ready or
 not, with its `revision`, its release (`deployment_sha`) and what keeps it: the
 servers that use it, whether CloudLab autoscaling lists or reserves it, and
 whether a setup run is still preparing it (`pending`). It never shows the
@@ -487,7 +487,7 @@ the oldest free setup, so remove one whose tunnels no longer work. A setup moves
 to a new release only when a server using it upgrades, so an idle one can fall
 behind, to a release whose sandbox image has no provenance attestation
 (`sandbox_image_unverified`). `DELETE
-/admin/agent/compute-deployment-profiles/{profile_id}` with
+/v1/admin/compute-deployment-profiles/{profile_id}` with
 `{"expected_revision": N}` removes a setup marked `removable`.
 
 A server's record names its setup; it does not hold the setup's bundle, inputs
@@ -514,8 +514,8 @@ with `sudo systemctl disable cloud-agent-tunnels-firewall` and
 `/etc/cloud-agent-tunnels.nft` and
 `/etc/systemd/system/cloud-agent-tunnels-firewall.service`.
 
-`DELETE /admin/agent/compute-connections/{connection_id}`, with the revision
-from `GET /admin/agent/compute-connections`, removes an account or SSH key and
+`DELETE /v1/admin/compute-connections/{connection_id}`, with the revision
+from `GET /v1/admin/compute-connections`, removes an account or SSH key and
 its encrypted credential. It is refused (`connection_in_use`) while a server's
 records name it, even after the server has ended, and while the autoscaling
 policy names it, even when paused: remove the server, or choose another account
@@ -740,7 +740,7 @@ server. Auto-scaling without a value of its own shows the default, and stores it
 when it is turned on. It then keeps its own values, and every lease
 it queues uses them; change them under **Auto-scaling**. A script can save the
 defaults as `chameleon.<key>` of the document `compute`, with
-[`PUT /admin/agent/configuration`](operations.md#admin-settings). They are audited as
+[`PUT /v1/admin/configuration`](operations.md#admin-settings). They are audited as
 `agent.compute.chameleon_defaults.set`.
 
 The server's operation moves through the lease (`pending`, then `active`),
@@ -894,7 +894,7 @@ chosen under **SSH key**.
    experiment, or to choose **Verified keys saved on the SSH key** in the advanced options, save the
    node's verified host keys on the SSH key. **Create key** makes a key in the control plane, so no
    private key is pasted, and shows only its public key, which each new CloudLab or Chameleon server
-   gets when it is created (`POST /admin/agent/compute-connections/ssh-key` with a `name`, audited
+   gets when it is created (`POST /v1/admin/compute-connections/ssh-key` with a `name`, audited
    as `agent.compute.connection.create`). **Check** on an SSH key loads its private key; host keys
    are optional there, because each use that connects with them refuses a key without them.
 2. In **Admin → Servers**, choose **Add server**, then **CloudLab**,
@@ -1006,7 +1006,7 @@ log has the type of an internal error under `compute_operation_failed`.
 
 | Result | Recovery |
 | --- | --- |
-| CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the CloudLab **API address** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries after 30 seconds, then waits twice as long after each further failure, up to 10 minutes, or up to the time in **Read cloud leases every** for a read of a server; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
+| CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the CloudLab **API address** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries after 30 seconds, then waits twice as long after each further failure, up to 10 minutes, or up to the time in **Read cloud leases every** for a read of a server; **Check** on the account (`POST /v1/admin/compute-connections/{connection_id}/validate`) checks at once. |
 | CloudLab rejected the API token | CloudLab answers `401` for a revoked token and for one whose CloudLab user was removed or deactivated; the second says that CloudLab no longer has the token's user, although the token has not expired. The operation is `blocked` and the account is marked `rejected`, which renaming it does not clear. Until the account works again it is refused for new and imported servers, its servers say so, their renewals and node replacements wait, and they are read only hourly, near the end of their lease after at most half the time left, but no more often than every 5 minutes. A refusal that has passed is cleared by a read that CloudLab answers or, for an account without servers, by pressing **Check**. Otherwise, sign in to CloudLab as an active user, create a Portal API token, and save it with **Edit** on the **Cloud accounts** page, which checks the account and its servers again. |
 | The account needs its token again | The **API address** of CloudLab was changed, or it is not known which address the token was entered for. Nothing was sent. The operation is `blocked` (`credential_address_changed`). Enter the token with **Edit** on the **Cloud accounts** page, or [set the former address again](#the-cloudlab-api-endpoint), then retry the operation. |
 | SSH key or identity refused | Fix the machine or key, update the connection and retry the same operation. Host-key checks stay on. |

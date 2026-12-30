@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 router = APIRouter(
-    prefix="/v1/agent/model-sign-in", tags=["model-connections"], route_class=_ConnectionRoute
+    prefix="/v1/model-sign-in", tags=["model-connections"], route_class=_ConnectionRoute
 )
 
 

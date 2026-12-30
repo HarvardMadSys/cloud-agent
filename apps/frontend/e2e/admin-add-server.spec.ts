@@ -4,7 +4,7 @@ import { expect, test } from './network-change';
 
 // Add server, which leads to the settings it needs and is come back to.
 
-const ADMIN = '**/api/admin/agent';
+const ADMIN = '**/api/v1/admin';
 
 const connection = (id: string, provider_id: string) => ({
   id,

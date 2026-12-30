@@ -65,7 +65,7 @@ class _SaveProfileRoute(_ProfileRoute, AdmittedBodyRoute):
     read_s: ClassVar[float] = 120.0
 
 
-router = APIRouter(prefix="/v1/agent/profile", tags=["profile"], route_class=_ProfileRoute)
+router = APIRouter(prefix="/v1/profile", tags=["profile"], route_class=_ProfileRoute)
 
 
 def _companion(user_id: str, chosen: CompanionSpecies | None) -> CompanionResponse:

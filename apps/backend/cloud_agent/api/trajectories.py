@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(prefix="/v1/agent", tags=["trajectory"], dependencies=[Depends(never_cached)])
+router = APIRouter(prefix="/v1", tags=["trajectory"], dependencies=[Depends(never_cached)])
 
 #: The spans of a page of history, and the records of a page of a log.
 _PAGE_SIZE: Final = 1_000

@@ -249,16 +249,16 @@ repository or project, or its import, is off, and turning the import off keeps t
 
 | Request | What it does |
 | --- | --- |
-| `GET /v1/agent/memories` | The user memories, as `{repo, enabled, native_import, memories, pending, archived}`; `?repo=owner/repository` for one repository's |
-| `POST /v1/agent/memories` with `{content, repo}` | Adds an owner-written memory; `repo` is `null` for every project |
-| `PATCH /v1/agent/memories/{id}` with `{content, repo, expected_version}` | Rewrites or moves a memory |
-| `DELETE /v1/agent/memories/{id}` with `{expected_version}` | Deletes a memory |
-| `POST /v1/agent/memories/{id}/restore` with `{expected_version}` | Restores an archived memory |
-| `POST /v1/agent/memories/{id}/approve` with `{expected_version}` | Approves a pending imported memory, which tasks receive from then on |
-| `DELETE /v1/agent/memories` | Clears one scope, archive included |
-| `PUT /v1/agent/memories/settings` with `{repo, enabled}` | Turns a scope on or off |
-| `PUT /v1/agent/memories/settings/native-import` with `{repo, enabled}` | Turns importing a repository's Claude Code notes on or off |
-| `GET /v1/agent/memories/projects` | The repositories and named projects the owner worked in or keeps memories for |
+| `GET /v1/memories` | The user memories, as `{repo, enabled, native_import, memories, pending, archived}`; `?repo=owner/repository` for one repository's |
+| `POST /v1/memories` with `{content, repo}` | Adds an owner-written memory; `repo` is `null` for every project |
+| `PATCH /v1/memories/{id}` with `{content, repo, expected_version}` | Rewrites or moves a memory |
+| `DELETE /v1/memories/{id}` with `{expected_version}` | Deletes a memory |
+| `POST /v1/memories/{id}/restore` with `{expected_version}` | Restores an archived memory |
+| `POST /v1/memories/{id}/approve` with `{expected_version}` | Approves a pending imported memory, which tasks receive from then on |
+| `DELETE /v1/memories` | Clears one scope, archive included |
+| `PUT /v1/memories/settings` with `{repo, enabled}` | Turns a scope on or off |
+| `PUT /v1/memories/settings/native-import` with `{repo, enabled}` | Turns importing a repository's Claude Code notes on or off |
+| `GET /v1/memories/projects` | The repositories and named projects the owner worked in or keeps memories for |
 
 Each request that takes `repo` also takes `project_id`, for a named project's
 memory, and refuses both at once.
@@ -273,12 +273,12 @@ not put `:`, `=` or "is" after a credential's name.
 ### Avatars and home suggestions
 
 Without a profile photo, an account is shown as one of seven generated Pokémon
-companions (`companion_data_url` from `GET /v1/agent/profile`): the one its id
+companions (`companion_data_url` from `GET /v1/profile`): the one its id
 gives it, until the owner chooses another. On the homepage, its habitat and
 badges follow the work areas that English keywords reveal in the owner's latest
 50 requests, and up to three suggestions point out change requests without success checks,
 failure reports without reproduction steps, and reviews without a stated
-scope. Only the owner's own text counts. `GET /v1/agent/insights` returns
+scope. Only the owner's own text counts. `GET /v1/insights` returns
 `{suggestions, avatar}`. Everything is drawn locally as SVG; no
 identifier or request text is embedded, and no image service or model is
 used.
@@ -287,8 +287,8 @@ The avatar over New task's heading is a button that opens the seven companions
 (`CompanionShelf.tsx`), and on a first visit a line under it says so. A press on
 one saves it and closes the shelf. **Pokémon**, under **My settings → Profile**,
 opens the same shelf. A photo hides the companion on New task, not on a team's
-roster. `GET /v1/agent/profile/companions` draws each companion with the
-account's pose and expression, and `PUT /v1/agent/profile/companion` saves the
+roster. `GET /v1/profile/companions` draws each companion with the
+account's pose and expression, and `PUT /v1/profile/companion` saves the
 choice: the last one wins, and the profile's revision does not change. The page
 shows a choice before it is saved, and takes it back when saving fails.
 
@@ -296,7 +296,7 @@ shows a choice before it is saved, and takes it back when saving fails.
 companion, its habitat and the work-area badges (`AvatarGuide.tsx`).
 
 An owner uploads or removes the photo, with their names, under **My settings →
-Profile** (`PATCH /v1/agent/profile`). Refusals: `invalid_profile_image` (422:
+Profile** (`PATCH /v1/profile`). Refusals: `invalid_profile_image` (422:
 a picture the server will not keep, such as one that is not a PNG, JPEG or
 WebP image of up to 2 MB). Any other field it refuses, such as a name with a
 control character, gets a 422 without a type. Nothing is saved either way.

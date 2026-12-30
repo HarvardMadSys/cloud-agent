@@ -57,7 +57,7 @@ class _RewriteRoute(SensitiveRoute):
         )
 
 
-router = APIRouter(prefix="/v1/agent", tags=["prompts"], route_class=_RewriteRoute)
+router = APIRouter(prefix="/v1", tags=["prompts"], route_class=_RewriteRoute)
 
 #: A test replaces it through :func:`get_rewrite_limiter`.
 _LIMITER = RewriteLimiter()

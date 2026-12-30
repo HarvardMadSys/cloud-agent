@@ -96,7 +96,7 @@ class Api:
 
     async def create(self, prompt: str = "fix it", **fields: Any) -> dict[str, Any]:
         response = await self.client.post(
-            "/v1/agent/jobs",
+            "/v1/jobs",
             # A pinned base, as a resolved branch would give: settling a
             # retained turn records the commit it worked from.
             json={
@@ -118,28 +118,28 @@ class Api:
             # Another model is picked from the owner's same connection.
             fields = {"model_connection_id": self.connection.get("id"), **fields}
         return await self.client.post(
-            f"/v1/agent/threads/{thread_id}/messages",
+            f"/v1/threads/{thread_id}/messages",
             json={"prompt": prompt, **fields},
             headers={"Idempotency-Key": key} if key else None,
         )
 
     async def edit(self, thread_id: str, message: dict[str, Any], **changes: Any) -> Any:
         return await self.client.patch(
-            f"/v1/agent/threads/{thread_id}/messages/{message['id']}",
+            f"/v1/threads/{thread_id}/messages/{message['id']}",
             json={"revision": message["revision"], **changes},
         )
 
     async def delete(self, thread_id: str, message: dict[str, Any]) -> Any:
         return await self.client.delete(
-            f"/v1/agent/threads/{thread_id}/messages/{message['id']}",
+            f"/v1/threads/{thread_id}/messages/{message['id']}",
             params={"revision": message["revision"]},
         )
 
     async def resume(self, thread_id: str) -> Any:
-        return await self.client.post(f"/v1/agent/threads/{thread_id}/queue/resume")
+        return await self.client.post(f"/v1/threads/{thread_id}/queue/resume")
 
     async def thread(self, job_id: str) -> dict[str, Any]:
-        response = await self.client.get(f"/v1/agent/jobs/{job_id}/thread")
+        response = await self.client.get(f"/v1/jobs/{job_id}/thread")
         assert response.status_code == 200, response.text
         return response.json()
 
@@ -537,7 +537,7 @@ async def test_stop_on_a_running_turn_pauses_the_queue_and_continue_sends_it(api
     running = await api.start(job)
     await api.send(thread_id, "after the stop")
 
-    stopped = await api.client.post(f"/v1/agent/jobs/{job['id']}/cancel")
+    stopped = await api.client.post(f"/v1/jobs/{job['id']}/cancel")
 
     assert stopped.status_code == 200, stopped.text
     assert stopped.json()["cancel_requested"] is True
@@ -574,7 +574,7 @@ async def test_stop_on_a_queued_turn_settles_at_once_without_sending(api: Api):
     assert second["state"] == "queued"
     await api.send(thread_id, "third, waiting behind the second")
 
-    stopped = await api.client.post(f"/v1/agent/jobs/{second['id']}/cancel")
+    stopped = await api.client.post(f"/v1/jobs/{second['id']}/cancel")
 
     assert stopped.status_code == 200, stopped.text
     assert stopped.json()["state"] == "cancelled"
@@ -1350,7 +1350,7 @@ async def test_uploads_a_waiting_message_holds_survive_the_sweep_until_it_is_del
     ]
     assert stray["id"] not in {row["id"] for row in left}
     # The composer cannot remove a file a waiting message will send.
-    refused = await api.client.delete(f"/v1/agent/uploads/{upload['id']}")
+    refused = await api.client.delete(f"/v1/uploads/{upload['id']}")
     assert refused.status_code == 404
     assert refused.json()["detail"]["error"]["type"] == "upload_not_found"
     async with api.pool.acquire() as conn:
@@ -1382,7 +1382,7 @@ async def test_a_new_task_cannot_take_an_upload_a_waiting_message_holds(api: Api
     assert sent.status_code == 201, sent.text
 
     taken = await api.client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection(
             {
                 "repo": _REPO,
@@ -1451,7 +1451,7 @@ async def test_files_a_waiting_message_holds_leave_the_allowance_for_new_ones(
     with pytest.raises(AttachmentError, match="waiting to be sent"):
         await _stage(api, "corrected.txt")
     for row in held:
-        assert (await api.client.delete(f"/v1/agent/uploads/{row['id']}")).status_code == 204
+        assert (await api.client.delete(f"/v1/uploads/{row['id']}")).status_code == 204
     await _stage(api, "corrected.txt", b"x" * 10)
 
 
@@ -1595,9 +1595,7 @@ async def test_a_round_the_goal_withdraws_lets_the_owners_waiting_message_go_nex
     assert waiting.status_code == 201, waiting.text
     assert waiting.json()["pending"] is not None
     method, path, body = _ROUND_WITHDRAWING_WRITES[write]
-    written = await api.client.request(
-        method, f"/v1/agent/threads/{thread_id}/goal{path}", json=body
-    )
+    written = await api.client.request(method, f"/v1/threads/{thread_id}/goal{path}", json=body)
     assert written.status_code == 200, written.text
 
     await advance_due(api.store, owners=api.owners)
@@ -1635,7 +1633,7 @@ async def test_a_stale_round_the_sweep_withdraws_lets_the_owners_waiting_message
     waiting = await api.send(thread_id, "use CSV, not JSON")
     assert waiting.json()["pending"] is not None
     edited = await api.client.put(
-        f"/v1/agent/threads/{thread_id}/goal",
+        f"/v1/threads/{thread_id}/goal",
         json={"goal": {"objective": "the export works", "max_rounds": 9}},
     )
     assert edited.status_code == 200, edited.text
@@ -1683,7 +1681,7 @@ async def test_archiving_pauses_a_waiting_queue_and_restoring_does_not_continue_
     running = await api.start(job)
     await api.send(thread_id, "after the archive")
 
-    assert (await api.client.post(f"/v1/agent/jobs/{job['id']}/archive")).status_code == 200
+    assert (await api.client.post(f"/v1/jobs/{job['id']}/archive")).status_code == 200
     assert (await api.queue(thread_id))["queue_paused_reason"] == "archived"
     refused = await api.send(thread_id, "while archived")
     assert refused.status_code == 409
@@ -1691,7 +1689,7 @@ async def test_archiving_pauses_a_waiting_queue_and_restoring_does_not_continue_
     assert (await api.resume(thread_id)).status_code == 409
 
     await api.finish(running)
-    assert (await api.client.delete(f"/v1/agent/jobs/{job['id']}/archive")).status_code == 200
+    assert (await api.client.delete(f"/v1/jobs/{job['id']}/archive")).status_code == 200
 
     assert (await api.queue(thread_id))["queue_paused_reason"] == "archived"
     assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it"]
@@ -1705,7 +1703,7 @@ async def test_the_queue_route_answers_what_a_page_polls(api: Api):
     await api.start(job)
     message = (await api.send(thread_id, "poll me")).json()["pending"]
 
-    response = await api.client.get(f"/v1/agent/threads/{thread_id}/messages")
+    response = await api.client.get(f"/v1/threads/{thread_id}/messages")
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -1716,7 +1714,7 @@ async def test_the_queue_route_answers_what_a_page_polls(api: Api):
         "running",
     )
     assert body["queue_paused_reason"] is None
-    other = await api.client.get("/v1/agent/threads/athr_not_theirs/messages")
+    other = await api.client.get("/v1/threads/athr_not_theirs/messages")
     assert other.status_code == 404
 
 
@@ -1731,8 +1729,8 @@ async def test_deleting_the_conversation_removes_its_waiting_messages_and_their_
     # The first turn has not started, so the message waits behind it.
     sent = await api.send(thread_id, "never sent", attachment_ids=[upload["id"]])
     assert sent.json()["pending"] is not None
-    assert (await api.client.post(f"/v1/agent/jobs/{job['id']}/cancel")).status_code == 200
-    assert (await api.client.post(f"/v1/agent/jobs/{job['id']}/archive")).status_code == 200
+    assert (await api.client.post(f"/v1/jobs/{job['id']}/cancel")).status_code == 200
+    assert (await api.client.post(f"/v1/jobs/{job['id']}/archive")).status_code == 200
 
     deleted = await api.store.conversation_commands.delete_sessions(
         thread_ids=[thread_id], user_id=_OWNER
@@ -1793,10 +1791,10 @@ async def test_an_owner_at_the_limit_is_refused_and_nothing_is_written(
         "base_sha": "a" * 40,
     }
     keyed = {"Idempotency-Key": "waits-key"}
-    waits = await api.client.post("/v1/agent/jobs", json=body, headers=keyed)
+    waits = await api.client.post("/v1/jobs", json=body, headers=keyed)
     assert waits.status_code == 201, waits.text
 
-    _refused_at_the_limit(await api.client.post("/v1/agent/jobs", json=body))
+    _refused_at_the_limit(await api.client.post("/v1/jobs", json=body))
     _refused_at_the_limit(await api.send(idle["thread_id"], "next"))
     _refused_at_the_limit(
         await api.send(
@@ -1807,7 +1805,7 @@ async def test_an_owner_at_the_limit_is_refused_and_nothing_is_written(
     assert (await api.queue(idle["thread_id"]))["messages"] == []
 
     # A resend still finds its turn, and a message behind a running turn waits.
-    again = await api.client.post("/v1/agent/jobs", json=body, headers=keyed)
+    again = await api.client.post("/v1/jobs", json=body, headers=keyed)
     assert again.status_code == 201 and again.json()["id"] == waits.json()["id"]
     behind = await api.send(busy["thread_id"], "after this")
     assert behind.status_code == 201 and behind.json()["pending"]["state"] == "queued"

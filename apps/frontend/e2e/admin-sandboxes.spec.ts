@@ -31,7 +31,7 @@ const row = (id: string, over: Record<string, unknown> = {}): Row => ({
 async function serve(page: Page, fleet: { rows: Row[] }) {
   const deleted: { id: string; body: Record<string, unknown> }[] = [];
   await routeAdmin(page);
-  await page.route(/\/api\/admin\/agent\/sandboxes(\?.*)?$/, (route) => {
+  await page.route(/\/api\/v1\/admin\/sandboxes(\?.*)?$/, (route) => {
     const query = new URL(route.request().url()).searchParams;
     const state = query.get('state') ?? 'running';
     const rows = fleet.rows.filter(
@@ -43,7 +43,7 @@ async function serve(page: Page, fleet: { rows: Row[] }) {
       json: { sandboxes: rows, next_cursor: null, total_count: rows.length, observed_at: at(0) },
     });
   });
-  await page.route(/\/api\/admin\/agent\/sandboxes\/[^/?]+(\/(history|delete).*)?$/, (route) => {
+  await page.route(/\/api\/v1\/admin\/sandboxes\/[^/?]+(\/(history|delete).*)?$/, (route) => {
     const [, id] = /sandboxes\/([^/?]+)/.exec(route.request().url())!;
     const sandbox = fleet.rows.find((one) => one.id === id) ?? row(id);
     const shared = { sandbox, members: [], latest_checkpoint: null, observed_at: at(0) };
@@ -116,13 +116,10 @@ test.describe('the head of a sandbox', () => {
   async function hold(page: Page) {
     let answer = () => {};
     const open = new Promise<void>((resolve) => (answer = resolve));
-    await page.route(
-      new RegExp(`/api/admin/agent/sandboxes/${ID}(/history.*)?$`),
-      async (route) => {
-        await open;
-        return route.fallback();
-      },
-    );
+    await page.route(new RegExp(`/api/v1/admin/sandboxes/${ID}(/history.*)?$`), async (route) => {
+      await open;
+      return route.fallback();
+    });
     return answer;
   }
 
@@ -214,7 +211,7 @@ test.describe('at the width an administrator reads it', () => {
     const held = new Promise<void>((resolve) => {
       answer = resolve;
     });
-    await page.route('**/api/admin/agent/sandboxes*', async (route) => {
+    await page.route('**/api/v1/admin/sandboxes*', async (route) => {
       await held;
       return route.fallback();
     });

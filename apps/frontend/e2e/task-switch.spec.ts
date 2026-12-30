@@ -10,7 +10,7 @@ test('a task opened from the sidebar replaces the one on screen at the click', a
   const followUp = page.getByLabel('Add a follow-up', { exact: true });
   await expect(followUp).toBeVisible();
   const api = recordApi(page);
-  const thread = hold(page, (url) => url.pathname === '/api/v1/agent/jobs/other/thread');
+  const thread = hold(page, (url) => url.pathname === '/api/v1/jobs/other/thread');
   const routes: string[] = [];
   page.on('request', (request) => {
     // New task's is read ahead by its link, whatever is opened.
@@ -36,8 +36,8 @@ test('a task opened from the sidebar replaces the one on screen at the click', a
     .poll(() => api)
     .toEqual(
       expect.arrayContaining([
-        'GET /api/v1/agent/jobs/other',
-        'GET /api/v1/agent/jobs/other/thread?anchor=true',
+        'GET /api/v1/jobs/other',
+        'GET /api/v1/jobs/other/thread?anchor=true',
       ]),
     );
 
@@ -50,9 +50,9 @@ test('a task opened from the sidebar replaces the one on screen at the click', a
   expect(routes).toEqual([]);
   await expect.poll(() => api.filter((line) => line.includes('/git/metadata'))).toHaveLength(1);
   for (const read of [
-    'GET /api/v1/agent/jobs/other',
-    'GET /api/v1/agent/jobs/other/thread?anchor=true',
-    'GET /api/v1/agent/threads/thread-other/messages',
+    'GET /api/v1/jobs/other',
+    'GET /api/v1/jobs/other/thread?anchor=true',
+    'GET /api/v1/threads/thread-other/messages',
   ]) {
     expect(api.filter((line) => line === read)).toHaveLength(1);
   }
@@ -74,17 +74,17 @@ test('a mouse resting on a row reads its task ahead, once, and the open reads it
   request,
 }) => {
   await configure(request, { changesLive: true });
-  const changes = hold(page, (url) => url.pathname === '/api/v1/agent/changes');
+  const changes = hold(page, (url) => url.pathname === '/api/v1/changes');
   const { api, sidebar, row, reads } = await pointAtOther(page);
   // The stream's hello has the page read its task again, and drops reads made before it. It is held
   // until the reads are recorded, or that read could be over before they are.
   changes.release();
-  await expect.poll(() => api).toContain('GET /api/v1/agent/jobs/source');
+  await expect.poll(() => api).toContain('GET /api/v1/jobs/source');
 
   await row.hover();
   await expect
     .poll(reads)
-    .toEqual(['GET /api/v1/agent/jobs/other', 'GET /api/v1/agent/jobs/other/thread?anchor=true']);
+    .toEqual(['GET /api/v1/jobs/other', 'GET /api/v1/jobs/other/thread?anchor=true']);
   await sidebar.getByRole('link', { name: 'Source conversation', exact: true }).hover();
   await row.hover();
   await page.waitForTimeout(400);
@@ -103,7 +103,7 @@ test('a stream that finds nothing changed has the page read nothing again', asyn
 }) => {
   // Far longer than the page has been open.
   await configure(request, { changesLive: true, changesQuietMs: 3_600_000 });
-  const changes = hold(page, (url) => url.pathname === '/api/v1/agent/changes');
+  const changes = hold(page, (url) => url.pathname === '/api/v1/changes');
   const { api, row } = await pointAtOther(page);
   await expect(row).toBeVisible();
   await page.waitForTimeout(500);
@@ -130,10 +130,10 @@ test('without pushed changes, an open reads its task again once the read ahead h
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeEnabled();
   await expect.poll(() => api.some((line) => line.includes('/jobs/other/git/metadata'))).toBe(true);
   expect(reads()).toEqual([
-    'GET /api/v1/agent/jobs/other',
-    'GET /api/v1/agent/jobs/other',
-    'GET /api/v1/agent/jobs/other/thread?anchor=true',
-    'GET /api/v1/agent/jobs/other/thread?anchor=true',
+    'GET /api/v1/jobs/other',
+    'GET /api/v1/jobs/other',
+    'GET /api/v1/jobs/other/thread?anchor=true',
+    'GET /api/v1/jobs/other/thread?anchor=true',
   ]);
 });
 
@@ -146,7 +146,7 @@ test('Run keeps the message in view as the new task’s first bubble while it lo
   await expect(prompt).toBeEnabled();
   const message = 'Add a dark-mode toggle to the settings page';
   await prompt.fill(message);
-  const thread = hold(page, (url) => url.pathname === '/api/v1/agent/jobs/created-1/thread');
+  const thread = hold(page, (url) => url.pathname === '/api/v1/jobs/created-1/thread');
 
   await page.getByRole('button', { name: 'Run', exact: true }).click();
 

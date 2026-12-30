@@ -116,15 +116,15 @@ def test_pgadmin_uses_saved_urls_and_a_saved_reset_ignores_stale_environment(mon
     config = pgadmin_config()
     assert config is not None
     assert str(config.upstream) == "http://database-tools:5050"
-    assert config.public_url == "https://agents.example/agents/api/admin/agent/pgadmin"
+    assert config.public_url == "https://agents.example/agents/api/v1/admin/pgadmin"
     encoded.update(
         settings.encode_changes(
-            {"pgadmin_public_url": "https://proxy.example/separate/admin/agent/pgadmin"}
+            {"pgadmin_public_url": "https://proxy.example/separate/v1/admin/pgadmin"}
         )
     )
     settings.apply_settings(2, encoded)
     config = pgadmin_config()
     assert config is not None
-    assert config.public_url == "https://proxy.example/separate/admin/agent/pgadmin"
+    assert config.public_url == "https://proxy.example/separate/v1/admin/pgadmin"
     settings.apply_settings(3, {**encoded, **settings.encode_changes({"pgadmin_url": None})})
     assert pgadmin_config() is None

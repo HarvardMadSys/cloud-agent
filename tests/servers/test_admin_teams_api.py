@@ -140,7 +140,7 @@ async def api(monkeypatch):
 async def test_only_an_admin_sees_teams(api) -> None:
     client, teams, _ = api
     for path in ("", "/ateam_1", "/ateam_1/audit-events"):
-        response = await client.get(f"/admin/agent/teams{path}")
+        response = await client.get(f"/v1/admin/teams{path}")
         assert response.status_code in {401, 403}
     assert teams.calls == []
 
@@ -150,7 +150,7 @@ async def test_the_list_names_owners_and_offers_the_next_page(api) -> None:
     teams.more = True
 
     response = await client.get(
-        "/admin/agent/teams?q=%20plat%20&state=all&limit=1&before=ateam_9", headers=ADMIN
+        "/v1/admin/teams?q=%20plat%20&state=all&limit=1&before=ateam_9", headers=ADMIN
     )
 
     assert response.status_code == 200
@@ -187,7 +187,7 @@ async def test_the_list_says_when_an_owner_may_not_use_agent(api) -> None:
     gateway.records = {"alice": {"status": "suspended"}, "bob": {"admission_status": "revoked"}}
     gateway.unreadable = {"carol"}
 
-    response = await client.get("/admin/agent/teams", headers=ADMIN)
+    response = await client.get("/v1/admin/teams", headers=ADMIN)
 
     assert response.status_code == 200
     assert [(t["id"], t["owner_standing"]) for t in response.json()["teams"]] == [
@@ -203,13 +203,13 @@ async def test_the_list_says_when_an_owner_may_not_use_agent(api) -> None:
 
 async def test_a_blank_search_lists_everything_and_a_bad_state_is_refused(api) -> None:
     client, teams, _ = api
-    assert (await client.get("/admin/agent/teams?q=%20%20", headers=ADMIN)).status_code == 200
+    assert (await client.get("/v1/admin/teams?q=%20%20", headers=ADMIN)).status_code == 200
     assert teams.calls[-1][1]["query"] is None
     assert teams.calls[-1][1]["state"] == "active"
     assert teams.calls[-1][1]["before"] is None
-    assert (await client.get("/admin/agent/teams?state=gone", headers=ADMIN)).status_code == 422
-    assert (await client.get("/admin/agent/teams?limit=101", headers=ADMIN)).status_code == 422
-    assert (await client.get("/admin/agent/teams?before=", headers=ADMIN)).status_code == 422
+    assert (await client.get("/v1/admin/teams?state=gone", headers=ADMIN)).status_code == 422
+    assert (await client.get("/v1/admin/teams?limit=101", headers=ADMIN)).status_code == 422
+    assert (await client.get("/v1/admin/teams?before=", headers=ADMIN)).status_code == 422
 
 
 async def test_a_team_lists_everyone_and_survives_an_unreadable_email(api) -> None:
@@ -230,7 +230,7 @@ async def test_a_team_lists_everyone_and_survives_an_unreadable_email(api) -> No
         departed_count=1,
     )
 
-    response = await client.get("/admin/agent/teams/ateam_1", headers=ADMIN)
+    response = await client.get("/v1/admin/teams/ateam_1", headers=ADMIN)
 
     assert response.status_code == 200
     body = response.json()
@@ -279,7 +279,7 @@ async def test_a_team_says_which_members_may_not_use_agent(api) -> None:
         departed_count=1,
     )
 
-    response = await client.get("/admin/agent/teams/ateam_1", headers=ADMIN)
+    response = await client.get("/v1/admin/teams/ateam_1", headers=ADMIN)
 
     assert response.status_code == 200
     body = response.json()
@@ -295,7 +295,7 @@ async def test_a_team_says_which_members_may_not_use_agent(api) -> None:
 async def test_an_unknown_team_is_not_found(api) -> None:
     client, _, _ = api
     for path in ("/ateam_missing", "/ateam_missing/audit-events"):
-        response = await client.get(f"/admin/agent/teams{path}", headers=ADMIN)
+        response = await client.get(f"/v1/admin/teams{path}", headers=ADMIN)
         assert response.status_code == 404
         assert response.json()["detail"]["error"]["type"] == "not_found"
 
@@ -307,7 +307,7 @@ async def test_audit_events_name_people_and_page_backwards(api) -> None:
     )
     teams.events = [audit(9), audit(8, action="team_created", target_user_id=None), audit(7)]
 
-    response = await client.get("/admin/agent/teams/ateam_1/audit-events?limit=2", headers=ADMIN)
+    response = await client.get("/v1/admin/teams/ateam_1/audit-events?limit=2", headers=ADMIN)
 
     assert response.status_code == 200
     assert teams.calls[-1] == ("audit", {"team_id": "ateam_1", "before": None, "limit": 3})

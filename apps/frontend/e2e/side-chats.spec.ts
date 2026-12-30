@@ -16,14 +16,14 @@ const SIDE = {
 
 async function serveSideChats(page: Page) {
   let chats = [SIDE, { ...SIDE, thread_id: 'side-two', job_id: 'two', state: 'succeeded' }];
-  await page.route('**/api/v1/agent/threads/*/side-chats', (route) =>
+  await page.route('**/api/v1/threads/*/side-chats', (route) =>
     route.fulfill({ json: { side_chats: chats } }),
   );
-  await page.route('**/api/v1/agent/jobs/side-one-job/cancel', (route) => {
+  await page.route('**/api/v1/jobs/side-one-job/cancel', (route) => {
     chats = chats.map((chat) => ({ ...chat, state: 'cancelled' }));
     return route.fulfill({ json: { job_id: 'side-one-job', cancel_requested: true } });
   });
-  await page.route('**/api/v1/agent/sessions/delete', (route) => {
+  await page.route('**/api/v1/sessions/delete', (route) => {
     const { thread_ids } = route.request().postDataJSON() as { thread_ids: string[] };
     chats = chats.filter((chat) => !thread_ids.includes(chat.thread_id));
     return route.fulfill({ json: { thread_ids } });

@@ -48,9 +48,7 @@ class _MemoryValidationRoute(SensitiveRoute):
         return JSONResponse(status_code=422, content={"detail": detail})
 
 
-router = APIRouter(
-    prefix="/v1/agent/memories", tags=["agent-memory"], route_class=_MemoryValidationRoute
-)
+router = APIRouter(prefix="/v1/memories", tags=["agent-memory"], route_class=_MemoryValidationRoute)
 
 _REPO = Query(None, min_length=1, max_length=140, pattern=r"\S")
 _PROJECT_ID = Query(None, pattern=PROJECT_ID_PATTERN, max_length=64)

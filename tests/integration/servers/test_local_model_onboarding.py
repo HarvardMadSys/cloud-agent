@@ -162,8 +162,8 @@ async def _approved_account(env: SimpleNamespace, email: str) -> dict[str, Any]:
     applied = await client.post("/v1/waitlist", json={"purpose": "my own coding tasks"})
     assert applied.status_code == 200, applied.text
     # Pending: no model connections, no tasks, nothing that reaches a provider.
-    assert (await client.get("/v1/agent/model-connections")).status_code == 403
-    assert (await client.get("/v1/agent/config")).status_code == 403
+    assert (await client.get("/v1/model-connections")).status_code == 403
+    assert (await client.get("/v1/config")).status_code == 403
     me = (await client.get("/v1/session/me")).json()
     approved = await client.patch(
         f"/v1/admin/accounts/{me['id']}",
@@ -187,31 +187,29 @@ async def test_an_approved_account_sets_up_its_own_model_and_runs_a_task_on_it(e
     assert me["agent_access"]["allowed"] is True
 
     # Approval is not model readiness: nothing is offered and setup is asked for.
-    config = (await client.get("/v1/agent/config")).json()
+    config = (await client.get("/v1/config")).json()
     assert not {"models", "model_reasoning_efforts", "gateway_inference"} & config.keys()
     assert config["model_connections"] == []
     assert config["model_connections_enabled"] is True
     assert config["model_connection_required"] is True
     assert config["default_model"] is None and config["default_model_connection_id"] is None
     refused = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json={"repo": None, "task_prompt": "fix it", "model": _MODEL, "runtime": "opencode"},
     )
     assert refused.status_code == 409
     assert refused.json()["detail"]["error"]["type"] == "model_connection_required"
-    pin = await client.get("/v1/agent/model-preference")
+    pin = await client.get("/v1/model-preference")
     assert pin.status_code == 404
     # The rewrite came back on model connections: the Gateway's request, which
     # names no connection, is refused before any model is called.
-    rewrite = await client.post(
-        "/v1/agent/prompts/rewrite", json={"prompt": "fix it", "model": _MODEL}
-    )
+    rewrite = await client.post("/v1/prompts/rewrite", json={"prompt": "fix it", "model": _MODEL})
     assert rewrite.status_code == 422
     assert rewrite.json()["detail"]["error"]["fields"] == ["model_connection_id"]
     assert env.provider.requests == []
 
     created = await client.post(
-        "/v1/agent/model-connections",
+        "/v1/model-connections",
         json={
             "name": "FreeInference",
             "base_url": _BASE_URL,
@@ -231,13 +229,13 @@ async def test_an_approved_account_sets_up_its_own_model_and_runs_a_task_on_it(e
         if request.url.path.endswith("/chat/completions")
     ]
     assert len(chat_requests) == 2
-    config = (await client.get("/v1/agent/config")).json()
+    config = (await client.get("/v1/config")).json()
     assert config["model_connection_required"] is False
     runtimes = config["model_connections"][0]["model_runtimes"][_MODEL]
     assert "opencode" in runtimes
 
     job = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json={
             "repo": None,
             "task_prompt": "fix it",
@@ -250,7 +248,7 @@ async def test_an_approved_account_sets_up_its_own_model_and_runs_a_task_on_it(e
     job_body = job.json()
     assert (job_body["model"], job_body["model_connection_id"]) == (_MODEL, connection["id"])
     # The next new task offers the same source again, never a Gateway namesake.
-    config = (await client.get("/v1/agent/config")).json()
+    config = (await client.get("/v1/config")).json()
     assert (config["default_model"], config["default_model_connection_id"]) == (
         _MODEL,
         connection["id"],
@@ -267,14 +265,14 @@ async def test_follow_ups_keep_their_personal_source_and_never_fall_back(env):
     client = env.client
     await _approved_account(env, "follow@example.edu")
     created = await client.post(
-        "/v1/agent/model-connections",
+        "/v1/model-connections",
         json={"name": "Mine", "base_url": _BASE_URL, "api_key": _PROVIDER_KEY, "models": [_MODEL]},
     )
     assert created.status_code == 201, created.text
     connection_id = created.json()["id"]
     source = {"model": _MODEL, "model_connection_id": connection_id}
     job = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection(
             {"repo": None, "task_prompt": "fix it", "runtime": "opencode", **source}
         ),
@@ -285,16 +283,16 @@ async def test_follow_ups_keep_their_personal_source_and_never_fall_back(env):
 
     # The same model id without its connection names no source, and nothing runs it.
     sourceless = await client.post(
-        f"/v1/agent/threads/{thread_id}/messages", json={"prompt": "next", "model": _MODEL}
+        f"/v1/threads/{thread_id}/messages", json={"prompt": "next", "model": _MODEL}
     )
     assert sourceless.status_code == 409, sourceless.text
     assert sourceless.json()["detail"]["error"]["type"] == "model_connection_required"
     # Waiting behind the running turn, with the source it was sent with.
     waiting = await client.post(
-        f"/v1/agent/threads/{thread_id}/messages", json={"prompt": "next", **source}
+        f"/v1/threads/{thread_id}/messages", json={"prompt": "next", **source}
     )
     assert waiting.status_code in (200, 201, 202), waiting.text
-    inherited = await client.post(f"/v1/agent/threads/{thread_id}/messages", json={"prompt": "+"})
+    inherited = await client.post(f"/v1/threads/{thread_id}/messages", json={"prompt": "+"})
     assert inherited.status_code in (200, 201, 202), inherited.text
     async with env.pool.acquire() as conn:
         rows = await conn.fetch(
@@ -308,14 +306,12 @@ async def test_follow_ups_keep_their_personal_source_and_never_fall_back(env):
     ]
 
     # Disabling the connection holds the line rather than running elsewhere.
-    disabled = await client.patch(
-        f"/v1/agent/model-connections/{connection_id}", json={"enabled": False}
-    )
+    disabled = await client.patch(f"/v1/model-connections/{connection_id}", json={"enabled": False})
     assert disabled.status_code == 200, disabled.text
-    config = (await client.get("/v1/agent/config")).json()
+    config = (await client.get("/v1/config")).json()
     assert config["model_connections"] == [] and config["model_connection_required"] is True
     refused = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection({"repo": None, "task_prompt": "again", "runtime": "opencode", **source}),
     )
     assert refused.status_code == 400

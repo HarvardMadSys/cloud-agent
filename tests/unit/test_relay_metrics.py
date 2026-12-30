@@ -235,7 +235,7 @@ async def test_the_mcp_relay_s_route_is_recorded_as_its_template(monkeypatch, fr
 async def test_the_port_a_sandbox_reaches_has_no_metrics(service, monkeypatch, free_port) -> None:
     relay = _Relay(service, free_port(), monkeypatch)
     async with relay.app.router.lifespan_context(relay.app), relay.client() as sandbox:
-        for path in ("/metrics", "/metrics/", "/v1/agent/mcp/metrics"):
+        for path in ("/metrics", "/metrics/", "/v1/mcp/metrics"):
             answer = await sandbox.get(path)
             assert answer.status_code == STRANGER[service][0], path
             assert "# TYPE" not in answer.text, path

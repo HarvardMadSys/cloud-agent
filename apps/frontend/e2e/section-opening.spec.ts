@@ -55,7 +55,7 @@ async function holdPayloads(page: Page, held: (path: string) => boolean = () => 
 }
 
 async function asAdministrator(page: Page) {
-  await page.route(/\/api\/(v1\/)?admin\//, (route) =>
+  await page.route(/\/api\/v1\/admin\//, (route) =>
     route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
   );
   await page.route('**/api/v1/session/me', (route) =>
@@ -160,7 +160,7 @@ async function opensEach(
 
 /** What the settings pages read and the API fixture does not serve. */
 const SETTINGS_READS =
-  /\/api\/v1\/(auth|agent\/(model-connections|memories|usage|integrations|teams|team-join-requests))\b/;
+  /\/api\/v1\/(auth|model-connections|memories|usage|integrations|teams|team-join-requests)\b/;
 
 const withoutSettingsReads = (page: Page) =>
   page.route(SETTINGS_READS, (route) =>
@@ -174,8 +174,7 @@ async function emptyArchive(page: Page) {
     answer = resolve;
   });
   await page.route(
-    (url) =>
-      url.pathname === '/api/v1/agent/sessions' && url.searchParams.get('archived') === 'true',
+    (url) => url.pathname === '/api/v1/sessions' && url.searchParams.get('archived') === 'true',
     async (route) => {
       await answered;
       await route.fulfill({ json: { sessions: [], total: 0, next_cursor: null, projects: [] } });

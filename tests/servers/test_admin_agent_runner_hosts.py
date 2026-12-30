@@ -159,7 +159,7 @@ async def test_listing_reports_poll_age_and_the_versions_offered_and_chosen(admi
     store.seed("runner-a", active=True)
     store.seed("runner-b", seen_minutes_ago=45)
 
-    body = (await client.get("/admin/agent/runner-hosts", headers=ADMIN)).json()
+    body = (await client.get("/v1/admin/runner-hosts", headers=ADMIN)).json()
 
     assert body["active_host"] == "runner-a"
     by_host = {row["host"]: row for row in body["hosts"]}
@@ -184,7 +184,7 @@ async def test_switching_host_returns_the_new_pool_state(admin_client):
     store.seed("runner-b")
 
     response = await client.put(
-        "/admin/agent/runner-hosts/active", json={"host": "runner-b"}, headers=ADMIN
+        "/v1/admin/runner-hosts/active", json={"host": "runner-b"}, headers=ADMIN
     )
 
     assert response.status_code == 200
@@ -199,7 +199,7 @@ async def test_pinning_an_unknown_host_is_refused(admin_client):
     store.seed("runner-a", active=True)
 
     response = await client.put(
-        "/admin/agent/runner-hosts/active", json={"host": "runner-b-typo"}, headers=ADMIN
+        "/v1/admin/runner-hosts/active", json={"host": "runner-b-typo"}, headers=ADMIN
     )
 
     assert response.status_code == 404
@@ -214,7 +214,7 @@ async def test_forgetting_the_active_host_is_refused(admin_client):
     client, store = admin_client
     store.seed("runner-b", active=True)
 
-    response = await client.delete("/admin/agent/runner-hosts/runner-b", headers=ADMIN)
+    response = await client.delete("/v1/admin/runner-hosts/runner-b", headers=ADMIN)
 
     assert response.status_code == 409
     assert response.json()["detail"]["error"]["type"] == "placement_pinned"
@@ -225,7 +225,7 @@ async def test_forgetting_the_active_host_is_refused(admin_client):
 async def test_forgetting_an_unknown_host_is_a_404(admin_client):
     client, _ = admin_client
 
-    response = await client.delete("/admin/agent/runner-hosts/never-existed", headers=ADMIN)
+    response = await client.delete("/v1/admin/runner-hosts/never-existed", headers=ADMIN)
 
     assert response.status_code == 404
 
@@ -235,10 +235,11 @@ async def test_the_pool_is_admin_only(admin_client):
     """The list names internal machines, and the switch redirects all agent work."""
     client, _ = admin_client
 
-    assert (await client.get("/admin/agent/runner-hosts")).status_code in (401, 403)
-    assert (
-        await client.put("/admin/agent/runner-hosts/active", json={"host": None})
-    ).status_code in (401, 403)
+    assert (await client.get("/v1/admin/runner-hosts")).status_code in (401, 403)
+    assert (await client.put("/v1/admin/runner-hosts/active", json={"host": None})).status_code in (
+        401,
+        403,
+    )
 
 
 @pytest.mark.asyncio
@@ -250,7 +251,7 @@ async def test_endpoints_report_unconfigured_deployments_as_503(monkeypatch):
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/admin/agent/runner-hosts", headers=ADMIN)
+        response = await client.get("/v1/admin/runner-hosts", headers=ADMIN)
 
     assert response.status_code == 503
 
@@ -264,7 +265,7 @@ async def test_selecting_a_version_the_pool_offers_returns_the_new_state(admin_c
     store.seed("runner-a")
 
     response = await client.put(
-        "/admin/agent/runtime-versions",
+        "/v1/admin/runtime-versions",
         json={"runtime": "claude-code", "version": "2.1.235"},
         headers=ADMIN,
     )
@@ -281,7 +282,7 @@ async def test_a_version_no_image_holds_is_refused_rather_than_stored(admin_clie
     store.seed("runner-a")
 
     response = await client.put(
-        "/admin/agent/runtime-versions",
+        "/v1/admin/runtime-versions",
         json={"runtime": "claude-code", "version": "9.9.9"},
         headers=ADMIN,
     )
@@ -294,7 +295,7 @@ async def test_a_version_no_image_holds_is_refused_rather_than_stored(admin_clie
     assert "SHARED_SANDBOX_RUNTIME_PINS" not in detail
     # …and only one it cannot, Kilo, changes with the image's reviewed pin.
     kilo = await client.put(
-        "/admin/agent/runtime-versions",
+        "/v1/admin/runtime-versions",
         json={"runtime": "kilo", "version": "9.9.9"},
         headers=ADMIN,
     )
@@ -311,7 +312,7 @@ async def test_inventory_reports_the_server_owned_new_chat_policy(admin_client, 
     client, _ = admin_client
     for profile in ("untrusted-kata-v1", "trusted-v1"):
         monkeypatch.setenv("AGENT_DEFAULT_EXECUTION_PROFILE", profile)
-        response = await client.get("/admin/agent/runner-hosts", headers=ADMIN)
+        response = await client.get("/v1/admin/runner-hosts", headers=ADMIN)
         assert response.status_code == 200
         assert response.json()["execution_profile"] == profile
 
@@ -323,7 +324,7 @@ async def test_an_admin_action_is_recorded_against_the_administrator(admin_clien
     store.seed("runner-a", active=True)
     store.seed("old-box", seen_minutes_ago=6000)
 
-    response = await client.delete("/admin/agent/runner-hosts/old-box", headers=ADMIN)
+    response = await client.delete("/v1/admin/runner-hosts/old-box", headers=ADMIN)
 
     assert response.status_code == 200
     assert [row["host"] for row in response.json()["hosts"]] == ["runner-a"]
@@ -344,7 +345,7 @@ async def test_sizing_a_host_returns_the_pool_with_the_requested_count(admin_cli
     store.rows["runner-a"].update(slots_total=4, slots_used=1, slots_desired=3)
 
     response = await client.put(
-        "/admin/agent/runner-hosts/runner-a/slots", json={"slots": 8}, headers=ADMIN
+        "/v1/admin/runner-hosts/runner-a/slots", json={"slots": 8}, headers=ADMIN
     )
 
     assert response.status_code == 200
@@ -370,7 +371,7 @@ async def test_a_size_outside_the_pools_bounds_is_refused_before_the_store_is_as
     store.rows["runner-a"].update(slots_total=3)
 
     response = await client.put(
-        "/admin/agent/runner-hosts/runner-a/slots", json={"slots": slots}, headers=ADMIN
+        "/v1/admin/runner-hosts/runner-a/slots", json={"slots": slots}, headers=ADMIN
     )
 
     assert response.status_code == 422
@@ -382,7 +383,7 @@ async def test_sizing_an_unknown_host_is_a_404(admin_client):
     client, _ = admin_client
 
     response = await client.put(
-        "/admin/agent/runner-hosts/nope/slots", json={"slots": 2}, headers=ADMIN
+        "/v1/admin/runner-hosts/nope/slots", json={"slots": 2}, headers=ADMIN
     )
 
     assert response.status_code == 404
@@ -396,7 +397,7 @@ async def test_sizing_an_autoscaling_managed_host_is_refused(admin_client):
     store.autoscaling_managed.add("runner-a")
 
     response = await client.put(
-        "/admin/agent/runner-hosts/runner-a/slots", json={"slots": 8}, headers=ADMIN
+        "/v1/admin/runner-hosts/runner-a/slots", json={"slots": 8}, headers=ADMIN
     )
 
     assert response.status_code == 409
@@ -415,7 +416,7 @@ async def test_a_server_setting_is_reported_beside_the_hosts_own(admin_client):
         settings_local={"source_import_max_mib": 1024},
     )
 
-    response = await client.get("/admin/agent/runner-hosts", headers=ADMIN)
+    response = await client.get("/v1/admin/runner-hosts", headers=ADMIN)
 
     assert response.status_code == 200
     (row,) = response.json()["hosts"]
@@ -433,7 +434,7 @@ async def test_a_value_no_host_could_apply_is_not_shown_as_set(admin_client):
     store.global_settings = {"terminal_max_sessions": 0, "retired": 3, "agent_timeout_s": 900}
     store.rows["runner-a"]["settings_desired"] = {"agent_timeout_s": 10**9}
 
-    body = (await client.get("/admin/agent/runner-hosts", headers=ADMIN)).json()
+    body = (await client.get("/v1/admin/runner-hosts", headers=ADMIN)).json()
 
     assert (body["host_settings_revision"], body["host_settings"]) == (7, {"agent_timeout_s": 900})
     assert body["hosts"][0]["settings_desired"] == {}
@@ -451,7 +452,7 @@ async def test_forgetting_resource_bound_host_returns_conflict_without_mutation(
         return "resource_bound"
 
     monkeypatch.setattr(store, "forget_runner_host", refuse)
-    response = await client.delete("/admin/agent/runner-hosts/bound-host", headers=ADMIN)
+    response = await client.delete("/v1/admin/runner-hosts/bound-host", headers=ADMIN)
     assert response.status_code == 409
     error = response.json()["detail"]["error"]
     assert error["type"] == "resource_bound"
@@ -470,7 +471,7 @@ async def test_global_placement_reports_known_compute_admission_refusal(admin_cl
 
     monkeypatch.setattr(store, "set_active_runner_host", refuse)
     response = await client.put(
-        "/admin/agent/runner-hosts/active", headers=ADMIN, json={"host": "held-host"}
+        "/v1/admin/runner-hosts/active", headers=ADMIN, json={"host": "held-host"}
     )
     assert response.status_code == 409
     assert "compute resource" in response.json()["detail"]

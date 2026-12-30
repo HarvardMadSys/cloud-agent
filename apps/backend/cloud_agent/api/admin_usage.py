@@ -45,7 +45,7 @@ _UNAVAILABLE = "usage_temporarily_unavailable"
 _SUPPORTED_QUERY_KEYS = frozenset({"since", "until", "user_id", "model", "runtime", "repo"})
 
 
-router = admin_router("/admin/agent/usage")
+router = admin_router("/v1/admin/usage")
 
 
 @router.get("", response_model=AdminUsageResponse)

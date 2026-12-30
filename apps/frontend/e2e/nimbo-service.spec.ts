@@ -72,9 +72,9 @@ test('Nimbo juggles while a task runs, and its word that the task is done opens 
 
 /** Codex on its owner's own plan, whose sign-in ends well as soon as it is asked for. */
 async function planOnOffer(page: Page) {
-  const path = '**/api/v1/agent/subscription-logins';
+  const path = '**/api/v1/subscription-logins';
   let kept: object[] = [];
-  await page.route('**/api/v1/agent/config*', (route) =>
+  await page.route('**/api/v1/config*', (route) =>
     route.fulfill({
       json: agentConfig({
         repos: ['fixture/repository'],
@@ -133,7 +133,7 @@ test('Nimbo tucks a sign-in made in Settings under its scarf, and says once that
   await expect(nimbo.locator('.ui-nimbo-keepsake')).toHaveCount(0);
   await line.click();
 
-  await page.route('**/api/v1/agent/subscription-logins', (route) =>
+  await page.route('**/api/v1/subscription-logins', (route) =>
     route.fulfill({ json: { kept: [] } }),
   );
   await signIn();

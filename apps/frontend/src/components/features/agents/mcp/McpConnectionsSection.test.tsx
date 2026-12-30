@@ -241,7 +241,7 @@ describe('McpConnectionsSection', () => {
   it.each(['slack', 'google-drive'])(
     'accepts OAuth client credentials and shows the registered callback for %s',
     async (template) => {
-      const redirectUri = 'https://agent.example.com/agents/v1/agent/mcp/oauth/callback';
+      const redirectUri = 'https://agent.example.com/agents/v1/mcp/oauth/callback';
       mockedList.mockResolvedValue({
         ...api,
         connections: [{ ...connection, template }],

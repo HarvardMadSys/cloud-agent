@@ -48,7 +48,7 @@ async def test_move_now_queues_one_audited_rotation(compute_api):
     row = await movable(client, repo)
     body = {"request_id": "move-a", "expected_revision": row["revision"]}
     response = await client.post(
-        f"/admin/agent/compute-allocations/{row['id']}/rotate", headers=ADMIN, json=body
+        f"/v1/admin/compute-allocations/{row['id']}/rotate", headers=ADMIN, json=body
     )
     assert response.status_code == 202, response.text
     operation = response.json()["operation"]
@@ -58,7 +58,7 @@ async def test_move_now_queues_one_audited_rotation(compute_api):
     assert stored["requested_by"] == "admin-token"
     assert repo.audit_rows[-1]["action"] == "agent.compute.allocation.rotate"
     replay = await client.post(
-        f"/admin/agent/compute-allocations/{row['id']}/rotate", headers=ADMIN, json=body
+        f"/v1/admin/compute-allocations/{row['id']}/rotate", headers=ADMIN, json=body
     )
     assert replay.json()["operation"]["id"] == operation["id"]
 
@@ -78,7 +78,7 @@ async def test_move_now_refuses_servers_that_cannot_move(compute_api, change, st
     client, repo, _ = compute_api
     row = await movable(client, repo, **change)
     response = await client.post(
-        f"/admin/agent/compute-allocations/{row['id']}/rotate",
+        f"/v1/admin/compute-allocations/{row['id']}/rotate",
         headers=ADMIN,
         json={"request_id": "move-a", "expected_revision": row["revision"]},
     )
@@ -92,7 +92,7 @@ async def test_autoscaling_member_has_no_manual_policy_or_rotation_escape(comput
     client, repo, _ = compute_api
     row = await movable(client, repo, autoscaling_owned=True)
 
-    servers = (await client.get("/admin/agent/servers", headers=ADMIN)).json()
+    servers = (await client.get("/v1/admin/servers", headers=ADMIN)).json()
     [view] = [item for item in servers["allocations"] if item["id"] == row["id"]]
     assert "policy" not in view["allowed_actions"]
     assert "rotate" not in view["allowed_actions"]
@@ -102,7 +102,7 @@ async def test_autoscaling_member_has_no_manual_policy_or_rotation_escape(comput
 
     for policy in (RenewalPolicy(), POLICY):
         refused = await client.patch(
-            f"/admin/agent/compute-allocations/{row['id']}/policy",
+            f"/v1/admin/compute-allocations/{row['id']}/policy",
             headers=ADMIN,
             json={"expected_revision": row["revision"], "policy": policy.model_dump()},
         )
@@ -110,7 +110,7 @@ async def test_autoscaling_member_has_no_manual_policy_or_rotation_escape(comput
         assert refused.json()["detail"]["code"] == "autoscaling_managed"
 
     refused = await client.post(
-        f"/admin/agent/compute-allocations/{row['id']}/rotate",
+        f"/v1/admin/compute-allocations/{row['id']}/rotate",
         headers=ADMIN,
         json={"request_id": "owned-move", "expected_revision": row["revision"]},
     )
@@ -132,7 +132,7 @@ async def test_a_second_move_is_refused_while_one_runs(compute_api, monkeypatch)
 
     monkeypatch.setattr(repo, "create_operation", busy)
     response = await client.post(
-        f"/admin/agent/compute-allocations/{row['id']}/rotate",
+        f"/v1/admin/compute-allocations/{row['id']}/rotate",
         headers=ADMIN,
         json={"request_id": "move-b", "expected_revision": row["revision"]},
     )
@@ -161,7 +161,7 @@ async def test_a_refusal_between_a_move_and_a_release_names_the_next_step(
     client, repo, _ = compute_api
     row = await movable(client, repo)
     body = {"request_id": "move", "expected_revision": row["revision"]}
-    server = f"/admin/agent/compute-allocations/{row['id']}"
+    server = f"/v1/admin/compute-allocations/{row['id']}"
     queued = await client.post(f"{server}/rotate", headers=ADMIN, json=body)
     move = queued.json()["operation"]["id"]
     repo.operations[move]["state"] = "blocked"
@@ -173,7 +173,7 @@ async def test_a_refusal_between_a_move_and_a_release_names_the_next_step(
         monkeypatch.setattr(repo, method, refuse, raising=False)
     path, body = f"{server}/retire", {**body, "request_id": "release"}
     if action != "release":
-        path, body = f"/admin/agent/compute-operations/{move}/{action}", {}
+        path, body = f"/v1/admin/compute-operations/{move}/{action}", {}
     response = await client.post(path, headers=ADMIN, json=body)
 
     assert response.status_code == 409, response.text
@@ -187,13 +187,13 @@ async def test_rotation_policy_needs_nodes_that_register_their_keys(compute_api)
     row = await movable(client, repo, configuration={"project": "research"})
     body = {"expected_revision": row["revision"], "policy": POLICY.model_dump()}
     refused = await client.patch(
-        f"/admin/agent/compute-allocations/{row['id']}/policy", headers=ADMIN, json=body
+        f"/v1/admin/compute-allocations/{row['id']}/policy", headers=ADMIN, json=body
     )
     assert refused.status_code == 409
     assert refused.json()["detail"]["code"] == "rotation_needs_registration"
     row["configuration"] = {"project": "research", "host_key_source": "registration"}
     saved = await client.patch(
-        f"/admin/agent/compute-allocations/{row['id']}/policy", headers=ADMIN, json=body
+        f"/v1/admin/compute-allocations/{row['id']}/policy", headers=ADMIN, json=body
     )
     assert saved.status_code == 200, saved.text
     assert saved.json()["allocation"]["policy"]["node_types"] == ["r6615", "d6515"]
@@ -204,7 +204,7 @@ async def test_rotation_progress_is_public_and_cancellable_only_before_the_stop(
     client, repo, _ = compute_api
     row = await movable(client, repo)
     response = await client.post(
-        f"/admin/agent/compute-allocations/{row['id']}/rotate",
+        f"/v1/admin/compute-allocations/{row['id']}/rotate",
         headers=ADMIN,
         json={"request_id": "move-a", "expected_revision": row["revision"]},
     )
@@ -220,18 +220,14 @@ async def test_rotation_progress_is_public_and_cancellable_only_before_the_stop(
             "hold_set": True,
         },
     )
-    view = (
-        await client.get(f"/admin/agent/compute-operations/{operation_id}", headers=ADMIN)
-    ).json()
+    view = (await client.get(f"/v1/admin/compute-operations/{operation_id}", headers=ADMIN)).json()
     assert view["operation"]["allowed_actions"] == ["cancel"]
     assert view["operation"]["result"] == {"attempts": stored["result"]["attempts"]}
     stored["result"]["source_stopped"] = True
-    view = (
-        await client.get(f"/admin/agent/compute-operations/{operation_id}", headers=ADMIN)
-    ).json()
+    view = (await client.get(f"/v1/admin/compute-operations/{operation_id}", headers=ADMIN)).json()
     assert view["operation"]["allowed_actions"] == []
     refused = await client.post(
-        f"/admin/agent/compute-operations/{operation_id}/cancel", headers=ADMIN, json={}
+        f"/v1/admin/compute-operations/{operation_id}/cancel", headers=ADMIN, json={}
     )
     assert refused.status_code == 409
 
@@ -240,7 +236,7 @@ async def test_rotation_progress_is_public_and_cancellable_only_before_the_stop(
 async def test_servers_show_when_a_node_is_next_renewed_or_replaced(compute_api):
     client, repo, _ = compute_api
     row = await movable(client, repo)
-    servers = (await client.get("/admin/agent/servers", headers=ADMIN)).json()
+    servers = (await client.get("/v1/admin/servers", headers=ADMIN)).json()
     [view] = [item for item in servers["allocations"] if item["id"] == row["id"]]
     assert "rotate" in view["allowed_actions"]
     rotation = view["rotation"]
@@ -250,7 +246,7 @@ async def test_servers_show_when_a_node_is_next_renewed_or_replaced(compute_api)
     replace_after = datetime.fromisoformat(rotation["replace_after"])
     assert abs(replace_after - (row["created_at"] + timedelta(days=7))) < timedelta(seconds=1)
     row["rotation"] = {"id": "rotate-1", "state": "waiting", "step": "draining", "message": "m"}
-    servers = (await client.get("/admin/agent/servers", headers=ADMIN)).json()
+    servers = (await client.get("/v1/admin/servers", headers=ADMIN)).json()
     [view] = [item for item in servers["allocations"] if item["id"] == row["id"]]
     assert "rotate" not in view["allowed_actions"]
     assert view["rotation"]["last"]["step"] == "draining"
@@ -272,7 +268,7 @@ async def test_cancelling_a_move_that_kept_the_last_copy_names_the_reason_shown(
             "last_copy": {"candidate": "replacement-a", "reason": reason["code"]},
         },
     )
-    path = f"/admin/agent/compute-operations/{operation['id']}"
+    path = f"/v1/admin/compute-operations/{operation['id']}"
     shown = (await client.get(path, headers=ADMIN)).json()["operation"]
     assert "cancel" in shown["allowed_actions"]
     assert shown["cancel_acknowledgement"] == reason["code"]

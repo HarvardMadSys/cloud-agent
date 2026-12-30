@@ -25,7 +25,7 @@ from cloud_agent_shared.contract.manager_terminals import (
     START_SIGN_IN,
 )
 
-_SIGN_IN = "/v1/agent/subscription-logins/grok/sign-in"
+_SIGN_IN = "/v1/subscription-logins/grok/sign-in"
 
 
 class _Logins:

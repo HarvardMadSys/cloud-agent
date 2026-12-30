@@ -74,7 +74,7 @@ def _do(store: FakeStorage, job_id: str, *names: str) -> None:
 async def test_an_unchanged_page_of_a_trajectory_is_not_sent_again(client, store):
     job_id = await _create_job(client)
     _do(store, job_id, "Read")
-    path = f"/v1/agent/jobs/{job_id}/thread/trajectory"
+    path = f"/v1/jobs/{job_id}/thread/trajectory"
 
     first = await client.get(path)
     tag = first.headers["etag"]
@@ -105,7 +105,7 @@ async def test_a_tag_admits_nobody(client, store, signed_in):
     """A browser that changed accounts still holds the last one's answers and their tags."""
     job_id = await _create_job(client)
     _do(store, job_id, "Read")
-    path = f"/v1/agent/jobs/{job_id}/thread/trajectory"
+    path = f"/v1/jobs/{job_id}/thread/trajectory"
     held = {"If-None-Match": (await client.get(path)).headers["etag"]}
     assert (await client.get(path, headers=held)).status_code == 304
 
@@ -130,7 +130,7 @@ async def test_a_tag_admits_nobody(client, store, signed_in):
 @pytest.mark.parametrize("path", ["config", "projects", "projects?archived=true"])
 async def test_a_small_owner_read_is_not_kept(client, store, monkeypatch, path):
     monkeypatch.setattr(store, "list_projects", AsyncMock(return_value=[]))
-    answer = await client.get(f"/v1/agent/{path}")
+    answer = await client.get(f"/v1/{path}")
     assert answer.status_code == 200, answer.text
     assert answer.headers["cache-control"] == "no-store"
     assert "etag" not in answer.headers
@@ -141,6 +141,6 @@ async def test_the_refusal_of_a_small_owner_read_is_not_kept(path):
     app = create_app()
     use_services(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as anonymous:
-        refused = await anonymous.get(f"/v1/agent/{path}")
+        refused = await anonymous.get(f"/v1/{path}")
     assert refused.status_code == 401, refused.text
     assert refused.headers["cache-control"] == "no-store"

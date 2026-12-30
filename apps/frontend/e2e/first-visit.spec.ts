@@ -11,7 +11,7 @@ const GITHUB = 'Connect GitHub to use your code';
 /** A newcomer without GitHub, or with the one repository they granted. */
 async function newcomer(page: Page, repos: string[] = []) {
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
-  await page.route('**/api/v1/agent/config', async (route) => {
+  await page.route('**/api/v1/config', async (route) => {
     const config = await (await route.fetch()).json();
     await route.fulfill({
       json: {
@@ -22,7 +22,7 @@ async function newcomer(page: Page, repos: string[] = []) {
       },
     });
   });
-  await page.route('**/api/v1/agent/conversations?*', (route) =>
+  await page.route('**/api/v1/conversations?*', (route) =>
     route.fulfill({ json: { conversations: [], next_cursor: null } }),
   );
   await globals(page);
@@ -30,7 +30,7 @@ async function newcomer(page: Page, repos: string[] = []) {
 
 // The page reads this only where GitHub is not connected; the fixture has no answer of its own.
 async function globals(page: Page) {
-  await page.route('**/api/v1/agent/environment-globals', (route) =>
+  await page.route('**/api/v1/environment-globals', (route) =>
     route.fulfill({
       json: {
         id: null,
@@ -49,7 +49,7 @@ async function globals(page: Page) {
 
 /** `source` is their first and only task. */
 async function onlyTask(page: Page) {
-  await page.route('**/api/v1/agent/conversations?*', async (route) => {
+  await page.route('**/api/v1/conversations?*', async (route) => {
     const list = await (await route.fetch()).json();
     const [first] = list.conversations.filter(
       (row: { job: { id: string } }) => row.job.id === 'source',
@@ -98,7 +98,7 @@ for (const { name, viewport } of [
     const run = page.getByRole('button', { name: /^Run/ });
     await expect(run).toBeInViewport({ ratio: 1 });
     const [submitted] = await Promise.all([
-      page.waitForRequest((sent) => sent.method() === 'POST' && /\/agent\/jobs$/.test(sent.url())),
+      page.waitForRequest((sent) => sent.method() === 'POST' && /\/v1\/jobs$/.test(sent.url())),
       run.click(),
     ]);
     const job = submitted.postDataJSON();

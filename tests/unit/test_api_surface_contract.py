@@ -18,7 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CONTRACT_FILE = REPO_ROOT / "apps" / "backend" / "openapi.json"
 
 #: The prefix every surface router carries, and this test's scope.
-AGENT_PREFIX = "/v1/agent"
+AGENT_PREFIX = "/v1"
 
 _METHODS = ("get", "post", "put", "patch", "delete")
 
@@ -101,7 +101,7 @@ def test_every_agent_route_comes_from_a_surface_router(served: dict[str, Any]) -
     # MCP relay, the admin surfaces — so the surfaces are a subset of what is
     # served. That each of them still *is* served is what this asserts: a
     # router dropped from the tuple, or mounted under a doubled prefix, stops
-    # being covered here (``/v1/agent/v1/agent/...`` is what that looked like).
+    # being covered here (``/v1/v1/...`` is what that looked like).
     # That none of them was lost outright is the contract file's job below: the
     # document it pins is the whole published surface.
     assert declared <= routes_served, f"declared but not served: {sorted(declared - routes_served)}"
@@ -138,7 +138,7 @@ def test_the_shadow_check_sees_an_overlap_between_two_surfaces() -> None:
     surfaces = _fake_surfaces(_fake_surface("/jobs/archived"), _fake_surface("/jobs/{job_id}"))
 
     assert _shadowing_pairs(surfaces), (
-        "an overlap between two routers that share the /v1/agent prefix must not be "
+        "an overlap between two routers that share the /v1 prefix must not be "
         "skipped, which is what comparing prefixes did"
     )
 

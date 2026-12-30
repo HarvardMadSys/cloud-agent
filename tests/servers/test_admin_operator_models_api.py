@@ -37,7 +37,7 @@ from cloud_agent_shared.model_connections import MAX_MODELS
 pytestmark = pytest.mark.asyncio
 
 ADMIN = {"Authorization": "Bearer operator-models-admin"}
-PATH = "/admin/agent/operator-model-connections"
+PATH = "/v1/admin/operator-model-connections"
 _KEY = "sk-deployment-key-0123456789"
 _NOW = datetime(2026, 11, 12, 9, tzinfo=UTC)
 _SUPPORTED = {"protocols": {"chat_completions": {"status": "supported"}}}

@@ -23,7 +23,7 @@ from cloud_agent.schemas import compute_views as views
 if TYPE_CHECKING:
     from pydantic import BaseModel
 
-ROOT = "/admin/agent"
+ROOT = "/v1/admin"
 #: Routes that still answer free-form, with why. The auto-scaling snapshot sends its policy,
 #: runtime and member rows as the tables hold them, every column included.
 FREE_FORM = {

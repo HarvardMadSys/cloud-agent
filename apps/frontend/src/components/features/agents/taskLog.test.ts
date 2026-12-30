@@ -53,7 +53,7 @@ beforeEach(() => {
   };
   vi.spyOn(client, 'fetchWithAuth').mockImplementation(async (path, init) => {
     init?.signal?.throwIfAborted();
-    const name = String(path).replace('/v1/agent/jobs/', '');
+    const name = String(path).replace('/v1/jobs/', '');
     asked.push(name);
     return jsonResponse(answers[name]());
   });

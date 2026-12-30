@@ -31,7 +31,7 @@ describe('admin measurements client', () => {
     await listProfilingRuns({ limit: 25 }, controller.signal);
 
     const url = urlOf(fetch);
-    expect(url.pathname).toBe('/admin/agent/profiling-runs');
+    expect(url.pathname).toBe('/v1/admin/profiling-runs');
     expect(url.searchParams.get('limit')).toBe('25');
     expect(fetch.mock.calls[0][1]).toEqual({ signal: controller.signal, cache: 'no-store' });
   });
@@ -39,9 +39,7 @@ describe('admin measurements client', () => {
   it('escapes an experiment id rather than pasting it into the path', async () => {
     const fetch = stub();
     await summarizeProfilingRun('run/one two');
-    expect(String(fetch.mock.calls[0][0])).toBe(
-      '/admin/agent/profiling-runs/run%2Fone%20two/summary',
-    );
+    expect(String(fetch.mock.calls[0][0])).toBe('/v1/admin/profiling-runs/run%2Fone%20two/summary');
   });
 
   it('repeats every repeatable measurement filter', async () => {
@@ -62,7 +60,7 @@ describe('admin measurements client', () => {
     });
 
     const url = urlOf(fetch);
-    expect(url.pathname).toBe('/admin/agent/measurements');
+    expect(url.pathname).toBe('/v1/admin/measurements');
     expect(url.searchParams.getAll('operation')).toEqual(['files.list', 'files.open']);
     expect(url.searchParams.getAll('request_kind')).toEqual(['terminal.create']);
     expect(url.searchParams.getAll('coverage_scope')).toEqual(['server_request', 'host_startup']);
@@ -89,7 +87,7 @@ describe('admin measurements client', () => {
     await listMeasurements({ operation: [], request_kind: [''], outcome: '', job_id: undefined });
     const url = urlOf(fetch);
     expect(url.search).toBe('');
-    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/measurements');
+    expect(fetch.mock.calls[0][0]).toBe('/v1/admin/measurements');
   });
 
   it('posts a start command as JSON, echoing the revision it read, and no cache', async () => {
@@ -104,7 +102,7 @@ describe('admin measurements client', () => {
     };
     await startProfilingRun(body, controller.signal);
 
-    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/profiling-runs');
+    expect(fetch.mock.calls[0][0]).toBe('/v1/admin/profiling-runs');
     expect(fetch.mock.calls[0][1]).toEqual({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

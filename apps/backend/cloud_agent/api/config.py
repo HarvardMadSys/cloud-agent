@@ -56,7 +56,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(prefix="/v1/agent", dependencies=[Depends(never_cached)])
+router = APIRouter(prefix="/v1", dependencies=[Depends(never_cached)])
 
 logger = get_logger("cloud_agent.api.routes")
 

@@ -15,7 +15,7 @@ describe('queue status reads', () => {
     [
       'owner',
       () => getQueueStatus('ajob_1'),
-      '/v1/agent/queue-status?job_id=ajob_1',
+      '/v1/queue-status?job_id=ajob_1',
       {
         stalled: null,
         at_running_turn_cap: false,
@@ -28,7 +28,7 @@ describe('queue status reads', () => {
     [
       'admin',
       getAdminQueueStatus,
-      '/admin/agent/queue-status',
+      '/v1/admin/queue-status',
       { alarm: '', queue: {}, checked_at: '2026-12-21T00:00:00Z' },
     ],
   ] as const)('the %s read calls the published route uncached', async (_, read, path, body) => {

@@ -105,7 +105,7 @@ async def test_a_stopping_server_ends_its_streams_and_lets_other_requests_finish
     async with server.serving() as client, asyncio.timeout(_AT_ONCE_S):
         work = asyncio.create_task(client.get("/work"))
         await server.work_started.wait()
-        async with client.stream("GET", "/v1/agent/changes") as stream:
+        async with client.stream("GET", "/v1/changes") as stream:
             frames = stream.aiter_text()
             assert "hello" in await anext(frames)
             os.kill(os.getpid(), signal.SIGTERM)

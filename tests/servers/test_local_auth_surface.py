@@ -150,6 +150,6 @@ async def test_a_gateway_session_signs_nobody_in(client):
     )
     assert response.status_code == 401
     response = await client.get(
-        "/v1/agent/profile", headers={"authorization": f"Bearer {gateway_session}"}
+        "/v1/profile", headers={"authorization": f"Bearer {gateway_session}"}
     )
     assert response.status_code == 401

@@ -27,7 +27,7 @@ from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_BUCKET
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _ACTOR = "admin:lead"
-_CONFIGURATION = "/admin/agent/configuration"
+_CONFIGURATION = "/v1/admin/configuration"
 
 
 def _reviewed(document: str, revision: int, changes: dict[str, Any], **more: Any) -> dict[str, Any]:
@@ -39,7 +39,7 @@ def _reviewed(document: str, revision: int, changes: dict[str, Any], **more: Any
 #: Each configuration route with a change to it, and what the change is recorded as.
 _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
     "application settings": (
-        "/admin/agent/settings",
+        "/v1/admin/settings",
         {"settings": {"site.org_name": "Example Lab"}},
         "agent.settings.update",
         {
@@ -120,7 +120,7 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         },
     ),
     "server for new sandboxes": (
-        "/admin/agent/runner-hosts/active",
+        "/v1/admin/runner-hosts/active",
         {"host": "runner-a"},
         "agent.runner_host.set_active",
         {
@@ -130,13 +130,13 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         },
     ),
     "agent version": (
-        "/admin/agent/runtime-versions",
+        "/v1/admin/runtime-versions",
         {"runtime": "claude-code", "version": "2.1.220"},
         "agent.runtime_version.set",
         {"runtime": "claude-code", "old_version": None, "new_version": "2.1.220"},
     ),
     "turns at once": (
-        "/admin/agent/runner-hosts/runner-a/slots",
+        "/v1/admin/runner-hosts/runner-a/slots",
         {"slots": 3},
         "agent.runner_host.set_slots",
         {
@@ -361,12 +361,12 @@ async def test_a_first_save_of_the_defaults_records_nothing(admin) -> None:
     """No value an administrator sees changes, so no revision is raised either."""
     await admin.db.execute("""UPDATE agent_settings SET "values" = "values" - 'max_attempts'""")
     await admin.db.execute("UPDATE agent_runner_policy SET compute_defaults = '{}'::jsonb")
-    read = (await admin.client.get("/admin/agent/settings")).json()
+    read = (await admin.client.get("/v1/admin/settings")).json()
     form = (await admin.client.get(_CONFIGURATION)).json()["documents"]["compute"]
     shown = {key: one["value"] for key, one in form["settings"].items() if "cloudlab." in key}
 
     for path, body in (
-        ("/admin/agent/settings", {"settings": {"max_attempts": read["values"]["max_attempts"]}}),
+        ("/v1/admin/settings", {"settings": {"max_attempts": read["values"]["max_attempts"]}}),
         (_CONFIGURATION, _reviewed("compute", form["revision"], shown)),
     ):
         saved = await admin.client.put(path, json=body)
@@ -376,7 +376,7 @@ async def test_a_first_save_of_the_defaults_records_nothing(admin) -> None:
     assert await admin.db.fetchval(
         "SELECT compute_defaults -> 'cloudlab' IS NOT NULL FROM agent_runner_policy"
     )
-    after = (await admin.client.get("/admin/agent/settings")).json()
+    after = (await admin.client.get("/v1/admin/settings")).json()
     assert after["revision"] == read["revision"]
     configuration = (await admin.client.get(_CONFIGURATION)).json()
     assert configuration["documents"]["compute"]["revision"] == form["revision"]
@@ -385,7 +385,7 @@ async def test_a_first_save_of_the_defaults_records_nothing(admin) -> None:
 async def test_a_secret_is_recorded_as_set_replaced_or_cleared(admin) -> None:
     for value in ("second-password", "second-password", None, "third-password"):
         response = await admin.client.put(
-            "/admin/agent/settings", json={"settings": {"serper_api_key": value}}
+            "/v1/admin/settings", json={"settings": {"serper_api_key": value}}
         )
         assert response.status_code == 200, response.text
 
@@ -428,7 +428,7 @@ async def test_an_archive_key_is_recorded_without_its_secret(admin) -> None:
 async def test_a_long_text_is_recorded_shortened(admin) -> None:
     text = "x" * 5000
     response = await admin.client.put(
-        "/admin/agent/settings", json={"settings": {"accounts.terms_text": text}}
+        "/v1/admin/settings", json={"settings": {"accounts.terms_text": text}}
     )
     assert response.status_code == 200, response.text
 
@@ -493,7 +493,7 @@ async def test_an_autoscaling_change_names_the_fields_and_never_a_template_param
 async def test_the_application_settings_refuse_what_somebody_changed_and_what_does_not_fit(
     admin,
 ) -> None:
-    settings_route = "/admin/agent/settings"
+    settings_route = "/v1/admin/settings"
     theirs = {"settings": {"site.org_name": "Theirs"}, "expected_revision": 1}
     assert (await admin.client.put(settings_route, json=theirs)).status_code == 200
     same = {"settings": {"site.org_name": "Mine"}, "expected_revision": 1}

@@ -84,7 +84,7 @@ const sessions = {
 };
 
 async function asAdministrator(page: Page) {
-  await page.route('**/api/admin/**', (route) =>
+  await page.route('**/api/v1/admin/**', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
   );
   await page.route('**/api/v1/admin/**', (route) =>
@@ -98,11 +98,9 @@ async function asAdministrator(page: Page) {
       },
     }),
   );
-  await page.route('**/api/admin/agent/usage?*', (route) => route.fulfill({ json: usage }));
-  await page.route('**/api/admin/agent/conversations?*', (route) =>
-    route.fulfill({ json: sessions }),
-  );
-  await page.route('**/api/admin/agent/runner-hosts', (route) =>
+  await page.route('**/api/v1/admin/usage?*', (route) => route.fulfill({ json: usage }));
+  await page.route('**/api/v1/admin/conversations?*', (route) => route.fulfill({ json: sessions }));
+  await page.route('**/api/v1/admin/runner-hosts', (route) =>
     route.fulfill({
       json: {
         hosts: [],
@@ -260,7 +258,7 @@ test.describe('at 1,440px', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
   test("a server's status and load are level with the figures beside them", async ({ page }) => {
-    await page.route('**/api/admin/agent/servers', (route) =>
+    await page.route('**/api/v1/admin/servers', (route) =>
       route.fulfill({
         json: {
           allocations: [],
@@ -281,7 +279,7 @@ test.describe('at 1,440px', () => {
         },
       }),
     );
-    await page.route('**/api/admin/agent/runner-hosts', (route) =>
+    await page.route('**/api/v1/admin/runner-hosts', (route) =>
       route.fulfill({
         json: {
           hosts: [host({ host: 'lab-box', last_heartbeat_at: iso(now) })],

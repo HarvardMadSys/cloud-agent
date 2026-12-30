@@ -26,7 +26,7 @@ from cloud_agent_shared.contract.manager_sessions import (
 
 pytestmark = pytest.mark.asyncio
 
-_PATH = "/v1/agent/threads/thread-1/questions"
+_PATH = "/v1/threads/thread-1/questions"
 _QUESTION = {
     "request_id": "native-request-1",
     "questions": [

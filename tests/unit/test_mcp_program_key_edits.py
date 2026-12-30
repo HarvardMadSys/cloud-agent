@@ -51,14 +51,14 @@ def _stored_keys(store: FakeStore, connection_id: int) -> dict[str, str]:
 
 
 def _create(client: Any, **overrides: Any) -> dict[str, Any]:
-    created = client.post("/v1/agent/mcp/connections", json={**_PROGRAM, **overrides})
+    created = client.post("/v1/mcp/connections", json={**_PROGRAM, **overrides})
     assert created.status_code == 201, created.text
     return created.json()
 
 
 def _patch(client: Any, connection: dict[str, Any], **body: Any) -> Any:
     return client.patch(
-        f"/v1/agent/mcp/connections/{connection['id']}",
+        f"/v1/mcp/connections/{connection['id']}",
         json={"expected_config_revision": connection["config_revision"], **body},
     )
 
@@ -140,7 +140,7 @@ def test_a_short_key_stored_before_the_rule_is_kept_by_an_edit() -> None:
     )
     with _client(store) as client:
         edited = client.patch(
-            f"/v1/agent/mcp/connections/{connection_id}",
+            f"/v1/mcp/connections/{connection_id}",
             json={"expected_config_revision": 1, "launch": _BUMPED},
         )
 
@@ -165,7 +165,7 @@ def test_a_remote_connection_has_no_keys_to_edit() -> None:
     connection_id = _seed(store)
     with _client(store) as client:
         refused = client.patch(
-            f"/v1/agent/mcp/connections/{connection_id}",
+            f"/v1/mcp/connections/{connection_id}",
             json={"expected_config_revision": 1, "env_secrets": {"API_KEY": _KEY}},
         )
 
@@ -178,7 +178,7 @@ def test_a_stale_edit_keeps_the_keys_and_is_refused() -> None:
     with _client(store) as client:
         connection = _create(client)
         refused = client.patch(
-            f"/v1/agent/mcp/connections/{connection['id']}",
+            f"/v1/mcp/connections/{connection['id']}",
             json={
                 "expected_config_revision": connection["config_revision"] + 1,
                 "env_secrets": {"API_KEY": "search-key-0002"},

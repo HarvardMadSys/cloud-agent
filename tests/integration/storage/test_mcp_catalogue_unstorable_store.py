@@ -24,7 +24,7 @@ from cloud_agent.outbound.addresses import EgressPolicy
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _OWNER = "user-owner"
-_PATH = "/v1/agent/mcp/connections"
+_PATH = "/v1/mcp/connections"
 
 #: Written as a server writes it, so ``NaN`` and the escapes reach the parser.
 _TOOLS = r"""[

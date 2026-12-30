@@ -62,7 +62,7 @@ describe('streamAgentChanges', () => {
     await expect(streamAgentChanges(opts)).resolves.toBe('aborted');
 
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      '/v1/agent/changes',
+      '/v1/changes',
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(opts.onSync).toHaveBeenNthCalledWith(1, true);

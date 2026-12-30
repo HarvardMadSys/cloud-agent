@@ -61,7 +61,7 @@ async def test_the_list_says_which_environments_skip_installation():
     snapshots = _snapshots()
     store = SimpleNamespace(environments=environments_repo, environment_snapshots=snapshots)
     async with AsyncClient(transport=ASGITransport(app=_app(store)), base_url="http://t") as http:
-        body = (await http.get("/v1/agent/environments")).json()
+        body = (await http.get("/v1/environments")).json()
     assert body["snapshots_enabled"] is True
     assert body["environments"][0]["snapshot"]["state"] == "ready"
     snapshots.summaries.assert_awaited_once_with("alice", {"env": "f" * 64})
@@ -82,9 +82,9 @@ async def test_a_rebuild_freezes_the_current_configuration_and_replaces_old_snap
         AsyncMock(return_value="c" * 40),
     )
     async with AsyncClient(transport=ASGITransport(app=_app(store)), base_url="http://t") as http:
-        response = await http.post("/v1/agent/environments/env/snapshot", json={})
+        response = await http.post("/v1/environments/env/snapshot", json={})
         snapshots.enabled.return_value = False
-        refused = await http.post("/v1/agent/environments/env/snapshot", json={})
+        refused = await http.post("/v1/environments/env/snapshot", json={})
     assert response.status_code == 202, response.text
     snapshots.discard.assert_awaited_once_with("alice", "env", team=False)
     snapshots.queue_prebuild.assert_awaited_once_with(
@@ -104,8 +104,8 @@ async def test_an_owner_deletes_only_their_own_environments_snapshots():
     snapshots = _snapshots()
     store = SimpleNamespace(environments=environments_repo, environment_snapshots=snapshots)
     async with AsyncClient(transport=ASGITransport(app=_app(store)), base_url="http://t") as http:
-        deleted = await http.delete("/v1/agent/environments/env/snapshot")
-        missing = await http.delete("/v1/agent/environments/other/snapshot")
+        deleted = await http.delete("/v1/environments/env/snapshot")
+        missing = await http.delete("/v1/environments/other/snapshot")
     assert deleted.status_code == 204
     assert missing.status_code == 404
     snapshots.discard.assert_awaited_once_with("alice", "env", team=False)
@@ -127,8 +127,8 @@ async def test_a_team_environments_snapshots_are_its_editors_to_throw_away(monke
         AsyncMock(return_value="c" * 40),
     )
     async with AsyncClient(transport=ASGITransport(app=_app(store)), base_url="http://t") as http:
-        deleted = await http.delete("/v1/agent/environments/env/snapshot")
-        rebuilt = await http.post("/v1/agent/environments/env/snapshot", json={})
+        deleted = await http.delete("/v1/environments/env/snapshot")
+        rebuilt = await http.post("/v1/environments/env/snapshot", json={})
 
     if can_edit:
         assert (deleted.status_code, rebuilt.status_code) == (204, 202)

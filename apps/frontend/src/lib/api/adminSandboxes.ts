@@ -46,7 +46,7 @@ export type AdminSandboxesPage = Sent<
     >
   >;
 
-const SANDBOXES = '/admin/agent/sandboxes';
+const SANDBOXES = '/v1/admin/sandboxes';
 
 export function getAdminSandboxes(
   filters: {

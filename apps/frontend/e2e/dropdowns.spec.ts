@@ -40,13 +40,13 @@ for (const variant of [
     await page.setViewportSize({ width: variant.width, height: variant.height });
     await page.addInitScript((theme) => localStorage.setItem('agents.theme', theme), variant.theme);
     await new SettingsServer().route(page);
-    await page.route('**/api/admin/agent/database-tools', (route) =>
+    await page.route('**/api/v1/admin/database-tools', (route) =>
       route.fulfill({ json: { enabled: false, available: false, url: null } }),
     );
-    await page.route('**/api/admin/agent/database-backup', (route) =>
+    await page.route('**/api/v1/admin/database-backup', (route) =>
       route.fulfill({ json: { enabled: false, available: true } }),
     );
-    await page.route('**/api/admin/agent/database/tables', (route) =>
+    await page.route('**/api/v1/admin/database/tables', (route) =>
       route.fulfill({
         json: {
           tables: tableNames.map((name) => ({
@@ -61,7 +61,7 @@ for (const variant of [
       }),
     );
     let submitted: unknown;
-    await page.route('**/api/admin/agent/database/query', async (route) => {
+    await page.route('**/api/v1/admin/database/query', async (route) => {
       submitted = route.request().postDataJSON();
       await route.fulfill({
         json: {
@@ -147,7 +147,7 @@ for (const variant of [
 test('a dropdown in an environment dialog owns Escape and releases Tab to the dialog', async ({
   page,
 }) => {
-  await page.route('**/api/v1/agent/teams', (route) => route.fulfill({ json: { teams: [] } }));
+  await page.route('**/api/v1/teams', (route) => route.fulfill({ json: { teams: [] } }));
   await page.goto('/settings/environments');
   await page.getByRole('button', { name: 'New environment', exact: true }).click();
   const dialog = page.getByRole('dialog');

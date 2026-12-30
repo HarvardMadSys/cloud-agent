@@ -55,7 +55,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-router = APIRouter(prefix="/v1/agent", tags=["agent-jobs"], dependencies=[Depends(never_cached)])
+router = APIRouter(prefix="/v1", tags=["agent-jobs"], dependencies=[Depends(never_cached)])
 
 #: The restores a chat's page shows.
 MOST_LISTED = 50

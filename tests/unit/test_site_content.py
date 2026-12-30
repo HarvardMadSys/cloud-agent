@@ -96,7 +96,7 @@ async def test_an_inline_photo_is_served_as_a_file_browsers_keep(
     _write_photos(site_dir, f"data:{media_type};base64,{encoded}")
 
     async with _client(create_app()) as client:
-        config = await client.get("/v1/agent/site-config")
+        config = await client.get("/v1/site-config")
         path = config.json()["content"]["team"][0]["photoUrl"]
         photo = await client.get(path)
 

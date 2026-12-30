@@ -25,9 +25,9 @@ GUARDED_PER_ROUTE = ("/v1/admin/accounts", "/v1/admin/account-mail")
 #: Whose handlers return a ``Response`` of their own, which no dependency can mark: each sets
 #: ``no-store`` itself (test_admin_database.py, test_admin_database_backup.py).
 OWN_RESPONSES = {
-    "/admin/agent/pgadmin",
-    "/admin/agent/pgadmin/{path:path}",
-    "/admin/agent/database-backup",
+    "/v1/admin/pgadmin",
+    "/v1/admin/pgadmin/{path:path}",
+    "/v1/admin/database-backup",
 }
 
 
@@ -78,7 +78,7 @@ def _is_under(path: str, *prefixes: str) -> bool:
 
 
 def _is_admin_path(path: str) -> bool:
-    return _is_under(path, "/admin", "/v1/admin")
+    return _is_under(path, "/v1/admin")
 
 
 def _admin_routes(app: FastAPI) -> list[Any]:
@@ -104,14 +104,14 @@ def test_every_admin_route_authenticates_the_admin_gate(served_app):
     paths = {route.path for route in routes}
     assert paths, "the /admin routers are not mounted, or the walk cannot see them"
     for expected in (
-        "/admin/agent/runs",
-        "/admin/agent/runner-hosts",
-        "/admin/agent/audit-log",
-        "/admin/agent/overview",
-        "/admin/agent/overview/security-checks",
-        "/admin/agent/overview/top-users",
-        "/admin/agent/usage",
-        "/admin/agent/conversations",
+        "/v1/admin/runs",
+        "/v1/admin/runner-hosts",
+        "/v1/admin/audit-log",
+        "/v1/admin/overview",
+        "/v1/admin/overview/security-checks",
+        "/v1/admin/overview/top-users",
+        "/v1/admin/usage",
+        "/v1/admin/conversations",
         "/v1/admin/accounts",
         "/v1/admin/account-mail",
     ):
@@ -160,8 +160,8 @@ def test_a_handler_that_may_return_its_own_response_is_found():
 
 async def test_an_admin_router_guards_and_marks_a_new_route():
     """A route that names neither inherits both, and a refusal comes before the handler."""
-    router = admin_router("/admin/probe")
-    sensitive = admin_router("/admin/sensitive", route_class=SensitiveRoute)
+    router = admin_router("/v1/admin/probe")
+    sensitive = admin_router("/v1/admin/sensitive", route_class=SensitiveRoute)
     seen: list[str] = []
 
     @router.get("")
@@ -175,11 +175,11 @@ async def test_an_admin_router_guards_and_marks_a_new_route():
     app.include_router(router)
     app.include_router(sensitive)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
-        for path in ("/admin/probe", "/admin/sensitive"):
+        for path in ("/v1/admin/probe", "/v1/admin/sensitive"):
             assert (await client.get(path)).status_code == 401
         assert seen == []
         app.dependency_overrides[verify_admin_access] = lambda: "admin-1"
-        for path in ("/admin/probe", "/admin/sensitive"):
+        for path in ("/v1/admin/probe", "/v1/admin/sensitive"):
             answer = await client.get(path)
             assert answer.json() == {"ok": True}
             assert answer.headers.get_list("cache-control") == ["no-store"]
@@ -247,10 +247,10 @@ def test_an_unguarded_route_under_an_include_prefix_is_detected():
 
     app = FastAPI()
     use_services(app)
-    app.include_router(leaf, prefix="/admin")
+    app.include_router(leaf, prefix="/v1/admin")
     routes = _admin_routes(app)
     assert len(routes) == 1
-    assert routes[0].path == "/admin/probe"
+    assert routes[0].path == "/v1/admin/probe"
     assert not _has_admin_gate(routes[0])
 
 
@@ -262,7 +262,7 @@ def test_a_dependency_named_like_the_guard_does_not_count():
     app = FastAPI()
     use_services(app)
 
-    @app.get("/admin/probe", dependencies=[Depends(impostor)])
+    @app.get("/v1/admin/probe", dependencies=[Depends(impostor)])
     async def probe():
         return {}
 

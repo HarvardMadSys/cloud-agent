@@ -126,7 +126,7 @@ for (const theme of ['light', 'dark'] as const) {
 }
 
 test('a field in error keeps its red border inside the focus ring', async ({ page }) => {
-  await page.route('**/api/v1/agent/teams', (route) => route.fulfill({ json: { teams: [] } }));
+  await page.route('**/api/v1/teams', (route) => route.fulfill({ json: { teams: [] } }));
   await page.goto('/settings/environments');
   await page.getByRole('button', { name: 'New environment', exact: true }).click();
   const name = page.getByRole('dialog').getByRole('textbox', { name: 'Name', exact: true });

@@ -78,18 +78,18 @@ describe('SSH server API client', () => {
     answer(server);
     await updateSshServer(server, { name: 'renamed' });
     expect(lastCall()).toMatchObject({
-      path: '/v1/agent/ssh-servers/assh%2F1',
+      path: '/v1/ssh-servers/assh%2F1',
       init: { method: 'PATCH' },
       body: { revision: 3, name: 'renamed' },
     });
     await scanSshServer(server);
     expect(lastCall()).toMatchObject({
-      path: '/v1/agent/ssh-servers/assh%2F1/scan',
+      path: '/v1/ssh-servers/assh%2F1/scan',
       body: { revision: 3 },
     });
     await rotateSshServerKey(server);
     expect(lastCall()).toMatchObject({
-      path: '/v1/agent/ssh-servers/assh%2F1/rotate-key',
+      path: '/v1/ssh-servers/assh%2F1/rotate-key',
       body: { revision: 3 },
     });
   });
@@ -98,7 +98,7 @@ describe('SSH server API client', () => {
     answer({ ...server, status: 'ready' });
     await verifySshServer(server, 'SHA256:abc');
     expect(lastCall()).toMatchObject({
-      path: '/v1/agent/ssh-servers/assh%2F1/verify',
+      path: '/v1/ssh-servers/assh%2F1/verify',
       init: { method: 'POST' },
       body: { revision: 3, fingerprint: 'SHA256:abc' },
     });
@@ -109,7 +109,7 @@ describe('SSH server API client', () => {
     answer({ bindings });
     await expect(replaceSshThreadBindings('athr/1', ['assh/1'])).resolves.toEqual(bindings);
     expect(lastCall()).toMatchObject({
-      path: '/v1/agent/ssh-servers/threads/athr%2F1/bindings',
+      path: '/v1/ssh-servers/threads/athr%2F1/bindings',
       init: { method: 'PUT' },
       body: { server_ids: ['assh/1'] },
     });

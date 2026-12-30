@@ -77,7 +77,7 @@ async function asAdministrator(page: Page) {
     }),
   );
   await new SettingsServer().route(page);
-  await page.route('**/api/admin/agent/runner-hosts', (route) =>
+  await page.route('**/api/v1/admin/runner-hosts', (route) =>
     route.fulfill({
       json: {
         hosts: [],
@@ -90,7 +90,7 @@ async function asAdministrator(page: Page) {
       },
     }),
   );
-  await page.route('**/api/admin/agent/audit-log*', (route) =>
+  await page.route('**/api/v1/admin/audit-log*', (route) =>
     route.fulfill({
       json: {
         entries: [

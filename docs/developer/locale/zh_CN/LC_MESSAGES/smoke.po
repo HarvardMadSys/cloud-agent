@@ -203,11 +203,11 @@ msgstr "4\\. 注册主机"
 
 #: ../developer/smoke.md:85
 msgid ""
-"With infrastructure admin access, call     `POST /admin/agent/runner-"
+"With infrastructure admin access, call     `POST /v1/admin/runner-"
 "hosts/enroll-token` with the `host` name, and     put the single-use "
 "token it shows into the host's private configuration."
 msgstr ""
-"用基础设施管理权限，带上 `host` 名称调用 `POST /admin/agent/runner-hosts/enroll-"
+"用基础设施管理权限，带上 `host` 名称调用 `POST /v1/admin/runner-hosts/enroll-"
 "token`，把它显示的一次性令牌放进主机的私有配置。"
 
 #: ../developer/smoke.md:88
@@ -222,11 +222,11 @@ msgstr ""
 
 #: ../developer/smoke.md:92
 msgid ""
-"`GET /admin/agent/runner-hosts` shows a fresh heartbeat, the expected"
+"`GET /v1/admin/runner-hosts` shows a fresh heartbeat, the expected"
 "     deployment capability and a reachable sandbox manager URL; check the"
 "     reverse route from the control plane."
 msgstr ""
-"`GET /admin/agent/runner-hosts` 显示最新心跳、预期的部署能力和可访问的 sandbox manager "
+"`GET /v1/admin/runner-hosts` 显示最新心跳、预期的部署能力和可访问的 sandbox manager "
 "URL；从控制平面检查反向路由。"
 
 #: ../developer/smoke.md:95

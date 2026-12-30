@@ -39,9 +39,11 @@ from cloud_agent.settings import setting_env
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
-router = admin_router("/admin/agent", tags=["admin-database"])
+router = admin_router("/v1/admin", tags=["admin-database"])
 
-PGADMIN_PATH = "/admin/agent/pgadmin"
+PGADMIN_PATH = "/v1/admin/pgadmin"
+# COMPAT(remove-after=2027-03-31): the setup in the dashboard saved a public URL with this ending.
+_FORMER_PGADMIN_PATH = "/admin/agent/pgadmin"
 #: The service the ``pgadmin`` Compose profile runs; it needs no declaration.
 BUNDLED_PGADMIN_URL = "http://pgadmin:5050"
 #: Deployment variables that name another pgAdmin service. Saved settings never
@@ -190,6 +192,8 @@ def pgadmin_config(*, bootstrap: bool = False) -> PgAdminConfig | None:
     if not public:
         web = (setting_env("AGENT_WEB_BASE_URL") or "").strip().rstrip("/")
         public = f"{web}/api{PGADMIN_PATH}" if web else ""
+    if public.endswith(_FORMER_PGADMIN_PATH):
+        public = public.removesuffix(_FORMER_PGADMIN_PATH) + PGADMIN_PATH
     try:
         origin = urlsplit(upstream)
         target = urlsplit(public)

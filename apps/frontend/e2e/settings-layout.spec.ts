@@ -9,7 +9,7 @@ import { expect, test } from './network-change';
 
 test.beforeEach(async ({ page, request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-  await page.route('**/api/v1/agent/model-connections', (route) =>
+  await page.route('**/api/v1/model-connections', (route) =>
     route.fulfill({
       json: connectionList([
         connectionView({
@@ -46,8 +46,8 @@ const labelEnd = (button: Locator) =>
 test('a short window brings the current page’s row into view and fades the end with more', async ({
   page,
 }) => {
-  await page.route('**/api/v1/agent/teams', (route) => route.fulfill({ json: { teams: [] } }));
-  await page.route('**/api/v1/agent/team-join-requests', (route) =>
+  await page.route('**/api/v1/teams', (route) => route.fulfill({ json: { teams: [] } }));
+  await page.route('**/api/v1/team-join-requests', (route) =>
     route.fulfill({ json: { requests: [] } }),
   );
   await page.setViewportSize({ width: 1280, height: 420 });

@@ -37,7 +37,7 @@ LOCALES = ("en", "zh-CN")
 #: The Admin settings that deployment Terms files replace.
 TERMS_SETTINGS = ("accounts.terms_url", "accounts.terms_text")
 #: The API path of an inline photo (``api/site_config.py``), completed by its digest.
-PHOTO_PATH = "/v1/agent/site-config/photos/"
+PHOTO_PATH = "/v1/site-config/photos/"
 
 _MAX_FILE_BYTES = 256 * 1024
 _MAX_MEMBERS = 50

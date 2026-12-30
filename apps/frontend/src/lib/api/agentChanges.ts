@@ -103,7 +103,7 @@ export async function streamAgentChanges(
     const connection = watchConnection(signal);
     let resp: Response;
     try {
-      resp = await fetchWithAuth('/v1/agent/changes', {
+      resp = await fetchWithAuth('/v1/changes', {
         headers: { Accept: 'text/event-stream' },
         signal: connection.signal,
       });

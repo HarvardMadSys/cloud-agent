@@ -82,7 +82,7 @@ async def _config(store: _Store) -> dict[str, Any]:
     app = _build_app(store)
     app.dependency_overrides[get_owner_directory] = _FakeOwners
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
-        response = await client.get("/v1/agent/config")
+        response = await client.get("/v1/config")
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -99,7 +99,7 @@ async def _create(store: _Store, **body: Any):
         **body,
     }
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
-        return await client.post("/v1/agent/jobs", json=job)
+        return await client.post("/v1/jobs", json=job)
 
 
 async def test_an_owner_with_no_connection_of_their_own_can_start_at_once() -> None:

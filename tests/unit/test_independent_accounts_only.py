@@ -65,10 +65,10 @@ async def test_the_app_serves_no_gateway_route():
     for removed in (
         "/v1/session/login",
         "/v1/session/callback",
-        "/v1/agent/model-preference",
-        "/v1/agent/jobs/{job_id}/attempts/{attempt_id}/messages/{message_id}/request",
-        "/v1/agent/jobs/{job_id}/usage/refresh",
-        "/v1/agent/jobs/{job_id}/thread/model-ttft",
+        "/v1/model-preference",
+        "/v1/jobs/{job_id}/attempts/{attempt_id}/messages/{message_id}/request",
+        "/v1/jobs/{job_id}/usage/refresh",
+        "/v1/jobs/{job_id}/thread/model-ttft",
     ):
         assert removed not in paths
     assert not [
@@ -76,7 +76,7 @@ async def test_the_app_serves_no_gateway_route():
         for path in paths
         if "oncall" in path or "llm-request" in path or path.endswith("/model-ttft")
     ]
-    assert not [path for path in paths if path.startswith("/admin/agent/steps")]
+    assert not [path for path in paths if path.startswith("/v1/admin/steps")]
 
 
 async def test_startup_needs_the_account_key(monkeypatch):

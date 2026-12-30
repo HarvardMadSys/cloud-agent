@@ -8,7 +8,7 @@ import { isOlderUsage } from './pushedRecords';
 type Usage = AgentJobUsageApi | null;
 
 /**
- * A turn's usage (`/v1/agent/jobs/{id}/usage`) as the conversation and its run panel both show it.
+ * A turn's usage (`/v1/jobs/{id}/usage`) as the conversation and its run panel both show it.
  * The answers are in the app's query cache, so the two views share one read and each shows what the
  * other read or was pushed.
  */

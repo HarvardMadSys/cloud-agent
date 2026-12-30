@@ -35,7 +35,7 @@ function updating(over: Record<string, unknown>): Upgrades {
 /** Answers the updates with what `next` gives, and keeps what is sent. */
 async function routeUpgrades(page: Page, next: () => Upgrades) {
   const sent: unknown[] = [];
-  await page.route('**/api/admin/agent/runtime-upgrades', (route) => {
+  await page.route('**/api/v1/admin/runtime-upgrades', (route) => {
     if (route.request().method() === 'POST') sent.push(route.request().postDataJSON());
     return route.fulfill({ json: next() });
   });
@@ -94,11 +94,11 @@ test('no row moves when the newest versions tell of an update that failed', asyn
   const read = new Promise<void>((resolve) => {
     answer = resolve;
   });
-  await page.route('**/api/admin/agent/runtime-upgrades', async (route) => {
+  await page.route('**/api/v1/admin/runtime-upgrades', async (route) => {
     await read;
     return route.fulfill({ json: updating({ state: 'failed', error: 'npm answered 503.' }) });
   });
-  const servers = page.waitForResponse('**/api/admin/agent/runner-hosts');
+  const servers = page.waitForResponse('**/api/v1/admin/runner-hosts');
   // Where Codex was in every frame since it was drawn.
   await page.addInitScript(() => {
     const places = new Set<number>();
@@ -131,7 +131,7 @@ test.describe('on a phone', () => {
     const hosts = answerTo('hosts', 'many') as { hosts: Record<string, object>[] };
     for (const host of hosts.hosts)
       host.runtime_versions = { ...host.runtime_versions, 'claude-code': '2.1.337' };
-    await page.route('**/api/admin/agent/runner-hosts', (route) => route.fulfill({ json: hosts }));
+    await page.route('**/api/v1/admin/runner-hosts', (route) => route.fulfill({ json: hosts }));
     let now = upgrades();
     await routeUpgrades(page, () => now);
     await page.goto('/admin/agents');

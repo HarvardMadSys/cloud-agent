@@ -228,7 +228,7 @@ class _World:
         if not self.repos:
             return {"repo": None, "base_sha": None}
         project = await self.api.client.post(
-            "/v1/agent/named-projects",
+            "/v1/named-projects",
             json={"name": "Shop", "repositories": [{"repo": repo} for repo in self.repos]},
         )
         assert project.status_code == 201, project.text
@@ -439,7 +439,7 @@ async def _start_a_chat(world: _World) -> _Ask:
 
     async def ask() -> list[str]:
         answer = await world.api.client.post(
-            "/v1/agent/jobs",
+            "/v1/jobs",
             json={
                 "repo": _REPO,
                 "task_prompt": "fix it",
@@ -512,7 +512,7 @@ async def _send_the_waiting_message(world: _World) -> _Ask:
 
 async def _start_a_goal_round(world: _World) -> _Ask:
     job = await world.finished_chat()
-    url = f"/v1/agent/threads/{job['thread_id']}/goal"
+    url = f"/v1/threads/{job['thread_id']}/goal"
     with patch("cloud_agent.api.jobs.start_goal", AsyncMock()):
         written = await world.api.client.put(url, json={"goal": {"objective": "it works"}})
     assert written.status_code == 200, written.text
@@ -563,7 +563,7 @@ async def _fork_a_chat(world: _World) -> _Ask:
 
     async def ask() -> list[str]:
         answer = await world.api.client.post(
-            f"/v1/agent/jobs/{job['id']}/fork",
+            f"/v1/jobs/{job['id']}/fork",
             headers={"Idempotency-Key": "first"},
             json={"workspace": "shared"},
         )
@@ -577,7 +577,7 @@ async def _use_newer_variables(world: _World) -> _Ask:
 
     async def ask() -> list[str]:
         answer = await world.api.client.post(
-            f"/v1/agent/jobs/{job['id']}/thread/environment/runtime", json={"runtime_revision": 0}
+            f"/v1/jobs/{job['id']}/thread/environment/runtime", json={"runtime_revision": 0}
         )
         return [_answer(answer)]
 
@@ -589,7 +589,7 @@ async def _open_a_terminal(world: _World) -> _Ask:
 
     async def ask() -> list[str]:
         answer = await world.api.client.post(
-            f"/v1/agent/jobs/{job['id']}/terminals", json={"rows": 24, "cols": 80}
+            f"/v1/jobs/{job['id']}/terminals", json={"rows": 24, "cols": 80}
         )
         return [_answer(answer)]
 
@@ -600,7 +600,7 @@ async def _open_terminal(world: _World, *, minutes: int) -> str:
     """The chat of a terminal that was opened so long ago that a check is due, or overdue."""
     job = await world.finished_chat()
     size = {"rows": 24, "cols": 80}
-    opened = await world.api.client.post(f"/v1/agent/jobs/{job['id']}/terminals", json=size)
+    opened = await world.api.client.post(f"/v1/jobs/{job['id']}/terminals", json=size)
     assert opened.status_code == 200, opened.text
     world.monkeypatch.setattr(chat_terminals, "RECHECK_S", 0.0)
     if minutes >= chat_terminals.UNANSWERED_S / 60:
@@ -623,7 +623,7 @@ async def _type(world: _World, *, minutes: int) -> _Ask:
         answers = []
         for time in ("first", "then"):
             answer = await world.api.client.post(
-                f"/v1/agent/jobs/{job_id}/terminals/term_1/input", json={"data": "bHMK"}
+                f"/v1/jobs/{job_id}/terminals/term_1/input", json={"data": "bHMK"}
             )
             answers.append(f"{time} {_answer(answer)}")
             await _checked(world)
@@ -681,7 +681,7 @@ async def _request(world: _World, method: str, path: str, **sent: Any) -> _Ask:
     }
 
     async def ask() -> list[str]:
-        url = f"/v1/agent/jobs/{job['id']}/{path}"
+        url = f"/v1/jobs/{job['id']}/{path}"
         return [_answer(await world.api.client.request(method, url, **sent))]
 
     return ask
@@ -712,7 +712,7 @@ async def _approve_a_join_request(world: _World) -> _Ask:
 
     async def ask() -> list[str]:
         answer = await world.api.client.post(
-            f"/v1/agent/teams/{team_id}/join-requests/{request.id}/decision",
+            f"/v1/teams/{team_id}/join-requests/{request.id}/decision",
             json={"approve": True},
         )
         return [_answer(answer), await _team_after(world, team_id)]
@@ -726,7 +726,7 @@ async def _hand_over_a_team(world: _World) -> _Ask:
 
     async def ask() -> list[str]:
         answer = await world.api.client.post(
-            f"/v1/agent/teams/{team_id}/transfer-ownership",
+            f"/v1/teams/{team_id}/transfer-ownership",
             json={"user_id": _OWNER, "expected_revision": revision},
         )
         return [_answer(answer), await _team_after(world, team_id)]

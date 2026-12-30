@@ -14,5 +14,5 @@ export async function getAgentJobUsage(
   jobId: string,
   signal?: AbortSignal,
 ): Promise<AgentJobUsageApi | null> {
-  return getJsonOrNull(`/v1/agent/jobs/${encodeURIComponent(jobId)}/usage`, signal);
+  return getJsonOrNull(`/v1/jobs/${encodeURIComponent(jobId)}/usage`, signal);
 }

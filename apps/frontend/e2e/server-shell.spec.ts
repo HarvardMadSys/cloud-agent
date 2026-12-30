@@ -236,7 +236,7 @@ test.describe('a signed-in reader', () => {
     const shifted = await watchShifts(page);
     let answer = () => {};
     const held = new Promise<void>((resolve) => (answer = resolve));
-    await page.route('**/api/v1/agent/conversations?*', async (route) => {
+    await page.route('**/api/v1/conversations?*', async (route) => {
       await held;
       await route.fulfill({ json: { conversations: [], next_cursor: null } });
     });
@@ -291,10 +291,10 @@ test.describe('the sections of the app', () => {
         },
       }),
     );
-    await page.route(/\/api\/(v1\/)?admin\//, (route) =>
+    await page.route(/\/api\/v1\/admin\//, (route) =>
       route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
     );
-    await page.route('**/api/v1/agent/usage/*', (route) =>
+    await page.route('**/api/v1/usage/*', (route) =>
       route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
     );
   });
@@ -481,18 +481,18 @@ test.describe('a tab whose account changes', () => {
         return route.fulfill({ json: { ok: true } });
       });
       // Each account's own name, list and repositories.
-      await context.route('**/api/v1/agent/profile', async (route) => {
+      await context.route('**/api/v1/profile', async (route) => {
         const response = await route.fetch();
         const profile = { ...(await response.json()), first_name: session };
         return route.fulfill({ response, json: profile });
       });
-      await context.route('**/api/v1/agent/conversations?*', async (route) => {
+      await context.route('**/api/v1/conversations?*', async (route) => {
         const response = await route.fetch();
         const list = await response.json();
         for (const row of list.conversations) row.title = `${row.title} of ${session}`;
         return route.fulfill({ response, json: list });
       });
-      await context.route('**/api/v1/agent/config', async (route) => {
+      await context.route('**/api/v1/config', async (route) => {
         const response = await route.fetch();
         const config = { ...(await response.json()), repos: [`${session}/repository`] };
         return route.fulfill({ response, json: config });

@@ -239,11 +239,11 @@ def test_workspace_git_routes_check_all_project_repo_entitlements_and_forward_mo
     client = TestClient(_build_app(store))
 
     proj = client.post(
-        "/v1/agent/named-projects",
+        "/v1/named-projects",
         json={"name": "Pair", "repositories": [{"repo": "org-a/api"}, {"repo": "org-b/web"}]},
     ).json()
     job = client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection({"project_id": proj["id"], "task_prompt": "Inspect diffs"}),
     ).json()
     _attach_shared_workspace(store, job["id"])
@@ -314,11 +314,11 @@ def test_workspace_git_routes_check_all_project_repo_entitlements_and_forward_mo
 
     monkeypatch.setattr(ChatWorkspace, "at_host", opened)
 
-    meta_res = client.get(f"/v1/agent/jobs/{job['id']}/git/metadata")
+    meta_res = client.get(f"/v1/jobs/{job['id']}/git/metadata")
     assert meta_res.status_code == 200, meta_res.text
     assert meta_res.json()["repositories"][0]["repo"] == "org-a/api"
 
-    diff_res = client.get(f"/v1/agent/jobs/{job['id']}/git")
+    diff_res = client.get(f"/v1/jobs/{job['id']}/git")
     assert diff_res.status_code == 200, diff_res.text
     assert diff_res.json()["repositories"][0]["patch"].startswith("diff --git a/api/main.py")
     assert len(captured_mounts) == 2
@@ -326,11 +326,11 @@ def test_workspace_git_routes_check_all_project_repo_entitlements_and_forward_mo
 
     # One lost repository is left out by the host, for the reason it is told.
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "org-a/api")
-    assert client.get(f"/v1/agent/jobs/{job['id']}/git").status_code == 200
+    assert client.get(f"/v1/jobs/{job['id']}/git").status_code == 200
     assert [m.get("closed") for m in captured_mounts[-1]] == [None, "no_access"]
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "org-c/other")
-    assert client.get(f"/v1/agent/jobs/{job['id']}/git").status_code == 403
+    assert client.get(f"/v1/jobs/{job['id']}/git").status_code == 403
     assert len(captured_mounts) == 3
 
     # Single-repo serialization keeps repositories/repo/mount_path omitted when None.

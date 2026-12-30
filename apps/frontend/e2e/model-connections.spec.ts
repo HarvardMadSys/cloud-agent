@@ -21,7 +21,7 @@ for (const viewport of [
     });
     let saved: ReturnType<typeof connectionView> | null = null;
     let submitted: Record<string, unknown> | null = null;
-    await page.route('**/api/v1/agent/model-connections', async (route) => {
+    await page.route('**/api/v1/model-connections', async (route) => {
       if (route.request().method() === 'GET') {
         await route.fulfill({ json: connectionList(saved ? [saved] : []) });
         return;
@@ -35,7 +35,7 @@ for (const viewport of [
       });
       await route.fulfill({ status: 201, json: saved });
     });
-    await page.route('**/api/v1/agent/model-connections/mconn_fixture', async (route) => {
+    await page.route('**/api/v1/model-connections/mconn_fixture', async (route) => {
       submitted = route.request().postDataJSON();
       saved = { ...saved!, ...submitted, updated_at: '2026-10-28' };
       await route.fulfill({ json: saved });
@@ -85,7 +85,7 @@ test('personal connections fold beneath available models and keep a half-filled 
     localStorage.setItem('agents.locale', 'en');
     localStorage.setItem('agents.theme', 'light');
   });
-  await page.route('**/api/v1/agent/config', async (route) => {
+  await page.route('**/api/v1/config', async (route) => {
     const response = await route.fetch();
     await route.fulfill({
       response,
@@ -104,7 +104,7 @@ test('personal connections fold beneath available models and keep a half-filled 
     });
   });
   let reads = 0;
-  await page.route('**/api/v1/agent/model-connections', async (route) => {
+  await page.route('**/api/v1/model-connections', async (route) => {
     reads += 1;
     await route.fulfill({ json: connectionList([]) });
   });
@@ -194,10 +194,10 @@ test('the Models page asks for everything at once, and shows the last lists at o
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 1084, height: 685 });
-  await page.route('**/api/v1/agent/config', hold('config'));
-  await page.route('**/api/v1/agent/model-connections', hold('model-connections'));
-  await page.route('**/api/v1/agent/model-connections/kept-models', hold('kept-models'));
-  await page.route('**/api/v1/agent/subscription-logins', hold('subscription-logins'));
+  await page.route('**/api/v1/config', hold('config'));
+  await page.route('**/api/v1/model-connections', hold('model-connections'));
+  await page.route('**/api/v1/model-connections/kept-models', hold('kept-models'));
+  await page.route('**/api/v1/subscription-logins', hold('subscription-logins'));
   await page.goto('/settings/keyboard-shortcuts');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
@@ -258,11 +258,11 @@ async function lastLists(page: Page) {
     sent: [] as { method: string; id: string; body: unknown }[],
   };
   let ready = Promise.resolve();
-  await page.route('**/api/v1/agent/model-connections', async (route) => {
+  await page.route('**/api/v1/model-connections', async (route) => {
     await ready;
     await route.fulfill({ json: connectionList(server.list) });
   });
-  await page.route('**/api/v1/agent/model-connections/mconn_*', async (route) => {
+  await page.route('**/api/v1/model-connections/mconn_*', async (route) => {
     const request = route.request();
     const id = request.url().split('/').pop()!;
     server.sent.push({ method: request.method(), id, body: request.postDataJSON() });

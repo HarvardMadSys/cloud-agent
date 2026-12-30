@@ -92,7 +92,7 @@ const member = {
 
 /** Each read's answer, by its path under `/api/v1`. */
 const ANSWERS: Record<string, unknown> = {
-  '/agent/profile': {
+  '/profile': {
     email: 'browser@example.invalid',
     first_name: 'Browser',
     last_name: 'Owner',
@@ -125,7 +125,7 @@ const ANSWERS: Record<string, unknown> = {
     setup_required: false,
     max_accounts_per_browser: 5,
   },
-  '/agent/model-connections': connectionList([
+  '/model-connections': connectionList([
     connectionView({
       id: 'mconn_fixture',
       name: 'Fixture connection',
@@ -133,10 +133,10 @@ const ANSWERS: Record<string, unknown> = {
       model_status: [chatOnly('fixture-chat')],
     }),
   ]),
-  '/agent/memories/projects': { projects: ['fixture/repository'] },
-  '/agent/mcp/connections': { connections: [mcpConnection], templates: [] },
-  '/agent/skills': { skills: [] },
-  '/agent/integrations': {
+  '/memories/projects': { projects: ['fixture/repository'] },
+  '/mcp/connections': { connections: [mcpConnection], templates: [] },
+  '/skills': { skills: [] },
+  '/integrations': {
     providers: [
       {
         provider: 'github',
@@ -153,23 +153,23 @@ const ANSWERS: Record<string, unknown> = {
     ],
     mcp: [],
   },
-  '/agent/ssh-servers': { configured: true, servers: [sshServer] },
-  '/agent/environments': {
+  '/ssh-servers': { configured: true, servers: [sshServer] },
+  '/environments': {
     environments: [environment],
     globals: { ...environment, id: null, name: '', repo: null, revision: 0, variables: [] },
     snapshots_enabled: false,
   },
-  '/agent/teams': {
+  '/teams': {
     teams: [{ id: 'team-1', name: 'Fixture team', role: 'owner', revision: 1, member_count: 1 }],
   },
-  '/agent/team-join-requests': { requests: [] },
-  '/agent/teams/team-1/members': { members: [member] },
-  '/agent/teams/team-1/invitations': { invitations: [] },
-  '/agent/teams/team-1/join-requests': { requests: [] },
-  '/agent/usage/containers': BUSY_ACCOUNT.containers,
-  '/agent/usage/tokens': BUSY_ACCOUNT.tokens,
-  '/agent/usage/resources': BUSY_ACCOUNT.resources,
-  '/agent/usage/context': BUSY_ACCOUNT.context,
+  '/team-join-requests': { requests: [] },
+  '/teams/team-1/members': { members: [member] },
+  '/teams/team-1/invitations': { invitations: [] },
+  '/teams/team-1/join-requests': { requests: [] },
+  '/usage/containers': BUSY_ACCOUNT.containers,
+  '/usage/tokens': BUSY_ACCOUNT.tokens,
+  '/usage/resources': BUSY_ACCOUNT.resources,
+  '/usage/context': BUSY_ACCOUNT.context,
 };
 
 /** Each settings page: its link, its address, and words only its answers can put on it. */
@@ -200,7 +200,7 @@ export async function routeSettings(
     const path = url.pathname.slice('/api/v1'.length);
     const repo = url.searchParams.get('repo');
     const answer =
-      path === '/agent/memories'
+      path === '/memories'
         ? scope(repo, repo ? 'Remembered for the project.' : 'Remembered for the user.')
         : ANSWERS[path];
     if (request.method() !== 'GET' || answer === undefined) return route.fallback();

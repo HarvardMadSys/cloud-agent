@@ -86,7 +86,7 @@ Then come four parts: turns per day, the most active users, the five leases that
 end first, and the six latest changes to who may use the service, to the settings and
 to what is rented, with the old and the new value where the record has them.
 
-`GET /admin/agent/overview` returns the people waiting, the turns running and
+`GET /v1/admin/overview` returns the people waiting, the turns running and
 waiting, the failed turns, the unfinished sandbox deletions and the latest changes
 that people made (`sensitive_events`). `cloud_agent/domain/audit.py` lists which
 actions count, in `SENSITIVE_ACTIONS`, and in `ROUTINE_ACTIONS` those that only the
@@ -97,7 +97,7 @@ waits for them. When a read fails, the rest of the page still shows, with a noti
 and **Try again** under the title.
 
 A page that was open before an update still asks for
-`GET /admin/agent/overview/top-users`. It stays for now and will be removed.
+`GET /v1/admin/overview/top-users`. It stays for now and will be removed.
 
 ### Security checks
 
@@ -113,7 +113,7 @@ account that are older than a number of days. The question names how many there
 are and the day they are older than, and the deletion goes by that day. The
 Audit log keeps the day and how many were deleted.
 
-`GET /admin/agent/overview/security-checks` returns each check's id, status and
+`GET /v1/admin/overview/security-checks` returns each check's id, status and
 the facts it is worded from. The checks and when each fails are listed once, in
 `cloud_agent/api/admin_security_checks.py`:
 
@@ -234,16 +234,16 @@ enter a key in the same save. That key can be removed once the address is the
 deployment's again. A deployment that already uses its mounted key at another
 address goes on until the address is changed.
 
-The API is `GET` and `PUT` `/admin/agent/configuration`. Most settings are in its
+The API is `GET` and `PUT` `/v1/admin/configuration`. Most settings are in its
 document `application`. A save names the settings that it changes and the
 `revision` of the document that you read, such as
 `{"documents": [{"document": "application", "reviewed_revision": 12, "changes":
 {"max_attempts": 3}}]}`. `null` returns a setting to its default and removes the
-saved value. Writes appear in the Audit log. `GET` and `PUT /admin/agent/settings`,
+saved value. Writes appear in the Audit log. `GET` and `PUT /v1/admin/settings`,
 which have only the settings of `application`, still answer. They go in a later
 release, so a script should use the configuration.
 
-`PUT /admin/agent/configuration` saves changes to several documents together, or
+`PUT /v1/admin/configuration` saves changes to several documents together, or
 none of them: `application`, `servers` (the settings of every server and the
 server for new sandboxes), `sandbox-archive`, `compute` (the SSH key, the
 defaults of new CloudLab and Chameleon servers and the values of Server setup),
@@ -293,7 +293,7 @@ was changed since is a conflict, and `also_changed` names it with `compute` as
 its `document`. To take the new ones, send the `defaults_revision` of the
 conflict. Without a `defaults_revision` such a save is a conflict.
 
-`GET /admin/agent/configuration` returns the Settings pages and, for every
+`GET /v1/admin/configuration` returns the Settings pages and, for every
 document but `server` and `lease`, its revision and the value of each setting,
 saved or default. Of a secret it says only whether it is set, and `read_only`
 says why a setting cannot be changed. `problem` says why a saved value cannot be
@@ -302,15 +302,15 @@ read. An application setting is then saved only together with that secret,
 entered again or cleared. `servers` counts the connected servers that use a
 value and names those that do not yet, and those with a value of their own,
 which it answers too. The values of one server are in
-`GET /admin/agent/runner-hosts`, and those of its lease in
-`GET /admin/agent/servers`, with `policy_revision`.
+`GET /v1/admin/runner-hosts`, and those of its lease in
+`GET /v1/admin/servers`, with `policy_revision`.
 
 `setup` in the same answer names the features that still need settings, and the
 settings they need, never a value. A stored secret that cannot be decrypted
 counts as missing there. `bootstrap_missing` names environment variables of the
 control plane, which no page can set.
 
-`GET /admin/agent/configuration/history` lists the changes with who made them,
+`GET /v1/admin/configuration/history` lists the changes with who made them,
 when and why, newest first, from the audit log: of all documents, of one
 (`document`, with `host` for a server and `allocation_id` for a lease), or of
 one setting (`key`). Without `key` it leaves out what the control plane did by
@@ -359,7 +359,7 @@ or carries a user name, password, query or fragment, is kept instead of the
 default, which would send GitHub credentials somewhere you never chose: GitHub
 stays unavailable until you replace it. Save another
 valid value to clear the warning, or save `null` for the setting with
-`PUT /admin/agent/configuration` to store the default. Stored credentials that cannot be
+`PUT /v1/admin/configuration` to store the default. Stored credentials that cannot be
 decrypted, or are not encrypted, still stop the listener.
 
 ### A new installation
@@ -439,13 +439,13 @@ The `edge` profile's nginx (`deploy/control-plane/edge.nginx.conf`) keeps its
 connections to the control plane and the web app open between requests. It
 closes an idle one after 4 seconds, before uvicorn and the web app's Node
 server would at 5. It gzips JSON answers of 1 KiB or more, except pgAdmin's
-pages, and buffers API answers in memory. The event streams (`/api/v1/agent/changes`,
-`/api/v1/agent/jobs/<job>/trajectory/stream`,
-`/api/v1/agent/jobs/<job>/terminals/open`,
-`/api/v1/agent/jobs/<job>/terminals/<terminal>/stream` and
-`/api/v1/agent/subscription-logins/<runtime>/sign-in/<session>/stream`), the
+pages, and buffers API answers in memory. The event streams (`/api/v1/changes`,
+`/api/v1/jobs/<job>/trajectory/stream`,
+`/api/v1/jobs/<job>/terminals/open`,
+`/api/v1/jobs/<job>/terminals/<terminal>/stream` and
+`/api/v1/subscription-logins/<runtime>/sign-in/<session>/stream`), the
 workspace archive and the database backup
-(`/api/admin/agent/database-backup`) pass through unbuffered and uncompressed, because buffering and
+(`/api/v1/admin/database-backup`) pass through unbuffered and uncompressed, because buffering and
 compression can hold a stream's events back. A proxy that takes the edge's place
 must treat those paths the same way. Every event stream also sends
 `X-Accel-Buffering: no`, which nginx obeys on any path.
@@ -463,10 +463,10 @@ Four routes take a larger body than the others:
 
 | Path under `/api` | Request | Limit |
 |---|---|---|
-| `/v1/agent/uploads` | A user attaches a file of up to 5 MiB | 8 MiB |
-| `/v1/agent/profile` | A user saves a profile picture of up to 2 MiB | 3 MiB |
-| `/v1/agent/jobs/<job>/files` | An API client saves a file of up to 2 MiB of text | 13 MiB |
-| `/admin/agent/compute-deployment-profiles` | An administrator enters a server setup by hand, release bundle included | 16 MiB |
+| `/v1/uploads` | A user attaches a file of up to 5 MiB | 8 MiB |
+| `/v1/profile` | A user saves a profile picture of up to 2 MiB | 3 MiB |
+| `/v1/jobs/<job>/files` | An API client saves a file of up to 2 MiB of text | 13 MiB |
+| `/v1/admin/compute-deployment-profiles` | An administrator enters a server setup by hand, release bundle included | 16 MiB |
 
 The limit is on the request as JSON, where a character of text can take six bytes
 and a file or picture is base64, a third larger.
@@ -493,7 +493,7 @@ paths only, and only behind the same check. Like the edge, it should read a body
 whole before it passes it on, so that a slow sender does not hold one of the two
 places. It must answer `404` to requests from outside for the two addresses the
 check uses, as the edge does: `/v1/session/file-save-access`, which also covers
-attachments and pictures, and `/admin/agent/compute-deployment-profiles/access`
+attachments and pictures, and `/v1/admin/compute-deployment-profiles/access`
 under `/api`.
 
 The web app's server refuses a request with more than 256 cookies (`431`; Chrome
@@ -679,7 +679,7 @@ shows only reviewed metadata columns, never stored credentials, raw user content
 or opaque configuration documents. Queries are read-only, parameterized, bounded
 and time-limited, each checks current `agent.admin`, and outcomes appear under
 **Audit log → Database** without filter values or returned data. The API is
-`GET /admin/agent/database/tables` and `POST /admin/agent/database/query`. For
+`GET /v1/admin/database/tables` and `POST /v1/admin/database/query`. For
 writes and arbitrary SQL, use pgAdmin.
 
 ## Database backup download
@@ -694,8 +694,8 @@ password reaches `pg_dump` in its environment, never on its command line, and
 time in a control-plane process. A dump that fails before it starts answers 503
 and logs `pg_dump`'s error in the control plane; one that fails part way ends the
 download with an error, so the browser does not keep a truncated file. The API is
-`GET /admin/agent/database-backup` (whether it is allowed, and whether the image
-has `pg_dump`) and `POST /admin/agent/database-backup`.
+`GET /v1/admin/database-backup` (whether it is allowed, and whether the image
+has `pg_dump`) and `POST /v1/admin/database-backup`.
 
 A client-key passphrase in the URL (`sslpassword`) could reach `pg_dump` only on
 its command line, so with one the download is refused with 503.
@@ -751,7 +751,7 @@ at least 12 characters, and wait for **Open pgAdmin**. Only a current Agent
 administrator can complete setup, and no account or default password is shipped.
 Setup saves the connection under **Admin → Settings → Security** if
 none is saved. The public URL defaults to the web base URL plus
-`/api/admin/agent/pgadmin/`; for another prefix, set
+`/api/v1/admin/pgadmin/`; for another prefix, set
 `AGENT_PGADMIN_BOOTSTRAP_PUBLIC_URL` before setup. Keep the
 `agent-pgadmin-bootstrap` and `agent-pgadmin` volumes across deployments.
 
@@ -800,7 +800,7 @@ removing the profile keeps the volume.
 ## What a job does
 
 ```text
-POST /v1/agent/jobs             owner queues work
+POST /v1/jobs             owner queues work
   → enrolled host claims        exact shared-live capability attestation
     → runner creates/starts     one retained Docker group and its writable layer
       → native Agent CLI        one live process/session per member chat
@@ -853,12 +853,12 @@ request that also names `base_ref`, `base_sha` or `environment_id` is refused.
 The GitHub relay sends the agent's requests without credentials and records no
 pull request. Everything else (archive, delete, Fork, Side chat, goals, MCP,
 retention, checkpoints, S3 archiving) works as for a repository chat, but no
-project memory is built. `temporary=true` on `GET /v1/agent/jobs`,
+project memory is built. `temporary=true` on `GET /v1/jobs`,
 `/conversations` and `/sessions` lists only these conversations and cannot be
 combined with `repo`. While a configured GitHub App cannot be loaded, creating
 one answers `503`, like any job.
 
-`GET /v1/agent/jobs/{job_id}/workspace/archive` downloads any retained chat's
+`GET /v1/jobs/{job_id}/workspace/archive` downloads any retained chat's
 `/workspace` as a gzipped tar. The host compresses it to disk first, so a
 workspace over `workspace_download_max_mib` (default 1024 MiB, before
 compression) is refused with `413` instead of arriving truncated. The download
@@ -1048,7 +1048,7 @@ containers retained between turns; Fork members share one row. **Running**,
 states, the server, the activity and the order. The search covers titles,
 repositories, owners, hosts and their server names, agent versions and container
 identifiers, and combines with the filters, which the page's address keeps. The
-list is read again every 30 seconds from `GET /admin/agent/sandboxes` (default
+list is read again every 30 seconds from `GET /v1/admin/sandboxes` (default
 `state=running`; `state=all` for every state). The figures above it always count
 the running sandboxes, without those that were removed from the list.
 
@@ -1231,9 +1231,9 @@ container ID, image or generation:
 
 | Route | What it reads |
 |---|---|
-| `GET /v1/agent/usage/containers` | Containers behind chats the owner has not deleted, active first, with limits and the latest sample of a running one. Fresh samples (90 seconds) are summed into current CPU and memory. |
-| `GET /v1/agent/usage/resources?range=` | For `today`, `7d`, `30d` or `all` (`7d` when absent), per UTC day, week or month: running time from the lifecycle events in `agent_sandbox_events`, and measured CPU and memory from `agent_sandbox_usage_days`. |
-| `GET /v1/agent/usage/tokens?range=` | The admin Usage aggregation over the same range, filtered to the owner's runs: reported tokens and turns by bucket and by model (see [Usage](#usage)). |
+| `GET /v1/usage/containers` | Containers behind chats the owner has not deleted, active first, with limits and the latest sample of a running one. Fresh samples (90 seconds) are summed into current CPU and memory. |
+| `GET /v1/usage/resources?range=` | For `today`, `7d`, `30d` or `all` (`7d` when absent), per UTC day, week or month: running time from the lifecycle events in `agent_sandbox_events`, and measured CPU and memory from `agent_sandbox_usage_days`. |
+| `GET /v1/usage/tokens?range=` | The admin Usage aggregation over the same range, filtered to the owner's runs: reported tokens and turns by bucket and by model (see [Usage](#usage)). |
 
 Running time counts the `starting`, `running` and `stopping` states. Each
 accepted sample adds the time since the
@@ -1244,9 +1244,9 @@ It shows no disk usage and no cost.
 
 ## Usage
 
-The owner's Usage page, the admin Usage page (`/admin/agent/usage`), a run's
-usage line in a conversation's Context tab (`/v1/agent/jobs/{id}/usage`), Token
-stats in the same tab (`/v1/agent/jobs/{id}/thread/stats`) and the admin run
+The owner's Usage page, the admin Usage page (`/v1/admin/usage`), a run's
+usage line in a conversation's Context tab (`/v1/jobs/{id}/usage`), Token
+stats in the same tab (`/v1/jobs/{id}/thread/stats`) and the admin run
 detail all show the tokens each turn's agent reported about its own model
 calls. They are not a provider bill, and these pages hold no pricing,
 quota or billing. Several accounts using keys of one provider account share that
@@ -1313,7 +1313,7 @@ conversation starts. Requests of a subagent's own subagents are not counted.
 
 ### The admin Usage page
 
-**Admin → Usage** reads `GET /admin/agent/usage`. Beside the reported tokens it
+**Admin → Usage** reads `GET /v1/admin/usage`. Beside the reported tokens it
 shows:
 
 - **Window.** The last 24 hours, or the last 7, 30 or 90 days, up to now. **Dates…**
@@ -1381,8 +1381,8 @@ turned collection on, and shows the timings and samples below its switch. It
 needs no configuration; the
 [profiling variables](../../ENVIRONMENT.md#sandbox-manager-runtime-and-reporting)
 can override who controls it. The view uses
-`GET /admin/agent/profiling-control`, `POST /admin/agent/profiling-runs` and
-`POST /admin/agent/profiling-runs/<run>/stop`, and the audit log records every
+`GET /v1/admin/profiling-control`, `POST /v1/admin/profiling-runs` and
+`POST /v1/admin/profiling-runs/<run>/stop`, and the audit log records every
 **Turn on** and **Turn off** under `measurements`.
 
 - **Turn on** asks what to measure (**Terminal opening**, **File access**) and
@@ -1448,9 +1448,9 @@ Three admin routes read them:
 
 | Route | Answer |
 |---|---|
-| `GET /admin/agent/startups/summary` | The startups of a period: how many there were and how each ended, and the median, 95th percentile, shortest and longest of those that are done, together and by agent, agent version, execution profile and path. Then each stage, with the part that ran it |
-| `GET /admin/agent/startups` | The startups themselves, newest first. With `job_id`, `thread_id` or `attempt_id` and no `since`, those from any time |
-| `GET /admin/agent/runs/{job_id}/attempts/{attempt_id}/trajectory?kind=stage` | One startup with its stages |
+| `GET /v1/admin/startups/summary` | The startups of a period: how many there were and how each ended, and the median, 95th percentile, shortest and longest of those that are done, together and by agent, agent version, execution profile and path. Then each stage, with the part that ran it |
+| `GET /v1/admin/startups` | The startups themselves, newest first. With `job_id`, `thread_id` or `attempt_id` and no `since`, those from any time |
+| `GET /v1/admin/runs/{job_id}/attempts/{attempt_id}/trajectory?kind=stage` | One startup with its stages |
 
 A startup that was still open when its attempt ended is `lost`. An attempt whose
 process never started has no stages, and is counted as `never_started`. A
@@ -1468,7 +1468,7 @@ query returns prompt text, tool arguments and tool output with no audit record,
 no size bound and no column allowlist. If an investigation needs raw events,
 build an audited route.
 
-**The audit trail.** _Admin → Audit log_ (`GET /admin/agent/audit-log`) shows who
+**The audit trail.** _Admin → Audit log_ (`GET /v1/admin/audit-log`) shows who
 did what, to whom, with what result, newest first, paged by `before` (the oldest
 `id` of the previous page). Each action is declared once in
 `cloud_agent/domain/audit.py`, with a `category` (`accounts`, `settings`,
@@ -1551,15 +1551,15 @@ Reads and connection checks are not recorded.
 Owners and admins manage their teams from **Settings → Teams**. Platform
 administrators see every team, read-only, under **Admin → Users → Teams**:
 
-- The list (`GET /admin/agent/teams`) shows teams newest first, with the owner,
+- The list (`GET /v1/admin/teams`) shows teams newest first, with the owner,
   active members, admins and pending join requests. `state` is `active`
   (default), `deleted` or `all`; `q` matches part of a team name, a team id, or
   the user id of anyone who has been a member. It pages with `before` (the
   response's `next_before`).
-- A team's page (`GET /admin/agent/teams/{team_id}`) lists the active members,
+- A team's page (`GET /v1/admin/teams/{team_id}`) lists the active members,
   the 50 most recent departures (`departed_member_count` counts them all), the
   50 oldest open join requests (`pending_request_count`) and the invitation link
-  counts. `GET /admin/agent/teams/{team_id}/audit-events` pages the team's audit
+  counts. `GET /v1/admin/teams/{team_id}/audit-events` pages the team's audit
   history with `before`.
 
 Only a team's owner can appoint or remove its admins, transfer it or delete it.
@@ -1603,7 +1603,7 @@ its users' requests from a server of its own must pass both headers on, without
 going through Cloudflare again, or everyone gets the weather of that server. The estimate can be
 another city's, for example on a VPN or a mobile network.
 
-**What is sent.** `GET /v1/agent/weather` rounds the place to 0.1 degree, about
+**What is sent.** `GET /v1/weather` rounds the place to 0.1 degree, about
 11 km, and asks Open-Meteo for the weather there. Open-Meteo sees the rounded
 place and the control plane's address, and nothing about the user: no address,
 account or cookie. Its terms say that its web server logs can hold coordinates
@@ -1633,7 +1633,7 @@ commercial deployment must turn it off.
 
 **Turning it off.** It is on by default. Turn off **Local weather**
 under **Admin → Settings → General → Mascot**. The control plane then
-calls Open-Meteo for nobody, and `weather_enabled` in `GET /v1/agent/config` is
+calls Open-Meteo for nobody, and `weather_enabled` in `GET /v1/config` is
 false, so the web app does not show it.
 
 Source: [`weather.py`](../../apps/backend/cloud_agent/application/weather.py).
@@ -1781,10 +1781,9 @@ group bridge.
 **Keep the tool relay off the public main API.** The public edge forwards
 `/api/*` to port 8000, where no tool route is mounted, so a leaked MCP credential
 cannot be replayed there. Connection management, OAuth callbacks and a
-conversation's server selection also use the `/v1/agent/mcp` prefix and must stay on 8000, so do not block the
-whole prefix at the edge. Point the sandbox MCP tunnel at 8001.
+conversation's server selection are under `/v1/mcp/` on port 8000, which owners reach through the edge. Point the sandbox MCP tunnel at 8001.
 
-Users add connections through `/v1/agent/mcp`: a remote URL, an imported
+Users add connections through `/v1/mcp/connections`: a remote URL, an imported
 `mcpServers` snippet, or a stdio launch specification. `agent_mcp_connections`
 stores the configuration and the credential, encrypted with
 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under an MCP-specific domain, and
@@ -1817,7 +1816,7 @@ exception is `roots` in the stateless revision (2026-07-28), where a server asks
 in its reply to a request. It gets an empty list.
 
 Discovery runs when a connection is tested
-(`POST /v1/agent/mcp/connections/{connection_id}/test`, which the
+(`POST /v1/mcp/connections/{connection_id}/test`, which the
 **Plugins & MCPs** page calls), and it is bounded, because the relay reloads the
 stored snapshot with every message it routes to that server. An account has one
 test running at a time and the service four; one more is answered `429` with
@@ -1844,7 +1843,7 @@ one account may use 16 at once. One more lookup fails as a name that could not b
 looked up right now.
 
 Browser sign-ins are bounded as well. An account starts two at a time
-(`POST /v1/agent/mcp/connections/{connection_id}/authorize`) and the service 32;
+(`POST /v1/mcp/connections/{connection_id}/authorize`) and the service 32;
 one more gets the same `429`. In a sign-in and in the renewal of a token, the
 platform reads at most 256 KiB of each answer, which is room for about 5,000
 scopes written as addresses. A longer one fails the sign-in or the renewal with a
@@ -2059,9 +2058,9 @@ CDP WebSocket URL for Playwright (`connectOverCDP`, Playwright MCP
 - **Screenshots** go to `/workspace/.cloud-agent-artifacts`
   (`CLOUD_AGENT_ARTIFACTS_DIR`), which is listed in `.git/info/exclude`. A turn
   shows the images written there
-  (`GET /v1/agent/jobs/{job_id}/artifacts/images`, up to 200), and
-  `GET /v1/agent/jobs/{job_id}/files/image` opens PNG, JPEG, GIF and WebP files
-  of up to 10 MiB. `GET /v1/agent/jobs/{job_id}/files/download` answers any
+  (`GET /v1/jobs/{job_id}/artifacts/images`, up to 200), and
+  `GET /v1/jobs/{job_id}/files/image` opens PNG, JPEG, GIF and WebP files
+  of up to 10 MiB. `GET /v1/jobs/{job_id}/files/download` answers any
   workspace file of up to 10 MiB as an attachment.
 
 To check a host, run `cloud-agent-browser status` and `cloud-agent-browser self-test`
@@ -2303,7 +2302,7 @@ reverse-forward settings.
 
 ```bash
 # Admin API; the response shows the single-use token once.
-POST /admin/agent/runner-hosts/enroll-token
+POST /v1/admin/runner-hosts/enroll-token
 ```
 
 Put it in `AGENT_ENROLL_TOKEN` for the first start. Registration replaces it with
@@ -2923,7 +2922,7 @@ session and CLI process, and members run turns concurrently.
 #### Execution slots
 
 Set a host's concurrency on its server's **Settings** tab (**Turns at once**), or
-with `PUT /admin/agent/runner-hosts/<host>/slots` and `{"slots": N}`. An empty
+with `PUT /v1/admin/runner-hosts/<host>/slots` and `{"slots": N}`. An empty
 field, or `null`, returns it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a side chat
 runs beside its parent) to 128. The limit is how many turns the host runs at
 once; the rest wait in the queue. A sandbox gets 2 cores and 4 GiB by default, so
@@ -3017,9 +3016,9 @@ server's **History** shows:
   resource the request created.
 
 Once the provider confirms the machine is gone, stopped operations no longer
-hold the server. The API is `DELETE /admin/agent/servers/<allocation_id>` with
+hold the server. The API is `DELETE /v1/admin/servers/<allocation_id>` with
 `{"expected_revision": N}` (refresh after a revision conflict), or
-`DELETE /admin/agent/runner-hosts/<host>` for a host without an allocation. Stop
+`DELETE /v1/admin/runner-hosts/<host>` for a host without an allocation. Stop
 an unmanaged host agent first; removal does not touch its machine or files.
 
 A server that has ended is removed on its own once its provider confirms the
@@ -3080,12 +3079,12 @@ over the global one, and otherwise the built-in default applies. `ENVIRONMENT.md
 §_Sandbox settings from the admin pages_ lists the keys, the precedence and the
 initial variables; once imported, `.env` edits have no effect.
 
-The API for every server is `GET` and `PUT` `/admin/agent/configuration`, with the
+The API for every server is `GET` and `PUT` `/v1/admin/configuration`, with the
 document `servers`. A save names the keys that it changes, where `null` clears one,
 and the revision that was read:
 
 ```sh
-api=https://agent.example.org/api/admin/agent/configuration
+api=https://agent.example.org/api/v1/admin/configuration
 auth="Authorization: Bearer $ADMIN_TOKEN"
 revision=$(curl -fsS -H "$auth" "$api" | jq .documents.servers.revision)
 curl -fsS -X PUT -H "$auth" -H "Content-Type: application/json" "$api" -d '{
@@ -3096,7 +3095,7 @@ curl -fsS -X PUT -H "$auth" -H "Content-Type: application/json" "$api" -d '{
 A key that somebody else changed since that revision is answered with 409, and
 nothing is saved. One server's own values are saved in the same way, with the document
 `server` and the server's name as `host`. Its revision is `settings_revision` in
-`GET /admin/agent/runner-hosts`, and `null` returns a key to the value for every server.
+`GET /v1/admin/runner-hosts`, and `null` returns a key to the value for every server.
 
 Settings travel in the heartbeat answer. Until every online server uses the saved
 values, the page says how many do. Nothing running is cut short: a turn keeps its time limit,
@@ -3168,7 +3167,7 @@ optional, and uploads use SSE-S3 unless a KMS key is set. The secret is
 write-only and encrypted at rest; only the control plane uses it, and it never
 reaches a host, a container or the audit row. Updates carry the revision last
 read, so two administrators cannot overwrite each other. The API is admin-only
-`GET` and `PUT` `/admin/agent/configuration`. Do not put the policy
+`GET` and `PUT` `/v1/admin/configuration`. Do not put the policy
 or an access key in `.env`. To inspect the policy and its rollout in Postgres:
 
 ```sql
@@ -3695,8 +3694,8 @@ A turn that a server has taken shows that it is starting, that its sandbox is
 being restored, or that its user has to sign in to the agent first. Two causes
 are not known to the page, which then shows only "Waiting": the limit on restores
 at once, and a server that ran short of storage after its last heartbeat. The
-answer is `wait` in `GET /v1/admin/agent/runs/<job>`, and in
-`GET /v1/admin/agent/conversations/<thread>` for the newest turn.
+answer is `wait` in `GET /v1/admin/runs/<job>`, and in
+`GET /v1/admin/conversations/<thread>` for the newest turn.
 
 #### Running turns per user
 
@@ -3925,7 +3924,7 @@ its sandbox manager has answered. In such a pool, a host you update yourself fai
 is draining, does not advertise `shared-sandbox-v1`, or is offline and sent a heartbeat in the last
 24 hours: its own activation may have failed. Bring it back, or [remove it](#removing-a-server) if
 it is gone. Its records cannot be deleted while it holds sandboxes: revoke it then with `POST
-/admin/agent/runner-hosts/<host>/remove?force=true&reason=gone` once it has been silent for 10
+/v1/admin/runner-hosts/<host>/remove?force=true&reason=gone` once it has been silent for 10
 minutes, after which it no longer counts here ([what happens to its
 sandboxes](#restoring-a-removed-hosts-sandboxes)). The deployment log names the hosts that were let
 through and those that were not checked: hosts that have been silent for longer, removed hosts, and
@@ -4976,7 +4975,7 @@ accepted risks.
   stream, or an answer larger than a check reads) says nothing about its API,
   yet keeps the model from the agents that need it. **Re-check** on the
   model's row in **Settings → Models**
-  (`POST /v1/agent/model-connections/{id}/recheck` with `{"model": ...}`)
+  (`POST /v1/model-connections/{id}/recheck` with `{"model": ...}`)
   verifies that one saved model again at the saved Base URL with the saved
   key, for one of the owner's hourly checks. An API whose check still cannot
   finish keeps the result it had; any other result replaces it. A refused
@@ -5011,7 +5010,7 @@ accepted risks.
   `https://host/v1` and `https://host/anthropic/v1` all reach `…/v1/messages`,
   with `x-api-key` and `anthropic-version: 2023-06-01`.
 - **Model ID suggestions.** The forms can list the provider's models through
-  `POST /v1/agent/model-connections/discover-models`, with the entered key or a
+  `POST /v1/model-connections/discover-models`, with the entered key or a
   saved one (only at the Base URL it was saved with; otherwise
   `422 model_connection_key_required`). It spends one hourly check and writes
   nothing.
@@ -5162,7 +5161,7 @@ connection with that provider's Base URL. The flow follows OpenRouter's PKCE
 key flow
 ([design](../agents/specs/2026-11-28-model-provider-sign-in.md)).
 
-1. The browser asks `POST /v1/agent/model-sign-in`. The control plane stores a
+1. The browser asks `POST /v1/model-sign-in`. The control plane stores a
    single-use state for the owner, with a PKCE verifier only it holds
    (encrypted, ten minutes), and answers the provider's authorization page with
    `callback_url`, `code_challenge` and `code_challenge_method=S256` added. The
@@ -5171,7 +5170,7 @@ key flow
    provider sends the browser back to the callback with a one-time `code`
    added, or with `error` if the owner declined.
 3. The callback page sends the code and the state to
-   `POST /v1/agent/model-sign-in/finish`. The control plane consumes the
+   `POST /v1/model-sign-in/finish`. The control plane consumes the
    state for that owner and re-checks the setting and the owner's connections.
    It reserves the hourly checks for the configured models; models already on
    another of the owner's connections are skipped. Only then does it exchange
@@ -5284,7 +5283,7 @@ composer's set-up notice and **Settings → Models** then show **Set up
 models**. The button and its text do not name the provider. The connection it
 saves is named after the provider, as a sign-in's is.
 
-1. The browser asks `POST /v1/agent/model-sign-in/account`. The control plane
+1. The browser asks `POST /v1/model-sign-in/account`. The control plane
    takes the owner's setup claim, so a second setup by the same owner in the
    meantime gets 409 `model_sign_in_in_progress`. It re-checks the owner's
    connections and reserves the hourly checks, as a sign-in does before its
@@ -5425,7 +5424,7 @@ agent (Codex, Grok Build or Muse Code) and the owner has not signed in yet, and
 in each task's sandbox memory). For kept-login agents, clicking **Sign in** in
 the Model menu, the composer hint line, or **Settings → Models → Your
 subscriptions** starts a disposable sandbox container on an online host under
-the same network guard (`POST /v1/agent/subscription-logins/{runtime}/sign-in`)
+the same network guard (`POST /v1/subscription-logins/{runtime}/sign-in`)
 running the unmodified official CLI, guides the owner through the vendor device
 code, encrypts and stores the resulting login file, and immediately destroys
 the disposable container. For per-task agents (and whenever an owner sends
@@ -5578,7 +5577,7 @@ it, and Meta's written permission comes first.
 1. The owner signs in from a chat's **Terminal** tab, which says that this
    service keeps the sign-in for their other chats. As soon as the login
    command succeeds, the web app asks the control plane to keep it
-   (`POST /v1/agent/jobs/{job_id}/kept-sign-in`), and the control plane asks
+   (`POST /v1/jobs/{job_id}/kept-sign-in`), and the control plane asks
    the chat's sandbox manager for it: the host reads the login file as the
    chat's member, only while the chat's marker says it is a new sign-in:
    Codex's and Grok Build's `auth.json`, or Muse Code's `muse/auth.json`, in
@@ -5795,7 +5794,7 @@ connection's models under **Included · *name***, by their IDs. Under
 description of at most 60 characters, such as *Fast* or *Strongest*, and switch
 **Recommended** on in the table for the ones to suggest: owners see the
 description under the model and a **Recommended** tag beside it. Each save
-(`PUT /admin/agent/operator-model-connections/{id}/model-notes`) replaces every
+(`PUT /v1/admin/operator-model-connections/{id}/model-notes`) replaces every
 note of the connection at once, calls no provider, and is audited as a change
 to the connection. A model the listing stops offering loses its note.
 
@@ -5803,7 +5802,7 @@ Under the description, every owner also reads the context size and the input and
 output prices the provider lists for the model. Hovering over the group's heading
 says that the deployment pays and that the figures are the provider's listed
 values. An agent may use a smaller window: Claude Code uses at most 200k on a
-model connection. `GET /v1/agent/config` carries them as
+model connection. `GET /v1/config` carries them as
 `model_context_lengths` and `model_prices`; the cache prices and the Base URL stay on the admin page. A part
 the listing does not give is left out, and a model with no description and
 nothing listed is shown by its ID alone.

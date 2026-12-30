@@ -45,7 +45,7 @@ async def test_a_read_for_editing_reaches_the_host_with_a_saves_bound(monkeypatc
         monkeypatch.setattr(chat_workspace, "chat_workspace_id", lambda _job: "athr_source")
         job_id = await _create_job(owner)
         _attach_shared_workspace(store, job_id)
-        url = f"/v1/agent/jobs/{job_id}/files"
+        url = f"/v1/jobs/{job_id}/files"
         answers = [
             await owner.get(url, params={"path": "a.txt", **more})
             for more in ({}, {"editing": "true"})

@@ -81,7 +81,7 @@ def _refusing_app() -> FastAPI:
         raise Refused("conflict", "fork_in_progress", "Wait.", retry_after_seconds=2)
 
     plain.add_api_route("/plain", refuse, methods=["POST"])
-    plain.add_api_route("/admin/plain", refuse, methods=["POST"])
+    plain.add_api_route("/v1/admin/plain", refuse, methods=["POST"])
     sensitive.add_api_route("/sensitive", refuse, methods=["POST"])
     app.include_router(plain)
     app.include_router(sensitive)
@@ -91,7 +91,7 @@ def _refusing_app() -> FastAPI:
 
 
 @pytest.mark.parametrize(
-    ("path", "no_store"), [("/plain", False), ("/admin/plain", True), ("/sensitive", True)]
+    ("path", "no_store"), [("/plain", False), ("/v1/admin/plain", True), ("/sensitive", True)]
 )
 async def test_a_route_answers_a_refusal_with_its_own_cache_policy(path, no_store) -> None:
     transport = ASGITransport(app=_refusing_app())

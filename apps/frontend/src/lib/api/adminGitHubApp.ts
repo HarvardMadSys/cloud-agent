@@ -1,7 +1,7 @@
 import type { ApiSchemas } from './generated';
 import { jsonRequest, requestJson } from './request';
 
-const MANIFEST = '/admin/agent/source-control/github-app/manifest';
+const MANIFEST = '/v1/admin/source-control/github-app/manifest';
 
 const GITHUB_WEB = 'https://github.com';
 

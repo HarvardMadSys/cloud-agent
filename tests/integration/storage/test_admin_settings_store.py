@@ -175,8 +175,8 @@ async def test_empty_deployment_starts_with_generated_keys_and_recovery_setup_re
             app.router.lifespan_context(app),
             client_class(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
         ):
-            assert (await client.get("/admin/agent/settings")).status_code == 401
-            initial = await client.get("/admin/agent/settings", headers=recovery)
+            assert (await client.get("/v1/admin/settings")).status_code == 401
+            initial = await client.get("/v1/admin/settings", headers=recovery)
             assert initial.status_code == 200
             assert initial.json()["setup"]["required"] is True
             # The first settings row generated the service keys the
@@ -185,7 +185,7 @@ async def test_empty_deployment_starts_with_generated_keys_and_recovery_setup_re
             assert initial.json()["secret_configured"]["compute_encryption_key"] is True
             assert settings.setting_env("AGENT_CONTROL_TOKEN_SECRET") != signing_key
             saved = await client.put(
-                "/admin/agent/settings",
+                "/v1/admin/settings",
                 headers=recovery,
                 json={"settings": {"control_signing_secret": signing_key}},
             )

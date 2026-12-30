@@ -69,7 +69,7 @@ def _client(store: FakeStorage) -> AsyncClient:
 
 
 async def _open(client: AsyncClient, job_id: str, body: dict[str, Any] | None = None) -> Response:
-    return await client.post(f"/v1/agent/jobs/{job_id}/terminals/open", json=body or _SIZE)
+    return await client.post(f"/v1/jobs/{job_id}/terminals/open", json=body or _SIZE)
 
 
 async def test_open_answers_the_create_body_and_then_the_terminals_own_stream(
@@ -81,7 +81,7 @@ async def test_open_answers_the_create_body_and_then_the_terminals_own_stream(
     async with _client(store) as client:
         job_id = await _create_job(client)
         workspace_id = _attach_shared_workspace(store, job_id)
-        created = await client.post(f"/v1/agent/jobs/{job_id}/terminals", json=_SIZE)
+        created = await client.post(f"/v1/jobs/{job_id}/terminals", json=_SIZE)
         assert created.status_code == 200
         sandbox_manager.calls.clear()
         fenced = len(store.workspace_start_fences)
@@ -132,7 +132,7 @@ async def test_a_failed_create_is_the_error_a_create_answers_and_nothing_streams
         job_id = await _create_job(client)
         workspace_id = _attach_shared_workspace(store, job_id)
         opened = await _open(client, job_id)
-        created = await client.post(f"/v1/agent/jobs/{job_id}/terminals", json=_SIZE)
+        created = await client.post(f"/v1/jobs/{job_id}/terminals", json=_SIZE)
 
     assert opened.status_code == created.status_code
     assert opened.status_code >= 400
@@ -178,8 +178,8 @@ async def test_a_failed_attach_is_the_error_an_attach_answers_and_the_terminal_s
         job_id = await _create_job(client)
         workspace_id = _attach_shared_workspace(store, job_id)
         opened = await _open(client, job_id)
-        attached = await client.get(f"/v1/agent/jobs/{job_id}/terminals/term_1/stream")
-        listed = await client.get(f"/v1/agent/jobs/{job_id}/terminals")
+        attached = await client.get(f"/v1/jobs/{job_id}/terminals/term_1/stream")
+        listed = await client.get(f"/v1/jobs/{job_id}/terminals")
 
     assert opened.status_code == attached.status_code == 503
     assert opened.headers["content-type"] == "application/json"
@@ -263,8 +263,8 @@ async def test_opening_refuses_what_a_create_and_an_attach_refuse(
         _attach_shared_workspace(store, job_id)
         await refuse(store, job_id, monkeypatch)
         opened = await _open(client, job_id)
-        created = await client.post(f"/v1/agent/jobs/{job_id}/terminals", json=_SIZE)
-        attached = await client.get(f"/v1/agent/jobs/{job_id}/terminals/term_1/stream")
+        created = await client.post(f"/v1/jobs/{job_id}/terminals", json=_SIZE)
+        attached = await client.get(f"/v1/jobs/{job_id}/terminals/term_1/stream")
 
     assert opened.status_code == status
     assert opened.headers["content-type"] == "application/json"
@@ -289,7 +289,7 @@ async def test_opening_waits_for_a_ready_workspace_as_a_create_does(
         _attach_shared_workspace(store, job_id)
         store.thread_workspace_readiness[store.jobs[job_id]["thread_id"]] = False
         opened = await _open(client, job_id)
-        created = await client.post(f"/v1/agent/jobs/{job_id}/terminals", json=_SIZE)
+        created = await client.post(f"/v1/jobs/{job_id}/terminals", json=_SIZE)
 
     assert opened.status_code == 409
     assert opened.json()["detail"]["error"]["type"] == "workspace_not_ready"
@@ -314,7 +314,7 @@ async def test_opening_bounds_a_terminal_as_a_create_does(store: FakeStorage, mo
         job_id = await _create_job(client)
         _attach_shared_workspace(store, job_id)
         opened = await _open(client, job_id, body)
-        created = await client.post(f"/v1/agent/jobs/{job_id}/terminals", json=body)
+        created = await client.post(f"/v1/jobs/{job_id}/terminals", json=body)
 
     assert opened.status_code == created.status_code == 422
     assert sandbox_manager.calls == []
@@ -331,7 +331,7 @@ async def test_a_sign_in_terminal_is_refused_as_a_create_refuses_it(
         job_id = await _create_job(client)
         _attach_shared_workspace(store, job_id)
         opened = await _open(client, job_id, body)
-        created = await client.post(f"/v1/agent/jobs/{job_id}/terminals", json=body)
+        created = await client.post(f"/v1/jobs/{job_id}/terminals", json=body)
 
     assert opened.status_code == 409
     assert opened.json()["detail"]["error"]["type"] == "subscription_unavailable"

@@ -144,7 +144,7 @@ test('the /model command opens the sheet at the models', async ({ page, request 
 
 /** A run that waits for the owner's answer to one question. */
 async function ask(page: Page, options: number) {
-  await page.route('**/v1/agent/threads/*/questions', (route) =>
+  await page.route('**/v1/threads/*/questions', (route) =>
     route.fulfill({
       json: {
         job_id: 'source',

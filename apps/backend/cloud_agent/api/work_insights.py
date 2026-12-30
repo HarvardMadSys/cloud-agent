@@ -15,7 +15,7 @@ from cloud_agent.insights.work_insights import ACTIVITY_LIMIT, WorkInsights
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
-router = APIRouter(prefix="/v1/agent/insights", tags=["insights"])
+router = APIRouter(prefix="/v1/insights", tags=["insights"])
 
 
 @router.get("", response_model=WorkInsights)

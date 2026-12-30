@@ -23,7 +23,7 @@ from cloud_agent.domain.configuration import Edit
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_URL = "/admin/agent/configuration/history"
+_URL = "/v1/admin/configuration/history"
 _NAME, _LIMIT = "site.app_name", "accounts.signup_per_hour"
 _DEFAULT = settings.SETTINGS_BY_KEY[_NAME].default
 _SECRET_GONE = "A secret is not recorded. Enter it again."
@@ -56,7 +56,7 @@ async def _trail(host_pool_db, host_pool_store, hosts, monkeypatch):
     ) as client:
 
         async def in_audit_log(**query: Any) -> dict[str, Any]:
-            answer = await client.get("/admin/agent/audit-log", params=query)
+            answer = await client.get("/v1/admin/audit-log", params=query)
             assert answer.status_code == 200, answer.text
             return answer.json()
 

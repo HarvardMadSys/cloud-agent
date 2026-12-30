@@ -11,7 +11,7 @@ let answered = 0;
  */
 export async function readAppearance(): Promise<PublicAppearance | null> {
   const mine = (sent += 1);
-  const appearance = parseSavedAppearance(await getJson<unknown>('/v1/agent/site-config'));
+  const appearance = parseSavedAppearance(await getJson<unknown>('/v1/site-config'));
   if (!appearance || mine < answered) return null;
   answered = mine;
   return appearance;

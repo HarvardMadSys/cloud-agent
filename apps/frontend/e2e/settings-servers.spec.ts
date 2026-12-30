@@ -89,7 +89,7 @@ test('the settings are there at once when they are gone back to after a save', a
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   await expect(bar).toBeHidden();
   // From now on it does not answer.
-  await page.route('**/api/admin/agent/compute-automatic-setup', () => undefined);
+  await page.route('**/api/v1/admin/compute-automatic-setup', () => undefined);
   await subjects(page).getByRole('link', { name: 'Servers' }).click();
   await expect(lease(page)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Manage Server setup' })).toBeVisible();

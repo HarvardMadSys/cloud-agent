@@ -54,7 +54,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = admin_router("/admin/agent/configuration")
+router = admin_router("/v1/admin/configuration")
 
 _SITE_FILES = "Set by this deployment's site files. Change it there."
 

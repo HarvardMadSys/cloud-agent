@@ -179,14 +179,14 @@ settings chip then names the plan with the way back
 ([Bring your own subscription](operations.md#bring-your-own-subscription)).
 Beside the plan's label, a short state says whether the owner is signed in
 before the task starts: **Signed in** where the deployment keeps the sign-in to
-that agent (`GET /v1/agent/subscription-logins`, read once per config), an
+that agent (`GET /v1/subscription-logins`, read once per config), an
 interactive **Sign in** action where the deployment keeps sign-ins for that
 agent (Codex, Grok Build or Muse Code) and the owner has not signed in yet, and
 **Per-task sign-in** for agents whose vendor terms forbid keeping credentials
 across tasks (Claude Code and Antigravity). Clicking **Sign in** (from the Model
 menu, the composer hint line, or **Settings → Models → Your subscriptions**)
 opens a guided sign-in dialog backed by a disposable host sandbox running the
-unmodified CLI (`POST /v1/agent/subscription-logins/{runtime}/sign-in`),
+unmodified CLI (`POST /v1/subscription-logins/{runtime}/sign-in`),
 extracting the vendor verification link and one-time code while keeping raw
 terminal output available in a collapsible drawer. For per-task agents, the
 sign-in still runs inside the task's own sandbox once the first turn creates it,
@@ -243,13 +243,13 @@ the next **Add** takes focus, and once the last is added the list goes and
 focus returns to the models. The Models page opens the connections section for that address, and once the
 offers are read scrolls to the first card's offered models with a new one,
 unless the owner has scrolled, pressed a key or clicked since. The
-composer asks for the offers (`GET /v1/agent/model-connections/kept-models`)
-only while `/v1/agent/config` says `kept_models`, and not while
+composer asks for the offers (`GET /v1/model-connections/kept-models`)
+only while `/v1/config` says `kept_models`, and not while
 the owner runs on their own subscription. **Add** sends `{model}` to
-`POST /v1/agent/model-connections/{id}/models`, which verifies that model with
+`POST /v1/model-connections/{id}/models`, which verifies that model with
 the saved key and adds it as an edit would.
 
-The Models page asks for `/v1/agent/config`, the owner's connections and the
+The Models page asks for `/v1/config`, the owner's connections and the
 offers at the same time; none of the three waits for another. Once the
 connections are read, it asks for the offers again only while one of the
 enabled ones is `relayed`, which every answer about a connection carries, so a
@@ -340,7 +340,7 @@ One on a provided model is added to the owner's use of that model. Each owner
 may start 30 prompt improvements an hour and run one at a time, counted per
 control-plane process.
 
-`POST /v1/agent/prompts/rewrite` takes
+`POST /v1/prompts/rewrite` takes
 `{prompt, model, model_connection_id, clarify, answers}` and answers
 `{kind: "questions", questions}` or `{kind: "prompt", prompt}`. The draft is
 at most 32,000 characters, with at most four answers.

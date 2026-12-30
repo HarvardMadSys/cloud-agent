@@ -21,7 +21,7 @@ async function account(page: Page, { newcomer }: { newcomer: boolean }) {
     companion_data_url: picture(server.companion),
   });
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
-  await page.route('**/api/v1/agent/profile', (route) =>
+  await page.route('**/api/v1/profile', (route) =>
     route.fulfill({
       json: {
         ...answer(),
@@ -33,18 +33,18 @@ async function account(page: Page, { newcomer }: { newcomer: boolean }) {
       },
     }),
   );
-  await page.route('**/api/v1/agent/profile/companions', (route) =>
+  await page.route('**/api/v1/profile/companions', (route) =>
     route.fulfill({
       json: { companions: NAMES.map((name) => ({ companion: name, data_url: picture(name) })) },
     }),
   );
-  await page.route('**/api/v1/agent/profile/companion', (route) => {
+  await page.route('**/api/v1/profile/companion', (route) => {
     if (server.fail) return route.fulfill({ status: 503, json: { detail: 'Try again.' } });
     server.companion = route.request().postDataJSON().companion;
     server.chosen = true;
     return route.fulfill({ json: answer() });
   });
-  await page.route('**/api/v1/agent/insights', (route) =>
+  await page.route('**/api/v1/insights', (route) =>
     route.fulfill({
       json: {
         suggestions: [],
@@ -57,7 +57,7 @@ async function account(page: Page, { newcomer }: { newcomer: boolean }) {
     }),
   );
   if (newcomer) {
-    await page.route('**/api/v1/agent/conversations?*', (route) =>
+    await page.route('**/api/v1/conversations?*', (route) =>
       route.fulfill({ json: { conversations: [], next_cursor: null } }),
     );
   }

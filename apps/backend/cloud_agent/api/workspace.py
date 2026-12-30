@@ -151,7 +151,7 @@ if TYPE_CHECKING:
     from cloud_agent_shared.contract.call import Call
 
 
-router = APIRouter(prefix="/v1/agent", dependencies=[Depends(never_cached)])
+router = APIRouter(prefix="/v1", dependencies=[Depends(never_cached)])
 
 _TERMINAL_ID_PATTERN = r"^term_[A-Za-z0-9_-]{1,80}$"
 

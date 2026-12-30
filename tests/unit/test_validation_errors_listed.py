@@ -49,7 +49,7 @@ LONG = "K" * 100_000
 ROUTES: dict[str, tuple[str, str, dict[str, str], dict[str, Any]]] = {
     "owner": (
         "POST",
-        "/v1/agent/skills",
+        "/v1/skills",
         {},
         {"name": "review", "description": "Review.", "instructions": "Read it."},
     ),
@@ -59,10 +59,10 @@ ROUTES: dict[str, tuple[str, str, dict[str, str], dict[str, Any]]] = {
         {},
         {"identifier": "person@example.edu", "password": "Correct1Horse"},
     ),
-    "environment": ("POST", "/v1/agent/environments", {}, {"name": "env", "revision": 0}),
+    "environment": ("POST", "/v1/environments", {}, {"name": "env", "revision": 0}),
     "administrator": (
         "PUT",
-        "/admin/agent/settings",
+        "/v1/admin/settings",
         {"Authorization": f"Bearer {ADMIN_TOKEN}"},
         {"settings": {}},
     ),
@@ -162,7 +162,7 @@ def test_errors_nested_in_a_body_are_listed_in_the_order_validation_found_them(
     }
 
     response = client.post(
-        "/v1/agent/environments",
+        "/v1/environments",
         content=json.dumps(body).encode(),
         headers=JSON,
     )
@@ -181,7 +181,7 @@ def test_a_refused_value_is_not_repeated_however_large(client: TestClient) -> No
     # holds the rest: one more is refused whole, before validation.
     body = {"unknown": dict.fromkeys(_unknown(MAX_PERSON_BODY_ENTRIES - 1), 0)}
 
-    response = client.post("/v1/agent/skills", content=json.dumps(body).encode(), headers=JSON)
+    response = client.post("/v1/skills", content=json.dumps(body).encode(), headers=JSON)
 
     assert response.status_code == 422, response.text
     assert response.json()["detail"] == [
@@ -209,7 +209,7 @@ def test_a_long_key_is_cut_in_every_location_that_names_it(client: TestClient) -
     body = {"text": "x", "server_secrets": {LONG: {f"name_{i}": 0 for i in range(errors)}}}
 
     response = client.post(
-        "/v1/agent/mcp/connections/import", content=json.dumps(body).encode(), headers=JSON
+        "/v1/mcp/connections/import", content=json.dumps(body).encode(), headers=JSON
     )
 
     assert response.status_code == 422, response.text
@@ -228,9 +228,7 @@ def test_a_deep_location_keeps_its_first_steps(client: TestClient) -> None:
     for _ in range(depth):
         value = {"k": value}
 
-    response = client.post(
-        "/v1/agent/skills", content=json.dumps({"name": value}).encode(), headers=JSON
-    )
+    response = client.post("/v1/skills", content=json.dumps({"name": value}).encode(), headers=JSON)
 
     assert response.status_code == 422, response.text
     (entry,) = response.json()["detail"]

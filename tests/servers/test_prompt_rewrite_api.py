@@ -21,7 +21,7 @@ from cloud_agent.domain.model_usage import TokenUsage
 from cloud_agent.domain.operator_models import ModelPrices
 from cloud_agent.schemas.prompt_rewrite import PromptRewritePrompt
 
-PATH = "/v1/agent/prompts/rewrite"
+PATH = "/v1/prompts/rewrite"
 _PROVIDED = "oconn_" + "b" * 32
 _BODY = {
     "prompt": "Build a private dashboard",

@@ -74,7 +74,7 @@ async def client():
 async def test_import_preview_exposes_only_names_and_no_store(client):
     http, repo = client
     response = await http.post(
-        "/v1/agent/environment-import/preview",
+        "/v1/environment-import/preview",
         json={
             "environment_id": "env",
             "revision": 1,
@@ -99,7 +99,7 @@ async def test_import_preview_names_the_global_version_it_was_made_against(clien
     repo.get_global_environment.return_value = {"id": "globals", "revision": 5, "variables": []}
     for environment_id, revision in (("env", 1), (None, 5)):
         response = await http.post(
-            "/v1/agent/environment-import/preview",
+            "/v1/environment-import/preview",
             json={"environment_id": environment_id, "revision": 1, "text": "REGION=east"},
         )
         assert response.json()["revision"] == revision
@@ -116,7 +116,7 @@ async def test_import_preview_names_the_global_version_it_was_made_against(clien
 async def test_invalid_import_is_atomic_and_errors_do_not_echo_values(client, text):
     http, _ = client
     response = await http.post(
-        "/v1/agent/environment-import/preview",
+        "/v1/environment-import/preview",
         json={"environment_id": "env", "revision": 1, "text": text},
     )
     assert response.status_code == 422
@@ -145,7 +145,7 @@ async def test_refused_import_says_which_variable_and_why(client, text, reason):
     """A .env import refused for one variable says why and on which line."""
     http, _ = client
     response = await http.post(
-        "/v1/agent/environment-import/preview",
+        "/v1/environment-import/preview",
         json={"environment_id": "env", "revision": 1, "text": text},
     )
     assert response.status_code == 422
@@ -155,7 +155,7 @@ async def test_refused_import_says_which_variable_and_why(client, text, reason):
 async def test_cross_owner_environment_is_not_visible(client):
     http, repo = client
     repo.get_environment.side_effect = EnvironmentNotFound("Environment not found")
-    response = await http.get("/v1/agent/environments/foreign")
+    response = await http.get("/v1/environments/foreign")
     assert response.status_code == 404
     repo.get_environment.assert_awaited_once_with("alice", "foreign")
 
@@ -185,10 +185,10 @@ async def test_import_keeps_when_each_saved_variable_is_available(client, enviro
     }
     expected = {"BUILD": "setup", "SERVE": "runtime", "ADDED": "both"}
 
-    preview = await http.post("/v1/agent/environment-import/preview", json=batch)
+    preview = await http.post("/v1/environment-import/preview", json=batch)
     assert {v["name"]: v["phase"] for v in preview.json()["variables"]} == expected
 
-    assert (await http.post("/v1/agent/environment-import", json=batch)).status_code == 200
+    assert (await http.post("/v1/environment-import", json=batch)).status_code == 200
     edits = repo.save_environment.await_args.kwargs["edits"]
     assert {e["name"]: e["phase"] for e in edits} == expected
 
@@ -271,7 +271,7 @@ async def test_only_environment_encryption_errors_use_the_environment_handler():
 async def test_invalid_environment_fields_are_located_without_echoing_values(client):
     http, _ = client
     response = await http.post(
-        "/v1/agent/environments",
+        "/v1/environments",
         json={
             "name": "Development",
             "repo": "org/repo",
@@ -299,8 +299,8 @@ async def test_actions_with_one_name_are_refused_on_save_but_still_load_and_run(
     actions = [tests, serve, {**tests, "id": "again", "name": " tests "}]
     body = {"name": "Development", "repo": "org/repo", "revision": 0, "actions": actions}
 
-    created = await http.post("/v1/agent/environments", json=body)
-    saved = await http.patch("/v1/agent/environments/env", json={**body, "revision": 1})
+    created = await http.post("/v1/environments", json=body)
+    saved = await http.patch("/v1/environments/env", json={**body, "revision": 1})
 
     for response in (created, saved):
         assert response.status_code == 422
@@ -466,7 +466,7 @@ async def test_a_preparation_retry_counts_its_start_once_the_host_answered(monke
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "alice"}
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
-        path = "/v1/agent/jobs/job/thread/environment/retry"
+        path = "/v1/jobs/job/thread/environment/retry"
         response = await http.post(path)
         streamed = await http.post(path, headers={"Accept": "text/event-stream"})
 
@@ -515,7 +515,7 @@ async def test_a_host_that_refuses_a_preparation_retry_is_told_of_in_the_stream(
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "alice"}
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
-        path = "/v1/agent/jobs/job/thread/environment/retry"
+        path = "/v1/jobs/job/thread/environment/retry"
         plain = await http.post(path)
         streamed = await http.post(path, headers={"Accept": "text/event-stream"})
 
@@ -607,7 +607,7 @@ async def test_a_hosts_own_refusal_never_reads_as_the_owners_session_ending(
 
     http, repo = client
     repo.get_environment.side_effect = SandboxManagerError(answered, "manager refused")
-    response = await http.get("/v1/agent/environments/env")
+    response = await http.get("/v1/environments/env")
     assert response.status_code == shown
 
 
@@ -692,7 +692,7 @@ async def test_test_retry_returns_original_before_github_or_latest_config(monkey
     monkeypatch.setattr(environments, "_entitled", entitlement)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.post(
-            "/v1/agent/environment-runs",
+            "/v1/environment-runs",
             headers={"Idempotency-Key": "same"},
             json={
                 "environment_id": "env",
@@ -757,9 +757,9 @@ async def test_a_team_environment_is_created_for_its_team_and_refusals_say_why(m
     monkeypatch.setattr(environments, "_entitled", AsyncMock())
     body = {"name": "Shared", "repo": "org/app", "revision": 0, "team_id": "ateam_1"}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
-        created = await http.post("/v1/agent/environments", json=body)
-        refused = await http.patch("/v1/agent/environments/env", json={**body, "revision": 1})
-        saved = await http.patch("/v1/agent/environments/env", json={**body, "revision": 1})
+        created = await http.post("/v1/environments", json=body)
+        refused = await http.patch("/v1/environments/env", json={**body, "revision": 1})
+        saved = await http.patch("/v1/environments/env", json={**body, "revision": 1})
 
     assert created.status_code == 201
     assert repository.save_environment.await_args_list[0].kwargs["team_id"] == "ateam_1"

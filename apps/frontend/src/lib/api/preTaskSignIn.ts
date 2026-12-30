@@ -18,7 +18,7 @@ export interface PreTaskSignInSession {
   last_seq: number;
 }
 
-const PATH = '/v1/agent/subscription-logins';
+const PATH = '/v1/subscription-logins';
 
 /** Boot one disposable pre-task CLI sign-in container for a kept-login agent. */
 export async function startPreTaskSignIn(

@@ -20,7 +20,7 @@ _OBJECTIVE = "the export works"
 
 
 async def _stop(api: Api, job_id: str) -> None:
-    response = await api.client.post(f"/v1/agent/jobs/{job_id}/cancel")
+    response = await api.client.post(f"/v1/jobs/{job_id}/cancel")
     assert response.status_code == 200, response.text
     await finish_detached_work(30)
 
@@ -50,7 +50,7 @@ async def _running_round(api: Api) -> tuple[str, dict[str, Any]]:
 
 async def _write_goal(api: Api, thread_id: str, write: str) -> None:
     """One of the owner's goal writes, each of which asks for the next round itself."""
-    url = f"/v1/agent/threads/{thread_id}/goal"
+    url = f"/v1/threads/{thread_id}/goal"
     if write == "pause_resume":
         responses = [await api.client.post(f"{url}/{step}") for step in ("pause", "resume")]
     else:

@@ -87,7 +87,7 @@ for (const width of [390, 1440])
     await watchShifts(page);
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
-    await page.route('**/api/admin/agent/configuration', async (route) => {
+    await page.route('**/api/v1/admin/configuration', async (route) => {
       await held;
       await route.fallback();
     });

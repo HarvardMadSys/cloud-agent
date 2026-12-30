@@ -7,13 +7,13 @@ import { expect, test } from './network-change';
 
 /** The payload the router asks the server for to open a page. */
 const PAYLOAD = /[?&]_rsc=/;
-const CREATE = /\/v1\/agent\/jobs$/;
+const CREATE = /\/v1\/jobs$/;
 const READS = [
-  '**/api/v1/agent/config',
-  '**/api/v1/agent/skills',
-  '**/api/v1/agent/mcp/connections',
-  '**/api/v1/agent/insights',
-  '**/api/v1/agent/profile',
+  '**/api/v1/config',
+  '**/api/v1/skills',
+  '**/api/v1/mcp/connections',
+  '**/api/v1/insights',
+  '**/api/v1/profile',
 ];
 
 test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: 'reduce' }));
@@ -231,7 +231,7 @@ test('New task clicked before the page of the task just made is there gives a ne
 
 async function pickScratch(page: Page) {
   // Scratch reads the account's global environment.
-  await page.route('**/api/v1/agent/environment-globals', (route) =>
+  await page.route('**/api/v1/environment-globals', (route) =>
     route.fulfill({
       json: {
         id: null,

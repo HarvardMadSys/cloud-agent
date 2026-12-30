@@ -287,7 +287,7 @@ test('spends one press on all that was closed in a new tab, which has no page be
 });
 
 test('does not go back to a task archived from the task list', async ({ page }) => {
-  await page.route('**/api/v1/agent/jobs/source/archive', (route) =>
+  await page.route('**/api/v1/jobs/source/archive', (route) =>
     route.fulfill({
       json: { thread_id: 'thread-source', archived: true, archived_at: new Date().toISOString() },
     }),

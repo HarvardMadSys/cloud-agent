@@ -82,14 +82,14 @@ def _automatic(repo, profile_id: str, *, ready: bool = True, request: str = "old
 
 
 async def _revision(client, connection_id: str) -> int:
-    response = await client.get("/admin/agent/compute-connections", headers=ADMIN)
+    response = await client.get("/v1/admin/compute-connections", headers=ADMIN)
     return next(row for row in response.json()["connections"] if row["id"] == connection_id)[
         "revision"
     ]
 
 
 async def _setups(client) -> dict[str, dict]:
-    response = await client.get("/admin/agent/compute-deployment-profiles", headers=ADMIN)
+    response = await client.get("/v1/admin/compute-deployment-profiles", headers=ADMIN)
     assert response.status_code == 200
     assert "canary" not in response.text
     return {row["id"]: row for row in response.json()["setups"]}
@@ -106,14 +106,14 @@ async def test_an_unused_account_is_removed_and_the_removal_audited(compute_api)
 
     response = await client.request(
         "DELETE",
-        f"/admin/agent/compute-connections/{connection_id}",
+        f"/v1/admin/compute-connections/{connection_id}",
         headers=ADMIN,
         json={"expected_revision": await _revision(client, connection_id)},
     )
 
     assert response.status_code == 200
     assert response.json() == {"removed": True}
-    listed = await client.get("/admin/agent/compute-connections", headers=ADMIN)
+    listed = await client.get("/v1/admin/compute-connections", headers=ADMIN)
     assert connection_id not in {row["id"] for row in listed.json()["connections"]}
     (audit,) = _removals(repo)
     assert audit["action"] == "agent.compute.connection.remove"
@@ -128,7 +128,7 @@ async def test_an_account_a_server_names_is_kept_and_the_reason_given(compute_ap
 
     response = await client.request(
         "DELETE",
-        f"/admin/agent/compute-connections/{connection_id}",
+        f"/v1/admin/compute-connections/{connection_id}",
         headers=ADMIN,
         json={"expected_revision": await _revision(client, connection_id)},
     )
@@ -148,7 +148,7 @@ async def test_the_key_server_setup_names_is_kept_and_the_reason_given(compute_a
 
     response = await client.request(
         "DELETE",
-        f"/admin/agent/compute-connections/{connection_id}",
+        f"/v1/admin/compute-connections/{connection_id}",
         headers=ADMIN,
         json={"expected_revision": await _revision(client, connection_id)},
     )
@@ -168,7 +168,7 @@ async def test_the_key_every_server_signs_in_with_is_kept_and_the_reason_given(c
 
     response = await client.request(
         "DELETE",
-        f"/admin/agent/compute-connections/{connection_id}",
+        f"/v1/admin/compute-connections/{connection_id}",
         headers=ADMIN,
         json={"expected_revision": await _revision(client, connection_id)},
     )
@@ -187,8 +187,8 @@ async def test_only_an_administrator_removes_anything(compute_api):
     _automatic(repo, "auto-unused")
 
     for path in (
-        f"/admin/agent/compute-connections/{connection_id}",
-        "/admin/agent/compute-deployment-profiles/auto-unused",
+        f"/v1/admin/compute-connections/{connection_id}",
+        "/v1/admin/compute-deployment-profiles/auto-unused",
     ):
         response = await client.request("DELETE", path, json={"expected_revision": 1})
         assert response.status_code in {401, 403}
@@ -245,7 +245,7 @@ async def test_a_setup_still_being_prepared_is_kept_and_the_reason_given(compute
 
     response = await client.request(
         "DELETE",
-        "/admin/agent/compute-deployment-profiles/auto-preparing",
+        "/v1/admin/compute-deployment-profiles/auto-preparing",
         headers=ADMIN,
         json={"expected_revision": 2},
     )
@@ -264,7 +264,7 @@ async def test_removing_an_automatic_setup_names_the_accounts_it_left(compute_ap
 
     response = await client.request(
         "DELETE",
-        "/admin/agent/compute-deployment-profiles/auto-unused",
+        "/v1/admin/compute-deployment-profiles/auto-unused",
         headers=ADMIN,
         json={"expected_revision": 2},
     )
@@ -285,7 +285,7 @@ async def test_a_setup_a_live_server_uses_is_kept(compute_api):
 
     response = await client.request(
         "DELETE",
-        "/admin/agent/compute-deployment-profiles/kata",
+        "/v1/admin/compute-deployment-profiles/kata",
         headers=ADMIN,
         json={"expected_revision": 1},
     )

@@ -694,7 +694,7 @@ def test_a_run_tells_its_owner_nothing_docker_or_the_host_said(monkeypatch, tmp_
 
 
 def test_a_run_tells_of_a_failed_request_without_its_internal_address(monkeypatch, tmp_path):
-    request = httpx.Request("GET", "http://control-plane.internal:8000/v1/agent")
+    request = httpx.Request("GET", "http://control-plane.internal:8000/v1")
     error = httpx.HTTPStatusError(
         f"503 for {request.url}", request=request, response=httpx.Response(503, request=request)
     )

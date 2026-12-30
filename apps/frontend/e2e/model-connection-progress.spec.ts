@@ -74,7 +74,7 @@ for (const variant of [
         return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
       };
     }, variant);
-    await page.route('**/api/v1/agent/model-connections', (route) =>
+    await page.route('**/api/v1/model-connections', (route) =>
       route.fulfill({ json: connectionList([], { max_models: 16 }) }),
     );
 

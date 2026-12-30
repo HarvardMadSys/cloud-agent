@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-PATH = "/v1/agent/model-connections"
+PATH = "/v1/model-connections"
 _KEY = "sk-fixture-owner-key-0123456789"
 _FAILS = {
     "checked_at": "2026-10-28T00:00:00+00:00",

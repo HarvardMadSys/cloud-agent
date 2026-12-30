@@ -22,7 +22,7 @@ export type GoalWriteApi = ApiSchemas['GoalRequest'];
 export type GoalResponseApi = Sent<ApiSchemas['GoalResponse']>;
 
 const goalPath = (threadId: string, suffix = '') =>
-  `/v1/agent/threads/${encodeURIComponent(threadId)}/goal${suffix}`;
+  `/v1/threads/${encodeURIComponent(threadId)}/goal${suffix}`;
 
 export async function getAgentGoal(threadId: string): Promise<GoalResponseApi> {
   return requestJson(goalPath(threadId));

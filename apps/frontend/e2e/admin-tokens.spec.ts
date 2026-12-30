@@ -132,7 +132,7 @@ const ENTRIES = [
     actor_label: null,
     target_type: 'admin_token',
     target_id: 'shared',
-    details: { method: 'GET', route: '/admin/agent/runner-hosts', window_s: 3600 },
+    details: { method: 'GET', route: '/v1/admin/runner-hosts', window_s: 3600 },
   }),
   auditEntry(1, {
     action: 'agent.admin_token.create',
@@ -155,7 +155,7 @@ test.beforeEach(async ({ page }) => {
     }),
   );
   await new SettingsServer().route(page);
-  await page.route('**/api/admin/agent/runner-hosts', (route) =>
+  await page.route('**/api/v1/admin/runner-hosts', (route) =>
     route.fulfill({
       json: {
         hosts: [],
@@ -168,7 +168,7 @@ test.beforeEach(async ({ page }) => {
       },
     }),
   );
-  await page.route('**/api/admin/agent/overview/security-checks', (route) =>
+  await page.route('**/api/v1/admin/overview/security-checks', (route) =>
     route.fulfill({ json: { generated_at: '2026-12-21T08:00:00Z', checks: [] } }),
   );
   await page.route('**/api/v1/admin/accounts?*', (route) =>
@@ -177,7 +177,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/admin/accounts/listed-administrators', (route) =>
     route.fulfill({ json: { accounts: [], without_account: 0 } }),
   );
-  await page.route('**/api/admin/agent/audit-log?*', (route) =>
+  await page.route('**/api/v1/admin/audit-log?*', (route) =>
     route.fulfill({
       json: { entries: [], next_before: null, write_failures: { count: 0, latest_at: null } },
     }),
@@ -207,7 +207,7 @@ for (const width of [1100, 404]) {
     await page.setViewportSize({ width, height: 760 });
     const created = token({ id: 'atk_04', name: 'server-rotation', scope: 'servers' });
     let tokens = TOKENS;
-    await page.route('**/api/admin/agent/admin-tokens', async (route) => {
+    await page.route('**/api/v1/admin/admin-tokens', async (route) => {
       if (route.request().method() === 'POST') {
         tokens = [created, ...TOKENS];
         await route.fulfill({ status: 201, json: { token: created, secret: SECRET } });
@@ -267,7 +267,7 @@ for (const width of [1100, 404]) {
     page,
   }, testInfo) => {
     await page.setViewportSize({ width, height: 760 });
-    await page.route('**/api/admin/agent/audit-log*', (route) =>
+    await page.route('**/api/v1/admin/audit-log*', (route) =>
       route.fulfill({
         json: {
           entries: ENTRIES,

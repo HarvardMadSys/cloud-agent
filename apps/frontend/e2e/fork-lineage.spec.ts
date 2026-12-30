@@ -155,7 +155,7 @@ for (const width of [1440, 1280, 1000, 768]) {
       await request.post('/__fixture/reset');
       await configure(request, { jobs: { source: fields } });
       // The fixture's thread does not say where a fork came from.
-      await page.route(/\/api\/v1\/agent\/jobs\/source\/thread(\?.*)?$/, async (route) => {
+      await page.route(/\/api\/v1\/jobs\/source\/thread(\?.*)?$/, async (route) => {
         const response = await route.fetch();
         const source = { job_id: 'other', title: 'Fix the importer that rejects quoted numbers' };
         const forked_from = 'forked_from_job_id' in fields ? source : null;

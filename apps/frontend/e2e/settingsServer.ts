@@ -45,7 +45,7 @@ export class SettingsServer {
   }
 
   async route(page: Page) {
-    await page.route('**/api/admin/agent/configuration', async (route) => {
+    await page.route('**/api/v1/admin/configuration', async (route) => {
       if (route.request().method() !== 'PUT') return route.fulfill({ json: this.server.read() });
       const change = route.request().postDataJSON() as ConfigurationChange;
       this.requests.push(change);
@@ -65,7 +65,7 @@ export class SettingsServer {
       this.saved.push(...change.documents.map(({ changes }) => changes));
       return route.fulfill({ json: this.server.save(change) });
     });
-    await page.route('**/api/admin/agent/configuration/history?*', (route) => {
+    await page.route('**/api/v1/admin/configuration/history?*', (route) => {
       const { searchParams } = new URL(route.request().url());
       const [document, key] = [searchParams.get('document'), searchParams.get('key')];
       const limit = Number(searchParams.get('limit') ?? 20);

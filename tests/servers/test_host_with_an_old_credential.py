@@ -166,7 +166,7 @@ async def test_an_owner_reads_that_the_server_is_being_updated(
 ) -> None:
     job_id, _auth = running
 
-    response = await client.get(f"/v1/agent/jobs/{job_id}/terminals")
+    response = await client.get(f"/v1/jobs/{job_id}/terminals")
 
     assert response.status_code == 503
     assert response.json()["detail"]["error"]["message"] == _UPDATING

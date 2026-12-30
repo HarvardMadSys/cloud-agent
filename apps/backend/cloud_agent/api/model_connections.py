@@ -75,7 +75,7 @@ class _ConnectionRoute(SensitiveRoute):
 
 
 router = APIRouter(
-    prefix="/v1/agent/model-connections", tags=["model-connections"], route_class=_ConnectionRoute
+    prefix="/v1/model-connections", tags=["model-connections"], route_class=_ConnectionRoute
 )
 
 

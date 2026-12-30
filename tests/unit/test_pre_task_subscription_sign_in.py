@@ -476,16 +476,14 @@ def test_control_plane_pre_task_sign_in_lifecycle(monkeypatch: pytest.MonkeyPatc
     with TestClient(app) as client:
         # Non-keepable agents (Claude Code, Antigravity) are refused with 404.
         assert (
-            client.post("/v1/agent/subscription-logins/claude-code/sign-in", json={}).status_code
-            == 404
+            client.post("/v1/subscription-logins/claude-code/sign-in", json={}).status_code == 404
         )
         assert (
-            client.post("/v1/agent/subscription-logins/antigravity/sign-in", json={}).status_code
-            == 404
+            client.post("/v1/subscription-logins/antigravity/sign-in", json={}).status_code == 404
         )
 
         started = client.post(
-            "/v1/agent/subscription-logins/grok/sign-in",
+            "/v1/subscription-logins/grok/sign-in",
             json={"rows": 24, "cols": 80},
         )
         assert started.status_code == 200
@@ -497,15 +495,13 @@ def test_control_plane_pre_task_sign_in_lifecycle(monkeypatch: pytest.MonkeyPatc
         # Another owner cannot touch Alice's session.
         current_user["user_id"] = "user-bob"
         assert (
-            client.post(
-                f"/v1/agent/subscription-logins/grok/sign-in/{session_id}/complete"
-            ).status_code
+            client.post(f"/v1/subscription-logins/grok/sign-in/{session_id}/complete").status_code
             == 404
         )
         current_user["user_id"] = "user-alice"
 
         # Complete harvests and saves encrypted login with job_id=None.
-        completed = client.post(f"/v1/agent/subscription-logins/grok/sign-in/{session_id}/complete")
+        completed = client.post(f"/v1/subscription-logins/grok/sign-in/{session_id}/complete")
         assert completed.status_code == 200
         assert completed.json() == {"kept": True}
         assert held == {}
@@ -515,12 +511,12 @@ def test_control_plane_pre_task_sign_in_lifecycle(monkeypatch: pytest.MonkeyPatc
         assert stored[0]["runtime"] == "grok"
 
         # Listing kept sign-ins now includes grok.
-        listed = client.get("/v1/agent/subscription-logins")
+        listed = client.get("/v1/subscription-logins")
         assert listed.status_code == 200
         assert [item["runtime"] for item in listed.json()["kept"]] == ["grok"]
 
         # A cancelled one gives its slot back, and so does one the host refused.
-        sign_in = "/v1/agent/subscription-logins/grok/sign-in"
+        sign_in = "/v1/subscription-logins/grok/sign-in"
         assert client.post(sign_in, json={}).status_code == 200 and len(held) == 1
         assert client.delete(f"{sign_in}/sgn_test1").status_code == 204 and held == {}
         fake_manager.refusal = SandboxManagerError(429, "Too many sign-ins.")

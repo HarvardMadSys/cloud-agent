@@ -1089,15 +1089,15 @@ def test_catalog_route_requires_owner_and_validates_pagination():
     app.include_router(router)
     app.dependency_overrides[require_agent_owner] = lambda: "owner"
     client = TestClient(app)
-    assert client.get("/v1/agent/mcp/catalog").json()["synced_at"] is None
-    assert client.get("/v1/agent/mcp/catalog?offset=-1").status_code == 422
-    assert client.get("/v1/agent/mcp/catalog?limit=101").status_code == 422
-    assert client.get("/v1/agent/mcp/catalog?recommended=unknown").status_code == 422
+    assert client.get("/v1/mcp/catalog").json()["synced_at"] is None
+    assert client.get("/v1/mcp/catalog?offset=-1").status_code == 422
+    assert client.get("/v1/mcp/catalog?limit=101").status_code == 422
+    assert client.get("/v1/mcp/catalog?recommended=unknown").status_code == 422
     use_services(app, mcp_catalog=holding([catalog_entry(record())]))
-    assert client.get("/v1/agent/mcp/catalog?recommended=true").json()["total"] == 0
-    assert client.get("/v1/agent/mcp/catalog?recommended=false").json()["total"] == 1
+    assert client.get("/v1/mcp/catalog?recommended=true").json()["total"] == 0
+    assert client.get("/v1/mcp/catalog?recommended=false").json()["total"] == 1
     app.dependency_overrides.clear()
-    assert client.get("/v1/agent/mcp/catalog").status_code == 401
+    assert client.get("/v1/mcp/catalog").status_code == 401
 
 
 async def test_catalog_route_searches_in_a_thread_one_search_at_a_time():
@@ -1119,7 +1119,7 @@ async def test_catalog_route_searches_in_a_thread_one_search_at_a_time():
     use_services(app, mcp_catalog=SimpleNamespace(search=search))
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        answers = await asyncio.gather(*(client.get("/v1/agent/mcp/catalog") for _ in range(4)))
+        answers = await asyncio.gather(*(client.get("/v1/mcp/catalog") for _ in range(4)))
     assert [answer.status_code for answer in answers] == [200] * 4
     assert threading.get_ident() not in threads, "a search kept the event loop from other requests"
     assert most == 1
@@ -1259,9 +1259,9 @@ def test_catalog_route_serves_byte_for_byte_what_decoded_entries_served(source):
     listed = 0
     for params in _DIFFERENTIAL_QUERIES:
         use_services(app, mcp_catalog=catalog)
-        now = client.get("/v1/agent/mcp/catalog", params=params)
+        now = client.get("/v1/mcp/catalog", params=params)
         use_services(app, mcp_catalog=before)
-        then = client.get("/v1/agent/mcp/catalog", params=params)
+        then = client.get("/v1/mcp/catalog", params=params)
         assert now.status_code == then.status_code == 200
         assert now.content == then.content, params
         listed += len(json.loads(now.content)["entries"])

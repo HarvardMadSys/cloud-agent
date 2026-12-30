@@ -661,4 +661,4 @@ async def discover_authorization_server(
 
 def redirect_uri(base_url: str, provider: str) -> str:
     """The exact callback one connection will use, which must equal the registered one."""
-    return f"{base_url.rstrip('/')}/v1/agent/mcp/oauth/callback/{provider}"
+    return f"{base_url.rstrip('/')}/v1/mcp/oauth/callback/{provider}"

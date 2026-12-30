@@ -51,7 +51,7 @@ async def test_the_listener_loads_source_control_without_owning_background_work(
     from httpx import ASGITransport, AsyncClient
 
     async with AsyncClient(transport=ASGITransport(app=relay), base_url="http://other") as client:
-        for path in ("/docs", "/openapi.json", "/healthz", "/v1/agent/jobs"):
+        for path in ("/docs", "/openapi.json", "/healthz", "/v1/jobs"):
             assert (await client.get(path)).status_code == 421, path
 
 

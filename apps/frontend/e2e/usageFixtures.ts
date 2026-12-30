@@ -265,7 +265,7 @@ export async function routeOwnerUsage(
   answers: UsageAnswers = USED,
   ready: (read: UsageRead) => Promise<void> = async () => {},
 ) {
-  await page.route('**/v1/agent/usage/*', async (route) => {
+  await page.route('**/v1/usage/*', async (route) => {
     const read = new URL(route.request().url()).pathname.split('/').pop() as UsageRead;
     await ready(read);
     await route.fulfill({ json: answers[read] });

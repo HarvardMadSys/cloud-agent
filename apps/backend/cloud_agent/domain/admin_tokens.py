@@ -58,21 +58,21 @@ class AdminTokenAuditFailed(Exception):
 NEVER: tuple[str, ...] = (
     "/v1/admin/accounts",
     "/v1/admin/account-mail",
-    "/admin/agent/teams",
-    "/admin/agent/operator-model-connections/{connection_id}/usage",
-    "/admin/agent/admin-tokens",
-    "/admin/agent/pgadmin",
-    "/admin/agent/conversations",
-    "/admin/agent/sandboxes/{sandbox_id}/history",
+    "/v1/admin/teams",
+    "/v1/admin/operator-model-connections/{connection_id}/usage",
+    "/v1/admin/admin-tokens",
+    "/v1/admin/pgadmin",
+    "/v1/admin/conversations",
+    "/v1/admin/sandboxes/{sandbox_id}/history",
     # COMPAT(remove-after=2027-01-31): the history's former address is no longer served.
-    "/admin/agent/sandboxes/{sandbox_id}/trajectory",
+    "/v1/admin/sandboxes/{sandbox_id}/trajectory",
 )
 
 #: What a deployment does to each server while it replaces the control plane.
 _FENCE: frozenset[tuple[str, str]] = frozenset(
     {
-        ("POST", "/admin/agent/runner-hosts/{host}/drain"),
-        ("POST", "/admin/agent/runner-hosts/{host}/undrain"),
+        ("POST", "/v1/admin/runner-hosts/{host}/drain"),
+        ("POST", "/v1/admin/runner-hosts/{host}/undrain"),
     }
 )
 
@@ -82,23 +82,23 @@ _FENCE: frozenset[tuple[str, str]] = frozenset(
 #: where the admin pages save the same value with it. They run the same code as the pages.
 _SERVERS: frozenset[tuple[str, str]] = _FENCE | frozenset(
     {
-        ("POST", "/admin/agent/runner-hosts/enroll-token"),
-        ("PUT", "/admin/agent/runner-hosts/active"),
-        ("PUT", "/admin/agent/runner-hosts/{host}/slots"),
-        ("POST", "/admin/agent/runner-hosts/{host}/remove"),
-        ("DELETE", "/admin/agent/runner-hosts/{host}"),
-        ("POST", "/admin/agent/servers"),
-        ("POST", "/admin/agent/servers/check"),
-        ("DELETE", "/admin/agent/servers/{allocation_id}"),
-        ("POST", "/admin/agent/compute-allocations/import"),
-        ("POST", "/admin/agent/compute-allocations/{allocation_id}/extend"),
-        ("PATCH", "/admin/agent/compute-allocations/{allocation_id}/policy"),
-        ("POST", "/admin/agent/compute-allocations/{allocation_id}/rotate"),
-        ("POST", "/admin/agent/compute-allocations/{allocation_id}/retire"),
-        ("POST", "/admin/agent/compute-operations/{operation_id}/retry"),
-        ("POST", "/admin/agent/compute-operations/{operation_id}/cancel"),
-        ("POST", "/admin/agent/compute-operations/{operation_id}/resolve"),
-        ("POST", "/admin/agent/compute-operations/{operation_id}/confirm-absent"),
+        ("POST", "/v1/admin/runner-hosts/enroll-token"),
+        ("PUT", "/v1/admin/runner-hosts/active"),
+        ("PUT", "/v1/admin/runner-hosts/{host}/slots"),
+        ("POST", "/v1/admin/runner-hosts/{host}/remove"),
+        ("DELETE", "/v1/admin/runner-hosts/{host}"),
+        ("POST", "/v1/admin/servers"),
+        ("POST", "/v1/admin/servers/check"),
+        ("DELETE", "/v1/admin/servers/{allocation_id}"),
+        ("POST", "/v1/admin/compute-allocations/import"),
+        ("POST", "/v1/admin/compute-allocations/{allocation_id}/extend"),
+        ("PATCH", "/v1/admin/compute-allocations/{allocation_id}/policy"),
+        ("POST", "/v1/admin/compute-allocations/{allocation_id}/rotate"),
+        ("POST", "/v1/admin/compute-allocations/{allocation_id}/retire"),
+        ("POST", "/v1/admin/compute-operations/{operation_id}/retry"),
+        ("POST", "/v1/admin/compute-operations/{operation_id}/cancel"),
+        ("POST", "/v1/admin/compute-operations/{operation_id}/resolve"),
+        ("POST", "/v1/admin/compute-operations/{operation_id}/confirm-absent"),
     }
 )
 

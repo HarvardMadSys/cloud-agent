@@ -279,7 +279,7 @@ async function assertSavedConfigRequestScope() {
   let mode = 'slow headers';
   const fallbackTimings = [];
   const controlPlane = createServer((request, response) => {
-    if (request.url !== '/v1/agent/site-config') {
+    if (request.url !== '/v1/site-config') {
       response.writeHead(404).end();
       return;
     }

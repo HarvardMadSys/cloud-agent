@@ -11,7 +11,7 @@ export type AgentQuestionsApi = Sent<ApiSchemas['AgentThreadQuestionsResponse']>
 type AgentQuestionAnswerApi = ApiSchemas['AgentQuestionAnswer'];
 
 function questionsPath(threadId: string): string {
-  return `/v1/agent/threads/${encodeURIComponent(threadId)}/questions`;
+  return `/v1/threads/${encodeURIComponent(threadId)}/questions`;
 }
 
 export async function listThreadQuestions(

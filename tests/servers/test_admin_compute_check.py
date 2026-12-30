@@ -143,7 +143,7 @@ async def test_a_machine_without_sudo_or_a_mounted_disk_is_told_both_before_it_i
         privileged_deploy=False, data_mount_available=False, data_mount_conflict_free=False
     )
     with caplog.at_level(logging.INFO, logger="cloud_agent.application.compute_resources"):
-        response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=check_body())
+        response = await client.post("/v1/admin/servers/check", headers=ADMIN, json=check_body())
     assert response.status_code == 200, response.text
     assert response.json()["check"] == {
         "ready": False,
@@ -191,7 +191,7 @@ async def test_a_machine_without_sudo_or_a_mounted_disk_is_told_both_before_it_i
 @pytest.mark.asyncio
 async def test_a_ready_machine_passes_and_is_still_not_added(check_api):
     client, repo, machine = check_api
-    response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=check_body())
+    response = await client.post("/v1/admin/servers/check", headers=ADMIN, json=check_body())
     assert response.status_code == 200, response.text
     check = response.json()["check"]
     assert check["ready"] is True and check["reachable"] is True
@@ -204,7 +204,7 @@ async def test_a_ready_machine_passes_and_is_still_not_added(check_api):
 async def test_a_machine_that_already_ran_docker_is_told_to_move_its_data_aside(check_api):
     client, repo, machine = check_api
     machine.checks.update(data_mount_conflict_free=False, daemon_data_releasable=False)
-    response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=check_body())
+    response = await client.post("/v1/admin/servers/check", headers=ADMIN, json=check_body())
     assert response.status_code == 200, response.text
     assert response.json()["check"]["blocked_reasons"] == [
         {"code": "daemon_data_present", "message": BOOTSTRAP_REASONS["daemon_data_present"]}
@@ -233,7 +233,7 @@ async def test_a_machine_that_cannot_be_checked_says_why_without_its_output(
 ):
     client, repo, machine = check_api
     machine.error = error
-    response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=check_body())
+    response = await client.post("/v1/admin/servers/check", headers=ADMIN, json=check_body())
     assert response.status_code == 200, response.text
     check = response.json()["check"]
     assert check["ready"] is False and check["reachable"] is False
@@ -253,7 +253,7 @@ async def test_an_answer_the_check_cannot_read_is_a_reason_not_a_fault(check_api
     """The machine is untrusted: whatever it prints, the form gets a reason, never a 500."""
     client, repo, machine = check_api
     machine.answer = answer
-    response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=check_body())
+    response = await client.post("/v1/admin/servers/check", headers=ADMIN, json=check_body())
     assert response.status_code == 200, response.text
     check = response.json()["check"]
     assert check["ready"] is False and check["reachable"] is False
@@ -278,7 +278,7 @@ async def test_an_answer_the_check_cannot_read_is_a_reason_not_a_fault(check_api
 )
 async def test_invalid_input_is_refused_before_the_machine_is_reached(check_api, body, status):
     client, repo, machine = check_api
-    response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=body)
+    response = await client.post("/v1/admin/servers/check", headers=ADMIN, json=body)
     assert response.status_code == status, response.text
     assert not machine.calls
     assert_nothing_recorded(repo)
@@ -288,7 +288,7 @@ async def test_invalid_input_is_refused_before_the_machine_is_reached(check_api,
 async def test_a_check_asks_for_the_one_key_when_settings_name_none(check_api):
     client, repo, machine = check_api
     repo.key = None
-    response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=check_body())
+    response = await client.post("/v1/admin/servers/check", headers=ADMIN, json=check_body())
     assert response.status_code == 422, response.text
     assert response.json()["detail"]["code"] == "ssh_connection_required"
     assert "Settings → Servers" in response.json()["detail"]["message"]
@@ -304,7 +304,7 @@ async def test_a_check_needs_a_free_server_setup_as_adding_would(check_api):
         "observed_state": "ready",
         "deployment_profile": {"id": "kata"},
     }
-    response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=check_body())
+    response = await client.post("/v1/admin/servers/check", headers=ADMIN, json=check_body())
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "profile_unavailable"
     assert not machine.calls
@@ -315,7 +315,7 @@ async def test_a_key_the_control_plane_cannot_read_is_a_clean_refusal(check_api)
     """Besides ProviderError, the SSH transport raises only this, for its stored key."""
     client, repo, machine = check_api
     machine.error = ComputeSecretError("The SSH key could not be decrypted.")
-    response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=check_body())
+    response = await client.post("/v1/admin/servers/check", headers=ADMIN, json=check_body())
     assert response.status_code == 503, response.text
     assert response.json()["detail"]["code"] == "credential_unavailable"
     assert "decrypted" not in response.text

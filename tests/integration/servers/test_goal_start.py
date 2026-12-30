@@ -26,7 +26,7 @@ def write(request: pytest.FixtureRequest) -> str:
 
 
 async def _write(api: Api, thread_id: str, write: str) -> dict[str, Any]:
-    url = f"/v1/agent/threads/{thread_id}/goal"
+    url = f"/v1/threads/{thread_id}/goal"
     if write == "resume":
         response = await api.client.post(f"{url}/resume")
     else:
@@ -47,7 +47,7 @@ async def _idle_chat(api: Api, write: str) -> str:
     thread_id: str = job["thread_id"]
     if write == "resume":
         await _ask(api, thread_id, "set")
-        paused = await api.client.post(f"/v1/agent/threads/{thread_id}/goal/pause")
+        paused = await api.client.post(f"/v1/threads/{thread_id}/goal/pause")
         assert paused.status_code == 200, paused.text
     return thread_id
 
@@ -125,7 +125,7 @@ async def test_the_answer_says_that_the_goal_cannot_start(api: Api, write: str) 
     """The page shows the goal as this answer and its next read have it."""
     thread_id = await _idle_chat(api, write)
     archived = await api.client.post(
-        "/v1/agent/sessions/archive", json={"thread_ids": [thread_id], "archived": True}
+        "/v1/sessions/archive", json={"thread_ids": [thread_id], "archived": True}
     )
     assert archived.status_code == 200, archived.text
 
@@ -158,7 +158,7 @@ async def test_writes_in_quick_succession_share_one_start(
     try:
         for _ in range(3):
             await _write(api, thread_id, "resume")
-            paused = await api.client.post(f"/v1/agent/threads/{thread_id}/goal/pause")
+            paused = await api.client.post(f"/v1/threads/{thread_id}/goal/pause")
             assert paused.status_code == 200, paused.text
         await _write(api, thread_id, "resume")
     finally:
@@ -177,7 +177,7 @@ async def test_setting_the_same_goal_again_keeps_the_round_that_waits(api: Api) 
     assert await _write(api, thread_id, "set") == first
 
     assert await _states(api, thread_id) == [("human", "succeeded"), ("goal", "queued")]
-    url = f"/v1/agent/threads/{thread_id}/goal"
+    url = f"/v1/threads/{thread_id}/goal"
     goal = {"objective": "the tests pass", "max_rounds": 3}
     bounded = await api.client.put(url, json={"goal": goal})
     assert bounded.json()["goal"]["max_rounds"] == 3

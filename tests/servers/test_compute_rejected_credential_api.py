@@ -45,14 +45,14 @@ def _probe(app, error: Exception | None) -> None:
 
 
 async def _account(client, connection_id: str) -> dict:
-    response = await client.get("/admin/agent/compute-connections", headers=ADMIN)
+    response = await client.get("/v1/admin/compute-connections", headers=ADMIN)
     assert response.status_code == 200
     return next(row for row in response.json()["connections"] if row["id"] == connection_id)
 
 
 async def _check(client, connection_id: str):
     return await client.post(
-        f"/admin/agent/compute-connections/{connection_id}/validate", headers=ADMIN, json={}
+        f"/v1/admin/compute-connections/{connection_id}/validate", headers=ADMIN, json={}
     )
 
 
@@ -109,7 +109,7 @@ async def test_no_server_is_added_with_a_rejected_account_until_its_credential_i
     await _check(client, connection_id)
     body = _server(connection_id, "request-rejected")
 
-    refused = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
+    refused = await client.post("/v1/admin/servers", headers=ADMIN, json=body)
 
     assert refused.status_code == 422
     assert refused.json()["detail"]["code"] == "connection_rejected"
@@ -118,14 +118,14 @@ async def test_no_server_is_added_with_a_rejected_account_until_its_credential_i
 
     revision = (await _account(client, connection_id))["revision"]
     replaced = await client.patch(
-        f"/admin/agent/compute-connections/{connection_id}",
+        f"/v1/admin/compute-connections/{connection_id}",
         headers=ADMIN,
         json={"secret": "credential-from-an-active-user", "expected_revision": revision},
     )
     assert replaced.status_code == 200, replaced.text
     assert replaced.json()["connection"]["status"] == "unverified"
     accepted = await client.post(
-        "/admin/agent/servers", headers=ADMIN, json={**body, "request_id": "request-replaced"}
+        "/v1/admin/servers", headers=ADMIN, json={**body, "request_id": "request-replaced"}
     )
     assert accepted.status_code == 202, accepted.text
 
@@ -139,7 +139,7 @@ async def test_renaming_a_rejected_account_keeps_it_rejected(compute_api):
     revision = (await _account(client, connection_id))["revision"]
 
     renamed = await client.patch(
-        f"/admin/agent/compute-connections/{connection_id}",
+        f"/v1/admin/compute-connections/{connection_id}",
         headers=ADMIN,
         json={"name": "Old research account", "expected_revision": revision},
     )
@@ -147,7 +147,7 @@ async def test_renaming_a_rejected_account_keeps_it_rejected(compute_api):
     assert renamed.status_code == 200, renamed.text
     assert renamed.json()["connection"]["status"] == "rejected"
     refused = await client.post(
-        "/admin/agent/servers", headers=ADMIN, json=_server(connection_id, "request-renamed")
+        "/v1/admin/servers", headers=ADMIN, json=_server(connection_id, "request-renamed")
     )
     assert refused.status_code == 422
     assert refused.json()["detail"]["code"] == "connection_rejected"
@@ -177,7 +177,7 @@ async def test_a_server_on_a_rejected_account_is_neither_extended_nor_moved(comp
     repo.allocations[allocation_id]["connection_status"] = "rejected"
 
     extended = await client.post(
-        f"/admin/agent/compute-allocations/{allocation_id}/extend",
+        f"/v1/admin/compute-allocations/{allocation_id}/extend",
         headers=ADMIN,
         json={
             "request_id": "extend-rejected",
@@ -186,7 +186,7 @@ async def test_a_server_on_a_rejected_account_is_neither_extended_nor_moved(comp
         },
     )
     moved = await client.post(
-        f"/admin/agent/compute-allocations/{allocation_id}/rotate",
+        f"/v1/admin/compute-allocations/{allocation_id}/rotate",
         headers=ADMIN,
         json={"request_id": "rotate-rejected", "expected_revision": 1},
     )
@@ -205,7 +205,7 @@ async def test_the_stored_secret_changes_only_with_another_secret(compute_api):
     async def save(**body) -> str:
         """The stored secret after saving that."""
         response = await client.patch(
-            f"/admin/agent/compute-connections/{connection_id}",
+            f"/v1/admin/compute-connections/{connection_id}",
             headers=ADMIN,
             json={"expected_revision": repo.connections[connection_id]["revision"], **body},
         )

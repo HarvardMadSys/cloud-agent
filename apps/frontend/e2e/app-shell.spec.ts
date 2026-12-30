@@ -13,7 +13,7 @@ const AREAS = [
 ] as const;
 
 async function asAdministrator(page: Page) {
-  await page.route('**/api/admin/**', (route) =>
+  await page.route('**/api/v1/admin/**', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
   );
   await page.route('**/api/v1/session/me', (route) =>

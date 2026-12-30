@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _OWNER = "user-1"
-_PATH = "/v1/agent/memories"
+_PATH = "/v1/memories"
 _UNKNOWN = "aproj_0000000000000000"
 _NOT_FOUND = {"detail": {"error": {"type": "project_not_found", "message": "Project not found."}}}
 

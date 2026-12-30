@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(prefix="/v1/agent", tags=["trajectory"])
+router = APIRouter(prefix="/v1", tags=["trajectory"])
 
 #: How many records a stream reads at a time.
 _RECORDS_PER_PAGE: Final = 500

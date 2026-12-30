@@ -438,7 +438,7 @@ async def test_a_startup_that_an_earlier_release_stored_is_still_read(store, mon
         headers={"Authorization": "Bearer store-admin-token"},
     ) as admin:
         answers = {
-            path: await admin.get(f"/admin/agent/{path}")
+            path: await admin.get(f"/v1/admin/{path}")
             for path in (
                 "measurements?operation=attempt.startup",
                 "measurements?run_id=run-1&attempt_id=7",

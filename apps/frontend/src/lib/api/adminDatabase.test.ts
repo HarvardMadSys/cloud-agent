@@ -17,12 +17,12 @@ it('reads the backup status uncached and posts for the download', async () => {
     enabled: true,
     available: true,
   });
-  expect(fetch).toHaveBeenLastCalledWith('/admin/agent/database-backup', {
+  expect(fetch).toHaveBeenLastCalledWith('/v1/admin/database-backup', {
     signal: controller.signal,
     cache: 'no-store',
   });
   const backup = await downloadDatabaseBackup(controller.signal);
-  expect(fetch).toHaveBeenLastCalledWith('/admin/agent/database-backup', {
+  expect(fetch).toHaveBeenLastCalledWith('/v1/admin/database-backup', {
     method: 'POST',
     signal: controller.signal,
     cache: 'no-store',

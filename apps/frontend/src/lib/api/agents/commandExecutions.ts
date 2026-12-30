@@ -27,7 +27,7 @@ export async function getThreadContextCommands(
   query: CommandQuery = {},
   signal?: AbortSignal,
 ): Promise<ThreadCommandsApi | null> {
-  const path = `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context/commands`;
+  const path = `/v1/jobs/${encodeURIComponent(jobId)}/thread/context/commands`;
   const params = {
     filter: query.filter === 'all' ? undefined : query.filter,
     sort: query.sort === 'latest' ? undefined : query.sort,

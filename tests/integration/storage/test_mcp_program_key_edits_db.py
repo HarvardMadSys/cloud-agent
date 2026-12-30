@@ -17,7 +17,7 @@ from cloud_agent.mcp.registry import connection_from_row
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _OWNER = "user-mcp-keys"
-_PATH = "/v1/agent/mcp/connections"
+_PATH = "/v1/mcp/connections"
 _KEY = "search-key-0001"
 _LAUNCH = {
     "command": "npx",

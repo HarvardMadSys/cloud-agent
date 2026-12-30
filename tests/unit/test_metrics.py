@@ -200,7 +200,7 @@ async def test_the_api_has_no_metrics_route(factory, built_app) -> None:
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://api"
     ) as client:
-        for path in ("/metrics", "/metrics/", "/v1/agent/metrics", "/admin/agent/metrics"):
+        for path in ("/metrics", "/metrics/", "/v1/metrics", "/v1/admin/metrics"):
             assert (await client.get(path)).status_code == 404, path
 
 

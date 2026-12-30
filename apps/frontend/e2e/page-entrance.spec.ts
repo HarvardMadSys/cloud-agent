@@ -154,7 +154,7 @@ test('a page that fits the workspace keeps it unscrollable while it fades in', a
 });
 
 test('each settings page fades in, and the list of them stays still', async ({ page }) => {
-  await page.route('**/api/v1/agent/teams', (route) => route.fulfill({ json: { teams: [] } }));
+  await page.route('**/api/v1/teams', (route) => route.fulfill({ json: { teams: [] } }));
   await page.goto('/settings/my-settings');
   const tabs = page.getByRole('navigation', { name: 'Settings', exact: true });
 

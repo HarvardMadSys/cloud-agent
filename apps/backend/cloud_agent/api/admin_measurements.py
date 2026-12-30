@@ -62,7 +62,7 @@ def _reject_unknown_query(request: Request, allowed: frozenset[str]) -> None:
         )
 
 
-router = admin_router("/admin/agent")
+router = admin_router("/v1/admin")
 
 
 @router.get("/profiling-runs", **published(ProfilingRunCatalogue))

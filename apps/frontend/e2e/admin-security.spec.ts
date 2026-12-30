@@ -124,7 +124,7 @@ test("each check's status, words and link begin on one baseline", async ({ page 
 test('with only the site key of the captcha empty, its check opens that field, focused', async ({
   page,
 }) => {
-  const checks = overviewAnswers()['/admin/agent/overview/security-checks'];
+  const checks = overviewAnswers()['/v1/admin/overview/security-checks'];
   const reads = await heldAdministrator(page, 'none', {
     configuration: configurationOf({
       'application/accounts.turnstile_secret_key': { configured: true },

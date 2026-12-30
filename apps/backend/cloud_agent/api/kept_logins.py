@@ -73,7 +73,7 @@ class _WorkerKeptLoginRoute(HostBodyLimitRoute, SensitiveRoute):
 
 worker_router = APIRouter(prefix="/v1/agent", route_class=_WorkerKeptLoginRoute)
 router = APIRouter(
-    prefix="/v1/agent/subscription-logins", tags=["subscription-logins"], route_class=SensitiveRoute
+    prefix="/v1/subscription-logins", tags=["subscription-logins"], route_class=SensitiveRoute
 )
 
 

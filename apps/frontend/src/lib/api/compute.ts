@@ -2,7 +2,7 @@ import { fetchWithAuth } from './client';
 import type { ApiSchemas } from './generated';
 import { getJson, jsonOrThrowKeeping, jsonRequest, requestJson, withQuery } from './request';
 
-const ROOT = '/admin/agent';
+const ROOT = '/v1/admin';
 
 export type BlockedReason = ApiSchemas['ComputeBlockedReason'];
 

@@ -43,13 +43,13 @@ async function recordSlides(page: Page) {
  */
 async function pinOnRequest(page: Page) {
   let pinnedAt: string | null = null;
-  await page.route('**/api/v1/agent/jobs/other/pin', (route) => {
+  await page.route('**/api/v1/jobs/other/pin', (route) => {
     pinnedAt = new Date().toISOString();
     return route.fulfill({
       json: { thread_id: 'thread-other', pinned: true, pinned_at: pinnedAt },
     });
   });
-  await page.route('**/api/v1/agent/conversations?*', async (route) => {
+  await page.route('**/api/v1/conversations?*', async (route) => {
     const response = await route.fetch();
     const body = await response.json();
     for (const row of body.conversations) {

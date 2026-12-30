@@ -414,7 +414,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
 def test_the_published_pages_say_all_that_is_declared(client: TestClient) -> None:
     answer = client.get(
-        "/admin/agent/configuration",
+        "/v1/admin/configuration",
         headers={"Authorization": "Bearer settings-pages-admin-token"},
     )
     assert answer.status_code == 200
@@ -517,4 +517,4 @@ def test_the_settings_that_cost_money_are_marked() -> None:
 
 
 def test_only_an_administrator_reads_the_pages(client: TestClient) -> None:
-    assert client.get("/admin/agent/configuration").status_code == 401
+    assert client.get("/v1/admin/configuration").status_code == 401

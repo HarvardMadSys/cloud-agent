@@ -158,7 +158,7 @@ test('reading ahead asks for conversations alone, and a running one goes on from
   });
   const { asked } = await openFirst(page);
   const ofTasks = asked.filter((line) => NAMES.some((task) => line.includes(`/jobs/${task}`)));
-  const reads = /^GET \/api\/v1\/agent\/jobs\/\w+($|\/thread\?|\/thread\/trajectory$)/;
+  const reads = /^GET \/api\/v1\/jobs\/\w+($|\/thread\?|\/thread\/trajectory$)/;
   expect(ofTasks.filter((line) => !reads.test(line))).toEqual([]);
   expect(asked.filter((line) => line.includes('/threads/thread-alpha/messages'))).toEqual([]);
   expect(tasksOf(receipts, (task) => task)).toEqual([]);
@@ -188,7 +188,7 @@ test('a task that went on is read again in the list, and opens at its new turn',
   await write(request);
   await configure(request, { changesLive: true });
   const { answered } = await openFirst(page);
-  const sent = await request.post('/api/v1/agent/threads/thread-delta/messages', {
+  const sent = await request.post('/api/v1/threads/thread-delta/messages', {
     data: { prompt: 'Asked elsewhere.' },
     headers: { 'Idempotency-Key': 'elsewhere' },
   });
@@ -265,7 +265,7 @@ test('after an answer that there were too many requests, nothing is read ahead',
 }) => {
   await write(request);
   let refused = 0;
-  await page.route('**/api/v1/agent/jobs/*/thread?*', async (route) => {
+  await page.route('**/api/v1/jobs/*/thread?*', async (route) => {
     // The first read of a task that is not on the page.
     if (refused || route.request().url().includes('/jobs/source/')) return route.fallback();
     refused += 1;

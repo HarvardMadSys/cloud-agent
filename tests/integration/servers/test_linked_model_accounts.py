@@ -46,7 +46,7 @@ _MODELS = {
     "model_sign_in.account_url": "https://gateway.example/v1/auth/application-accounts",
     "model_sign_in.secret": _SECRET,
 }
-_SET_UP = "/v1/agent/model-sign-in/account"
+_SET_UP = "/v1/model-sign-in/account"
 
 
 class Service(Provider):
@@ -255,7 +255,7 @@ async def test_a_connection_added_by_hand_keeps_its_key(env, provider):
         await _link(http, provider, "own-flo")
         provider.down = set()
         added = await http.post(
-            "/v1/agent/model-connections",
+            "/v1/model-connections",
             json={
                 "name": "Mine",
                 "base_url": _MODELS["model_sign_in.base_url"],
@@ -345,7 +345,7 @@ async def test_a_token_that_cannot_be_checked_forgets_nothing(env, provider, mon
         assert (await http.post(_SET_UP)).status_code == 201
         connections = env.state.services.storage.model_connections
         [row] = await connections.list_model_connections(user_id=account_id)
-        await http.delete(f"/v1/agent/model-connections/{row['id']}")
+        await http.delete(f"/v1/model-connections/{row['id']}")
 
         async def unchecked(*_args: Any, **_kwargs: Any) -> str:
             raise Unavailable("provider_sign_in_unavailable", "down")

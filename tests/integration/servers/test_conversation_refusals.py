@@ -95,7 +95,7 @@ async def _state(api: Api, thread_id: str) -> tuple[Any, Any]:
 
 
 async def _polled(api: Api, thread_id: str) -> dict[str, Any]:
-    response = await api.client.get(f"/v1/agent/threads/{thread_id}/messages")
+    response = await api.client.get(f"/v1/threads/{thread_id}/messages")
     assert response.status_code == 200, response.text
     (message,) = response.json()["pending_messages"]
     return message
@@ -103,7 +103,7 @@ async def _polled(api: Api, thread_id: str) -> dict[str, Any]:
 
 async def _send_now(api: Api, thread_id: str, message: dict[str, Any]) -> Any:
     return await api.client.post(
-        f"/v1/agent/threads/{thread_id}/messages/{message['id']}/send-now",
+        f"/v1/threads/{thread_id}/messages/{message['id']}/send-now",
         json={"revision": message["revision"]},
     )
 
@@ -119,7 +119,7 @@ async def _write(api: Api, action: str, thread_id: str, message: dict[str, Any])
 async def test_a_key_used_for_something_else_is_refused_wherever_it_was_used(api: Api) -> None:
     _job, thread_id, _message = await _waiting(api)
     other = await api.client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json={
             "repo": _REPO,
             "task_prompt": "other",
@@ -136,7 +136,7 @@ async def test_a_key_used_for_something_else_is_refused_wherever_it_was_used(api
     _assert_refused(await api.send(thread_id, "different", key="waiting-key"), _KEY_REUSED)
     _assert_refused(await api.send(thread_id, "different", key="turn-key"), _KEY_REUSED)
     again = await api.client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json={"repo": _REPO, "task_prompt": "different", "model": "glm-5.1"},
         headers={"Idempotency-Key": "turn-key"},
     )
@@ -462,11 +462,11 @@ async def test_archiving_or_deleting_a_selection_is_refused_whole(api: Api) -> N
 
     async def archive(*thread_ids: str) -> Any:
         return await api.client.post(
-            "/v1/agent/sessions/archive", json={"thread_ids": thread_ids, "archived": True}
+            "/v1/sessions/archive", json={"thread_ids": thread_ids, "archived": True}
         )
 
     async def delete(*thread_ids: str) -> Any:
-        return await api.client.post("/v1/agent/sessions/delete", json={"thread_ids": thread_ids})
+        return await api.client.post("/v1/sessions/delete", json={"thread_ids": thread_ids})
 
     missing = (404, "not_found", "One or more selected sessions are no longer available.")
     _assert_refused(await archive(thread_id, "athr_missing"), missing)

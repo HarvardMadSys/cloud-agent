@@ -132,8 +132,8 @@ PAGE = SettingsPage(
                     url=True,
                     env="AGENT_PGADMIN_PUBLIC_URL",
                     description=(
-                        "Optional public URL ending in /admin/agent/pgadmin. Empty uses the web "
-                        "address followed by /api/admin/agent/pgadmin."
+                        "Optional public URL ending in /v1/admin/pgadmin. Empty uses the web "
+                        "address followed by /api/v1/admin/pgadmin."
                     ),
                     guide="operations.md#pgadmin",
                 ),

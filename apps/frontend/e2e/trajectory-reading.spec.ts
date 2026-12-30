@@ -506,7 +506,7 @@ for (const [when, act] of BEFORE_INHERITED) {
     page,
     request,
   }) => {
-    await request.post('/api/v1/agent/jobs/source/fork', { data: {} });
+    await request.post('/api/v1/jobs/source/fork', { data: {} });
     await configure(request, {
       jobs: { own: { thread_id: 'thread-fork-1', parent_job_id: 'fork-1', turn_no: 2 } },
       attempts: [attempt(HISTORY), attempt(HISTORY, { attempt_id: 2, job_id: 'own', turn_no: 2 })],

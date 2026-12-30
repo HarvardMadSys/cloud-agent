@@ -26,7 +26,7 @@ for (const unavailable of [false, true]) {
   }, testInfo) => {
     let enabled = true;
     const submitted: Record<string, unknown>[] = [];
-    await page.route('**/api/v1/agent/config*', (route) =>
+    await page.route('**/api/v1/config*', (route) =>
       route.fulfill({
         json: agentConfig({
           repos: ['fixture/repository'],
@@ -40,7 +40,7 @@ for (const unavailable of [false, true]) {
         }),
       }),
     );
-    await page.route('**/api/v1/agent/jobs', async (route) => {
+    await page.route('**/api/v1/jobs', async (route) => {
       if (route.request().method() !== 'POST') return route.continue();
       submitted.push(route.request().postDataJSON());
       // Refused, so that no running upstream provider is fabricated.

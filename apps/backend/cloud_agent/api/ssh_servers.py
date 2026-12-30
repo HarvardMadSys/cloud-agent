@@ -53,7 +53,7 @@ from cloud_agent_shared.storable_fields import DbBigint
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
-router = APIRouter(prefix="/v1/agent/ssh-servers", tags=["ssh-servers"])
+router = APIRouter(prefix="/v1/ssh-servers", tags=["ssh-servers"])
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _CHECK_MESSAGES = {

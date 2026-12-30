@@ -26,7 +26,7 @@ describe('admin usage client', () => {
     );
     const path = fetch.mock.calls[0][0];
     const url = new URL(path, 'https://agent.example');
-    expect(url.pathname).toBe('/admin/agent/usage');
+    expect(url.pathname).toBe('/v1/admin/usage');
     expect(url.searchParams.get('since')).toBe('2026-09-03T00:00:00.000Z');
     expect(url.searchParams.get('until')).toBe('2026-09-10T00:00:00.000Z');
     expect(url.searchParams.get('user_id')).toBe('person&admin');

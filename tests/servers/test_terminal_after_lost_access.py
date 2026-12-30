@@ -47,13 +47,13 @@ def host(monkeypatch: pytest.MonkeyPatch) -> Callable[[], _TerminalSessionSandbo
 
 async def _type(open_chat: _Chat) -> httpx.Response:
     return await open_chat.client.post(
-        f"/v1/agent/jobs/{open_chat.job_id}/terminals/term_1/input", json={"data": "bHMK"}
+        f"/v1/jobs/{open_chat.job_id}/terminals/term_1/input", json={"data": "bHMK"}
     )
 
 
 async def _resize(open_chat: _Chat) -> httpx.Response:
     return await open_chat.client.post(
-        f"/v1/agent/jobs/{open_chat.job_id}/terminals/term_1/resize", json={"rows": 30, "cols": 90}
+        f"/v1/jobs/{open_chat.job_id}/terminals/term_1/resize", json={"rows": 30, "cols": 90}
     )
 
 
@@ -98,7 +98,7 @@ async def test_input_is_refused_and_the_terminal_closed_once_a_repository_is_los
     assert f"'owner/{names[-1]}'" in _error(refused)[1]
     assert _said(manager) == ["list", "delete"]
     # The owner can still close one.
-    closed = await open_chat.client.delete(f"/v1/agent/jobs/{open_chat.job_id}/terminals/term_1")
+    closed = await open_chat.client.delete(f"/v1/jobs/{open_chat.job_id}/terminals/term_1")
     assert closed.status_code == 200
 
 
@@ -238,7 +238,7 @@ def silent_github(monkeypatch: pytest.MonkeyPatch) -> Callable[[], asyncio.Event
 
 async def _open(open_chat: _Chat) -> httpx.Response:
     return await open_chat.client.post(
-        f"/v1/agent/jobs/{open_chat.job_id}/terminals/open", json={"rows": 24, "cols": 80}
+        f"/v1/jobs/{open_chat.job_id}/terminals/open", json={"rows": 24, "cols": 80}
     )
 
 

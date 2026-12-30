@@ -245,7 +245,7 @@ async def admin_sandbox_deletion_available(
     return archives.available
 
 
-router = admin_router("/admin/agent/sandboxes")
+router = admin_router("/v1/admin/sandboxes")
 
 
 @router.get("", response_model=AdminSandboxList | AdminSandboxInventoryPage)

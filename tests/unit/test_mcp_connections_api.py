@@ -414,7 +414,7 @@ class TestConnectionManagement:
         with _client(store) as client:
             if importing:
                 response = client.post(
-                    "/v1/agent/mcp/connections/import",
+                    "/v1/mcp/connections/import",
                     json={
                         "save": True,
                         "text": json.dumps({"mcpServers": {"GitHub": {"url": existing["url"]}}}),
@@ -423,7 +423,7 @@ class TestConnectionManagement:
                 result = response.json()["saved"][0]
             else:
                 response = client.post(
-                    "/v1/agent/mcp/connections",
+                    "/v1/mcp/connections",
                     json={"label": "GitHub", "url": existing["url"], "auth_kind": "none"},
                 )
                 result = response.json()
@@ -442,7 +442,7 @@ class TestConnectionManagement:
         with _client(store) as client:
             if importing:
                 response = client.post(
-                    "/v1/agent/mcp/connections/import",
+                    "/v1/mcp/connections/import",
                     json={
                         "save": True,
                         "text": json.dumps(
@@ -459,7 +459,7 @@ class TestConnectionManagement:
                 )
             else:
                 response = client.post(
-                    "/v1/agent/mcp/connections",
+                    "/v1/mcp/connections",
                     json={
                         "label": "GitHub",
                         "url": "https://mcp.example.com/mcp",
@@ -476,7 +476,7 @@ class TestConnectionManagement:
         store = FakeStore()
         with _client(store) as client:
             first = client.post(
-                "/v1/agent/mcp/connections",
+                "/v1/mcp/connections",
                 json={
                     "label": "GitHub",
                     "url": "https://mcp.example.com/mcp",
@@ -485,7 +485,7 @@ class TestConnectionManagement:
                 },
             )
             second = client.post(
-                "/v1/agent/mcp/connections",
+                "/v1/mcp/connections",
                 json={
                     "label": "GitHub",
                     "url": "https://mcp.example.com/mcp",
@@ -503,7 +503,7 @@ class TestConnectionManagement:
         store = FakeStore()
         with _client(store) as client:
             response = client.post(
-                "/v1/agent/mcp/connections",
+                "/v1/mcp/connections",
                 json={
                     "label": "Local",
                     "transport": "stdio",
@@ -534,9 +534,7 @@ class TestConnectionManagement:
         store = FakeStore()
         body = {"label": "Docs", "url": "https://docs.example.com/mcp"}
         with _client(store) as client:
-            response = client.post(
-                "/v1/agent/mcp/connections", json={**body, field: "x" * (limit + 1)}
-            )
+            response = client.post("/v1/mcp/connections", json={**body, field: "x" * (limit + 1)})
 
         assert response.status_code == 422, response.text
         assert [error["loc"] for error in response.json()["detail"]] == [["body", field]]
@@ -565,7 +563,7 @@ class TestConnectionManagement:
         """Known services carry an actionable recipe even before a directory sync."""
         store = FakeStore()
         with _client(store) as client:
-            response = client.get("/v1/agent/mcp/connections")
+            response = client.get("/v1/mcp/connections")
             assert response.status_code == 200
             templates = {item["name"]: item for item in response.json()["templates"]}
             assert {"linear", "notion", "context7"} <= templates.keys()
@@ -575,7 +573,7 @@ class TestConnectionManagement:
             assert template["documentation_url"] == documentation_url
             assert template["notes"]
             created = client.post(
-                "/v1/agent/mcp/connections",
+                "/v1/mcp/connections",
                 json={
                     "label": template["label"],
                     "url": template["url"],
@@ -600,7 +598,7 @@ class TestConnectionManagement:
         store = FakeStore()
         with _client(store) as client:
             response = client.post(
-                "/v1/agent/mcp/connections",
+                "/v1/mcp/connections",
                 json={"label": "Self", "url": "https://127.0.0.1/mcp", "auth_kind": "none"},
             )
         assert response.status_code == 201
@@ -609,7 +607,7 @@ class TestConnectionManagement:
         """The credential would travel in the clear."""
         with _client(FakeStore()) as client:
             response = client.post(
-                "/v1/agent/mcp/connections",
+                "/v1/mcp/connections",
                 json={"label": "Cleartext", "url": "http://wiki.example.com/mcp"},
             )
         assert response.status_code == 400
@@ -618,7 +616,7 @@ class TestConnectionManagement:
         """Nothing to run is not a connection."""
         with _client(FakeStore()) as client:
             response = client.post(
-                "/v1/agent/mcp/connections",
+                "/v1/mcp/connections",
                 json={
                     "label": "Local",
                     "transport": "stdio",
@@ -632,7 +630,7 @@ class TestConnectionManagement:
         """Installing ``latest`` in a sandbox that holds a credential is the bug."""
         with _client(FakeStore()) as client:
             response = client.post(
-                "/v1/agent/mcp/connections",
+                "/v1/mcp/connections",
                 json={
                     "label": "Local",
                     "transport": "stdio",
@@ -647,7 +645,7 @@ class TestConnectionManagement:
         """A caller should learn what is accepted, not just that it was wrong."""
         with _client(FakeStore()) as client:
             response = client.post(
-                "/v1/agent/mcp/connections",
+                "/v1/mcp/connections",
                 json={
                     "label": "Odd",
                     "transport": "carrier-pigeon",
@@ -662,7 +660,7 @@ class TestConnectionManagement:
         store = FakeStore()
         _seed(store)
         with _client(store) as client:
-            body = client.get("/v1/agent/mcp/connections").text
+            body = client.get("/v1/mcp/connections").text
         assert "upstream-secret" not in body
         assert "access_token_ciphertext" not in body
         assert json.loads(body)["connections"][0]["has_credential"] is True
@@ -673,14 +671,14 @@ class TestConnectionManagement:
         connection_id = _seed(store)
         with _client(store) as client:
             client.post(
-                f"/v1/agent/mcp/connections/{connection_id}/secret",
+                f"/v1/mcp/connections/{connection_id}/secret",
                 json={
                     "expected_authorization_epoch": 1,
                     "secret": "ghp_abcdefghijklmnop",
                     "replaces_identity": False,
                 },
             )
-            body = client.get("/v1/agent/mcp/connections").text
+            body = client.get("/v1/mcp/connections").text
         assert "ghp_abcdefghijklmnop" not in body
         assert json.loads(body)["connections"][0]["secret_hint"] == "gh****op"
 
@@ -689,15 +687,15 @@ class TestConnectionManagement:
         store = FakeStore()
         connection_id = _seed(store)
         with _client(store, user_id=_OTHER) as client:
-            assert client.get("/v1/agent/mcp/connections").json()["connections"] == []
-            assert client.delete(f"/v1/agent/mcp/connections/{connection_id}").status_code == 404
+            assert client.get("/v1/mcp/connections").json()["connections"] == []
+            assert client.delete(f"/v1/mcp/connections/{connection_id}").status_code == 404
 
     def test_disconnecting_clears_the_credential(self) -> None:
         """A tombstone that still holds a token is not a disconnect."""
         store = FakeStore()
         connection_id = _seed(store)
         with _client(store) as client:
-            assert client.delete(f"/v1/agent/mcp/connections/{connection_id}").status_code == 204
+            assert client.delete(f"/v1/mcp/connections/{connection_id}").status_code == 204
         row = store.connections[connection_id]
         assert row["access_token_ciphertext"] is None
         assert row["deleted_at"] is not None
@@ -713,8 +711,8 @@ class TestConnectionManagement:
         store = FakeStore()
         connection_id = _seed(store, auth_kind="oauth")
         with _client(store) as client:
-            assert client.delete(f"/v1/agent/mcp/connections/{connection_id}").status_code == 204
-            response = client.post(f"/v1/agent/mcp/connections/{connection_id}/{path}")
+            assert client.delete(f"/v1/mcp/connections/{connection_id}").status_code == 204
+            response = client.post(f"/v1/mcp/connections/{connection_id}/{path}")
         assert response.status_code == 404, response.text
         assert contacted.await_count == 0
 
@@ -740,7 +738,7 @@ class TestConnectionManagement:
         )
         with _client(store) as client:
             response = client.patch(
-                f"/v1/agent/mcp/connections/{connection_id}",
+                f"/v1/mcp/connections/{connection_id}",
                 json={"expected_config_revision": 1, "launch": launch},
             )
         assert response.status_code == 400
@@ -761,7 +759,7 @@ class TestConnectionManagement:
         )
         with _client(store) as client:
             response = client.patch(
-                f"/v1/agent/mcp/connections/{connection_id}",
+                f"/v1/mcp/connections/{connection_id}",
                 json={
                     "expected_config_revision": 1,
                     "launch": {
@@ -820,7 +818,7 @@ class TestConnectionManagement:
         connection_id = _seed(store)
         with _client(store) as client:
             stale = client.post(
-                f"/v1/agent/mcp/connections/{connection_id}/secret",
+                f"/v1/mcp/connections/{connection_id}/secret",
                 json={
                     "expected_authorization_epoch": 1,
                     "secret": "new",
@@ -828,7 +826,7 @@ class TestConnectionManagement:
                 },
             )
             fresh = client.post(
-                f"/v1/agent/mcp/connections/{connection_id}/secret",
+                f"/v1/mcp/connections/{connection_id}/secret",
                 json={"expected_authorization_epoch": 2, "secret": "newer"},
             )
         assert stale.status_code == 200
@@ -946,16 +944,14 @@ class TestAuthorization:
         connection_id = _seed(store, url="https://mcp.slack.com/mcp", auth_kind="oauth")
         with _client(store) as client:
             response = client.post(
-                f"/v1/agent/mcp/connections/{connection_id}/authorize",
+                f"/v1/mcp/connections/{connection_id}/authorize",
                 headers={"Host": "untrusted.example", "X-Forwarded-Host": "untrusted.example"},
             )
         assert response.status_code == 200, response.text
         body = response.json()
         assert body["needs_client_id"] is True
         assert body["authorization_url"] is None
-        assert body["redirect_uri"] == (
-            f"{expected_base}/v1/agent/mcp/oauth/callback/{connection_id}"
-        )
+        assert body["redirect_uri"] == (f"{expected_base}/v1/mcp/oauth/callback/{connection_id}")
         assert store.oauth_flow is None
 
     @pytest.mark.parametrize(
@@ -1018,7 +1014,7 @@ class TestAuthorization:
 
         with _client(store) as client:
             response = client.post(
-                f"/v1/agent/mcp/connections/{connection_id}/authorize",
+                f"/v1/mcp/connections/{connection_id}/authorize",
                 json={"client_id": "service-test-client", "client_secret": "service-test-secret"},
             )
             assert response.status_code == 200, response.text
@@ -1027,11 +1023,9 @@ class TestAuthorization:
             assert query["client_id"] == ["service-test-client"]
             assert query["resource"] == [expected_resource]
             assert store.oauth_flow["resource"] == expected_resource
-            assert query["redirect_uri"] == [
-                f"{base_url}/v1/agent/mcp/oauth/callback/{connection_id}"
-            ]
+            assert query["redirect_uri"] == [f"{base_url}/v1/mcp/oauth/callback/{connection_id}"]
             callback = client.get(
-                f"/v1/agent/mcp/oauth/callback/{connection_id}",
+                f"/v1/mcp/oauth/callback/{connection_id}",
                 params={"state": query["state"][0], "code": "service-test-code"},
                 follow_redirects=False,
             )
@@ -1103,10 +1097,10 @@ class TestAuthorization:
             store, url="https://mcp.notion.com/mcp", auth_kind="oauth", auth_config={}
         )
 
-        expected = f"{expected_base}/v1/agent/mcp/oauth/callback/{connection_id}"
+        expected = f"{expected_base}/v1/mcp/oauth/callback/{connection_id}"
         with _client(store) as client:
             response = client.post(
-                f"/v1/agent/mcp/connections/{connection_id}/authorize",
+                f"/v1/mcp/connections/{connection_id}/authorize",
                 headers={"Host": "untrusted.example", "X-Forwarded-Host": "untrusted.example"},
             )
             assert response.status_code == 200, response.text
@@ -1115,7 +1109,7 @@ class TestAuthorization:
             assert query["code_challenge_method"] == ["S256"]
             assert register.call_args.args[1]["redirect_uris"] == [expected]
             callback = client.get(
-                f"/v1/agent/mcp/oauth/callback/{connection_id}",
+                f"/v1/mcp/oauth/callback/{connection_id}",
                 params={"state": query["state"][0], "code": "authorization-code"},
                 follow_redirects=False,
             )
@@ -1150,7 +1144,7 @@ class TestAuthorization:
         connection_id = _seed(store, auth_kind="oauth", auth_config={})
         with _client(store) as client:
             client.post(
-                f"/v1/agent/mcp/connections/{connection_id}/authorize",
+                f"/v1/mcp/connections/{connection_id}/authorize",
                 json={"client_id": "our-client", "client_secret": "shh"},
             )
         config = store.connections[connection_id]["auth_config"]
@@ -1185,7 +1179,7 @@ class TestAuthorization:
             del client.app.dependency_overrides[mcp_authorization._callback_session_user]
             owners = FakeOwners()
             use_services(client.app, owners=owners)
-            started = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+            started = client.post(f"/v1/mcp/connections/{connection_id}/authorize")
             assert started.status_code == 200, started.text
             state = parse_qs(urlsplit(started.json()["authorization_url"]).query)["state"][0]
 
@@ -1194,7 +1188,7 @@ class TestAuthorization:
                 if session is not None:
                     client.cookies.set(LOCAL_SESSION_COOKIE, session)
                 return client.get(
-                    f"/v1/agent/mcp/oauth/callback/{connection_id}",
+                    f"/v1/mcp/oauth/callback/{connection_id}",
                     params={"state": state, "code": "consented-code"},
                     follow_redirects=False,
                 )
@@ -1285,7 +1279,7 @@ class TestTheDynamicClientIdentity:
             "registration": "dcr",
             "issuer": "https://auth.example.com",
             "resource": "https://mcp.example.com/mcp",
-            "redirect_uri": "https://app.example.com/v1/agent/mcp/oauth/callback/1",
+            "redirect_uri": "https://app.example.com/v1/mcp/oauth/callback/1",
             "scopes": ["read"],
             "authorization_endpoint": "https://auth.example.com/authorize",
             "token_endpoint": "https://auth.example.com/token",
@@ -1410,7 +1404,7 @@ class TestATokenStaysWithItsResource:
         discover = AsyncMock(side_effect=AssertionError("the old token was sent"))
         monkeypatch.setattr(mcp_connections.McpHost, "discover", discover)
         with _client(store) as client:
-            result = client.post(f"/v1/agent/mcp/connections/{connection_id}/test").json()
+            result = client.post(f"/v1/mcp/connections/{connection_id}/test").json()
         discover.assert_not_called()
         assert result["ok"] is False
         assert result["error_kind"] == "needs_authorization"
@@ -1461,7 +1455,7 @@ class TestImport:
         store = FakeStore()
         with _client(store) as client:
             response = client.post(
-                "/v1/agent/mcp/connections/import",
+                "/v1/mcp/connections/import",
                 json={
                     "text": json.dumps(
                         {
@@ -1506,13 +1500,13 @@ class TestImport:
             _client(store) as client,
             pytest.raises(RuntimeError, match="credential write rejection"),
         ):
-            client.post("/v1/agent/mcp/connections/import", json=request)
+            client.post("/v1/mcp/connections/import", json=request)
         assert store.connections == {}
         assert store.created == []
 
         store.reject_credential_writes = False
         with _client(store) as client:
-            retried = client.post("/v1/agent/mcp/connections/import", json=request)
+            retried = client.post("/v1/mcp/connections/import", json=request)
         assert retried.status_code == 200
         assert [row["id"] for row in retried.json()["saved"]] == [1, 2]
         assert sorted(store.connections) == [1, 2]
@@ -1524,7 +1518,7 @@ class TestImport:
         header = f"{scheme} private-token".strip()
         with _client(store) as client:
             response = client.post(
-                "/v1/agent/mcp/connections/import",
+                "/v1/mcp/connections/import",
                 json={
                     "text": json.dumps(
                         {
@@ -1558,7 +1552,7 @@ class TestImport:
         servers["public"] = {"url": "https://public.example.com/mcp"}
         with _client(store) as client:
             response = client.post(
-                "/v1/agent/mcp/connections/import",
+                "/v1/mcp/connections/import",
                 json={
                     "text": json.dumps({"mcpServers": servers}),
                     "save": True,
@@ -1582,7 +1576,7 @@ class TestImport:
         store = FakeStore()
         with _client(store) as client:
             response = client.post(
-                "/v1/agent/mcp/connections/import",
+                "/v1/mcp/connections/import",
                 json={
                     "text": json.dumps(
                         {
@@ -1619,7 +1613,7 @@ class TestImport:
         paste = {"mcpServers": {"public": {"url": "https://public.example.com/mcp"}, "wiki": entry}}
         with _client(store) as client:
             response = client.post(
-                "/v1/agent/mcp/connections/import",
+                "/v1/mcp/connections/import",
                 json={"text": json.dumps(paste), "save": True, "locations": locations},
             )
         assert response.status_code == 200, response.text
@@ -1639,7 +1633,7 @@ class TestImport:
         }
         with _client(store) as client:
             response = client.post(
-                "/v1/agent/mcp/connections/import",
+                "/v1/mcp/connections/import",
                 json={
                     "text": json.dumps(paste),
                     "save": True,
@@ -1679,7 +1673,7 @@ class TestBindings:
         store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
         with _client(store) as client:
             response = client.put(
-                f"/v1/agent/mcp/threads/thread-1/bindings/{connection_id}",
+                f"/v1/mcp/threads/thread-1/bindings/{connection_id}",
                 json={
                     "connection_id": connection_id,
                     "alias": "docs",
@@ -1699,7 +1693,7 @@ class TestBindings:
         store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
         with _client(store) as client:
             response = client.put(
-                f"/v1/agent/mcp/threads/thread-1/bindings/{connection_id}",
+                f"/v1/mcp/threads/thread-1/bindings/{connection_id}",
                 json={"connection_id": connection_id, "tools": {"delete_all": "allow"}},
             )
         assert response.status_code == 400
@@ -1713,7 +1707,7 @@ class TestBindings:
         store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
         with _client(store) as client:
             response = client.put(
-                f"/v1/agent/mcp/threads/thread-1/bindings/{connection_id}",
+                f"/v1/mcp/threads/thread-1/bindings/{connection_id}",
                 json={"connection_id": connection_id, "tools": {}},
             )
         assert response.status_code == 200
@@ -1728,7 +1722,7 @@ class TestBindings:
         with _client(store) as client:
             for alias in ("../etc", "docs/api", "with space", "-leading", "x" * 41):
                 response = client.put(
-                    f"/v1/agent/mcp/threads/thread-1/bindings/{connection_id}",
+                    f"/v1/mcp/threads/thread-1/bindings/{connection_id}",
                     json={
                         "connection_id": connection_id,
                         "alias": alias,
@@ -1745,7 +1739,7 @@ class TestBindings:
         store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
         with _client(store) as client:
             response = client.put(
-                f"/v1/agent/mcp/threads/thread-1/bindings/{connection_id}",
+                f"/v1/mcp/threads/thread-1/bindings/{connection_id}",
                 json={"connection_id": connection_id, "tools": {"search": "allow"}},
             )
         assert response.status_code == 200
@@ -1756,7 +1750,7 @@ class TestBindings:
         store = FakeStore()
         store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
         with _client(store, user_id=_OTHER) as client:
-            response = client.get("/v1/agent/mcp/threads/thread-1/bindings")
+            response = client.get("/v1/mcp/threads/thread-1/bindings")
         assert response.status_code == 404
 
 
@@ -1849,12 +1843,12 @@ class TestAutomaticServerAccess:
         store = FakeStore()
         cid = _seed(store, access_token_ciphertext="encrypted-credential")
         with _client(store) as client:
-            paused = client.put(f"/v1/agent/mcp/connections/{cid}/enabled", json={"enabled": False})
+            paused = client.put(f"/v1/mcp/connections/{cid}/enabled", json={"enabled": False})
             assert paused.status_code == 200
             assert paused.json()["enabled"] is False
             assert paused.json()["has_credential"] is True
             assert "encrypted-credential" not in paused.text
-            resumed = client.put(f"/v1/agent/mcp/connections/{cid}/enabled", json={"enabled": True})
+            resumed = client.put(f"/v1/mcp/connections/{cid}/enabled", json={"enabled": True})
         assert resumed.json()["enabled"] is True
         assert store.connections[cid]["access_token_ciphertext"] == "encrypted-credential"
 
@@ -1880,7 +1874,7 @@ class TestAutomaticServerAccess:
         monkeypatch.setattr(mcp_connections.McpHost, "discover", contacted)
         store = FakeStore()
         cid = _seed(store, **last)
-        path = f"/v1/agent/mcp/connections/{cid}"
+        path = f"/v1/mcp/connections/{cid}"
         with _client(store) as client:
             assert client.put(f"{path}/enabled", json={"enabled": False}).status_code == 200
             tested = client.post(f"{path}/test").json()
@@ -1905,7 +1899,7 @@ class TestAutomaticServerAccess:
 
         monkeypatch.setattr(mcp_connections, "ensure_fresh", turned_off_meanwhile)
         with _client(store) as client:
-            tested = client.post(f"/v1/agent/mcp/connections/{cid}/test").json()
+            tested = client.post(f"/v1/mcp/connections/{cid}/test").json()
         assert tested["message"] == "This connection is turned off."
         assert store.connections[cid]["status"] == "active"
         assert store.connections[cid]["error_detail"] is None
@@ -1914,9 +1908,7 @@ class TestAutomaticServerAccess:
         store = FakeStore()
         cid = _seed(store, user_id="someone-else")
         with _client(store) as client:
-            response = client.put(
-                f"/v1/agent/mcp/connections/{cid}/enabled", json={"enabled": False}
-            )
+            response = client.put(f"/v1/mcp/connections/{cid}/enabled", json={"enabled": False})
         assert response.status_code == 404
         assert store.connections[cid].get("enabled", True) is True
 
@@ -1927,7 +1919,7 @@ class TestAutomaticServerAccess:
         with _client(store) as client:
             for cid in (first, second):
                 response = client.put(
-                    f"/v1/agent/mcp/threads/thread-1/bindings/{cid}",
+                    f"/v1/mcp/threads/thread-1/bindings/{cid}",
                     json={"connection_id": cid, "use_defaults": True},
                 )
                 assert response.status_code == 200
@@ -1936,7 +1928,7 @@ class TestAutomaticServerAccess:
             )
             store.connections[second]["authorization_epoch"] += 1
             response = client.put(
-                f"/v1/agent/mcp/threads/thread-1/bindings/{first}",
+                f"/v1/mcp/threads/thread-1/bindings/{first}",
                 json={"connection_id": first, "enabled": False, "use_defaults": True},
             )
         assert response.status_code == 200
@@ -1952,7 +1944,7 @@ class TestAutomaticServerAccess:
         with _client(store) as client:
             for cid, expected in ((first, 200), (second, 400)):
                 response = client.put(
-                    f"/v1/agent/mcp/threads/thread-1/bindings/{cid}",
+                    f"/v1/mcp/threads/thread-1/bindings/{cid}",
                     json={"connection_id": cid, "alias": "wiki", "use_defaults": True},
                 )
                 assert response.status_code == expected

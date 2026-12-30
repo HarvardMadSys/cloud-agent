@@ -48,7 +48,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(prefix="/v1/agent", tags=["projects"], route_class=EnvironmentSensitiveRoute)
+router = APIRouter(prefix="/v1", tags=["projects"], route_class=EnvironmentSensitiveRoute)
 
 
 def _project_response(row: dict[str, Any]) -> NamedProjectResponse:

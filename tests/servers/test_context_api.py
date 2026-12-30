@@ -41,8 +41,8 @@ from cloud_agent.domain.usage_sums import UsageQueryUnavailable, UsageSelection
 
 NOW = datetime(2026, 10, 15, 12, tzinfo=UTC)
 NO_CALLS = ConversationCalls(turns=1, copied_turns=0, attempts=1, total=0, calls=[])
-_THREAD = "/v1/agent/jobs/j1/thread/context"
-_USAGE = "/v1/agent/usage/context"
+_THREAD = "/v1/jobs/j1/thread/context"
+_USAGE = "/v1/usage/context"
 #: Every read of a conversation: its path and parameters, and what it asks of the store.
 _READS = {
     "": ({}, "overview"),

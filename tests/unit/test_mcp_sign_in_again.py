@@ -132,9 +132,7 @@ def _connection(store: FakeStore, **overrides: Any) -> int:
 
 def _start(client: TestClient, connection_id: int, **supplied: str) -> dict[str, str]:
     """Press Sign in, and return the query the browser takes to the issuer."""
-    response = client.post(
-        f"/v1/agent/mcp/connections/{connection_id}/authorize", json=supplied or None
-    )
+    response = client.post(f"/v1/mcp/connections/{connection_id}/authorize", json=supplied or None)
     assert response.status_code == 200, response.text
     query = parse_qs(urlsplit(response.json()["authorization_url"]).query)
     return {key: values[0] for key, values in query.items()}
@@ -144,7 +142,7 @@ def _sign_in(client: TestClient, connection_id: int, **supplied: str) -> str:
     """Sign in to the end, and return the client id it was done as."""
     query = _start(client, connection_id, **supplied)
     callback = client.get(
-        f"/v1/agent/mcp/oauth/callback/{connection_id}",
+        f"/v1/mcp/oauth/callback/{connection_id}",
         params={"state": query["state"], "code": "consented-code"},
         follow_redirects=False,
     )
@@ -206,7 +204,7 @@ def test_a_server_that_answers_at_too_great_length_is_refused_in_words(
     connection_id = _connection(store)
     with _client(store) as client:
         for _ in range(3):  # A place that a refused start kept would end them with a 429.
-            answer = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+            answer = client.post(f"/v1/mcp/connections/{connection_id}/authorize")
             assert answer.status_code == 400
             assert "sent more data than the platform will read" in answer.text
 
@@ -260,7 +258,7 @@ def test_a_stored_client_of_no_use_leaves_the_registrations_failure(issuer, stor
             issuer.known.clear()
         else:
             issuer.secrets["automatic-1"] = "another-secret"
-        response = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+        response = client.post(f"/v1/mcp/connections/{connection_id}/authorize")
     assert response.status_code == 400
     assert "answered 429 to registration" in response.text
 
@@ -359,7 +357,7 @@ def test_a_client_registered_here_is_replaced_when_the_server_changes_issuer(
         issuer.url, issuer.client_secret = _NEW_ISSUER, None
         if registering == "fails":
             issuer.registration_answer = httpx.Response(503)
-            response = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+            response = client.post(f"/v1/mcp/connections/{connection_id}/authorize")
             assert response.status_code == 400
         else:
             assert _sign_in(client, connection_id) == "automatic-2"
@@ -381,7 +379,7 @@ def test_a_client_its_owner_supplied_is_asked_for_again_when_the_server_changes_
         _sign_in(client, connection_id, client_id="the-owners", client_secret="former-secret")
         former = dict(store.connections[connection_id])
         issuer.url = _NEW_ISSUER
-        asked = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize").json()
+        asked = client.post(f"/v1/mcp/connections/{connection_id}/authorize").json()
         assert asked["needs_client_id"] is True
         assert "another authorization server" in asked["message"]
 
@@ -406,7 +404,7 @@ def test_an_unfinished_sign_in_keeps_the_client_to_the_issuer_it_was_supplied_fo
     with _client(store) as client:
         _start(client, connection_id, client_id="the-owners", client_secret="former-secret")
         issuer.url = _NEW_ISSUER
-        asked = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize").json()
+        asked = client.post(f"/v1/mcp/connections/{connection_id}/authorize").json()
     assert asked["needs_client_id"] is True
     assert _sent_to_new_issuer(issuer) == ""
 
@@ -418,7 +416,7 @@ def test_a_client_supplied_before_any_issuer_was_found_stays_with_the_first_one(
     with _client(store) as client:
         issuer.url = ""
         refused = client.post(
-            f"/v1/agent/mcp/connections/{connection_id}/authorize",
+            f"/v1/mcp/connections/{connection_id}/authorize",
             json={"client_id": "the-owners", "client_secret": "the-secret"},
         )
         assert refused.status_code == 400
@@ -426,7 +424,7 @@ def test_a_client_supplied_before_any_issuer_was_found_stays_with_the_first_one(
         assert _start(client, connection_id)["client_id"] == "the-owners"
         assert store.connections[connection_id]["issuer"] == _ISSUER
         issuer.url = _NEW_ISSUER
-        asked = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize").json()
+        asked = client.post(f"/v1/mcp/connections/{connection_id}/authorize").json()
     assert asked["needs_client_id"] is True
     assert _sent_to_new_issuer(issuer) == ""
 
@@ -444,6 +442,6 @@ def test_an_address_edited_during_discovery_does_not_start_the_old_ones_sign_in(
     monkeypatch.setattr(store, "set_mcp_client_registration", edited_first)
     with _client(store) as client:
         response = client.post(
-            f"/v1/agent/mcp/connections/{connection_id}/authorize", json={"client_id": "ours"}
+            f"/v1/mcp/connections/{connection_id}/authorize", json={"client_id": "ours"}
         )
     assert response.status_code == 409

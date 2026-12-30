@@ -21,7 +21,7 @@ describe('admin overview client', () => {
     await getAdminOverview(controller.signal);
 
     const [path, init] = vi.mocked(client.fetchWithAuth).mock.calls[0];
-    expect(path).toBe('/admin/agent/overview');
+    expect(path).toBe('/v1/admin/overview');
     expect(init).toEqual({ signal: controller.signal, cache: 'no-store' });
     expectRequestsMatchContract();
   });
@@ -35,7 +35,7 @@ describe('admin overview client', () => {
     await getSecurityChecks(controller.signal);
 
     const [path, init] = vi.mocked(client.fetchWithAuth).mock.calls[0];
-    expect(path).toBe('/admin/agent/overview/security-checks');
+    expect(path).toBe('/v1/admin/overview/security-checks');
     expect(init).toEqual({ signal: controller.signal, cache: 'no-store' });
     expectRequestsMatchContract();
   });

@@ -75,21 +75,21 @@ async def _get(app, path, *, owner="owner-1", **params):
 
 @pytest.mark.parametrize("path", ["containers", "resources", "tokens"])
 async def test_every_read_needs_a_signed_in_owner_and_is_never_cached(app, path):
-    anonymous = await _get(app, f"/v1/agent/usage/{path}", owner=None)
-    read = await _get(app, f"/v1/agent/usage/{path}")
+    anonymous = await _get(app, f"/v1/usage/{path}", owner=None)
+    read = await _get(app, f"/v1/usage/{path}")
     assert anonymous.status_code == 401
     assert read.status_code == 200
     assert read.headers["cache-control"] == "no-store"
 
 
 async def test_containers_are_the_owners_and_continue_from_a_cursor(app):
-    first = await _get(app, "/v1/agent/usage/containers")
+    first = await _get(app, "/v1/usage/containers")
     assert first.status_code == 200
     app.state.queries.containers.assert_awaited_once_with("owner-1", cursor=None, limit=50)
     cursor = OwnerContainerCursor(
         scope=CONTAINER_CURSOR_SCOPE, rank=1, last_activity_at=NOW, id="asbx_last"
     )
-    later = await _get(app, "/v1/agent/usage/containers", cursor=encode_cursor(cursor), limit=10)
+    later = await _get(app, "/v1/usage/containers", cursor=encode_cursor(cursor), limit=10)
     assert later.status_code == 200
     assert app.state.queries.containers.await_args.args == ("owner-1",)
     assert app.state.queries.containers.await_args.kwargs == {"cursor": cursor, "limit": 10}
@@ -107,13 +107,13 @@ async def test_containers_are_the_owners_and_continue_from_a_cursor(app):
     ],
 )
 async def test_a_bad_container_page_request_is_refused_before_any_read(app, params):
-    response = await _get(app, "/v1/agent/usage/containers", **params)
+    response = await _get(app, "/v1/usage/containers", **params)
     assert response.status_code == 422
     app.state.queries.containers.assert_not_awaited()
 
 
 async def test_tokens_select_only_the_owners_runs(app):
-    response = await _get(app, "/v1/agent/usage/tokens", range="7d")
+    response = await _get(app, "/v1/usage/tokens", range="7d")
     assert response.status_code == 200
     body = response.json()
     [(selection, keys, bucket)] = app.state.usage.asked
@@ -134,7 +134,7 @@ async def test_tokens_are_shown_by_day_and_by_model(app):
     run = reported_run(tokens_in=100, tokens_out=10)
     today = datetime.now(UTC).date().isoformat()
     app.state.usage.groups = {"bucket": {today: run}, "model": {"model-a": run}}
-    body = (await _get(app, "/v1/agent/usage/tokens")).json()
+    body = (await _get(app, "/v1/usage/tokens")).json()
     usage = run.model_dump(mode="json")
     assert body["summary"] == usage
     assert body["by_model"] == {
@@ -147,7 +147,7 @@ async def test_tokens_are_shown_by_day_and_by_model(app):
 
 async def test_tokens_refuse_rather_than_return_a_partial_sum(app):
     app.state.usage.error = UsageQueryUnavailable()
-    response = await _get(app, "/v1/agent/usage/tokens")
+    response = await _get(app, "/v1/usage/tokens")
     assert response.status_code == 503
     assert "summary" not in response.text
     # A typed reason the page translates, not prose it shows as sent.
@@ -157,7 +157,7 @@ async def test_tokens_refuse_rather_than_return_a_partial_sum(app):
 
 async def test_tokens_too_many_to_send_are_refused_whole(app, monkeypatch):
     monkeypatch.setattr(owner_usage, "MAX_USAGE_RESPONSE_BYTES", 32)
-    response = await _get(app, "/v1/agent/usage/tokens")
+    response = await _get(app, "/v1/usage/tokens")
     assert response.status_code == 422
     assert "summary" not in response.text
 
@@ -165,7 +165,7 @@ async def test_tokens_too_many_to_send_are_refused_whole(app, monkeypatch):
 @pytest.mark.parametrize(("preset", "count"), [("today", 1), ("30d", 30)])
 @pytest.mark.parametrize("path", ["tokens"])
 async def test_each_preset_reads_its_utc_days(app, path, preset, count):
-    response = await _get(app, f"/v1/agent/usage/{path}", range=preset)
+    response = await _get(app, f"/v1/usage/{path}", range=preset)
     assert response.status_code == 200
     period = response.json()["period"]
     assert period["preset"] == preset
@@ -201,8 +201,8 @@ async def test_both_histories_name_a_first_week_cut_short_by_the_day_it_starts(a
         )
 
     app.state.queries.resource_history.side_effect = history
-    resources = (await _get(app, "/v1/agent/usage/resources", range="all")).json()
-    tokens = (await _get(app, "/v1/agent/usage/tokens", range="all")).json()
+    resources = (await _get(app, "/v1/usage/resources", range="all")).json()
+    tokens = (await _get(app, "/v1/usage/tokens", range="all")).json()
 
     assert resources["period"]["bucket"] == tokens["period"]["bucket"] == "week"
     assert resources["days"][0]["date"] == "2024-03-04"
@@ -212,8 +212,8 @@ async def test_both_histories_name_a_first_week_cut_short_by_the_day_it_starts(a
 async def test_all_starts_at_the_first_record_and_is_not_capped(app):
     first = datetime(2024, 3, 9, 17, 30, tzinfo=UTC)
     app.state.queries.first_record_at.return_value = first
-    tokens = await _get(app, "/v1/agent/usage/tokens", range="all")
-    resources = await _get(app, "/v1/agent/usage/resources", range="all")
+    tokens = await _get(app, "/v1/usage/tokens", range="all")
+    resources = await _get(app, "/v1/usage/resources", range="all")
     assert tokens.status_code == resources.status_code == 200
     # Both halves of the page describe the same interval.
     assert tokens.json()["period"]["since"] == resources.json()["period"]["since"]
@@ -235,7 +235,7 @@ async def test_all_starts_at_the_first_record_and_is_not_capped(app):
 
 
 async def test_all_without_any_record_is_today(app):
-    response = await _get(app, "/v1/agent/usage/tokens", range="all")
+    response = await _get(app, "/v1/usage/tokens", range="all")
     period = response.json()["period"]
     assert period["first_record_at"] is None
     assert len(response.json()["days"]) == 1
@@ -243,7 +243,7 @@ async def test_all_without_any_record_is_today(app):
 
 @pytest.mark.parametrize("path", ["tokens"])
 async def test_no_period_reads_the_last_seven_utc_days(app, path):
-    period = (await _get(app, f"/v1/agent/usage/{path}")).json()["period"]
+    period = (await _get(app, f"/v1/usage/{path}")).json()["period"]
     assert period["preset"] == "7d"
     span = datetime.fromisoformat(period["until"]) - datetime.fromisoformat(period["since"])
     assert timedelta(days=6) <= span < timedelta(days=7)
@@ -252,4 +252,4 @@ async def test_no_period_reads_the_last_seven_utc_days(app, path):
 
 @pytest.mark.parametrize("path", ["tokens"])
 async def test_an_unknown_range_is_refused(app, path):
-    assert (await _get(app, f"/v1/agent/usage/{path}", range="90d")).status_code == 422
+    assert (await _get(app, f"/v1/usage/{path}", range="90d")).status_code == 422

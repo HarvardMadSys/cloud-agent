@@ -15,7 +15,7 @@ it('reads the level from the published route, uncached', async () => {
   );
   expect(await getServiceLoad()).toBe('busy');
   const [called, init] = vi.mocked(fetchWithAuth).mock.calls.at(-1)!;
-  expect(called).toBe('/v1/agent/service-load');
+  expect(called).toBe('/v1/service-load');
   expect(init?.cache).toBe('no-store');
   expect(contractErrors('GET', called)).toEqual([]);
 });

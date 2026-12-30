@@ -124,7 +124,7 @@ def test_a_client_is_registered_for_a_method_the_server_lists(
 
 
 def _authorize(client: Any, connection_id: int) -> httpx.Response:
-    return client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+    return client.post(f"/v1/mcp/connections/{connection_id}/authorize")
 
 
 @pytest.mark.parametrize("status", [403, 503])

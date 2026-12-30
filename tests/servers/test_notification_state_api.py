@@ -15,7 +15,7 @@ from cloud_agent.api import catalog
 from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.domain.agent_access import AgentAccess
 
-PATH = "/v1/agent/notifications/state"
+PATH = "/v1/notifications/state"
 
 
 @pytest.fixture

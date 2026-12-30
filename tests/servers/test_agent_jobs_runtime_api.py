@@ -425,7 +425,7 @@ async def test_a_turn_that_has_not_run_has_no_times_rather_than_zeros(
 ):
     job_id = await _create_job(client)
 
-    job = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
+    job = (await client.get(f"/v1/jobs/{job_id}")).json()
 
     assert job["telemetry_attempt_id"] is None
     assert job["continuity_mode"] is None
@@ -453,7 +453,7 @@ async def test_job_timing_does_not_invent_a_missing_attempt_finish(
         "finished_at": None,
     }
 
-    response = await client.get(f"/v1/agent/jobs/{job_id}")
+    response = await client.get(f"/v1/jobs/{job_id}")
     assert response.status_code == 200
     job = response.json()
     assert job["started_at"] == started.isoformat()
@@ -478,7 +478,7 @@ async def test_job_list_and_thread_do_not_substitute_job_dates_for_execution_tim
         "finished_at": started + timedelta(seconds=9),
     }
 
-    for path in ("/v1/agent/jobs", f"/v1/agent/jobs/{job_id}/thread"):
+    for path in ("/v1/jobs", f"/v1/jobs/{job_id}/thread"):
         response = await client.get(path)
         assert response.status_code == 200
         job = response.json()["jobs"][0]
@@ -501,7 +501,7 @@ async def test_a_job_s_times_are_those_of_its_newest_attempt(
         "finished_at": finished,
     }
 
-    job = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
+    job = (await client.get(f"/v1/jobs/{job_id}")).json()
 
     assert job["telemetry_attempt_id"] == 101
     assert (job["continuity_mode"], job["context_status"]) == ("warm_native", "restored")
@@ -540,7 +540,7 @@ async def test_session_listing_exposes_stable_titles_facets_and_archive_state(
     monkeypatch.setattr(store, "list_sessions", listing, raising=False)
 
     response = await client.get(
-        "/v1/agent/sessions",
+        "/v1/sessions",
         params={
             "archived": "true",
             "search": "  Stable  ",
@@ -575,9 +575,9 @@ async def test_session_list_rejects_bad_cursor_and_display_filters(
 ):
     listing = AsyncMock(side_effect=ValueError("Invalid pagination cursor for these filters."))
     monkeypatch.setattr(store, "list_sessions", listing, raising=False)
-    assert (await client.get("/v1/agent/sessions?cursor=bad")).status_code == 400
+    assert (await client.get("/v1/sessions?cursor=bad")).status_code == 400
     for params in ({"state": "succeeded"}, {"limit": 201}, {"search": "bad\x00search"}):
-        assert (await client.get("/v1/agent/sessions", params=params)).status_code == 422
+        assert (await client.get("/v1/sessions", params=params)).status_code == 422
     assert listing.await_count == 1
 
 
@@ -594,12 +594,12 @@ async def test_session_mutations_use_explicit_owner_snapshot(
     monkeypatch.setattr(store, "set_sessions_archived", archive, raising=False)
     monkeypatch.setattr(store, "delete_sessions", delete, raising=False)
     response = await client.post(
-        "/v1/agent/sessions/archive", json={"thread_ids": thread_ids, "archived": False}
+        "/v1/sessions/archive", json={"thread_ids": thread_ids, "archived": False}
     )
     assert response.status_code == 200
     assert all(row["archived"] is False for row in response.json()["sessions"])
     archive.assert_awaited_once_with(thread_ids=thread_ids, user_id=_OWNER, archived=False)
-    response = await client.post("/v1/agent/sessions/delete", json={"thread_ids": thread_ids})
+    response = await client.post("/v1/sessions/delete", json={"thread_ids": thread_ids})
     assert response.status_code == 200 and response.json() == {"thread_ids": thread_ids}
     delete.assert_awaited_once_with(thread_ids=thread_ids, user_id=_OWNER)
 
@@ -616,7 +616,7 @@ async def test_session_delete_conflicts_have_actionable_types(
 ):
     delete = AsyncMock(side_effect=refusal())
     monkeypatch.setattr(store, "delete_sessions", delete, raising=False)
-    response = await client.post("/v1/agent/sessions/delete", json={"thread_ids": ["athr_1"]})
+    response = await client.post("/v1/sessions/delete", json={"thread_ids": ["athr_1"]})
     assert response.status_code == status
     assert response.json()["detail"]["error"]["type"] == error
 
@@ -648,7 +648,7 @@ async def test_session_delete_closes_released_residencies(
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.post(
-            "/v1/agent/sessions/delete", json={"thread_ids": ["athr_1", "athr_2"]}
+            "/v1/sessions/delete", json={"thread_ids": ["athr_1", "athr_2"]}
         )
     # The delete has committed; a host that cannot be reached now closes the
     # process on its next residency heartbeat instead.
@@ -697,7 +697,7 @@ async def test_session_delete_does_not_wait_on_a_host_that_never_answers(
     started = loop.time()
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         response = await asyncio.wait_for(
-            client.post("/v1/agent/sessions/delete", json={"thread_ids": thread_ids}),
+            client.post("/v1/sessions/delete", json={"thread_ids": thread_ids}),
             timeout=5,
         )
     assert response.status_code == 200
@@ -714,25 +714,25 @@ async def test_session_mutations_refuse_ambiguous_selections(client: AsyncClient
         ("archive", {"thread_ids": thread_ids, "archived": False}),
         ("delete", {"thread_ids": thread_ids}),
     ):
-        assert (await client.post(f"/v1/agent/sessions/{path}", json=body)).status_code == 422
+        assert (await client.post(f"/v1/sessions/{path}", json=body)).status_code == 422
     too_many = {"thread_ids": [f"athr_{index}" for index in range(1001)]}
-    assert (await client.post("/v1/agent/sessions/delete", json=too_many)).status_code == 422
+    assert (await client.post("/v1/sessions/delete", json=too_many)).status_code == 422
 
 
 async def test_archived_history_is_readable_but_follow_up_requires_unarchive(
     client: AsyncClient, store: FakeStorage
 ):
     job_id = await _create_job(client)
-    assert (await client.post(f"/v1/agent/jobs/{job_id}/archive")).status_code == 200
-    detail = await client.get(f"/v1/agent/jobs/{job_id}")
+    assert (await client.post(f"/v1/jobs/{job_id}/archive")).status_code == 200
+    detail = await client.get(f"/v1/jobs/{job_id}")
     assert detail.status_code == 200 and detail.json()["archived_at"] is not None
-    assert (await client.get(f"/v1/agent/jobs/{job_id}/thread")).status_code == 200
+    assert (await client.get(f"/v1/jobs/{job_id}/thread")).status_code == 200
     blocked = await _send(client, store, job_id, {"prompt": "continue"})
     assert blocked.status_code == 409
     assert blocked.json()["detail"]["error"]["type"] == "session_archived"
     assert len(store.jobs) == 1
     assert store.pending == {}
-    assert (await client.delete(f"/v1/agent/jobs/{job_id}/archive")).status_code == 200
+    assert (await client.delete(f"/v1/jobs/{job_id}/archive")).status_code == 200
     assert (await _send(client, store, job_id, {"prompt": "continue"})).status_code == 201
 
 
@@ -915,17 +915,17 @@ async def test_deleted_history_cannot_be_read_resumed_forked_or_used_as_workspac
         "/files",
         "/git",
     ):
-        response = await client.get(f"/v1/agent/jobs/{job_id}{suffix}")
+        response = await client.get(f"/v1/jobs/{job_id}{suffix}")
         assert response.status_code == 404, (suffix, response.text)
     for suffix, body in (("/fork", {}), ("/cancel", {})):
-        response = await client.post(f"/v1/agent/jobs/{job_id}{suffix}", json=body)
+        response = await client.post(f"/v1/jobs/{job_id}{suffix}", json=body)
         assert response.status_code == 404, (suffix, response.text)
     # The conversation's own routes answer the same way: a message, the queue,
     # and continuing it.
     for method, path, body in (
-        ("POST", f"/v1/agent/threads/{thread_id}/messages", {"prompt": "continue"}),
-        ("GET", f"/v1/agent/threads/{thread_id}/messages", None),
-        ("POST", f"/v1/agent/threads/{thread_id}/queue/resume", None),
+        ("POST", f"/v1/threads/{thread_id}/messages", {"prompt": "continue"}),
+        ("GET", f"/v1/threads/{thread_id}/messages", None),
+        ("POST", f"/v1/threads/{thread_id}/queue/resume", None),
     ):
         response = await client.request(method, path, json=body)
         assert response.status_code == 404, (path, response.text)
@@ -937,7 +937,7 @@ async def test_a_submission_key_reaches_the_store_with_a_fingerprint(
 ):
     """The ``Idempotency-Key`` header becomes the job's submission key."""
     response = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection({"repo": "owner/name", "task_prompt": "fix it", "model": "glm-5.1"}),
         headers={"Idempotency-Key": "submit-1"},
     )
@@ -967,9 +967,9 @@ async def test_a_blank_submission_key_is_refused_before_anything_is_stored(
     create = on_connection({"repo": "owner/name", "task_prompt": "fix it", "model": "glm-5.1"})
 
     answers = [
-        await client.post("/v1/agent/jobs", json=create, headers=headers),
+        await client.post("/v1/jobs", json=create, headers=headers),
         await _send(client, store, job_id, {"prompt": "and then"}, headers=headers),
-        await client.post(f"/v1/agent/jobs/{job_id}/fork", headers=headers),
+        await client.post(f"/v1/jobs/{job_id}/fork", headers=headers),
     ]
 
     assert [answer.status_code for answer in answers] == [422, 422, 422]
@@ -1024,7 +1024,7 @@ async def test_a_reused_key_under_different_content_is_a_409(
 
     monkeypatch.setattr(store, "create_job", conflict)
     response = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection({"repo": "owner/name", "task_prompt": "fix it", "model": "glm-5.1"}),
         headers={"Idempotency-Key": "submit-1"},
     )
@@ -1062,19 +1062,19 @@ async def test_a_create_resend_after_a_connection_disconnects_returns_the_first_
     body = _job_body(mcp_bindings=[_binding(row["id"])])
     headers = {"Idempotency-Key": "submit-1"}
 
-    first = await client.post("/v1/agent/jobs", json=body, headers=headers)
+    first = await client.post("/v1/jobs", json=body, headers=headers)
     assert first.status_code == 201, first.text
 
     assert (
         await store.mcp.disconnect_mcp_connection(connection_id=row["id"], user_id=_OWNER) is True
     )
 
-    again = await client.post("/v1/agent/jobs", json=body, headers=headers)
+    again = await client.post("/v1/jobs", json=body, headers=headers)
     assert again.status_code == 201, again.text
     assert again.json()["id"] == first.json()["id"]
     assert len(store.jobs) == 1
 
-    fresh = await client.post("/v1/agent/jobs", json=body, headers={"Idempotency-Key": "submit-2"})
+    fresh = await client.post("/v1/jobs", json=body, headers={"Idempotency-Key": "submit-2"})
     assert fresh.status_code == 400, fresh.text
     assert len(store.jobs) == 1
 
@@ -1095,7 +1095,7 @@ async def test_selected_skills_are_snapshotted_and_delivered_only_to_worker(
     lookup = AsyncMock(return_value=rows)
     monkeypatch.setattr(store, "select_skills", lookup)
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection({"repo": "owner/name", "model": "glm-5.1", "task_prompt": "fix it"}),
         headers={"Idempotency-Key": "skill-submit"},
     )
@@ -1112,7 +1112,7 @@ async def test_selected_skills_are_snapshotted_and_delivered_only_to_worker(
     # A resend must retain the first accepted content even if defaults changed.
     lookup.reset_mock()
     replay = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection({"repo": "owner/name", "model": "glm-5.1", "task_prompt": "fix it"}),
         headers={"Idempotency-Key": "skill-submit"},
     )
@@ -1137,7 +1137,7 @@ async def test_selected_skills_are_snapshotted_and_delivered_only_to_worker(
 @pytest.mark.parametrize("selection,status", [([999], 400), ([5, 5], 400), ([0], 422)])
 async def test_invalid_skill_selections_never_create_jobs(client, store, selection, status):
     result = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection(
             {
                 "repo": "owner/name",
@@ -1325,7 +1325,7 @@ async def test_claim_loads_current_default_servers_and_skips_unavailable_ones(
     )
     paused = store.connect_mcp(user_id=_OWNER, label="Paused")
     store.mcp_connections[paused["id"]]["enabled"] = False
-    created = await client.post("/v1/agent/jobs", json=_job_body(runtime=runtime))
+    created = await client.post("/v1/jobs", json=_job_body(runtime=runtime))
     assert created.status_code == 201
     thread = created.json()["thread_id"]
     # The real repository creates these defaults on list; storage tests exercise
@@ -1373,7 +1373,7 @@ async def test_claim_puts_durable_memories_with_their_ids_before_the_task(
     monkeypatch.setattr(store, "task_memories", read, raising=False)
     monkeypatch.setattr(store, "mark_memories_used", mark, raising=False)
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection({"repo": "owner/name", "model": "glm-5.1", "task_prompt": "fix it"}),
     )
     assert created.status_code == 201, created.text
@@ -1393,7 +1393,7 @@ async def test_unavailable_durable_memory_never_blocks_a_claim(client, store, mo
         store, "task_memories", AsyncMock(side_effect=RuntimeError("down")), raising=False
     )
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection({"repo": "owner/name", "model": "glm-5.1", "task_prompt": "fix it"}),
     )
     assert created.status_code == 201, created.text

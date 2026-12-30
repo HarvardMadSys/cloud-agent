@@ -75,7 +75,7 @@ function isPlainRead(init: RequestInit): boolean {
   return !/text\/event-stream/i.test(new Headers(init.headers).get('Accept') ?? '');
 }
 
-const ADMIN = /^\/(v1\/)?admin\//;
+const ADMIN = /^\/v1\/admin\//;
 /** Sent with POST, and change nothing. */
 const ADMIN_LOOKUPS = /\/(database\/query|database-backup|account-mail\/preview)$/;
 

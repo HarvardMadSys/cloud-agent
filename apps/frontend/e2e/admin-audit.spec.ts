@@ -68,16 +68,16 @@ async function asAdministrator(page: Page, asked: URL[], entries: object[] = ENT
       },
     }),
   );
-  await page.route('**/api/admin/agent/configuration', (route) =>
+  await page.route('**/api/v1/admin/configuration', (route) =>
     route.fulfill({ json: configurationOf() }),
   );
-  await page.route('**/api/admin/agent/audit-log?*', (route) => {
+  await page.route('**/api/v1/admin/audit-log?*', (route) => {
     asked.push(new URL(route.request().url()));
     route.fulfill({
       json: { entries, next_before: null, write_failures: { count: 0, latest_at: null } },
     });
   });
-  await page.route('**/api/admin/agent/audit-log', (route) => {
+  await page.route('**/api/v1/admin/audit-log', (route) => {
     asked.push(new URL(route.request().url()));
     route.fulfill({
       json: { entries, next_before: null, write_failures: { count: 0, latest_at: null } },
@@ -310,7 +310,7 @@ test.describe('at the width an administrator reads it', () => {
     await asAdministrator(page, []);
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
-    await page.route('**/api/admin/agent/audit-log?*', async (route) => {
+    await page.route('**/api/v1/admin/audit-log?*', async (route) => {
       if (new URL(route.request().url()).searchParams.get('limit') !== '1') await held;
       await route.fallback();
     });
@@ -355,7 +355,7 @@ test.describe('at the width an administrator reads it', () => {
     let held = new Promise<void>((resolve) => {
       answer = resolve;
     });
-    await page.route('**/api/admin/agent/audit-log*', async (route) => {
+    await page.route('**/api/v1/admin/audit-log*', async (route) => {
       await held;
       return route.fallback();
     });
@@ -402,7 +402,7 @@ test.describe('at the width an administrator reads it', () => {
     await asAdministrator(page, [], [about(3, 'conn-lab'), about(2, 'conn-old'), entry(1)]);
     let answer = () => {};
     const held = new Promise<void>((resolve) => (answer = resolve));
-    await page.route('**/api/admin/agent/compute-connections', async (route) => {
+    await page.route('**/api/v1/admin/compute-connections', async (route) => {
       await held;
       const lab = { id: 'conn-lab', name: 'Lab key', provider_id: 'existing_ssh' };
       return route.fulfill({ json: { connections: [lab] } });
@@ -445,7 +445,7 @@ test.describe('at the width an administrator reads it', () => {
         entry(1),
       ],
     );
-    const answer = await hold(page, '**/api/admin/agent/configuration');
+    const answer = await hold(page, '**/api/v1/admin/configuration');
     // Where the longest of these names takes two lines.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/admin/audit');
@@ -516,13 +516,13 @@ test.describe('at the width an administrator reads it', () => {
       }[late];
       await asAdministrator(page, [], [linked]);
       const name = 'The key of the imaging laboratory on the second floor';
-      await page.route('**/api/admin/agent/compute-connections', (route) =>
+      await page.route('**/api/v1/admin/compute-connections', (route) =>
         route.fulfill({
           json: { connections: [{ id: 'conn-lab', name, provider_id: 'existing_ssh' }] },
         }),
       );
       await watchShifts(page);
-      const answer = await hold(page, `**/api/admin/agent/${late}*`);
+      const answer = await hold(page, `**/api/v1/admin/${late}*`);
       await page.goto('/admin/audit?entry=3');
       const drawer = page.getByRole('dialog');
       await expect(drawer).toBeVisible();
@@ -690,12 +690,12 @@ test.describe('on a phone', () => {
 
   test('nothing in an entry moves as its server turns out to have a page', async ({ page }) => {
     await asAdministrator(page, []);
-    await page.route('**/api/admin/agent/servers', (route) =>
+    await page.route('**/api/v1/admin/servers', (route) =>
       route.fulfill({
         json: { allocations: [], hosts: [{ host: 'runner-a', allocation_id: null }] },
       }),
     );
-    const answer = await hold(page, '**/api/admin/agent/servers');
+    const answer = await hold(page, '**/api/v1/admin/servers');
     await page.goto('/admin/audit?entry=1');
     const drawer = page.getByRole('dialog', { name: 'Paused new work on runner-a' });
     await expect(drawer).toBeVisible();
@@ -730,7 +730,7 @@ test.describe('on a phone', () => {
     await asAdministrator(page, []);
     await page.goto('/admin/audit');
     await expect(page.getByText('Paused new work on runner-a')).toBeVisible();
-    await page.route('**/api/admin/agent/audit-log*', () => {});
+    await page.route('**/api/v1/admin/audit-log*', () => {});
     await page.getByRole('button', { name: 'Export' }).tap();
     await page.getByRole('menuitem', { name: 'Export CSV' }).tap();
     const cancel = await page.getByRole('button', { name: 'Cancel' }).boundingBox();

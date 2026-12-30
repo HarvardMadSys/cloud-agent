@@ -227,7 +227,7 @@ FAMILIES: tuple[Family, ...] = (
     Family(
         "host_admin",
         "A host's turn slots: an admin number from the Servers page "
-        "(PUT /admin/agent/runner-hosts/<host>/slots) arrives on the heartbeat; the "
+        "(PUT /v1/admin/runner-hosts/<host>/slots) arrives on the heartbeat; the "
         "environment is the host's default until then. Not part of HOST_SETTINGS.",
         names=("AGENT_HOST_SLOTS",),
     ),

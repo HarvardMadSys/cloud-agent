@@ -28,7 +28,7 @@ def _store(monkeypatch, repo, *, stated: int | None = 5, removal: Exception | No
 async def _force(client, revision: int = 4):
     return await client.request(
         "DELETE",
-        "/admin/agent/servers/allocation-a?force=true",
+        "/v1/admin/servers/allocation-a?force=true",
         headers=ADMIN,
         json={"expected_revision": revision},
     )
@@ -145,7 +145,7 @@ async def test_an_ordinary_removal_never_states_anything(compute_api, monkeypatc
     calls = _store(monkeypatch, repo)
 
     response = await client.request(
-        "DELETE", "/admin/agent/servers/allocation-a", headers=ADMIN, json={"expected_revision": 4}
+        "DELETE", "/v1/admin/servers/allocation-a", headers=ADMIN, json={"expected_revision": 4}
     )
 
     assert response.status_code == 200, response.text

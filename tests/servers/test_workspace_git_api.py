@@ -91,14 +91,14 @@ async def test_live_workspace_routes_use_the_job_sandbox_manager(store: FakeStor
     async with AsyncClient(transport=transport, base_url="http://test") as local_client:
         job_id = await _create_job(local_client)
         workspace_id = _attach_shared_workspace(store, job_id)
-        listing = await local_client.get(f"/v1/agent/jobs/{job_id}/files")
+        listing = await local_client.get(f"/v1/jobs/{job_id}/files")
         saved = await local_client.put(
-            f"/v1/agent/jobs/{job_id}/files",
+            f"/v1/jobs/{job_id}/files",
             params={"path": "README.md"},
             json={"content": "updated"},
         )
-        metadata = await local_client.get(f"/v1/agent/jobs/{job_id}/git/metadata")
-        git = await local_client.get(f"/v1/agent/jobs/{job_id}/git")
+        metadata = await local_client.get(f"/v1/jobs/{job_id}/git/metadata")
+        git = await local_client.get(f"/v1/jobs/{job_id}/git")
 
     assert listing.status_code == 200
     assert listing.json()["writable"] is True
@@ -155,7 +155,7 @@ async def test_a_short_git_summary_counts_the_changes_it_leaves_out(
     ) as client:
         job_id = await _create_job(client)
         _attach_shared_workspace(store, job_id)
-        url = f"/v1/agent/jobs/{job_id}/git/metadata"
+        url = f"/v1/jobs/{job_id}/git/metadata"
         summary = await client.get(url, params={"changes_limit": 200})
         negative = await client.get(url, params={"changes_limit": -1})
 

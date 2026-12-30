@@ -14,7 +14,7 @@ const SECOND = 'fixture/second';
 async function twoProjects(page: Page) {
   const archived = new Set<string>();
   let version = 0;
-  await page.route('**/api/v1/agent/jobs/*/archive', (route) => {
+  await page.route('**/api/v1/jobs/*/archive', (route) => {
     const id = route.request().url().split('/').at(-2)!;
     const off = route.request().method() === 'DELETE';
     if (off) archived.delete(id);
@@ -24,7 +24,7 @@ async function twoProjects(page: Page) {
       json: { thread_id: `thread-${id}`, archived: !off, archived_at: off ? null : 'now' },
     });
   });
-  await page.route('**/api/v1/agent/projects*', async (route) => {
+  await page.route('**/api/v1/projects*', async (route) => {
     const response = await route.fetch();
     const { projects } = await response.json();
     const token = `${projects[0].refresh_token} ${version}`;
@@ -34,7 +34,7 @@ async function twoProjects(page: Page) {
       json: { projects: [first, { ...first, repo: SECOND, task_count: 3 }] },
     });
   });
-  await page.route('**/api/v1/agent/conversations?*', async (route) => {
+  await page.route('**/api/v1/conversations?*', async (route) => {
     const params = new URL(route.request().url()).searchParams;
     const response = await route.fetch();
     const { conversations } = await response.json();
@@ -450,7 +450,7 @@ test('an archive that is refused is tried again from its notice, and focus stays
 }) => {
   await twoProjects(page);
   let refusals = 0;
-  await page.route('**/api/v1/agent/jobs/other/archive', (route) => {
+  await page.route('**/api/v1/jobs/other/archive', (route) => {
     refusals += 1;
     if (refusals > 1) return route.fallback();
     return route.fulfill({ status: 409, json: { detail: 'The task is still being saved.' } });

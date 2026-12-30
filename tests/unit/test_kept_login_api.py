@@ -363,7 +363,7 @@ def test_an_owner_lists_and_forgets_kept_sign_ins_but_never_reads_one(deployment
     logins = _Logins()
     logins.rows = [{"runtime": "codex"}]
     with _client(_Store(logins)) as client:
-        listed = client.get("/v1/agent/subscription-logins")
+        listed = client.get("/v1/subscription-logins")
         assert listed.json() == {
             "kept": [
                 {
@@ -374,10 +374,10 @@ def test_an_owner_lists_and_forgets_kept_sign_ins_but_never_reads_one(deployment
             ]
         }
         assert listed.headers["cache-control"] == "no-store"
-        assert client.delete("/v1/agent/subscription-logins/codex").status_code == 204
+        assert client.delete("/v1/subscription-logins/codex").status_code == 204
         # Nothing kept, or an agent whose sign-in is never kept.
-        assert client.delete("/v1/agent/subscription-logins/grok").status_code == 404
-        assert client.delete("/v1/agent/subscription-logins/claude-code").status_code == 404
+        assert client.delete("/v1/subscription-logins/grok").status_code == 404
+        assert client.delete("/v1/subscription-logins/claude-code").status_code == 404
         # No route answers the file itself.
-        assert client.get("/v1/agent/subscription-logins/codex").status_code == 405
+        assert client.get("/v1/subscription-logins/codex").status_code == 405
     assert logins.forgotten == [("owner", "codex"), ("owner", "grok")]

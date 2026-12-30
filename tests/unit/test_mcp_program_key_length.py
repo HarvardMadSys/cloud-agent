@@ -68,7 +68,7 @@ def test_a_new_program_with_a_short_key_is_refused(value: str) -> None:
     store = FakeStore()
     with _client(store) as client:
         response = client.post(
-            "/v1/agent/mcp/connections", json={**_PROGRAM, "env_secrets": {"API_KEY": value}}
+            "/v1/mcp/connections", json={**_PROGRAM, "env_secrets": {"API_KEY": value}}
         )
 
     assert response.status_code == 400, response.text
@@ -96,7 +96,7 @@ def test_a_key_longer_than_the_host_takes_is_refused_at_every_save(value: str) -
         access_token_ciphertext=None,
     )
     before = dict(store.connections)
-    connections = "/v1/agent/mcp/connections"
+    connections = "/v1/mcp/connections"
     imported = {
         "text": _paste({"API_KEY": "${env:API_KEY}"}),
         "save": True,
@@ -121,7 +121,7 @@ def test_the_longest_key_the_host_takes_is_saved() -> None:
     store = FakeStore()
     key = {"API_KEY": "x" * MAX_SECRET_BYTES}
     with _client(store) as client:
-        response = client.post("/v1/agent/mcp/connections", json={**_PROGRAM, "env_secrets": key})
+        response = client.post("/v1/mcp/connections", json={**_PROGRAM, "env_secrets": key})
     assert response.status_code == 201, response.text
 
 
@@ -130,7 +130,7 @@ def test_a_supplied_value_the_launch_does_not_name_is_not_judged() -> None:
     store = FakeStore()
     with _client(store) as client:
         response = client.post(
-            "/v1/agent/mcp/connections",
+            "/v1/mcp/connections",
             json={**_PROGRAM, "env_secrets": {"API_KEY": "12345678", "UNUSED": "x"}},
         )
     assert response.status_code == 201, response.text
@@ -151,7 +151,7 @@ def test_an_edit_judges_the_key_it_sets_and_drops_one_inside_the_launch() -> Non
     )
     with _client(store) as client:
         beside = client.patch(
-            f"/v1/agent/mcp/connections/{connection_id}",
+            f"/v1/mcp/connections/{connection_id}",
             json={
                 "expected_config_revision": 1,
                 "launch": _LAUNCH,
@@ -159,7 +159,7 @@ def test_an_edit_judges_the_key_it_sets_and_drops_one_inside_the_launch() -> Non
             },
         )
         inside = client.patch(
-            f"/v1/agent/mcp/connections/{connection_id}",
+            f"/v1/mcp/connections/{connection_id}",
             json={
                 "expected_config_revision": 1,
                 "launch": {**_LAUNCH, "env_secrets": {"API_KEY": "abc"}},
@@ -176,10 +176,10 @@ def test_a_pasted_short_key_is_refused_in_the_preview_and_at_the_save() -> None:
     store = FakeStore()
     with _client(store) as client:
         preview = client.post(
-            "/v1/agent/mcp/connections/import", json={"text": _paste({"API_KEY": "abc"})}
+            "/v1/mcp/connections/import", json={"text": _paste({"API_KEY": "abc"})}
         )
         saved = client.post(
-            "/v1/agent/mcp/connections/import",
+            "/v1/mcp/connections/import",
             json={"text": _paste({"API_KEY": "abc"}), "save": True},
         )
 
@@ -197,7 +197,7 @@ def test_a_paste_placed_at_a_removed_location_is_refused_at_the_preview() -> Non
     store = FakeStore()
     body = {"text": _paste({"API_KEY": "abc"}), "locations": {"search": "user-connector"}}
     with _client(store) as client:
-        preview = client.post("/v1/agent/mcp/connections/import", json=body)
+        preview = client.post("/v1/mcp/connections/import", json=body)
 
     assert preview.status_code == 400
     assert "use one of: remote, sandbox" in preview.json()["detail"]["error"]["message"]
@@ -208,10 +208,10 @@ def test_a_pasted_eight_character_key_is_previewed_and_saved() -> None:
     store = FakeStore()
     with _client(store) as client:
         preview = client.post(
-            "/v1/agent/mcp/connections/import", json={"text": _paste({"API_KEY": "12345678"})}
+            "/v1/mcp/connections/import", json={"text": _paste({"API_KEY": "12345678"})}
         )
         saved = client.post(
-            "/v1/agent/mcp/connections/import",
+            "/v1/mcp/connections/import",
             json={"text": _paste({"API_KEY": "12345678"}), "save": True},
         )
 
@@ -229,9 +229,9 @@ def test_a_short_key_typed_in_for_a_paste_is_refused_at_the_save() -> None:
     text = _paste({"API_KEY": "${env:API_KEY}"})
     store = FakeStore()
     with _client(store) as client:
-        preview = client.post("/v1/agent/mcp/connections/import", json={"text": text})
+        preview = client.post("/v1/mcp/connections/import", json={"text": text})
         saved = client.post(
-            "/v1/agent/mcp/connections/import",
+            "/v1/mcp/connections/import",
             json={"text": text, "save": True, "server_secrets": {"search": {"API_KEY": "abc"}}},
         )
 

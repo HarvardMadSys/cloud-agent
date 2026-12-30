@@ -61,11 +61,11 @@ def test_browser_signin_completes_without_user_client_credentials(managed_app, m
     exchange = AsyncMock(return_value={"access_token": "user-token", "refresh_token": "refresh"})
     monkeypatch.setattr(mcp_authorization, "_post_form", exchange)
     with _client(store) as client:
-        presets = client.get("/v1/agent/mcp/connections").json()["templates"]
+        presets = client.get("/v1/mcp/connections").json()["templates"]
         assert presets[0]["auth_kind"] == "oauth"
         assert presets[0]["browser_sign_in_available"] is True
         assert "service-secret" not in str(presets)
-        response = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+        response = client.post(f"/v1/mcp/connections/{connection_id}/authorize")
         assert response.status_code == 200, response.text
         assert response.json()["needs_client_id"] is False
         assert "service-secret" not in response.text
@@ -73,19 +73,17 @@ def test_browser_signin_completes_without_user_client_credentials(managed_app, m
         assert query["client_id"] == ["service-client"]
         assert query["scope"] == ["repo read:org"]
         assert query["code_challenge_method"] == ["S256"]
-        assert query["redirect_uri"] == [f"{BASE}/v1/agent/mcp/oauth/callback/github"]
+        assert query["redirect_uri"] == [f"{BASE}/v1/mcp/oauth/callback/github"]
         params = {"state": query["state"][0], "code": "code"}
         callback = client.get(
-            "/v1/agent/mcp/oauth/callback/github", params=params, follow_redirects=False
+            "/v1/mcp/oauth/callback/github", params=params, follow_redirects=False
         )
         returned = parse_qs(urlsplit(callback.headers["location"]).query)
         assert returned["mcp_authorized"] == ["1"]
         assert returned["mcp_connection"] == [str(connection_id)]
-        replay = client.get(
-            "/v1/agent/mcp/oauth/callback/github", params=params, follow_redirects=False
-        )
+        replay = client.get("/v1/mcp/oauth/callback/github", params=params, follow_redirects=False)
         assert "mcp_authorized=0" in replay.headers["location"]
-        assert "service-secret" not in client.get("/v1/agent/mcp/connections").text
+        assert "service-secret" not in client.get("/v1/mcp/connections").text
     exchange.assert_awaited_once()
     request = exchange.call_args.args[0]
     assert request.url == github_oauth.TOKEN_ENDPOINT
@@ -109,7 +107,7 @@ def test_managed_secret_never_follows_unexpected_metadata(managed_app, monkeypat
     )
     store, connection_id = _flow_store()
     with _client(store) as client:
-        response = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+        response = client.post(f"/v1/mcp/connections/{connection_id}/authorize")
     assert response.status_code == 400
     assert "service-secret" not in response.text
     assert store.oauth_flow is None
@@ -123,7 +121,7 @@ def test_template_name_does_not_grant_shared_client_access(managed_app, url):
     store, connection_id = _flow_store()
     store.connections[connection_id]["url"] = url
     with _client(store) as client:
-        response = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+        response = client.post(f"/v1/mcp/connections/{connection_id}/authorize")
     assert response.status_code == 200
     assert response.json()["needs_client_id"] is True
     assert store.oauth_flow is None
@@ -164,10 +162,10 @@ def test_unconfigured_browser_signin_keeps_token_fallback(managed_app, monkeypat
     monkeypatch.delenv(missing)
     store, connection_id = _flow_store()
     with _client(store) as client:
-        preset = client.get("/v1/agent/mcp/connections").json()["templates"][0]
+        preset = client.get("/v1/mcp/connections").json()["templates"][0]
         assert preset["auth_kind"] == "static"
         assert preset["browser_sign_in_available"] is False
-        response = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+        response = client.post(f"/v1/mcp/connections/{connection_id}/authorize")
     assert response.status_code == 503
     assert "service administrator" in response.text
     assert store.oauth_flow is None
@@ -180,15 +178,14 @@ def test_managed_callback_rejects_wrong_state_and_other_connections(managed_app,
     monkeypatch.setattr(mcp_authorization, "_post_form", exchange)
     with _client(store, user_id="user-other") as other_client:
         assert (
-            other_client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize").status_code
-            == 404
+            other_client.post(f"/v1/mcp/connections/{connection_id}/authorize").status_code == 404
         )
     with _client(store) as client:
-        response = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+        response = client.post(f"/v1/mcp/connections/{connection_id}/authorize")
         state = parse_qs(urlsplit(response.json()["authorization_url"]).query)["state"][0]
         for path, nonce in [("github", "wrong-state"), (str(connection_id + 1), state)]:
             callback = client.get(
-                f"/v1/agent/mcp/oauth/callback/{path}",
+                f"/v1/mcp/oauth/callback/{path}",
                 params={"state": nonce, "code": "code"},
                 follow_redirects=False,
             )
@@ -203,11 +200,11 @@ def test_managed_callback_refuses_flows_bound_elsewhere(managed_app, monkeypatch
     exchange = AsyncMock(return_value={"access_token": "user-token", "refresh_token": "refresh"})
     monkeypatch.setattr(mcp_authorization, "_post_form", exchange)
     with _client(store) as client:
-        response = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+        response = client.post(f"/v1/mcp/connections/{connection_id}/authorize")
         state = parse_qs(urlsplit(response.json()["authorization_url"]).query)["state"][0]
         store.oauth_flow[field] = "https://attacker.example/token"
         callback = client.get(
-            "/v1/agent/mcp/oauth/callback/github",
+            "/v1/mcp/oauth/callback/github",
             params={"state": state, "code": "code"},
             follow_redirects=False,
         )
@@ -219,7 +216,7 @@ def test_cancelled_github_signin_offers_a_friendly_retry(managed_app):
     """Declining consent gives users an understandable next step."""
     with _client(FakeStore()) as client:
         response = client.get(
-            "/v1/agent/mcp/oauth/callback/github",
+            "/v1/mcp/oauth/callback/github",
             params={"error": "access_denied"},
             follow_redirects=False,
         )
@@ -239,14 +236,14 @@ def test_explicit_registration_can_replace_an_existing_managed_connection(manage
     monkeypatch.setattr(mcp_authorization, "_post_form", exchange)
     with _client(store) as client:
         response = client.post(
-            f"/v1/agent/mcp/connections/{connection_id}/authorize",
+            f"/v1/mcp/connections/{connection_id}/authorize",
             json={"client_id": "own-client", "client_secret": "own-secret"},
         )
         assert response.status_code == 200, response.text
         query = parse_qs(urlsplit(response.json()["authorization_url"]).query)
         assert query["client_id"] == ["own-client"]
         callback = client.get(
-            f"/v1/agent/mcp/oauth/callback/{connection_id}",
+            f"/v1/mcp/oauth/callback/{connection_id}",
             params={"state": query["state"][0], "code": "code"},
             follow_redirects=False,
         )
@@ -269,13 +266,13 @@ def test_retry_preserves_stored_custom_github_app(managed_app, monkeypatch):
     exchange = AsyncMock(return_value={"access_token": "own-app-token", "refresh_token": "refresh"})
     monkeypatch.setattr(mcp_authorization, "_post_form", exchange)
     with _client(store) as client:
-        response = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+        response = client.post(f"/v1/mcp/connections/{connection_id}/authorize")
         assert response.status_code == 200, response.text
         query = parse_qs(urlsplit(response.json()["authorization_url"]).query)
         assert query["client_id"] == ["own-client"]
-        assert query["redirect_uri"] == [f"{BASE}/v1/agent/mcp/oauth/callback/{connection_id}"]
+        assert query["redirect_uri"] == [f"{BASE}/v1/mcp/oauth/callback/{connection_id}"]
         callback = client.get(
-            f"/v1/agent/mcp/oauth/callback/{connection_id}",
+            f"/v1/mcp/oauth/callback/{connection_id}",
             params={"state": query["state"][0], "code": "code"},
             follow_redirects=False,
         )

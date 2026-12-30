@@ -31,7 +31,7 @@ test.afterEach(() => expect.poll(rest.caught, 'scripts held back').toBeGreaterTh
 test.afterEach(noUnknownCalls);
 
 async function askQuestion(page: Page) {
-  await page.route('**/api/v1/agent/threads/thread-source/questions', (route) =>
+  await page.route('**/api/v1/threads/thread-source/questions', (route) =>
     route.fulfill({
       json: {
         job_id: 'source',
@@ -69,7 +69,7 @@ async function letMessageWait(page: Page, waits = true) {
     attachments: [],
     last_error: null,
   };
-  await page.route('**/api/v1/agent/threads/thread-source/messages', (route) => {
+  await page.route('**/api/v1/threads/thread-source/messages', (route) => {
     if (route.request().method() === 'POST') {
       waits = true;
       return route.fulfill({ json: { pending: message, job: null } });

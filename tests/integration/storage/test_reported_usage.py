@@ -82,9 +82,9 @@ async def _pages(store: Storage, *, owner: str, job_id: str) -> tuple[dict[str, 
         read = [
             await client.get(path, headers=ADMIN)
             for path in (
-                f"/v1/agent/jobs/{job_id}/usage",
-                "/v1/agent/usage/tokens?range=7d",
-                "/admin/agent/usage",
+                f"/v1/jobs/{job_id}/usage",
+                "/v1/usage/tokens?range=7d",
+                "/v1/admin/usage",
             )
         ]
     assert [response.status_code for response in read] == [200, 200, 200]

@@ -26,7 +26,7 @@ let saving: Promise<void>;
 test.beforeEach(async ({ page }) => {
   reads = [];
   saving = Promise.resolve();
-  await page.route('**/api/admin/**', (route) =>
+  await page.route('**/api/v1/admin/**', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
   );
   await page.route('**/api/v1/admin/**', (route) =>
@@ -40,13 +40,13 @@ test.beforeEach(async ({ page }) => {
       },
     }),
   );
-  await page.route('**/api/admin/agent/queue-status', (route) => {
+  await page.route('**/api/v1/admin/queue-status', (route) => {
     reads.push('queue');
     return route.fulfill({ json: { alarm: 'queue_not_starting', queue: { queued: 1 } } });
   });
   const server = new SettingsServer({}, {}, SIGN_IN);
   await server.route(page);
-  await page.route('**/api/admin/agent/configuration', async (route) => {
+  await page.route('**/api/v1/admin/configuration', async (route) => {
     if (route.request().method() !== 'PUT') {
       reads.push('settings');
       return route.fallback();

@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(prefix="/v1/agent", tags=["file-activity"], dependencies=[Depends(never_cached)])
+router = APIRouter(prefix="/v1", tags=["file-activity"], dependencies=[Depends(never_cached)])
 
 
 def _not_found(job_id: str) -> HTTPException:

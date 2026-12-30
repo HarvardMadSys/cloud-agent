@@ -22,12 +22,12 @@ const CONTEXT = threadContext({
 });
 
 async function routeContext(page: Page) {
-  await page.route('**/api/v1/agent/jobs/source/thread/context**', (route) =>
+  await page.route('**/api/v1/jobs/source/thread/context**', (route) =>
     new URL(route.request().url()).pathname.endsWith('/thread/context')
       ? route.fulfill({ json: CONTEXT })
       : route.fulfill({ status: 404, json: { detail: 'Not in this fixture' } }),
   );
-  await page.route('**/api/v1/agent/jobs/source/thread/files**', (route) =>
+  await page.route('**/api/v1/jobs/source/thread/files**', (route) =>
     route.fulfill({ status: 404, json: { detail: 'Not in this fixture' } }),
   );
 }
@@ -42,7 +42,7 @@ const TIMING = threadTiming({
 });
 
 async function routeRunTiming(page: Page) {
-  await page.route('**/api/v1/agent/jobs/source/thread/context/timing**', (route) =>
+  await page.route('**/api/v1/jobs/source/thread/context/timing**', (route) =>
     route.fulfill({ json: TIMING }),
   );
 }
@@ -248,7 +248,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 
 /** The files a conversation touched, each with a few operations to open. */
 async function routeFiles(page: Page, count: number) {
-  await page.route('**/api/v1/agent/jobs/source/thread/files**', (route) => {
+  await page.route('**/api/v1/jobs/source/thread/files**', (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/operations')) {
       const path = url.searchParams.get('path');

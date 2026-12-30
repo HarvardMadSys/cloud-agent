@@ -24,7 +24,7 @@ from cloud_agent.domain.admin_tokens import SHARED_ADMIN_TOKEN_ACTOR
 if TYPE_CHECKING:
     from cloud_agent.domain.signup_domains import SignupPolicy
 
-PATH = "/admin/agent/overview/security-checks"
+PATH = "/v1/admin/overview/security-checks"
 TOKEN = "test-security-checks-admin-token-0123456789"
 ADMIN = {"Authorization": f"Bearer {TOKEN}"}
 LATEST = datetime(2026, 12, 20, 9, 15, tzinfo=UTC)
@@ -417,7 +417,7 @@ async def test_the_counted_actor_is_the_one_the_shared_token_acts_as(monkeypatch
         {
             "type": "http",
             "method": "GET",
-            "path": "/admin/agent/overview/security-checks",
+            "path": "/v1/admin/overview/security-checks",
             "query_string": b"",
             "headers": [],
             "client": ("203.0.113.9", 4000),

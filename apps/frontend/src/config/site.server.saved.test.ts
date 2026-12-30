@@ -71,7 +71,7 @@ describe('request-time saved appearance settings', () => {
     expect((await readRuntimeSiteConfig()).branding.appName).toBe('Edited name');
     expect((await readRuntimeSiteConfig()).branding.appName).toBe('Edited name');
     expect(fetch).toHaveBeenCalledTimes(3);
-    expect(fetch).toHaveBeenCalledWith('http://control-plane:8000/v1/agent/site-config', {
+    expect(fetch).toHaveBeenCalledWith('http://control-plane:8000/v1/site-config', {
       cache: 'no-store',
       signal: expect.any(AbortSignal),
     });
