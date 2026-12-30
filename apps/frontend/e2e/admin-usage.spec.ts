@@ -502,7 +502,8 @@ test.describe('on a phone', () => {
         return { left, right };
       }),
     );
-    expect(boxes.length).toBeGreaterThan(2);
+    // Each of them is named: the first with its month, the others by their number.
+    expect(boxes).toHaveLength(await days.getByRole('link').count());
     for (const [index, { left }] of boxes.slice(1).entries())
       expect(left).toBeGreaterThan(boxes[index].right);
     await expectNoSpill(page);

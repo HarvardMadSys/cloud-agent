@@ -546,7 +546,9 @@ function SettingsHead({
     <>
       {own ? (
         <div className="flex items-center justify-between min-[900px]:hidden">
-          <BackLink href={back?.href ?? SETTINGS}>{back?.label ?? 'Settings'}</BackLink>
+          <span className="flex">
+            <BackLink href={back?.href ?? SETTINGS}>{back?.label ?? 'Settings'}</BackLink>
+          </span>
           {refresh}
         </div>
       ) : null}
