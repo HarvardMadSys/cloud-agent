@@ -30,7 +30,7 @@ import { inTimeZone } from '@/test/timeZone';
 import { ADMIN_UNANSWERED_CHANGE_MS } from '../../adminKept';
 import { changeUnderWay } from '../../changeUnderWay';
 import { sandboxInventory } from '../../reads/sandboxes';
-import { dateTime } from '../../shared';
+import { dateTime } from '@/components/features/admin/dates';
 import AdminSandboxPage from './page';
 
 vi.mock('@/lib/api/adminConfiguration', () => ({
@@ -222,7 +222,7 @@ inTimeZone('America/New_York');
 function deletedNote(_: string, element: Element | null): boolean {
   return (
     element?.getAttribute('role') === 'status' &&
-    /^Sandbox deleted\b.* Deleted Oct 10, 2026, 6:02:00\sAM EDT\.$/.test(element.textContent ?? '')
+    /^Sandbox deleted\b.* Deleted 10 Oct 2026, 06:02\.$/.test(element.textContent ?? '')
   );
 }
 
@@ -241,12 +241,12 @@ describe('the page of a sandbox', () => {
       expect.stringMatching(/thread-sandbox%2Fone$/),
     );
     expect(fact('Isolation')).toHaveTextContent('Virtual machine (Kata)');
-    expect(fact('Created')).toHaveTextContent('Oct 10, 2026, 5:00:00 AM EDT');
-    expect(fact('Created')).toHaveTextContent('Oct 10, 2026, 9:00:00 AM UTC');
-    expect(fact('Last active')).toHaveTextContent('Oct 10, 2026, 5:59:00 AM EDT');
-    expect(fact('Stops when idle')).toHaveTextContent('Oct 10, 2026, 7:00:00 AM EDT');
+    expect(fact('Created')).toHaveTextContent('10 Oct 2026, 05:00');
+    expect(fact('Created')).toHaveTextContent('10 Oct 2026, 09:00 UTC');
+    expect(fact('Last active')).toHaveTextContent('10 Oct 2026, 05:59');
+    expect(fact('Stops when idle')).toHaveTextContent('10 Oct 2026, 07:00');
     expect(fact('Checkpoint')).toHaveTextContent('12 MiB');
-    expect(fact('Checkpoint')).toHaveTextContent('Oct 10, 2026, 5:05:00 AM EDT');
+    expect(fact('Checkpoint')).toHaveTextContent('10 Oct 2026, 05:05');
     cleanup();
     serve({});
     await open();
@@ -377,7 +377,7 @@ describe('the page of a sandbox', () => {
     expect(fact('Processes')).toHaveTextContent('Unavailable');
     expect(fact('Terminals')).toHaveTextContent('0, 3m ago');
     expect(fact('CPU measured over')).toHaveTextContent('30 s');
-    expect(fact('Sampled')).toHaveTextContent('Oct 10, 2026, 5:59:55 AM EDT');
+    expect(fact('Sampled')).toHaveTextContent('10 Oct 2026, 05:59:55');
     expect(fact('Limits set')).toHaveTextContent('2 cores, 4 GiB memory, 20 GiB disk');
     expect(fact('Sandbox’s age')).toHaveTextContent(/^2d 3h 4m \ds$/);
     expect(fact('Container ID')).toHaveTextContent('container-sandbox/one');
@@ -391,7 +391,7 @@ describe('the page of a sandbox', () => {
     await open();
     // The state is the last one known, which the server has not confirmed since 5:18 in New York.
     const states = screen.getByText('Idle').parentElement!;
-    expect(states).toHaveTextContent(/^IdleServer silent since \D*\d* ?\w*, 05:18$/);
+    expect(states).toHaveTextContent(/^IdleServer silent since (.+, )?05:18$/);
     expect(
       screen.getByText(
         'host-one has not answered for 42 minutes. The last checkpoint is 3 hours old.',
@@ -523,8 +523,8 @@ describe('its history', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Sandbox created' });
     expect(window.location.search).toBe('?event=1');
     for (const [label, value] of [
-      ['When', 'Oct 10, 2026, 5:00:00 AM EDT'],
-      ['When', 'Oct 10, 2026, 9:00:00 AM UTC'],
+      ['When', '10 Oct 2026, 05:00'],
+      ['When', '10 Oct 2026, 09:00 UTC'],
       ['State', 'provisioning'],
       ['Source', 'admin'],
       ['Actor', 'admin:owner-two'],
@@ -782,9 +782,9 @@ describe('its deletion', () => {
     await act(async () => vi.advanceTimersByTimeAsync(3_000));
     const note = screen.getByText(deletedNote);
     expect(note).toHaveTextContent('archived in S3');
-    expect(within(note).getByText(/^Oct 10, 2026, 6:02:00\sAM EDT$/)).toHaveAttribute(
+    expect(within(note).getByText(/^10 Oct 2026, 06:02$/)).toHaveAttribute(
       'title',
-      expect.stringMatching(/\nOct 10, 2026, 10:02:00\sAM UTC$/),
+      expect.stringMatching(/\n10 Oct 2026, 10:02:00 UTC$/),
     );
     expect(menuItems()).toEqual(['Remove from the list']);
   });

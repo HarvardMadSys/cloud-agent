@@ -15,6 +15,9 @@ import {
   windowFor,
   windowTimes,
 } from '@/app/(agents)/admin/usage/present';
+import { inYear } from '@/test/inYear';
+
+inYear(2026);
 
 describe('admin usage window', () => {
   const now = new Date('2026-09-10T12:00:00Z');
@@ -98,7 +101,7 @@ describe('admin usage window', () => {
     expect(daysProblem('2026-06-13', '2026-09-10', now)).toBeNull();
     expect(daysProblem('2026-06-12', '2026-09-10', now)).toBe('Choose at most 90 days.');
     expect(daysProblem('2026-09-10', '2026-09-09', now)).toBe('From is after To.');
-    expect(daysProblem('2026-09-10', '2026-09-11', now)).toBe('To is after today, Sep 10 UTC.');
+    expect(daysProblem('2026-09-10', '2026-09-11', now)).toBe('To is after today, 10 Sep UTC.');
     for (const half of ['', '0202-09-09', '1999-12-31', '12026-09-09'])
       expect(daysProblem(half, '2026-09-10', now)).toBe('Type both days in full.');
   });

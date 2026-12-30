@@ -661,5 +661,7 @@ it('says when the archive settings were saved last, and by whom', async () => {
   const about = openAbout('Archives');
   // Its code came with the subject, so the read starts with the press.
   expect(api.getRecentSaves).toHaveBeenCalledWith(1, 'sandbox-archive', expect.anything());
-  await waitFor(() => expect(about).toHaveTextContent(/Last saved Dec 29, 2026.* by Ada Marsh$/));
+  await waitFor(() =>
+    expect(about).toHaveTextContent(/Last saved 29 Dec 2026, \d\d:\d\d by Ada Marsh$/),
+  );
 });

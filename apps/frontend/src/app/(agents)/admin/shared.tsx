@@ -1,6 +1,21 @@
-import type { ReactNode } from 'react';
+import type { ComponentProps } from 'react';
+import * as dates from '@/components/features/admin/dates';
 import { APIError } from '@/lib/utils/errors';
 import { ScreenMessage } from '@/components/ui/ScreenMessage';
+import * as times from './Time';
+
+export { Time } from './Time';
+
+// These three are for Measurements, where the seconds are part of what is measured. Every other
+// page has them from `dates` and `Time`, without seconds unless it asks for them.
+export { timeTitle } from '@/components/features/admin/dates';
+
+export const dateTime: typeof dates.dateTime = (value, options) =>
+  dates.dateTime(value, { seconds: true, ...options });
+
+export const TimeWithUtc = (props: ComponentProps<typeof times.TimeWithUtc>) => (
+  <times.TimeWithUtc seconds {...props} />
+);
 
 export function accessDenied(error: unknown): boolean {
   return error instanceof APIError && (error.statusCode === 401 || error.statusCode === 403);
@@ -31,109 +46,6 @@ export function AdminRequired({
   );
 }
 
-const DATE_FORMS = {
-  // The long time style names the zone.
-  exact: { dateStyle: 'medium', timeStyle: 'long' },
-  short: {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'short',
-  },
-  day: { year: 'numeric', month: 'numeric', day: 'numeric' },
-  monthDay: { month: 'short', day: 'numeric' },
-  time: { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' },
-} satisfies Record<string, Intl.DateTimeFormatOptions>;
-
-export type DateForm = keyof typeof DATE_FORMS;
-
-/**
- * Making a formatter takes some forty times as long as using one, and a list formats several
- * instants per row. They are kept only until the running task ends: each keeps the time zone it was
- * made in, and the viewer's can change.
- */
-const formatters = new Map<string, Intl.DateTimeFormat>();
-
-function formatter(locale: string, form: DateForm, utc: boolean): Intl.DateTimeFormat {
-  const key = `${locale} ${form} ${utc}`;
-  const kept = formatters.get(key);
-  if (kept) return kept;
-  const options: Intl.DateTimeFormatOptions = DATE_FORMS[form];
-  const made = new Intl.DateTimeFormat(locale, utc ? { ...options, timeZone: 'UTC' } : options);
-  if (formatters.size === 0) queueMicrotask(() => formatters.clear());
-  formatters.set(key, made);
-  return made;
-}
-
-function readable(value: string | null | undefined): value is string {
-  return Boolean(value) && Number.isFinite(Date.parse(value ?? ''));
-}
-
-/**
- * An instant in the viewer's local time with its zone named, or in UTC. Never in the browser's
- * default language: English, or `locale` on a page that follows the administrator's.
- */
-export function dateTime(
-  value: string | null | undefined,
-  {
-    locale = 'en-US',
-    form = 'exact',
-    utc = false,
-  }: { locale?: string; form?: DateForm; utc?: boolean } = {},
-): string {
-  if (!readable(value)) return 'Unavailable';
-  return formatter(locale, form, utc).format(new Date(value));
-}
-
-/** The exact local time, and the same instant in UTC below it. */
-export function timeTitle(value: string | null | undefined, locale?: string): string | undefined {
-  if (!readable(value)) return undefined;
-  return `${dateTime(value, { locale })}\n${dateTime(value, { locale, utc: true })}`;
-}
-
-/**
- * `children` (a relative time or a shorter form), or else the exact local time; hovering shows both
- * exact readings.
- */
-export function Time({
-  value,
-  locale,
-  form,
-  fallback = 'Unavailable',
-  className,
-  children,
-}: {
-  value: string | null | undefined;
-  locale?: string;
-  form?: DateForm;
-  fallback?: string;
-  className?: string;
-  children?: ReactNode;
-}) {
-  if (!readable(value)) return <span className={className}>{fallback}</span>;
-  return (
-    <time dateTime={value} title={timeTitle(value, locale)} className={className}>
-      {children ?? dateTime(value, { locale, form })}
-    </time>
-  );
-}
-
-/**
- * For a details view: touch, keyboard and screen-reader users cannot reach the UTC reading on
- * hover. It is left out where the local time is UTC.
- */
-export function TimeWithUtc({ value }: { value: string | null | undefined }) {
-  if (!readable(value)) return <Time value={value} />;
-  const utc = dateTime(value, { utc: true });
-  return (
-    <>
-      <Time value={value} />
-      {utc === dateTime(value) ? null : <span className="block text-xs text-muted">{utc}</span>}
-    </>
-  );
-}
-
 /** `12s ago`, `4m ago`, `5h ago`, `3d ago`: an age in seconds, for what reports in often. */
 export function formatAge(seconds: number): string {
   // Rounded before the unit is chosen, so 59.6 seconds is a minute, not "60s".
@@ -156,7 +68,7 @@ export function ago(value: string | null | undefined, now: number = Date.now()):
   const seconds = Math.floor((now - time) / 1000);
   if (seconds < 60) return 'just now';
   if (seconds < 7 * 86_400) return formatAge(seconds);
-  return formatter('en-US', 'monthDay', false).format(time);
+  return dates.listDay(new Date(time), now);
 }
 
 const ENGLISH_NUMBER = new Intl.NumberFormat('en-US');

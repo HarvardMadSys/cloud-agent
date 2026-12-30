@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 
+import { timeTitle } from '@/components/features/admin/dates';
 import { Bone } from '@/components/ui/Bone';
 import { EmptyState } from '@/components/ui/EmptyState';
 import type { ComputeOperation } from '@/lib/api/compute';
@@ -9,7 +10,6 @@ import { HIGH_FILL, LEASE_FILL } from '@/design/colors/charts';
 
 import { leaseNeedsAttention, leaseOutlook, type LeaseOutlook } from '../hosts/lease';
 import { SERVERS_HREF, serverHref } from '../serverName';
-import { timeTitle } from '../shared';
 import type { PartRead } from '../useAdminRead';
 import { OverviewPart } from './OverviewPart';
 import { DAY_MS, leaseLeft, leaseWeeks, soonestLeases } from './present';

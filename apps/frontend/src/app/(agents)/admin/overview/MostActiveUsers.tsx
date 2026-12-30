@@ -1,11 +1,12 @@
 'use client';
 
+import { dateTime } from '@/components/features/admin/dates';
 import { Bone } from '@/components/ui/Bone';
 import { compactCount } from '@/lib/metricFormat';
 
 import { AccountName } from '../accountNames';
 import { EMPTY_VALUE } from '../console';
-import { dateTime, number } from '../shared';
+import { number } from '../shared';
 import type { PartRead } from '../useAdminRead';
 import { notFinal, reportedTokens } from '../usage/dashboard';
 import { LIST_ROW, NoTurns, NoTurnsOutline, OverviewPart } from './OverviewPart';

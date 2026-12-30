@@ -1,4 +1,5 @@
-import { dateTime, number, timeTitle } from '../shared';
+import { dateTime, timeTitle } from '@/components/features/admin/dates';
+import { number } from '../shared';
 
 /** One line of "Needs attention": one thing, said once, and the button that leads to it. */
 export type AttentionItem = Line &

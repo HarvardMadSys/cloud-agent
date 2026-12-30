@@ -1,7 +1,5 @@
+import { dateTime, utcDayName, utcTime } from '@/components/features/admin/dates';
 import { Select } from '@/components/ui/Select';
-
-import { utcDay } from './activity/turnSteps';
-import { dateTime } from './shared';
 
 /** The periods that end now, by their length in days. */
 export const PERIODS = [
@@ -20,14 +18,18 @@ export interface PeriodWindow {
 
 /** `26 Dec` or `20 Dec to 26 Dec`: the days a window touches. Its end is not in it. */
 export function windowDays({ since, until }: PeriodWindow): string {
-  const [first, last] = [utcDay(Date.parse(since ?? '')), utcDay(Date.parse(until ?? '') - 1)];
+  const [first, last] = [Date.parse(since ?? ''), Date.parse(until ?? '') - 1].map((day) =>
+    utcDayName(day),
+  );
   return first === last ? first : `${first} to ${last}`;
 }
 
-/** The exact ends of a window, local and then UTC. */
+/** The ends of a window as `timeTitle` has a time, local and then UTC. */
 function windowEnds({ since, until }: PeriodWindow): string {
-  const ends = (utc: boolean) => `${dateTime(since, { utc })} to ${dateTime(until, { utc })}`;
-  return `${ends(false)}\n${ends(true)}`;
+  const ends = [since, until];
+  const local = ends.map((end) => dateTime(end, { seconds: true, zone: true }));
+  const utc = ends.map((end) => utcTime(end, { seconds: true }));
+  return `${local.join(' to ')}\n${utc.join(' to ')}`;
 }
 
 /** `in the last 7 days`, or `from 20 Dec to 26 Dec`, inside a sentence. */

@@ -150,9 +150,9 @@ describe('names', () => {
   it('names a run by when it began producing and where', () => {
     expect(
       runLabel({ created_at: '2026-09-22T08:00:35Z', target: { host: 'rtx6000b-kata' } }),
-    ).toBe('Sep 22, 4:00 AM EDT · rtx6000b-kata');
-    expect(runLabel({ created_at: '2026-09-22T08:00:35Z', target: {} })).toBe(
-      'Sep 22, 4:00 AM EDT · all servers',
+    ).toMatch(/^22 Sep( 2026)?, 04:00 · rtx6000b-kata$/);
+    expect(runLabel({ created_at: '2026-09-22T08:00:35Z', target: {} })).toMatch(
+      /^22 Sep( 2026)?, 04:00 · all servers$/,
     );
   });
 });

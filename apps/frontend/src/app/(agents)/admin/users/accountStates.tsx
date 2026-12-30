@@ -1,13 +1,13 @@
 'use client';
 // An account's access, its own state and its teams, as the list and the account's page say them.
 import Link from 'next/link';
+import { fullDay } from '@/components/features/admin/dates';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import type { AccountEntry, AccountTeam } from '@/lib/api/accounts';
 import { LOCALE_HTML_LANG, type Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { cachedListFormat } from '@/lib/intlCache';
-import { dateTime } from '../shared';
 import { STATES, stateLabel } from './options';
 
 /** Waiting is the one that asks for something, so it alone has a dot. */
@@ -50,7 +50,7 @@ export function timeWaited(account: AccountEntry, t: Translator, now = Date.now(
 
 function Waited({ account }: { account: AccountEntry }) {
   const { locale, t } = useLocale();
-  const sent = dateTime(waitingSince(account), { locale, form: 'day' });
+  const sent = fullDay(new Date(waitingSince(account)), locale);
   return (
     <span
       title={t('adminAccounts.waitingSince', { date: sent })}

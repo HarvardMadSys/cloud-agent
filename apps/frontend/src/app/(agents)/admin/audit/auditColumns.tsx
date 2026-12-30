@@ -1,4 +1,4 @@
-import { listTime } from '@/components/features/admin/list/listTime';
+import { listTime } from '@/components/features/admin/dates';
 import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
 import { RowLine, RowName, type ListColumn } from '@/components/features/admin/list/ListTable';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';

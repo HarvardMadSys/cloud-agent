@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 
 import { rowOpener } from '@/components/features/admin/list/listKeyboard';
-import { listTime } from '@/components/features/admin/list/listTime';
+import { listTime } from '@/components/features/admin/dates';
 import { Bone } from '@/components/ui/Bone';
 import { CodeBox } from '@/components/ui/CodeBox';
 import { DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
@@ -16,7 +16,7 @@ import { asRecord } from '@/lib/record';
 import { AccountName } from '../accountNames';
 import { useAdminView } from '../adminKept';
 import { auditEntry } from '../reads/audit';
-import { Time, TimeWithUtc } from '../shared';
+import { Time, TimeWithUtc } from '../Time';
 import { usePartRead } from '../useAdminRead';
 import { describeActor } from './actors';
 import { AuditActor } from './AuditActor';

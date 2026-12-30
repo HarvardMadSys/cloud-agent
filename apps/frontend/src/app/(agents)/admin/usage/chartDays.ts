@@ -1,23 +1,17 @@
 // What the chart says about each day, in each of its measures.
 
+import { utcDayName } from '@/components/features/admin/dates';
 import type { AdminUsageDay, AdminUsageDayCost } from '@/lib/api/adminUsage';
 import { compactCount } from '@/lib/metricFormat';
 import { formatUsd } from '@/lib/money';
 
 import { number } from '../shared';
-import {
-  hasNoPrice,
-  isPartialDay,
-  metricValue,
-  shortDay,
-  shortUsd,
-  type UsageMetric,
-} from './dashboard';
+import { hasNoPrice, isPartialDay, metricValue, shortUsd, type UsageMetric } from './dashboard';
 
 export type ChartMeasure = UsageMetric | 'cost';
 
 export interface ChartDay {
-  /** `Sep 23`, and whether only a part of it counts. */
+  /** `23 Sep`, and whether only a part of it counts. */
   name: string;
   turns: number;
   /** Requests that the cost of the day leaves out. */
@@ -30,7 +24,7 @@ export interface ChartDay {
   short: string;
   /** Null where there is none to say. */
   exact: string | null;
-  /** `Sep 23 · 1.2M · 17 turns`. */
+  /** `23 Sep · 1.2M · 17 turns`. */
   reading: string;
 }
 
@@ -40,7 +34,7 @@ function reportedDay(day: AdminUsageDay, metric: UsageMetric): ChartDay {
   const reported = metricValue(day.usage, metric);
   const value = reported === null && day.usage.run_count > 0 ? null : (reported ?? 0);
   const short = compactCount(value);
-  const name = `${shortDay(day.date)}${isPartialDay(day) ? ' (part of the day)' : ''}`;
+  const name = `${utcDayName(day.date)}${isPartialDay(day) ? ' (part of the day)' : ''}`;
   return {
     name,
     turns: day.usage.run_count,
@@ -74,7 +68,7 @@ function costDay(day: AdminUsageDay, costs: Map<string, AdminUsageDayCost>, read
   const { cost_microusd: cost, requests, unpriced_requests: unpriced } = recorded;
   const partial = day.date === utcDay(readAt);
   const whole = isPartialDay(day) ? ' (whole UTC day)' : '';
-  const name = `${shortDay(day.date)}${partial ? ' (part of the day)' : whole}`;
+  const name = `${utcDayName(day.date)}${partial ? ' (part of the day)' : whole}`;
   if (hasNoPrice(recorded)) {
     const reading = `${name} · ${count(requests, 'request')}, no price`;
     const turns = day.usage.run_count;
@@ -101,14 +95,14 @@ const utcDay = (time: number) => new Date(time).toISOString().slice(0, 10);
 
 /** Of a day to come there is nothing to say. */
 const dayToCome = (day: AdminUsageDay): ChartDay => ({
-  name: shortDay(day.date),
+  name: utcDayName(day.date),
   turns: 0,
   value: 0,
   partial: false,
   full: '',
   short: '',
   exact: null,
-  reading: shortDay(day.date),
+  reading: utcDayName(day.date),
 });
 
 /** The day to show first: the last that has begun, or the last of days that are all to come. */
@@ -138,7 +132,7 @@ export function chartDays(
 export interface PartDay {
   /** Of the day's bar, from none to all of it. Null where the part is not known. */
   share: number | null;
-  /** `Sep 23 · 61 of 168 turns`. */
+  /** `23 Sep · 61 of 168 turns`. */
   reading: string;
   /** Both in full, for the tooltip. */
   exact: string | null;

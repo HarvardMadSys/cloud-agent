@@ -68,7 +68,7 @@ import { configurationOf, SETTINGS_PAGES } from '@/test/settings';
 
 import { adminQueueQuery } from './adminReads';
 import AdminOverviewPage from './page';
-import { dateTime } from './shared';
+import { dateTime } from '@/components/features/admin/dates';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -378,16 +378,16 @@ describe('the admin Overview', () => {
     const bars = await within(chart).findAllByRole('listitem');
     // Seven days that end at noon touch eight.
     expect(bars.map((bar) => bar.textContent)).toEqual([
-      '0Dec 14',
-      '1Dec 15',
-      '2Dec 16',
-      '3Dec 17',
-      '4Dec 18',
-      '5Dec 19',
-      '6Dec 20',
-      '7Dec 21',
+      '014 Dec',
+      '115 Dec',
+      '216 Dec',
+      '317 Dec',
+      '418 Dec',
+      '519 Dec',
+      '620 Dec',
+      '721 Dec',
     ]);
-    const today = within(chart).getByRole('link', { name: 'Dec 21 (part of the day): 7 turns' });
+    const today = within(chart).getByRole('link', { name: '21 Dec (part of the day): 7 turns' });
     const url = new URL(today.getAttribute('href') ?? '', 'https://agent.example');
     expect(url.pathname).toBe('/admin/activity');
     expect(url.searchParams.get('since')).toBe('2026-12-21T00:00:00.000Z');
@@ -479,7 +479,7 @@ describe('the admin Overview', () => {
       '/admin/audit',
     );
     // Access that belongs to no account is the shared ADMIN_TOKEN.
-    expect(rows[0]).toMatch(/^Changed Public sign-upOff → OnShared recovery tokenDec 19, \d\d:00$/);
+    expect(rows[0]).toMatch(/^Changed Public sign-upOff → OnShared recovery token19 Dec, \d\d:00$/);
     expect(rows[1]).toMatch(/^RefusedSuspended probe@example\.com \(…robe-1\)Ada/);
     expect(within(changes).getAllByText('Ada')[0]).toHaveAttribute('title', 'Ada (u-ada)');
     expect(within(changes).getByRole('link', { name: 'Changed Public sign-up' })).toHaveAttribute(
