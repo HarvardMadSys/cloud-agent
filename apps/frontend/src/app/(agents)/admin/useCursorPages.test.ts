@@ -241,11 +241,11 @@ describe('useCursorPages', () => {
       onReading.mockClear();
       const more = deferred<Page>();
       next.mockReturnValueOnce(more.promise);
-      let read!: Promise<Page | null>;
+      let read!: Promise<void>;
       await act(async () => void (read = result.current.readBehind(signal)));
       expect(result.current).toMatchObject({ page: page(['a', 'b'], 'c2'), reading: false });
       await act(async () => more.resolve(page(['B'], 'c2')));
-      expect(await read).toEqual(page(['a', 'B'], 'c2'));
+      await read;
       expect(result.current).toMatchObject({ page: page(['a', 'B'], 'c2'), later: 1 });
       expect(onReading).not.toHaveBeenCalled();
     });
@@ -255,12 +255,12 @@ describe('useCursorPages', () => {
       const first = vi.fn().mockResolvedValueOnce(page(['a'], 'c1'));
       const { result, next, select } = mount(first.mockReturnValue(slow.promise));
       await waitFor(() => expect(result.current.page).toEqual(page(['a'], 'c1')));
-      let read!: Promise<Page | null>;
+      let read!: Promise<void>;
       await act(async () => void (read = result.current.readBehind(signal)));
       next.mockResolvedValueOnce(page(['b'], 'c2'));
       await act(() => result.current.loadMore());
       await act(async () => slow.resolve(page(['A'], 'c1')));
-      expect(await read).toBeNull();
+      await read;
       expect(result.current.page).toEqual(page(['a', 'b'], 'c2'));
 
       const slower = deferred<Page>();
@@ -269,7 +269,7 @@ describe('useCursorPages', () => {
       select(async () => page(['x']));
       await waitFor(() => expect(result.current.page).toEqual(page(['x'])));
       await act(async () => slower.resolve(page(['old'])));
-      expect(await read).toBeNull();
+      await read;
       expect(result.current.page).toEqual(page(['x']));
     });
 
@@ -282,7 +282,7 @@ describe('useCursorPages', () => {
       const { result } = mount(first);
       await waitFor(() => expect(result.current.page).toEqual(page(['a'])));
       act(() => result.current.reload());
-      expect(await result.current.readBehind(signal)).toBeNull();
+      await result.current.readBehind(signal);
       expect(first).toHaveBeenCalledTimes(2);
     });
 

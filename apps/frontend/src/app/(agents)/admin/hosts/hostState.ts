@@ -31,7 +31,7 @@ export type KnownHost = AgentRunnerHost &
   };
 
 /** The inventory, with its hosts in the state that both reads together give them. */
-interface KnownServers extends ComputeServerSnapshot {
+export interface KnownServers extends ComputeServerSnapshot {
   hosts: (ComputeServerSnapshot['hosts'][number] &
     HostState &
     // Only the pool has it.

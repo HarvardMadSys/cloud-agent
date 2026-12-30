@@ -82,7 +82,7 @@ import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { deferred } from '@/test/deferred';
 import { inYear } from '@/test/inYear';
-import { serversNamed } from '@/test/compute';
+import { serverHost, serversNamed } from '@/test/compute';
 import { setPageHidden } from '@/test/pageVisibility';
 import { fakePollTimers } from '@/test/pollTimers';
 
@@ -319,20 +319,50 @@ describe('the turns of Activity', () => {
     vi.mocked(getAdminRuns).mockResolvedValue(
       page([
         run({ hosts: ['runner-a'], physical_hosts: ['machine-runner-a'] }),
-        // The name of one of its servers is not known, so both are what the machines report.
+        // The Servers page has only one of its two.
         run({ id: 'job-2', hosts: ['gone', 'runner-a'], physical_hosts: ['box', 'machine'] }),
       ]),
     );
     render(<ActivityPage />);
     expect(await screen.findByTitle('oak · host ID runner-a')).toHaveTextContent('oak');
     expect(row('job-1')).not.toHaveTextContent('machine');
-    expect(row('job-2')).toHaveTextContent('box, machine');
+    expect(within(row('job-2')).getByText('gone, oak')).toHaveAttribute(
+      'title',
+      'gone, oak · host ID runner-a',
+    );
     fireEvent.click(within(row('job-2')).getByRole('button', { name: /^Actions for/ }));
     expect(screen.getByRole('menuitem', { name: 'Open oak' })).toHaveAttribute(
       'href',
       '/admin/servers/runner-a',
     );
     expect(screen.getByRole('menuitem', { name: 'Open gone' })).toBeInTheDocument();
+  });
+
+  it('can be held to a server that was added by hand, by the name that its machine reported', async () => {
+    const hosts = ['compute-7', 'compute-8', 'compute-9'].map((host, at) =>
+      serverHost(host, 'online', { physical_host: at === 0 ? 'box' : 'kettle' }),
+    );
+    vi.mocked(getComputeServers).mockResolvedValue({ ...serversNamed({}), hosts });
+    onTestFinished(() => void vi.mocked(getComputeServers).mockReset());
+    render(<ActivityPage />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: /^Filter/ }));
+    const panel = within(screen.getByRole('dialog', { name: 'Filter' }));
+    // Two hosts of one machine are told apart.
+    expect(optionNames(panel.getByLabelText('Server'))).toEqual([
+      'Any server',
+      'box',
+      'kettle · compute-8',
+      'kettle · compute-9',
+    ]);
+    chooseOption(panel.getByLabelText('Server'), 'box');
+    fireEvent.click(screen.getByRole('button', { name: /^Filter/ }));
+    await waitFor(() =>
+      expect(vi.mocked(getAdminRuns).mock.lastCall![0]).toMatchObject({ host: 'compute-7' }),
+    );
+    expect(screen.getByRole('button', { name: /^Remove.*Server/ }).parentElement).toHaveTextContent(
+      'box',
+    );
   });
 
   it('opens on the turns of the last seven days, newest first', async () => {
@@ -652,6 +682,38 @@ describe('while a turn goes on', () => {
     expect(getAdminRunCounts).toHaveBeenCalledTimes(counts + 1);
     await pass(60_000);
     expect(getAdminRuns).toHaveBeenCalledTimes(3);
+  });
+
+  it('reads the count again also where a second read, after one that failed, says that it is over', async () => {
+    vi.mocked(getAdminRuns).mockResolvedValueOnce(page([running]));
+    render(<ActivityPage />);
+    await findRow('live');
+    const counts = vi.mocked(getAdminRunCounts).mock.calls.length;
+    vi.mocked(getAdminRuns).mockRejectedValueOnce(new Error('Gateway down'));
+    vi.mocked(getAdminRuns).mockResolvedValue(page([{ ...running, state: 'failed' }]));
+    await pass(10_000);
+    expect(row('live')).toHaveTextContent('failed');
+    expect(getAdminRunCounts).toHaveBeenCalledTimes(counts + 1);
+    await pass(60_000);
+    expect(getAdminRuns).toHaveBeenCalledTimes(3);
+  });
+
+  it('reads more than ten pages less often, and all of them', async () => {
+    vi.mocked(getAdminRuns).mockImplementation(async ({ cursor }) => {
+      const at = Number(cursor ?? 0);
+      return page([run({ id: `job-${at}`, state: 'running' })], at < 10 ? `${at + 1}` : null);
+    });
+    render(<ActivityPage />);
+    await findRow('job-0');
+    for (let at = 1; at <= 10; at += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'Show more turns' }));
+      await findRow(`job-${at}`);
+    }
+    const before = vi.mocked(getAdminRuns).mock.calls.length;
+    await pass(19_000);
+    expect(getAdminRuns).toHaveBeenCalledTimes(before);
+    await pass(1_000);
+    expect(getAdminRuns).toHaveBeenCalledTimes(before + 11);
   });
 
   it('reads nothing while the page is hidden', async () => {

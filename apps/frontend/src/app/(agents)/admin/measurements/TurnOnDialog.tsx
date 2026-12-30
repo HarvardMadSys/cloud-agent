@@ -19,7 +19,7 @@ import { poolHosts } from '../hosts/hostState';
 import { runnerPool } from '../reads/servers';
 import { INPUT } from '../shared';
 import { useAdminRead } from '../useAdminRead';
-import { useDistinctNames } from './startups/ServerSelect';
+import { useDistinctNames } from '../serverNames';
 import type { MeasurementChoice } from './useMeasurementControl';
 
 /** The server field's value for "All servers"; the API takes a null target for it. */

@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { linkFilter } from '@/components/features/admin/list/listFilters';
 import { ListArea, ListHead, ListStale } from '@/components/features/admin/list/ListHead';
@@ -109,8 +109,9 @@ function useRowActs(select: Select): Omit<RowActs, 'filters'> {
   );
 }
 
-/** How often a list is read again while a turn in it is not over. */
+/** How often a list is read again while a turn in it is not over: for each ten pages of it. */
 const LIVE_MS = 10_000;
+const PAGES_AT_ONCE = 10;
 
 const tasksGoingOn = ({ conversations }: AdminConversationsPage) =>
   conversations
@@ -119,22 +120,25 @@ const tasksGoingOn = ({ conversations }: AdminConversationsPage) =>
 const turnsGoingOn = ({ runs }: AdminRunsPage) =>
   runs.filter((run) => UNFINISHED.includes(run.state)).map((run) => run.id);
 
-/** Keeps a list current while `goingOn` has rows of it, and tells when one of them no longer is. */
+/**
+ * Keeps the list of `view` current while `goingOn` has rows of it, and tells when one of them no
+ * longer is, whichever read said so. Memoize `onOver`.
+ */
 function useLiveRows<Page extends CursorPage>(
-  list: CursorPages<Page>,
+  view: unknown,
+  { page, later, readBehind }: CursorPages<Page>,
   goingOn: (page: Page) => string[],
   onOver?: () => void,
 ) {
-  const live = list.page ? goingOn(list.page) : [];
-  usePoll(
-    async (signal) => {
-      const page = await list.readBehind(signal);
-      if (page === null) return;
-      const still = goingOn(page);
-      if (live.some((id) => !still.includes(id))) onOver?.();
-    },
-    live.length > 0 ? LIVE_MS : null,
-  );
+  const live = useMemo(() => (page ? goingOn(page) : []), [page, goingOn]);
+  const before = useRef({ view, live });
+  useEffect(() => {
+    if (page === null) return;
+    const last = before.current;
+    before.current = { view, live };
+    if (last.view === view && last.live.some((id) => !live.includes(id))) onOver?.();
+  }, [view, page, live, onOver]);
+  usePoll(readBehind, live.length > 0 ? LIVE_MS * Math.ceil((later + 1) / PAGES_AT_ONCE) : null);
 }
 
 /** The `name` of either list. */
@@ -145,9 +149,10 @@ function TaskList({ view, select, onDenied }: ListProps) {
   const { error } = view;
   const { days, filters } = useMemo(() => rowsOf(view), [view]);
   const [refreshKey, setRefreshKey] = useState(0);
+  const first = useAdminView(sessions, days, filters);
   const list = useCursorPages({
     name: listName('tasks'),
-    first: useAdminView(sessions, days, filters),
+    first,
     refreshKey,
     unreadable: error,
     next: async (cursor, last, signal) => {
@@ -161,7 +166,7 @@ function TaskList({ view, select, onDenied }: ListProps) {
     }),
     onDenied,
   });
-  useLiveRows(list, tasksGoingOn);
+  useLiveRows(first, list, tasksGoingOn);
   const rows = list.page?.conversations ?? null;
   const { since, until } = list.page ?? filters;
   const acts = useRowActs(select);
@@ -192,9 +197,10 @@ function TurnList({ view, select, onDenied }: ListProps) {
   const { error } = view;
   const { days, filters } = useMemo(() => rowsOf(view), [view]);
   const [refreshKey, setRefreshKey] = useState(0);
+  const first = useAdminView(turns, days, filters);
   const list = useCursorPages({
     name: listName('turns'),
-    first: useAdminView(turns, days, filters),
+    first,
     refreshKey,
     unreadable: error,
     next: async (cursor, last, signal) => {
@@ -207,7 +213,8 @@ function TurnList({ view, select, onDenied }: ListProps) {
   });
   // Those that failed are counted over the list.
   const [over, setOver] = useState(0);
-  useLiveRows(list, turnsGoingOn, () => setOver((value) => value + 1));
+  const onOver = useCallback(() => setOver((value) => value + 1), []);
+  useLiveRows(first, list, turnsGoingOn, onOver);
   const rows = list.page?.runs ?? null;
   const { since, until } = list.page ?? filters;
   const acts = useRowActs(select);

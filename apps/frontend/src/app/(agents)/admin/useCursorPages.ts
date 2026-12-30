@@ -265,9 +265,9 @@ export function useCursorPages<Page extends CursorPage>({
   /**
    * Reads every page on screen again, for a poll: nothing says that it reads, and its answer is
    * dropped where another read has begun or more rows have come meanwhile. One that fails is read
-   * as by `retry`, which says why. Answers with what it put on screen, or null.
+   * as by `retry`, which says why.
    */
-  async function readBehind(signal: AbortSignal): Promise<Page | null> {
+  async function readBehind(signal: AbortSignal): Promise<void> {
     const { first: view, shown: before } = latest.current;
     const last = sent.current;
     const isAlone = () =>
@@ -276,7 +276,7 @@ export function useCursorPages<Page extends CursorPage>({
       latest.current.shown === before &&
       firstRead.current === null &&
       moreRequest.current === null;
-    if (before === null || !isAlone()) return null;
+    if (before === null || !isAlone()) return;
     const changesSeen = adminChangesSeen();
     try {
       let all = await view.read();
@@ -286,18 +286,16 @@ export function useCursorPages<Page extends CursorPage>({
         all = following.current.merge(all, more);
         count += 1;
       }
-      if (!isAlone()) return null;
+      if (!isAlone()) return;
       asked.current = changesSeen;
       setShown({ page: all, later: count });
       setError(null);
-      return all;
     } catch (e) {
-      if (!isAlone()) return null;
+      if (!isAlone()) return;
       if (accessDenied(e)) {
         setShown(null);
         onDenied(e);
       } else if (error === null) readAgain();
-      return null;
     }
   }
 

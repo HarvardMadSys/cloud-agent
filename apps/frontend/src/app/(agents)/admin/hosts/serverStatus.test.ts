@@ -5,6 +5,7 @@ import { allocationFields, hostFields, nodeAddress } from '@/test/compute';
 
 import {
   currentServers,
+  existingServers,
   existingServerStatus,
   hostsStatus,
   isBeingCreated,
@@ -214,6 +215,12 @@ describe('a server whose creation is not done', () => {
     const full = { ...online, new_sandbox_error: 'no memory left in /dev/shm' };
     expect(serverStatus(server, [full])).toBe('Not accepting new sandboxes');
     expect(serverWarning(server, [full])).toBeUndefined();
+  });
+
+  it('is told of one added by hand also where the inventory cannot be read', () => {
+    const members = [{ host: 'one', status: 'online', new_sandbox_error: 'no memory left' }];
+    const [server] = existingServers([], null, [{ name: 'box', host: members[0], members }]);
+    expect(existingServerStatus(server)).toBe('Not accepting new sandboxes');
   });
 
   it('goes by what the hosts say of new sandboxes too', () => {

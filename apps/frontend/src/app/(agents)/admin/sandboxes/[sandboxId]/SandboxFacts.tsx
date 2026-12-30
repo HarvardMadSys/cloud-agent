@@ -8,7 +8,7 @@ import { LiveText } from '@/lib/liveClock';
 
 import { AccountName } from '../../accountNames';
 import { DETAIL_LINK, EMPTY_VALUE } from '../../console';
-import { HostName, type useServerNames } from '../../serverNames';
+import { HostName, type useHostServers } from '../../serverNames';
 import { agentName } from '../../agents/agentNames';
 import { ago } from '../../shared';
 import { Time, TimeWithUtc } from '../../Time';
@@ -55,7 +55,7 @@ export function SandboxFacts({
   observation: SandboxObservation;
   taskCount: number;
   checkpoint: AdminSandboxHistory['latest_checkpoint'] | null;
-  servers: ReturnType<typeof useServerNames>;
+  servers: ReturnType<typeof useHostServers>;
 }) {
   const { sandbox } = observation;
   const profile = sandbox.execution_profile;

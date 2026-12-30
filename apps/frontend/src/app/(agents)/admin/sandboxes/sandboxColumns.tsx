@@ -2,7 +2,7 @@ import { PHONE_LINE, WHOLE_IN_NARROW } from '@/components/features/admin/list/li
 import { RowLine, RowName, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { RowMenu } from '@/components/ui/RowMenu';
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
-import type { ServerName } from '@/lib/api/serverNames';
+import type { HostServer } from '@/lib/api/serverNames';
 import { LiveText } from '@/lib/liveClock';
 
 import { AccountName } from '../accountNames';
@@ -57,7 +57,7 @@ export function sandboxColumns({
   removed,
   onAsk,
 }: {
-  servers: Map<string, ServerName>;
+  servers: ReadonlyMap<string, HostServer>;
   /** The hosts that have stopped answering, and how long ago. */
   silent: ReadonlyMap<string, string>;
   sort: SandboxSortKey;

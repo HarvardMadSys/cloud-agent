@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { hostNames, serverNames } from './serverNames';
+import { hostServers, serverNames } from './serverNames';
 
 it('names each host by the server that claims it, and leaves unclaimed hosts out', () => {
   const names = serverNames({
@@ -16,7 +16,7 @@ it('names each host by the server that claims it, and leaves unclaimed hosts out
 });
 
 it('names every host as the Servers page does: by its server, else by what it reported', () => {
-  const names = hostNames({
+  const servers = hostServers({
     allocations: [{ id: 'alloc-pot', name: 'pot' }],
     hosts: [
       { host: 'compute-pot', allocation_id: 'alloc-pot', physical_host: 'machine-1' },
@@ -26,9 +26,9 @@ it('names every host as the Servers page does: by its server, else by what it re
     active_host: null,
     observed_at: '2026-12-21T00:00:00Z',
   } as never);
-  expect(Object.fromEntries(names)).toEqual({
-    'compute-pot': 'pot',
-    'compute-box': 'box',
-    'compute-bare': 'compute-bare',
+  expect(Object.fromEntries(servers)).toEqual({
+    'compute-pot': { name: 'pot', allocationId: 'alloc-pot' },
+    'compute-box': { name: 'box', allocationId: null },
+    'compute-bare': { name: 'compute-bare', allocationId: null },
   });
 });

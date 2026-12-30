@@ -6130,11 +6130,11 @@ msgstr "`hostname -s`"
 #: ../developer/operations.md
 msgid ""
 "Display-only name of the physical server. The admin inventory groups "
-"hosts by it, and Activity, a turn's page and Measurements show it for a "
-"host that belongs to no named server, with the host ID on hover. Set it "
-"explicitly when invoking Compose directly"
+"hosts by it, and Activity, a turn's page, Measurements and Sandboxes show"
+" it for a host that belongs to no named server, with the host ID on "
+"hover. Set it explicitly when invoking Compose directly"
 msgstr ""
-"仅用于显示的物理服务器名称。管理端清单按它给主机分组；主机不属于任何已命名的服务器时，Activity、轮次页面和 Measurements 也显示它，悬停时显示主机 ID。直接调用 "
+"仅用于显示的物理服务器名称。管理端清单按它给主机分组；主机不属于任何已命名的服务器时，Activity、轮次页面、Measurements 和 Sandboxes 也显示它，悬停时显示主机 ID。直接调用 "
 "Compose 时要显式设置"
 
 #: ../developer/operations.md

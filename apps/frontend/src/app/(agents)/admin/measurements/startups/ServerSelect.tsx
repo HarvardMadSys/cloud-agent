@@ -1,22 +1,8 @@
-import { useMemo } from 'react';
-
 import { Select } from '@/components/ui/Select';
 
-import { useHostNames } from '../../serverNames';
+import { useDistinctNames } from '../../serverNames';
 
 const ALL = '';
-
-/** The servers by host ID, each named as the rows name it. Empty until they are read. */
-export function useDistinctNames(): Map<string, string> {
-  const servers = useHostNames();
-  return useMemo(() => {
-    const names = [...servers.values()];
-    const isTwice = (name: string) => names.indexOf(name) !== names.lastIndexOf(name);
-    return new Map(
-      [...servers].map(([host, name]) => [host, isTwice(name) ? `${name} · ${host}` : name]),
-    );
-  }, [servers]);
-}
 
 /** The name of a server whose startups the page is held to. */
 export function useServerName(host: string | null): string | null {

@@ -155,13 +155,14 @@ export function taskColumns(acts: RowActs): ListColumn<AdminConversationMatch>[]
 }
 
 /**
- * The servers a turn ran on, as the Servers page names them, with their host IDs on hover. Until
- * the name of each is read, they are what the machines call themselves.
+ * The servers a turn ran on, as the Servers page names them, with their host IDs on hover. Where it
+ * has none of them, or is not read, they are what the machines called themselves.
  */
 function RanOn({ run, servers }: { run: AdminRun; servers: RowActs['servers'] }) {
   const { hosts } = run;
-  const given = new Set(hosts.flatMap((host) => servers.get(host) ?? []));
-  const names = hosts.every((host) => servers.has(host)) ? [...given] : run.physical_hosts;
+  const names = hosts.some((host) => servers.has(host))
+    ? [...new Set(hosts.map((host) => servers.get(host) ?? host))]
+    : run.physical_hosts;
   if (names.length === 0) return <span className="text-muted">None yet</span>;
   return (
     <span className="block [overflow-wrap:anywhere]" title={serverTitle(names, hosts)}>

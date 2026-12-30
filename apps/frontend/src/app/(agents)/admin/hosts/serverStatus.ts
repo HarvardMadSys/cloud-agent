@@ -17,6 +17,10 @@ export type InventoryHost = Pick<
 > &
   Partial<ServerHost & HostState & Pick<AgentRunnerHost, 'new_sandbox_error'>>;
 
+/** What the status of a host is told from. */
+type HostStatus = Pick<InventoryHost, 'status' | 'allows_new_groups' | 'new_sandbox_error'> &
+  Partial<HostState>;
+
 /** How many sandboxes the Sandboxes page lists as running and as stopped. */
 export interface SandboxCount {
   running: number;
@@ -38,7 +42,9 @@ export function sandboxesOn(hosts: InventoryHost[]): SandboxCount | null {
 export interface ComputeServerGroup {
   name: string;
   host?: { host: string };
-  members: { host: string; status?: string }[];
+  members: ({ host: string; status?: string } & Partial<
+    Pick<AgentRunnerHost, 'new_sandbox_error'>
+  >)[];
 }
 
 /** A server added by hand, with every enrollment the pool groups under its name. */
@@ -119,11 +125,11 @@ export function serverWarning(
 }
 
 /** Whether a host is up and new sandboxes may be sent to it. */
-const allowsNewSandboxes = (host: InventoryHost) =>
+const allowsNewSandboxes = (host: HostStatus) =>
   host.status === 'online' && host.allows_new_groups !== false;
 
 /** Whether a host is up and takes new sandboxes: it refuses them itself while short of room. */
-export function takesNewSandboxes(host: InventoryHost): boolean {
+export function takesNewSandboxes(host: HostStatus): boolean {
   return allowsNewSandboxes(host) && !host.new_sandbox_error?.trim();
 }
 
@@ -145,7 +151,7 @@ export function serverStatus(allocation: ComputeAllocation, hosts: InventoryHost
 }
 
 /** The status of a machine, or of several together, from the hosts on it. */
-export function hostsStatus(hosts: InventoryHost[]): string {
+export function hostsStatus(hosts: HostStatus[]): string {
   if (hosts.length === 0) return 'Awaiting agent';
   if (hosts.every(takesNewSandboxes)) return 'Online';
   if (hosts.some(takesNewSandboxes)) return 'Partly online';
@@ -197,6 +203,7 @@ export function existingServers(
       server.members.map((member) => ({
         host: member.host,
         status: member.status ?? 'unknown',
+        new_sandbox_error: member.new_sandbox_error,
         retained_groups: 0,
         allocation_id: null,
         compute_node_id: null,
