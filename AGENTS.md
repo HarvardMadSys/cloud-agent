@@ -135,6 +135,8 @@ Complexity and size limits only ratchet down (#771):
   that changes the architecture also gets another core developer's review.
   Address each finding; see
   [development-process.md](docs/developer/development-process.md).
+- Label every issue an agent files `agent`, in addition to any other label that
+  applies.
 - Never commit secrets. This repository is public.
 - Maintained guides go in `docs/developer/`. New designs and implementation
   plans go in `docs/agents/specs/` as `YYYY-MM-DD-<topic>.md`. Delete a record
