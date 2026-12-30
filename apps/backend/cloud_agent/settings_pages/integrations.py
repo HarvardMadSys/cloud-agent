@@ -259,8 +259,8 @@ PAGE = SettingsPage(
                     keep_refused_saved_value=True,
                     env="AGENT_GITHUB_API",
                     description=(
-                        "Where GitHub requests go, with the App's credentials and owners' tokens. "
-                        "https:// only."
+                        "Another way to github.com's API, such as a proxy. Another GitHub server "
+                        "does not work. After a change, users connect GitHub again."
                     ),
                     guide="configuration.md#source-control",
                     consequence=Consequence(count="github_tokens", when="set"),
