@@ -25,6 +25,12 @@ export interface CredentialDraft {
   secret: string;
 }
 
+/** What the choice of an account says after its name, by the account's status. */
+export const UNUSABLE: Record<string, string> = {
+  rejected: ' (refused)',
+  needs_token: ' (token needed)',
+};
+
 export function credentialLabel(providerId: string, providerName?: string): string {
   return providerId === 'existing_ssh' ? 'SSH key' : `${providerName ?? providerId} account`;
 }
@@ -113,6 +119,7 @@ export function CredentialFields({
   value,
   onChange,
   editing = false,
+  needed = false,
   suggestedName,
   layout = 'setting',
 }: {
@@ -120,6 +127,8 @@ export function CredentialFields({
   value: CredentialDraft;
   onChange: (value: CredentialDraft) => void;
   editing?: boolean;
+  /** The saved token is not used until it is entered again. */
+  needed?: boolean;
   suggestedName?: string;
   layout?: FieldLayout;
 }) {
@@ -156,7 +165,13 @@ export function CredentialFields({
             value={value.secret}
             onChange={(event) => onChange({ ...value, secret: event.target.value })}
             autoComplete="new-password"
-            placeholder={editing ? 'Leave blank to keep the current credential' : undefined}
+            placeholder={
+              needed
+                ? 'Enter the token again'
+                : editing
+                  ? 'Leave blank to keep the current credential'
+                  : undefined
+            }
           />
         )}
       </FormField>

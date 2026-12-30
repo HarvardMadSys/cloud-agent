@@ -1,5 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test';
-import { configure, noUnknownCalls } from './fixture';
+import { configure, noUnknownCalls, outlineGone } from './fixture';
 import { expect, test } from './network-change';
 import { at, attempt, call, happened, text as said } from './turns';
 
@@ -100,6 +100,7 @@ test('a result opens at its first line once, and at its end after that', async (
   const first = page.getByText('First line of the answer.');
   const last = page.getByText('Last line of the answer.');
   await expect(first).toBeInViewport();
+  await outlineGone(page);
   await expect(last).not.toBeInViewport();
   // It stays there as the page settles, with the way to the end in reach.
   const top = (await first.boundingBox())!.y;

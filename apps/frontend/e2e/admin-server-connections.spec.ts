@@ -130,7 +130,7 @@ for (const [size, viewport] of [
       test(`${name} stays where it is as its answers arrive`, async ({ page }) => {
         const reads = await open(page, name);
         await expect(page.locator('[data-outline]').first()).toBeVisible();
-        for (const read of [...order, 'settings', 'queue'] as Read[]) {
+        for (const read of [...order, 'configuration', 'queue'] as Read[]) {
           await step(page, read);
           await reads.answer(read);
         }
@@ -148,7 +148,7 @@ for (const [size, viewport] of [
     test('the reason why servers cannot be prepared pushes nothing down', async ({ page }) => {
       const reads = await open(page, 'setup', blocked);
       await expect(page.locator('[data-outline]').first()).toBeVisible();
-      for (const read of [...PAGES.setup.reads, 'settings', 'queue'] as Read[]) {
+      for (const read of [...PAGES.setup.reads, 'configuration', 'queue'] as Read[]) {
         await step(page, read);
         await reads.answer(read);
       }
@@ -168,7 +168,7 @@ for (const [size, viewport] of [
       const places = async () => [await link.boundingBox(), await prepare.boundingBox()];
       await expect(prepare).toBeDisabled();
       const before = await places();
-      for (const read of [...PAGES.setup.reads, 'settings', 'queue'] as Read[])
+      for (const read of [...PAGES.setup.reads, 'configuration', 'queue'] as Read[])
         await reads.answer(read);
       await expect(page.getByText('Not prepared', { exact: true })).toBeVisible();
       await expect(prepare).toBeEnabled();
@@ -207,7 +207,7 @@ for (const [size, viewport] of [
 
 test('a link to a value of the server setup opens the form at it', async ({ page }) => {
   const reads = await open(page, 'setup#server_setup.protected_cidrs');
-  for (const read of [...PAGES.setup.reads, 'settings', 'queue'] as Read[])
+  for (const read of [...PAGES.setup.reads, 'configuration', 'queue'] as Read[])
     await reads.answer(read);
   const dialog = page.getByRole('dialog', { name: 'Prepare again?' });
   await expect(dialog.getByRole('textbox', { name: 'Blocked networks' })).toBeFocused();
@@ -217,7 +217,7 @@ test('the search of the console opens that form from the page itself, each time'
   page,
 }) => {
   const reads = await open(page, 'setup');
-  for (const read of [...PAGES.setup.reads, 'settings', 'queue', 'configuration'] as Read[])
+  for (const read of [...PAGES.setup.reads, 'queue', 'configuration'] as Read[])
     await reads.answer(read);
   await expect(page.getByText('Prepared 5', { exact: true })).toBeVisible();
   const search = page.getByRole('dialog', { name: 'Search', exact: true });
@@ -260,7 +260,7 @@ test.describe('under a finger', () => {
   for (const name of ['cloud-accounts', 'ssh-keys'])
     test(`a name of ${name} takes a press over 44 px`, async ({ page }) => {
       const reads = await open(page, name);
-      for (const read of [...PAGES[name].reads, 'settings', 'queue'] as Read[])
+      for (const read of [...PAGES[name].reads, 'configuration', 'queue'] as Read[])
         await reads.answer(read);
       await expect(page.getByText(PAGES[name].row, { exact: true })).toBeVisible();
       // The line under a name lies in its reach, and must not take the press.

@@ -83,25 +83,6 @@ const sessions = {
   until: iso(now),
 };
 
-const settings = {
-  revision: 1,
-  definitions: [
-    ['site.app_name', 'Appearance', 'Service name'],
-    ['accounts.signup_enabled', 'Accounts', 'Public sign-up'],
-  ].map(([key, category, label]) => ({
-    key,
-    category,
-    label,
-    kind: 'string',
-    default: '',
-    secret: false,
-    description: `${label}.`,
-  })),
-  values: { 'site.app_name': 'Cloud Agent', 'accounts.signup_enabled': 'true' },
-  secret_configured: {},
-  setup: { required: false, groups: [], bootstrap_missing: [] },
-};
-
 async function asAdministrator(page: Page) {
   await page.route('**/api/admin/**', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
@@ -117,7 +98,6 @@ async function asAdministrator(page: Page) {
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) => route.fulfill({ json: settings }));
   await page.route('**/api/admin/agent/usage?*', (route) => route.fulfill({ json: usage }));
   await page.route('**/api/admin/agent/conversations?*', (route) =>
     route.fulfill({ json: sessions }),

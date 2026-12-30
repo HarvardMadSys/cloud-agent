@@ -7,14 +7,14 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.compute_creation_progress import CREATION_PATIENCE_SECONDS
 from cloud_agent.domain.compute import (
-    CONNECTION_REJECTED,
-    CREDENTIAL_REJECTED_REASON,
+    CONNECTION_UNUSABLE,
     NOT_SET_UP_HERE_REASON,
     OBSERVATION_FRESH_SECONDS,
     acquisition_absence_confirmable,
     autoscaling_acquire_can_cancel,
     autoscaling_operation_is_terminal,
     autoscaling_retirement_needs_settlement,
+    credential_reason,
     observation_error_blocks,
     public_operation,
     rejected_recheck_seconds,
@@ -175,7 +175,7 @@ class ServerQueries:
             if (
                 row.get("external_id")
                 and caps.can_extend
-                and row.get("connection_status") != CONNECTION_REJECTED
+                and row.get("connection_status") not in CONNECTION_UNUSABLE
             ):
                 actions.append("extend")
             if caps.can_release and row.get("deployment_profile"):
@@ -205,9 +205,9 @@ class ServerQueries:
                 {"code": "provider_unavailable", "message": "Provider is not configured."}
             )
         # Before the stale observation it leads to: a server's card shows its first reason.
-        rejected = row.get("connection_status") == CONNECTION_REJECTED
-        if rejected and not terminal:
-            reasons.append(dict(CREDENTIAL_REJECTED_REASON))
+        unused = credential_reason(row.get("connection_status"), row.get("connection_entered_for"))
+        if unused and not terminal:
+            reasons.append(unused)
         stale = _failed_read_reason(row, entry.label if entry else row["provider_id"], now)
         if stale is not None:
             reasons.append(stale)
@@ -241,7 +241,7 @@ class ServerQueries:
             and row.get("desired_state", "present") == "present"
             and not moving
             and not autoscaling_owned
-            and not rejected
+            and not unused
         ):
             actions.append("rotate")
         nodes = [
@@ -286,7 +286,7 @@ class ServerQueries:
                         row.get("expires_at") if row.get("expiration_known") else None,
                         datetime.now(UTC),
                     )
-                    if rejected
+                    if unused
                     else self.observation_seconds()
                 )
                 if not terminal and row.get("external_id") and entry and self.secrets.configured

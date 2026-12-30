@@ -6,6 +6,7 @@ import { ListArea, ListStale } from '@/components/features/admin/list/ListHead';
 import { ListTable } from '@/components/features/admin/list/ListTable';
 import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
 import { useAuth } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Callout } from '@/components/ui/Callout';
 import type { AdminAuditLogEntry, AdminAuditLogResponse, SettingPlace } from '@/lib/api/admin';
 import { listAdminAuditLog } from '@/lib/api/admin';
@@ -13,6 +14,7 @@ import type { ServerName } from '@/lib/api/serverNames';
 
 import { useAdminView } from '../adminKept';
 import { AdminPage } from '../AdminPage';
+import { refreshSettings } from '../adminReads';
 import { LoadMore } from '../CursorList';
 import { ReadNotice } from '../ReadNotice';
 import { auditLog } from '../reads/audit';
@@ -108,6 +110,7 @@ export default function AdminAuditLogPage() {
     () => (linked ? [...(entries ?? NO_ENTRIES), linked] : (entries ?? NO_ENTRIES)),
     [entries, linked],
   );
+  const signedIn = useSignedInAccount();
   const [refreshes, setRefreshes] = useState(0);
   const servers = useServerNames(refreshes);
   const records = useRecordNames(servers, shown, refreshes);
@@ -175,6 +178,7 @@ export default function AdminAuditLogPage() {
           onClearFilters={clear}
           onRefresh={() => {
             list.reload();
+            refreshSettings(signedIn);
             setRefreshes((count) => count + 1);
           }}
           refreshing={list.reading}

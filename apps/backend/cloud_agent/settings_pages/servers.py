@@ -105,8 +105,8 @@ PAGE = SettingsPage(
                     https_only=True,
                     env="AGENT_CLOUDLAB_API_URL",
                     description=(
-                        "CloudLab's Portal API, https://boss.emulab.net:43794, not the portal's "
-                        "web address. Empty turns CloudLab off."
+                        "CloudLab's Portal API, https://boss.emulab.net:43794, not its web address. "
+                        "Empty turns CloudLab off. After a change, enter the tokens again."
                     ),
                     guide="operations-compute.md#the-cloudlab-api-endpoint",
                     consequence=Consequence(count="cloudlab_accounts", when="set"),
