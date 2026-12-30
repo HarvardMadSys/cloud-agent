@@ -44,7 +44,8 @@ export interface ListViews<T extends string = string> {
 }
 
 /** One thing to do with the rows that are ticked. */
-export interface ListAction extends RowMenuItem {
+export interface ListAction extends Omit<RowMenuItem, 'href'> {
+  onSelect: NonNullable<RowMenuItem['onSelect']>;
   /** What the rows wait for, such as Approve. */
   primary?: boolean;
 }

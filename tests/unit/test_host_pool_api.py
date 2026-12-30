@@ -907,8 +907,8 @@ async def test_a_host_holding_more_versions_than_a_menu_may_list_is_still_heard(
     """The host cuts its menu to the cap: a refused beat takes it out of the pool."""
     from cloud_agent.schemas._host_reports import HOST_VERSION_MENU_MAX_ITEMS
     from cloud_agent.schemas.workers import WorkerClaimAttestation
+    from cloud_agent_host.container.runtime_images import repository
     from cloud_agent_host.container.sandbox import RUNTIME_VERSION_LABEL_PREFIX, ContainerBackend
-    from cloud_agent_host.runtime_images import repository
 
     async_client, store = client
     credential = await _enroll(async_client, store)

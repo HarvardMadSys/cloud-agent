@@ -30,6 +30,7 @@ vi.mock('@/lib/api/accounts', async (importOriginal) => ({
   listAccounts: vi.fn(async () => ({ accounts: [], total: 0 })),
 }));
 vi.mock('next/navigation', () => ({
+  useRouter: () => null,
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 vi.mock('@/lib/api/adminConversations', async (importOriginal) => ({

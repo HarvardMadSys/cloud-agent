@@ -1,5 +1,6 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/workspacePanes';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import { useLocale } from '@/components/providers';

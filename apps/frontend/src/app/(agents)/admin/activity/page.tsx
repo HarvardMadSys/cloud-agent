@@ -19,8 +19,9 @@ import { sessions, turns } from '../reads/activity';
 import { AdminRequired } from '../shared';
 import { useCursorPages, type CursorPage, type CursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../useQueryFilters';
-import { taskColumns, TURN_COLUMNS } from './activityColumns';
+import { taskColumns, turnColumns } from './activityColumns';
 import { useActivityFilters, type Seen } from './activityListFilters';
+import type { RowActs } from './activityMenu';
 import {
   isNarrowed,
   queryFromSelection,
@@ -50,6 +51,9 @@ const LEVELS: { value: ActivityLevel; label: string }[] = [
   { value: 'turns', label: 'Turns' },
 ];
 
+const ACTIVITY_ABOUT =
+  'In Turns, “CPU, memory” is the CPU time of the whole turn and the most memory it used at once.';
+
 export default function AdminActivityPage() {
   const { state } = useAuth();
   return (
@@ -73,6 +77,7 @@ function Activity() {
     <AdminPage section="activity">
       <ListHead
         title="Activity"
+        about={ACTIVITY_ABOUT}
         tabs={{
           label: 'Lists',
           current: view.level,
@@ -92,13 +97,21 @@ interface ListProps {
   onDenied: () => void;
 }
 
+/** What the menu of a row does, the same at each drawing. */
+function useRowActs(select: Select): Omit<RowActs, 'filters'> {
+  return useMemo(
+    () => ({ change: (change) => select((current) => withFilters(current, change)) }),
+    [select],
+  );
+}
+
 /** The `name` of either list. */
 const listName = (what: 'tasks' | 'turns') => `admin:activity:${what}`;
 
 /** Each task with a matching turn, the one with the newest first. */
 function TaskList({ view, select, onDenied }: ListProps) {
   const { error } = view;
-  const { days, filters } = rowsOf(view);
+  const { days, filters } = useMemo(() => rowsOf(view), [view]);
   const [refreshKey, setRefreshKey] = useState(0);
   const list = useCursorPages({
     name: listName('tasks'),
@@ -118,7 +131,11 @@ function TaskList({ view, select, onDenied }: ListProps) {
   });
   const rows = list.page?.conversations ?? null;
   const { since, until } = list.page ?? filters;
-  const columns = useMemo(() => taskColumns({ ...filters, since, until }), [filters, since, until]);
+  const acts = useRowActs(select);
+  const columns = useMemo(
+    () => taskColumns({ ...acts, filters: { ...filters, since, until } }),
+    [acts, filters, since, until],
+  );
   return (
     <Listing
       what="tasks"
@@ -140,7 +157,7 @@ function TaskList({ view, select, onDenied }: ListProps) {
 /** Every matching turn, from every task, newest first. */
 function TurnList({ view, select, onDenied }: ListProps) {
   const { error } = view;
-  const { days, filters } = rowsOf(view);
+  const { days, filters } = useMemo(() => rowsOf(view), [view]);
   const [refreshKey, setRefreshKey] = useState(0);
   const list = useCursorPages({
     name: listName('turns'),
@@ -156,6 +173,12 @@ function TurnList({ view, select, onDenied }: ListProps) {
     onDenied,
   });
   const rows = list.page?.runs ?? null;
+  const { since, until } = list.page ?? filters;
+  const acts = useRowActs(select);
+  const columns = useMemo(
+    () => turnColumns({ ...acts, filters: { ...filters, since, until } }),
+    [acts, filters, since, until],
+  );
   return (
     <>
       <TurnsByTime
@@ -166,7 +189,7 @@ function TurnList({ view, select, onDenied }: ListProps) {
       />
       <Listing
         what="turns"
-        columns={TURN_COLUMNS}
+        columns={columns}
         rows={rows}
         rowKey={(run) => run.id}
         seen={{

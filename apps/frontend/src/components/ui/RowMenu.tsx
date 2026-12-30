@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Fragment, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   MENU_ACTIONS,
@@ -17,8 +18,10 @@ export interface RowMenuItem {
   label: string;
   /** Its accessible name, where the label alone does not say what it acts on. */
   name?: string;
+  /** The page that it opens, in place of `onSelect`. */
+  href?: string;
   /** Told the menu's button, which has the focus again. */
-  onSelect: (trigger: HTMLButtonElement) => void;
+  onSelect?: (trigger: HTMLButtonElement) => void;
   title?: string;
   icon?: ReactNode;
   destructive?: boolean;
@@ -37,37 +40,45 @@ export function MenuItems({
   trigger: RefObject<HTMLButtonElement>;
   onChosen: () => void;
 }) {
+  const choose = ({ onSelect }: RowMenuItem) => {
+    if (!trigger.current) return;
+    onChosen();
+    trigger.current.focus();
+    onSelect?.(trigger.current);
+  };
   return (
     <>
-      {items.map((item) => (
-        <Fragment key={item.label}>
-          {item.separated ? <div role="separator" className={MENU_DIVIDER} /> : null}
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            aria-label={item.name}
-            title={item.title}
-            disabled={item.disabled}
-            className={
-              item.disabled
-                ? menuRowClass({ disabled: true })
-                : item.destructive
-                  ? MENU_ROW_DESTRUCTIVE
-                  : MENU_ROW
-            }
-            onClick={() => {
-              if (!trigger.current) return;
-              onChosen();
-              trigger.current.focus();
-              item.onSelect(trigger.current);
-            }}
-          >
-            {item.icon}
-            {item.label}
-          </button>
-        </Fragment>
-      ))}
+      {items.map((item) => {
+        const row = {
+          role: 'menuitem',
+          tabIndex: -1,
+          'aria-label': item.name,
+          title: item.title,
+          onClick: () => choose(item),
+        };
+        const look = item.destructive ? MENU_ROW_DESTRUCTIVE : MENU_ROW;
+        return (
+          <Fragment key={item.label}>
+            {item.separated ? <div role="separator" className={MENU_DIVIDER} /> : null}
+            {item.href !== undefined && !item.disabled ? (
+              <Link {...row} href={item.href} className={look}>
+                {item.icon}
+                {item.label}
+              </Link>
+            ) : (
+              <button
+                {...row}
+                type="button"
+                disabled={item.disabled}
+                className={item.disabled ? menuRowClass({ disabled: true }) : look}
+              >
+                {item.icon}
+                {item.label}
+              </button>
+            )}
+          </Fragment>
+        );
+      })}
     </>
   );
 }

@@ -6,7 +6,7 @@ import { adminRefusals } from './adminKept';
 import { sessions } from './reads/activity';
 import { auditLog } from './reads/audit';
 import { databaseBackup, databaseTables } from './reads/database';
-import { overviewSummary, recentChanges, securityChecks } from './reads/overview';
+import { auditLosses, overviewSummary, securityChecks } from './reads/overview';
 import { sandboxCount, sandboxInventory } from './reads/sandboxes';
 import {
   autoScaling,
@@ -39,7 +39,7 @@ import {
 const PRELOADS: Preload[] = [
   (account) => overviewSummary.preload(account),
   (account) => securityChecks.preload(account),
-  (account) => recentChanges.preload(account),
+  (account) => auditLosses.preload(account),
   (account) => computeServers.preload(account),
   (account) => runnerPool.preload(account),
   (account) => people.preload(account, '', 0),

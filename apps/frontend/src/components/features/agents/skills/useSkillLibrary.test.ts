@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
 import { listSkills, type SkillSummaryApi } from '@/lib/api/skills';
 import { deferred } from '@/test/deferred';
+import { skills as skillsRead } from '../composerReads';
 import { useSkillLibrary } from './useSkillLibrary';
 
 vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn() }));
@@ -59,4 +60,29 @@ it('shows no kept skills beside a failed read, nor to another account or a new s
   expect(renderHook(() => useSkillLibrary('bob')).result.current.skills).toEqual([]);
   clearAccountResources();
   expect(renderHook(() => useSkillLibrary('alice')).result.current.skills).toEqual([]);
+});
+
+/** The cache tells its views of a change in a task of its own. */
+const told = () => act(() => new Promise<void>((done) => setTimeout(done, 0)));
+
+it('keeps the skills it has read when the picker beside it cannot read them again', async () => {
+  vi.mocked(listSkills).mockResolvedValueOnce([skill('review')]);
+  const { result } = renderHook(() => useSkillLibrary('alice'));
+  await waitFor(() => expect(result.current.skills).toHaveLength(1));
+  vi.mocked(listSkills).mockRejectedValueOnce(new Error('down'));
+  await act(() => skillsRead.read('alice').catch(() => null));
+  await told();
+  expect(result.current).toMatchObject({
+    error: null,
+    loading: false,
+    skills: [{ name: 'review' }],
+  });
+
+  const again = deferred<SkillSummaryApi[]>();
+  vi.mocked(listSkills).mockReturnValueOnce(again.promise);
+  act(() => void skillsRead.retry('alice'));
+  await told();
+  expect(result.current).toMatchObject({ error: null, loading: false });
+  await act(async () => again.resolve([skill('deploy')]));
+  await waitFor(() => expect(result.current.skills).toMatchObject([{ name: 'deploy' }]));
 });

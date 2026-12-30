@@ -1,5 +1,6 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/sideChats';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { useAttachments } from '../attachments/useAttachments';
 import type { WaitingSend } from '../composer/useMessageSend';

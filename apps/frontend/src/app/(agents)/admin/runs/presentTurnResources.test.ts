@@ -21,6 +21,7 @@ import {
   memoryMethod,
   reasonSentence,
   reasonSentences,
+  runResourceBrief,
   runResourceCells,
   runStateLabel,
   turnSummaryRows,
@@ -219,6 +220,45 @@ describe('turn states that are not a final total', () => {
     );
     expect(cells.state.text).toBe('Complete');
     expect(cells.completeness).toBe('partial');
+  });
+});
+
+describe('what a turn used, in a list', () => {
+  const said = (over: Parameters<typeof runSummary>[0]) => {
+    const { cpu, memory, short } = runResourceBrief(runSummary(over));
+    return [cpu, memory, short];
+  };
+
+  it('is its CPU time and its peak of memory, and the rest on hover', () => {
+    const { title, ...brief } = runResourceBrief(runSummary());
+    expect(brief).toEqual({ cpu: '80 CPU-s', memory: '1.2 GiB', short: null });
+    expect(title.split('\n')).toEqual([
+      expect.stringMatching(/^CPU time: 80 CPU-s/),
+      expect.stringMatching(/^Peak memory: 1\.2 GiB · sampled/),
+      expect.stringMatching(/^Measured: Complete\. Collection finished with the turn\./),
+    ]);
+  });
+
+  it('says when that is not the whole turn', () => {
+    expect(said({ state: 'collecting' })[2]).toBe('Collecting');
+    expect(said({ state: 'interrupted' })[2]).toBe('Interrupted');
+    expect(said({ memory: brief('partial', ['pss_unreadable']) })[2]).toBe('Partial');
+    expect(said({ attempts_measured: 3, attempts_total: 5 })[2]).toBe('Partial');
+    // Storage is not among the figures of the list.
+    expect(said({ storage_io: brief('unavailable') })[2]).toBeNull();
+  });
+
+  it('never reads what was not measured as nothing used', () => {
+    expect(said({ cpu: brief('unavailable'), cpu_usec: null })).toEqual([
+      null,
+      '1.2 GiB',
+      'Partial',
+    ]);
+    const neither = { cpu: brief('unavailable'), memory: brief('unavailable') };
+    expect(said(neither)).toEqual([null, null, 'Unavailable']);
+    expect(runResourceBrief(runSummary(neither)).title).not.toMatch(/Measured|Complete/);
+    expect(said({ ...neither, state: 'collecting' })).toEqual([null, null, 'Collecting']);
+    expect(runResourceBrief(null)).toMatchObject({ cpu: null, short: 'Not collected' });
   });
 });
 

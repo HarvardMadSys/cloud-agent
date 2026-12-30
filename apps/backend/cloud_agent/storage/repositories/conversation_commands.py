@@ -32,7 +32,7 @@ from cloud_agent.storage._sql.conversation_ends import (
     set_archived,
 )
 from cloud_agent.storage._sql.fences import leased_attempt_sql
-from cloud_agent.storage._sql.goals import arm_goal_wakeup
+from cloud_agent.storage._sql.goals import arm_goal_wakeup, park_wakeups
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
 from cloud_agent.storage._sql.jobs import JOB_SELECT, read_job
 from cloud_agent.storage._sql.mcp import write_mcp_bindings
@@ -779,6 +779,7 @@ async def insert_follow_up(
         trigger="finish",
         trigger_ref=f"input:{stamped}",
     )
+    await park_wakeups(conn, thread_id=thread_id, job_id=job_id)
     result = job_row_to_dict(row)
     result["title"] = thread["title"]
     result["title_source"] = thread["title_source"]

@@ -81,45 +81,46 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 37
+max_exceptions = 20
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
-        "environment_tests", "ephemeral_sign_in", "event_sender", "manager_api", "question_change_signals", "runner",
-        "runtime_downloads", "runtime_probe", "runtime_probe_model", "runtime_qualification",
-        "sandbox_incident_routes", "sandbox_manager", "sandbox_manager_client",
-        "sandbox_manager_profiling_policy", "service", "terminal_session", "turn",
+        "environment_tests", "ephemeral_sign_in", "event_sender", "manager_api", "question_change_signals",
+        "runner", "runtime_downloads", "runtime_probe", "runtime_probe_model", "sandbox_incident_routes",
+        "sandbox_manager", "sandbox_manager_client", "sandbox_manager_profiling_policy", "service",
+        "terminal_session", "turn",
     ] },
     { name = "supervisor", holds = "The life of a sandbox group, with its archives and checkpoints", modules = [
         "archive", "member_manifest", "supervisor",
     ] },
     { name = "sessions", holds = "Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI", modules = [
         "cli_connection", "drivers", "environment_preparation", "environment_process", "kept_logins",
-        "launch", "launch_record", "member_setup", "model_passthrough", "model_request_log",
-        "native_memories", "native_process_input", "platform_instructions", "protocol_translator",
-        "resident_launch_config", "resident_probe", "resident_transport", "retained_workspace", "runtimes",
-        "sandbox_browser", "sandbox_incidents", "sandbox_mcp", "setup", "ssh_access",
-        "subscription_sign_in", "upload_import", "workspace_download", "workspace_git", "workspace_history",
+        "launch", "launch_record", "loopback_service", "member_setup", "model_passthrough",
+        "model_request_log", "native_memories", "native_process_input", "platform_instructions",
+        "protocol_translator", "resident_launch_config", "resident_probe", "resident_transport",
+        "retained_workspace", "runtimes", "sandbox_browser", "sandbox_incidents", "sandbox_mcp", "setup",
+        "ssh_access", "subscription_sign_in", "upload_import", "workspace_download", "workspace_git",
+        "workspace_history",
     ] },
     { name = "sandbox", holds = "The container of one group: its members, files, terminals and markers", modules = [
         "container.chat_sandbox", "container.chat_sandbox_create", "container.chat_sandbox_exec",
         "container.chat_sandbox_listing", "container.chat_sandbox_members",
         "container.chat_sandbox_observation", "container.chat_sandbox_writers",
-        "container.github_relay_trust", "container.install_locks", "container.member_preparation",
-        "container.retained_backend", "container.sandbox_commands", "container.sandbox_files",
-        "container.sandbox_markers", "container.sandbox_terminals",
+        "container.github_relay_trust", "container.guest_observer_warmup", "container.install_locks",
+        "container.member_preparation", "container.retained_backend", "container.sandbox_commands",
+        "container.sandbox_files", "container.sandbox_markers", "container.sandbox_terminals",
     ] },
-    { name = "guard", holds = "The network guard, and the observers of a sandbox", modules = ["network", "observe"] },
-    { name = "engine", holds = "Docker and Kata, and facts about the host", modules = [
-        "action_receipts", "container", "host_capacity", "memory_room", "runtime_images", "storage_admission",
-        "storage_attestation",
+    { name = "guard", holds = "The network of a group, and the observers of a sandbox", modules = ["network", "observe"] },
+    { name = "engine", holds = "Docker and Kata, the host's network rules, and facts about the host", modules = [
+        "action_receipts", "container", "host_capacity", "memory_room", "network.network_guard",
+        "network.network_guard_helper", "storage_admission", "storage_attestation",
     ] },
     { name = "foundation", holds = "Helpers that need nothing else of the host", modules = [
         "__init__", "atomic_file", "bounded_output", "driver_errors", "error_pages", "github_relay_env",
-        "guest_json", "harness_event", "line_guard", "logging_utils", "loops", "measurement_delivery",
-        "operation_call", "project_repositories", "refused_call", "reply_preview", "request_meter",
-        "session_lifecycle", "shared_client", "shortened_record", "stream_deltas", "stream_redaction",
-        "unreadable_fields",
+        "guest_json", "harness_event", "host_credential", "line_guard", "logging_utils", "loops",
+        "measurement_delivery", "operation_call", "project_repositories", "refused_call", "reply_preview",
+        "request_meter", "session_lifecycle", "shared_client", "shortened_record", "stream_deltas",
+        "stream_redaction", "unreadable_fields",
     ] },
 ]
 
@@ -128,14 +129,11 @@ programs = [
     # Step 2, `Call`: what the runner and the Sandbox Manager send each other moves to the shared contract.
     "ephemeral_sign_in -> manager_api.models",
     # Step 4, folders for the loose modules, with the values that two of them share moved down.
-    "control_plane_client -> turn.restore_point (types)",
     "runtime_downloads -> service.local_settings",
-    "runtime_qualification -> service.host_runtime",
     "service.host_service -> environment_tests",
 ]
 sessions = [
     # What these use of the programs, such as the path of a credential, moves down.
-    "environment_preparation -> service.enrollment",
     "native_memories -> claimed_job",
     "native_memories -> control_plane_client (types)",
     "native_memories -> sandbox_manager_client (types)",
@@ -143,14 +141,11 @@ sessions = [
     "retained_workspace -> manager_api.workspace_commands",
     "upload_import -> claimed_job (types)",
     "upload_import -> control_plane_client (types)",
-    "upload_import -> service.enrollment",
     "workspace_git -> manager_api.workspace_commands",
     # Step 2, `Call`, as above.
     "subscription_sign_in -> manager_api.models (types)",
     # Step 4, the facts of a CLI in the catalog.
     "drivers -> runtimes",
-    # Helpers that two modules share move to one of their own.
-    "model_passthrough -> protocol_translator",
 ]
 sandbox = [
     # Step 1, the splits of `ChatSandboxManager`.
@@ -158,30 +153,13 @@ sandbox = [
     "container.chat_sandbox_writers -> environment_process",
     "container.retained_backend -> environment_process",
 ]
-guard = [
-    # Step 1, as above: each names the small part of the manager it uses.
-    "network.chat_sandbox_network -> container.chat_sandbox_listing (types)",
-    "network.guarded_workloads -> container.chat_sandbox (types)",
-    "network.idle_host_rules -> container.chat_sandbox (types)",
-    "observe.guest_observer_warmup -> container.chat_sandbox_observation (types)",
-    # A turn's telemetry moves down.
-    "observe.turn_recorder -> supervisor.member_sessions (types)",
-]
 engine = [
     # Step 1, the splits on the host.
     "container.sandbox -> container.chat_sandbox",
-    "container.sandbox -> network.network_guard",
-    "container.sandbox -> network.network_guard_helper",
-    "container.sandbox -> runtime_images",
-    "container.sandbox -> runtime_qualification",
-    # Data declared beside the code that uses it moves down.
-    "action_receipts -> service.enrollment",
-    "host_capacity -> observe.sandbox_inventory",
 ]
 foundation = [
     # Data declared beside the code that uses it moves down.
     "bounded_output -> container.sandbox (types)",
     "line_guard -> runtimes",
-    "session_lifecycle -> container.sandbox",
     "stream_redaction -> runtimes (types)",
 ]

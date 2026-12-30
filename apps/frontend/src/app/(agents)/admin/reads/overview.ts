@@ -6,9 +6,8 @@ import { adminKept } from '../adminKept';
 export const overviewSummary = adminKept('overview', (signal) => getAdminOverview(signal));
 export const securityChecks = adminKept('security', (signal) => getSecurityChecks(signal));
 
-export const RECENT_CHANGES = 5;
-
-/** The newest changes, however much was only looked at since, and how many records were lost. */
-export const recentChanges = adminKept('changes', (signal) =>
-  listAdminAuditLog({ kind: 'change', limit: RECENT_CHANGES }, signal),
-);
+/** How many records the audit log has lost: every answer of it says so. */
+export const auditLosses = adminKept('audit-losses', async (signal) => {
+  const { write_failures } = await listAdminAuditLog({ limit: 1 }, signal);
+  return { write_failures };
+});

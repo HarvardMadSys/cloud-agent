@@ -9,7 +9,7 @@ import subprocess
 from contextlib import contextmanager, suppress
 from typing import TYPE_CHECKING, BinaryIO, cast
 
-from cloud_agent_host.runtime_images import SOURCE_LABEL
+from cloud_agent_host.container.runtime_images import SOURCE_LABEL
 from cloud_agent_shared.errors import SandboxError
 
 #: What Docker says of a copy that found the disk or the sandbox's quota full.

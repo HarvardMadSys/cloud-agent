@@ -1,5 +1,6 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/environment';
 import { useId, useState } from 'react';
 import { useT } from '@/components/providers';
 import { EmptyState } from '@/components/ui/EmptyState';
