@@ -18,6 +18,8 @@ export type SavedConfiguration = ApiSchemas['SaveConfigurationResponse'];
 /** A value that a setting got. Every field is sent, null where there is nothing to say. */
 export type SettingChange = Omit<Required<ApiSchemas['SettingChange']>, 'by'> & {
   by: AdminAuditActor | null;
+  /** Where else changes are recorded, for a value without a record. Only some settings say so. */
+  elsewhere?: string | null;
 };
 export interface ConfigurationHistory {
   changes: SettingChange[];

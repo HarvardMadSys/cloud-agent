@@ -8,6 +8,7 @@ import { openReview, saveIn } from '@/components/features/admin/values/editingTe
 import * as api from '@/lib/api/adminConfiguration';
 import { listTime } from '@/components/features/admin/list/listTime';
 import { appQueryClient } from '@/lib/query/appQueryClient';
+import { APIError } from '@/lib/utils/errors';
 import { ADA, settingsServer } from '@/test/settings';
 
 import { openAbout } from '../aboutTestFixtures';
@@ -241,6 +242,41 @@ describe('the history of a setting', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: /more/i }));
     await waitFor(() => expect(values(drawer)).toHaveLength(53));
     expect(values(drawer).at(-1)).toBe('4DefaultUse again');
+  });
+
+  it('says once where else changes are recorded, for a value that has no record', async () => {
+    const server = settingsServer();
+    for (const value of [9, 12]) save(server, { [TURNS]: value });
+    await open('/admin/settings/tasks', server);
+    const elsewhere = 'A change on the former page has a record of its own in the audit log.';
+    readHistory.mockImplementation(async (place, page) => {
+      const { changes, next_before } = server.historyOf(place, page);
+      const untold = { by: null, at: null, elsewhere } as const;
+      const [last, first] = changes;
+      return {
+        changes: [
+          { ...last, ...untold, id: null, origin: 'unrecorded' },
+          { ...first, ...untold, id: null, origin: 'earlier' },
+        ],
+        next_before,
+      };
+    });
+    expect(values(await openHistory('Running turns'))).toEqual([
+      `12In useNo record of this change${elsewhere}`,
+      '9Before changes were recordedUse again',
+    ]);
+  });
+
+  it.each([
+    [403, true],
+    [401, false],
+  ])('closes the page for a refusal with %i: %s', async (status, closes) => {
+    await open('/admin/settings/tasks', settingsServer());
+    readHistory.mockRejectedValue(new APIError('refused', 'No.', status));
+    fireEvent.click(within(openAbout('Running turns')).getByRole('button', { name: 'History' }));
+    await act(async () => {});
+    // After a session that ended, the app goes to the sign-in page by itself.
+    expect(screen.queryByText(/You no longer have administrator access/) !== null).toBe(closes);
   });
 
   it('says that nothing was ever changed, and why it could not read', async () => {

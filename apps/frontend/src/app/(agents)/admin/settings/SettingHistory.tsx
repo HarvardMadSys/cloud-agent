@@ -126,6 +126,7 @@ function Entry({
   tooLong = false,
   inUse = false,
   from,
+  elsewhere,
   note,
   held,
   onUse,
@@ -136,6 +137,8 @@ function Entry({
   inUse?: boolean;
   /** Who saved it and when, or what else there is to say of where it came from. */
   from: ReactNode;
+  /** Where else its record may be, in a sentence. */
+  elsewhere?: string | null;
   note?: string | null;
   /** Whether `onUse` has to wait. */
   held: boolean;
@@ -151,6 +154,7 @@ function Entry({
         </div>
         {tooLong ? <p>Too long to keep</p> : null}
         <p className="flex min-w-0 items-baseline gap-x-1">{from}</p>
+        {elsewhere ? <p className="text-secondary">{elsewhere}</p> : null}
         {note ? (
           <p className="text-secondary [overflow-wrap:anywhere]">
             <span className="sr-only">Note: </span>
@@ -277,6 +281,8 @@ export function SettingHistory({
   const now = savedAmong(changes, field, saved);
   const takeBack = (value: SettingValue | null) =>
     canUse(field, now, value) ? () => onUse(value) : undefined;
+  /** The newest value that says so, since the others would say the same. */
+  const untold = changes.find(({ elsewhere }) => elsewhere);
   const entryOf = (change: SettingChange) => {
     const { id, by, at, origin, secret, value, value_cut: cut } = change;
     const again = !change.in_use && !secret && change.value_final === null;
@@ -299,6 +305,7 @@ export function SettingHistory({
             UNTOLD[origin]
           )
         }
+        elsewhere={change === untold ? change.elsewhere : null}
         note={change.note}
         held={behind}
         onUse={again ? takeBack(recordedValue(field, value)) : undefined}
