@@ -614,6 +614,7 @@ async def test_cloudlab_autoscaling_put_is_canonical_revisioned_audited_and_paus
                         "key": "host_key_source",
                         "label": "Host-key source",
                         "type": "select",
+                        "default": "registration",
                     },
                 ),
             )
@@ -654,7 +655,6 @@ async def test_cloudlab_autoscaling_put_is_canonical_revisioned_audited_and_paus
             "profile_name": "worker",
             "duration": 8,
             "ssh_username": "ubuntu",
-            "host_key_source": "registration",
         },
         "deployment_profiles": ["kata"],
         "sandbox_storage_path": "/mnt/cloud-agent",
@@ -683,11 +683,8 @@ async def test_cloudlab_autoscaling_put_is_canonical_revisioned_audited_and_paus
     assert response.status_code == 200, response.text
     saved = response.json()["policy"]
     assert saved["revision"] == 1
-    # Every server of the pool registers its host keys, so that is not stored as a choice.
-    chosen = dict(policy["configuration"])
-    del chosen["host_key_source"]
     assert saved["configuration"] == {
-        **chosen,
+        **policy["configuration"],
         "node_types": list(DEFAULT_CLOUDLAB_NODE_TYPES),
         "node_type_binding": "phystype",
     }
