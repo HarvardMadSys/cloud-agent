@@ -15,12 +15,12 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import JobRow
-    from cloud_agent.ports import HostPoolRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
 
-async def interrupt_stopped_turn(host_pool: HostPoolRepository, job: JobRow) -> bool:
+async def interrupt_stopped_turn(store: Storage, job: JobRow) -> bool:
     """Ask the host running ``job``'s current attempt to interrupt its turn now.
 
     ``job`` is the row as read after the cancel committed. True when the host
@@ -30,7 +30,7 @@ async def interrupt_stopped_turn(host_pool: HostPoolRepository, job: JobRow) -> 
         return False
     attempt_id = int(job["current_attempt_id"])
     try:
-        sandbox_manager = await sandbox_manager_for_attempt(host_pool, attempt_id)
+        sandbox_manager = await sandbox_manager_for_attempt(store.host_pool, attempt_id)
         if sandbox_manager is None:
             return False
         answer = await sandbox_manager.stop_shared_turn(

@@ -288,7 +288,7 @@ async def test_the_host_pool_counts_a_run_until_its_cleanup_is_confirmed(job_sto
     await register_host(job_store)
 
     async def slots_used() -> int:
-        [pooled] = (await pool_snapshot(job_store.host_pool)).hosts
+        [pooled] = (await pool_snapshot(job_store)).hosts
         return pooled.slots_used
 
     await create_job(job_store)

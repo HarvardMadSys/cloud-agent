@@ -10,7 +10,7 @@ import asyncio
 import logging
 import os
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
-from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -31,7 +31,7 @@ from cloud_agent_shared.shared_protocol import DISK_FULL_RELEASE_REASON
 if TYPE_CHECKING:
     from collections.abc import Awaitable
 
-    from cloud_agent.ports import ConversationQueries, HostPoolRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = logging.getLogger(__name__)
 
@@ -144,11 +144,6 @@ class AdminQueueStatus(BaseModel):
     checked_at: datetime
 
 
-class _QueueStorage(Protocol):
-    host_pool: HostPoolRepository
-    conversation_queries: ConversationQueries
-
-
 _READER = QueueStatusReader()
 
 
@@ -162,7 +157,7 @@ administrators = admin_router("/admin")
 
 
 async def _at_running_turn_cap(
-    store: _QueueStorage | None, user_id: str, waiting_job_id: str | None
+    store: Storage | None, user_id: str, waiting_job_id: str | None
 ) -> bool:
     """Whether this owner's running turns have reached their cap; a failed read says nothing.
 
@@ -182,7 +177,7 @@ async def _at_running_turn_cap(
 
 
 async def _waits_for_server_update(
-    store: _QueueStorage | None, user_id: str, waiting_job_id: str | None
+    store: Storage | None, user_id: str, waiting_job_id: str | None
 ) -> bool:
     """Whether the one server this turn can run on refuses the control plane until its update."""
     if store is None or waiting_job_id is None:
@@ -198,7 +193,7 @@ async def _waits_for_server_update(
 
 
 async def _waits_for_removed_server(
-    store: _QueueStorage | None, user_id: str, waiting_job_id: str | None
+    store: Storage | None, user_id: str, waiting_job_id: str | None
 ) -> bool:
     """Whether only a removed server can run this turn; a failed read is no."""
     if store is None or waiting_job_id is None:
@@ -212,7 +207,7 @@ async def _waits_for_removed_server(
 
 
 async def _waits_for_disk_space(
-    store: _QueueStorage | None, user_id: str, waiting_job_id: str | None
+    store: Storage | None, user_id: str, waiting_job_id: str | None
 ) -> bool:
     """Whether a host has just handed this turn back for want of disk space; a failed read is no."""
     if store is None or waiting_job_id is None:
@@ -227,7 +222,7 @@ async def _waits_for_disk_space(
 
 
 async def _sandbox_restore_failed(
-    store: _QueueStorage | None, user_id: str, waiting_job_id: str | None
+    store: Storage | None, user_id: str, waiting_job_id: str | None
 ) -> bool:
     """Whether the last restore of this turn's sandbox failed; a failed read is no."""
     if store is None or waiting_job_id is None:
@@ -243,7 +238,7 @@ async def _sandbox_restore_failed(
 
 
 async def _waits_for_sandbox_storage(
-    store: _QueueStorage | None, user_id: str, waiting_job_id: str | None, queue: dict[str, int]
+    store: Storage | None, user_id: str, waiting_job_id: str | None, queue: dict[str, int]
 ) -> bool:
     """Whether this turn is one of those that no host has storage for; a failed read is no.
 
@@ -281,11 +276,11 @@ async def owner_queue_status(
         description="The caller's waiting turn, left out of their running turns.",
     ),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _QueueStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     reader: QueueStatusReader = Depends(get_queue_status_reader),
 ) -> OwnerQueueStatus:
     """Why queued turns are not starting, without counts or names; null when they are."""
-    status = await reader.status(None if store is None else store.host_pool)
+    status = await reader.status(store)
     updating = await _waits_for_server_update(store, user["user_id"], job_id)
     removed = await _waits_for_removed_server(store, user["user_id"], job_id)
     if status.alarm in OWNER_VISIBLE_ALARMS:
@@ -314,11 +309,11 @@ async def owner_queue_status(
 @administrators.get("/agent/queue-status", response_model=AdminQueueStatus)
 async def admin_queue_status(
     _admin_id: str = Depends(verify_admin_access),
-    store: _QueueStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     reader: QueueStatusReader = Depends(get_queue_status_reader),
 ) -> AdminQueueStatus:
     """The queue monitor's decision now, with its counts."""
-    status = await reader.status(None if store is None else store.host_pool)
+    status = await reader.status(store)
     return AdminQueueStatus(
         alarm=status.alarm,
         queue=status.queue,

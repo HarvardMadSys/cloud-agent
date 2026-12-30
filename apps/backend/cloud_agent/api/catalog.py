@@ -131,7 +131,7 @@ async def delete_agent_sessions(
         thread_ids=body.thread_ids, user_id=user["user_id"]
     )
     await close_released_residencies(
-        job_store.host_pool,
+        job_store,
         result.get("released_residencies") or [],
         result.get("stopping_turns") or [],
     )

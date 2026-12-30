@@ -131,7 +131,7 @@ async def get_admin_run(
     run = await _run(store, job_id)
     attempts = await store.trajectories.turn(job_id)
     reason = run.get("failure_reason")
-    wait = await turn_wait(store.host_pool, owners, job_id=job_id, state=run["state"])
+    wait = await turn_wait(store, owners, job_id=job_id, state=run["state"])
     return AdminRunDetail(
         run=AdminRun.model_validate(run),
         attempts=[

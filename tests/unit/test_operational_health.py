@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock
 import httpcore
 import httpx
 import pytest
+from tests.support.storage import partial_storage
 
 from cloud_agent import settings
 from cloud_agent.deployment import operational_health as health
@@ -119,7 +120,7 @@ async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(
         SimpleNamespace(sleep=tick, timeout=asyncio.timeout, gather=asyncio.gather),
     )
     with pytest.raises(asyncio.CancelledError):
-        await health.monitor_queue(store)
+        await health.monitor_queue(partial_storage(host_pool=store))
     assert [call.args[0] for call in send.await_args_list] == [
         alarm,
         alarm,
@@ -138,7 +139,7 @@ async def test_a_queue_that_cannot_be_read_is_logged_with_its_cause_once(monkeyp
     monkeypatch.setattr(health, "deliver_alert", AsyncMock())
 
     with pytest.raises(asyncio.CancelledError):
-        await health.monitor_queue(store, interval_seconds=0)
+        await health.monitor_queue(partial_storage(host_pool=store), interval_seconds=0)
 
     read_failed = [
         record
@@ -182,7 +183,7 @@ async def test_startup_names_the_empty_signing_key_and_where_to_save_it(monkeypa
 
     monkeypatch.setattr(health, "asyncio", SimpleNamespace(sleep=stop, timeout=asyncio.timeout))
     with pytest.raises(asyncio.CancelledError):
-        await health.monitor_queue(SimpleNamespace())
+        await health.monitor_queue(partial_storage(host_pool=SimpleNamespace()))
 
     (record,) = caplog.records
     assert record.levelname == "ERROR"
@@ -216,7 +217,7 @@ async def test_monitor_reports_unconfigured_execution_at_once_then_alerts(monkey
         SimpleNamespace(sleep=tick, timeout=asyncio.timeout, gather=asyncio.gather),
     )
     with caplog.at_level("INFO", logger=health.__name__), pytest.raises(asyncio.CancelledError):
-        await health.monitor_queue(store)
+        await health.monitor_queue(partial_storage(host_pool=store))
 
     first = caplog.records[0]
     assert first.levelname == "ERROR"
@@ -358,7 +359,7 @@ async def test_the_log_names_the_servers_whose_update_turns_wait_for(monkeypatch
     monkeypatch.setattr(health, "deliver_alert", sent)
 
     with pytest.raises(asyncio.CancelledError):
-        await health.monitor_queue(store, interval_seconds=0)
+        await health.monitor_queue(partial_storage(host_pool=store), interval_seconds=0)
 
     (record,) = [r for r in caplog.records if r.message == "queued_for_server_update"]
     assert record.servers_to_update == ["runner-a"]
@@ -385,7 +386,7 @@ async def test_the_log_names_the_removed_servers_that_turns_wait_for(monkeypatch
     monkeypatch.setattr(health, "deliver_alert", sent)
 
     with pytest.raises(asyncio.CancelledError):
-        await health.monitor_queue(store, interval_seconds=0)
+        await health.monitor_queue(partial_storage(host_pool=store), interval_seconds=0)
 
     (record,) = [r for r in caplog.records if r.message == "queued_for_removed_host"]
     assert record.removed_servers == (["runner-a"] if readable else [])
@@ -529,8 +530,8 @@ async def test_the_log_of_a_failed_alert_says_what_a_test_says(monkeypatch, capl
     )
 
     with pytest.raises(asyncio.CancelledError):
-        await health.monitor_queue(store, interval_seconds=0)
-    await OfflineHostAlerts(store)._report({"runner-a"})
+        await health.monitor_queue(partial_storage(host_pool=store), interval_seconds=0)
+    await OfflineHostAlerts(partial_storage(host_pool=store))._report({"runner-a"})
 
     failed = [
         record.getMessage().removeprefix("operational alert delivery failed ")
@@ -572,9 +573,9 @@ async def test_a_test_alert_changes_nothing_about_the_real_ones(monkeypatch, sta
         offline_hosts=AsyncMock(return_value={"runner-a": False}),
     )
     with pytest.raises(asyncio.CancelledError):
-        await health.monitor_queue(store, interval_seconds=0)
+        await health.monitor_queue(partial_storage(host_pool=store), interval_seconds=0)
     clock = SimpleNamespace(now=0.0)
-    hosts = OfflineHostAlerts(store, clock=lambda: clock.now)
+    hosts = OfflineHostAlerts(partial_storage(host_pool=store), clock=lambda: clock.now)
     for clock.now in (0.0, 60.0, 86400.0):
         await alert_webhook.send_test_alert()
         await hosts._report({"runner-a"})

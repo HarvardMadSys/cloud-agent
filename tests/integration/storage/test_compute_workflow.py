@@ -197,10 +197,10 @@ async def test_a_pool_member_is_not_replaced_while_its_renewal_may_be_granted(
         extend=extend,
     )
     reconciler = ComputeReconciler(
-        commands=commands, host_pool=host_pool_store.host_pool, bootstrap=SimpleNamespace()
+        commands=commands, store=host_pool_store, bootstrap=SimpleNamespace()
     )
     autoscaler = CloudLabAutoscaler(
-        repository=repo, host_pool=host_pool_store.host_pool, expected_deployment_sha=""
+        repository=repo, store=host_pool_store, expected_deployment_sha=""
     )
     experiment = str(uuid4())
     # A lease just extended to the horizon runs down, one 30-second pass at a time.

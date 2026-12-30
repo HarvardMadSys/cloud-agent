@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.storage import partial_storage
 
 from cloud_agent import settings
 from cloud_agent.api import mcp_authorization, mcp_connections_shared
@@ -66,7 +67,7 @@ async def test_background_workers_pick_up_interval_changes_between_passes(monkey
         queue_health=AsyncMock(return_value={"queued": 0, "unavailable": 0, "running": 0})
     )
     with pytest.raises(asyncio.CancelledError):
-        await operational_health.monitor_queue(queue)
+        await operational_health.monitor_queue(partial_storage(host_pool=queue))
     assert delays == [5.0, 12.0]
 
 

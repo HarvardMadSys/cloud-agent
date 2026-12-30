@@ -13,7 +13,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from cloud_agent.domain.residency import EndedResidencies
-    from cloud_agent.ports import HostPoolRepository
     from cloud_agent.storage.assembly import Storage
 
 logger = get_logger("cloud_agent.api.hosts")
@@ -29,12 +28,12 @@ def residency_ttl_s() -> float:
     return number_setting("residency_ttl_s")
 
 
-async def _interrupt(host_pool: HostPoolRepository, turn: dict[str, Any]) -> None:
+async def _interrupt(store: Storage, turn: dict[str, Any]) -> None:
     """Ask a stopped turn's host to interrupt it now; its runner else learns of the Stop later."""
     from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 
     try:
-        host = await host_pool.get_host(host=str(turn["host"]))
+        host = await store.host_pool.get_host(host=str(turn["host"]))
         manager = sandbox_manager_for_host(host) if host is not None else None
         if manager is not None:
             await manager.stop_shared_turn(
@@ -53,7 +52,7 @@ async def _interrupt(host_pool: HostPoolRepository, turn: dict[str, Any]) -> Non
 
 
 async def close_released_residencies(
-    host_pool: HostPoolRepository,
+    store: Storage,
     released: Iterable[dict[str, Any]],
     stopping: Iterable[dict[str, Any]] = (),
 ) -> None:
@@ -74,7 +73,7 @@ async def close_released_residencies(
         with bind(thread_id=row.get("thread_id")):
             async with closing:
                 try:
-                    host = await host_pool.get_host(host=str(row["host"]))
+                    host = await store.host_pool.get_host(host=str(row["host"]))
                     manager = sandbox_manager_for_host(host) if host is not None else None
                     if manager is not None:
                         await manager.shared_residency_lost(
@@ -94,7 +93,7 @@ async def close_released_residencies(
     async def interrupt_one(turn: dict[str, Any]) -> None:
         with bind(thread_id=turn.get("thread_id"), attempt_id=turn.get("attempt_id")):
             async with closing:
-                await _interrupt(host_pool, turn)
+                await _interrupt(store, turn)
 
     try:
         async with asyncio.timeout(RELEASED_RESIDENCY_CLOSE_TIMEOUT_S):
@@ -171,7 +170,7 @@ async def free_deleted_places(store: Storage, *, job_id: str) -> bool:
 async def end_stale_residencies(store: Storage, *, connection_id: str) -> EndedResidencies:
     """End what still runs on an older state of a connection, after its change committed."""
     ended = await store.residency.end_stale_residencies(connection_id=connection_id)
-    await close_released_residencies(store.host_pool, ended.released, ended.stopping)
+    await close_released_residencies(store, ended.released, ended.stopping)
     return ended
 
 
@@ -179,7 +178,7 @@ async def close_due_residencies(store: Storage, thread_id: str | None = None) ->
     """Close the processes of stopped turns that have ended, or did not end in time."""
     due = await store.residency.end_due_residencies(thread_id=thread_id)
     if due:
-        await close_released_residencies(store.host_pool, due)
+        await close_released_residencies(store, due)
         await store.residency.residencies_closed(due)
 
 
@@ -188,5 +187,5 @@ async def finish_ended_residencies(store: Storage) -> None:
     ended = await store.residency.end_stale_residencies()
     # Asked again: a turn whose host did not answer would spend until its runner hears of it.
     turns = await store.residency.stopping_turns()
-    await close_released_residencies(store.host_pool, ended.released, turns)
+    await close_released_residencies(store, ended.released, turns)
     await close_due_residencies(store)

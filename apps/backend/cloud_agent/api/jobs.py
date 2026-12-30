@@ -166,7 +166,7 @@ async def cancel_agent_job(
     if state == RUNNING:
         stopping = await job_store.conversation_queries.get_job(job_id)
         if stopping is not None:
-            await interrupt_stopped_turn(job_store.host_pool, stopping)
+            await interrupt_stopped_turn(job_store, stopping)
     if owned.get("thread_id") is not None:
         await advance(
             job_store,

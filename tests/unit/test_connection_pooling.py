@@ -25,6 +25,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from tests.support.owners import use_session_secret
+from tests.support.storage import partial_storage
 
 from cloud_agent.app import lifespan
 from cloud_agent.application.chat_workspace import registered_host
@@ -465,9 +466,9 @@ async def test_host_removal_retires_only_after_completion(monkeypatch, outcome, 
     monkeypatch.setattr(
         "cloud_agent.application.host_commands.retire_sandbox_manager_hosts", retirement
     )
-    await HostCommands(SimpleNamespace(remove_host=AsyncMock(return_value=outcome))).remove(
-        host="host-a"
-    )
+    await HostCommands(
+        partial_storage(host_pool=SimpleNamespace(remove_host=AsyncMock(return_value=outcome)))
+    ).remove(host="host-a")
     assert retirement.call_args_list == ([((["host-a"],), {})] if retired else [])
 
 
@@ -489,7 +490,11 @@ async def test_host_forget_retires_only_after_deletion(monkeypatch, outcome, ret
     monkeypatch.setattr(
         "cloud_agent.application.host_commands.retire_sandbox_manager_hosts", retirement
     )
-    command = HostCommands(SimpleNamespace(forget_runner_host=AsyncMock(return_value=outcome)))
+    command = HostCommands(
+        partial_storage(
+            host_pool=SimpleNamespace(forget_runner_host=AsyncMock(return_value=outcome))
+        )
+    )
     if outcome == "deleted":
         await command.forget("host-a")
     else:
@@ -509,9 +514,11 @@ async def test_reaper_retires_completed_host_removals(monkeypatch) -> None:
     monkeypatch.setattr(sandbox_manager_routing, "retire_sandbox_manager_hosts", retirement)
     monkeypatch.setattr(sandbox_manager_routing, "sweep_sandbox_manager_clients", sweep)
     await _reap_offline_hosts(
-        SimpleNamespace(
-            reap_offline_hosts=AsyncMock(return_value=[]),
-            finish_host_removals=AsyncMock(return_value=["gone"]),
+        partial_storage(
+            host_pool=SimpleNamespace(
+                reap_offline_hosts=AsyncMock(return_value=[]),
+                finish_host_removals=AsyncMock(return_value=["gone"]),
+            )
         ),
         Mock(),
     )

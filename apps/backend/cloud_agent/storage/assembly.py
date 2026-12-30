@@ -97,7 +97,6 @@ if TYPE_CHECKING:
         ExecutionQueries,
         FileActivityQueries,
         GoalWakeupRepository,
-        HostPoolRepository,
         LocalAccountRepository,
         PendingMessageRepository,
         SubscriptionLoginRepository,
@@ -134,7 +133,7 @@ class Storage:
         self.goals = PostgresGoalRepository(pool)
         self.goal_wakeups: GoalWakeupRepository = PostgresGoalWakeupRepository(pool)
         self.host_capacity = PostgresHostCapacityRepository(pool)
-        self.host_pool: HostPoolRepository = PostgresHostPoolRepository(pool)
+        self.host_pool = PostgresHostPoolRepository(pool)
         self.mcp = PostgresMcpConnectionRepository(pool)
         self.operation_measurements = PostgresOperationMeasurementRepository(pool)
         self.mcp_catalog = PostgresMcpCatalogRepository(pool)

@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urlsplit
 
 import httpx
@@ -28,8 +28,6 @@ from cloud_agent.tokens import SigningKeyMissing, sandbox_manager_token, signing
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
-
-    from cloud_agent.ports import HostPoolRepository
 
 logger = get_logger(__name__)
 
@@ -287,23 +285,31 @@ def sandbox_manager_for_host(host: dict[str, Any]) -> SandboxManagerClient | Non
     return _client_for(host)
 
 
+class _WorkHosts(Protocol):
+    """What this module asks of ``Storage.host_pool``."""
+
+    async def host_for_attempt(self, *, attempt_id: int) -> dict[str, Any] | None: ...
+
+    async def host_for_job(self, *, job_id: str) -> dict[str, Any] | None: ...
+
+
 async def sandbox_manager_for_attempt(
-    store: HostPoolRepository | None, attempt_id: int | None
+    hosts: _WorkHosts | None, attempt_id: int | None
 ) -> SandboxManagerClient | None:
     """Resolve the enrolled host sandbox manager holding ``attempt_id``'s container."""
-    if store is not None and attempt_id is not None:
-        host = await store.host_for_attempt(attempt_id=attempt_id)
+    if hosts is not None and attempt_id is not None:
+        host = await hosts.host_for_attempt(attempt_id=attempt_id)
         if host is not None:
             return _client_for(host)
     return None
 
 
 async def sandbox_manager_for_job(
-    store: HostPoolRepository | None, job_id: str | None
+    hosts: _WorkHosts | None, job_id: str | None
 ) -> SandboxManagerClient | None:
     """Resolve the sandbox manager for a job, via its current attempt's host."""
-    if store is not None and job_id:
-        host = await store.host_for_job(job_id=job_id)
+    if hosts is not None and job_id:
+        host = await hosts.host_for_job(job_id=job_id)
         if host is not None:
             return _client_for(host)
     return None

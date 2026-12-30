@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from tests.support.compute_snapshot import snapshot_repository
+from tests.support.storage import partial_storage
 
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_rotation import (
@@ -65,7 +66,7 @@ def renewal(state: str) -> dict:
 def rotation() -> ComputeRotation:
     reconciler = SimpleNamespace(
         repository=SimpleNamespace(),
-        host_pool=SimpleNamespace(),
+        store=partial_storage(),
         bootstrap=None,
         commands=None,
         steps=OperationSteps(SimpleNamespace()),  # type: ignore[arg-type]
@@ -234,7 +235,7 @@ async def test_scheduler_moves_an_old_node_instead_of_extending_it(monkeypatch):
     )
     reconciler = ComputeReconciler(
         commands=commands,  # type: ignore[arg-type]
-        host_pool=SimpleNamespace(),  # type: ignore[arg-type]
+        store=partial_storage(host_pool=SimpleNamespace()),
         bootstrap=SimpleNamespace(),  # type: ignore[arg-type]
     )
     await reconciler.schedule()
@@ -257,7 +258,7 @@ async def test_scheduler_extends_owned_autoscaling_node_instead_of_rotating_lega
     )
     reconciler = ComputeReconciler(
         commands=commands,  # type: ignore[arg-type]
-        host_pool=SimpleNamespace(),  # type: ignore[arg-type]
+        store=partial_storage(host_pool=SimpleNamespace()),
         bootstrap=SimpleNamespace(),  # type: ignore[arg-type]
     )
 
@@ -288,7 +289,7 @@ def old_node_scheduler(operations, *, expires, existing=None):
     reconciler = ComputeReconciler(
         commands=commands,  # type: ignore[arg-type]
         # No configured turn limit: the default two hours apply.
-        host_pool=SimpleNamespace(get_host=AsyncMock(return_value={})),  # type: ignore[arg-type]
+        store=partial_storage(host_pool=SimpleNamespace(get_host=AsyncMock(return_value={}))),
         bootstrap=SimpleNamespace(),  # type: ignore[arg-type]
     )
     return reconciler, commands
@@ -386,7 +387,7 @@ async def test_a_draining_move_waits_for_what_it_would_cut_off(turns, others, la
             running_attempts=AsyncMock(return_value=turns),
             work_beside_turns=AsyncMock(return_value=others),
         ),
-        host_pool=SimpleNamespace(get_host=AsyncMock(return_value=None)),
+        store=partial_storage(host_pool=SimpleNamespace(get_host=AsyncMock(return_value=None))),
         bootstrap=None,
         commands=None,
         steps=SimpleNamespace(wait=wait),

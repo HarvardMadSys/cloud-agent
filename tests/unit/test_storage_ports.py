@@ -55,7 +55,6 @@ PORTS_TO_FOLD = {
     "execution_queries",
     "file_activity_queries",
     "goal_wakeups",
-    "host_pool",
     "local_accounts",
     "metrics",
     "pending_messages",

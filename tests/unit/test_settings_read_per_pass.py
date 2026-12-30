@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from prometheus_client import CollectorRegistry
+from tests.support.storage import partial_storage
 
 from cloud_agent import settings
 from cloud_agent.api import worker
@@ -39,7 +40,7 @@ async def test_the_queue_monitor_reads_the_alert_age_on_every_pass(monkeypatch):
         queue_health=AsyncMock(return_value={"queued": 0, "unavailable": 0, "running": 0})
     )
     with pytest.raises(asyncio.CancelledError):
-        await operational_health.monitor_queue(store)
+        await operational_health.monitor_queue(partial_storage(host_pool=store))
 
     ages = [call.kwargs["queue_alert_after_s"] for call in store.queue_health.await_args_list]
     assert ages == [300.0, 45.0]
@@ -63,7 +64,7 @@ async def test_every_look_at_the_queue_reads_the_cap_on_running_turns(monkeypatc
     for cap, exist in ((0, False), (2, True)):
         saved["turns.max_running_per_user"] = cap
         exceptions.return_value = exist
-        await reader.status(store)
+        await reader.status(partial_storage(host_pool=store))
         await metrics.refresh()
 
     for read in (store.queue_health, store.read_deployment):
@@ -131,7 +132,7 @@ async def test_every_autoscaling_pass_reads_the_cap_on_running_turns(monkeypatch
         repository=SimpleNamespace(
             get_cloudlab_autoscaling=AsyncMock(return_value={"policy": {}, "runtime": {}})
         ),
-        host_pool=SimpleNamespace(autoscaling_observation=observe),
+        store=partial_storage(host_pool=SimpleNamespace(autoscaling_observation=observe)),
         expected_deployment_sha="deployment-sha",
     )
     for cap in (0, 2):

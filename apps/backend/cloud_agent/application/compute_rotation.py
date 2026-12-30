@@ -203,7 +203,7 @@ class ComputeRotation:
         self.reconciler = reconciler
         self.steps = reconciler.steps
         self.repository = reconciler.repository
-        self.host_pool = reconciler.host_pool
+        self.store = reconciler.store
         self.bootstrap = reconciler.bootstrap
         self.commands = reconciler.commands
         self.ended_source = EndedSource(self)
@@ -853,7 +853,7 @@ class ComputeRotation:
     # ---- pausing and switching ------------------------------------------
 
     async def _turn_limit(self, host: str) -> timedelta:
-        row = await self.host_pool.get_host(host=host) or {}
+        row = await self.store.host_pool.get_host(host=host) or {}
         for settings in (row.get("settings_applied"), row.get("settings_desired")):
             value = settings.get("agent_timeout_s") if isinstance(settings, dict) else None
             if isinstance(value, int | float) and value > 0:
@@ -998,7 +998,7 @@ class ComputeRotation:
             await self.steps.checkpoint(operation, "starting_target", again)
             result = operation["result"]
         if not result.get("target_started"):
-            token, _ = await HostCommands(self.host_pool).enroll_token(
+            token, _ = await HostCommands(self.store).enroll_token(
                 host=slot["host"],
                 ttl_seconds=profile.deploy_seconds + 300,
                 actor="compute-rotation",
@@ -1063,7 +1063,7 @@ class ComputeRotation:
             readiness = await self.bootstrap.readiness(node, profile, intent)
         except ProviderError:
             return False
-        row = await self.host_pool.get_host(host=host)
+        row = await self.store.host_pool.get_host(host=host)
         heartbeat = _moment((row or {}).get("last_heartbeat_at"))
         if (
             not readiness.ready
@@ -1269,7 +1269,7 @@ class ComputeRotation:
             if not rollback.get("restart_completed"):
                 token: SecretStr | None = None
                 if rollback.get("reenroll"):
-                    issued, _ = await HostCommands(self.host_pool).enroll_token(
+                    issued, _ = await HostCommands(self.store).enroll_token(
                         host=slot["host"],
                         ttl_seconds=source_profile.deploy_seconds + 300,
                         actor="compute-rotation",

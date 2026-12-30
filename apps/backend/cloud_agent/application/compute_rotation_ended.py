@@ -203,7 +203,7 @@ class EndedSource:
 
         The move enrolls the Host again, on its way out, and the removal is finished after it.
         """
-        row = await self.rotation.host_pool.get_host(host=slot["host"])
+        row = await self.rotation.store.host_pool.get_host(host=slot["host"])
         return row is not None and not row.get("enrolled")
 
     async def host_removed(self, operation: dict[str, Any], allocation: dict[str, Any]) -> bool:
@@ -439,7 +439,7 @@ class EndedSource:
         return await self._holds_copy(current) and not await self._host_answers(slot)
 
     async def _heartbeat(self, slot: dict[str, Any]) -> datetime | None:
-        row = await self.rotation.host_pool.get_host(host=slot["host"]) or {}
+        row = await self.rotation.store.host_pool.get_host(host=slot["host"]) or {}
         return moment(row.get("last_heartbeat_at"))
 
     async def _host_answers(self, slot: dict[str, Any]) -> bool:
