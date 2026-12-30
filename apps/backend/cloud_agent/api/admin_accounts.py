@@ -18,9 +18,9 @@ from cloud_agent.accounts.policy import admin_emails, approval_policy
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
     account_entry,
-    local_accounts,
     local_flows,
     require_json,
+    required_storage,
 )
 from cloud_agent.api.deps import (
     app_storage,
@@ -113,7 +113,7 @@ async def list_accounts(
     _admin: str = Depends(verify_admin_access),
 ) -> AdminAccountsResponse:
     """One page of accounts, newest first, filtered and searched, with counts per state."""
-    accounts = local_accounts(request)
+    accounts = required_storage(request).local_accounts
     records, total = await accounts.list_accounts(
         admission_status=status,
         limit=limit,
@@ -175,14 +175,19 @@ async def lookup_accounts(
     if bool(ids) == bool(words):
         raise typed_error(422, "invalid_lookup", "Give either ids or words to search for.")
     if ids is None:
-        found = await local_accounts(request).find_accounts(query=words, limit=limit)
+        found = await required_storage(request).local_accounts.find_accounts(
+            query=words, limit=limit
+        )
         return AccountLookupResponse(accounts=[account_entry(record) for record in found])
     wanted = [
         account_id
         for account_id in dict.fromkeys(_actor_account(value) or value for value in ids)
         if 0 < len(account_id) <= 64
     ]
-    records = {record.id: record for record in await local_accounts(request).get_accounts(wanted)}
+    records = {
+        record.id: record
+        for record in await required_storage(request).local_accounts.get_accounts(wanted)
+    }
     return AccountLookupResponse(
         accounts=[
             account_entry(records[account_id]) for account_id in wanted if account_id in records
@@ -200,7 +205,7 @@ async def listed_administrators(
     which ``admin_by_setting`` says.
     """
     emails = admin_emails()
-    records = await local_accounts(request).accounts_by_email(emails)
+    records = await required_storage(request).local_accounts.accounts_by_email(emails)
     return ListedAdministratorsResponse(
         accounts=[account_entry(record) for record in records if not record.is_admin],
         without_account=len(emails) - len(records),
@@ -241,7 +246,9 @@ async def count_login_events(
     _admin: str = Depends(verify_admin_access),
 ) -> LoginEventsBeforeResponse:
     """How many sign-in events a purge with the same ``before`` deletes, unless some go earlier."""
-    count, oldest = await local_accounts(request).login_events_before(_purge_before(before))
+    count, oldest = await required_storage(request).local_accounts.login_events_before(
+        _purge_before(before)
+    )
     return LoginEventsBeforeResponse(before=before, count=count, oldest_at=oldest)
 
 
@@ -269,7 +276,7 @@ async def purge_login_events(
         raise typed_error(
             400, "invalid_purge", "Give exactly one of before, older_than_days or account_id."
         )
-    accounts = local_accounts(request)
+    accounts = required_storage(request).local_accounts
     if account_id is None:
         if older_than_days is not None:
             before = datetime.now(UTC) - timedelta(days=older_than_days)
@@ -342,7 +349,7 @@ async def list_signup_domains(
     request: Request, _admin: str = Depends(verify_admin_access)
 ) -> SignupDomainsResponse:
     """The signup domain allowlist, and the approval policy that uses it."""
-    return _domains_response(await local_accounts(request).list_signup_domains())
+    return _domains_response(await required_storage(request).local_accounts.list_signup_domains())
 
 
 @router.post(
@@ -391,7 +398,7 @@ async def read_account(
     account_id: str, request: Request, _admin: str = Depends(verify_admin_access)
 ) -> AccountEntry:
     """One account as the list shows it, for its own page; 404 for an id no account has."""
-    accounts = local_accounts(request)
+    accounts = required_storage(request).local_accounts
     record = await accounts.get_account(account_id)
     if record is None:
         raise AccountNotFound(account_id)
@@ -409,7 +416,7 @@ async def change_account(
 ) -> AccountEntry:
     """Apply one action at the version the administrator read."""
     reason = (body.reason or "").strip() or None
-    result = await local_accounts(request).apply_admin_action(
+    result = await required_storage(request).local_accounts.apply_admin_action(
         account_id=account_id,
         action=body.action,
         reason=reason,
@@ -457,7 +464,7 @@ async def _set_values(
     note: str | None = None,
 ) -> AccountEntry:
     values = body.values()
-    record = await local_accounts(request).set_account_values(
+    record = await required_storage(request).local_accounts.set_account_values(
         account_id=account_id,
         values=values,
         expected_version=body.expected_version,
@@ -530,7 +537,9 @@ async def account_login_events(
     _admin: str = Depends(verify_admin_access),
 ) -> LoginEventsResponse:
     """The account's most recent sign-in attempts, newest first."""
-    rows = await local_accounts(request).login_events(account_id=account_id, limit=limit)
+    rows = await required_storage(request).local_accounts.login_events(
+        account_id=account_id, limit=limit
+    )
     return LoginEventsResponse(events=[LoginEventEntry(**row) for row in rows])
 
 
@@ -539,7 +548,7 @@ async def account_credentials(
     account_id: str, request: Request, _admin: str = Depends(verify_admin_access)
 ) -> ConnectedCredentialsResponse:
     """What the account has connected that holds a credential, never the credential."""
-    if await local_accounts(request).get_account(account_id) is None:
+    if await required_storage(request).local_accounts.get_account(account_id) is None:
         raise AccountNotFound(account_id)
     listed = await connected_credentials(require_store(app_storage(request)), account_id=account_id)
     return ConnectedCredentialsResponse(
@@ -552,7 +561,7 @@ async def account_impact(
     account_id: str, request: Request, _admin: str = Depends(verify_admin_access)
 ) -> AccountImpactResponse:
     """What withdrawing access, suspending, closing or erasing the account would reach now."""
-    if await local_accounts(request).get_account(account_id) is None:
+    if await required_storage(request).local_accounts.get_account(account_id) is None:
         raise AccountNotFound(account_id)
     counted = await require_store(app_storage(request)).admin_account_impact.account_impact(
         account_id
@@ -601,7 +610,7 @@ async def owned_teams(
     account_id: str, request: Request, _admin: str = Depends(verify_admin_access)
 ) -> OwnedTeamsResponse:
     """The active teams the account owns, each with the members it can be handed to."""
-    teams = await local_accounts(request).owned_teams(account_id)
+    teams = await required_storage(request).local_accounts.owned_teams(account_id)
     return OwnedTeamsResponse(teams=[OwnedTeamEntry(**team) for team in teams])
 
 
@@ -618,7 +627,7 @@ async def transfer_team(
     admin: str = Depends(verify_admin_access),
 ) -> OwnedTeamsResponse:
     """Hand a deleted account's team to one of its members, so erasure leaves the team intact."""
-    teams = await local_accounts(request).transfer_owned_team(
+    teams = await required_storage(request).local_accounts.transfer_owned_team(
         account_id=account_id,
         team_id=team_id,
         user_id=body.user_id,

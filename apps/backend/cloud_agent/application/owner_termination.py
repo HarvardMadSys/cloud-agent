@@ -37,7 +37,7 @@ from cloud_agent_shared.contract.manager_terminals import (
 from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.accounts import TerminationAttempt
+    from cloud_agent.domain.account_records import TerminationAttempt
     from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)

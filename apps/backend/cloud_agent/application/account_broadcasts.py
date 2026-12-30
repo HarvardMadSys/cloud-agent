@@ -16,7 +16,7 @@ from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
     from cloud_agent.accounts.mail import AccountMailer
-    from cloud_agent.ports.accounts import AccountBroadcasts
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -27,7 +27,7 @@ BATCH_DELAY_S = 1.0
 
 
 async def send_broadcast(
-    accounts: AccountBroadcasts, mailer: AccountMailer, broadcast: dict[str, object]
+    store: Storage, mailer: AccountMailer, broadcast: dict[str, object]
 ) -> str:
     """Mail a claimed broadcast's pending recipients; its status, or ``claim_lost``."""
     broadcast_id = str(broadcast["id"])
@@ -37,22 +37,24 @@ async def send_broadcast(
         "html": str(broadcast["body_html"]),
         "text": str(broadcast["body_text"]),
     }
-    while batch := await accounts.pending_broadcast_recipients(
+    while batch := await store.local_accounts.pending_broadcast_recipients(
         broadcast_id=broadcast_id, limit=BATCH_SIZE
     ):
         for recipient in batch:
-            if not await accounts.hold_broadcast_claim(
+            if not await store.local_accounts.hold_broadcast_claim(
                 broadcast_id=broadcast_id, claim_token=claim
             ):
                 return _claim_lost(broadcast_id)
             outcome = await _deliver(mailer, recipient, details)
-            if not await accounts.record_broadcast_results(
+            if not await store.local_accounts.record_broadcast_results(
                 broadcast_id=broadcast_id, claim_token=claim, outcomes=[outcome]
             ):
                 return _claim_lost(broadcast_id)
         if len(batch) == BATCH_SIZE:
             await asyncio.sleep(BATCH_DELAY_S)
-    status = await accounts.finish_broadcast(broadcast_id=broadcast_id, claim_token=claim)
+    status = await store.local_accounts.finish_broadcast(
+        broadcast_id=broadcast_id, claim_token=claim
+    )
     if status is None:
         return _claim_lost(broadcast_id)
     logger.info(
@@ -86,12 +88,12 @@ async def _deliver(
     return account_id, "failed", "not confirmed by the mail server"
 
 
-async def send_due_broadcasts(accounts: AccountBroadcasts, mailer: AccountMailer) -> int:
+async def send_due_broadcasts(store: Storage, mailer: AccountMailer) -> int:
     """One pass: send every broadcast that is due; how many were sent."""
     if not mailer.configured:
         return 0
     sent = 0
-    while broadcast := await accounts.claim_due_broadcast():
-        await send_broadcast(accounts, mailer, broadcast)
+    while broadcast := await store.local_accounts.claim_due_broadcast():
+        await send_broadcast(store, mailer, broadcast)
         sent += 1
     return sent

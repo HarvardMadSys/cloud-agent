@@ -10,7 +10,7 @@ from tests.support.local_accounts import LOCAL_SECRET, act, finish_termination, 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.mail import AccountMail, MailKind
 from cloud_agent.application.accounts import LocalAccountFlows
-from cloud_agent.ports.accounts import EmailTokenPurpose
+from cloud_agent.domain.account_records import EmailTokenPurpose
 from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -51,9 +51,7 @@ class _Outbox(LocalAccountFlows):
 
     def __init__(self, storage: Storage) -> None:
         self.mails: list[AccountMail] = []
-        super().__init__(
-            storage.local_accounts, web_base_url=lambda: "https://x", send=self.mails.append
-        )
+        super().__init__(storage, web_base_url=lambda: "https://x", send=self.mails.append)
 
     async def link_mail(self, account_id: str, kind: MailKind) -> AccountMail:
         if kind == "bind_email":

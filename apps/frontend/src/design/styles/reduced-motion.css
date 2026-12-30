@@ -49,16 +49,8 @@
   .ui-pop,
   .ui-scrim,
   .ui-dialog-panel,
-  .ui-drawer-enter,
   .ui-arrive {
     animation: ui-fade-in var(--ui-duration-fast) var(--ui-ease) backwards !important;
-  }
-
-  /* The same behind a breakpoint, which the selectors above do not match. */
-  @media (max-width: 767.98px) {
-    .max-md\:ui-drawer-enter {
-      animation: ui-fade-in var(--ui-duration-fast) var(--ui-ease) backwards !important;
-    }
   }
 
   /* A standing dinosaur, rather than both strides at once. */
