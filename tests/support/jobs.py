@@ -26,6 +26,7 @@ from tests.support.owners import (
     use_session_secret,
 )
 from tests.support.services import use_services
+from tests.support.session_requests import group_row
 from tests.support.start_fences import fenced
 
 from cloud_agent.api import routes as agent_jobs_router, trajectories, worker
@@ -73,13 +74,9 @@ def _attach_shared_workspace(store: FakeStorage, job_id: str) -> str:
     """Give a route test the retained group a real runner would reserve."""
     job = store.jobs[job_id]
     thread_id = str(job["thread_id"])
-    job["thread_sandbox"] = {
-        "sandbox_id": "asbx_test",
-        "thread_id": thread_id,
-        "origin_thread_id": thread_id,
-        "host": "runner-test",
-        "generation": 1,
-    }
+    job["thread_sandbox"] = group_row(
+        thread_id, sandbox_id="asbx_test", host="runner-test", generation=1
+    )
     return thread_id
 
 
@@ -238,9 +235,6 @@ class _TerminalSessionSandboxManager(AnswersCalls):
 
     async def health(self) -> None:
         """It takes the control plane's credential."""
-
-    async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
-        return None
 
     @answers(OPEN_TERMINAL)
     async def create_terminal(self, asked: Asked) -> dict[str, Any]:

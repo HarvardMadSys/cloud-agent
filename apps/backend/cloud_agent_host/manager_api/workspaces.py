@@ -22,7 +22,7 @@ from cloud_agent_host.manager_api.context import (
     workspace_error_detail,
 )
 from cloud_agent_host.manager_api.routing import serves, streams
-from cloud_agent_host.member_setup.history_program import RESTORE_POINT, history_answer
+from cloud_agent_host.member_setup.history_program import history_answer
 from cloud_agent_host.operation_call import open_call
 from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.retained_workspace import (
@@ -71,6 +71,7 @@ from cloud_agent_shared.contract.manager_files import (
     READ_BYTES,
     READ_GIT,
     RESTORE_FILES,
+    RESTORE_POINT,
     SAVE_FILE,
     ArtifactImages,
     ArtifactImagesRequest,

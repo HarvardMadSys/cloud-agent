@@ -38,9 +38,6 @@ async def test_live_workspace_routes_use_the_job_sandbox_manager(store: FakeStor
         def with_start_fence(self, count_start: Any):
             return fenced(self, count_start)
 
-        async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
-            return None
-
         @answers(OPEN_PATH)
         async def files(self, asked: Asked):
             self.calls.append(("files", asked.workspace_id, asked.request.path))
@@ -137,9 +134,6 @@ async def test_a_short_git_summary_counts_the_changes_it_leaves_out(
     class SandboxManager(AnswersCalls):
         def with_start_fence(self, count_start: Any):
             return fenced(self, count_start)
-
-        async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
-            return None
 
         @answers(READ_GIT)
         async def git(self, request: Asked):
