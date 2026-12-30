@@ -1,7 +1,7 @@
 """Models the sign-in provider keeps for this deployment, offered to owners to add.
 
 What the provider keeps is what it lists for a connection's saved key with the
-deployment's secret (``application.model_sign_in_secret``) and not without it, so the
+deployment's secret (``application.models.model_sign_in_secret``) and not without it, so the
 listing is read twice. That runs no model, writes nothing and spends no hourly check;
 the owner adds an offered model with one click, an edit that verifies it.
 """
@@ -13,9 +13,9 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.model_connection_check import CheckStop, discover_listing
-from cloud_agent.application.model_connections import model_connections_enabled
-from cloud_agent.application.model_sign_in_secret import keeps_key_from_sandbox
+from cloud_agent.application.models.model_connection_check import CheckStop, discover_listing
+from cloud_agent.application.models.model_connections import model_connections_enabled
+from cloud_agent.application.models.model_sign_in_secret import keeps_key_from_sandbox
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.logging_utils import get_logger
 from cloud_agent_shared.model_connections import MAX_MODELS
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
     import httpx
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.kept_models")
 
 CACHE_SECONDS = 15 * 60
 FAILURE_SECONDS = 2 * 60

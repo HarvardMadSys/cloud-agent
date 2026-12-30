@@ -165,7 +165,7 @@ export async function addConnectionModel(id: string, model: string): Promise<Mod
 export const MODEL_SIGN_IN = '/v1/agent/model-sign-in';
 
 /**
- * The refusals said in the reader's language, by code (`application/model_sign_in.py`). The others
+ * The refusals said in the reader's language, by code (`application/models/model_sign_in.py`). The others
  * name the provider or a connection, so they keep the service's words.
  */
 export const SIGN_IN_REFUSALS: Readonly<Record<string, TranslationKey>> = {

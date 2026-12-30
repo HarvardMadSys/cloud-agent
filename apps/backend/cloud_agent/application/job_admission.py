@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from cloud_agent.application.conversation_access import repository_access, require_allowed
 from cloud_agent.application.mcp_binding_selection import prepare_bindings
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models.model_connections import (
     model_connections_enabled,
     resolve_turn_connection,
 )

@@ -575,6 +575,20 @@ msgid "Goal scheduling or progress policy changes"
 msgstr "目标的调度或进度策略要变"
 
 #: ../developer/code-structure.md
+msgid "`application/models/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Connecting models: checking, saving and ending a connection, signing in "
+"at a provider, and kept vendor sign-ins"
+msgstr "接入模型：检查、保存和终止连接，在提供方登录，以及保存的厂商登录"
+
+#: ../developer/code-structure.md
+msgid "What a model connection or a sign-in for models does changes"
+msgstr "模型连接或模型登录的行为发生变化"
+
+#: ../developer/code-structure.md
 msgid "`providers/`"
 msgstr ""
 

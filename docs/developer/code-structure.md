@@ -180,6 +180,7 @@ a field of their listener's class in `workers/process_services.py`,
 | `mcp/` | MCP hosting, transport, policy, and process-local runtime | Protocol or upstream session behavior changes |
 | `application/compute/` | A server's setup, lease, move and release, the pool's scaling, and the administrators' commands over hosts | A step in a server's life changes |
 | `application/goals/` | Goal orchestration and retry policy | Goal scheduling or progress policy changes |
+| `application/models/` | Connecting models: checking, saving and ending a connection, signing in at a provider, and kept vendor sign-ins | What a model connection or a sign-in for models does changes |
 | `providers/` | External provider implementations, compute adapters in `compute/` | A provider's integration behavior changes |
 
 The other packages each own one feature or concern, which the flows and routes

@@ -87,7 +87,7 @@ from cloud_agent_shared.storable_fields import DbBigint
 from cloud_agent_shared.storable_text import storable_json
 
 if TYPE_CHECKING:
-    from cloud_agent.application.model_connection_check import ReportProgress
+    from cloud_agent.application.models.model_connection_check import ReportProgress
     from cloud_agent.domain.execution import JobRow
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 

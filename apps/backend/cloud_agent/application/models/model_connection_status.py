@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from cloud_agent.application.model_connection_check import CHECK_MESSAGES
+from cloud_agent.application.models.model_connection_check import CHECK_MESSAGES
 from cloud_agent.domain.model_connections import (
     FAILED,
     current_check,

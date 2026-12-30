@@ -214,7 +214,7 @@ async def test_a_deployment_that_cannot_read_the_key_hands_the_claim_back(claim,
         raise CredentialCipherError("no key")
 
     monkeypatch.setattr(
-        "cloud_agent.application.model_connections.model_connection_cipher", unreadable
+        "cloud_agent.application.models.model_connections.model_connection_cipher", unreadable
     )
     response = await claim(store)
 

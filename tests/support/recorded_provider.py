@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from cloud_agent.application import model_connection_check as check
+from cloud_agent.application.models import model_connection_check as check
 from cloud_agent.domain.model_connections import FAILED, SUPPORTED, UNSUPPORTED
 
 if TYPE_CHECKING:

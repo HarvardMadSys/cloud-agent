@@ -58,8 +58,8 @@ from cloud_agent.application.chat_workspace import (
     workspace_missing,
 )
 from cloud_agent.application.conversation_access import Denied, environment_access, require_allowed
-from cloud_agent.application.kept_logins import keep_terminal_sign_in, keeps_sign_in
-from cloud_agent.application.subscriptions import subscription_offer
+from cloud_agent.application.models.kept_logins import keep_terminal_sign_in, keeps_sign_in
+from cloud_agent.application.models.subscriptions import subscription_offer
 from cloud_agent.application.workspace_repositories import (
     open_repositories,
     require_every_repository,

@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal
 
-from cloud_agent.application.kept_logins import keeps_sign_in
 from cloud_agent.application.mcp_connection_inputs import render_secret_hint
+from cloud_agent.application.models.kept_logins import keeps_sign_in
 from cloud_agent_shared.kept_logins import keepable_vendor
 from cloud_agent_shared.ssh_access import host_key_fingerprint
 from cloud_agent_shared.subscriptions import subscription_source_id

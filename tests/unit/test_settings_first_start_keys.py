@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from cloud_agent import settings
-from cloud_agent.application.model_connections import model_connection_cipher
+from cloud_agent.application.models.model_connections import model_connection_cipher
 
 _KEYS = settings.GENERATED_ON_FIRST_START
 _ROOT = "test-settings-root-key-of-at-least-32-bytes"

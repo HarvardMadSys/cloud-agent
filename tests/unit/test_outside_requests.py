@@ -26,8 +26,8 @@ from cloud_agent.accounts.tencent_cloud import call_tencent_cloud
 from cloud_agent.api.admin_database import pgadmin_client
 from cloud_agent.application.compute.runtime_upgrades import RegistryClient
 from cloud_agent.application.github_app_manifest import convert_code
-from cloud_agent.application.model_connection_check import discover_listing
-from cloud_agent.application.model_sign_in import bounded_request
+from cloud_agent.application.models.model_connection_check import discover_listing
+from cloud_agent.application.models.model_sign_in import bounded_request
 from cloud_agent.bootstrap import lifespan as lifespan_module
 from cloud_agent.environments.environment_source import resolve_test_commit
 from cloud_agent.mcp.net_policy import policy_from_environment
