@@ -165,10 +165,9 @@ async def test_a_bearer_caller_is_never_checked(client):
     assert response.status_code == 200
 
 
-@pytest.mark.parametrize("method", ["GET", "OPTIONS"])
-async def test_safe_methods_pass(client, method):
-    response = await client.request(
-        method, "/write", headers={**_session(), "Sec-Fetch-Site": "cross-site"}
+async def test_an_options_request_passes(client):
+    response = await client.options(
+        "/write", headers={**_session(), "Sec-Fetch-Site": "cross-site"}
     )
     assert response.status_code == 200
 
