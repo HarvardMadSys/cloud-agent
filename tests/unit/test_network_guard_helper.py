@@ -93,6 +93,15 @@ else:
 #: Stands in for the helper's ``docker run`` command line, which the stand-in
 #: client below runs as the program alone.
 _ARGV = ["docker", "run", "the-helper"]
+#: Put before the program: records each alarm it sets, and when.
+_RECORDED_ALARMS = """\
+import os, signal, time
+def alarm(seconds, set_alarm=signal.alarm):
+    with open(os.environ["STAND_IN_NFT"] + ".alarms", "a") as alarms:
+        alarms.write(f"{seconds} {time.monotonic()}\\n")
+    return set_alarm(seconds)
+signal.alarm = alarm
+"""
 _READ = json.dumps({"reads": [["list", "tables"]]})
 
 
@@ -115,7 +124,9 @@ def _soon(seconds: float = 30) -> float:
 class _ProgramHelper:
     """A long-lived helper whose client is the real program, run here instead of in Docker."""
 
-    def __init__(self, tmp_path: Path, *, idle_s: int = 60, request_s: int = 60) -> None:
+    def __init__(
+        self, tmp_path: Path, *, idle_s: int = 60, request_s: int = 60, program: str = ""
+    ) -> None:
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
         (tmp_path / "nft.py").write_text(_STAND_IN_NFT)
@@ -129,7 +140,8 @@ class _ProgramHelper:
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             "STAND_IN_NFT": str(self.record),
         }
-        self._program = serve_program(_NFT_BATCH, idle_s=idle_s, request_s=request_s)
+        program = program or serve_program(_NFT_BATCH, idle_s=idle_s, request_s=request_s)
+        self._program = _RECORDED_ALARMS + program
         self.started: list[subprocess.Popen[bytes]] = []
         self.removed: list[str] = []
         #: For each removal, whether the helper's client was still running.
@@ -139,6 +151,11 @@ class _ProgramHelper:
 
     def run(self, request: str = _READ, *, within: float = 30, accept: Any = _listings) -> Any:
         return self.helper.run(_ARGV, request, deadline=_soon(within), accept=accept)
+
+    def alarms(self) -> list[tuple[int, float]]:
+        """The seconds of each alarm the program set, and when it set it."""
+        lines = Path(f"{self.record}.alarms").read_text().splitlines()
+        return [(int(seconds), float(at)) for seconds, at in map(str.split, lines)]
 
     def _spawn(self, argv: list[str], errors: Any) -> subprocess.Popen[bytes]:
         assert argv[:3] == ["docker", "run", "--name"] and argv[4:] == _ARGV[2:], argv
@@ -217,10 +234,8 @@ def test_the_next_step_reaps_a_helper_that_idled_out_and_closes_its_pipes(tmp_pa
     try:
         assert lab.run()
         client = lab.started[0]
-        deadline = time.monotonic() + _HANG_S
-        while time.monotonic() < deadline and _state(client.pid) != "Z":
-            time.sleep(0.05)
-        assert _state(client.pid) == "Z", "it never idled out"
+        assert _until(lambda: _state(client.pid) == "Z"), "it never idled out"
+        assert [seconds for seconds, _at in lab.alarms()] == [1, 60, 1]
         assert lab.run(), "an idle exit is no failure"
         assert client.returncode == network_guard_helper.IDLE_EXIT, "left a zombie"
         assert client.stdin is not None and client.stdin.closed
@@ -237,26 +252,48 @@ def _state(pid: int) -> str:
     return "gone"
 
 
-def test_a_request_past_its_deadline_ends_the_helper_before_the_guard_gives_up(
-    tmp_path, monkeypatch
-) -> None:
+def test_a_request_past_its_deadline_ends_the_helper_before_the_guard_gives_up(tmp_path) -> None:
     """Its own alarm ends it; in its container the nft call it waited on dies with it."""
-    # The guard would wait for minutes, and the nft call hangs for one.
-    monkeypatch.setattr(network_guard_helper, "SERVE_REQUEST_S", 300)
     lab = _ProgramHelper(tmp_path, request_s=1)
     hang = json.dumps({"reads": [["list", "hang"]]})
-    began = time.monotonic()
     try:
-        served = lab.run(hang, within=300)
-        took = time.monotonic() - began
+        served = lab.run(hang)
+        ended = time.monotonic()
     finally:
         # Outside a container nothing ends the orphaned stand-in for it.
         with contextlib.suppress(OSError, ValueError):
             os.kill(int(Path(f"{lab.record}.pid").read_text()), signal.SIGKILL)
     assert served is None
-    assert took < 45, "the helper outlasted its request time"
+    (idle_s, _), (request_s, began) = lab.alarms()
+    assert (idle_s, request_s) == (60, 1)
+    assert ended - began < 10, "the helper outlasted its request time"
     assert lab.started[0].returncode == network_guard_helper.OVERDUE_EXIT
     assert len(lab.removed) == 1, "a helper that failed a step is removed all the same"
+
+
+def test_the_deployed_helper_ends_a_request_before_the_guard_stops_waiting_for_it(
+    monkeypatch, tmp_path
+) -> None:
+    """With the product's own times, on a helper that is starting and on one that has answered."""
+    lab = _ProgramHelper(tmp_path, program=_NFT_SERVE)
+    now = time.monotonic()
+    monkeypatch.setattr(network_guard_helper, "time", SimpleNamespace(monotonic=lambda: now))
+    exchange = network_guard_helper._exchange
+    waits: list[float] = []
+
+    def recording(process: Any, argv: list[str], stdin: str, deadline: float) -> Any:
+        waits.append(deadline - now)
+        return exchange(process, argv, stdin, deadline)
+
+    monkeypatch.setattr(network_guard_helper, "_exchange", recording)
+    try:
+        assert lab.run(within=60) and lab.run(within=60)
+    finally:
+        lab.helper.close()
+
+    (_idle_s, _), (request_s, _) = lab.alarms()[:2]
+    assert request_s == network_guard_helper.SERVE_REQUEST_S
+    assert len(waits) == 2 and request_s + 1 <= min(waits), waits
 
 
 def test_an_interrupted_step_removes_its_helper(tmp_path) -> None:
@@ -510,17 +547,21 @@ def test_a_removal_whose_client_hangs_is_not_confirmed_once_its_time_is_up(
 ) -> None:
     binary, calls = docker("hang")
     communicate = subprocess.Popen.communicate
+    waits: list[tuple[float | None, float]] = []
 
-    def once_it_hangs(client: Any, *args: Any, **kwargs: Any) -> Any:
+    def once_it_hangs(client: Any, *args: Any, timeout: float | None = None) -> Any:
         assert _until(lambda: calls.exists() and calls.read_text().endswith("\n"))
-        return communicate(client, *args, **kwargs)
+        waits.append((timeout, time.monotonic()))
+        return communicate(client, *args, timeout=timeout)
 
     # Its time begins once the client runs, which a busy machine can put off.
     monkeypatch.setattr(subprocess.Popen, "communicate", once_it_hangs)
 
-    began = time.monotonic()
     assert _REMOVE_HELPER(binary, _NAME, 1.0) is False
-    assert time.monotonic() - began < 90, "it waited for the client, which hangs for 120 s"
+    ended = time.monotonic()
+    ((limit, began),) = waits
+    assert limit == 1.0, "it did not wait for the time it was given"
+    assert ended - began < 30, "it waited for the client, which hangs for 120 s"
     assert calls.read_text().splitlines() == [f"rm -f {_NAME}"]
 
 
@@ -545,8 +586,14 @@ class _Clock:
         self.now = 1000.0
         #: The long-lived helper started last, which is the one that a step waits for.
         self.helper: _StandIn | None = None
+        self._reads = 0
 
     def monotonic(self) -> float:
+        # A step reads it a few dozen times; a loop that takes no time would never end.
+        self._reads += 1
+        if self._reads > 10_000:
+            self._reads = 0
+            raise AssertionError("the guard goes round without waiting")
         return self.now
 
     def sleep(self, seconds: float) -> None:
@@ -824,15 +871,8 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> _Clock:
     made = _Clock()
     monkeypatch.setattr(network_guard, "time", made)
     monkeypatch.setattr(network_guard_helper, "time", made)
-    monkeypatch.setattr(
-        network_guard_helper,
-        "selectors",
-        SimpleNamespace(
-            DefaultSelector=made.selector,
-            EVENT_READ=selectors.EVENT_READ,
-            EVENT_WRITE=selectors.EVENT_WRITE,
-        ),
-    )
+    waiting = SimpleNamespace(**{**vars(selectors), "DefaultSelector": made.selector})
+    monkeypatch.setattr(network_guard_helper, "selectors", waiting)
     return made
 
 
@@ -1333,7 +1373,7 @@ def test_a_name_not_shown_removed_is_put_off_twice_as_long_each_time_up_to_the_c
 def test_a_name_shown_gone_before_it_has_settled_is_due_again_at_the_next_step() -> None:
     """A create still under way may yet leave a container: its removals are cheap, so no wait."""
     running = network_guard_helper._Running()
-    leftover = network_guard_helper._Leftover(settled_at=time.monotonic() + 600)
+    leftover = network_guard_helper._Leftover(settled_at=time.monotonic() + 60)
     running.leftovers["t-helper-0123456789ab"] = leftover
     for works in (False, False, True):
         leftover.due = 0.0  # due now
@@ -1688,6 +1728,7 @@ def test_stopping_at_exit_waits_for_a_step_under_way_and_leaves_it_its_helper(
     monkeypatch, long_lived
 ) -> None:
     """The finalizer, as interpreter exit runs it, takes the step's slot before it stops anything."""
+    assert network_guard_helper.SHUTDOWN_WAIT_S >= 1, "too short for a step to end"
     monkeypatch.setattr(network_guard_helper, "SHUTDOWN_WAIT_S", _HANG_S)
     steps, guard, helper, release, update = _held_update(long_lived)
     assert guard._long_lived is not None
@@ -1712,13 +1753,19 @@ def test_stopping_at_exit_leaves_a_helper_to_a_step_that_outlasts_its_wait(
     lived = guard._long_lived
     assert lived is not None
 
-    began = time.monotonic()
+    waits: list[float] = []
+
+    def acquire(timeout: float = -1) -> bool:
+        waits.append(timeout)
+        return lived._slot.acquire(timeout=timeout)
+
+    slot: Any = SimpleNamespace(acquire=acquire, release=lived._slot.release)
     stopping = _in_thread(
-        lambda: network_guard_helper._shutdown(lived._running, lived._remove, lived._slot)
+        lambda: network_guard_helper._shutdown(lived._running, lived._remove, slot)
     )
     try:
         stopping.result(_HANG_S)  # though the step has not let go
-        assert time.monotonic() - began > 0.15, "it did not wait"
+        assert waits == [0.2], "it waited for another time"
     finally:
         release.set()
     update.result(_HANG_S)
