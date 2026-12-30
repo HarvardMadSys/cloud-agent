@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.model_connections import model_connection_cipher, new_connection_id
-from cloud_agent.ports.accounts import ImportedIdentity
+from cloud_agent.domain.account_records import ImportedIdentity
 from cloud_agent_shared.model_connections import PROTOCOLS
 
 if TYPE_CHECKING:

@@ -22,9 +22,9 @@ from cloud_agent.api._local_auth import (
     LocalAuthRoute,
     address_windows,
     enforce_rate_limits,
-    local_accounts,
     local_flows,
     require_json,
+    required_storage,
     sms_sender,
 )
 from cloud_agent.api._local_browser import complete_sign_in, joinable_browser
@@ -99,7 +99,7 @@ async def enforce_code_checks(request: Request, phone: str) -> bool:
             request, ("phone_verify_ip", HOUR, integer_setting("accounts.sms_verify_per_ip_hour"))
         ),
     )
-    if not await local_accounts(request).phone_code_requested(phone_hash(phone)):
+    if not await required_storage(request).local_accounts.phone_code_requested(phone_hash(phone)):
         return False
     await enforce_rate_limits(
         request,
@@ -186,7 +186,7 @@ async def phone_sign_up(
         phone, body.code, user_name=body.user_name, use_case=body.use_case
     )
     if outcome.account is not None:
-        await local_accounts(request).record_account_audit(
+        await required_storage(request).local_accounts.record_account_audit(
             action="agent.local_account.signup",
             actor_id="anonymous",
             admin_ip=get_client_ip(request),

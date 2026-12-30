@@ -464,7 +464,7 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Contracts with several implementations, and the storage ports still to be "
+"Contracts with several implementations, and the storage port still to be "
 "removed"
 msgstr "有多个实现的契约，以及尚待移除的存储 port"
 
@@ -802,14 +802,14 @@ msgstr ""
 #: ../developer/code-structure.md:101
 msgid ""
 "A port stays in `ports/` only if it has several implementations, as "
-"`ChangeWakes` and the adapters in `ports/external/` do. The storage ports in"
-" the table below each repeat one repository and are to be removed. A port "
+"`ChangeWakes` and the adapters in `ports/external/` do. The storage port in"
+" the table below repeats one repository and is to be removed. A port "
 "imports only `domain/`, `schemas/`, `cloud_agent_shared`, other ports and "
 "libraries, because its callers and its implementations depend on what it "
 "names."
 msgstr ""
 "有多个实现的 port 才留在 `ports/`，例如 `ChangeWakes` 和 `ports/external/` "
-"中的适配器。下表中的存储 port 各自照搬一个仓储，都要移除。port "
+"中的适配器。下表中的存储 port 照搬一个仓储，要移除。port "
 "只导入 `domain/`、`schemas/`、`cloud_agent_shared`、其他 port "
 "和第三方库，因为它的调用方和实现都依赖它所引用的东西。"
 
@@ -825,8 +825,8 @@ msgstr ""
 "FastAPI 和 Starlette。"
 
 #: ../developer/code-structure.md
-msgid "These storage ports are left only because other work is changing them or their repositories. `tests/unit/test_storage_ports.py` lists them as well and refuses a new one."
-msgstr "这些存储 port 还在，只是因为有其他工作正在改动它们或它们的仓储。`tests/unit/test_storage_ports.py` 也列出了它们，并拒绝新增。"
+msgid "This storage port is left only because other work is changing it. `tests/unit/test_storage_ports.py` lists it as well and refuses a new one."
+msgstr "这个存储 port 还在，只是因为有其他工作正在改动它。`tests/unit/test_storage_ports.py` 也列出了它，并拒绝新增。"
 
 #: ../developer/code-structure.md
 msgid "Port of"
@@ -839,18 +839,6 @@ msgstr "正在改动它的工作"
 #: ../developer/code-structure.md
 msgid "It can be removed when"
 msgstr "何时可以移除"
-
-#: ../developer/code-structure.md
-msgid "`local_accounts`"
-msgstr "`local_accounts`"
-
-#: ../developer/code-structure.md
-msgid "The administrator settings move into one saved configuration"
-msgstr "管理员设置改为保存在同一份配置中"
-
-#: ../developer/code-structure.md
-msgid "Every administrator setting is saved there"
-msgstr "所有管理员设置都保存在那里"
 
 #: ../developer/code-structure.md
 msgid "`subscription_logins`"

@@ -19,8 +19,8 @@ from cloud_agent.accounts.delivery import delivery_refusal, mail_sender
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
     account_mailer,
-    local_accounts,
     require_json,
+    required_storage,
 )
 from cloud_agent.api.deps import get_client_ip, verify_admin_access
 from cloud_agent.api.errors import typed_error
@@ -38,7 +38,7 @@ from cloud_agent.schemas.accounts import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.accounts import AccountBroadcasts
+    from cloud_agent.storage.assembly import Storage
 
 router = APIRouter(
     prefix="/v1/admin/account-mail",
@@ -101,7 +101,7 @@ async def preview(
 ) -> BroadcastPreviewResponse:
     """How many accounts it would reach now, and the rendered message; sends nothing."""
     rendered = _render(body)
-    count = await local_accounts(request).broadcast_audience(
+    count = await required_storage(request).local_accounts.broadcast_audience(
         statuses=list(body.target_statuses), admissions=list(body.target_admissions)
     )
     return BroadcastPreviewResponse(
@@ -123,7 +123,7 @@ async def audience(
     request: Request, _admin: str = Depends(verify_admin_access)
 ) -> AudienceResponse:
     """How many accounts each choice of state and access would reach now."""
-    rows = await local_accounts(request).broadcast_audience_counts()
+    rows = await required_storage(request).local_accounts.broadcast_audience_counts()
     return AudienceResponse(counts=[AudienceCount(**row) for row in rows])
 
 
@@ -138,7 +138,11 @@ async def send_test(
     rendered = _render(body)
     _require_deliverable(rendered)
     account_id = admin.removeprefix("admin:") if admin.startswith("admin:") else None
-    account = await local_accounts(request).get_account(account_id) if account_id else None
+    account = (
+        await required_storage(request).local_accounts.get_account(account_id)
+        if account_id
+        else None
+    )
     if account is None or not (account.email and account.email_verified):
         raise typed_error(
             400,
@@ -166,12 +170,12 @@ def _asked(
 
 
 async def _already_created(
-    accounts: AccountBroadcasts, body: CreateBroadcastRequest, rendered: RenderedBroadcast
+    store: Storage, body: CreateBroadcastRequest, rendered: RenderedBroadcast
 ) -> dict[str, Any] | None:
     """The message an earlier request with this key created, or ``None``."""
     if body.request_key is None:
         return None
-    found = await accounts.broadcast_of_request(body.request_key)
+    found = await store.local_accounts.broadcast_of_request(body.request_key)
     if found is None:
         return None
     row, text = found
@@ -213,8 +217,9 @@ async def create(
     anything that would refuse a new one: its time may have passed since.
     """
     rendered = _render(body)
-    accounts = local_accounts(request)
-    if (existing := await _already_created(accounts, body, rendered)) is not None:
+    store = required_storage(request)
+    accounts = store.local_accounts
+    if (existing := await _already_created(store, body, rendered)) is not None:
         return BroadcastEntry(**existing)
     if body.repeat_only:
         raise typed_error(404, "not_created", "No earlier request created this announcement.")
@@ -237,7 +242,7 @@ async def create(
     )
     if count is None:
         # Another request with this key created it since the look above.
-        existing = await _already_created(accounts, body, rendered)
+        existing = await _already_created(store, body, rendered)
         assert existing is not None
         return BroadcastEntry(**existing)
     detail = await accounts.broadcast_detail(broadcast_id=broadcast_id, limit=1, offset=0)
@@ -253,7 +258,9 @@ async def list_all(
     _admin: str = Depends(verify_admin_access),
 ) -> BroadcastsResponse:
     """Every broadcast, newest first."""
-    rows, total = await local_accounts(request).list_broadcasts(limit=limit, offset=offset)
+    rows, total = await required_storage(request).local_accounts.list_broadcasts(
+        limit=limit, offset=offset
+    )
     return BroadcastsResponse(broadcasts=[BroadcastEntry(**row) for row in rows], total=total)
 
 
@@ -266,7 +273,7 @@ async def detail(
     _admin: str = Depends(verify_admin_access),
 ) -> BroadcastDetailResponse:
     """One broadcast, its text and each recipient's outcome."""
-    found = await local_accounts(request).broadcast_detail(
+    found = await required_storage(request).local_accounts.broadcast_detail(
         broadcast_id=broadcast_id, limit=limit, offset=offset
     )
     if found is None:
@@ -286,7 +293,7 @@ async def cancel(
     broadcast_id: str, request: Request, admin: str = Depends(verify_admin_access)
 ) -> OkResponse:
     """Cancel a message that is still waiting to be sent."""
-    status = await local_accounts(request).cancel_broadcast(
+    status = await required_storage(request).local_accounts.cancel_broadcast(
         broadcast_id=broadcast_id, actor_id=admin, admin_ip=get_client_ip(request)
     )
     if status is None:

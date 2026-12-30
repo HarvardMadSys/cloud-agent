@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import hmac
 import math
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
+from cloud_agent.domain.account_records import SignupDomain
 from cloud_agent.domain.accounts import PHONE_ACCOUNT_PURPOSES, AccountRecord, IdentifierTaken
-from cloud_agent.ports.accounts import LocalAccountRepository, SignupDomain
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL
 from cloud_agent.storage._sql.local_accounts import (
     count_hit,
@@ -43,12 +43,11 @@ async def _owner_eligible(conn: Any, account_id: str | None, purpose: str) -> bo
     return purpose not in PHONE_ACCOUNT_PURPOSES or status == "active"
 
 
-class PolicyMixin(LocalAccountRepository):
+class PolicyMixin:
     """Codes, events, domains and setup; mixed into the local-account repository."""
 
     _pool: asyncpg.Pool
 
-    @override
     async def reserve_phone_code(
         self,
         *,
@@ -61,6 +60,17 @@ class PolicyMixin(LocalAccountRepository):
         cooldown_s: int,
         limits: Sequence[tuple[str, int, int]],
     ) -> int | None:
+        """Reserve an inactive code; seconds to wait if the number may not be sent one yet.
+
+        ``limits`` are the number's own ``(bucket, window_s, limit)`` counters. Only a
+        request past the cooldown counts, in the reservation's transaction, and it counts
+        whether or not the code will be sent, so a limit never tells who has an account.
+        One over a limit leaves the open code usable.
+
+        ``None`` refuses the request outright: the account it names is gone,
+        deleted or (for an account purpose) not active. Any earlier open code
+        for the same (number, purpose, account) is replaced.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             if not await _owner_eligible(conn, account_id, purpose):
                 return None
@@ -104,8 +114,8 @@ class PolicyMixin(LocalAccountRepository):
             )
             return 0
 
-    @override
     async def activate_phone_code(self, challenge_id: str) -> bool:
+        """Activate only the code whose message the provider accepted."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchval(
                 "UPDATE agent_local_phone_codes SET active = TRUE WHERE challenge_id = $1 "
@@ -114,8 +124,13 @@ class PolicyMixin(LocalAccountRepository):
             )
         return row is not None
 
-    @override
     async def invalidate_phone_code(self, challenge_id: str) -> None:
+        """Make a code that was not sent, or not eligible, unusable, without touching a newer one.
+
+        The row stays, inactive and spent, so it still counts toward the
+        number's cooldown: a request answers the same whether or not the
+        number has an account, as HybridInference's attempts table makes it.
+        """
         async with self._pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_local_phone_codes SET active = FALSE, consumed_at = NOW() "
@@ -123,8 +138,8 @@ class PolicyMixin(LocalAccountRepository):
                 challenge_id,
             )
 
-    @override
     async def phone_code_requested(self, phone_hash: bytes) -> bool:
+        """Whether a code asked for this number, sent or not, has not expired yet."""
         async with self._pool.acquire() as conn:
             return await conn.fetchval(
                 "SELECT EXISTS (SELECT 1 FROM agent_local_phone_codes "
@@ -132,7 +147,6 @@ class PolicyMixin(LocalAccountRepository):
                 phone_hash,
             )
 
-    @override
     async def consume_phone_code(
         self,
         *,
@@ -142,6 +156,10 @@ class PolicyMixin(LocalAccountRepository):
         code_hash: bytes,
         max_attempts: int,
     ) -> bool:
+        """Spend one check of the open code; whether it matched (and is now consumed).
+
+        The attempt counts whether or not it matches, committed with the check.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             if not await _owner_eligible(conn, account_id, purpose):
                 return False
@@ -173,7 +191,6 @@ class PolicyMixin(LocalAccountRepository):
             )
             return valid
 
-    @override
     async def record_account_audit(
         self,
         *,
@@ -183,6 +200,7 @@ class PolicyMixin(LocalAccountRepository):
         account_id: str | None,
         details: dict[str, Any],
     ) -> None:
+        """One audit row for an account event that is not an administrator action."""
         async with self._pool.acquire() as conn:
             await write_audit(
                 conn,
@@ -193,8 +211,8 @@ class PolicyMixin(LocalAccountRepository):
                 details=details,
             )
 
-    @override
     async def admin_emails(self) -> list[str]:
+        """The verified emails of every active local administrator."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT i.value FROM agent_local_accounts a "
@@ -204,7 +222,6 @@ class PolicyMixin(LocalAccountRepository):
             )
         return [row["value"] for row in rows]
 
-    @override
     async def record_login_event(
         self,
         *,
@@ -216,6 +233,7 @@ class PolicyMixin(LocalAccountRepository):
         ip: str,
         user_agent: str | None,
     ) -> None:
+        """Record one sign-in attempt. The identifier is as normalized, never a password."""
         async with self._pool.acquire() as conn:
             await conn.execute(
                 """
@@ -233,8 +251,8 @@ class PolicyMixin(LocalAccountRepository):
                 (user_agent or None) and user_agent[:512],
             )
 
-    @override
     async def login_events(self, *, account_id: str, limit: int) -> list[dict[str, Any]]:
+        """An account's most recent sign-in events, newest first."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT method, outcome, failure_reason, ip, user_agent, created_at "
@@ -245,8 +263,8 @@ class PolicyMixin(LocalAccountRepository):
             )
         return [dict(row) for row in rows]
 
-    @override
     async def login_events_before(self, before: datetime) -> tuple[int, datetime | None]:
+        """How many sign-in events are older than ``before``, and when the oldest of all was."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT (SELECT COUNT(*) FROM agent_local_login_events WHERE created_at < $1) "
@@ -255,10 +273,10 @@ class PolicyMixin(LocalAccountRepository):
             )
         return row["older"], row["oldest"]
 
-    @override
     async def purge_login_events_before(
         self, before: datetime, *, actor_id: str, admin_ip: str
     ) -> int:
+        """Delete everyone's sign-in events older than ``before``; how many were deleted."""
         async with self._pool.acquire() as conn, conn.transaction():
             status = await conn.execute(
                 "DELETE FROM agent_local_login_events WHERE created_at < $1", before
@@ -274,18 +292,21 @@ class PolicyMixin(LocalAccountRepository):
             )
         return deleted
 
-    @override
     async def purge_login_events(self, *, account_id: str) -> int:
+        """Delete the sign-in events of one account; how many were deleted.
+
+        Also those recorded under one of its identifiers alone.
+        """
         async with self._pool.acquire() as conn:
             return await delete_login_events(conn, account_id)
 
-    @override
     async def read_signup_policy(self) -> SignupPolicy:
+        """Whom the saved settings approve without an administrator, as they are now."""
         async with self._pool.acquire() as conn:
             return await saved_signup_policy(conn)
 
-    @override
     async def list_signup_domains(self) -> list[SignupDomain]:
+        """The entries of the domain setting, by domain, each with when it was added."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT domain, is_wildcard, created_at, created_by FROM agent_local_signup_domains "
@@ -293,8 +314,16 @@ class PolicyMixin(LocalAccountRepository):
             )
         return [SignupDomain(**dict(row)) for row in rows]
 
-    @override
     async def setup_code(self, candidate: str) -> str | None:
+        """The pending setup code, created from ``candidate`` on first sight; ``None`` once done.
+
+        Setup creates the first administrator. A database that already has
+        one is set up: the marker is written on sight, so an upgrade, or an
+        administrator the operator made with the command line, never shows
+        the setup page. Unlike HybridInference, sign-up is not refused while
+        setup is pending: a signed-up account is never an administrator here,
+        so it cannot take the deployment, and it does not close setup either.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 f"SELECT pg_advisory_xact_lock({LOCK_KEY_SQL})", "cloud-agent:local-setup"
@@ -317,8 +346,8 @@ class PolicyMixin(LocalAccountRepository):
             await conn.execute("INSERT INTO agent_local_setup (setup_code) VALUES ($1)", candidate)
             return candidate
 
-    @override
     async def setup_pending(self) -> bool:
+        """Whether first-run setup is still open, without writing anything."""
         async with self._pool.acquire() as conn:
             return bool(
                 await conn.fetchval(
@@ -327,7 +356,6 @@ class PolicyMixin(LocalAccountRepository):
                 )
             )
 
-    @override
     async def complete_setup(
         self,
         *,
@@ -337,6 +365,15 @@ class PolicyMixin(LocalAccountRepository):
         user_name: str | None,
         admin_ip: str,
     ) -> AccountRecord | None:
+        """Create the first administrator and close setup, atomically; ``None`` if already done.
+
+        Raises:
+            IdentifierTaken: The login name already signs in to an account.
+
+        The account signs in by login name and is verified, approved and an
+        administrator. Of two concurrent requests with the right code exactly
+        one succeeds: both take the setup lock and re-check it is pending.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 f"SELECT pg_advisory_xact_lock({LOCK_KEY_SQL})", "cloud-agent:local-setup"
