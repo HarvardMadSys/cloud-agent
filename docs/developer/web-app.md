@@ -127,7 +127,7 @@ sidebar holds the settings navigation instead of the task list. The account
 menu lists **My settings**, Usage for an account that may use agents, Admin for
 administrators only, and Status where the deployment has a status page, and
 marks the area the page is in. An item's `aria-current` is `page` on the page it
-opens and `true` elsewhere in that area (`AccountMenu.tsx`).
+opens and `true` elsewhere in that area (`AccountMenuPanel.tsx`).
 
 **Usage** (`/usage`) is the account's own figures: its containers, what they use
 now, its token and container-time history, and Context insights
