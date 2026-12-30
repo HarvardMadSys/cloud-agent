@@ -4,6 +4,7 @@
 import type { ReactNode } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { About } from '@/components/ui/About';
+import { Bone } from '@/components/ui/Bone';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
@@ -81,11 +82,12 @@ function Verification({ account }: { account: AccountEntry }) {
 function Domain({ domain, onDenied }: { domain: string; onDenied: () => void }) {
   const t = useT();
   // Where the list cannot be read now, or is empty, there is only the domain to say.
-  const { data: saved, stale } = useAdminRead(useAdminView(configuration), 0, onDenied);
-  const entries = saved && !stale ? listedDomains(saved) : [];
+  const list = useAdminRead(useAdminView(configuration), 0, onDenied);
+  const entries = list.data && !list.stale ? listedDomains(list.data) : [];
   return (
     <>
       <span className="[overflow-wrap:anywhere]">{domain}</span>{' '}
+      {list.answered ? null : <Bone className="inline-block h-2.5 w-28 align-middle" />}
       {entries.length ? (
         <span className="text-muted">
           {t(

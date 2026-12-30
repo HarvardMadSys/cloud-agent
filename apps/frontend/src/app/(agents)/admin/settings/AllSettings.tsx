@@ -6,7 +6,7 @@ import { Bone } from '@/components/ui/Bone';
 import { ForwardIcon } from '@/components/ui/icons';
 import { PartWaiting } from '@/components/ui/PartWaiting';
 import { StatusText } from '@/components/ui/StatusText';
-import { onDemand } from '@/lib/onDemand';
+import { AskAgain, onDemand } from '@/lib/onDemand';
 
 import { useAdminView } from '../adminKept';
 import { autoScaling } from '../reads/servers';
@@ -16,7 +16,7 @@ import type { RecentChangesProps } from './RecentChanges';
 import { RecentChangesSection } from './RecentChangesSection';
 import type { SetupLeft } from './setupLeft';
 import { subjectHref } from './subjects';
-import { summaryOf } from './summaries';
+import type { summaryOf } from './summaries';
 import type { ConfigurationState } from './useConfiguration';
 
 /** No subject needs their code. */
@@ -26,6 +26,27 @@ const RecentChanges = onDemand<RecentChangesProps>(
     <RecentChangesSection loading={!waiting.retry}>
       <PartWaiting {...waiting} />
     </RecentChangesSection>
+  ),
+);
+
+type Said = (of: typeof summaryOf) => string | null;
+
+const COMING = <Bone className="my-1 h-3 w-48" />;
+
+/** What one page is set to. `said` is null until that is read. */
+export const Summary = onDemand<{ said: Said }>(
+  async () => {
+    const { summaryOf: of } = await import('./summaries');
+    return function SummaryText({ said }) {
+      const text = said(of);
+      return text === null ? COMING : <span title={text}>{text}</span>;
+    };
+  },
+  (_, { failed, retry }) => (
+    <>
+      {COMING}
+      {failed && retry ? <AskAgain retry={retry} /> : null}
+    </>
   ),
 );
 
@@ -49,8 +70,7 @@ function SubjectRow({
   count,
 }: {
   subject: Pick<Subject, 'key' | 'title'>;
-  /** Null until it is read. */
-  summary: string | null;
+  summary: Said;
   count: { toSetUp: number; changed: number };
 }) {
   return (
@@ -62,7 +82,7 @@ function SubjectRow({
       >
         <span className="font-medium group-hover:underline">{title}</span>
         <span className="min-h-5 truncate text-secondary max-[899px]:col-span-full max-[899px]:row-start-2">
-          {summary ?? <Bone className="my-1 h-3 w-48" />}
+          <Summary said={summary} />
         </span>
         <span className="flex items-center gap-2 whitespace-nowrap text-xs text-muted">
           <Count {...count} />
@@ -89,8 +109,9 @@ export function AllSettings({
   const { configuration, catalogue, editor, savedOf, failed } = settings;
   const { data: scaling, answered } = useAdminRead(useAdminView(autoScaling), 0, ignoreDenied);
   const beside = {
-    servers: servers.available && servers.names.size,
+    servers: servers.count ?? null,
     autoScaling: scaling?.policy ?? null,
+    left,
   };
   const applying = new Set(editor.fields);
   const changedIn = (key: string) => {
@@ -104,10 +125,11 @@ export function AllSettings({
     };
   };
   const counts = new Map(subjects.map(({ key }) => [key, changedIn(key)]));
-  const summary = (key: string) => {
+  const summary = (key: string, of: typeof summaryOf) => {
     if (!configuration) return failed ? '' : null;
     if (key === 'auto-scaling' && !answered) return null;
-    return summaryOf(key, catalogue, savedOf, beside);
+    if (key === 'servers' && servers.count === null) return null;
+    return of(key, catalogue, savedOf, beside);
   };
   const documents = Object.values(configuration?.documents ?? {});
   const revision = documents.reduce((sum, document) => sum + (document?.revision ?? 0), 0);
@@ -118,7 +140,7 @@ export function AllSettings({
           <SubjectRow
             key={subject.key}
             subject={subject}
-            summary={summary(subject.key)}
+            summary={(of) => summary(subject.key, of)}
             count={counts.get(subject.key)!}
           />
         ))}

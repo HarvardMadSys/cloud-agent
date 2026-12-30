@@ -265,12 +265,12 @@ describe('the line under a name', () => {
     expect(said.onChange).toHaveBeenCalledWith(turns, null);
   });
 
-  it('says what an own 0 means, which the control does not', () => {
+  it('says what a 0 means in the control, and what every server has under the name', () => {
     const limit = { ...turns, zero: 'No limit' };
     row(limit, { value: 0, everyServer: 5, own: true });
-    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveAccessibleDescription(
-      /^No limit · Every server: 5/,
-    );
+    const control = screen.getByRole('textbox', { name: 'Running turns' });
+    expect(control).toHaveAttribute('placeholder', 'No limit');
+    expect(control).toHaveAccessibleDescription(/^Every server: 5/);
     cleanup();
     row(limit, { value: 6, everyServer: 0, own: true });
     expect(screen.getByText('Every server: no limit')).toBeVisible();

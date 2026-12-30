@@ -98,7 +98,7 @@ export function useLoadWhen(reachable: boolean, component: { load: () => Promise
 const ASK_AGAIN_MS = 60_000;
 
 /** Asks again after a minute, and when the network is back or the page is hidden or shown. */
-function AskAgain({ retry }: { retry: () => void }) {
+export function AskAgain({ retry }: { retry: () => void }) {
   const latest = useRef(retry);
   latest.current = retry;
   // Once: `retry` is a new function each time the page is drawn, and the minute has to go on.
