@@ -1,7 +1,7 @@
 # The stages of a turn's startup
 
 - **Date**: 2026-12-29.
-- **Status**: Steps 1 to 3 of the order of work are built, and the reads of step 5. The Trajectory view and the page of measurements are not.
+- **Status**: Steps 1 to 3 of the order of work are built, and of step 5 the reads and the page. The Trajectory view is not, and the profiler still times startups.
 - **Builds on**: [One trajectory](2026-12-29-trajectory.md), whose spans, records and storage it uses. Beside [What the service records, and where](2026-12-29-what-is-recorded.md).
 
 ## What is wrong today
