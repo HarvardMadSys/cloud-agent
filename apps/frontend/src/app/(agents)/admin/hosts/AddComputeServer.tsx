@@ -43,7 +43,7 @@ import {
 } from '../servers/add/serverOffer';
 import { useChangedSettings } from '../servers/add/useChangedSettings';
 import { addAccountHref } from '../settings/servers/addresses';
-import { UNUSABLE } from '../settings/servers/references';
+import { UNUSABLE } from '../settings/servers/connectionStates';
 import { SETTING_LABEL, SETTING_ROW } from '../settings/settingRows';
 import { CredentialNotes } from './ComputeCredentials';
 import {

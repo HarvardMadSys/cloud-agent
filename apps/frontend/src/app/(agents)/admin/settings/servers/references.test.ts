@@ -3,13 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { ComputeConnection, ComputeSetup } from '@/lib/api/compute';
 
 import { cloudLabSshKey, connections } from '../../hosts/computeTestFixtures';
-import {
-  accountChoices,
-  setupChoices,
-  setupsMissing,
-  sshKeyChoices,
-  tokensNeeded,
-} from './references';
+import { tokensNeeded } from './connectionStates';
+import { accountChoices, setupChoices, setupsMissing, sshKeyChoices } from './references';
 
 const account = (id: string, over: Partial<ComputeConnection> = {}): ComputeConnection => ({
   ...connections[0],

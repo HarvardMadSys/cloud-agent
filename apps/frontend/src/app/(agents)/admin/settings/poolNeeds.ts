@@ -15,7 +15,8 @@ import {
   SSH_KEYS,
 } from './servers/addresses';
 import { CLOUDLAB_ADDRESS, ENCRYPTION_KEY } from './servers/missingKeys';
-import { needsToken, setupsMissing, toDoFirst, unfitSetup } from './servers/references';
+import { needsToken, toDoFirst } from './servers/connectionStates';
+import { setupsMissing, unfitSetup } from './servers/references';
 
 /**
  * What a provider has to be told of every server and may be saved empty, by the last part of the

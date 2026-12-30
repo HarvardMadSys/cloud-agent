@@ -22,10 +22,10 @@ import { ReadNotice } from '../../ReadNotice';
 import { serverSetup, type ServerSetup } from '../../reads/connections';
 import { useAdminRead } from '../../useAdminRead';
 import { CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from './addresses';
+import { tokensNeeded } from './connectionStates';
 import { FirstKey } from './FirstKey';
 import { KeyNames } from './KeyNames';
 import { PageRow, type RowBox } from './PageRow';
-import { tokensNeeded } from './references';
 import { PrepareDialog, signInKey, unfinishedRun } from './setup/PrepareDialog';
 
 const SETUP =
