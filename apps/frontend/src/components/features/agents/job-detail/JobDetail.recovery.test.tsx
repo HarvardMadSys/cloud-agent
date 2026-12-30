@@ -6,7 +6,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { forkAgentJob, listAllAgentThreadEvents, setAgentGoal } from '@/lib/api/agents';
+import { forkAgentJob, readTrajectory, setAgentGoal } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { listSkills } from '@/lib/api/skills';
 import { JobDetail } from './JobDetail';
@@ -355,13 +355,12 @@ describe('the follow-up composer’s commands', () => {
   });
 
   it('/export downloads the task log', async () => {
-    vi.mocked(listAllAgentThreadEvents).mockResolvedValue([]);
     const { saveFile } = await import('@/lib/saveFile');
     render(<JobDetail userId="alice" job={stoppedRun()} />);
     run('/export');
     await waitFor(() =>
       expect(saveFile).toHaveBeenCalledWith(expect.any(Blob), 'task-log-athr_1.ndjson'),
     );
-    expect(listAllAgentThreadEvents).toHaveBeenCalledWith('ajob_2', expect.anything());
+    expect(readTrajectory).toHaveBeenCalledWith('ajob_2', expect.anything());
   });
 });

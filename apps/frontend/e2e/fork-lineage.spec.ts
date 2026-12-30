@@ -1,28 +1,15 @@
 import type { Locator } from '@playwright/test';
 import { configure, noUnknownCalls, taskHeader } from './fixture';
 import { expect, test } from './network-change';
+import { attempt, call, text } from './turns';
 
-function stored(id: number, eventType: string, payload: Record<string, unknown>) {
-  return {
-    id,
-    attempt_id: 1,
-    seq: id,
-    event_type: eventType,
-    payload,
-    created_at: `2026-12-01T00:00:0${id}Z`,
-    job_id: 'source',
-    turn_no: 1,
-  };
-}
-
-const SOURCE_EVENTS = [
-  stored(1, 'tool_use', { id: 't1', name: 'Bash', input: { command: 'npm test' } }),
-  stored(2, 'tool_result', { tool_use_id: 't1', content: '3 failed' }),
-  stored(3, 'message', { text: 'Three tests fail in the parser.' }),
-];
+const TURN = attempt([
+  call('Bash', { command: 'npm test' }, '3 failed'),
+  text('Three tests fail in the parser.'),
+]);
 
 test.beforeEach(async ({ request }) => {
-  await configure(request, { threadEvents: { source: SOURCE_EVENTS } });
+  await configure(request, { attempts: [TURN] });
 });
 test.afterEach(noUnknownCalls);
 

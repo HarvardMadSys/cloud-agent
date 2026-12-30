@@ -3,18 +3,18 @@ import {
   ago,
   box,
   configure,
-  emitEvents,
-  event,
+  emitRecords,
   noUnknownCalls,
   pill,
   STANDARD_ACTIVITY,
   taskHeader,
 } from './fixture';
 import { expect, test } from './network-change';
+import { at, attempt, call, ends, happened, setUp, tells, text, type Part } from './turns';
 
 async function run(
   request: APIRequestContext,
-  events: unknown[],
+  spans: Part[],
   seconds = 60,
   fields: Record<string, unknown> = {},
 ) {
@@ -28,7 +28,7 @@ async function run(
         ...fields,
       },
     },
-    threadEvents: { source: events },
+    attempts: [attempt(spans)],
   };
   await configure(request, config);
 }
@@ -51,11 +51,11 @@ test.describe('in a 1084px window', () => {
     page,
     request,
   }) => {
-    await run(request, [event(1, 'lifecycle', { phase: 'started' }, 5)], 5);
+    await run(request, [happened('started', {}, at(5))], 5);
     await page.goto('/source');
     await expect(pill(page)).toHaveText(/^Setting up \d+s$/);
     // Seen once, in the setup's row; the region that reads it out draws nothing beside it.
-    const row = transcript(page).locator('[data-block-key="source:e1"]');
+    const row = transcript(page).locator('[data-block-key="source:e1:1"]');
     await expect(row).toHaveText(/^Setting up sandbox…/);
     const region = transcript(page).getByRole('status', { name: 'Agent status' });
     await expect(region).toHaveText('Setting up sandbox…');
@@ -73,8 +73,8 @@ test.describe('in a 1084px window', () => {
     await run(
       request,
       [
-        event(1, 'lifecycle', { phase: 'started', resident_state: 'stopped' }, 12),
-        event(2, 'lifecycle', { phase: 'workspace_ready' }, 8),
+        happened('started', { resident_state: 'stopped' }, at(12)),
+        happened('workspace_preparing', {}, at(12, 4)),
       ],
       12,
       claude,
@@ -89,16 +89,16 @@ test.describe('in a 1084px window', () => {
     await expect(sidebarIcon(page)).toHaveAccessibleName(/^Running/);
     expect(await seconds()).toBeGreaterThanOrEqual(8);
 
-    await emitEvents(request, [event(3, 'lifecycle', { phase: 'turn_started' })]);
+    await emitRecords(request, [tells(3, happened('turn_started'))]);
     await expect(transcript(page).getByText('Sandbox ready')).toBeVisible();
     await expect(status).toHaveText('Starting Claude Code…');
 
-    await emitEvents(request, [event(4, 'lifecycle', { phase: 'init' })]);
+    await emitRecords(request, [tells(4, happened('init'))]);
     await expect(status).toHaveText('Waiting for the first response…');
     await expect(pill(page)).toHaveText(/^Awaiting reply \d+s$/);
     expect(await seconds()).toBeLessThan(8);
 
-    await emitEvents(request, [event(5, 'message', { text: 'I will list the files.' })]);
+    await emitRecords(request, [tells(5, text('I will list the files.'))]);
     await expect(transcript(page).getByText('I will list the files.')).toBeVisible();
     await expect(status).toHaveText('Thinking…');
     await expect(pill(page)).toHaveText(/^Thinking /);
@@ -108,19 +108,14 @@ test.describe('in a 1084px window', () => {
     page,
     request,
   }) => {
-    await run(request, [
-      event(1, 'lifecycle', { phase: 'started' }, 60),
-      event(2, 'lifecycle', { phase: 'workspace_ready' }, 58),
-      event(3, 'lifecycle', { phase: 'turn_started' }, 57),
-      event(4, 'message', { text: 'I will list the files.' }, 40),
-    ]);
+    await run(request, [...setUp(), text('I will list the files.', at(40))]);
     await page.goto('/source');
     await expect(pill(page)).toHaveText(/^Thinking 1m \d+s$/);
     await expect(sidebarIcon(page)).toHaveAccessibleName(/^Running/);
 
-    await emitEvents(request, [
-      event(5, 'message', { text: 'The workspace has two files.' }),
-      event(6, 'lifecycle', { phase: 'result' }),
+    await emitRecords(request, [
+      tells(5, text('The workspace has two files.')),
+      tells(6, happened('result')),
     ]);
     await expect(transcript(page).getByText('The workspace has two files.')).toBeVisible();
     await expect(pill(page)).toHaveText(/^Finishing /);
@@ -139,9 +134,6 @@ test.describe('in a 1084px window', () => {
       },
     };
     await configure(request, config);
-    await emitEvents(request, [
-      { id: 7, event_type: 'job_finished', state: 'succeeded', published_pr_url: null },
-    ]);
     await expect(pill(page)).toHaveText(/^Done 1m \d+s$/);
     await expect(page.getByText('Agent finished', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('status', { name: 'Agent status' })).toHaveCount(0);
@@ -157,14 +149,14 @@ test('the pill keeps its width while a run starts in an 884px window', async ({
   request,
 }) => {
   await page.setViewportSize({ width: 884, height: 685 });
-  await run(request, [event(1, 'lifecycle', { phase: 'started' }, 75)], 75);
+  await run(request, [happened('started', {}, at(75))], 75);
   await page.goto('/source');
   await expect(pill(page)).toHaveText(/^Setting up 1m \d+s$/);
   const { width } = await box(pill(page));
-  await emitEvents(request, [event(2, 'lifecycle', { phase: 'workspace_ready' })]);
+  await emitRecords(request, [tells(2, happened('workspace_preparing'))]);
   await expect(pill(page)).toHaveText(/^Starting agent 1m \d+s$/);
   expect((await box(pill(page))).width).toBe(width);
-  await emitEvents(request, [event(3, 'lifecycle', { phase: 'turn_started' })]);
+  await emitRecords(request, [tells(3, happened('turn_started'))]);
   await expect(pill(page)).toHaveText(/^Awaiting reply 1m \d+s$/);
   expect((await box(pill(page))).width).toBe(width);
 });
@@ -183,9 +175,8 @@ for (const width of [1440, 1084, 884]) {
     const idleTitleRow = await box(titleRow);
 
     await run(request, [
-      event(1, 'lifecycle', { phase: 'started' }, 60),
-      event(2, 'lifecycle', { phase: 'workspace_ready' }, 58),
-      event(3, 'tool_use', { id: 'call_1', name: 'commandExecution', input: 'npm test' }, 12),
+      ...setUp(),
+      call('commandExecution', 'npm test', null, { state: 'open', ...at(12) }),
     ]);
     await page.goto('/source');
     await expect(pill(page)).toHaveText(/^Running tool 1m \d+s$/);
@@ -242,9 +233,9 @@ test('a running turn waits for its owner’s sign-in in the pill, the sidebar an
   await run(
     request,
     [
-      event(1, 'lifecycle', { phase: 'started' }, 20),
-      event(2, 'lifecycle', { phase: 'workspace_ready' }, 15),
-      event(3, 'lifecycle', { phase: 'subscription_sign_in_waiting', runtime: 'codex' }, 10),
+      happened('started', {}, at(20)),
+      happened('workspace_preparing', {}, at(20, 5)),
+      happened('subscription_sign_in_waiting', { runtime: 'codex' }, { state: 'open', ...at(10) }),
     ],
     20,
     { ...ON_PLAN, waiting_for_sign_in: true },
@@ -258,7 +249,8 @@ test('a running turn waits for its owner’s sign-in in the pill, the sidebar an
   await expect(page.getByText(/^Starting/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Stop/ })).toBeVisible();
 
-  await emitEvents(request, [event(4, 'lifecycle', { phase: 'subscription_signed_in' })]);
+  await emitRecords(request, [ends(3)]);
+  await configure(request, { jobs: { source: { waiting_for_sign_in: false } } });
   await expect(title).toHaveCount(0);
   await expect(pill(page)).toHaveText(/^Starting agent \d+s$/);
   await expect(sidebarIcon(page)).toHaveAccessibleName(/^Running/);

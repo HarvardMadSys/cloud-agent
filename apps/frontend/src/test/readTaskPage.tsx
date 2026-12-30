@@ -1,10 +1,5 @@
 import { vi } from 'vitest';
-import {
-  getAgentJob,
-  getAgentJobThread,
-  listAllAgentThreadEvents,
-  type AgentJobApi,
-} from '@/lib/api/agents';
+import { getAgentJob, getAgentJobThread, type AgentJobApi } from '@/lib/api/agents';
 import { JobDetail } from '@/components/features/agents/job-detail/JobDetail';
 import { useAgentJob } from '@/components/features/agents/useAgentJob';
 import { threadFields } from './agentJobs';
@@ -20,7 +15,6 @@ export function answerConversation(jobs: AgentJobApi[]): void {
     messages: [],
     current_job_id: jobs.at(-1)!.id,
   }));
-  vi.mocked(listAllAgentThreadEvents).mockResolvedValue([]);
 }
 
 /** A task page that reads its conversation itself, as the route draws it. */
@@ -31,9 +25,15 @@ export function ReadTaskPage({
   jobId: string;
   onNewerTurn: (jobId: string) => void;
 }) {
-  const { job, events, threadJobs, reload } = useAgentJob(jobId, { onNewerTurn });
+  const { job, trajectory, threadJobs, reload } = useAgentJob(jobId, { onNewerTurn });
   if (!job) return null;
   return (
-    <JobDetail userId="alice" job={job} events={events} threadJobs={threadJobs} onReload={reload} />
+    <JobDetail
+      userId="alice"
+      job={job}
+      trajectory={trajectory}
+      threadJobs={threadJobs}
+      onReload={reload}
+    />
   );
 }

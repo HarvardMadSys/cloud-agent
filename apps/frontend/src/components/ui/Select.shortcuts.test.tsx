@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest';
 import { useJobDetailPanels } from '@/components/features/agents/job-detail/useJobDetailPanels';
 import type { AgentJob } from '@/components/features/agents/types';
+import { NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
 import { Select } from './Select';
 
 const job = { id: 'active-turn', threadId: 'chat', state: 'running' } as AgentJob;
@@ -24,7 +25,9 @@ function renderSelect() {
 afterEach(cleanup);
 
 it('keeps the step inspector open when its capture handler receives a select Escape', () => {
-  const { result } = renderHook(() => useJobDetailPanels({ job, events: [], threadJobs: [] }));
+  const { result } = renderHook(() =>
+    useJobDetailPanels({ job, trajectory: NO_TRAJECTORY, threadJobs: [] }),
+  );
   act(() => result.current.setTab('trajectory'));
   act(() => result.current.selectStep('selected-step'));
   const trigger = renderSelect();

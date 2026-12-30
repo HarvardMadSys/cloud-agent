@@ -16,6 +16,7 @@ from cloud_agent_host.container.sandbox import (
     SandboxError,
     build_backend_from_env,
 )
+from cloud_agent_host.container.sandbox_preflight import preflight
 from cloud_agent_host.control_plane_client import ControlPlane, _log_control_failure
 from cloud_agent_host.local_settings import host_setting, low_storage_error
 from cloud_agent_host.logging_utils import get_logger
@@ -206,7 +207,7 @@ def _serve_turn(
         if isinstance(backend, ContainerBackend) and adopt_verdict(backend, verdict):
             backend.check_network()
         else:
-            backend.preflight()
+            preflight(backend)
     except Exception as exc:
         # Non-zero: the deployment check reads this status, and an image that
         # cannot run turns has to fail a rollout.

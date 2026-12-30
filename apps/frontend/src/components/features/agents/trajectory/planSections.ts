@@ -3,6 +3,7 @@
 // a step belongs to none. Names and statuses carry over from run to run, since a later run resumes
 // the session, but a run's steps belong to a to-do only once that run says it is on it.
 
+import { endOf } from '@/lib/trajectory/spans';
 import {
   applyTaskPatches,
   applyTaskSnapshot,
@@ -10,7 +11,6 @@ import {
   type TaskList,
 } from '../conversation/activityOverviewTasks';
 import { parseToolActivity, type ActivityTask } from '../conversation/toolActivity';
-import { asRecord } from '@/lib/record';
 import type { TrajectoryStep } from './trajectorySteps';
 
 /** Consecutive steps that ran while one to-do was in progress. */
@@ -42,11 +42,10 @@ export interface TrajectoryPlan {
 /** The task calls that name one to-do each; every other task call records the whole list. */
 const ONE_TODO = new Set(['taskcreate', 'taskupdate', 'taskget']);
 
-const REFUSED = new Set<TrajectoryStep['status']>(['failed', 'cancelled', 'unknown']);
+const REFUSED = new Set<TrajectoryStep['status']>(['failed', 'cancelled']);
 
 function isSubagentStep(step: TrajectoryStep): boolean {
-  const { parent_tool_use_id, agent_thread_id } = asRecord(step.sourceEvents[0]?.payload);
-  return Boolean(parent_tool_use_id || agent_thread_id);
+  return typeof step.spans[0]?.agent === 'number';
 }
 
 /** The agent's to-do list as the calls read so far leave it, and how much of it they recorded. */
@@ -156,12 +155,11 @@ function numberOfKey(key: string): number {
  * Apply `step` to the agent's to-do list when it is an accepted task call of the main agent.
  * Returns whether it was one.
  */
-function applyStep(known: KnownList, step: TrajectoryStep, index: number, scope: string): boolean {
+function applyStep(known: KnownList, step: TrajectoryStep, scope: string): boolean {
   if (step.kind !== 'tool' || !step.toolName || step.payloadValue === undefined) return false;
   if (REFUSED.has(step.status) || step.result?.isError || isSubagentStep(step)) return false;
   const activity = parseToolActivity(step.toolName, step.payloadValue, step.mcpServer);
   if (activity?.kind !== 'tasks') return false;
-  const answered = step.sourceEvents.find((event) => event.id === step.result?.eventIds[0]);
   const call: RecordedCall = {
     // No attempt number: a to-do keeps its key from one attempt to the next.
     event: {
@@ -169,12 +167,12 @@ function applyStep(known: KnownList, step: TrajectoryStep, index: number, scope:
       tool: step.toolName,
       detail: '',
       input: step.payloadValue,
-      sourceEventId: step.anchorEventId,
+      spanId: step.key,
+      resultState: 'received',
     },
-    index,
     key: step.toolName.split(/\.|__/).at(-1)?.toLowerCase() ?? '',
     output: step.result?.text,
-    structuredOutput: asRecord(answered?.payload).structured_output,
+    structuredOutput: step.spans[0].data.structured_output,
   };
   if (call.key === 'taskcreate') addCreated(known, call, scope);
   else if (ONE_TODO.has(call.key)) applyNamed(known, call, activity.tasks);
@@ -281,7 +279,7 @@ export function planOf(steps: readonly TrajectoryStep[]): TrajectoryPlan {
     if (last) beginAttempt(known, last, step);
     last = step;
     const before = onlyInProgress(list);
-    if (applyStep(known, step, index, scope)) todos.set(step.jobId, todosOf(known));
+    if (applyStep(known, step, scope)) todos.set(step.jobId, todosOf(known));
     const current = stepTodo(before, onlyInProgress(list), step);
     if (!current) {
       open = null;
@@ -336,16 +334,18 @@ export function failedCount({ steps }: Pick<TodoSection, 'steps'>): number {
   return steps.filter((step) => step.status === 'failed').length;
 }
 
+/** When a step ended, or the last time known of it. */
+function lastTimeOf({ timing, spans: [own], at }: TrajectoryStep): number {
+  return Date.parse(timing.finishedAt ?? (own ? endOf(own) : null) ?? at ?? '');
+}
+
 /**
  * From its first step's recorded start to its last recorded end. Null when the records do not
  * carry both.
  */
 export function sectionDuration({ steps }: Pick<TodoSection, 'steps'>): number | null {
   const start = Date.parse(steps[0].timing.startedAt ?? steps[0].at ?? '');
-  const ends = steps
-    .map((step) => Date.parse(step.timing.finishedAt ?? step.at ?? ''))
-    .filter(Number.isFinite);
-  const end = Math.max(...ends);
+  const end = Math.max(...steps.map(lastTimeOf).filter(Number.isFinite));
   return Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : null;
 }
 

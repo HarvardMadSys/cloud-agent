@@ -248,6 +248,27 @@ async def test_large_texts_end_a_page_before_its_limit(
     assert (len(log.records), log.more) == (4, True)
 
 
+async def test_whatever_a_log_holds_is_told_on_one_line(job_pool, job_store: Storage) -> None:
+    """A line break would end the frame of a stream, and what follows it could pass for another."""
+    [(job_id, attempt_id)] = await _conversation(job_pool, job_store, 1)
+    characters = "".join(map(chr, [*range(1, 0xD800), *range(0xE000, 0x10000)]))
+    text = f"{characters}😀\r\n\r\nevent: turn\ndata: {{}}\n\n"
+    said = {"a\r\nb": text, "numbers": [2.50, 1e20, -0.0000001]}
+    await _record(job_pool, attempt_id, Open(no=1, kind="tool", input=said), Note(no=1, data=said))
+
+    page = await job_store.trajectories.page(job_id=job_id, user_id=OWNER, limit=9)
+    news = await job_store.trajectories.news(
+        job_id=job_id, user_id=OWNER, after=LogPlace(), limit=9
+    )
+    assert page is not None
+    assert news is not None
+    told = [history_json(page), *map(record_json, news.records)]
+    assert not any({"\r", "\n"} & set(line) for line in told)
+    [span] = json.loads(told[0])["attempts"][0]["spans"]
+    assert span["input"] == span["data"] == said
+    assert [json.loads(told[1])["input"], json.loads(told[2])["data"]] == [said, said]
+
+
 async def test_a_text_that_grew_counts_for_the_size_of_a_page(
     job_pool, job_store: Storage, monkeypatch
 ) -> None:

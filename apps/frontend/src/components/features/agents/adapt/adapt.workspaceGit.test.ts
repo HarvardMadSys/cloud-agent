@@ -1,45 +1,37 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AgentJobEventApi } from '@/lib/api/agents';
-
-import { createDisplayJobAdapter } from './jobAdapter';
+import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
 import { RUNNING_JOB as JOB } from '@/test/agentJobs';
+import { attemptLog, text } from '@/test/trajectories';
 import { gitStatus } from '@/test/workspace';
 
-function event(
-  id: number,
-  event_type: string,
-  payload: Record<string, unknown> = {},
-  attempt_id = 1,
-): AgentJobEventApi {
-  return { id, attempt_id, seq: id, event_type, payload, created_at: null };
-}
+import { createDisplayJobAdapter } from './jobAdapter';
 
 describe('projecting a running turn again', () => {
   it('keeps the changed paths of one status read while the turn streams', () => {
     const project = createDisplayJobAdapter();
+    const streamed = withRead(NO_TRAJECTORY, [attemptLog([text('Streamed.')])]);
     const gitMetadata = gitStatus({
       revision: 'a'.repeat(64),
       branch: 'agent/work',
       changes: [{ code: ' M', path: 'src/app.ts' }],
     });
-    const pending = project(JOB, { events: [], gitMetadataPending: true });
+    const pending = project(JOB, { gitMetadataPending: true });
     const stillPending = project(JOB, {
-      events: [event(1, 'message', { text: 'Streamed.' })],
+      trajectory: streamed,
       gitMetadataPending: true,
     });
     expect(stillPending.diffFiles).toEqual([]);
     expect(stillPending.diffFiles).toBe(pending.diffFiles);
 
-    const first = project(JOB, { events: [], gitMetadata });
+    const first = project(JOB, { gitMetadata });
     const again = project(JOB, {
-      events: [event(1, 'message', { text: 'Streamed.' })],
+      trajectory: streamed,
       gitMetadata,
     });
     expect(again.diffFiles).toEqual(['src/app.ts']);
     expect(again.diffFiles).toBe(first.diffFiles);
     const reread = project(JOB, {
-      events: [],
       gitMetadata: {
         ...gitMetadata,
         changes: [...gitMetadata.changes, { code: '??', path: 'src/new.ts' }],

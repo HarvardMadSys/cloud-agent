@@ -1,9 +1,15 @@
 // A fork copies the turns up to its fork point as rows of its own (`forked_from_job_id`) but not
-// their events, which stay with the task that ran them: for a fork of a fork, the earliest ones
+// what they did, which stays with the task that ran them: for a fork of a fork, the earliest turns
 // are in the first task of the chain.
 
-import type { AgentJobApi, AgentThreadEventApi } from '@/lib/api/agents';
-import type { TrajectoryStep, TurnContext } from '../trajectory/trajectorySteps';
+import type { AgentJobApi } from '@/lib/api/agents';
+import type { AttemptLog } from '@/lib/api/agents/spans';
+import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
+import {
+  createStepsReader,
+  type StepTurn,
+  type TrajectoryStep,
+} from '../trajectory/trajectorySteps';
 import type { AgentJob } from '../types';
 
 /** How far up a chain of forks the trajectory reads inherited steps. */
@@ -26,10 +32,7 @@ export interface InheritedSteps {
   retry?: () => void;
 }
 
-type ThreadRow = Pick<
-  AgentJobApi,
-  'id' | 'turn_no' | 'task_prompt' | 'created_at' | 'forked_from_job_id'
->;
+type ThreadRow = StepTurn & Pick<AgentJobApi, 'forked_from_job_id'>;
 
 export function copiedRows<T extends ThreadRow>(rows: readonly T[]): T[] {
   return rows
@@ -48,28 +51,17 @@ export function forkAnchorOf(
   return job.forkSourceJobId ?? copied.at(-1)?.forked_from_job_id ?? undefined;
 }
 
-/** The events a task's thread holds for its own turns up to `through`. */
-export function inheritedEvents(
-  events: readonly AgentThreadEventApi[],
-  through: number,
-): AgentThreadEventApi[] {
-  return events.filter((event) => event.turn_no <= through);
-}
-
-/** The prompts of the inherited turns, each named by the turn that ran it. */
-export function inheritedContext(
+/** The steps of the inherited turns. A copied row stands for the turn that ran it. */
+export function inheritedSteps(
+  attempts: readonly AttemptLog[],
   copied: readonly ThreadRow[],
-  events: readonly AgentThreadEventApi[],
-): TurnContext {
-  const ranBy = new Map(events.map((event) => [event.turn_no, event.job_id]));
-  return {
-    isAttemptActive: () => false,
-    inputs: copied.flatMap((row) => {
-      if (typeof row.task_prompt !== 'string') return [];
-      const jobId = ranBy.get(row.turn_no) ?? row.forked_from_job_id ?? row.id;
-      return [{ jobId, turnNo: row.turn_no, text: row.task_prompt, at: row.created_at ?? null }];
-    }),
-  };
+): TrajectoryStep[] {
+  const ranBy = new Map(attempts.map((attempt) => [attempt.turn_no, attempt.job_id]));
+  const rows = copied.map((row) => ({
+    ...row,
+    id: ranBy.get(row.turn_no) ?? row.forked_from_job_id ?? row.id,
+  }));
+  return createStepsReader()(withRead(NO_TRAJECTORY, attempts), rows);
 }
 
 /**

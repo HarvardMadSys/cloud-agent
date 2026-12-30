@@ -8,11 +8,11 @@ import {
   getAgentJobGit,
   getAgentJobGitMetadata,
   getAgentJobThread,
-  listAllAgentThreadEvents,
-  streamAgentJob,
+  readTrajectoryPage,
+  streamTurn,
   type AgentJobApi,
-  type AgentThreadEventApi,
 } from '@/lib/api/agents';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { deleteAttachment, uploadAttachment } from '@/lib/api/attachments';
 import {
   getThreadQueue,
@@ -40,15 +40,16 @@ vi.mock('@/lib/api/questions', () => ({
   answerThreadQuestion: vi.fn(),
 }));
 
-vi.mock('@/lib/api/agents', () => ({
+vi.mock('@/lib/api/agents', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
   cancelAgentJob: vi.fn(),
   forkAgentJob: vi.fn(),
   getAgentJob: vi.fn(),
   getAgentJobGit: vi.fn(),
   getAgentJobGitMetadata: vi.fn(),
   getAgentJobThread: vi.fn(),
-  listAllAgentThreadEvents: vi.fn(),
-  streamAgentJob: vi.fn(),
+  readTrajectoryPage: vi.fn(),
+  streamTurn: vi.fn(),
 }));
 vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
@@ -96,10 +97,10 @@ export const next: AgentJobApi = {
   current_attempt_id: 12,
 };
 export const config = agentConfig({ ...offering(['model-a', 'model-b']) });
-/** What the server holds: the side chat's turns, what they recorded, and its waiting messages. */
+/** What the server holds of the side chat: its turns, their attempts (newest first), its queue. */
 export const page = {
   jobs: [] as AgentJobApi[],
-  events: [] as AgentThreadEventApi[],
+  attempts: [] as AttemptLog[],
   waiting: [] as PendingMessageApi[],
 };
 export const userId = 'side-test-user';
@@ -120,7 +121,7 @@ export function openPage() {
   localStorage.clear();
   installSideChatLocks();
   page.jobs = [copied];
-  page.events = [];
+  page.attempts = [];
   page.waiting = [];
   vi.mocked(forkAgentJob).mockResolvedValue(copied);
   vi.mocked(getAgentJob).mockImplementation(async (id) => {
@@ -142,12 +143,15 @@ export function openPage() {
       },
     ],
   }));
-  vi.mocked(listAllAgentThreadEvents).mockImplementation(async () => [...page.events]);
+  vi.mocked(readTrajectoryPage).mockImplementation(async () => ({
+    attempts: page.attempts,
+    next: null,
+  }));
   vi.mocked(getAgentJobGit).mockResolvedValue({ available: false } as Awaited<
     ReturnType<typeof getAgentJobGit>
   >);
   vi.mocked(getAgentJobGitMetadata).mockResolvedValue(gitStatus({ available: false }));
-  vi.mocked(streamAgentJob).mockResolvedValue(undefined);
+  vi.mocked(streamTurn).mockReturnValue(new Promise(() => undefined));
   vi.mocked(submitThreadMessage).mockImplementation(async (threadId, body) => {
     const live = page.jobs.some(
       (job) => job.thread_id === threadId && (job.state === 'running' || job.state === 'queued'),

@@ -4,27 +4,28 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { getEventContent, type CompositionEntryApi } from '@/lib/api/agents';
-import { EntryRow } from './RequestComposition';
+import { getCarriedContent } from '@/lib/api/agents';
+import { translate, type TranslationKey } from '@/lib/i18n/translate';
+import { compositionEntry, promptEntry } from '@/test/threadContext';
+import { EntryRow, entryLabel } from './RequestComposition';
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  getEventContent: vi.fn(),
+  getCarriedContent: vi.fn(),
 }));
 
 const STEER = 'Also add a --json flag, and keep the output sorted by count.';
 
-const ENTRY: CompositionEntryApi = {
-  category: 'user_messages',
-  label: 'steer',
-  event_id: 41,
-  job_id: 'j2',
+const ENTRY = compositionEntry({
+  category: 'user',
+  name: null,
+  span_id: '2:4',
+  side: 'input',
   turn_no: 2,
   chars: STEER.length,
-  tokens: 15,
-  truncated: false,
   preview: STEER,
-};
+});
+const TEXT = { spanId: '2:4', side: 'input' };
 
 function row(jobId: string) {
   return (
@@ -38,15 +39,21 @@ function row(jobId: string) {
 
 afterEach(() => {
   cleanup();
-  vi.mocked(getEventContent).mockReset();
+  vi.mocked(getCarriedContent).mockReset();
+});
+
+it('names a prompt by its run, and says the category of a text without a name once', () => {
+  const t = (key: TranslationKey, vars?: Record<string, string | number>) =>
+    translate('en', key, vars);
+  expect(entryLabel(promptEntry({ turn_no: 2 }), t)).toBe('Run 2 prompt');
+  expect(entryLabel(compositionEntry({ name: 'Bash' }), t)).toBe('Bash');
+  render(row('j2'));
+  expect(screen.getByTitle('User messages')).toHaveTextContent('User messages · run 2');
 });
 
 describe('EntryRow', () => {
   it('shows an item’s stored text once when the page refreshes with another run as its job', async () => {
-    vi.mocked(getEventContent).mockImplementation(async (_job, eventId, offset = 0) => ({
-      event_id: eventId,
-      event_type: 'user_message',
-      phase: null,
+    vi.mocked(getCarriedContent).mockImplementation(async (_job, _text, offset = 0) => ({
       offset,
       text: STEER,
       total_chars: STEER.length,
@@ -60,7 +67,7 @@ describe('EntryRow', () => {
 
     // A live refresh: the newest run is now the page's job, and the item is read again.
     view.rerender(row('j3'));
-    await vi.waitFor(() => expect(getEventContent).toHaveBeenCalledWith('j3', 41, 0));
+    await vi.waitFor(() => expect(getCarriedContent).toHaveBeenCalledWith('j3', TEXT, 0));
     expect(await screen.findByText(STEER, { selector: 'pre' })).toBeInTheDocument();
     expect(screen.getByText(count)).toBeInTheDocument();
     expect(screen.queryByText(`${STEER.length * 2} of`, { exact: false })).not.toBeInTheDocument();
@@ -68,9 +75,6 @@ describe('EntryRow', () => {
 
   it('says that it reads an item again, once all of it is shown', async () => {
     const all = {
-      event_id: 41,
-      event_type: 'user_message',
-      phase: null,
       offset: 0,
       text: STEER,
       total_chars: STEER.length,
@@ -78,7 +82,7 @@ describe('EntryRow', () => {
       next_offset: null,
     };
     let answer = (_: typeof all) => {};
-    vi.mocked(getEventContent)
+    vi.mocked(getCarriedContent)
       .mockResolvedValueOnce(all)
       .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
     const view = render(row('j2'));
@@ -95,16 +99,13 @@ describe('EntryRow', () => {
 
   it('says so when a later window does not continue the text, and joins the next one that does', async () => {
     const window = (offset: number, text: string, next: number | null) => ({
-      event_id: 41,
-      event_type: 'user_message',
-      phase: null,
       offset,
       text,
       total_chars: 6,
       truncated: false,
       next_offset: next,
     });
-    vi.mocked(getEventContent)
+    vi.mocked(getCarriedContent)
       .mockResolvedValueOnce(window(0, 'abc', 3))
       .mockResolvedValueOnce(window(4, 'ef', null))
       .mockResolvedValueOnce(window(3, 'def', null));
@@ -115,7 +116,7 @@ describe('EntryRow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await screen.findByText(/did not continue where the text above ends/)).toBeVisible();
     expect(screen.getByText('abc', { selector: 'pre' })).toBeInTheDocument();
-    expect(getEventContent).toHaveBeenLastCalledWith('j2', 41, 3);
+    expect(getCarriedContent).toHaveBeenLastCalledWith('j2', TEXT, 3);
 
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await screen.findByText('abcdef', { selector: 'pre' })).toBeInTheDocument();

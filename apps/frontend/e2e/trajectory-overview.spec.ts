@@ -1,69 +1,58 @@
 import { type Locator, type Page } from '@playwright/test';
 import { box, configure, noUnknownCalls, openView } from './fixture';
 import { expect, test } from './network-change';
+import { answer, attempt, call, happened, text, thinking, type Part } from './turns';
 
 const T0 = Date.parse('2026-10-17T00:00:05.000Z');
 const TOOLS = ['Bash', 'Read', 'Grep', 'Edit'];
 
-/** With `retry`, the second half is a second attempt five minutes later. */
-function run({ count = 12, retry = false } = {}) {
-  const events: Record<string, unknown>[] = [];
-  let at = T0 + 4000;
-  let attempt = 1;
-  const push = (event_type: string, payload: Record<string, unknown>) => {
-    const id = events.length + 1;
-    events.push({
-      id,
-      seq: id,
-      attempt_id: attempt,
-      job_id: 'source',
-      turn_no: 1,
-      event_type,
-      payload,
-      created_at: new Date(at).toISOString(),
-    });
-  };
-  for (let index = 0; index < count; index += 1) {
-    if (retry && index === count / 2) {
-      attempt = 2;
-      at += 5 * 60_000;
-    }
-    const usage_id = `msg-${attempt}-${index}`;
-    const name = TOOLS[index % TOOLS.length];
-    at += 5000 + (index % 4) * 1500;
-    push('thinking', { text: `Considering part ${index + 1}`, usage_id });
-    at += 900;
-    push('message', { text: `Next I will run ${name} for part ${index + 1}.`, usage_id });
-    at += 300;
-    push('tool_use', {
-      id: `call-${index}`,
-      name,
-      input: { command: `part ${index + 1}` },
-      usage_id,
-    });
-    at += 400 + (index % 3) * 900;
-    push('tool_result', { tool_use_id: `call-${index}`, content: `output of part ${index + 1}` });
-  }
-  return { events, end: at };
-}
+/** What each of the attempts of the turn is, beside its spans. */
+type Head = Parameters<typeof attempt>[1];
+const HEAD: Head = { started_at: new Date(T0).toISOString(), tool_time_ms: 15_500 };
 
-async function routeTelemetry(page: Page, attempts: Record<string, unknown>[]) {
-  await page.route('**/api/v1/agent/jobs/trajectory-telemetry', (route) =>
-    route.fulfill({ json: { jobs: [{ job_id: 'source', attempts }] } }),
-  );
-}
-
-function attempt(attempt_id: number, duration_ms: number | null, tool_time_ms: number) {
-  return {
-    attempt_id,
-    attempt_no: attempt_id,
-    status: 'finished',
-    continuity_mode: null,
-    context_status: null,
-    duration_ms,
-    tool_time_ms,
-    tool_timing_exact: false,
+/**
+ * An answer and its call for each part. With two heads, the second half is a second attempt five
+ * minutes later. `last` comes at its end.
+ */
+function run({ count = 12, heads = [HEAD], last = [] as Part[] } = {}) {
+  let now = T0 + 4000;
+  const later = (ms: number) => {
+    now += ms;
+    return new Date(now).toISOString();
   };
+  const parts = (first: number) =>
+    Array.from({ length: count / heads.length }, (_, index) => {
+      const part = first + index;
+      const name = TOOLS[part % TOOLS.length];
+      // The answer was told of with its first output.
+      const thought = later(5000 + (part % 4) * 1500);
+      const said = later(900);
+      const called = later(300);
+      const took = 400 + (part % 3) * 900;
+      later(took);
+      return [
+        answer({}, { started_at: thought, duration_ms: 1200 }),
+        thinking(`Considering part ${part + 1}`, { started_at: thought, duration_ms: 900 }),
+        text(`Next I will run ${name} for part ${part + 1}.`, { started_at: said }),
+        call(name, { command: `part ${part + 1}` }, `output of part ${part + 1}`, {
+          started_at: called,
+          duration_ms: took,
+        }),
+      ];
+    }).flat();
+  const attempts = heads.map((head, index) => {
+    if (index > 0) now += 5 * 60_000;
+    const spans = parts((index * count) / heads.length);
+    const isLast = index === heads.length - 1;
+    const ending = isLast ? last.map((part) => ({ ...part, started_at: later(0) })) : [];
+    return attempt([...spans, ...ending], {
+      attempt_id: index + 1,
+      attempt_no: index + 1,
+      duration_ms: now - T0,
+      ...head,
+    });
+  });
+  return { attempts };
 }
 
 async function openTrajectory(page: Page) {
@@ -147,9 +136,7 @@ test.describe('in a 1046x685 window', () => {
     page,
     request,
   }) => {
-    const { events, end } = run();
-    await configure(request, { threadEvents: { source: events } });
-    await routeTelemetry(page, [attempt(1, end - T0, 15_500)]);
+    await configure(request, run());
     await openTrajectory(page);
 
     const strip = page.getByTestId('trajectory-overview-strip');
@@ -172,9 +159,7 @@ test.describe('in a 1046x685 window', () => {
     request,
   }) => {
     await page.addInitScript(recordStripDrawn);
-    const { events, end } = run();
-    await configure(request, { threadEvents: { source: events } });
-    await routeTelemetry(page, [attempt(1, end - T0, 15_500)]);
+    await configure(request, run());
     await openTrajectory(page);
 
     const folded = page.getByRole('button', { name: 'Execution overview', expanded: false });
@@ -196,9 +181,8 @@ test.describe('in a 1046x685 window', () => {
   });
 
   test('a running attempt’s elapsed time counts up each second', async ({ page, request }) => {
-    const { events } = run();
     await configure(request, {
-      threadEvents: { source: events },
+      ...run(),
       jobs: {
         source: {
           state: 'running',
@@ -210,7 +194,6 @@ test.describe('in a 1046x685 window', () => {
         },
       },
     });
-    await routeTelemetry(page, [attempt(1, null, 15_500)]);
     await page.clock.install({ time: T0 + 100_000 });
     await openTrajectory(page);
 
@@ -231,9 +214,8 @@ test.describe('in a phone-width window', () => {
     page,
     request,
   }) => {
-    const { events } = run({ count: 120 });
     await configure(request, {
-      threadEvents: { source: events },
+      ...run({ count: 120 }),
       jobs: {
         source: {
           state: 'running',
@@ -245,7 +227,6 @@ test.describe('in a phone-width window', () => {
         },
       },
     });
-    await routeTelemetry(page, [attempt(1, null, 15_500)]);
     await page.clock.install({ time: T0 + 3_725_000 });
     await openTrajectory(page);
     await expect(page.locator('[data-live-dot]')).toBeVisible();
@@ -263,12 +244,9 @@ test('the open card shows its four lanes and their axis whole, and where the res
 }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.addInitScript(() => localStorage.setItem('agents.trajectory.overview.expanded', '1'));
-  const { events, end } = run();
-  const id = events.length + 1;
   // A platform record fills the last lane, which is drawn only when it has a step.
-  const note = { ...events.at(-1), id, seq: id, event_type: 'error', payload: { message: 'Note' } };
-  await configure(request, { threadEvents: { source: [...events, note] } });
-  await routeTelemetry(page, [attempt(1, end - T0, 15_500)]);
+  const note = happened('error', {}, { state: 'failed', output: 'Note' });
+  await configure(request, run({ last: [note] }));
   await openTrajectory(page);
 
   const card = page.getByRole('heading', { name: 'Execution overview' }).locator('xpath=../..');
@@ -293,9 +271,7 @@ test.describe('in a 1880x1140 window, with the overview open', () => {
   });
 
   test('Time mode draws each model request as a bar on a clock axis', async ({ page, request }) => {
-    const { events, end } = run();
-    await configure(request, { threadEvents: { source: events } });
-    await routeTelemetry(page, [attempt(1, end - T0, 15_500)]);
+    await configure(request, run());
     await openTrajectory(page);
     await page.getByRole('button', { name: 'Time', exact: true }).click();
 
@@ -312,9 +288,11 @@ test.describe('in a 1880x1140 window, with the overview open', () => {
     page,
     request,
   }) => {
-    const { events } = run({ retry: true });
-    await configure(request, { threadEvents: { source: events } });
-    await routeTelemetry(page, [attempt(1, 70_000, 7_000), attempt(2, 75_000, 8_000)]);
+    const heads = [
+      { duration_ms: 70_000, tool_time_ms: 7_000 },
+      { duration_ms: 75_000, tool_time_ms: 8_000 },
+    ];
+    await configure(request, run({ heads }));
     await openTrajectory(page);
     await page.getByRole('button', { name: 'Time', exact: true }).click();
 

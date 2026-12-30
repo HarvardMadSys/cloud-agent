@@ -4,7 +4,6 @@
 export * from './agents/config';
 export * from './agents/context';
 export * from './agents/commandExecutions';
-export * from './agents/events';
 export * from './agents/fileActivity';
 export * from './agents/goals';
 export * from './agents/integrations';
@@ -15,5 +14,6 @@ export * from './agents/resources';
 export * from './agents/sessions';
 export * from './agents/terminals';
 export * from './agents/threads';
+export * from './agents/trajectory';
 export * from './agents/usage';
 export * from './agents/workspace';

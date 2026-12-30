@@ -2429,6 +2429,58 @@ msgstr "用量页面、Context 和 Admin 中的 token 计数，以及 Admin 中�
 msgid "`GET /v1/agent/jobs/{id}/usage` and the usage in a run's admin detail name the whole input `prompt_tokens`, which was `normalized_input_tokens`. `GET /v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the cache hit ratio and the output rate."
 msgstr "`GET /v1/agent/jobs/{id}/usage` 和 Admin 运行详情中的用量把全部输入命名为 `prompt_tokens`，原来是 `normalized_input_tokens`。`GET /v1/agent/jobs/{id}/thread/stats` 只返回轮次数、token、未缓存的输入、缓存命中率和输出速度。"
 
+#: ../developer/upgrade-notes.md
+msgid "Conversations, commands and Context are read from the trajectories"
+msgstr "对话、命令和 Context 从轨迹读取"
+
+#: ../developer/upgrade-notes.md
+msgid "The web app reads the steps of a conversation, its commands and file activity, and its Context from `agent_records` and `agent_spans`."
+msgstr "Web 应用从 `agent_records` 和 `agent_spans` 读取对话的步骤、命令、文件活动和 Context。"
+
+#: ../developer/upgrade-notes.md
+msgid "`0208_context_totals` adds columns to `agent_attempts`, `agent_spans` and `agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the lock of each table. The control plane being replaced serves on it, and the downgrade drops the columns."
+msgstr "`0208_context_totals` 为 `agent_attempts`、`agent_spans` 和 `agent_attempt_totals` 增加列，不重写任何行。它等待每张表的锁最多五秒。被替换的控制平面可以在该修订上继续提供服务，降级会删除这些列。"
+
+#: ../developer/upgrade-notes.md
+msgid "A worker then makes the logs of all ended turns again, newest first, as in the entry on [their tables](#tables-for-the-trajectories-of-turns). Until it has come to a turn:"
+msgstr "之后，一个后台任务会从最新的开始，重新生成所有已结束轮次的日志，方式与[这些表](#tables-for-the-trajectories-of-turns)一节所述相同。在它处理到某个轮次之前："
+
+#: ../developer/upgrade-notes.md
+msgid "A turn from before `0194_trajectory` shows its prompt and its reply, and no steps, commands or files. One that runs during that update gets them after its end."
+msgstr "早于 `0194_trajectory` 的轮次只显示提示和回复，不显示步骤、命令和文件。在那次更新期间运行的轮次，要在结束之后才有这些内容。"
+
+#: ../developer/upgrade-notes.md
+msgid "Context and Context insights count the sizes that a turn's model reported, and none of its texts."
+msgstr "Context 和“上下文洞察”计入该轮次的模型所报告的大小，不计入它的任何文本。"
+
+#: ../developer/upgrade-notes.md
+msgid "Run details do not list the commands that a turn left running."
+msgstr "运行详情不列出该轮次结束时仍在运行的命令。"
+
+#: ../developer/upgrade-notes.md
+msgid "Load pages again that were open during the update: the reads they make are gone. These are `GET /v1/agent/jobs/{id}/thread/events`, `GET /v1/agent/jobs/{id}/events`, `GET /v1/agent/jobs/{id}/stream` and `POST /v1/agent/jobs/trajectory-telemetry`, and with them `attempt_telemetry` in a turn's row. An API client reads `GET /v1/agent/jobs/{id}/thread/trajectory`, `GET /v1/agent/jobs/{id}/trajectory/stream` and `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web app](web-app.md)). A proxy of your own must pass `/api/v1/agent/jobs/<job>/trajectory/stream` unbuffered ([the edge](operations.md#the-edge-and-request-logs))."
+msgstr "更新期间打开的页面需要重新加载，因为它们使用的读取接口已经移除：`GET /v1/agent/jobs/{id}/thread/events`、`GET /v1/agent/jobs/{id}/events`、`GET /v1/agent/jobs/{id}/stream` 和 `POST /v1/agent/jobs/trajectory-telemetry`，轮次记录中的 `attempt_telemetry` 也一并移除。API 客户端改用 `GET /v1/agent/jobs/{id}/thread/trajectory`、`GET /v1/agent/jobs/{id}/trajectory/stream` 和 `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records`（见 [Web 应用](web-app.md)）。自己部署的代理必须不经缓冲地转发 `/api/v1/agent/jobs/<job>/trajectory/stream`（见 [edge](operations.md#the-edge-and-request-logs)）。"
+
+#: ../developer/upgrade-notes.md
+msgid "`GET /v1/agent/jobs/{id}/thread/context/commands` and `GET /v1/agent/jobs/{id}/thread/files/operations` name a call by `span_id`, its attempt and its number there, which was its call and event ids. The coverage of `GET /v1/agent/jobs/{id}/thread/files` counts calls, which were events. Context, Context insights and commands answer 503 with `read_timed_out` when a read takes longer than ten seconds."
+msgstr "`GET /v1/agent/jobs/{id}/thread/context/commands` 和 `GET /v1/agent/jobs/{id}/thread/files/operations` 用 `span_id` 标识一次调用，即它所属的 attempt 及其中的编号，以前用的是调用 ID 和事件 ID。`GET /v1/agent/jobs/{id}/thread/files` 的覆盖范围统计的是调用数，以前是事件数。读取超过十秒时，Context、“上下文洞察”和命令返回 503，代码为 `read_timed_out`。"
+
+#: ../developer/upgrade-notes.md
+msgid "Some figures of earlier turns change:"
+msgstr "更早轮次的一些数字会变化："
+
+#: ../developer/upgrade-notes.md
+msgid "A background command lasts until its work ended, and one with no recorded end reads **Left running**. A command that was stopped reads **Stopped** and does not count as failed. The commands of agents that speak ACP are listed, and the lines of very long edits are counted."
+msgstr "后台命令的时长算到它的工作结束为止，没有记录结束的命令显示 **Left running**。被停止的命令显示 **Stopped**，不计为失败。使用 ACP 的 agent 的命令也会列出，很长的编辑也会统计行数。"
+
+#: ../developer/upgrade-notes.md
+msgid "A model request is one answer of the agent, so a report that was repeated no longer counts as a second request, and an answer that was cut before its size was told is not counted. A request's own answer is no longer among what it carried. The time of a request goes up to the start of the next one."
+msgstr "一次模型请求对应 agent 的一次回答，所以重复的报告不再算作第二次请求，在报告大小之前就中断的回答也不计入。请求自己的回答不再算在它所携带的内容中。一次请求的时间算到下一次请求开始为止。"
+
+#: ../developer/upgrade-notes.md
+msgid "`agent_attempt_context_profiles` is no longer read or written, and a later revision drops it."
+msgstr "`agent_attempt_context_profiles` 不再读写，以后的修订会删除它。"
+
 #: ../developer/upgrade-notes.md:1121
 msgid "The control plane decides whether a turn is tried again"
 msgstr "由控制平面决定轮次是否再试一次"
@@ -2568,12 +2620,9 @@ msgid ""
 "Older records still open, with less detail:"
 msgstr "Web 应用只读取当前构建所存储的记录形式。较早的记录仍然可以打开，只是细节少一些："
 
-#: ../developer/upgrade-notes.md:1056
-msgid ""
-"**Trajectories.** A Codex event stored without the mark that names its "
-"protocol shows as a raw step, and a Claude progress counter that a run "
-"kept as a diagnostic shows as a step of its own."
-msgstr "**轨迹**。存储时没有标明协议的 Codex 事件显示为原始步骤；运行中作为诊断信息保留下来的 Claude 进度计数器会单独显示为一个步骤。"
+#: ../developer/upgrade-notes.md
+msgid "**Trajectories.** A Codex event stored without the mark that names its protocol, and a Claude progress counter that a run kept as a diagnostic, are in **Raw** in a run's details and are not steps."
+msgstr "**轨迹**。存储时没有标明协议的 Codex 事件，以及运行当作诊断信息保留下来的 Claude 进度计数器，只在运行详情的 **Raw** 中显示，不算步骤。"
 
 #: ../developer/upgrade-notes.md:1059
 msgid ""

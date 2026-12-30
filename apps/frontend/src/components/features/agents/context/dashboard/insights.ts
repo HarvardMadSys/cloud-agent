@@ -38,7 +38,7 @@ export function recentGrowth(points: readonly Sized[]): Growth | null {
 export interface Jump {
   point: ContextPointApi;
   tokens: number;
-  /** The recorded category that grew the most; null when either request kept none. */
+  /** The recorded category that grew the most; null when none did. */
   category: string | null;
 }
 
@@ -63,13 +63,12 @@ function grownMost(
   before: ContextPointApi | null,
   keys: readonly string[],
 ): string | null {
-  const now = point.categories;
-  const then = before?.categories;
-  if (!now || !then) return null;
-  let best: { key: string; by: number } | null = null;
+  if (!before) return null;
+  let most = 0;
+  let grown: string | null = null;
   keys.forEach((key, k) => {
-    const by = (now[k] ?? 0) - (then[k] ?? 0);
-    if (by > 0 && by > (best?.by ?? 0)) best = { key, by };
+    const by = point.categories[k] - before.categories[k];
+    if (by > most) [most, grown] = [by, key];
   });
-  return (best as { key: string } | null)?.key ?? null;
+  return grown;
 }

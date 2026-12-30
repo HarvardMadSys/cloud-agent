@@ -73,8 +73,15 @@ describe('describeConversationTurns', () => {
     2,
     [message(1, 'user', 'Earlier question', 'ajob_0')],
     [
-      { kind: 'message', text: 'Earlier answer', attemptNo: 1, sourceEventId: 4 },
-      { kind: 'tool_use', tool: 'Bash', detail: 'pytest', attemptNo: 1, sourceEventId: 5 },
+      { kind: 'message', text: 'Earlier answer', attemptNo: 1, spanId: '1:4' },
+      {
+        kind: 'tool_use',
+        tool: 'Bash',
+        detail: 'pytest',
+        resultState: 'received',
+        attemptNo: 1,
+        spanId: '1:5',
+      },
     ],
   );
 
@@ -101,8 +108,8 @@ describe('describeConversationTurns', () => {
       ],
       currentAttemptNo: 2,
       events: [
-        { kind: 'message', text: 'first try', attemptNo: 1, sourceEventId: 9 },
-        { kind: 'message', text: 'second try', attemptNo: 2, sourceEventId: 10 },
+        { kind: 'message', text: 'first try', attemptNo: 1, spanId: '1:9' },
+        { kind: 'message', text: 'second try', attemptNo: 2, spanId: '1:10' },
       ],
     });
     const entries = describeConversationTurns(job).map((turn) =>
@@ -130,8 +137,8 @@ describe('describeConversationTurns', () => {
     const job = displayJob({
       state: 'failed',
       events: [
-        { kind: 'message', text: 'first try', attemptNo: 1, sourceEventId: 9 },
-        { kind: 'message', text: 'second try', attemptNo: 2, sourceEventId: 10 },
+        { kind: 'message', text: 'first try', attemptNo: 1, spanId: '1:9' },
+        { kind: 'message', text: 'second try', attemptNo: 2, spanId: '1:10' },
       ],
     });
     expect(
@@ -178,7 +185,7 @@ describe('describeConversationTurns', () => {
       'ajob_0',
       1,
       [message(1, 'user', 'Earlier question', 'ajob_0')],
-      [{ kind: 'message', text: 'still typing', attemptNo: 1, sourceEventId: 8 }],
+      [{ kind: 'message', text: 'still typing', attemptNo: 1, spanId: '1:8' }],
       false,
       'running',
     );
@@ -217,7 +224,7 @@ describe('describeConversationTurns', () => {
         message(1, 'user', 'Old question', 'ajob_0'),
         message(2, 'assistant', 'Old answer', 'ajob_0'),
       ],
-      [{ kind: 'lifecycle', text: 'started', attemptNo: 1, sourceEventId: 3 }],
+      [{ kind: 'lifecycle', text: 'started', attemptNo: 1, spanId: '1:3' }],
     );
     const turn = describeConversationTurns(displayJob({ historyTurns: [copied] }))[0];
     expect(turn.fallbackResponses.map((row) => row.id)).toEqual([2]);
@@ -231,9 +238,9 @@ describe('describeConversationTurns', () => {
       1,
       [message(1, 'user', 'Old question', 'ajob_0'), sentInto],
       [
-        { kind: 'message', text: 'Looking', sourceEventId: 4 },
-        { kind: 'user_message', text: 'also check the docs', sourceEventId: 5 },
-        { kind: 'message', text: 'Checked the docs too', sourceEventId: 6 },
+        { kind: 'message', text: 'Looking', spanId: '1:4' },
+        { kind: 'user_message', text: 'also check the docs', spanId: '1:5' },
+        { kind: 'message', text: 'Checked the docs too', spanId: '1:6' },
       ],
     );
     const inline = describeConversationTurns(displayJob({ historyTurns: [withEvents] }))[0];
@@ -268,7 +275,7 @@ describe('describeConversationTurns', () => {
       kind: 'user_message',
       text: 'also check the docs',
       attemptNo: 1,
-      sourceEventId: 9,
+      spanId: '1:9',
     };
     const stored = {
       historyTurns: [earlier],
@@ -299,7 +306,7 @@ describe('describeConversationTurns', () => {
   it('keeps what a failed run produced, and says it failed', () => {
     const job = displayJob({
       state: 'failed',
-      events: [{ kind: 'message', text: 'partial answer', attemptNo: 1, sourceEventId: 2 }],
+      events: [{ kind: 'message', text: 'partial answer', attemptNo: 1, spanId: '1:2' }],
     });
     const entries = describeConversationTurns(job).map((turn) => toNavigationEntry(turn));
     expect(entries[0].responsePreview).toBe('partial answer');
@@ -312,8 +319,8 @@ describe('describeConversationTurns', () => {
       state: 'failed',
       currentAttemptNo: 2,
       events: [
-        { kind: 'message', text: 'first try', attemptNo: 1, sourceEventId: 9 },
-        { kind: 'message', text: 'second try', attemptNo: 2, sourceEventId: 10 },
+        { kind: 'message', text: 'first try', attemptNo: 1, spanId: '1:9' },
+        { kind: 'message', text: 'second try', attemptNo: 2, spanId: '1:10' },
       ],
     });
     const entries = describeConversationTurns(job, { attemptNo: 1, currentAttemptNo: 2 }).map(
@@ -326,7 +333,7 @@ describe('describeConversationTurns', () => {
   it('does not claim an attempt is old without a current attempt to compare', () => {
     const job = displayJob({
       state: 'failed',
-      events: [{ kind: 'message', text: 'only try', attemptNo: 1, sourceEventId: 9 }],
+      events: [{ kind: 'message', text: 'only try', attemptNo: 1, spanId: '1:9' }],
     });
     const entries = describeConversationTurns(job, { attemptNo: 1 }).map((turn) =>
       toNavigationEntry(turn, { attemptNo: 1 }),
@@ -338,7 +345,7 @@ describe('describeConversationTurns', () => {
     const job = displayJob({
       threadMessages: [message(1, 'user', 'Only question', 'ajob_1')],
       state: 'needs_review',
-      events: [{ kind: 'message', text: 'Only answer', attemptNo: 1, sourceEventId: 2 }],
+      events: [{ kind: 'message', text: 'Only answer', attemptNo: 1, spanId: '1:2' }],
     });
     const turns = describeConversationTurns(job);
     expect(turns).toHaveLength(1);
@@ -356,15 +363,15 @@ describe('describeConversationTurns', () => {
 });
 
 describe('DOM identity', () => {
-  it('names rows by their stored ids, not their position', () => {
+  it('names rows by their messages and spans, not their position', () => {
     expect(messageBlockKey('ajob_1', 12)).toBe('ajob_1:m12');
-    const withId: AgentEvent = { kind: 'message', text: 'a', sourceEventId: 42 };
-    const withoutId: AgentEvent = { kind: 'message', text: 'a' };
-    expect(eventBlockKey('ajob_1', withId, 3)).toBe('ajob_1:e42');
-    expect(eventBlockKey('ajob_1', withId, 4)).toBe('ajob_1:e42');
-    // A row without a stored id falls back to its position, which is the only
+    const withSpan: AgentEvent = { kind: 'message', text: 'a', spanId: '1:42' };
+    const withoutSpan: AgentEvent = { kind: 'message', text: 'a' };
+    expect(eventBlockKey('ajob_1', withSpan, 3)).toBe('ajob_1:e1:42');
+    expect(eventBlockKey('ajob_1', withSpan, 4)).toBe('ajob_1:e1:42');
+    // A row without a span falls back to its position, which is the only
     // identity it has.
-    expect(eventBlockKey('ajob_1', withoutId, 3)).toBe('ajob_1:ei3');
+    expect(eventBlockKey('ajob_1', withoutSpan, 3)).toBe('ajob_1:ei3');
   });
 });
 
@@ -413,7 +420,7 @@ describe('sameNavigationEntries', () => {
           displayJob({
             id: 'ajob_1',
             state: 'done',
-            events: [{ kind: 'message', text: 'the answer', attemptNo: 1, sourceEventId: 3 }],
+            events: [{ kind: 'message', text: 'the answer', attemptNo: 1, spanId: '1:3' }],
           }),
         ),
       ),

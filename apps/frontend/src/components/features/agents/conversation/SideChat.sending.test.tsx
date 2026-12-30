@@ -30,7 +30,6 @@ import {
   forkAgentJob,
   getAgentJob,
   getAgentJobThread,
-  streamAgentJob,
   type AgentJobApi,
 } from '@/lib/api/agents';
 import { getThreadQueue, submitThreadMessage } from '@/lib/api/pendingMessages';
@@ -478,8 +477,7 @@ describe('sending in a side chat', () => {
       );
       return { id, state: 'succeeded', cancel_requested: false };
     });
-    // Its stream has not told the page yet.
-    vi.mocked(streamAgentJob).mockReturnValue(new Promise(() => {}));
+    // Its stream has not told the page yet, and never does.
     render(<SideChat {...props()} />);
     await send();
     fireEvent.click(screen.getByRole('button', { name: 'Stop side chat' }));

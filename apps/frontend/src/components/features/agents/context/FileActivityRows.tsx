@@ -16,7 +16,6 @@ import {
 import { relativeTime } from '@/lib/api/usagePresent';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import {
-  BASIS_LABEL,
   KIND_LABEL,
   KIND_MARK,
   STATUS_LABEL,
@@ -281,9 +280,6 @@ function operationDetail(operation: FileOperationApi, t: Translator): string {
   if (operation.clipped) parts.push(t('files.ops.clipped'));
   if (operation.subagent) parts.push(t('files.ops.subagent'));
   if (operation.superseded) parts.push(t('files.ops.superseded'));
-  if (operation.path === null) {
-    parts.push(`${t('files.ops.unknownScope')} (${t(BASIS_LABEL[operation.path_basis])})`);
-  }
   return parts.join(' · ');
 }
 
@@ -301,7 +297,6 @@ function OperationRow({
   const { t, locale } = useLocale();
   const churn = operationChurn(operation);
   const at = operation.at ? relativeTime(operation.at, nowMs, locale) : t('files.noTime');
-  const step = operation.result_event_id ?? operation.event_id;
   return (
     <li
       className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded px-1 py-0.5 text-[12px] hover:bg-surface-hover"
@@ -344,7 +339,11 @@ function OperationRow({
         <button
           type="button"
           onClick={() =>
-            onOpenPoint({ jobId: operation.job_id, turnNo: operation.turn_no, eventId: step })
+            onOpenPoint({
+              jobId: operation.job_id,
+              turnNo: operation.turn_no,
+              spanId: operation.span_id,
+            })
           }
           className="ui-focus-ring rounded px-1 text-[12px] text-secondary hover:bg-surface-raised hover:text-foreground [@media(pointer:coarse)]:min-h-11"
         >

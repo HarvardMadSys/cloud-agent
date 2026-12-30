@@ -1,6 +1,7 @@
 import { type Locator, type Page, type Route } from '@playwright/test';
-import { ago, box, configure, emitEvents, event, messageBox, noUnknownCalls } from './fixture';
+import { ago, box, configure, emitRecords, messageBox, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { at, attempt, call, happened, opens, tells, text } from './turns';
 
 const REPLY = 'The settings page has a switch for the theme now, and the browser keeps the choice.';
 const COPY = {
@@ -29,15 +30,15 @@ async function hold(page: Page, matches: (url: URL) => boolean, answer: (route: 
   return release;
 }
 
-const holdEvents = (page: Page) =>
+const holdSteps = (page: Page) =>
   hold(
     page,
-    (url) => url.pathname.endsWith('/thread/events'),
+    (url) => url.pathname.endsWith('/thread/trajectory'),
     (route) => route.fallback(),
   );
 
 /** The row of the turn's one call. */
-const call = (page: Page) => page.getByRole('button', { name: /\bls\b/ });
+const callRow = (page: Page) => page.getByRole('button', { name: /\bls\b/ });
 
 const footerOf = (page: Page) => page.locator('[data-block-key="source:footer"]');
 
@@ -90,26 +91,25 @@ for (const locale of ['en', 'zh-CN'] as const) {
         jobs: {
           source: { current_attempt_id: 1, started_at: ago(120), finished_at: ago(19) },
         },
-        threadEvents: {
-          source: [
-            event(1, 'lifecycle', { phase: 'turn_started' }, 110),
-            event(2, 'tool_use', { id: 'a', name: 'commandExecution', input: 'ls' }, 100),
-            event(3, 'tool_result', { tool_use_id: 'a', content: 'done' }, 99),
-            event(4, 'message', { text: REPLY }, 20),
-          ],
-        },
+        attempts: [
+          attempt([
+            happened('turn_started', {}, at(110)),
+            call('commandExecution', 'ls', 'done', at(100, 1)),
+            text(REPLY, at(20)),
+          ]),
+        ],
       };
 
-      test('a settled turn’s footer keeps its place when its events come', async ({
+      test('a settled turn’s footer keeps its place when its steps come', async ({
         page,
         request,
       }) => {
         await configure(request, settled);
-        const release = await holdEvents(page);
+        const release = await holdSteps(page);
         await openSettled(page);
         const before = await underReply(page);
         release();
-        await expect(call(page)).toBeVisible();
+        await expect(callRow(page)).toBeVisible();
         expect(Math.abs((await underReply(page)) - before)).toBeLessThan(1);
       });
 
@@ -121,7 +121,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
           jobs: {
             source: { state: 'running', conversation_state: 'running', current_attempt_id: 1 },
           },
-          threadEvents: { source: [] },
+          attempts: [attempt()],
         });
         await page.goto('/source');
         const footer = footerOf(page);
@@ -135,13 +135,11 @@ for (const locale of ['en', 'zh-CN'] as const) {
             return { height: Math.round(row.height), x: Math.round(x), y: Math.round(y - row.y) };
           });
         const before = await place();
-        await emitEvents(request, [event(1, 'message', { text: 'Looking around.' })]);
+        await emitRecords(request, [tells(1, text('Looking around.'))]);
         await expect(page.getByText('Looking around.')).toBeVisible();
         expect(await place()).toEqual(before);
-        await emitEvents(request, [
-          event(2, 'tool_use', { id: 'a', name: 'commandExecution', input: 'ls' }),
-        ]);
-        await expect(call(page)).toBeVisible();
+        await emitRecords(request, [opens(2, call('commandExecution', 'ls', null))]);
+        await expect(callRow(page)).toBeVisible();
         expect(await place()).toEqual(before);
       });
 
@@ -154,7 +152,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
           jobs: { source: { ...settled.jobs.source, resident_state: 'stopped' } },
         });
         await openSettled(page);
-        await expect(call(page)).toBeVisible();
+        await expect(callRow(page)).toBeVisible();
         const frame = messageBox(page);
         const input = frame.locator('textarea');
         await expect(input).toHaveAccessibleDescription(new RegExp(copy.asleep));

@@ -2,7 +2,6 @@
 
 import type { Translator } from '@/lib/i18n/translate';
 import { asRecord } from '@/lib/record';
-import { EMPTY_TOOL_OUTPUT } from '../../adapt/events';
 import { parseJsonText } from '../../trajectory/payload';
 import { withoutErrorTag } from '../../trajectory/taskStepText';
 import type { ToolUseEvent } from '../../types';
@@ -74,7 +73,6 @@ function withoutBlocks(text: string, cut: boolean): string | undefined {
 export function callOutput(event: ToolUseEvent): CallOutput | null {
   if (!event.output || isStopNotice(event.resultState, event.outputIsError)) return null;
   const recorded = event.output.join('\n');
-  if (recorded === EMPTY_TOOL_OUTPUT) return null;
   const cut = event.outputTruncated === true || hostCut(recorded);
   const inner = withoutBlocks(recorded.replace(PLATFORM_NOTICE, ''), cut);
   const readable = inner !== undefined && !STORED_OUTPUT.test(inner);

@@ -46,7 +46,7 @@ describe('sandboxStart', () => {
   it.each<AgentEvent>([
     { kind: 'thinking', text: 'Reading the task', attemptNo: 1 },
     { kind: 'message', text: 'Starting with the tests.', attemptNo: 1 },
-    { kind: 'tool_use', tool: 'Bash', detail: 'pytest -q', attemptNo: 1 },
+    { kind: 'tool_use', tool: 'Bash', detail: 'pytest -q', resultState: 'waiting', attemptNo: 1 },
   ])('names nothing once the agent has begun: $kind', (event) => {
     expect(sandboxStart(job([started(), event]))).toBeUndefined();
   });

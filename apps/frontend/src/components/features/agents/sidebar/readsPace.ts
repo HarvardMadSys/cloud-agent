@@ -17,7 +17,7 @@ export const LIMITED_REQUESTS = 24;
 export const LIMITED_FOR_MS = 24 * 60 * 60_000;
 /** How long nothing is read ahead after a refusal. */
 export const REFUSED_REST_MS = 60_000;
-/** The reads a task needs at least: its turn, its conversation and a page of its events. */
+/** The reads a task needs at least: its turn, its conversation and a page of its trajectory. */
 export const READS_PER_TASK = 3;
 /** The least a wait lasts, while the reads under way are not on record yet. */
 const SHORTEST_REST_MS = 250;

@@ -12,7 +12,7 @@ import { ShowKeysButton, StepFilterChips } from './TrajectoryFilters';
 import type { StepFilter } from './trajectoryNavigation';
 
 const BUTTON =
-  'ui-focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12px] text-muted ui-press hover:bg-surface-hover hover:text-foreground';
+  'ui-focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12px] text-muted ui-press ready:hover:bg-surface-hover ready:hover:text-foreground';
 
 export function TrajectoryToolbar({
   searchRef,
@@ -30,6 +30,7 @@ export function TrajectoryToolbar({
   subagentFilter,
   onSubagentFilterChange,
   onDownload,
+  downloading,
   onShowKeys,
 }: {
   /** The search field, which `/` focuses. */
@@ -51,6 +52,7 @@ export function TrajectoryToolbar({
   subagentFilter: string;
   onSubagentFilterChange?: (value: string) => void;
   onDownload: () => void;
+  downloading: boolean;
   onShowKeys: () => void;
 }) {
   const t = useT();
@@ -90,11 +92,14 @@ export function TrajectoryToolbar({
         <button
           type="button"
           onClick={onDownload}
+          aria-disabled={downloading || undefined}
           title={t('trajectory.downloadLogTitle')}
-          className={BUTTON}
+          className={`${BUTTON} ui-button-held`}
         >
           <DownloadIcon size={14} />
-          <span className="trajectory-toolbar-word">{t('taskActions.downloadLog')}</span>
+          <span className="trajectory-toolbar-word">
+            {t(downloading ? 'taskActions.downloadingLog' : 'taskActions.downloadLog')}
+          </span>
         </button>
         <ShowKeysButton singleKeys={singleKeys} onShowKeys={onShowKeys} />
       </div>

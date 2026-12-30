@@ -26,6 +26,8 @@ from cloud_agent_shared.trajectory.spans import fold
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
+    from cloud_agent_shared.trajectory.spans import Span
+
 #: A minute in which test runs start and finish.
 START = datetime(2026, 9, 9, 10, tzinfo=UTC)
 END = START + timedelta(minutes=1)
@@ -41,15 +43,20 @@ class _Event(Protocol):
     def payload(self) -> Mapping[str, Any]: ...
 
 
+def reported_spans(runtime: str, events: Iterable[_Event]) -> dict[int, Span]:
+    """The spans of an attempt whose agent sent ``events``."""
+    reader = EventReader(runtime)
+    for event in events:
+        reader.read(ReportedEvent(event.event_type, dict(event.payload)))
+    return fold(enumerate(reader.records, start=1))
+
+
 def reported_tokens(runtime: str, events: Iterable[_Event]) -> TokenCounts:
     """The tokens of an attempt whose agent sent ``events``, as the database sums them.
 
     ``tests/integration/storage/test_reported_usage.py`` holds the two to each other.
     """
-    reader = EventReader(runtime)
-    for event in events:
-        reader.read(ReportedEvent(event.event_type, dict(event.payload)))
-    spans = fold(enumerate(reader.records, start=1))
+    spans = reported_spans(runtime, events)
     covered = spans[ATTEMPT].facts.get("counted_through", 0)
     counted = [
         {name: span.facts[name] for name in TOKEN_COUNTS if name in span.facts}
@@ -60,6 +67,21 @@ def reported_tokens(runtime: str, events: Iterable[_Event]) -> TokenCounts:
     if tokens.output_tokens == 0 and any(span.kind == "text" for span in spans.values()):
         tokens.output_tokens = None
     return tokens
+
+
+def reported_requests(
+    runtime: str, events: Iterable[_Event], *, of_subagents: bool = False
+) -> list[int | None]:
+    """The sizes of the model requests that ``events`` tell of, as the Context view lists them.
+
+    ``tests/integration/storage/test_conversation_contexts.py`` says which answers are requests.
+    """
+    return [
+        span.facts.get("prompt_tokens")
+        for span in reported_spans(runtime, events).values()
+        if span.kind == "answer" and (span.agent is not None) is of_subagents
+        if "prompt_tokens" in span.facts or span.state == "done"
+    ]
 
 
 def reported_run(**tokens: int) -> AdminUsageAggregate:

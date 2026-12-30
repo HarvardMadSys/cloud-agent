@@ -1,22 +1,19 @@
 'use client';
 
-// What one native message produced. Turn totals are deliberately absent: a per-turn number placed
-// on one step reads as this step's cost.
+// What one answer of the model produced. Turn totals are deliberately absent: a per-turn number
+// placed on one step reads as this step's cost.
 
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useT } from '@/components/providers';
-import { About } from '@/components/ui/About';
 import { Markdown } from '@/components/ui/Markdown';
 import { Fact, Facts } from '@/components/ui/Facts';
 
 import {
   DetailSection,
   EmptyNote,
+  RawStep,
   STATUS_LABEL,
-  StoredRecord,
   TabPanel,
-  TruncationNote,
-  CopyTextButton,
   recordedCount,
 } from './StepDetailParts';
 import type { TrajectoryStep } from './trajectorySteps';
@@ -84,6 +81,7 @@ export function AssistantStepDetails({
   const blocks = step.blocks ?? [];
   const usage = step.usage;
   const hasContent = blocks.some((block) => block.text.trim().length > 0);
+  const texts = blocks.filter((block) => block.type === 'text');
   const thinkingBlocks = blocks.filter((block) => block.type === 'thinking').length;
 
   if (tab === 'preview') {
@@ -122,32 +120,7 @@ export function AssistantStepDetails({
   if (tab === 'raw') {
     return (
       <TabPanel idPrefix={idPrefix} tab="raw">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-secondary">
-            {t(
-              step.sourceEvents.length === 1
-                ? 'stepDetails.composedOf.one'
-                : 'stepDetails.composedOf.other',
-              { count: step.sourceEvents.length },
-            )}{' '}
-            <About name={t('stepDetails.records')}>{t('stepDetails.rawNote')}</About>
-          </p>
-          <CopyTextButton
-            text={step.sourceEvents.map((event) => JSON.stringify(event)).join('\n')}
-            what={t('stepDetails.records')}
-            label={t('stepDetails.copyAll')}
-          />
-        </div>
-        <TruncationNote payload={step.sourceEvents[0]?.payload ?? {}} />
-        <div className="space-y-1.5">
-          {step.sourceEvents.map((event) => (
-            <StoredRecord
-              key={event.id}
-              title={`#${event.id} · ${event.event_type} · seq ${event.seq} · attempt ${event.attempt_id}`}
-              event={event}
-            />
-          ))}
-        </div>
+        <RawStep step={step} />
       </TabPanel>
     );
   }
@@ -156,8 +129,8 @@ export function AssistantStepDetails({
     <TabPanel idPrefix={idPrefix} tab="summary">
       <Facts look="small">
         <Fact label={t('stepDetails.source')}>
-          {step.nativeMessageId || step.nativeItemId ? (
-            <span className="font-mono">{step.nativeMessageId ?? step.nativeItemId}</span>
+          {step.messageId ? (
+            <span className="font-mono">{step.messageId}</span>
           ) : (
             <span className="text-muted">{t('stepDetails.notRecorded')}</span>
           )}
@@ -176,20 +149,17 @@ export function AssistantStepDetails({
             {recordedCount(usage.reasoningTokens, t)}
           </Fact>
         ) : null}
-        {usage?.contentTokens != null ? (
-          <Fact label={t('stepDetails.contentTokens')}>
-            {recordedCount(usage.contentTokens, t)}
-          </Fact>
-        ) : null}
         <Fact label={t('stepDetails.usageSource')}>{t('stepDetails.runtimeReport')}</Fact>
       </Facts>
 
       <DetailSection title={t('stepDetails.preview')} onOpen={() => onSelectTab('preview')}>
-        {hasContent ? (
-          <div className="max-h-40 overflow-hidden text-[12px] leading-relaxed text-secondary">
-            <Markdown text={blocks.find((block) => block.type === 'text')?.text ?? ''} />
+        {texts.length > 0 ? (
+          <div className="max-h-40 space-y-2 overflow-hidden text-[12px] leading-relaxed text-secondary">
+            {texts.map(({ text }, index) => (
+              <Markdown key={index} text={text} />
+            ))}
           </div>
-        ) : !tools.length ? (
+        ) : !hasContent && !tools.length ? (
           <EmptyNote>{t('stepDetails.noContent')}</EmptyNote>
         ) : null}
         {thinkingBlocks > 0 ? (

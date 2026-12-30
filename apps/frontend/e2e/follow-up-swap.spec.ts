@@ -5,6 +5,7 @@ import {
   ago,
   configure,
   emit,
+  emitRecords,
   noUnknownCalls,
   pill,
   release,
@@ -13,6 +14,7 @@ import {
   view,
 } from './fixture';
 import { expect, test } from './network-change';
+import { attempt, call, ends, grows, happened, opens, tells, text, type Part } from './turns';
 
 const PROMPT = 'Add a test for the parser';
 const CLOSING = 'Closing words';
@@ -38,60 +40,47 @@ const CLAIMED_BEFORE = 20;
 const claimed = (turn_no: number) => at(turn_no * 100 + 1 - CLAIMED_BEFORE);
 /** From the claim to the workspace being ready, a second after that record. */
 const SETUP = `Sandbox ready${CLAIMED_BEFORE + 1}s`;
-const SETUP_ROW = '[data-block-key="source:e101"]';
+const SETUP_ROW = '[data-block-key="source:e1:1"]';
 
-interface StoredEvent {
-  id: number;
-  job_id: string;
-  turn_no: number;
-  event_type: string;
-  payload: Record<string, unknown>;
-  created_at: string;
-}
-
-function turnEvents(job_id: string, turn_no: number): StoredEvent[] {
-  let id = turn_no * 100;
-  const event = (event_type: string, payload: Record<string, unknown>) => {
-    id += 1;
-    const created_at = at(id);
-    return { id, seq: id, attempt_id: turn_no, job_id, turn_no, event_type, payload, created_at };
+/** A finished turn, with a second between any two things in it. */
+function finishedTurn(job_id: string, turn_no: number) {
+  let seconds = turn_no * 100;
+  const next = (length: number | null = null) => {
+    seconds += 1;
+    return { started_at: at(seconds), duration_ms: length };
   };
-  const start = ['started', 'workspace_ready', 'turn_started'].map((phase) =>
-    event('lifecycle', { phase }),
-  );
-  const steps = [1, 2, 3].flatMap((step) => {
-    const call = `call-${turn_no}-${step}`;
-    return [
-      event('message', { text: `I will look at part ${step}.`, usage_id: call }),
-      event('tool_use', {
-        id: call,
-        name: 'commandExecution',
-        input: `ls part${step}`,
-        usage_id: call,
-      }),
-      event('tool_result', { tool_use_id: call, content: 'done' }),
-    ];
-  });
-  return [...start, ...steps, event('message', { text: ANSWER })];
+  const spans = [
+    happened('started', {}, next()),
+    // It was ready a second after that record.
+    happened('workspace_preparing', {}, next(0)),
+    happened('turn_started', {}, next()),
+    ...[1, 2, 3].flatMap((step) => [
+      text(`I will look at part ${step}.`, next()),
+      call('commandExecution', `ls part${step}`, 'done', next(1000)),
+    ]),
+    text(ANSWER, next()),
+  ];
+  const started_at = claimed(turn_no);
+  return attempt(spans, { attempt_id: turn_no, job_id, turn_no, started_at });
 }
 
-/** The durable copies of the replies in `events`, cut as the server cuts them. */
-function storedReplies(events: StoredEvent[]) {
-  return events
-    .filter((event) => event.event_type === 'message')
-    .map(({ id, job_id, turn_no, payload, created_at }) => {
-      const text = String(payload.text);
-      const cut = text.length > PREVIEW_CHARS;
+/** The durable copies of a turn's replies, cut as the server cuts them. */
+function storedReplies({ attempt_id, job_id, turn_no, spans }: ReturnType<typeof finishedTurn>) {
+  return spans
+    .filter(({ kind }) => kind === 'text')
+    .map(({ no, output, started_at }) => {
+      const words = String(output);
+      const cut = words.length > PREVIEW_CHARS;
       return {
-        id: 1000 + id,
+        id: 1000 * attempt_id + no,
         role: 'assistant',
-        content: text.slice(0, PREVIEW_CHARS),
-        content_length: text.length,
+        content: words.slice(0, PREVIEW_CHARS),
+        content_length: words.length,
         content_truncated: cut,
         next_offset: cut ? PREVIEW_CHARS : null,
         job_id,
         turn_no,
-        created_at,
+        created_at: started_at,
         mid_turn: false,
       };
     });
@@ -118,51 +107,24 @@ async function gate(page: Page, matches: RegExp) {
 /** What a finished turn's own row says of its run. The conversation's rows leave out the start. */
 const run = (turn_no: number) => ({ current_attempt_id: turn_no, started_at: claimed(turn_no) });
 
-/** Answers the read that says when every turn's run was claimed, from `claims`, by job. */
-async function answerTimings(page: Page, claims: Record<string, string>) {
-  await page.route('**/api/v1/agent/jobs/trajectory-telemetry', async (route) => {
-    const { job_ids } = route.request().postDataJSON() as { job_ids: string[] };
-    const jobs = job_ids.map((job_id) => {
-      const attempt = {
-        attempt_id: job_id === 'source' ? 1 : 2,
-        attempt_no: 1,
-        status: 'finished',
-        continuity_mode: null,
-        context_status: null,
-        started_at: claims[job_id],
-        duration_ms: 60_000,
-        tool_time_ms: 0,
-        tool_timing_exact: true,
-      };
-      return { job_id, attempts: [attempt] };
-    });
-    await route.fulfill({ json: { jobs } });
-  });
-}
-
 /** A conversation of `turns` finished turns, each with a long answer, and the turn after them. */
 async function conversation(page: Page, request: APIRequestContext, turns: number) {
-  const events = turnEvents('source', 1);
-  const claims: Record<string, string> = { source: claimed(1), 'followup-1': claimed(2) };
-  await answerTimings(page, claims);
+  const attempts = [finishedTurn('source', 1)];
   await configure(request, { jobs: { source: { repo: null, ...run(1) } } });
   if (turns === 2) {
     await request.post('/api/v1/agent/threads/thread-source/messages', {
       data: { prompt: 'Look at the writer too' },
       headers: { 'Idempotency-Key': 'second-turn' },
     });
-    events.push(...turnEvents('followup-1', 2));
+    attempts.push(finishedTurn('followup-1', 2));
     await configure(request, {
       jobs: { 'followup-1': { state: 'succeeded', conversation_state: 'idle', ...run(2) } },
     });
   }
   const shown = turns === 2 ? 'followup-1' : 'source';
   const next = `followup-${turns}`;
-  await configure(request, {
-    changesLive: true,
-    threadEvents: { [shown]: events, [next]: events },
-  });
-  const replies = storedReplies(events);
+  await configure(request, { changesLive: true, attempts });
+  const replies = attempts.flatMap(storedReplies);
   await page.route(/\/thread(\?|$)/, async (route) => {
     const response = await route.fetch();
     const thread = await response.json();
@@ -175,7 +137,7 @@ async function conversation(page: Page, request: APIRequestContext, turns: numbe
     const json = { ...thread, jobs, messages, current_job_id: jobs.at(-1).id };
     await route.fulfill({ response, json });
   });
-  return { shown, next, claims };
+  return { shown, next };
 }
 
 interface Frame {
@@ -288,7 +250,7 @@ for (const [turns, turn, level] of [
     const { shown, next } = await conversation(page, request, turns);
     const row = await gate(page, new RegExp(`/jobs/${next}(\\?|$)`));
     const thread = await gate(page, new RegExp(`/jobs/${next}/thread(\\?|$)`));
-    const events = await gate(page, new RegExp(`/jobs/${next}/thread/events`));
+    const steps = await gate(page, new RegExp(`/jobs/${next}/thread/trajectory`));
 
     await page.goto(`/${shown}`);
     const finished = view(page).getByRole('region', { name: `Run ${turns}`, exact: true });
@@ -345,12 +307,12 @@ for (const [turns, turn, level] of [
     await drawn(page);
 
     thread.open();
-    await events.asked;
+    await steps.asked;
     await expect(view(page).locator(`[data-turn-key="${next}"]`)).toBeVisible();
     await drawn(page);
 
-    const stream = page.waitForRequest(new RegExp(`/jobs/${next}/stream`));
-    events.open();
+    const stream = page.waitForRequest(new RegExp(`/jobs/${next}/trajectory/stream`));
+    steps.open();
     await stream;
     await drawn(page);
     await expect(sent).toHaveCount(1);
@@ -414,7 +376,7 @@ test('the turn a follow-up starts shows its setup clock and a command’s output
   request,
 }) => {
   await page.addInitScript(([key, level]) => localStorage.setItem(key, level), STANDARD_ACTIVITY);
-  const { claims } = await conversation(page, request, 1);
+  await conversation(page, request, 1);
   await page.goto('/source');
   await expect(view(page).locator(SETUP_ROW)).toHaveText(SETUP);
   const box = page.getByRole('textbox', { name: 'Add a follow-up' });
@@ -423,55 +385,48 @@ test('the turn a follow-up starts shows its setup clock and a command’s output
   await expect(view(page).locator('[data-turn-key="followup-1"]')).toBeVisible();
 
   const started_at = ago(30);
-  claims['followup-1'] = started_at;
-  let id = 200;
-  const send = async (event_type: string, payload: Record<string, unknown>) => {
-    id += 1;
-    const event = { id, seq: id, attempt_id: 2, job_id: 'followup-1', turn_no: 2 };
-    const events = [{ ...event, event_type, payload, created_at: ago(0) }];
-    await emit(request, { job: 'followup-1', events });
-  };
-  const turn = view(page).getByRole('region', { name: 'Run 2', exact: true });
-  const status = turn.getByRole('status', { name: 'Agent status' });
+  const run = view(page).getByRole('region', { name: 'Run 2', exact: true });
+  const status = run.getByRole('status', { name: 'Agent status' });
   const running = { state: 'running', conversation_state: 'running', revision: 2 };
   await configure(request, {
     jobs: { 'followup-1': { ...running, started_at, current_attempt_id: 2 } },
+    attempts: [attempt([], { attempt_id: 2, job_id: 'followup-1', turn_no: 2, started_at })],
   });
   const data = { id: 'followup-1', thread_id: 'thread-source', published_pr_url: null, ...running };
   await emit(request, { job: 'followup-1', changes: [{ event: 'job', data }] });
   await expect(status).toHaveText('Setting up sandbox…');
 
-  const timer = turn.getByRole('timer', { name: 'Elapsed activity time' });
+  const timer = run.getByRole('timer', { name: 'Elapsed activity time' });
   expect(Number.parseInt(await timer.innerText(), 10)).toBeGreaterThanOrEqual(30);
-  await send('lifecycle', { phase: 'started' });
-  await send('lifecycle', { phase: 'workspace_ready' });
-  await send('lifecycle', { phase: 'turn_started' });
-  await send('tool_use', { id: 'call', name: 'commandExecution', input: 'make' });
+  const send = (part: Part, no: number) => emitRecords(request, [tells(no, part)], 'followup-1');
+  await send(happened('started'), 1);
+  await send(happened('workspace_preparing'), 2);
+  await send(happened('turn_started'), 3);
+  const command = call('commandExecution', 'make', null);
+  await emitRecords(request, [opens(4, command)], 'followup-1');
   await expect(status).toHaveText('Running make');
   const height = () => view(page).evaluate((region) => region.scrollHeight);
   const before = await height();
-  const params = { itemId: 'call', delta: 'step 1\nstep 2\n' };
-  const notification = { method: 'item/commandExecution/outputDelta', params };
-  await send('raw', { protocol: 'codex-app-server', notification });
-  const output = turn.locator('[data-step-result] [aria-hidden]');
+  await emitRecords(request, [grows(4, 'step 1\nstep 2\n')], 'followup-1');
+  const output = run.locator('[data-step-result] [aria-hidden]');
   await expect(output).toHaveText('step 2');
   expect(await height()).toBe(before);
 
   // It ends, and the next message makes it a stored turn.
-  await send('tool_result', { tool_use_id: 'call', content: 'step 2', exit_code: 0 });
-  await send('message', { text: 'It is built.' });
+  const ended = ends(4, { output: 'step 2', facts: { exit_code: 0 } });
+  await emitRecords(request, [ended], 'followup-1');
+  await send(text('It is built.'), 5);
   await configure(request, {
     jobs: { 'followup-1': { state: 'succeeded', conversation_state: 'idle', revision: 3 } },
   });
-  await send('job_finished', { state: 'succeeded', published_pr_url: null });
   await expect(pill(page)).toContainText('Done');
   await box.fill('And run it');
   await box.press('Enter');
   await expect(view(page).locator('[data-turn-key="followup-2"]')).toBeVisible();
-  await expect(turn.getByText('It is built.')).toHaveCount(1);
+  await expect(run.getByText('It is built.')).toHaveCount(1);
   // Its command's row holds the result now, and nothing a running call shows.
-  await expect(turn.getByRole('button', { name: /^Run make\b/ })).toHaveCount(1);
+  await expect(run.getByRole('button', { name: /^Run make\b/ })).toHaveCount(1);
   await expect(output).toHaveCount(0);
-  await expect(turn.getByRole('timer')).toHaveCount(0);
+  await expect(run.getByRole('timer')).toHaveCount(0);
   await expect(view(page).locator(SETUP_ROW)).toHaveText(SETUP);
 });

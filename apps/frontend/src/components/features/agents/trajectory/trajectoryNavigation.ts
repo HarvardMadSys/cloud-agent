@@ -3,8 +3,8 @@
 // since display numbers move when history backfills.
 
 import type { Translator } from '@/lib/i18n/translate';
-import type { TrajectoryLane } from './trajectory';
-import type { TrajectoryStep } from './trajectorySteps';
+import { spanIdOf } from '../adapt/turnRows';
+import type { TrajectoryLane, TrajectoryStep } from './trajectorySteps';
 
 /** What a filter chip keeps: failed steps, or the steps of one of the overview's lanes. */
 export type StepFilter = 'errors' | TrajectoryLane;
@@ -55,6 +55,13 @@ export function filterCounts(steps: TrajectoryStep[]): Record<StepFilter, number
     for (const filter of STEP_FILTERS) if (matchesFilter(step, filter)) counts[filter] += 1;
   }
   return counts;
+}
+
+/** The step a span has of its own, or else the one that holds it. */
+export function stepOfSpan(steps: TrajectoryStep[], spanId: string): TrajectoryStep | undefined {
+  const holds = ({ attemptId, spans }: TrajectoryStep) =>
+    spans.some(({ no }) => spanIdOf({ attempt_id: attemptId }, no) === spanId);
+  return steps.find(({ key }) => key === spanId) ?? steps.find(holds);
 }
 
 /** What the list says when it shows no step. */
@@ -130,20 +137,13 @@ export function adjacentRun(
     : others.findLast((step) => (place.get(step.key) ?? -1) < from);
 }
 
-/**
- * A step's key without its turn's job id, which the run number in the address already names:
- * `tool:<job>:1:toolu_x` reads `tool:1:toolu_x`.
- */
-function localId({ key, jobId }: Pick<TrajectoryStep, 'key' | 'jobId'>): string {
-  const at = jobId ? key.indexOf(`:${jobId}`) : -1;
-  const end = at + jobId.length + 1;
-  if (at < 0 || (end < key.length && key[end] !== ':')) return key;
-  return key.slice(0, at) + key.slice(end);
-}
+/** A step's key. A prompt's holds its turn's job id, which the run in the address stands for. */
+const localId = ({ key, jobId }: Pick<TrajectoryStep, 'key' | 'jobId'>) =>
+  key === `user:${jobId}` ? 'user' : key;
 
-/** The fragment that names a step: `run-2/step-tool:1:toolu_x`, without the `#`. */
+/** The fragment that names a step: `run-2/step-12:3`, without the `#`. */
 export function stepAnchor(step: Pick<TrajectoryStep, 'key' | 'jobId' | 'turnNo'>): string {
-  return `run-${step.turnNo}/step-${encodeURIComponent(localId(step)).replace(/%3A/gi, ':')}`;
+  return `run-${step.turnNo}/step-${localId(step)}`;
 }
 
 const ANCHOR = /^#?run-(\d+)\/step-(.+)$/;
@@ -155,14 +155,8 @@ export function isStepAnchor(hash: string): boolean {
 export function stepFromAnchor(steps: TrajectoryStep[], hash: string): TrajectoryStep | undefined {
   const match = ANCHOR.exec(hash);
   if (!match) return undefined;
-  let id: string;
-  try {
-    id = decodeURIComponent(match[2]);
-  } catch {
-    return undefined;
-  }
-  const turnNo = Number(match[1]);
-  return steps.find((step) => step.turnNo === turnNo && localId(step) === id);
+  const [, turnNo, id] = match;
+  return steps.find((step) => step.turnNo === Number(turnNo) && localId(step) === id);
 }
 
 export function stepLink(step: Pick<TrajectoryStep, 'key' | 'jobId' | 'turnNo'>): string {
@@ -170,11 +164,8 @@ export function stepLink(step: Pick<TrajectoryStep, 'key' | 'jobId' | 'turnNo'>)
   return `${origin}${pathname}${search}#${stepAnchor(step)}`;
 }
 
-/**
- * The step's stored records, one JSON object per line. A prompt recorded on the run has no record,
- * so its text is copied.
- */
+/** What the step is made of, one JSON object per line. A turn's prompt is its text. */
 export function stepCopyText(step: TrajectoryStep): string {
-  if (step.sourceEvents.length === 0) return step.inputText ?? step.detail;
-  return step.sourceEvents.map((event) => JSON.stringify(event)).join('\n');
+  if (step.spans.length === 0) return step.inputText ?? step.detail;
+  return step.spans.map((span) => JSON.stringify(span)).join('\n');
 }

@@ -146,6 +146,8 @@ class RuntimeDefinition:
     context_events: Mapping[ContextEventKind, tuple[ContextEventSupport, str | None]] = field(
         default_factory=dict, hash=False
     )
+    #: What its record of a compaction is, which the web app words (``contextEventsPresent.ts``).
+    compaction_source: str = "cli_compact_boundary"
     #: Whether its context can be read without adding to the conversation. Its session on the
     #: host must then send the report (``cloud_agent_host.runtimes.context_snapshot``).
     context_snapshot: bool = False
@@ -239,6 +241,7 @@ CODEX = RuntimeDefinition(
         "model_switch": ("reported", "turn_settings"),
         "mode": ("not_reported", "platform_fixed_mode"),
     },
+    compaction_source="codex_context_compaction",
     input_counts="inclusive",
     env_prefix="CODEX_",
 )
@@ -293,6 +296,7 @@ OPENCODE = RuntimeDefinition(
         "model_switch": ("reported", "turn_settings"),
         "mode": ("not_reported", "platform_fixed_mode"),
     },
+    compaction_source="opencode_session_compacted",
     context_snapshot=True,
     input_counts="disjoint",
     fork_counts_history=True,
@@ -315,6 +319,7 @@ KILO = RuntimeDefinition(
         # 7.4.17 prunes before a request whose payload is too large; its end-of-turn prune is off.
         "prune": ("partly_reported", "kilo_payload_limit_only"),
     },
+    compaction_source="opencode_session_compacted",
     context_snapshot=True,
     input_counts="disjoint",
     fork_counts_history=True,
