@@ -9,10 +9,17 @@ from cloud_agent.application.compute_creation_progress import CREATION_PATIENCE_
 from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
     CREDENTIAL_REJECTED_REASON,
+    NOT_SET_UP_HERE_REASON,
     OBSERVATION_FRESH_SECONDS,
+    acquisition_absence_confirmable,
+    autoscaling_acquire_can_cancel,
+    autoscaling_operation_is_terminal,
+    autoscaling_retirement_needs_settlement,
     observation_error_blocks,
+    public_operation,
     rejected_recheck_seconds,
     rotation_needs_source,
+    rotation_outlived_source,
     rotation_stuck,
 )
 from cloud_agent.domain.compute_values import RenewalPolicy
@@ -65,6 +72,53 @@ def _extendable_from(row: dict[str, Any], caps: ProviderCapabilities | None) -> 
     if caps is None or caps.extends_within_seconds is None or not isinstance(expires, datetime):
         return {}
     return {"extendable_from": expires - timedelta(seconds=caps.extends_within_seconds)}
+
+
+def operation_projection(row: dict[str, Any], allocation: dict[str, Any] | None) -> dict[str, Any]:
+    """Check the irreversible boundary before advertising cancellation."""
+    result = public_operation(
+        row, release_committed=bool(allocation and allocation.get("release_committed_at"))
+    )
+    if (
+        row["kind"] == "acquire"
+        and row["state"] == "unknown"
+        and allocation
+        and not allocation.get("external_id")
+        and not row.get("result", {}).get("resource_ref")
+    ):
+        result["allowed_actions"].append("resolve")
+    if acquisition_absence_confirmable(row, allocation):
+        result["allowed_actions"].append("confirm_absent")
+    if autoscaling_operation_is_terminal(row, allocation):
+        result["allowed_actions"] = [
+            action for action in result["allowed_actions"] if action not in {"retry", "cancel"}
+        ]
+    elif autoscaling_retirement_needs_settlement(row, allocation):
+        result["allowed_actions"] = [
+            action for action in result["allowed_actions"] if action != "cancel"
+        ]
+    if autoscaling_acquire_can_cancel(row, allocation):
+        result["allowed_actions"].append("cancel")
+    if (
+        allocation
+        and allocation.get("release_committed_at")
+        and row["kind"] not in {"retire", "inspect", "discard"}
+    ):
+        # The dispatcher claims no ordinary mutation after release.
+        result["allowed_actions"] = ["cancel"] if rotation_outlived_source(row, allocation) else []
+    return result
+
+
+def _creation_view(row: dict[str, Any], *, terminal: bool) -> dict[str, Any] | None:
+    """How the server's creation stands, until it has succeeded or the server has ended."""
+    creation: dict[str, Any] | None = row.get("creation")
+    if creation is None or terminal or creation["state"] == "succeeded":
+        return None
+    shown = operation_projection(creation, row)
+    return {
+        **{key: shown[key] for key in ("id", "kind", "state", "message")},
+        "can_retry": "retry" in shown["allowed_actions"],
+    }
 
 
 class ServerQueries:
@@ -120,13 +174,8 @@ class ServerQueries:
                 actions.append("extend")
             if caps.can_release and row.get("deployment_profile"):
                 actions.append("retire")
-            elif caps.can_release:
-                reasons.append(
-                    {
-                        "code": "inventory_unavailable",
-                        "message": "Attach a deployment profile and configured SSH connection before release.",
-                    }
-                )
+            elif caps.can_release and row.get("external_id"):
+                reasons.append(dict(NOT_SET_UP_HERE_REASON))
         else:
             reasons.append(
                 {"code": "unmanaged_scope", "message": "Resource lifecycle is not managed."}
@@ -243,6 +292,7 @@ class ServerQueries:
             "rotation": self._rotation_view(
                 row, policy, rotation, autoscaling_owned=autoscaling_owned
             ),
+            "creation": _creation_view(row, terminal=terminal),
             "revision": row["revision"],
             "management_mode": row.get("management_mode", "observe"),
             "desired_state": row.get("desired_state", "present"),

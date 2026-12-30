@@ -27,6 +27,9 @@ from cloud_agent.schemas.audit import (
 )
 
 AcquisitionMode = Literal["attach", "provision"]
+ComputeOperationState = Literal[
+    "pending", "running", "waiting", "blocked", "succeeded", "failed", "unknown", "cancelled"
+]
 #: Left out of a response, never sent as null.
 Omitted = SkipJsonSchema[None]
 ComputeDefaultsRevision = Annotated[
@@ -301,6 +304,16 @@ class ComputeRotation(BaseModel):
     last: ComputeRotationLast | None
 
 
+class ComputeCreation(BaseModel):
+    """The operation that adds a server, which has not succeeded so far."""
+
+    id: str
+    kind: Literal["acquire", "import"]
+    state: ComputeOperationState
+    message: str
+    can_retry: bool
+
+
 class ComputeAllocation(BaseModel):
     """A server: its provider resource, lifecycle policy and what an administrator may do.
 
@@ -326,6 +339,7 @@ class ComputeAllocation(BaseModel):
     created_at: datetime | None
     predecessor_id: str | None
     rotation: ComputeRotation
+    creation: ComputeCreation | None
     revision: int
     management_mode: Literal["observe", "manage"]
     desired_state: Literal["present", "absent"]
@@ -341,7 +355,12 @@ class ComputeAllocationResponse(BaseModel):
 
 
 class ComputeServerHost(BaseModel):
-    """A runner Host, and whether it takes new work."""
+    """A runner Host, and whether it takes new work.
+
+    ``running_sandboxes`` and ``stopped_sandboxes`` count what the Sandboxes page lists under each.
+    ``retained_groups`` counts every sandbox that a release has to settle, also one that never
+    started.
+    """
 
     host: str
     status: str
@@ -356,6 +375,8 @@ class ComputeServerHost(BaseModel):
     physical_host: str | None
     sandbox_manager_url: str | None
     retained_groups: int
+    running_sandboxes: int
+    stopped_sandboxes: int
     allows_new_groups: bool
     allows_claims: bool
 
@@ -394,9 +415,7 @@ class ComputeOperation(BaseModel):
     request_id: str
     kind: str
     allocation_id: str | None
-    state: Literal[
-        "pending", "running", "waiting", "blocked", "succeeded", "failed", "unknown", "cancelled"
-    ]
+    state: ComputeOperationState
     step: str
     message: str
     created_at: datetime
