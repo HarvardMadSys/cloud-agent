@@ -4,6 +4,9 @@ import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '
 import { changesSidebarRows, SIDEBAR_ACTIVITY_REFRESH_MS } from './sidebarRecordChanges';
 import { useSidebarBackgroundRefresh } from './useSidebarBackgroundRefresh';
 
+/** A hidden tab sends no read, and only notes that it owes one, so there is nothing to wait for. */
+const inView = () => document.visibilityState !== 'hidden';
+
 /**
  * When the sidebar's lists read again. `refresh` counts full reloads and
  * `activityMoved` counts changes that only moved activity (see
@@ -56,7 +59,7 @@ export function useSidebarRefresh({
     const reorderLater = () => {
       activityRefresh.current = setTimeout(() => {
         activityRefresh.current = null;
-        if (awaited()) reorderLater();
+        if (inView() && awaited()) reorderLater();
         else reorderInBackground();
       }, SIDEBAR_ACTIVITY_REFRESH_MS);
     };
@@ -82,7 +85,7 @@ export function useSidebarRefresh({
   useEffect(() => {
     if (!active || !hasActiveProjects) return;
     const poll = () => {
-      if (!awaited()) refreshInBackground();
+      if (!inView() || !awaited()) refreshInBackground();
     };
     const timer = setInterval(poll, pushLive ? PUSH_FALLBACK_POLL_MS : 10000);
     return () => clearInterval(timer);

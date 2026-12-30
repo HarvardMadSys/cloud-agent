@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentConversationApi } from '@/lib/api/agents';
 import type { AgentProjectApi } from '@/lib/api/agents/threads';
+import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { jobRow } from '@/test/agentJobs';
 import { readNothingAhead } from '@/test/readNothingAhead';
 
@@ -257,6 +258,32 @@ it('reads for activity that came while another read was out, once that is answer
   expect(api.projects).toHaveBeenCalledTimes(1);
   await pass(35);
   expect(api.projects).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  ['the timer', false, 10],
+  ['activity', true, 15],
+])('reads at once in a tab shown again after %s came due in it', async (_, pushLive, due) => {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  setAgentPushLive(pushLive);
+  await shown();
+  await answers();
+  answerMs = 30_000;
+  await answers();
+  if (pushLive) act(() => announceAgentSessionsChanged({ threadIds: ['thread-elsewhere'] }));
+  else await pass(11);
+  api.projects.mockClear();
+
+  visibility.mockReturnValue('hidden');
+  fireEvent(document, new Event('visibilitychange'));
+  await pass(due);
+  expect(api.projects).not.toHaveBeenCalled();
+  await act(async () => {
+    visibility.mockReturnValue('visible');
+    fireEvent(document, new Event('visibilitychange'));
+  });
+  expect(api.projects).toHaveBeenCalledTimes(1);
+  visibility.mockRestore();
 });
 
 it('does not wait for a read of the projects that a newer one replaced', async () => {
