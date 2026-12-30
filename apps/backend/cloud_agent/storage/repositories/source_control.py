@@ -163,12 +163,16 @@ class PostgresSourceControlRepository:
         github_user_id: int,
         login: str,
         installations: list[dict[str, Any]],
+        connected_to: str,
         access_token_ciphertext: str | None = None,
         access_expires_at: Any = None,
         refresh_token_ciphertext: str | None = None,
         refresh_expires_at: Any = None,
     ) -> None:
-        """Record the GitHub account and make its installation grants exactly ``installations``."""
+        """Record the GitHub account and make its installation grants exactly ``installations``.
+
+        ``connected_to`` is the address of the API that the token is for.
+        """
         # One transaction: GitHub said who this is and what they can reach now, so a reconnect
         # drops the grants of an installation the user has lost.
         grants_by_id = {
@@ -182,8 +186,8 @@ class PostgresSourceControlRepository:
                 """
                 INSERT INTO agent_github_accounts
                     (user_id, github_user_id, login, access_token_ciphertext,
-                     access_expires_at, refresh_token_ciphertext, refresh_expires_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                     access_expires_at, refresh_token_ciphertext, refresh_expires_at, connected_to)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
                 ON CONFLICT (user_id) DO UPDATE SET
                     github_user_id = EXCLUDED.github_user_id,
                     login = EXCLUDED.login,
@@ -191,6 +195,7 @@ class PostgresSourceControlRepository:
                     access_expires_at = EXCLUDED.access_expires_at,
                     refresh_token_ciphertext = EXCLUDED.refresh_token_ciphertext,
                     refresh_expires_at = EXCLUDED.refresh_expires_at,
+                    connected_to = EXCLUDED.connected_to,
                     refresh_generation = agent_github_accounts.refresh_generation + 1,
                     refresh_lease_expires_at = NULL,
                     updated_at = NOW()
@@ -202,6 +207,7 @@ class PostgresSourceControlRepository:
                 access_expires_at,
                 refresh_token_ciphertext,
                 refresh_expires_at,
+                connected_to,
             )
             await conn.execute(
                 "DELETE FROM agent_repo_grants "
@@ -231,7 +237,7 @@ class PostgresSourceControlRepository:
                 """
                 SELECT github_user_id, login, access_token_ciphertext, access_expires_at,
                        refresh_token_ciphertext, refresh_expires_at, refresh_generation,
-                       refresh_lease_expires_at, connected_at, updated_at
+                       refresh_lease_expires_at, connected_to, connected_at, updated_at
                 FROM agent_github_accounts WHERE user_id = $1
                 """,
                 user_id,
@@ -344,7 +350,7 @@ class PostgresSourceControlRepository:
                 """
                 SELECT github_user_id, login, access_token_ciphertext, access_expires_at,
                        refresh_token_ciphertext, refresh_expires_at, refresh_generation,
-                       refresh_lease_expires_at, connected_at, updated_at
+                       refresh_lease_expires_at, connected_to, connected_at, updated_at
                 FROM agent_github_accounts
                 WHERE user_id = $1
                 FOR UPDATE

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
 
+from cloud_agent.domain.provider_address import provider_address
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.source_control.github_app import UserAuthorizationRevoked
 from cloud_agent.source_control.token_renewal import (
@@ -37,6 +38,12 @@ _RENEW_BEFORE = timedelta(minutes=5)
 #: How long a caller that lost the race waits for the winner's token.
 _WAIT_ATTEMPTS = 10
 _WAIT_INTERVAL_S = 0.3
+
+
+#: What a chat says while its owner's token is for another address (:func:`address_changed`).
+ADDRESS_CHANGED = (
+    "The address of GitHub was changed. Connect GitHub again in Settings → Integrations."
+)
 
 
 class UserTokenStore(Protocol):
@@ -93,6 +100,34 @@ def _renewal_due(account: Mapping[str, Any]) -> bool:
     return expires is not None and expires - _RENEW_BEFORE <= datetime.now(UTC)
 
 
+def connected_elsewhere(account: Mapping[str, Any], app_credentials: Any) -> bool:
+    """Whether the user connected while another address of the GitHub API was set.
+
+    Their token is not sent to the present one: they connect again. It stays stored, and is good
+    again once the former address is.
+    """
+    return provider_address(account["connected_to"]) != provider_address(
+        app_credentials.api_address
+    )
+
+
+async def address_changed(user_id: str, *, store: UserTokenStore, app_credentials: Any) -> bool:
+    """Whether the user has a token that is held back because it is for another address."""
+    account = await store.get_github_account(user_id=user_id)
+    return bool(
+        account
+        and account.get("access_token_ciphertext")
+        and connected_elsewhere(account, app_credentials)
+    )
+
+
+def _usable(account: Mapping[str, Any] | None, app_credentials: Any) -> Mapping[str, Any] | None:
+    """The account, if it has a token that may be sent to the present address."""
+    if not account or not account.get("access_token_ciphertext"):
+        return None
+    return None if connected_elsewhere(account, app_credentials) else account
+
+
 def _stored(account: Mapping[str, Any], cipher: Any) -> LiveUserToken:
     ciphertext = account["access_token_ciphertext"]
     return LiveUserToken(cipher.decrypt(ciphertext), ciphertext)
@@ -103,14 +138,15 @@ async def user_access_token(
 ) -> LiveUserToken | None:
     """A token that speaks as this user now, or ``None`` if they must reconnect.
 
-    ``None`` is settled: there is no stored token, GitHub refused to renew it,
-    or the account was disconnected while the refresh was in flight. A renewal
+    ``None`` is settled: there is no stored token, it is for another address
+    (:func:`connected_elsewhere`), GitHub refused to renew it, or the account
+    was disconnected while the refresh was in flight. A renewal
     that has not finished yet raises :class:`UserTokenUnavailable`. A stored token
     this deployment's key cannot read raises
     :class:`~cloud_agent.source_control.source_control.SourceControlError`.
     """
-    account = await store.get_github_account(user_id=user_id)
-    if not account or not account.get("access_token_ciphertext"):
+    account = _usable(await store.get_github_account(user_id=user_id), app_credentials)
+    if account is None:
         return None
     # Read also when a renewal is due: the renewal would fail on the same key, once per lease, and
     # leave every other caller waiting for it.
@@ -136,7 +172,7 @@ async def _renew(
     # Lost only under this renewal's own lock, so no renewal was in flight to
     # retire the current token. Poll only after releasing the lock; a refresh
     # or reconnect needs that same lock to publish what this caller awaits.
-    return await _await_renewal(user_id, store=store, cipher=app_credentials.cipher)
+    return await _await_renewal(user_id, store=store, app_credentials=app_credentials)
 
 
 async def _refresh(
@@ -186,16 +222,16 @@ async def _refresh(
 
 
 async def _await_renewal(
-    user_id: str, *, store: UserTokenStore, cipher: Any
+    user_id: str, *, store: UserTokenStore, app_credentials: Any
 ) -> LiveUserToken | None:
     """Read the row until another caller's renewal lands, or the old token will do."""
     for attempt in range(_WAIT_ATTEMPTS):
-        account = await store.get_github_account(user_id=user_id)
-        if not account or not account.get("access_token_ciphertext"):
+        account = _usable(await store.get_github_account(user_id=user_id), app_credentials)
+        if account is None:
             return None
         expires = _aware(account.get("access_expires_at"))
         if expires is None or expires > datetime.now(UTC):
-            return _stored(account, cipher)
+            return _stored(account, app_credentials.cipher)
         if attempt + 1 < _WAIT_ATTEMPTS:
             await asyncio.sleep(_WAIT_INTERVAL_S)
     raise UserTokenUnavailable("the user's GitHub token is being renewed")

@@ -1,3 +1,4 @@
+import { getGitHubTokens } from '@/lib/api/accountAdmin';
 import type { SettingPlace } from '@/lib/api/admin';
 import {
   getConfiguration,
@@ -32,3 +33,5 @@ export const settingHistory = adminKept(
     return { changes, next_cursor: next_before };
   },
 );
+/** How many users have a GitHub token saved. */
+export const gitHubTokens = adminKept('github-tokens', (signal) => getGitHubTokens(signal));

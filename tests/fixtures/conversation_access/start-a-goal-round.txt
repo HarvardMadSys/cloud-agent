@@ -52,7 +52,7 @@ log agent_goal_repo_not_allowed
 == GitHub to reconnect
 advanced 1
 turn human succeeded
-goal paused for access_denied: this conversation no longer has access to its repository
+goal paused for access_denied: Reconnect GitHub to work on 'owner/name': repositories are now checked against your own GitHub access, which this connection cannot show.
 wakeup processed, attempts 1: goal paused
 log agent_goal_repo_not_allowed
 == GitHub silent

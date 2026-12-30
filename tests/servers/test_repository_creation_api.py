@@ -47,8 +47,14 @@ class _Store:
     def __init__(self, app: _App) -> None:
         self.source_control = self
         self.accounts = {
-            _OWNER: {"access_token_ciphertext": app.cipher.encrypt("ghu_owner_secret")},
-            _OTHER: {"access_token_ciphertext": app.cipher.encrypt("ghu_other_secret")},
+            _OWNER: {
+                "access_token_ciphertext": app.cipher.encrypt("ghu_owner_secret"),
+                "connected_to": app.api_address,
+            },
+            _OTHER: {
+                "access_token_ciphertext": app.cipher.encrypt("ghu_other_secret"),
+                "connected_to": app.api_address,
+            },
         }
         self.grants = {_OWNER: [{"installation_id": 11}], _OTHER: [{"installation_id": 22}]}
         self.reads: list[str] = []
@@ -73,6 +79,7 @@ class _Store:
 
 class _App:
     user_authorization_configured = True
+    api_address = "https://api.github.com"
 
     def __init__(self) -> None:
         self.cipher = SourceControlCipher("repository-creation-test-key")
