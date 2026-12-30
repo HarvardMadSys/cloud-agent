@@ -24,7 +24,8 @@ import {
   teamRole,
   timeWaited,
 } from './accountStates';
-import { decidedBefore, EarlierDecision } from './AccountHistory';
+import { decidedBefore, DecidedBy } from './AccountHistory';
+import { whyFewer } from './decisions';
 import { ListedDay, ListedTime } from './ListedTime';
 import { signInLabel } from './naming';
 import { SameNameNotice } from './SameNameNotice';
@@ -38,15 +39,23 @@ const ACCESS: Record<AccountEntry['waitlist']['status'], [TranslationKey, Status
 };
 
 /** Under the title: what keeps the account from Agent, if anything does, and how it signs in. */
-export function AccountHead({ account }: { account: AccountEntry }) {
+export function AccountHead({ account, own }: { account: AccountEntry; own: boolean }) {
   const t = useT();
   const { status } = account.waitlist;
   const [label, tone] = Object.hasOwn(ACCESS, status) ? ACCESS[status] : [null, 'neutral' as const];
   const signsIn = signInLabel(account);
+  const fewer = whyFewer(account, own);
   return (
     <div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm leading-5">
       {account.status !== 'active' && <AccountState account={account} />}
-      <StatusText tone={tone}>{label ? t(label) : status}</StatusText>
+      <span className="inline-flex items-baseline gap-x-1">
+        <StatusText tone={tone}>{label ? t(label) : status}</StatusText>
+        {fewer && (
+          <About name={t('adminAccounts.column.access')} className="-my-1 self-center">
+            {t(fewer)}
+          </About>
+        )}
+      </span>
       {signsIn !== account.id && (
         <span className="text-secondary [overflow-wrap:anywhere]">{signsIn}</span>
       )}
@@ -129,7 +138,7 @@ export function Application({
         )}
         {decidedBefore(account) && (
           <Fact label={t('adminAccounts.history.before')}>
-            <EarlierDecision account={account} />
+            <DecidedBy account={account} />
           </Fact>
         )}
       </Facts>

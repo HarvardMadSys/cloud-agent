@@ -13,7 +13,7 @@ import { AUTH_EXPIRED_EVENT } from '@/lib/api/client';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { actionsFor } from './decisions';
-import { decidedBefore, EarlierDecision } from './AccountHistory';
+import { decidedBefore, DecidedBy } from './AccountHistory';
 import { AccessState, AccountState, isWaiting } from './accountStates';
 import { decideEach, type Decision, type Outcome } from './decideEach';
 import { accountName, signInLabel } from './naming';
@@ -151,11 +151,13 @@ function Results({ outcome, decision }: { outcome: Outcome; decision: Decision }
 const canDecide = (account: AccountEntry, decision: Decision) =>
   actionsFor(account).includes(decision);
 
-/** Why an account cannot be decided: its own state, then its application's, then its address. */
+/** Why an account cannot be decided: its state, its application's, or what is known of its email. */
 function WhyLeftOut({ account }: { account: AccountEntry }) {
   const t = useT();
   if (account.status !== 'active') return <AccountState account={account} />;
   if (!isWaiting(account)) return <AccessState account={account} />;
+  // Only a proven email is an administrator's by the setting.
+  if (account.admin_by_setting) return <>{t('adminAccounts.fewer.listed')}</>;
   return <>{t('adminAccounts.emailUnverified')}</>;
 }
 
@@ -248,7 +250,7 @@ export function DecideMany({
                 )}
                 {decidedBefore(account) && (
                   <div className="flex flex-wrap gap-x-1.5 text-secondary">
-                    {t('adminAccounts.history.before')} <EarlierDecision account={account} />
+                    {t('adminAccounts.history.before')} <DecidedBy account={account} />
                   </div>
                 )}
                 {/* Following a link would leave the rest undecided. */}

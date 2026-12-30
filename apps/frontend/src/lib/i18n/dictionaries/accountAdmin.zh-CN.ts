@@ -106,8 +106,9 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.explain.delete':
     '让该账号在所有设备上退出登录并停止其工作。其数据会保留；重新开启后，Agent 权限需要重新批准。',
   'adminAccounts.explain.resume': '允许该账号重新登录；Agent 权限需要重新批准。',
-  'adminAccounts.explain.listed':
-    '如果它的邮箱在“始终是管理员”中（管理 → 设置 → 账号），此操作会被拒绝：请先从那里移除，或者停用账号。',
+  'adminAccounts.fewer.own': '你不能取消自己的使用权限或管理权限。',
+  'adminAccounts.fewer.listed':
+    '要取消它的使用权限或管理权限，请先在设置的“始终是管理员”中移除它的邮箱。',
   'adminAccounts.access.pending': '等待批准',
   'adminAccounts.access.approved': '已批准',
   'adminAccounts.access.rejected': '已拒绝',
@@ -177,6 +178,8 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
     '删除账号身份及其全部 Agent 数据，前提是其工作已停止、沙箱已删除，且其他成员仍在使用的每个团队都已有新 owner。',
   'adminAccounts.erase.confirm': '输入账号 ID 以确认',
   'adminAccounts.erase.button': '擦除账号',
+  'adminAccounts.erase.done': '已擦除 {label} 的账号。',
+  'adminAccounts.erase.record': '详情见审计日志',
   'adminAccounts.erase.unrecoverable': '擦除的数据无法恢复。',
   'adminAccounts.erase.archives': '{count} 个沙箱归档仍留在对象存储中，按其保留策略处理。',
   'adminAccounts.erase.teams': '已删除它独自拥有的 {count} 个团队。',

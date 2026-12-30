@@ -1,7 +1,9 @@
 'use client';
 // Erasing a closed account for good: what it waits for and what it settles, counted, then the
 // account's ID typed out, which the service checks too; and what an erasure left behind.
+import Link from 'next/link';
 import { useId, useState, type FormEvent } from 'react';
+import toast from 'react-hot-toast';
 import { useAdminDictionary, useT } from '@/components/providers/LocaleProvider';
 import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
@@ -10,11 +12,14 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import { eraseAccount, type ErasureResult } from '@/lib/api/accountAdmin';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
-import { Notice } from '../console';
+import { useMountedRef } from '@/lib/useMountedRef';
+import { getErrorMessage } from '@/lib/utils/errors';
+import { Notice, LIST_LINK } from '../console';
 import { ActionComparison } from './ActionComparison';
 import { accountNow, answered, AnswerLost } from './answer';
 import { ImpactList, leftOnRemovedHosts, stillStopping, useAccountImpact } from './AccountImpact';
 import { useLostAnswer, Whom } from './DecisionDialog';
+import { accountLabel, accountName } from './naming';
 
 /** A count of things an erasure left, in the right number, or nothing for none. */
 function counted(
@@ -80,6 +85,24 @@ export function ErasureSummary({ result }: { result: ErasureResult }) {
   );
 }
 
+/** With the way to the Audit log, which has the keys of what was kept: no summary shows them here. */
+function WithRecord({ account, children }: { account: AccountEntry; children: string }) {
+  const t = useT();
+  return (
+    <>
+      {children}{' '}
+      <Link
+        href={`/admin/audit?${new URLSearchParams({ user: account.id })}`}
+        className={LIST_LINK}
+      >
+        {t('adminAccounts.erase.record')}
+      </Link>
+    </>
+  );
+}
+/** Long enough to read it and to follow its link. */
+const RESULT_MS = 10_000;
+
 export function EraseDialog({
   account,
   onClose,
@@ -103,18 +126,33 @@ export function EraseDialog({
   const matches = typed.trim() === account.id;
   const lost = useLostAnswer();
 
+  const mounted = useMountedRef();
+  const label = accountName(account) ?? accountLabel(account, t);
+
   async function erase() {
     let erased: ErasureResult;
     try {
       erased = await answered((signal) => eraseAccount(account.id, typed.trim(), signal));
     } catch (cause) {
-      if (cause instanceof AnswerLost) lost.setNow(await accountNow(account.id));
+      const now = cause instanceof AnswerLost ? await accountNow(account.id) : undefined;
+      if (!mounted.current) {
+        const said = now === undefined ? `${label}: ${getErrorMessage(cause)}` : lost.words(now);
+        return void toast.error(
+          now?.erased_at ? <WithRecord account={account}>{said}</WithRecord> : said,
+          { duration: RESULT_MS },
+        );
+      }
       setRefusals((value) => value + 1);
       onRefused();
-      if (cause instanceof AnswerLost) return;
-      throw cause;
+      if (now === undefined) throw cause;
+      return lost.setNow(now);
     }
-    onErased(erased);
+    if (mounted.current) return onErased(erased);
+    // Its page has been left, and nothing else would say that it is done.
+    toast.success(
+      <WithRecord account={account}>{t('adminAccounts.erase.done', { label })}</WithRecord>,
+      { duration: RESULT_MS },
+    );
   }
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -178,7 +216,15 @@ export function EraseDialog({
             </>
           )}
         </FormField>
-        {(error ?? lost.text) && <Notice error>{error ?? lost.text}</Notice>}
+        {(error ?? lost.text) && (
+          <Notice error>
+            {!error && lost.text && lost.now?.erased_at ? (
+              <WithRecord account={account}>{lost.text}</WithRecord>
+            ) : (
+              (error ?? lost.text)
+            )}
+          </Notice>
+        )}
       </div>
     </DialogFrame>
   );

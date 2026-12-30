@@ -262,6 +262,25 @@ describe('the page of one user', () => {
     await waitFor(() => expect(auth.refreshUser).toHaveBeenCalledOnce());
   });
 
+  it('has no way for the administrator to take their own access away, and says why', async () => {
+    const admins = { ...withdrawn, is_admin: true };
+    vi.mocked(admin.getAccount).mockResolvedValue({
+      ...admins,
+      waitlist: { ...admins.waitlist, status: 'approved' },
+    });
+    open();
+    await heading(/^Former Member/);
+    expect(screen.getByRole('button', { name: 'Change access' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'About Access' })).toBeNull();
+    cleanup();
+    auth.state.user.id = '01WITHDRAWN';
+    open();
+    await heading(/^Former Member/);
+    expect(screen.queryByRole('button', { name: 'Change access' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'About Access' }));
+    expect(await screen.findByText('You cannot take away your own access.')).toBeVisible();
+  });
+
   it('goes back to the People view it was opened from, and only to People', async () => {
     open('01WITHDRAWN', 'status=revoked&state=active&q=former');
     expect(await screen.findByRole('link', { name: 'Users' })).toHaveAttribute(
@@ -607,38 +626,48 @@ describe('the page of somebody who waits for a decision', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('says who decided before, and why, for somebody who applies again', async () => {
-    const again = {
-      ...ada,
-      reviewed_by: 'policy',
-      waitlist: { ...ada.waitlist, review_reason: 'Say which course it is for.' },
-    };
+  it('says who decided before, for somebody who applies again', async () => {
+    // The new application has cleared when and why. The Audit log has both.
+    const again = { ...ada, reviewed_by: 'an-operator' };
     waiting([again]);
     open('ada', 'status=pending');
     await heading('Person ada');
-    expect(fact('Application', 'Decided before')).toHaveTextContent(
-      /^by\s*policy\s*Say which course it is for\.$/,
-    );
+    expect(fact('Application', 'Decided before')).toHaveTextContent(/^by\s*an-operator$/);
     const history = screen.getByRole('region', { name: 'History' });
     const rows = within(history).getAllByRole('listitem');
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringMatching(/^AppliedWhat ada is for/),
-      expect.stringMatching(/^Decided before.*policySay which course it is for\.$/),
+      expect.stringMatching(/^Decided before\s*by\s*an-operator$/),
     ]);
+    expect(within(history).getByRole('link', { name: 'Audit log' })).toHaveAttribute(
+      'href',
+      '/admin/audit?user=ada',
+    );
     cleanup();
 
-    // Without a new application the reason of the last one is still there to read.
+    // So it is where that application was taken back, for an address that is not proven any more.
     waiting([{ ...again, waitlist: { ...again.waitlist, status: 'not_applied' } }]);
     open('ada');
     await heading('Person ada');
     expect(screen.getByRole('region', { name: 'History' })).toHaveTextContent(
-      /Decided before.*Say which course/,
+      /Decided before\s*by\s*an-operator/,
     );
     cleanup();
     waiting([bo]);
     open('bo', 'status=pending');
     await heading('Person bo');
     expect(document.body).not.toHaveTextContent('Decided before');
+  });
+
+  it('has no Decline for a listed administrator who applies, and says why beside the state', async () => {
+    const listedAda = { ...ada, admin_by_setting: true };
+    waiting([listedAda, bo]);
+    open('ada', 'status=pending');
+    await screen.findByText('1 of 2 waiting');
+    expect(screen.getByRole('button', { name: 'Approve access' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'About Access' }));
+    expect(await screen.findByText(/^To take its access or administration away/)).toBeVisible();
   });
 
   it('gives the focus to the name once the question closes, where a conflict took its button', async () => {

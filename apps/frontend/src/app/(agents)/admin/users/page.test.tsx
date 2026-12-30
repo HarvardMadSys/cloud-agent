@@ -454,12 +454,11 @@ describe('deciding several applications', () => {
     expect(await screen.findByRole('checkbox', { name: 'Select all' })).toBeInTheDocument();
   });
 
-  it('says of whom somebody decided before, and why', async () => {
+  it('says of whom somebody decided before', async () => {
     const again: AccountEntry = {
       ...bo,
       id: 'again',
-      reviewed_by: 'policy',
-      waitlist: { ...bo.waitlist, review_reason: 'Say which course.' },
+      reviewed_by: 'an-operator',
       identity: { ...bo.identity!, user_name: 'Dan', label: 'dan@example.test' },
     };
     await open([again, ada]);
@@ -467,8 +466,21 @@ describe('deciding several applications', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
     await choose('Approve');
     const [first, second] = question().getAllByRole('listitem');
-    expect(first).toHaveTextContent(/Decided before by\s*policy\s*Say which course\./);
+    expect(first).toHaveTextContent(/Decided before by\s*an-operator$/);
     expect(second).not.toHaveTextContent('Decided before');
+  });
+
+  it('leaves a listed administrator out of those declined, and says why', async () => {
+    const always: AccountEntry = { ...ada, admin_by_setting: true };
+    await open([always, bo]);
+    await screen.findByRole('link', { name: 'Ada' });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    await choose('Decline');
+    const left = question().getByRole('region', { name: 'Not included' });
+    expect(within(left).getByRole('listitem')).toHaveTextContent(
+      /^Ada ada@example\.test.*first remove its email from Always administrators/,
+    );
+    expect(question().getByRole('button', { name: /^Decline/ })).toBeEnabled();
   });
 
   it('names those ticked, and approves them and nobody else, each at the version ticked', async () => {

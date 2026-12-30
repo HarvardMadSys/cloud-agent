@@ -24,7 +24,7 @@ function Row({
   note,
   children,
 }: {
-  at: string | null | undefined;
+  at?: string | null;
   note?: string | null;
   children: ReactNode;
 }) {
@@ -45,9 +45,10 @@ function Row({
   );
 }
 
-/** Who made a decision: an administrator by their name, or what decides on its own. */
-function DecidedBy({ by }: { by: string }) {
+/** Who made the last decision: an administrator by their name, or what decides on its own. */
+export function DecidedBy({ account: { reviewed_by: by } }: { account: AccountEntry }) {
   const t = useT();
+  if (!by) return null;
   return (
     <span className="inline-flex min-w-0 items-baseline gap-x-1.5 text-secondary">
       {t('adminAccounts.history.by')}
@@ -57,30 +58,16 @@ function DecidedBy({ by }: { by: string }) {
 }
 
 /**
- * Whether somebody decided about the account before the application it has now, or before it had
- * one. The server keeps who, and the reason where there is one; the Audit log has the rest.
+ * Whether somebody decided about the account before the application it has now. The account keeps
+ * only who: a new application clears when and why, which the Audit log has.
  */
 export const decidedBefore = ({ waitlist, reviewed_by }: AccountEntry) =>
-  !Object.hasOwn(DECIDED, waitlist.status) && Boolean(reviewed_by ?? waitlist.review_reason);
-
-/** Beside an application that waits: who decided about an earlier one, and why. */
-export function EarlierDecision({ account }: { account: AccountEntry }) {
-  const { reviewed_by: by, waitlist } = account;
-  return (
-    <>
-      {by && <DecidedBy by={by} />}
-      {waitlist.review_reason && (
-        <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{waitlist.review_reason}</p>
-      )}
-    </>
-  );
-}
+  !Object.hasOwn(DECIDED, waitlist.status) && Boolean(reviewed_by);
 
 export function AccountHistory({ account }: { account: AccountEntry }) {
   const t = useT();
   const { status, review_reason, reviewed_at, purpose, submitted_at } = account.waitlist;
   const decided = DECIDED[status];
-  const by = account.reviewed_by;
   return (
     <Section
       title={t('adminAccounts.heading.history')}
@@ -94,10 +81,10 @@ export function AccountHistory({ account }: { account: AccountEntry }) {
       }
     >
       <ul>
-        {decided && (reviewed_at || by) && (
+        {decided && (reviewed_at || account.reviewed_by) && (
           <Row at={reviewed_at} note={review_reason}>
             {t(decided)}
-            {by && <DecidedBy by={by} />}
+            <DecidedBy account={account} />
           </Row>
         )}
         {submitted_at && (
@@ -106,9 +93,9 @@ export function AccountHistory({ account }: { account: AccountEntry }) {
           </Row>
         )}
         {decidedBefore(account) && (
-          <Row at={reviewed_at} note={review_reason}>
+          <Row>
             {t('adminAccounts.history.before')}
-            {by && <DecidedBy by={by} />}
+            <DecidedBy account={account} />
           </Row>
         )}
       </ul>

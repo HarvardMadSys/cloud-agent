@@ -110,8 +110,9 @@ export const accountAdminEn = english({
     'Signs the account out everywhere and stops its work. Its data is kept, and once reopened it needs a new approval for Agent access.',
   'adminAccounts.explain.resume':
     'Lets the account sign in again; Agent access needs a new approval.',
-  'adminAccounts.explain.listed':
-    'Refused while its email is under Always administrators (Admin → Settings → Accounts): remove it there first, or suspend the account.',
+  'adminAccounts.fewer.own': 'You cannot take away your own access.',
+  'adminAccounts.fewer.listed':
+    'To take its access or administration away, first remove its email from Always administrators in Settings.',
   'adminAccounts.access.pending': 'Waiting for approval',
   'adminAccounts.access.approved': 'Approved',
   'adminAccounts.access.rejected': 'Declined',
@@ -183,6 +184,8 @@ export const accountAdminEn = english({
     'Removes the account’s identity and all its Agent data, once its work has stopped, its sandboxes are deleted and each team other members use has a new owner.',
   'adminAccounts.erase.confirm': 'Type the account id to confirm',
   'adminAccounts.erase.button': 'Erase account',
+  'adminAccounts.erase.done': 'Erased the account of {label}.',
+  'adminAccounts.erase.record': 'Details in the Audit log',
   'adminAccounts.erase.unrecoverable': 'The erased data cannot be recovered.',
   'adminAccounts.erase.archives':
     '{count} sandbox archives remain in object storage under its retention policy.',

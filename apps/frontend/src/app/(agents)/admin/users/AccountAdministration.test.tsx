@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as accounts from '@/lib/api/accounts';
 import * as admin from '@/lib/api/accountAdmin';
-import type { AccountEntry } from '@/lib/api/accounts';
+import type { AccountAction, AccountEntry } from '@/lib/api/accounts';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
@@ -18,7 +18,7 @@ import { openAbout } from '../aboutTestFixtures';
 import { AccessActions } from './AccessActions';
 import { ask, heard, offered } from './accessTestFixtures';
 import { AccountNotes, SignInHistory } from './AccountDetails';
-import { actionsFor } from './decisions';
+import { actionsFor, whyFewer } from './decisions';
 import { ErasureSummary } from './Erasure';
 import { OwnedTeams } from './OwnedTeams';
 import AccountPolicyPage from './policy/page';
@@ -283,12 +283,48 @@ describe('account decisions', () => {
     expect(apply('Grant administrator')).toHaveClass('ui-button-primary');
   });
 
-  it('explains that the administrator list undoes withdrawing a listed account', () => {
-    render(<AccessActions account={{ ...base, is_admin: true }} {...heard()} />);
-    expect(ask('Remove administrator')).toHaveTextContent(
-      /Refused while its email is under Always administrators/,
-    );
-  });
+  const OWN = 'adminAccounts.fewer.own';
+  const LISTED = 'adminAccounts.fewer.listed';
+  it.each<[string, Partial<AccountEntry>, boolean, AccountAction[], string | null]>([
+    ['one’s own account', { is_admin: true }, true, [], OWN],
+    ['one’s own, and listed', { is_admin: true, admin_by_setting: true }, true, [], OWN],
+    [
+      'a listed administrator',
+      { is_admin: true, admin_by_setting: true },
+      false,
+      ['suspend', 'delete'],
+      LISTED,
+    ],
+    [
+      'a listed applicant',
+      { waitlist: pending.waitlist, admin_by_setting: true },
+      false,
+      ['approve', 'suspend', 'delete'],
+      LISTED,
+    ],
+    // Nothing that gives an account back is refused.
+    [
+      'a listed account, closed',
+      { status: 'deleted', admin_by_setting: true },
+      false,
+      ['resume'],
+      null,
+    ],
+    [
+      'any other administrator',
+      { is_admin: true, admin_by_setting: false },
+      false,
+      ['revoke', 'revoke_admin', 'suspend', 'delete'],
+      null,
+    ],
+  ])(
+    'offers for %s what the service takes, and has the reason for the rest',
+    (_, changes, own, actions, why) => {
+      const account: AccountEntry = { ...base, ...changes };
+      expect(actionsFor(account, own)).toEqual(actions);
+      expect(whyFewer(account, own)).toBe(why);
+    },
+  );
 
   it('follows the administrator’s language (review F11)', async () => {
     await loadDictionary('zh-CN');

@@ -119,6 +119,7 @@ function UserHead({
       </PageHeader>
     );
   const deciding = toDecide(account);
+  const own = accountId === state.user?.id;
   return (
     <PageHeader
       back={back}
@@ -129,9 +130,10 @@ function UserHead({
       actions={
         <AccessActions
           account={account}
+          own={own}
           steps={<WaitingSteps place={waiting.place} from={from} />}
           onDone={() => {
-            if (accountId === state.user?.id) void refreshUser();
+            if (own) void refreshUser();
             // Suspended or closed, it does not wait for a decision any more either.
             if (deciding && waiting.decided(unsaved)) return;
             acted();
@@ -150,7 +152,7 @@ function UserHead({
         />
       }
     >
-      <AccountHead account={account} />
+      <AccountHead account={account} own={own} />
     </PageHeader>
   );
 }

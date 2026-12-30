@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-30 01:11+0000\n"
+"POT-Creation-Date: 2026-12-30 01:31+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -48,9 +48,12 @@ msgid ""
 " last 7 days, what it has connected ([below](#what-an-account-has-"
 "connected)), and its history: the decision about its access, its "
 "application and, on request, its sign-ins. **Change access** holds every "
-"action the account's state allows. Each asks first, naming the account, "
-"with Cancel focused. All but erasing carry the version of the account "
-"that was asked about, and the service refuses them if that has changed."
+"action that the service would take: not what ends an administrator's own "
+"access, nor what the **Always administrators** list [gives back](#the-"
+"first-administrator). The (i) beside the state then says why. Each asks "
+"first, naming the account, with Cancel focused. All but erasing carry the"
+" version of the account that was asked about, and the service refuses "
+"them if that has changed."
 msgstr ""
 "管理员在 **Admin → Users** 中工作。**People** "
 "列出每个账号的使用权限、账号状态、第一个团队、最近活动时间和加入日期；按 _Recently signed in_ "
@@ -58,10 +61,11 @@ msgstr ""
 "id>`，其中有账号信息、备注、[同时运行轮次上限](operations.md#running-turns-per-user)、最近 7 "
 "天的轮次数和 token 数、该账号连接的内容（[见下文](#what-an-account-has-"
 "connected)），以及它的历史：对其使用权限的决定、它的申请，还可以按需显示登录记录。**Change access** "
-"中有该账号当前状态允许的所有操作。每个操作都会先询问，写明是哪个账号，焦点在 Cancel "
-"上。除擦除外，每个操作都带有询问时该账号的版本，如果版本已经改变，服务会拒绝该操作。"
+"中有服务会接受的所有操作：不包括管理员取消自己权限的操作，也不包括[会被 **Always administrators** 列表恢复"
+"](#the-first-administrator)的操作；这时状态旁的 (i) 会说明原因。每个操作都会先询问，写明是哪个账号，焦点在 "
+"Cancel 上。除擦除外，每个操作都带有询问时该账号的版本，如果版本已经改变，服务会拒绝该操作。"
 
-#: ../developer/local-accounts.md:22
+#: ../developer/local-accounts.md:25
 msgid ""
 "The page of an application waiting for review has **Decline** and "
 "**Approve access** in place of that menu, and what to decide by: when it "
@@ -71,25 +75,30 @@ msgid ""
 "case or extra spaces, administrators first, by the email, login name or "
 "phone each signs in with: a name is chosen freely at sign-up. For "
 "somebody who applies again it also names who decided the last time, and "
-"the Audit log has when and what. The arrows go to the application before "
-"and after it, in the order of the view it was opened from and within the "
-"first 50. Once one is decided, the next one opens, unless a note, the "
-"suspension message or the limit has been changed and not saved: leaving "
-"the page then asks first."
+"the Audit log has when, what and why. The arrows go to the application "
+"before and after it, in the order of the view it was opened from and "
+"within the first 50. Once one is decided, the next one opens, unless a "
+"note, the suspension message or the limit has been changed and not saved:"
+" leaving the page then asks first."
 msgstr ""
 "等待审核的申请，其页面以 **Decline** 和 **Approve access** "
 "代替该菜单，并列出作决定所需的内容：提交时间、邮箱是否已验证、所填理由、邮箱域名是否在[注册域名列表](#identity-and-"
-"admission)上，以及已经使用该申请所填名称的其他账号（比较时不区分大小写，也忽略多余的空格），管理员排在最前，每个账号以其登录所用的邮箱、登录名或手机号显示：名称是注册时随意填写的。对于再次申请的人，页面还会写明上一次由谁作出决定，具体时间和内容见审计日志。箭头前往上一份和下一份申请，顺序与打开该页面时所在的视图相同，范围是其中的前"
+"admission)上，以及已经使用该申请所填名称的其他账号（比较时不区分大小写，也忽略多余的空格），管理员排在最前，每个账号以其登录所用的邮箱、登录名或手机号显示：名称是注册时随意填写的。对于再次申请的人，页面还会写明上一次由谁作出决定，时间、内容和理由见审计日志。箭头前往上一份和下一份申请，顺序与打开该页面时所在的视图相同，范围是其中的前"
 " 50 份。决定一份之后，会打开下一份；如果页面上的备注、停用提示或上限已修改而尚未保存，则停留在原页面，离开时会先询问。"
 
-#: ../developer/local-accounts.md:35
+#: ../developer/local-accounts.md:38
 msgid ""
 "If the answer to an action is lost, or does not come within 30 seconds, "
 "the account is read again and the question says what it is now. The "
-"action may have been done all the same."
-msgstr "如果某项操作的答复丢失，或 30 秒内没有收到，页面会重新读取该账号，并在提问框中写明它现在的状态。该操作仍有可能已经完成。"
+"action may have been done all the same. Once the page has been left, a "
+"message says how the action ended; the one of an erasure leads to the "
+"account's entries in the Audit log, which have the keys of what was kept "
+"in storage."
+msgstr ""
+"如果某项操作的答复丢失，或 30 "
+"秒内没有收到，页面会重新读取该账号，并在提问框中写明它现在的状态。该操作仍有可能已经完成。如果已经离开该页面，会有一条消息说明操作的结果；擦除的消息带有链接，前往审计日志中该账号的记录，其中有存储中保留内容的键名。"
 
-#: ../developer/local-accounts.md:39
+#: ../developer/local-accounts.md:44
 msgid ""
 "Under **Waiting**, applications can be ticked and approved or declined "
 "together. The question names each account ticked with the reason it gave,"
@@ -103,7 +112,7 @@ msgstr ""
 "在 **Waiting** "
 "下，可以勾选多份申请，一起批准或拒绝。确认时会列出每个勾选的账号及其填写的理由、与它同名的账号，以及未包括的账号和各自的原因：账号已停用或已关闭，或者邮箱未验证。每个账号都按勾选时的状态处理：如果它在勾选后已被修改，服务会拒绝，对话框会说明是哪一个以及原因。换到另一个视图、搜索或筛选后，不会保留任何勾选；已离开列表的账号会取消勾选，操作栏会说明这一点。"
 
-#: ../developer/local-accounts.md:48
+#: ../developer/local-accounts.md:53
 msgid ""
 "The accounts are decided one after another. The rest are not tried once "
 "one goes 30 seconds without an answer, administrator access is refused or"
@@ -114,7 +123,7 @@ msgstr ""
 "这些账号逐个处理。如果某个请求 30 "
 "秒内没有回应、管理员权限被拒绝或登录已结束，其余账号不再尝试；对话框会列出哪些已完成、哪些没有完成以及原因。离开页面后，正在进行的请求结束就会停止，并有一条消息说明完成、失败和未尝试的数量。关闭标签页前浏览器会先询问。"
 
-#: ../developer/local-accounts.md:54
+#: ../developer/local-accounts.md:59
 msgid ""
 "**Withdrawn** lists the active accounts whose access was withdrawn; "
 "suspending and closing an account withdraw access too, and those accounts"
@@ -134,7 +143,7 @@ msgstr ""
 " 30 天，因此仅凭最近登录时间，可能比账号此后的实际操作早好几周。**Teams** "
 "列出所有团队（[Teams](operations.md#teams)）。账号页面跟随管理员的语言（英文或简体中文）；其他管理页面大多只有英文。"
 
-#: ../developer/local-accounts.md:67
+#: ../developer/local-accounts.md:72
 msgid ""
 "In **People**, an account without a name of its own is **Unnamed user**, "
 "shown with its email, login name or phone, or with its account ID when it"
@@ -144,7 +153,7 @@ msgstr ""
 "在 **People** 中，没有自己名字的账号显示为 **Unnamed "
 "user**，旁边是它的邮箱、登录名或手机号；三者都没有时，旁边是它的账号 ID。审计日志记录的账号如果没有名字，也这样显示，旁边是它的短 ID。"
 
-#: ../developer/local-accounts.md:72
+#: ../developer/local-accounts.md:77
 msgid ""
 "Every other admin page, **Teams** included, names an account one way: its"
 " initial, its name, then its email (or login name or phone), linking to "
@@ -173,11 +182,11 @@ msgstr ""
 "时（账号没有名字，或已不存在），页面保留它的最后六个字符，如 `…K8W9YZ`：账号 ID "
 "以账号创建的时间开头，所以一起导入的账号开头相同。名字旁的标记表示页面上显示的另一个账号与它同名（按审核比较名字的方式比较），卡片会列出那个账号。等待审核的申请会与所有账号比较；其他账号只与页面已读取的账号比较，因此没有页面需要读取全部账号。"
 
-#: ../developer/local-accounts.md:89
+#: ../developer/local-accounts.md:94
 msgid "How a request is admitted"
 msgstr "请求如何准入"
 
-#: ../developer/local-accounts.md:91
+#: ../developer/local-accounts.md:96
 msgid ""
 "Every protected owner or administration request, and `/v1/session/me`, "
 "reads the account's current state from this database through the account "
@@ -224,7 +233,7 @@ msgstr "账号已获批准并标记为管理员"
 msgid "Administration, including runner-host APIs; requires `agent.use`"
 msgstr "管理功能，包括 runner 主机 API；需要 `agent.use`"
 
-#: ../developer/local-accounts.md:101
+#: ../developer/local-accounts.md:106
 msgid ""
 "`ADMIN_TOKEN` also authorizes administration and the recovery settings "
 "page, even before any administrator account exists. A named admin token "
@@ -235,7 +244,7 @@ msgstr ""
 "`ADMIN_TOKEN` 也能授权管理操作和恢复用的设置页面，即使还没有任何管理员账号。具名管理令牌能授权其范围允许的管理路由（[管理令牌"
 "](#admin-tokens)）。主机和 worker 凭据、attempt 租约栅栏以及所有权检查是彼此独立的控制。"
 
-#: ../developer/local-accounts.md:107
+#: ../developer/local-accounts.md:112
 #, python-brace-format
 msgid ""
 "A decision grants access only when it is well formed: its permissions are"
@@ -302,7 +311,7 @@ msgstr ""
 msgid "The control plane does not start, and names what to set or remove"
 msgstr "控制平面不会启动，并指出需要设置或删除的项"
 
-#: ../developer/local-accounts.md:121
+#: ../developer/local-accounts.md:126
 msgid ""
 "When the session cannot be read, an admin page keeps the admin sections "
 "and says why it waits. A request that got no answer, timed out, or was "
@@ -321,7 +330,7 @@ msgstr ""
 "again**，不会自己再读。部署设置了状态页（`site.status_url`）时，提示会链接到它。应用的其他部分只显示一条带 **Try "
 "again** 的提示。"
 
-#: ../developer/local-accounts.md:131
+#: ../developer/local-accounts.md:136
 msgid ""
 "Owner streams (job events, the change feed, terminal output) re-read the "
 "session and the admission every 30 seconds between frames, and end on a "
@@ -335,7 +344,7 @@ msgstr ""
 "分钟内结束，结束时刻随机落在最后 135 秒里，因此同时打开的流不会同时结束；客户端重新连接并再次准入。账号失去 `agent.use` "
 "之后才返回的 MCP OAuth 回调会被拒绝，授权不会被消耗。"
 
-#: ../developer/local-accounts.md:138
+#: ../developer/local-accounts.md:143
 msgid ""
 "Work with no request behind it reads the account directory too "
 "(`application/conversation_access.py`): a goal's automatic round, a "
@@ -349,7 +358,7 @@ msgstr ""
 "没有请求触发的工作同样会读取账号目录（`application/conversation_access.py`）：目标的自动轮次、前一轮结束时才发出的等待中的消息，以及主机认领的每一轮。被拒绝时，目标会暂停，消息暂不发送，轮次会结束，并且都会给出所有者能看到的原因。账号存储无法应答时，这些工作都不会继续：目标和消息等待下一次检查，认领则回到队列，不消耗"
 " attempt。"
 
-#: ../developer/local-accounts.md:146
+#: ../developer/local-accounts.md:151
 msgid ""
 "Code: "
 "[`domain/agent_access.py`](../../apps/backend/cloud_agent/domain/agent_access.py),"
@@ -361,21 +370,21 @@ msgstr ""
 "代码：[`domain/agent_access.py`](../../apps/backend/cloud_agent/domain/agent_access.py)、[`accounts/directory.py`](../../apps/backend/cloud_agent/accounts/directory.py)、[`api/deps.py`](../../apps/backend/cloud_agent/api/deps.py)"
 " 和 [`api/session.py`](../../apps/backend/cloud_agent/api/session.py)。"
 
-#: ../developer/local-accounts.md:151
+#: ../developer/local-accounts.md:156
 msgid "Admin tokens"
 msgstr "管理令牌"
 
-#: ../developer/local-accounts.md:153
+#: ../developer/local-accounts.md:158
 msgid ""
 "The admin API (`/admin/agent/*` and `/v1/admin/*`) admits three "
 "credentials:"
 msgstr "管理 API（`/admin/agent/*` 和 `/v1/admin/*`）接受三种凭据："
 
-#: ../developer/local-accounts.md:155
+#: ../developer/local-accounts.md:160
 msgid "**An administrator's session.** The Audit log names the administrator."
 msgstr "**管理员的会话**。Audit log 记录这位管理员的名字。"
 
-#: ../developer/local-accounts.md:156
+#: ../developer/local-accounts.md:161
 msgid ""
 "**A named admin token**, for automation such as a deployment holding the "
 "host fence, a job that adds and removes servers, or a monitor that reads "
@@ -385,7 +394,7 @@ msgstr ""
 "**具名管理令牌**，供自动化程序使用，例如持有主机栅栏的部署、添加和移除服务器的任务，或读取主机池的监控。Audit log "
 "显示它的名称，并在名称下方以 **Admin token, owned by** 注明所有者，附有指向所有者的链接。"
 
-#: ../developer/local-accounts.md:160
+#: ../developer/local-accounts.md:165
 msgid ""
 "**The deployment's `ADMIN_TOKEN`**, the operator's recovery access. It "
 "belongs to no person: the Audit log names it **Shared recovery token**, "
@@ -394,11 +403,11 @@ msgstr ""
 "**部署的 `ADMIN_TOKEN`**，运维人员的恢复访问凭据。它不属于任何人：Audit log 把它显示为 **Shared "
 "recovery token**，并带有警告 **No person attached**。"
 
-#: ../developer/local-accounts.md:164
+#: ../developer/local-accounts.md:169
 msgid "Named tokens"
 msgstr "具名令牌"
 
-#: ../developer/local-accounts.md:166
+#: ../developer/local-accounts.md:171
 msgid ""
 "An administrator creates one in **Admin → Security** with a name, a "
 "purpose, a scope and an expiry, and owns it. The secret is shown once, "
@@ -413,7 +422,7 @@ msgstr ""
 "`AGENT_LOCAL_SESSION_SECRET` 派生的密钥计算，所以轮换这个密钥会让所有具名令牌失效，就像让所有会话失效一样。令牌是 "
 "`caat1.` 加上 43 个 URL 安全字符（256 个随机位），已提交凭据检查和记忆脱敏都能识别这个前缀。"
 
-#: ../developer/local-accounts.md:174
+#: ../developer/local-accounts.md:179
 msgid ""
 "**Name**: up to 64 letters, digits, `.`, `_` and `-`, starting with a "
 "letter or digit, so the Audit log can show it as it is. Unique among "
@@ -423,13 +432,13 @@ msgstr ""
 "**名称**：最多 64 个字母、数字、`.`、`_` 和 `-`，以字母或数字开头，这样 Audit log "
 "可以原样显示它。在未撤销的令牌中唯一，不区分大小写：已过期的令牌在被撤销之前仍占用它的名称。"
 
-#: ../developer/local-accounts.md:177
+#: ../developer/local-accounts.md:182
 msgid ""
 "**Expiry**: required. 90 days unless the creator chooses (7, 30, 180 days"
 " or a year); at most 365 days, which the database also enforces."
 msgstr "**到期时间**：必填。默认 90 天，创建者也可以选择 7、30、180 天或一年；最长 365 天，数据库也会强制这一点。"
 
-#: ../developer/local-accounts.md:179
+#: ../developer/local-accounts.md:184
 msgid ""
 "**Owner**: the administrator who created it. With `ADMIN_TOKEN`, which "
 "belongs to no account, the request names the owner (`owner_account_id`), "
@@ -438,7 +447,7 @@ msgstr ""
 "**所有者**：创建它的管理员。使用不属于任何账号的 `ADMIN_TOKEN` "
 "创建时，请求要指明所有者（`owner_account_id`），且所有者必须是管理员。"
 
-#: ../developer/local-accounts.md:183
+#: ../developer/local-accounts.md:188
 msgid ""
 "A token is refused, with a typed error, when it is revoked (401 "
 "`admin_token_revoked`), expired (401 `admin_token_expired`), outside its "
@@ -454,7 +463,7 @@ msgstr ""
 "`admin_token_owner_not_admin`；所有者被停用、删除或清除也算）。撤销立即生效且不可恢复，并会被记录。已撤销和已过期的令牌仍会列出并加以标注，所以"
 " Audit log 中的名称总能查到。每个令牌记录最近一次使用的时间和来源地址，每个地址每分钟最多写入一次。"
 
-#: ../developer/local-accounts.md:192
+#: ../developer/local-accounts.md:197
 msgid ""
 "After `AGENT_LOCAL_SESSION_SECRET` is rotated, a token made before no "
 "longer matches its stored hash, so its requests are refused as an unknown"
@@ -471,7 +480,7 @@ msgstr ""
 "`key_rotated`，Settings 将其显示为 **Ended: the session secret was "
 "rotated**，唯一可用的操作是 Revoke。撤销它可以把它的名称留给新令牌。"
 
-#: ../developer/local-accounts.md:201
+#: ../developer/local-accounts.md:206
 msgid ""
 "What a named token does is recorded with the actor `token:<token id>` "
 "(`actor_type` `named_token`), and the row's actor name is the owner's. "
@@ -485,7 +494,7 @@ msgstr ""
 "和 `agent.admin_token.revoke`，归在 **Admin access** "
 "过滤条件下。与管理员的读取一样，具名令牌的读取不会被记录；记录的是它最近一次使用。"
 
-#: ../developer/local-accounts.md:207
+#: ../developer/local-accounts.md:212
 msgid ""
 "Each of those two rows is written in the same transaction as the change. "
 "Most audited actions commit without their row when it cannot be written "
@@ -496,11 +505,11 @@ msgstr ""
 "这两种审计行都与对应的更改在同一个事务中写入。大多数被审计的操作在审计行无法写入时，仍会在没有审计行的情况下提交，并记下这次失败；这两种操作不会。审计行无法写入时，令牌不会被创建或撤销，请求以"
 " 500 `admin_token_audit_failed` 失败。"
 
-#: ../developer/local-accounts.md:213
+#: ../developer/local-accounts.md:218
 msgid "Scopes"
 msgstr "范围"
 
-#: ../developer/local-accounts.md:215
+#: ../developer/local-accounts.md:220
 msgid ""
 "The rule is in one place, "
 "[`domain/admin_tokens.py`](../../apps/backend/cloud_agent/domain/admin_tokens.py),"
@@ -512,7 +521,7 @@ msgstr ""
 "[`domain/admin_tokens.py`](../../apps/backend/cloud_agent/domain/admin_tokens.py)，它按方法和路径模板指定路由；`tests/unit/test_admin_token_scopes.py`"
 " 检查它列出的每个路由都存在，并且受管理门禁保护。"
 
-#: ../developer/local-accounts.md:220
+#: ../developer/local-accounts.md:225
 msgid ""
 "Every scope reads (`GET`, `HEAD`) any admin route except these families, "
 "which no named token reaches with any method:"
@@ -541,7 +550,7 @@ msgstr "账号管理：批准、拒绝、撤销、停用、恢复、关闭、清
 msgid "`/v1/admin/account-mail`"
 msgstr ""
 
-#: ../developer/local-accounts.md ../developer/local-accounts.md:912
+#: ../developer/local-accounts.md ../developer/local-accounts.md:917
 msgid "Mail to accounts"
 msgstr "发送邮件给账号"
 
@@ -589,7 +598,7 @@ msgstr "`/admin/agent/conversations`、`/admin/agent/sandboxes/{sandbox_id}/hist
 msgid "What people wrote"
 msgstr "用户写下的内容"
 
-#: ../developer/local-accounts.md:233
+#: ../developer/local-accounts.md:238
 msgid ""
 "Three reads that stay open name accounts as the audit trail recorded "
 "them: the Audit log, the Overview's recent actions, and who added each "
@@ -599,7 +608,7 @@ msgstr ""
 "有三处仍可读取的内容会显示账号的名字，以审计记录写下的为准：Audit log、Overview 的最近操作，以及每个云账号和 SSH "
 "密钥由谁添加。Overview 只告诉具名令牌有多少人在等待审批，不给出名字。"
 
-#: ../developer/local-accounts.md:238
+#: ../developer/local-accounts.md:243
 msgid "The writes each scope allows:"
 msgstr "每个范围允许的写操作："
 
@@ -663,7 +672,7 @@ msgstr ""
 "/admin/agent/compute-"
 "operations/{operation_id}/retry`、`/cancel`、`/resolve` 和 `/confirm-absent`"
 
-#: ../developer/local-accounts.md:246
+#: ../developer/local-accounts.md:251
 msgid ""
 "Every other write needs an administrator's session or `ADMIN_TOKEN`: "
 "settings, server and sandbox settings, cloud accounts and SSH keys, "
@@ -673,11 +682,11 @@ msgstr ""
 "其他所有写操作都需要管理员的会话或 `ADMIN_TOKEN`：设置、服务器和沙箱设置、云账号和 SSH "
 "密钥、沙箱、测量、提供的模型、GitHub App、Agent 版本，以及数据库浏览器的查询和备份。"
 
-#: ../developer/local-accounts.md:251
+#: ../developer/local-accounts.md:256
 msgid "The shared recovery token"
 msgstr "共享恢复令牌"
 
-#: ../developer/local-accounts.md:253
+#: ../developer/local-accounts.md:258
 msgid ""
 "`ADMIN_TOKEN` keeps working everywhere it did. Each write it makes "
 "records its own audit row, as before, with the actor `admin-token`. Each "
@@ -696,7 +705,7 @@ msgstr ""
 "`agent.admin_token.shared_use`，带有第一次请求的方法和路由：每个客户端每小时最多一行，所以轮询的脚本不会淹没审计记录。检查和写入在数据库中对该客户端持锁，所以两个控制平面只会记录一行；每个进程也会记住自己已记录过的客户端，所以轮询的脚本不会每次请求都访问数据库。无法记录的使用不会让请求失败：它会连同地址、方法和路由记录为日志"
 " `admin_token_shared_use_unrecorded`，下一次请求会再试。"
 
-#: ../developer/local-accounts.md:264
+#: ../developer/local-accounts.md:269
 msgid ""
 "A client is the address the control plane trusts for the request: the `X"
 "-Forwarded-For` the shipped edge wrote, or any proxy's with "
@@ -717,7 +726,7 @@ msgstr ""
 "中，因此同一代理之后的第二个令牌持有者只要发送不同的 `User-Agent` 就会被记录。同一代理之后发送相同 `User-Agent` "
 "的客户端每小时共用一行。只有读操作会被合并：每次写操作仍会记录自己的审计行，并发出告警。"
 
-#: ../developer/local-accounts.md:275
+#: ../developer/local-accounts.md:280
 msgid ""
 "Each such row, and each write made with the token, is logged as "
 "`admin_token_shared_use` and sent to the alert webhook "
@@ -731,7 +740,7 @@ msgstr ""
 "发送过去，带有地址、方法和路由。投递在后台进行；投递失败时记录 `admin_token_alert_delivery_failed`，不包含 "
 "webhook 自己返回的内容。"
 
-#: ../developer/local-accounts.md:282
+#: ../developer/local-accounts.md:287
 msgid ""
 "Code: "
 "[`api/admin_token_access.py`](../../apps/backend/cloud_agent/api/admin_token_access.py),"
@@ -744,11 +753,11 @@ msgstr ""
 " 和 "
 "[`storage/repositories/admin_tokens.py`](../../apps/backend/cloud_agent/storage/repositories/admin_tokens.py)。"
 
-#: ../developer/local-accounts.md:286
+#: ../developer/local-accounts.md:291
 msgid "Enabling it"
 msgstr "启用本地模式"
 
-#: ../developer/local-accounts.md:288
+#: ../developer/local-accounts.md:293
 msgid ""
 "A deployment needs its own database, and every owner in it is one of its "
 "accounts."
@@ -817,7 +826,7 @@ msgid ""
 "which OAuth callbacks name."
 msgstr "作为旁边 **API address** 设置的初始值：即本 API 的公开地址，OAuth 回调会用到它。"
 
-#: ../developer/local-accounts.md:299
+#: ../developer/local-accounts.md:304
 msgid ""
 "Everything else is under **Admin → Settings → Accounts**, imported once "
 "from its variable ([ENVIRONMENT.md](../../ENVIRONMENT.md)): public sign-"
@@ -837,7 +846,7 @@ msgstr ""
 "Turnstile。密钥类设置加密保存，保存后不再显示。要求邮箱验证但没有配置邮件发送时，邮箱注册关闭，账号找回返回 "
 "503；关闭验证后，没有邮件也能注册。"
 
-#: ../developer/local-accounts.md:310
+#: ../developer/local-accounts.md:315
 msgid ""
 "The web server must reach the same control plane "
 "(`AGENT_CONTROL_PLANE_URL`); it reads `GET /v1/auth/config` and `GET "
@@ -852,11 +861,11 @@ msgstr ""
 "/v1/session/me`，为发起请求的读者渲染页面。除了控制平面、MCP 和模型中继三条隧道，主机不需要为账号做任何配置。在 **Admin"
 " → Settings → Compute → Server setup** 中，管理员只需选择控制平面所在的机器。"
 
-#: ../developer/local-accounts.md:317
+#: ../developer/local-accounts.md:322
 msgid "The first administrator"
 msgstr "首位管理员"
 
-#: ../developer/local-accounts.md:319
+#: ../developer/local-accounts.md:324
 msgid ""
 "Signing up first grants nothing. While no administrator exists, every "
 "control-plane process logs a one-time setup code at startup "
@@ -869,14 +878,14 @@ msgstr ""
 " 级别）。在 `/setup/administrator` 用它换取一个管理员账号，该账号用登录名登录，不需要邮箱。错误的设置码每个地址 15 "
 "分钟内最多尝试 10 次。用其他任何方式创建了管理员，设置入口也会关闭。"
 
-#: ../developer/local-accounts.md:326
+#: ../developer/local-accounts.md:331
 msgid ""
 "With the deployment's database credential and local secret, you can do "
 "the same from the command line. The password is read from standard input "
 "or a prompt, never from the arguments:"
 msgstr "持有部署的数据库凭据和本地密钥，也可以在命令行完成同样的操作。密码从标准输入或提示中读取，从不从命令行参数读取："
 
-#: ../developer/local-accounts.md:337
+#: ../developer/local-accounts.md:342
 msgid ""
 "`--create-*` makes a verified, approved account, which is an "
 "administrator unless you pass `--member`. `--account-id` makes an "
@@ -889,7 +898,7 @@ msgstr ""
 "把一个已验证的现有账号设为管理员；加上 `--approve` 会先批准它的申请，因为只有已批准的账号才能担任管理员。每一步都是管理 API "
 "使用的同一个带审计的操作，操作者记为 `deployment-bootstrap`。"
 
-#: ../developer/local-accounts.md:343
+#: ../developer/local-accounts.md:348
 msgid ""
 "An account whose proven email is listed in the **Always administrators** "
 "setting (seeded by `AGENT_LOCAL_ADMIN_EMAILS`) is approved and made an "
@@ -910,11 +919,11 @@ msgstr ""
 "](#identity-and-admission)）。名单始终说了算：撤销名单内账号的管理员身份或访问权限，或拒绝它的申请，都会以 409 "
 "`listed_admin_address` 被拒绝，直到地址移出名单或账号被停用，因为下次登录时名单又会重新授予。"
 
-#: ../developer/local-accounts.md:356
+#: ../developer/local-accounts.md:361
 msgid "Importing accounts from FreeInference"
 msgstr "从 FreeInference 导入账号"
 
-#: ../developer/local-accounts.md:358
+#: ../developer/local-accounts.md:363
 msgid ""
 "A deployment can be seeded once with FreeInference's active users. Each "
 "becomes an approved account that signs in with the same email, login name"
@@ -926,32 +935,32 @@ msgstr ""
 "的活跃用户。每个用户都成为已批准的账号，用相同的邮箱、登录名或手机号以及相同的密码登录：两个服务使用相同的 Argon2id "
 "参数，所以哈希无需改动即可校验。导入之后，两边的账号不再有任何关联。"
 
-#: ../developer/local-accounts.md:363
+#: ../developer/local-accounts.md:368
 msgid ""
 "Export from the FreeInference database, read-only. Users pending "
 "approval, rejected, suspended or deleted there are left out:"
 msgstr "以只读方式从 FreeInference 数据库导出。在那里待审批、被拒绝、已停用或已删除的用户不会导出："
 
-#: ../developer/local-accounts.md:376
+#: ../developer/local-accounts.md:381
 msgid ""
 "The file holds password hashes: keep it readable by its owner only, copy "
 "it over SSH, and delete it after the import. Then, on the control plane:"
 msgstr "这个文件含有密码哈希：只让文件所有者可读，通过 SSH 复制，导入后删除。然后在控制平面上执行："
 
-#: ../developer/local-accounts.md:384
+#: ../developer/local-accounts.md:389
 msgid ""
 "Without `--apply` nothing is written. Both report how many accounts are "
 "(or would be) imported, which lines were skipped and why, and what was "
 "dropped, by line number only."
 msgstr "不加 `--apply` 时不写入任何内容。两种方式都会报告导入了（或将导入）多少账号、跳过了哪些行及原因、丢弃了哪些内容，只按行号报告。"
 
-#: ../developer/local-accounts.md:388
+#: ../developer/local-accounts.md:393
 msgid ""
 "An account any of whose identifiers already exists here is skipped whole,"
 " so a second run imports nothing twice."
 msgstr "任一标识已在本系统存在的账号会被整体跳过，因此再次运行也不会重复导入。"
 
-#: ../developer/local-accounts.md:390
+#: ../developer/local-accounts.md:395
 msgid ""
 "An email FreeInference verified counts as proven; an unverified one is "
 "imported unverified. A phone is imported only if verified, and a login "
@@ -961,7 +970,7 @@ msgstr ""
 "FreeInference "
 "验证过的邮箱视为已证明；未验证的邮箱按未验证导入。手机号只有验证过才导入，登录名只在有密码时导入。其他格式的哈希会被丢弃，持有者需通过邮件重置密码。"
 
-#: ../developer/local-accounts.md:394
+#: ../developer/local-accounts.md:399
 msgid ""
 "Each account is created and approved in one transaction, audited as "
 "`agent.local_account.import` by `operator:account-import`. No mail is "
@@ -971,11 +980,11 @@ msgstr ""
 "每个账号在一个事务中创建并批准，审计记录为 `agent.local_account.import`，操作者为 `operator"
 ":account-import`。不发送邮件，不创建模型连接，也不记录为已接受服务条款。"
 
-#: ../developer/local-accounts.md:398
+#: ../developer/local-accounts.md:403
 msgid "Signing in with another service"
 msgstr "使用其他服务登录"
 
-#: ../developer/local-accounts.md:400
+#: ../developer/local-accounts.md:405
 msgid ""
 "A deployment can name one sign-in provider: another service whose people "
 "get an account here with one click instead of registering again. The "
@@ -997,7 +1006,7 @@ msgstr ""
 "subject）。这是带 PKCE 的授权码流程（[设计](../agents/specs/2026-12-06-provider-sign-"
 "in.md)）。"
 
-#: ../developer/local-accounts.md:412
+#: ../developer/local-accounts.md:417
 msgid ""
 "**The first time**, no account here is linked to that subject, so one is "
 "created, linked and signed in. Continuing accepts the Terms. The account "
@@ -1021,14 +1030,14 @@ msgstr ""
 "`provider_not_linked_here`，注册页面也不再提供它。是否配置了邮件发送方式无关紧要：这里不发送任何邮件，因此即使邮箱注册因未配置邮件发送方式而关闭，注册页面仍会提供"
 " **Continue**。"
 
-#: ../developer/local-accounts.md:424
+#: ../developer/local-accounts.md:429
 msgid ""
 "**After that**, the linked account signs in, from any browser, with the "
 "refusals a password sign-in gives (`account_suspended`, "
 "`account_deleted`)."
 msgstr "**之后**，从任何浏览器继续都会登录已关联的账号，拒绝的情形与密码登录相同（`account_suspended`、`account_deleted`）。"
 
-#: ../developer/local-accounts.md:426
+#: ../developer/local-accounts.md:431
 msgid ""
 "**An account that already exists** links in **Account settings**: its "
 "owner confirms with the password, or a phone code for an account without "
@@ -1042,7 +1051,7 @@ msgstr ""
 "中关联：所有者先用密码确认（没有密码的账号用手机验证码），再到提供方登录。每个所有者每小时最多发起五次关联。一个提供方账号只关联这里的一个账号，一个账号也只关联一个提供方账号。绝不会因为邮箱或其他信息相同就建立关联：已有账号的人如果直接点"
 " Continue，会得到第二个账号，所以登录页面会提示改从 Account settings 关联。"
 
-#: ../developer/local-accounts.md:433
+#: ../developer/local-accounts.md:438
 msgid ""
 "**Where the same service also makes accounts for models** ([one "
 "click](operations.md#one-click-where-the-provider-makes-the-account)), an"
@@ -1065,7 +1074,7 @@ msgstr ""
 "在关联下方显示这一状态：关联时未获该许可的账号显示 **Allow**，模型正在使用的账号显示 **Open "
 "account**。如果账号是由设置创建的，后者会打开服务商的页面，由所有者为它填写邮箱和密码。在所有者第一次用它登录这里之前，它不算作一种登录方式。"
 
-#: ../developer/local-accounts.md:445
+#: ../developer/local-accounts.md:450
 msgid ""
 "**Unlinking** is allowed while the account keeps another way in: a phone,"
 " or a password with a login name or verified email. Its owner confirms it"
@@ -1073,7 +1082,7 @@ msgid ""
 " sent to its phone. It ends the account's other sessions."
 msgstr "**取消关联**仅在账号还有其他登录方式时允许：手机号，或者密码加登录名或已验证的邮箱。所有者确认取消关联的方式与关联时相同：输入密码，没有密码的账号则输入发到其手机的验证码。取消关联会结束该账号的其他会话。"
 
-#: ../developer/local-accounts.md:449
+#: ../developer/local-accounts.md:454
 msgid ""
 "**A closed account** keeps its link, as it keeps its other identifiers, "
 "so Continue answers `account_deleted` until an administrator erases the "
@@ -1089,7 +1098,7 @@ msgstr ""
 "**已关闭的账号**保留其关联，就像保留其他标识一样，所以在管理员彻底清除该账号之前，继续登录会返回 "
 "`account_deleted`；彻底清除后，那个提供方账号可以再创建一个新账号。误建了第二个账号的人可以删除它，再从第一个账号关联提供方。满足以下条件时，关联会移过来：账号是由所有者自己关闭的；它没有邮箱、登录名或手机号；管理员没有拒绝或撤销过它；它没有任何工作内容，即没有对话、技能、团队，也没有除模型连接以外的连接，只有个人资料和设置。这样的空账号不能再重新开启，因为已经没有任何方式可以登录它。其他已关闭的账号都保留其关联，并且可以恢复。"
 
-#: ../developer/local-accounts.md:459
+#: ../developer/local-accounts.md:464
 msgid ""
 "**Linking a provider account that another account holds** is refused with"
 " the way out: `provider_identity_linked` (delete that account first), "
@@ -1101,7 +1110,7 @@ msgstr ""
 "**关联一个已属于另一个账号的提供方账号**会被拒绝，并说明解决办法：`provider_identity_linked`（先删除那个账号）、`provider_identity_in_use`（先在那个账号中取消关联；如果它没有其他登录方式，请先添加一种）或"
 " `provider_identity_out_of_use`（那个账号已关闭或已停用，管理员可以恢复或彻底清除它）。"
 
-#: ../developer/local-accounts.md:465
+#: ../developer/local-accounts.md:470
 msgid ""
 "**An account that signs in only with the provider** confirms its own "
 "changes (a first password, an email, a phone number, deletion) by having "
@@ -1113,7 +1122,7 @@ msgstr ""
 "**只能通过提供方登录的账号**，以最近十分钟内的登录来确认自己的修改（设置第一个密码、绑定邮箱、绑定手机号、删除账号）。否则所有者需要退出，再次通过提供方继续，然后重试。在添加邮箱或手机号之前，这个账号以其"
 " ID 标识：在 Admin 中如此，删除账号时要求输入的标识也是它。"
 
-#: ../developer/local-accounts.md:471
+#: ../developer/local-accounts.md:476
 msgid ""
 "Configure it under **Admin → Settings → Accounts → Sign-in provider**: "
 "the name the button shows, the authorization page, the token address, the"
@@ -1139,15 +1148,15 @@ msgstr ""
 " 404 `sign_in_provider_unavailable`。这些设置都没有对应的环境变量。每次登录的 PKCE verifier 用 "
 "`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` 加密保存，直到浏览器返回。"
 
-#: ../developer/local-accounts.md:486
+#: ../developer/local-accounts.md:491
 msgid "The provider implements the contract in the design:"
 msgstr "提供方需实现设计中的约定："
 
-#: ../developer/local-accounts.md:488
+#: ../developer/local-accounts.md:493
 msgid "an authorization page that sends `code` and `state` back to the redirect;"
 msgstr "一个授权页面，把 `code` 和 `state` 发回重定向地址；"
 
-#: ../developer/local-accounts.md:489
+#: ../developer/local-accounts.md:494
 #, python-brace-format
 msgid ""
 "a token URL that takes `{code, code_verifier, client_id, redirect_uri}` "
@@ -1159,7 +1168,7 @@ msgstr ""
 "`{access_token}`；如果此人在那里的账号不允许登录，则返回 403 和 `{\"detail\": {\"error\": "
 "{\"type\": \"account_unavailable\"}}}`；"
 
-#: ../developer/local-accounts.md:493
+#: ../developer/local-accounts.md:498
 msgid ""
 "an RS256 token carrying `iss` (the issuer), `aud` (the client id), `sub`,"
 " `iat` and `exp`, signed with a key of at least 2048 bits that the keys "
@@ -1168,7 +1177,7 @@ msgstr ""
 "一个 RS256 令牌，带有 `iss`（签发方）、`aud`（客户端 ID）、`sub`、`iat` 和 `exp`，用公钥 URL 以 "
 "JWKS 形式公布的、至少 2048 位的密钥签名。"
 
-#: ../developer/local-accounts.md:497
+#: ../developer/local-accounts.md:502
 msgid ""
 "The keys are kept for five minutes and fetched again for an unknown key "
 "id at most every 30 seconds. While the keys URL cannot be reached or "
@@ -1191,7 +1200,7 @@ msgstr ""
 "`IDENTITY_ALLOWED_REDIRECTS`，然后在这里配置其控制台的 `/authorize` 页面、它的 "
 "`/v1/identity/token` 和 `/v1/identity/jwks`，以及它的 `IDENTITY_ISSUER`。"
 
-#: ../developer/local-accounts.md:509
+#: ../developer/local-accounts.md:514
 msgid ""
 "A link is stored as the issuer and the subject together, so changing the "
 "issuer setting orphans every link: their owners sign in another way and "
@@ -1211,11 +1220,11 @@ msgstr ""
 "会等到这项统计完成；如果统计失败，确认对话框会说明，这次修改仍然可以保存。清空签发方不会让任何关联失效：在重新设置之前，提供方登录处于关闭状态；设置回同一个签发方后，原有关联会重新生效。登录历史以方式"
 " `provider`、标识 `provider:<subject>` 记录这类登录。"
 
-#: ../developer/local-accounts.md:520
+#: ../developer/local-accounts.md:525
 msgid "Identity and admission"
 msgstr "身份与准入"
 
-#: ../developer/local-accounts.md:522
+#: ../developer/local-accounts.md:527
 msgid ""
 "An identity is verified when the account has no unverified email and at "
 "least one verified sign-in identity: a confirmed email, a login name "
@@ -1233,7 +1242,7 @@ msgstr ""
 " `policy`（关闭验证期间未经证明就接受的邮箱）。只有 `link` 和 `operator` "
 "能证明邮箱归属，管理员地址名单和注册域名列表都要求这一点。"
 
-#: ../developer/local-accounts.md:532
+#: ../developer/local-accounts.md:537
 msgid ""
 "**Verify email addresses** (Admin → Settings → Accounts, on by default) "
 "decides how a new email address is verified. Off, sign-up accepts it at "
@@ -1245,7 +1254,7 @@ msgstr ""
 "Accounts，默认开启）决定新邮箱地址如何验证。关闭时，注册直接接受地址，记为 "
 "`policy`，也不发送链接，所以没有邮件服务也能注册；但在有人打开发到这个地址的链接之前，它什么也证明不了。开关开启期间创建的账号仍要验证自己的地址。"
 
-#: ../developer/local-accounts.md:538
+#: ../developer/local-accounts.md:543
 msgid ""
 "A password reset that proves a `policy` email takes the account back from"
 " whoever claimed the address first. Their display name, language, Terms "
@@ -1276,7 +1285,7 @@ msgstr ""
 "`account_reclaimed` 邮件会告知持有者。管理员的决定、登录历史和 Agent "
 "数据保持不变；持有者如果发现不属于自己的工作，可以删除账号或请管理员彻底清除。如果地址此前已经通过链接或由运维人员证明过，这次重置就是持有者本人的操作，不会移除任何东西。"
 
-#: ../developer/local-accounts.md:556
+#: ../developer/local-accounts.md:561
 msgid ""
 "The view `agent_local_account_access` answers whether an account is "
 "verified, may sign in and may use Agent. Every SQL gate reads it, and an "
@@ -1357,7 +1366,7 @@ msgstr "已关闭（保存为 `deleted`）"
 msgid "No; signed out everywhere, links ended"
 msgstr "不能；已在所有浏览器上退出，链接全部失效"
 
-#: ../developer/local-accounts.md:570
+#: ../developer/local-accounts.md:575
 msgid ""
 "With the `domains` policy, an account whose proven email domain is on the"
 " list (exactly, or under a `*.` entry) is approved, audited as `signup-"
@@ -1371,7 +1380,7 @@ msgstr ""
 "`signup-"
 "policy`。列表为空时，所有已验证账号都会被批准，包括手机号账号；否则手机号账号没有域名，需要等待审核。该策略不会批准曾被拒绝或权限已被撤销的账号：这类账号重新申请后，由管理员审核。"
 
-#: ../developer/local-accounts.md:578
+#: ../developer/local-accounts.md:583
 msgid ""
 "The administrator flag grants nothing on its own, and granting it never "
 "approves an account. Suspension revokes the account's sessions, clears "
@@ -1382,7 +1391,7 @@ msgstr ""
 "管理员标记本身不授予任何权限，授予它也不会批准账号。停用会撤销账号的会话、清除标记，并把批准变为撤销。恢复后账号可以重新登录和申请，但不会恢复任何权限。管理员不能停用自己，也不能撤销自己的访问权限；`ADMIN_TOKEN`"
 " 可以。"
 
-#: ../developer/local-accounts.md:584
+#: ../developer/local-accounts.md:589
 msgid ""
 "Every account or admission change increments the account's `version` "
 "(`WaitlistEntry.version`). An administrator action names the version it "
@@ -1400,11 +1409,11 @@ msgstr ""
 "行一起提交；审计行写不进去时，变更仍会提交，Audit log "
 "页面会计入这次遗漏。审计行保存当时的状态、版本、理由和双方名称，从不保存密码、哈希或令牌。执行操作的管理员自己的权限会在同一事务中再检查一次（`actor_not_admin`）。"
 
-#: ../developer/local-accounts.md:593
+#: ../developer/local-accounts.md:598
 msgid "Sessions and credentials"
 msgstr "会话与凭据"
 
-#: ../developer/local-accounts.md:595
+#: ../developer/local-accounts.md:600
 msgid ""
 "The session cookie, `__Host-cloud_agent_local_session` (plain "
 "`cloud_agent_local_session` where cookies are not `Secure`), is "
@@ -1418,7 +1427,7 @@ msgstr ""
 "`SameSite=Lax`，标识一个浏览器。一个浏览器最多同时登录五个账号，每个账号有自己的会话行；超过五个时登录返回 "
 "`browser_full`。每次登录都会轮换 cookie 的值。所选账号的会话有效期内，切换账号无需密码。"
 
-#: ../developer/local-accounts.md:601
+#: ../developer/local-accounts.md:606
 msgid ""
 "The web server reads the session once for each page load "
 "(`session.server.ts`), forwarding the session cookie and nothing else, so"
@@ -1435,7 +1444,7 @@ msgstr ""
 "毫秒内没有回答，就只由浏览器读取会话。浏览器在每次加载页面时都会读取会话，并以它得到的回答为准。路由器保留的页面不会让已经退出或已被切换走的账号重新出现（`requestFacts.ts`）。`GET"
 " /v1/session/me` 不设置 cookie，因为 Web 服务器无法把它转交给浏览器。"
 
-#: ../developer/local-accounts.md:609
+#: ../developer/local-accounts.md:614
 msgid ""
 "Each web app request names the account its tab shows (`X-Agent-Account`; "
 "streams use `agent_account`). Once the browser's active account is "
@@ -1446,7 +1455,7 @@ msgstr ""
 "`agent_account`）。一旦浏览器的当前账号已换成别的，请求会以 409 `account_switched` "
 "被拒绝，标签页随即重新加载，这样停留在旧账号的标签页不会以新账号的身份操作。"
 
-#: ../developer/local-accounts.md:613
+#: ../developer/local-accounts.md:618
 msgid ""
 "A browser that signed in to an account before carries a signed device "
 "cookie (`__Host-cloud_agent_device`) and has its own sign-in window, so "
@@ -1458,7 +1467,7 @@ msgstr ""
 "曾经登录过某账号的浏览器带有签名的设备 cookie（`__Host-"
 "cloud_agent_device`），并有自己独立的登录计数窗口，因此其他人从同一地址猜测该账号的密码，也无法把它锁在这个浏览器之外。同一账号的所有已识别浏览器还共用一个窗口；该窗口用满后，它们不会被拒绝，而是与其他浏览器一样计数。"
 
-#: ../developer/local-accounts.md:618
+#: ../developer/local-accounts.md:623
 msgid ""
 "A link proves a mailbox, not that whoever follows it chose the account's "
 "password, so `POST /v1/auth/verify-email` redeems a link only for the "
@@ -1476,7 +1485,7 @@ msgstr ""
 "`password` 的人。其他人会收到 403 "
 "`verification_needs_password`，链接仍可继续使用，页面会要求输入密码，并提供重置密码的入口：重置链接在任何浏览器中都能使用，也会同时验证该地址。在这里提交的密码计入登录次数限制，密码错误会记为一次失败的登录。"
 
-#: ../developer/local-accounts.md:628
+#: ../developer/local-accounts.md:633
 msgid ""
 "A verification mail also shows a six-digit code, for an owner who reads "
 "it on another device. `POST /v1/auth/verify-email/code` takes the code "
@@ -1507,7 +1516,7 @@ msgstr ""
 " 403 "
 "`email_link_required`，只有链接还能证明该地址。没有这个上限，抢先用别人的地址注册的人就可以每天申请一个新验证码，只要账号还在就一直猜下去，借此证明一个不属于自己的地址。"
 
-#: ../developer/local-accounts.md:646
+#: ../developer/local-accounts.md:651
 msgid ""
 "A code never proves a listed administrator address "
 "(`accounts.admin_emails`): proving it makes the account an administrator "
@@ -1523,7 +1532,7 @@ msgstr ""
 "审批策略所列域名下的地址：证明这个地址就会批准该账号，而在这类域名下注册许多地址的人就能对每个地址的验证码各猜一遍。发往这类地址的验证邮件不显示验证码，验证码接口返回"
 " 403 `email_link_required`；邮件里的链接含 256 位随机数，仍然可用。"
 
-#: ../developer/local-accounts.md:654
+#: ../developer/local-accounts.md:659
 msgid ""
 "Mail shows the code where it can: SMTP always, and Tencent SES once "
 "`accounts.tencent_ses_template_verification_code` names a template "
@@ -1538,7 +1547,7 @@ msgstr ""
 "/v1/auth/options` 返回 `email_code: false`，页面不要求输入验证码，验证码路由返回 404 "
 "`email_code_unavailable`。"
 
-#: ../developer/local-accounts.md:660
+#: ../developer/local-accounts.md:665
 msgid ""
 "A sign-up that mails a verification link gives the browser the sign-up "
 "cookie, `__Host-cloud_agent_signup` (plain `cloud_agent_signup` where "
@@ -1558,14 +1567,14 @@ msgstr ""
 "`email_not_verified` "
 "被拒时，密码已经验证正确，所以同样会加入该账号的条目；这次拒绝会让账号本人去打开验证链接，而链接在这个浏览器中可以直接使用。条目本身不授予任何权限。"
 
-#: ../developer/local-accounts.md:669
+#: ../developer/local-accounts.md:674
 msgid ""
 "Passwords use HybridInference's Argon2id parameters and rules. Hashing "
 "runs on four threads with at most 64 waiting; beyond that a request gets "
 "503."
 msgstr "密码采用 HybridInference 的 Argon2id 参数和规则。哈希计算在四个线程上运行，最多 64 个排队；超出时请求返回 503。"
 
-#: ../developer/local-accounts.md:671
+#: ../developer/local-accounts.md:676
 msgid ""
 "A session value is `cals1.` plus 256 random bits, and the database keeps "
 "only its HMAC, keyed from `AGENT_LOCAL_SESSION_SECRET`. A session lasts "
@@ -1577,17 +1586,17 @@ msgstr ""
 "`AGENT_LOCAL_SESSION_SECRET`。会话默认有效 30 "
 "天（`accounts.session_ttl_days`），从不延长，在退出登录、修改或重置密码、停用或关闭账号时结束。"
 
-#: ../developer/local-accounts.md:676
+#: ../developer/local-accounts.md:681
 msgid ""
 "Opening a session locks the account row before checking the password, so "
 "a concurrent reset or suspension always wins."
 msgstr "建立会话时先锁定账号行再校验密码，因此并发的重置或停用总是优先生效。"
 
-#: ../developer/local-accounts.md:678
+#: ../developer/local-accounts.md:683
 msgid "No recipient address, link or code is ever logged."
 msgstr "日志中从不记录收件地址、链接或验证码。"
 
-#: ../developer/local-accounts.md:680
+#: ../developer/local-accounts.md:685
 msgid ""
 "Abuse limits are fixed-window counters in Postgres, shared by every "
 "worker and replica and keyed by hashes of the normalized identifier:"
@@ -1674,7 +1683,7 @@ msgid ""
 "hour and 100 a day per address; 5 checks per code"
 msgstr "每个号码 60 秒一条；每个号码每小时 5 条、每天 10 条；每个地址每小时 20 条、每天 100 条；每个验证码最多校验 5 次"
 
-#: ../developer/local-accounts.md:693
+#: ../developer/local-accounts.md:698
 msgid ""
 "A request from a loopback, private or link-local address is a proxy's or "
 "a local network's, not one client's, and has no per-address windows of "
@@ -1691,7 +1700,7 @@ msgstr ""
 "与请求日志](operations.md#the-edge-and-request-"
 "logs)）。来自所有这类地址的登录尝试、邮件验证码校验，以及邮件和手机验证码发送，改为每项限制共用一个窗口，上限为该限制的十倍，从而限制分散到许多账号、邮箱或号码上的请求。令牌兑换、设置码、手机验证码校验和登录提供方都不为它们设共用窗口：它们的令牌和验证码无法猜中，或已按号码限制，共用窗口只会让一个调用方把所有人锁在外面。"
 
-#: ../developer/local-accounts.md:703
+#: ../developer/local-accounts.md:708
 msgid ""
 "A sign-up counts toward the limits per email only once it would mail that"
 " address: after the terms, the captcha, the address and the password are "
@@ -1699,7 +1708,7 @@ msgid ""
 "captcha checks."
 msgstr "只有在真的会给某个邮箱发信时，注册才计入该邮箱的限制：条款、人机验证、地址和密码都通过之后。按客户端地址的限制先计入，所以也限制了人机验证的检查次数。"
 
-#: ../developer/local-accounts.md:708
+#: ../developer/local-accounts.md:713
 msgid ""
 "A phone-code request counts before its captcha is checked, in a window of"
 " its own: three times the codes its address may ask for in an hour. That "
@@ -1708,7 +1717,7 @@ msgid ""
 "either."
 msgstr "请求手机验证码时，先计入一个单独的窗口，再检查人机验证；这个窗口的上限是该地址每小时可请求验证码次数的三倍。这样既限制了人机验证的检查次数，验证失败也不会占用该地址的验证码次数。没有自己地址的请求同样没有这个窗口。"
 
-#: ../developer/local-accounts.md:713
+#: ../developer/local-accounts.md:718
 msgid ""
 "A code request refused by its 60-second wait uses up nothing of the "
 "number's hourly and daily limits. One past the wait counts whether or not"
@@ -1720,18 +1729,18 @@ msgstr ""
 "因 60 "
 "秒等待而被拒绝的验证码请求，不占用该号码每小时和每天的限额。过了等待时间的请求，无论验证码是否发出都会计数；已关闭账号的号码，得到的应答与没有账号的号码相同，因此这些限额不会透露谁有账号。号码的校验次数只在为它请求的验证码未过期时才计数，所以在此之前的猜测不会把号码的主人锁在外面。"
 
-#: ../developer/local-accounts.md:720
+#: ../developer/local-accounts.md:725
 msgid ""
 "The sign-in history keeps the first refused sign-in from an address in "
 "each 15 minutes, not every one, and likewise the first phone code tried "
 "when none was outstanding."
 msgstr "对同一地址，登录历史每 15 分钟只保留第一次被拒绝的登录，而不是每一次；没有待用验证码时尝试的手机验证码，同样只保留第一次。"
 
-#: ../developer/local-accounts.md:724
+#: ../developer/local-accounts.md:729
 msgid "The HTTP surface"
 msgstr "HTTP 接口"
 
-#: ../developer/local-accounts.md:726
+#: ../developer/local-accounts.md:731
 #, python-brace-format
 msgid ""
 "Errors use the usual envelope, `{\"detail\": {\"error\": {\"type\", "
@@ -2176,7 +2185,7 @@ msgstr ""
 "`admin_token_name_taken`、`admin_token_owner_not_admin`）和撤销；500 "
 "`admin_token_audit_failed` 表示没有做任何更改。只接受管理员的会话或 `ADMIN_TOKEN`"
 
-#: ../developer/local-accounts.md:759
+#: ../developer/local-accounts.md:764
 msgid ""
 "Mail links carry their token in the URL fragment (`/verify-"
 "email#token=…`, `/reset-password#token=…`), which a browser never sends "
@@ -2191,11 +2200,11 @@ msgstr ""
 "发送令牌；仅仅打开链接不会改变任何东西。每个非安全的 `/v1/auth/*` 请求，无论是否带 "
 "cookie，都要经过跨站写入防护，并且请求体必须是 JSON；否则跨站登录可能把攻击者的账号放进受害者的浏览器。"
 
-#: ../developer/local-accounts.md:767
+#: ../developer/local-accounts.md:772
 msgid "The owner's own changes"
 msgstr "本人的修改"
 
-#: ../developer/local-accounts.md:769
+#: ../developer/local-accounts.md:774
 msgid ""
 "Each change is proven again the way the account signs in: with its "
 "current password, counted against the sign-in limits, or for an account "
@@ -2281,11 +2290,11 @@ msgid ""
 "account in the same browser"
 msgstr "随账号保存；以最近一次选择为准，包括在本浏览器未登录时做出的选择。一个账号的选择不会转移到同一浏览器中的其他账号"
 
-#: ../developer/local-accounts.md:788
+#: ../developer/local-accounts.md:793
 msgid "Closing and erasing"
 msgstr "关闭与擦除"
 
-#: ../developer/local-accounts.md:790
+#: ../developer/local-accounts.md:795
 msgid ""
 "An administrator closes an account with **Close account**, the API's "
 "`delete` action, and its owner by deleting it from Account settings. "
@@ -2312,7 +2321,7 @@ msgstr ""
 " `deleted` 状态，所以审计日志读取它的 `erased_at` 来区分两者：某条记录写入之后才关闭的账号，名称旁注明 _since "
 "closed_；之后被擦除的账号，注明 _since erased_。"
 
-#: ../developer/local-accounts.md:805
+#: ../developer/local-accounts.md:810
 msgid ""
 "An administrator may then erase it by typing its account id, shown in the"
 " dialog, before the red **Erase account** button enables; the erased data"
@@ -2329,7 +2338,7 @@ msgstr ""
 "`erase_blocked` 被拒绝。如果仍有主机需要清理该账号的某次环境运行，或它的某个环境操作仍在运行，清除也会以 "
 "`host_cleanup_pending` 被拒绝，并列出相关运行和主机；离线的主机会在重新连接时完成清理。"
 
-#: ../developer/local-accounts.md:815
+#: ../developer/local-accounts.md:820
 msgid ""
 "A sandbox that moved to another server may have left its container on "
 "each server it was on. Erasure first checks that every row of the account"
@@ -2345,7 +2354,7 @@ msgstr ""
 " `host_cleanup_pending` "
 "被拒绝，并列出该服务器：请在它上线后再次擦除；如果它不会再回来，请将它从资源池移除。仍在运行的容器不会被删除：拒绝信息会列出它，请先在其服务器上停止它。已确认没有任何副本的服务器，只有在沙箱此后又到过该服务器时（例如账号重新开放之后）才会再被询问。"
 
-#: ../developer/local-accounts.md:824
+#: ../developer/local-accounts.md:829
 msgid ""
 "A move of a server can leave another server with a copy of its files. "
 "Erasure is then refused with `host_cleanup_pending`, which names that "
@@ -2355,7 +2364,7 @@ msgstr ""
 "服务器的迁移可能会在另一台服务器上留下文件的副本。这时擦除会以 `host_cleanup_pending` "
 "被拒绝，并写明是哪台服务器，直到迁移删除了副本，或那台服务器已经结束。参见[替换服务器](operations-compute.md)。"
 
-#: ../developer/local-accounts.md:829
+#: ../developer/local-accounts.md:834
 msgid ""
 "A server removed from the pool is never asked again, so erasure does not "
 "wait for it. The files it still holds cannot be deleted from here. The "
@@ -2374,7 +2383,7 @@ msgstr ""
 " `/var/lib/containerd/cloud-agent-kept` "
 "之下的文件，或清空它的磁盘，以完成擦除。重新注册已移除的服务器之前，请先清空它：控制平面不再知道已擦除账号的容器，也不会删除它们。如果提供商已确认服务器的机器不复存在，则在其记录保留期间不会列出它。"
 
-#: ../developer/local-accounts.md:840
+#: ../developer/local-accounts.md:845
 msgid ""
 "Teams are settled first. A team the account owns alone is deleted. A team"
 " other members still use refuses erasure (`team_transfer_required`) until"
@@ -2395,7 +2404,7 @@ msgstr ""
 " Agent "
 "的成员不能接管团队（`owner_not_admitted`），面板会显示未列出的这类成员有几名。如果没有成员可以接管，请先恢复或批准其中一名，或先清除已关闭的账号。账号发出的邀请会被撤销，它创建的团队环境留在团队中，记为团队所有者的。如果它创建环境的团队后来已被删除，该环境会连同脚本和变量值一起清除。以前的成员在该环境上运行的对话本来就拒绝新的轮次；清除后，它们不再保留固定的配置和变量值副本，指向该环境的仓库默认设置会被清空，这些成员用它构建的快照则由主机删除。"
 
-#: ../developer/local-accounts.md:854
+#: ../developer/local-accounts.md:859
 msgid ""
 "Erasure removes every row of the account's Agent data and never another "
 "owner's row; any other row of another owner that refers to the account's "
@@ -2416,7 +2425,7 @@ msgstr ""
 "数据的每一行，但从不删除其他所有者的行；除此之外，其他所有者的行如果引用了该账号的数据，清除就会被阻止。其已删除沙箱的历史记录，以及其对话的目标唤醒和操作测量记录，也会删除。标识、密码、会话、令牌、验证码、登录事件和邮件收件记录也会一并删除。管理审计记录保留与该账号有关的每一行。账号行留作已清除的墓碑，所有门禁都拒绝它，且永远不能重新开启。清除自身的审计行会列出删除了什么，以及留在存储桶中的沙箱删除归档和环境快照；它们遵循存储桶的保留策略：这些快照的行删除之后，就没有主机知道要删除它们。只记录某人而不拥有行的列中的"
 " ID（团队所有者和创建者、团队审计的操作者和对象、邀请创建者、加入申请的审批人）会保留，但不再指向任何人。"
 
-#: ../developer/local-accounts.md:867
+#: ../developer/local-accounts.md:872
 msgid ""
 "The services' logs are personal data, and erasing an account does not "
 "reach them. Their lines name tasks, conversations and sandboxes by id, "
@@ -2431,11 +2440,11 @@ msgstr ""
 "的文件，日志在 Docker 删除它们时消失；如果有人把日志保存得更久，则要等保存者自己删除（见 [edge "
 "与请求日志](operations.md#the-edge-and-request-logs)）。"
 
-#: ../developer/local-accounts.md:875
+#: ../developer/local-accounts.md:880
 msgid "What an action reaches"
 msgstr "操作会影响到什么"
 
-#: ../developer/local-accounts.md:877
+#: ../developer/local-accounts.md:882
 msgid ""
 "In the question that each of these four asks, **Compare Withdraw access, "
 "Suspend, Close and Erase** opens this table:"
@@ -2533,7 +2542,7 @@ msgstr "重新开启账号，再批准使用"
 msgid "Nothing: it cannot be undone"
 msgstr "无法撤销"
 
-#: ../developer/local-accounts.md:888
+#: ../developer/local-accounts.md:893
 #, python-brace-format
 msgid ""
 "The confirmation of **Withdraw access**, **Suspend account** and **Close "
@@ -2554,7 +2563,7 @@ msgstr ""
 "和终端会被关闭的沙箱（文件保留）、环境测试、预构建和操作、等待中的消息、进行中的目标、停用或关闭会退出的登录会话，以及该账号单独拥有和与其他成员共用的团队。数量为零时用文字说明，例如"
 " _No running turns_。确认按钮会等到每次统计完成；如果统计失败，确认步骤会说明，操作仍然可以确认。"
 
-#: ../developer/local-accounts.md:898
+#: ../developer/local-accounts.md:903
 msgid ""
 "**Erase permanently**, in the menu of a closed account, lists what "
 "erasure still waits for, marked: turns not yet stopped, a termination "
@@ -2575,7 +2584,7 @@ msgstr ""
 "permanently**，它会列出擦除仍在等待的内容，并加以标记：尚未停止的轮次、尚未完成的终止流程、尚未删除的沙箱、等待主机清理的环境运行、仍在运行的环境操作，以及其他成员仍在使用的团队。它还会列出擦除会如何处理其余内容：该账号单独拥有的团队会被删除，它创建的团队环境保留在所属团队中，沙箱归档和环境快照保留在存储桶中，哪些服务器会被要求删除沙箱移动时可能留下的副本，已移除服务器上的文件留在原处。移交团队或擦除被拒绝之后，会重新读取这些数量；账号的工作仍在停止时（轮次、终止流程、运行中的沙箱、主机清理或环境操作），每"
 " 5 秒重新读取一次，直到这些都已结束或询问关闭。两种读取都不写入任何内容，每个操作在执行时都会再次检查。"
 
-#: ../developer/local-accounts.md:914
+#: ../developer/local-accounts.md:919
 msgid ""
 "Administrators mail active or suspended accounts under **Admin → Users → "
 "Announcements**, chosen by account state and application state, with a "
@@ -2592,7 +2601,7 @@ msgstr ""
 "下按账号状态和申请状态选择活跃或已停用的账号群发邮件，使用现成消息（维护、新功能），或自写主题和 Markdown 正文（不渲染原始 "
 "HTML）。撰写时，页面会随之预览邮件并统计收件人数。管理员可以先给自己发一封测试邮件，然后立即发送或定时发送：页面会再预览一次邮件，并请管理员确认人数。尚未发出的邮件可以在它自己的页面上取消，该页面还会显示邮件正文、邮件服务器已接受的封数，以及每个地址的结果，未确认的排在最前面。"
 
-#: ../developer/local-accounts.md:924
+#: ../developer/local-accounts.md:929
 msgid ""
 "An accepted email may still be returned or filtered later. One that is "
 "not confirmed was refused, or the connection broke before the answer, so "
@@ -2603,7 +2612,7 @@ msgid ""
 "erasure does not change them."
 msgstr "已接受的邮件之后仍可能被退回或过滤。未确认的邮件可能被拒绝，也可能在收到答复前连接中断，因此也许已经送达。如果发送时收件人的地址已不再使用，该收件人会被跳过。如果账号在这封邮件发送完成之前被清除，它会计入已清除的账号，其结果不保留。这些数字在发送完成时存储，因此之后再清除账号不会改变它们。"
 
-#: ../developer/local-accounts.md:931
+#: ../developer/local-accounts.md:936
 msgid ""
 "A create can carry a `request_key`, which its caller chooses for one "
 "message and repeats when it tries again. A create whose key is known "
@@ -2621,7 +2630,7 @@ msgstr ""
 "`not_created`，不会新建任何邮件。页面为每份草稿使用一个键，因此没有收到应答的发送可以重试。如果选定的时间此后已经过去，页面会带上 "
 "`repeat_only` 询问。不带键的创建请求每次都会新建一封邮件。"
 
-#: ../developer/local-accounts.md:940
+#: ../developer/local-accounts.md:945
 msgid ""
 "The recipients are fixed when the message is created, and only verified "
 "addresses receive it. A message the transport would refuse is refused at "
@@ -2632,7 +2641,7 @@ msgstr ""
 "收件人在消息创建时就已确定，只有已验证的地址才会收到。发送方式会拒绝的消息在预览时就会被拒绝并说明原因：腾讯云 SES "
 "只发送审核通过的模板，没有自己模板的消息会走通知模板，其变量限制为 800 字节。SMTP 接受任何消息。"
 
-#: ../developer/local-accounts.md:946
+#: ../developer/local-accounts.md:951
 msgid ""
 "Mail about one account (links, codes, decisions, notices) is sent after "
 "the response. When the mail server answers with a temporary refusal "
@@ -2648,7 +2657,7 @@ msgstr ""
 "8 "
 "分钟后重试。永久拒绝的邮件不再重试；交付过程中连接断开的邮件也不再重试，因为它可能已经送达。每次尝试之前，服务都会查询数据库，确认这封邮件是否仍应发送。已经使用过或已被新链接取代的链接会被丢弃；账号已被抹除或不再使用该地址时，与它有关的邮件也会被丢弃。"
 
-#: ../developer/local-accounts.md:955
+#: ../developer/local-accounts.md:960
 msgid ""
 "A process hands over at most eight messages at once; others wait for "
 "their turn. At most 200 messages wait for a further attempt per process, "
@@ -2659,7 +2668,7 @@ msgstr ""
 "每个进程最多同时交付 8 封邮件，其余的依次等待。每个进程最多有 200 封邮件等待重试，重启会丢弃它们；每放弃一封，日志中就有一条 "
 "`agent_account_mail_given_up`。发给多个账号的邮件和管理员的测试邮件只尝试一次。"
 
-#: ../developer/local-accounts.md:960
+#: ../developer/local-accounts.md:965
 msgid ""
 "Through Tencent SES, a use case or a reason for a refusal that does not "
 "fit the 800 bytes is cut and ends in \"…\"; the whole text stays on the "
@@ -2668,13 +2677,13 @@ msgstr ""
 "通过腾讯云 SES 发送时，放不进 800 字节的使用用途或拒绝理由会被截断，并以“…”结尾；完整内容保留在 People "
 "页面上，拒绝理由还显示在申请人的等待列表页面上。"
 
-#: ../developer/local-accounts.md:964
+#: ../developer/local-accounts.md:969
 msgid ""
 "An international domain is mailed, and compared with the signup domain "
 "list, in its `xn--` form. The list takes either form."
 msgstr "国际化域名以 `xn--` 形式用于发信，也以这种形式与注册域名列表比较。列表接受两种写法。"
 
-#: ../developer/local-accounts.md:967
+#: ../developer/local-accounts.md:972
 msgid ""
 "One process at a time sends a message, under a claim another process may "
 "take over once it is 15 minutes old. Each recipient's outcome is recorded"
@@ -2685,11 +2694,11 @@ msgstr ""
 "同一时间只有一个进程发送一条群发消息，它持有一个认领，认领满 15 "
 "分钟后可被其他进程接管。每位收件人的结果在其邮件交出后立即记录，所以停下的发送进程不会重发；最多只有认领易手时正在发送的那一封可能收到两次。在此期间关闭的账号会被跳过。"
 
-#: ../developer/local-accounts.md:973
+#: ../developer/local-accounts.md:978
 msgid "Stopping an account's work"
 msgstr "停止账号的工作"
 
-#: ../developer/local-accounts.md:975
+#: ../developer/local-accounts.md:980
 msgid ""
 "Revoking, suspending or closing an account opens a termination record "
 "(`agent_local_access_terminations`) for the new version in the same "
@@ -2701,7 +2710,7 @@ msgstr ""
 "撤销、停用或关闭账号时，会在同一事务中为新版本创建一条终止记录（`agent_local_access_terminations`）。从提交那一刻起，每个新的所有者请求、认领、目标轮次、等待中的消息、residency"
 " 建立和 residency 心跳都会被拒绝，所以此前已获准的 attempt 也无法建立或延长 residency。"
 
-#: ../developer/local-accounts.md:981
+#: ../developer/local-accounts.md:986
 msgid ""
 "`terminate_owner_access` (`application/owner_termination.py`) then stops "
 "the running work through the paths that already end work safely. It "
@@ -2717,7 +2726,7 @@ msgstr ""
 " residency "
 "并关闭被释放的成员进程。在成员全部属于该账号的每个沙箱组中，它冻结组内终端、终止它们，再解除冻结。与其他所有者的对话共享的组从不触碰。"
 
-#: ../developer/local-accounts.md:990
+#: ../developer/local-accounts.md:995
 msgid ""
 "A background pass retries open records every 30 seconds, up to 50 "
 "accounts per pass, under a per-account advisory lock. It takes the "
@@ -2752,7 +2761,7 @@ msgstr ""
 "地址被拒绝，记录同样保持未关闭，直到地址恢复正确；从未提供地址的服务器不提供终端，因此不会等待它。已移除的服务器如果地址被拒绝，或者在记录打开一小时后仍不应答，也不再等待；此时日志"
 " `agent_owner_terminal_cleanup_given_up` 会指出它。仍会应答的服务器必须结束这些终端。"
 
-#: ../developer/local-accounts.md:1010
+#: ../developer/local-accounts.md:1015
 msgid ""
 "A record still open after ten minutes is logged as the error "
 "`account_access_cleanup_stalled` and sent to the alert webhook with the "
@@ -2824,11 +2833,11 @@ msgstr "沙箱组终端与环境操作"
 msgid "Killed by a pass; retried at each check until the host acknowledges"
 msgstr "由清理轮次终止；每次检查都会重试，直到主机确认完成"
 
-#: ../developer/local-accounts.md:1025
+#: ../developer/local-accounts.md:1030
 msgid "What an account has connected"
 msgstr "账号连接的内容"
 
-#: ../developer/local-accounts.md:1027
+#: ../developer/local-accounts.md:1032
 #, python-brace-format
 msgid ""
 "An account's page lists every stored credential the account holds, so an "
@@ -2935,7 +2944,7 @@ msgid ""
 "platform's key"
 msgstr "名称、`user@address:port` 以及平台密钥的 SHA-256 指纹"
 
-#: ../developer/local-accounts.md:1043
+#: ../developer/local-accounts.md:1048
 msgid ""
 "A model key or MCP connection its owner turned off, and a sign-in kept "
 "for an agent the deployment no longer keeps sign-ins for, are marked "
@@ -2953,7 +2962,7 @@ msgstr ""
 "GitHub 连接（所有者自己的页面显示为未连接），以及没有密钥、令牌、客户端密钥或程序密钥的 MCP 连接，例如不需要认证的连接，或 OAuth"
 " 登录从未完成的连接。Fork 复制的轮次没有在任何连接上运行，不计为使用。环境变量和 Secret 不在此列表中。"
 
-#: ../developer/local-accounts.md:1053
+#: ../developer/local-accounts.md:1058
 msgid ""
 "Withdrawing access, suspending and closing the account change none of "
 "these. They stop the account's work ([above](#stopping-an-accounts-"
@@ -2969,11 +2978,11 @@ msgstr ""
 " Agent 数据一起删除；GitHub、GitLab、模型服务商或厂商那里的授权都不会被撤销。列表标题旁的 (i) "
 "说明了这一点。目前不能在这里撤销凭据。"
 
-#: ../developer/local-accounts.md:1062
+#: ../developer/local-accounts.md:1067
 msgid "Models"
 msgstr "模型"
 
-#: ../developer/local-accounts.md:1064
+#: ../developer/local-accounts.md:1069
 msgid ""
 "After approval, an owner adds a model connection under **Settings → "
 "Models** (`/settings/models`): a provider's Base URL, API key and model "
@@ -2989,7 +2998,7 @@ msgstr ""
 "中提供模型。这类模型的密钥留在控制平面，每个获准的所有者都能使用它列出的模型（[Provided models](operations.md"
 "#provided-models)）。"
 
-#: ../developer/local-accounts.md:1071
+#: ../developer/local-accounts.md:1076
 msgid ""
 "There is no per-account quota or allowance. Costs and limits belong to "
 "the provider key, the owner's or the deployment's, and separate Cloud "
@@ -3000,7 +3009,7 @@ msgstr ""
 "没有按账号的配额或额度。费用和限额都属于服务商密钥（所有者的或部署的）；不同的 Cloud Agent "
 "账号不会因此得到各自的服务商配额：同一服务商账号下的密钥共享该账号的额度。Cloud Agent 的沙箱和并发限制是另外一回事。"
 
-#: ../developer/local-accounts.md:1077
+#: ../developer/local-accounts.md:1082
 msgid ""
 "`GET /v1/agent/config` lists the provided sources and the owner's usable "
 "connections, and sets `model_connection_required: true` when neither "
@@ -3020,11 +3029,11 @@ msgstr ""
 "运行。验证和密钥处理见[所有者模型连接](operations.md#owner-model-connections)，Usage "
 "页面统计哪些内容见[用量](operations.md#usage)。"
 
-#: ../developer/local-accounts.md:1088
+#: ../developer/local-accounts.md:1093
 msgid "Reasoning levels"
 msgstr "推理级别"
 
-#: ../developer/local-accounts.md:1090
+#: ../developer/local-accounts.md:1095
 msgid ""
 "Only the provider's model listings say which reasoning levels a model "
 "takes, per model and per API. Nothing is inferred from a model's name, "
@@ -3045,7 +3054,7 @@ msgstr ""
 "的模型永远不会提供 `none` 这个级别。Anthropic 的 `GET /v1/models?limit=1000` 带有 "
 "`capabilities.effort`，适用于 Anthropic Messages。"
 
-#: ../developer/local-accounts.md:1101
+#: ../developer/local-accounts.md:1106
 msgid ""
 "Each model and API is then `supported` with its levels, `unsupported` "
 "when the provider declares none, or `unknown` with a reason: `not_read` "
@@ -3064,7 +3073,7 @@ msgstr ""
 "`conflicting_declarations`。OpenAI "
 "自己的列表和大多数自托管服务器什么都不声明，所以它们的模型始终是未知状态。不支持和未知都只留下 Auto 可选，输入框会说明是哪一种情况。"
 
-#: ../developer/local-accounts.md:1110
+#: ../developer/local-accounts.md:1115
 #, python-brace-format
 msgid ""
 "A save reads both listings for the models it verifies, with the "
@@ -3093,7 +3102,7 @@ msgstr ""
 "`kept_previous_efforts` 为 "
 "true，卡片会说明已保留上次从这份列表读取的结果；如果读到的那份列表改变了级别，卡片会先说明级别已更新。"
 
-#: ../developer/local-accounts.md:1127
+#: ../developer/local-accounts.md:1132
 msgid ""
 "When a refresh can read neither listing, it writes nothing. It then "
 "answers 404 or 409, as a write does, if the connection was deleted or "
@@ -3102,7 +3111,7 @@ msgstr ""
 "刷新时两份列表都读取失败，就不写入任何内容。这时如果连接在此期间已被删除或改动，刷新会像写入操作一样返回 404 或 409；否则返回 "
 "422，分为以下三种："
 
-#: ../developer/local-accounts.md:1131
+#: ../developer/local-accounts.md:1136
 msgid ""
 "`model_connection_key_refused` when the provider refused the key, which "
 "saving a new key fixes and a retry does not. The key was refused when "
@@ -3116,7 +3125,7 @@ msgstr ""
 " 401 拒绝了它，都说明密钥被拒绝了。从未读到过的列表拒绝密钥说明不了什么：OpenAI 自己的 Base URL 不管密钥是什么，都会拒绝 "
 "Anthropic 风格的请求。只有一份列表返回 403 也说明不了什么，防火墙或地区封锁同样会返回 403。"
 
-#: ../developer/local-accounts.md:1138
+#: ../developer/local-accounts.md:1143
 msgid ""
 "`model_connection_listing_unusable` when each listing failed in a way "
 "that reading again with the same key at the same Base URL repeats: no "
@@ -3130,7 +3139,7 @@ msgstr ""
 "501）；拒绝（401/403），但不算作密钥被拒；重定向；读取时不允许使用的地址；请求被拒（400、413 或 422）；或者返回的内容超过 1"
 " MiB 上限。卡片会说明重试也无济于事。"
 
-#: ../developer/local-accounts.md:1144
+#: ../developer/local-accounts.md:1149
 msgid ""
 "`model_connection_listing_unavailable` when a listing failed in a way "
 "that may pass, such as a timeout, a 5xx, a rate limit (429), an "
@@ -3141,7 +3150,7 @@ msgstr ""
 "`model_connection_listing_unavailable`：某份列表的失败可能是暂时的，比如超时、5xx、限流（429）、意料之外的状态码，或者返回的内容不是模型列表，因为有些网关遇到暂时性错误时也以"
 " 200 状态码返回。卡片会提示稍后重试。"
 
-#: ../developer/local-accounts.md:1149
+#: ../developer/local-accounts.md:1154
 msgid ""
 "A provided connection has no refresh: a model's levels are read when it "
 "is verified, that is, when the connection is created or gets a new key or"
@@ -3150,7 +3159,7 @@ msgstr ""
 "部署提供的连接没有刷新操作：模型的级别在模型验证时读取，也就是连接创建、换了新密钥或新 Base URL 时，以及 **Read models "
 "again** 加入该模型时。"
 
-#: ../developer/local-accounts.md:1153
+#: ../developer/local-accounts.md:1158
 msgid ""
 "`GET /v1/agent/config` gives the composer, per model and agent, the "
 "levels it offers besides Auto (`model_efforts`, with a status and "
@@ -3177,7 +3186,7 @@ msgstr ""
 "`offered_efforts`。后续消息像继承模型一样继承上一轮的级别，并按它将要运行的级别检查；`\"auto\"` "
 "会清除继承来的级别。控制平面从不重命名级别，不会把它就近换成别的级别，也不会丢弃它。"
 
-#: ../developer/local-accounts.md:1166
+#: ../developer/local-accounts.md:1171
 msgid ""
 "**Settings → Models** shows the same offers. Each model's status carries "
 "them per agent (`agent_efforts`), and the connection card's **Details** "
@@ -3194,7 +3203,7 @@ msgstr ""
 "一定能选到全部级别。卡片和输入框都以首字母大写的形式显示级别名称：Auto、None、Minimal、Low、Medium、High、Extra "
 "high 和 Max。输入框中的控件显示为 **Reasoning: Auto**。"
 
-#: ../developer/local-accounts.md:1174
+#: ../developer/local-accounts.md:1179
 msgid ""
 "Auto adds nothing to the launch, and each CLI then sends its own default:"
 " none, except Claude Code, which sends `output_config.effort: high`. A "
@@ -3220,7 +3229,7 @@ msgstr ""
 "`reasoning_effort` 发送。它从不转发 CLI 自己的字段，所以选 Auto "
 "时服务商收不到任何级别。级别是成员进程启动标识的一部分，所以换了级别的轮次会启动新的成员进程。"
 
-#: ../developer/local-accounts.md:1186
+#: ../developer/local-accounts.md:1191
 msgid ""
 "Code: "
 "[`domain/model_efforts.py`](../../apps/backend/cloud_agent/domain/model_efforts.py),"
@@ -3233,11 +3242,11 @@ msgstr ""
 " 和 "
 "[`protocol_compat/gate.py`](../../apps/backend/cloud_agent_shared/protocol_compat/gate.py)。"
 
-#: ../developer/local-accounts.md:1190
+#: ../developer/local-accounts.md:1195
 msgid "Data model and tests"
 msgstr "数据模型与测试"
 
-#: ../developer/local-accounts.md:1192
+#: ../developer/local-accounts.md:1197
 msgid ""
 "The account tables are `agent_local_*`, created by the schema baseline "
 "(`apps/backend/migrations/versions/baseline/accounts.py`). Sign-in "
@@ -3250,7 +3259,7 @@ msgstr ""
 "`agent_local_*`，由数据库结构基线创建（`apps/backend/migrations/versions/baseline/accounts.py`）。登录标识（`agent_local_login_identities`）和密码（`agent_local_password_credentials`）分开存放。账号"
 " ID 是一个永不改变的 ULID。账号拥有的一切都通过这个 ID（`user_id`）指向它，从不通过邮箱、手机号或角色。"
 
-#: ../developer/local-accounts.md:1199
+#: ../developer/local-accounts.md:1204
 msgid ""
 "The rules, credentials, mail and parity features have unit tests "
 "(`tests/unit/test_local_account_*.py`, "
@@ -3268,11 +3277,11 @@ msgstr ""
 "Postgres 运行（`make test-db-local`）；其中的模型测试使用假的服务商并禁止其他外部调用，所以不算真实服务商或 Kata"
 " 验收。Web 应用的 `Account*.test.tsx` 文件用模拟的 API 响应覆盖这些页面。"
 
-#: ../developer/local-accounts.md:1209
+#: ../developer/local-accounts.md:1214
 msgid "Reused code"
 msgstr "复用代码"
 
-#: ../developer/local-accounts.md:1211
+#: ../developer/local-accounts.md:1216
 msgid ""
 "The password hashing and policy, the sign-up, sign-in, verification and "
 "recovery behavior, the mail templates and the abuse limits are adapted "
@@ -3290,7 +3299,7 @@ msgstr ""
 " Harvard SEAS，与本仓库的许可证和版权方相同）。没有任何代码导入 `serving.*`，也不共享 HybridInference "
 "的数据库、会话、密钥或令牌。"
 
-#: ../developer/local-accounts.md:1219
+#: ../developer/local-accounts.md:1224
 msgid ""
 "Where Cloud Agent differs: a pending account can sign in; signing up with"
 " a registered address changes nothing; a used link is refused; abuse "

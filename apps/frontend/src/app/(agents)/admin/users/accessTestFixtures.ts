@@ -22,8 +22,9 @@ export function ask(action: string): HTMLElement {
   return screen.getByRole('dialog', { name: action });
 }
 
-/** For tests: what the head of an account calls. */
+/** For tests: what the head of somebody else's account is given beside it. */
 export const heard = () => ({
+  own: false,
   onDone: vi.fn(),
   onChanged: vi.fn(),
   onErased: vi.fn(),

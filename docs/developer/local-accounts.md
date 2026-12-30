@@ -15,9 +15,12 @@ notes, [limit on running turns](operations.md#running-turns-per-user), its turns
 and tokens of the last 7 days, what it has connected
 ([below](#what-an-account-has-connected)), and its history: the decision about
 its access, its application and, on request, its sign-ins. **Change access**
-holds every action the account's state allows. Each asks first, naming the
-account, with Cancel focused. All but erasing carry the version of the account
-that was asked about, and the service refuses them if that has changed.
+holds every action that the service would take: not what ends an administrator's
+own access, nor what the **Always administrators** list
+[gives back](#the-first-administrator). The (i) beside the state then says why.
+Each asks first, naming the account, with Cancel focused. All but erasing carry
+the version of the account that was asked about, and the service refuses them if
+that has changed.
 
 The page of an application waiting for review has **Decline** and **Approve
 access** in place of that menu, and what to decide by: when it was sent, whether
@@ -26,15 +29,17 @@ the [sign-up list](#identity-and-admission), and the other accounts that already
 have the name it gave, compared without case or extra spaces, administrators
 first, by the email, login name or phone each signs in with: a name is chosen
 freely at sign-up. For somebody who applies again it also names who decided the
-last time, and the Audit log has when and what. The arrows go to the application
-before and after it, in the order of the view it was opened from and within the
-first 50. Once one is decided, the next one opens, unless a note, the suspension
-message or the limit has been changed and not saved: leaving the page then asks
-first.
+last time, and the Audit log has when, what and why. The arrows go to the
+application before and after it, in the order of the view it was opened from and
+within the first 50. Once one is decided, the next one opens, unless a note, the
+suspension message or the limit has been changed and not saved: leaving the page
+then asks first.
 
 If the answer to an action is lost, or does not come within 30 seconds, the
 account is read again and the question says what it is now. The action may have
-been done all the same.
+been done all the same. Once the page has been left, a message says how the
+action ended; the one of an erasure leads to the account's entries in the Audit
+log, which have the keys of what was kept in storage.
 
 Under **Waiting**, applications can be ticked and approved or declined together.
 The question names each account ticked with the reason it gave, the accounts with

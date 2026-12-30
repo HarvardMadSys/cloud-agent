@@ -15,6 +15,7 @@ import { accountLabel } from './naming';
 
 export function AccessActions({
   account,
+  own,
   steps,
   onDone,
   onChanged,
@@ -22,6 +23,8 @@ export function AccessActions({
   onClosed,
 }: {
   account: AccountEntry;
+  /** It is the one of the administrator who looks at it. */
+  own: boolean;
   /** Before the buttons: the way to the others who wait for a decision. */
   steps?: ReactNode;
   onDone: (action: AccountAction) => void;
@@ -44,7 +47,7 @@ export function AccessActions({
     if (!asked) return undefined;
     return () => closed.current();
   }, [asked]);
-  const actions = actionsFor(account);
+  const actions = actionsFor(account, own);
   const deciding = toDecide(account);
   const items: RowMenuItem[] = actions
     .filter((action) => !deciding || (action !== 'approve' && action !== 'reject'))
@@ -66,9 +69,11 @@ export function AccessActions({
       {steps}
       {deciding && (
         <>
-          <Button className="max-[480px]:flex-1" onClick={() => ask('reject')}>
-            {t('adminAccounts.many.reject')}
-          </Button>
+          {actions.includes('reject') && (
+            <Button className="max-[480px]:flex-1" onClick={() => ask('reject')}>
+              {t('adminAccounts.many.reject')}
+            </Button>
+          )}
           {actions.includes('approve') && (
             <Button look="primary" className="max-[480px]:flex-1" onClick={() => ask('approve')}>
               {t(LABELS.approve)}

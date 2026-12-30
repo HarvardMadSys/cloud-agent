@@ -2,8 +2,10 @@
 // On the real page of an account an erasure reads the account again, which closes the question, and
 // its result (rows erased, the sandbox archive keys left in object storage) must still be there.
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '@/components/providers/ToastProvider';
 import * as admin from '@/lib/api/accountAdmin';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { APIError } from '@/lib/utils/errors';
@@ -171,7 +173,71 @@ describe("erasing from the account's page", () => {
       erased_at: '2026-11-01T00:00:00Z',
     });
     fireEvent.click(button);
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/is now: Erased\.$/));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        /is now: Erased\. Details in the Audit log$/,
+      ),
+    );
     expect(button).toBeDisabled();
+  });
+
+  describe('says how it ended after the page was left', () => {
+    /** Leaves the page while the request is out, which then ends. */
+    async function leaveAnd(end: () => void) {
+      const { unmount } = render(<AccountPage />);
+      await screen.findByRole('heading', { level: 1, name: 'Unnamed user' });
+      erase();
+      await waitFor(() => expect(admin.eraseAccount).toHaveBeenCalledOnce());
+      unmount();
+      render(<ToastProvider />);
+      end();
+      return screen.findByRole('status');
+    }
+    const record = () => screen.queryByRole('link', { name: 'Details in the Audit log' });
+    let answer: (result: admin.ErasureResult) => void;
+    let refuse: (cause: Error) => void;
+    beforeEach(() => {
+      vi.mocked(admin.getAccount).mockResolvedValue(deleted);
+      vi.mocked(admin.eraseAccount).mockReturnValue(
+        new Promise((resolve, reject) => {
+          answer = resolve;
+          refuse = reject;
+        }),
+      );
+    });
+    afterEach(() => act(() => toast.remove()));
+
+    it('with the way to what was kept, once it is erased', async () => {
+      const said = await leaveAnd(() =>
+        answer({
+          account: { ...deleted, erased_at: '2026-11-01T00:00:00Z' },
+          deleted: { agent_jobs: 3 },
+          retained_archives: ['sandbox-archives/x/archive.tar.zst'],
+          retained_snapshots: [],
+        }),
+      );
+      expect(said).toHaveTextContent('Erased the account of gone@example.edu.');
+      expect(record()).toHaveAttribute('href', `/admin/audit?user=${deleted.id}`);
+      expect(admin.getAccount).toHaveBeenCalledOnce();
+    });
+
+    it('with why it was refused', async () => {
+      const said = await leaveAnd(() => refuse(new Error('It owns teams others use.')));
+      expect(said).toHaveTextContent('gone@example.edu: It owns teams others use.');
+      expect(record()).toBeNull();
+      expect(admin.listOwnedTeams).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['Closed and Withdrawn', deleted],
+      ['Erased', { ...deleted, erased_at: '2026-11-01T00:00:00Z' }],
+    ])('with what the account is now where the answer was lost: %s', async (state, now) => {
+      const said = await leaveAnd(() => {
+        vi.mocked(admin.getAccount).mockResolvedValue(now);
+        refuse(new APIError('NETWORK_ERROR', 'Failed to fetch'));
+      });
+      expect(said).toHaveTextContent(`gone@example.edu is now: ${state}.`);
+      expect(record() !== null).toBe(state === 'Erased');
+    });
   });
 });

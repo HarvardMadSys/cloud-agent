@@ -2,8 +2,8 @@
 // `delete` Close account and `resume` Reopen account; erasing a closed account is the only
 // permanent delete.
 import type { AccountAction, AccountEntry } from '@/lib/api/accounts';
-import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { isVerified } from './accountStates';
+import type { TranslationKey } from '@/lib/i18n/translate';
+import { isVerified, isWaiting } from './accountStates';
 
 export const LABELS: Record<AccountAction, TranslationKey> = {
   approve: 'adminAccounts.action.approve',
@@ -30,7 +30,8 @@ export const DONE: Record<AccountAction, TranslationKey> = {
   resume: 'adminAccounts.done.resume',
 };
 
-const EXPLANATIONS: Record<AccountAction, TranslationKey> = {
+/** What the question says that it does. */
+export const EXPLANATIONS: Record<AccountAction, TranslationKey> = {
   approve: 'adminAccounts.explain.approve',
   reject: 'adminAccounts.explain.reject',
   revoke: 'adminAccounts.explain.revoke',
@@ -41,20 +42,6 @@ const EXPLANATIONS: Record<AccountAction, TranslationKey> = {
   delete: 'adminAccounts.explain.delete',
   resume: 'adminAccounts.explain.resume',
 };
-
-// The addresses under Always administrators (Admin → Settings → Accounts) make a listed,
-// proven address administrator again at sign-in, so the service refuses to
-// withdraw what the list would hand back; the address leaves the list first.
-const UNDONE_BY_ADMIN_LIST: ReadonlySet<AccountAction> = new Set([
-  'revoke',
-  'reject',
-  'revoke_admin',
-]);
-
-export function explanation(action: AccountAction, t: Translator): string {
-  const listed = UNDONE_BY_ADMIN_LIST.has(action) ? ` ${t('adminAccounts.explain.listed')}` : '';
-  return `${t(EXPLANATIONS[action])}${listed}`;
-}
 
 /** Those that take something from the account. Their button is red. */
 export const TAKES_AWAY: ReadonlySet<AccountAction> = new Set([
@@ -68,7 +55,18 @@ export const TAKES_AWAY: ReadonlySet<AccountAction> = new Set([
 /** Those whose reason the account's owner is shown. */
 export const GIVES_REASON: ReadonlySet<AccountAction> = new Set(['reject', 'revoke']);
 
-export function actionsFor(account: AccountEntry): AccountAction[] {
+// What the service refuses whatever the account's state: taking away one's own access, and taking
+// from an address under Always administrators (Settings) what its next sign-in would give back.
+const NOT_ONE_S_OWN: ReadonlySet<AccountAction> = new Set([
+  'revoke',
+  'revoke_admin',
+  'suspend',
+  'delete',
+]);
+const GIVEN_BACK: ReadonlySet<AccountAction> = new Set(['revoke', 'reject', 'revoke_admin']);
+
+/** What fits the account's state. */
+function fitting(account: AccountEntry): AccountAction[] {
   if (account.status === 'deleted') return account.erased_at ? [] : ['resume'];
   if (account.status === 'suspended') return ['restore', 'delete'];
   const actions: AccountAction[] = [];
@@ -80,8 +78,25 @@ export function actionsFor(account: AccountEntry): AccountAction[] {
   return actions;
 }
 
+/** What may be done to the account, which is the administrator's `own` or somebody else's. */
+export const actionsFor = (account: AccountEntry, own = false): AccountAction[] =>
+  fitting(account).filter(
+    (action) =>
+      !(own && NOT_ONE_S_OWN.has(action)) && !(account.admin_by_setting && GIVEN_BACK.has(action)),
+  );
+
+/** Why an action that fits the account's state is not offered, or null where all of them are. */
+export function whyFewer(account: AccountEntry, own: boolean): TranslationKey | null {
+  const actions = fitting(account);
+  if (own && actions.some((action) => NOT_ONE_S_OWN.has(action))) return 'adminAccounts.fewer.own';
+  if (account.admin_by_setting && actions.some((action) => GIVEN_BACK.has(action)))
+    return 'adminAccounts.fewer.listed';
+  return null;
+}
+
 /** Whether its application waits for a decision, which a suspended or closed account's does not. */
-export const toDecide = (account: AccountEntry) => actionsFor(account).includes('reject');
+export const toDecide = (account: AccountEntry) =>
+  account.status === 'active' && isWaiting(account);
 
 export const mayErase = (account: AccountEntry) =>
   account.status === 'deleted' && !account.erased_at;

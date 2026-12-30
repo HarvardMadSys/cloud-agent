@@ -17,7 +17,7 @@ import { ActionComparison } from './ActionComparison';
 import { accountNow, answered, AnswerLost } from './answer';
 import { standing } from './accountStates';
 import { ENDS_ACCESS, ImpactList, useAccountImpact } from './AccountImpact';
-import { DONE, explanation, GIVES_REASON, LABELS, TAKES_AWAY } from './decisions';
+import { DONE, EXPLANATIONS, GIVES_REASON, LABELS, TAKES_AWAY } from './decisions';
 import { accountLabel, accountName, signInLabel } from './naming';
 import { SameNameNotice } from './SameNameNotice';
 
@@ -128,7 +128,7 @@ export function DecisionDialog({
       <div className="space-y-4 text-sm leading-6 text-secondary">
         <div className="space-y-1">
           <Whom account={account} />
-          <p>{explanation(action, t)}</p>
+          <p>{t(EXPLANATIONS[action])}</p>
         </div>
         {action === 'approve' && <SameNameNotice account={account} linked={busy === false} />}
         {GIVES_REASON.has(action) && (
