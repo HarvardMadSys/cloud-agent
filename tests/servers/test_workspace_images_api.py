@@ -59,9 +59,6 @@ class _SandboxManager(AnswersCalls):
     def with_start_fence(self, count_start: Any):
         return fenced(self, count_start)
 
-    async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
-        return None
-
     @answers(OPEN_IMAGE)
     async def file_image(self, asked: Asked) -> dict[str, Any]:
         self.calls.append(("image", asked.workspace_id, asked.request.path))

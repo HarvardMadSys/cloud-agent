@@ -8,14 +8,24 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
-from cloud_agent_shared.contract.call import NoFields
+from cloud_agent.sandbox_manager.sandbox_manager_client import (
+    SandboxManagerError,
+    identity_from_row,
+)
+from cloud_agent_shared.contract.call import NoFields, Unread
 from cloud_agent_shared.contract.manager_environment import (
     PREPARE_ENVIRONMENT,
     EnvironmentPrepareRequest,
     PreparedEnvironment,
 )
 from cloud_agent_shared.contract.manager_host import READ_INVENTORY, HeldSandboxes, InventoryRequest
+from cloud_agent_shared.contract.manager_sessions import (
+    FORK_S,
+    FORK_SESSION,
+    FORK_WITH_PLUGINS_S,
+    REGISTER_GROUP,
+    RecordedFork,
+)
 from cloud_agent_shared.contract.manager_terminals import (
     OPEN_TERMINAL,
     OPEN_WITHOUT_PREPARATION_S,
@@ -25,6 +35,8 @@ from cloud_agent_shared.contract.manager_terminals import (
     StartedAction,
     TerminalCreateRequest,
 )
+from cloud_agent_shared.sandbox_manager_wire import SharedGroupIdentity, member_manifest
+from cloud_agent_shared.shared_protocol import FORK_FILES_MARGIN_S, FORK_FILES_S
 from cloud_agent_shared.storable_text import storable_json
 
 if TYPE_CHECKING:
@@ -33,8 +45,55 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
+    from cloud_agent_shared.contract.manager_sessions import SharedForkRequest
     from cloud_agent_shared.contract.manager_terminals import TerminalSignIn
     from cloud_agent_shared.environment import BoundEnvironment
+
+
+async def register_group(host: SandboxManagerClient, sandbox: Mapping[str, Any]) -> None:
+    """Tell the host which chats the group of a durable sandbox row has.
+
+    A Sandbox Manager that was restarted reads the group and the chat it was made for from the
+    container's labels. Only the control plane knows the chats that were forked into it.
+    """
+    members = member_manifest(
+        raw for raw in sandbox.get("group_members") or [] if isinstance(raw, dict)
+    )
+    origin = str(sandbox.get("origin_thread_id") or "")
+    if not origin or not members:
+        raise SandboxManagerError(502, "The shared sandbox manifest is incomplete.")
+    group = SharedGroupIdentity.model_construct(**identity_from_row(sandbox, members=members))
+    await host.send(REGISTER_GROUP, group, reading=Unread, thread_id=origin)
+
+
+def fork_timeout_s(*, plugins: bool, own_files: bool) -> float:
+    """How long a request to fork a session waits: longer than its host may work on it."""
+    session = FORK_WITH_PLUGINS_S if plugins else FORK_S
+    return session + (FORK_FILES_S + FORK_FILES_MARGIN_S if own_files else 0.0)
+
+
+async def fork_session(
+    host: SandboxManagerClient, source_thread_id: str, fork: SharedForkRequest, *, plugins: bool
+) -> dict[str, Any] | None:
+    """Make a child of the chat's session, and return the receipt as it is stored.
+
+    Nothing if a field of the receipt that is compared is wrong. The host may have made the child.
+
+    ``plugins`` says whether the child installs any before its agent starts.
+    """
+    try:
+        receipt = await host.send(
+            FORK_SESSION,
+            fork,
+            reading=RecordedFork,
+            timeout=fork_timeout_s(plugins=plugins, own_files=fork.copy_to is not None),
+            thread_id=source_thread_id,
+        )
+    except SandboxManagerError as exc:
+        if exc.unreadable:
+            return None
+        raise
+    return receipt.model_dump(exclude_unset=True)
 
 
 async def prepare_environment(

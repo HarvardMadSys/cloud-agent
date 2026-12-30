@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from tests.support.deletions import ABSENT, DELETION, DISCARD, PACKED, PART, DeletionSteps
+from tests.support.session_requests import IDENTITY, RUNNING, SENT_FORK
 from tests.support.sign_ins import SIGN_IN
 from tests.support.workspace_manager import BASE, CHAT, SHELL, asks
 
@@ -51,6 +52,22 @@ from cloud_agent_shared.contract.manager_files import (
     WorkspacePathRequest,
 )
 from cloud_agent_shared.contract.manager_host import READ_INVENTORY, InventoryRequest
+from cloud_agent_shared.contract.manager_members import RESIDENCY_LOST, SharedResidencyLostRequest
+from cloud_agent_shared.contract.manager_sessions import (
+    ANSWER_QUESTION,
+    END_FORK,
+    FORK_SESSION,
+    GIVE_INPUT,
+    READ_QUESTIONS,
+    REGISTER_GROUP,
+    STOP_TURN,
+    SharedForkEndRequest,
+    SharedForkRequest,
+    SharedInputRequest,
+    SharedQuestionAnswerRequest,
+    SharedQuestionsRequest,
+    SharedStopTurnRequest,
+)
 from cloud_agent_shared.contract.manager_terminals import (
     CANCEL_SIGN_IN,
     CLOSE_TERMINAL,
@@ -76,6 +93,7 @@ from cloud_agent_shared.contract.manager_terminals import (
     TerminalResizeRequest,
 )
 from cloud_agent_shared.environment import BoundEnvironment
+from cloud_agent_shared.sandbox_manager_wire import SharedGroupIdentity
 from cloud_agent_shared.ssh_access import SshAccess
 
 if TYPE_CHECKING:
@@ -156,6 +174,23 @@ SENT: dict[Call[Any, Any], Send] = {
     ABORT_DELETION: asks(ABORT_DELETION, SandboxArchivePrepareRequest(**DELETION), thread_id=CHAT),
     DISCARD_SANDBOX: asks(DISCARD_SANDBOX, SandboxArchiveDiscardRequest(**DISCARD), thread_id=CHAT),
     DISCARD_ABSENT: asks(DISCARD_ABSENT, SandboxAbsentDiscardRequest(**ABSENT), thread_id=CHAT),
+    REGISTER_GROUP: asks(REGISTER_GROUP, SharedGroupIdentity.model_construct(**IDENTITY)),
+    RESIDENCY_LOST: asks(RESIDENCY_LOST, SharedResidencyLostRequest(generation=7)),
+    STOP_TURN: asks(STOP_TURN, SharedStopTurnRequest(owner=RUNNING)),
+    GIVE_INPUT: asks(
+        GIVE_INPUT, SharedInputRequest(owner=RUNNING, message_id="msg-1", text="Now „this“.")
+    ),
+    READ_QUESTIONS: asks(READ_QUESTIONS, SharedQuestionsRequest(owner=RUNNING)),
+    ANSWER_QUESTION: asks(
+        ANSWER_QUESTION,
+        SharedQuestionAnswerRequest(
+            owner=RUNNING, request_id="request-one", answers={"approach": ["First", "Grün"]}
+        ),
+    ),
+    FORK_SESSION: asks(FORK_SESSION, SharedForkRequest.model_construct(**SENT_FORK)),
+    END_FORK: asks(
+        END_FORK, SharedForkEndRequest(operation_id="fork-1", target_thread_id="athr_child")
+    ),
 }
 
 

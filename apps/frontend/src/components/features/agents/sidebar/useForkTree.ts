@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { SidebarPreferences } from './sidebarPreferences';
-import { taskOfAddress } from './useSelectedConversation';
+import { taskOfAddress } from './knownConversations';
 import { forkPath, forkTree, type TreeRow } from './sidebarTree';
 import type { SidebarConversation } from './useConversationList';
 

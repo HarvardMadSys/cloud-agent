@@ -21,9 +21,9 @@ import type {
   SettingValue,
   ValueRef,
 } from './types';
+import { useValueWords } from './valueWords';
 import {
   ANSWER_LOST,
-  countOf,
   idOf,
   isChange,
   isShared,
@@ -142,6 +142,7 @@ const DISCARDED = 'settings-discarded';
  */
 export function useValueEditor(options: ValueEditorOptions) {
   const { fields, savedOf, save, applies, governor, check } = options;
+  const words = useValueWords();
   const [drafts, setDrafts] = useState<Drafts>({});
   /** What the last save said about single values, until each is answered. */
   const [refused, setRefused] = useState<Record<string, Refusal>>({});
@@ -218,13 +219,13 @@ export function useValueEditor(options: ValueEditorOptions) {
     if (!draft || !isChange(field, savedOf(field), draft.to)) return [];
     if (entered.some((one) => one.id === id)) return [];
     const by = governor?.(field, valueOf);
-    const now = by && `${by.label} is now ${valueInWords(by, valueOf(by) ?? by.default)}.`;
-    return [{ id, field, why: field.readOnly ?? now ?? 'It does not apply any more.' }];
+    const now = by && words.isNow(by.label, valueInWords(by, valueOf(by) ?? by.default, words));
+    return [{ id, field, why: field.readOnly ?? now ?? words.noLongerApplies }];
   });
   const crossed = check?.(entered.map(({ change }) => change)) ?? {};
   const waiting = entered.map((one): Unsaved => {
-    const own = refusalOf(one.field, one.change.to) ?? crossed[one.id] ?? refused[one.id]?.message;
-    return { ...one, refusal: own ?? null };
+    const own = refusalOf(one.field, one.change.to, words) ?? crossed[one.id];
+    return { ...one, refusal: own ?? refused[one.id]?.message ?? null };
   });
   // The other half of a pair may not be in the review: what it refuses is said at one that is.
   // A stored value that cannot be used is said at its own row (`refusalAt`).
@@ -250,7 +251,7 @@ export function useValueEditor(options: ValueEditorOptions) {
       return crossed[idOf(field)] ?? (change && draft && refusalOf(field, draft.to));
     }) ?? null;
   const blockedWhy = blocked
-    ? (crossed[idOf(blocked)] ?? `${blocked.label} has a value that is not allowed`)
+    ? (crossed[idOf(blocked)] ?? words.notAllowed(blocked.label))
     : undefined;
   /** The secret that has to be entered again because of the change of `field`. */
   const secretFor = (field: SettingField) => {
@@ -363,9 +364,9 @@ export function useValueEditor(options: ValueEditorOptions) {
     clear();
     showActionToast({
       id: DISCARDED,
-      message: `${countOf(count, 'change')} discarded`,
+      message: words.discarded(count),
       action: {
-        label: 'Undo',
+        label: words.undo,
         run: () => {
           const focusBack = focusAfterToast(first);
           setDrafts((all) => ({ ...held, ...all }));
@@ -399,17 +400,20 @@ export function useValueEditor(options: ValueEditorOptions) {
   }, []);
 
   /** After a save that was made. A change that was edited since it was sent stays. */
-  const finish = useCallback((sent: Unsaved[], { saved, warning }: SaveMade) => {
-    setDrafts((all) =>
-      Object.fromEntries(
-        Object.entries(all).filter(
-          ([id, { to }]) => !sent.some((one) => one.id === id && Object.is(one.change.to, to)),
+  const finish = useCallback(
+    (sent: Unsaved[], { saved, warning }: SaveMade) => {
+      setDrafts((all) =>
+        Object.fromEntries(
+          Object.entries(all).filter(
+            ([id, { to }]) => !sent.some((one) => one.id === id && Object.is(one.change.to, to)),
+          ),
         ),
-      ),
-    );
-    if (warning === undefined) sayItIsSaved(sent, saved, latest.current.options.save);
-    else sayWithWarning(warning);
-  }, []);
+      );
+      if (warning === undefined) sayItIsSaved(sent, saved, latest.current.options.save, words);
+      else sayWithWarning(warning);
+    },
+    [words],
+  );
 
   // Each time the page has read the settings: the server may have been slow, or out of reach.
   useEffect(() => {

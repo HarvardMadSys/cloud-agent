@@ -81,7 +81,6 @@ if TYPE_CHECKING:
         _EndpointLifecycleCalls,
         _JoinedReads,
     )
-    from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
     from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
     from cloud_agent_host.manager_api.turn_suspensions import TurnSuspensions
     from cloud_agent_host.observe.sandbox_resources import SandboxResourceCollector
@@ -89,7 +88,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.supervisor.sandbox_deletion_backup import SandboxDeletionBackupService
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
     from cloud_agent_shared.owner_requests import WorkspaceGate
-    from cloud_agent_shared.sandbox_manager_wire import SharedMember
+    from cloud_agent_shared.sandbox_manager_wire import SharedGroupIdentity, SharedMember
     from cloud_agent_shared.trajectory.stages import StageLog
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
@@ -277,7 +276,7 @@ def _log_hidden_cause(request: str, exc: Exception, redactor: SecretRedactor) ->
     )
 
 
-def shared_spec(body: SharedSandboxIdentityRequest) -> ChatSandboxSpec:
+def shared_spec(body: SharedGroupIdentity) -> ChatSandboxSpec:
     """The retained-container spec a group identity names."""
     return ChatSandboxSpec(
         thread_id=body.origin_thread_id,

@@ -37,10 +37,13 @@ export function useSidebarRefresh({
   const [refresh, setRefresh] = useState(0);
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
+  /** Gives the number of the reload it asks for, as `lastRefresh` does for the newest. */
   const reload = useCallback(() => {
     refreshRef.current += 1;
     setRefresh(refreshRef.current);
+    return refreshRef.current;
   }, []);
+  const lastRefresh = useCallback(() => refreshRef.current, []);
   const { refreshInBackground, reorderInBackground, activityMoved } = useSidebarBackgroundRefresh(
     active,
     reload,
@@ -91,5 +94,5 @@ export function useSidebarRefresh({
     return () => clearInterval(timer);
   }, [active, hasActiveProjects, pushLive, refreshInBackground, awaited]);
 
-  return { refresh, refreshRef, reload, activityMoved };
+  return { refresh, lastRefresh, reload, activityMoved };
 }
