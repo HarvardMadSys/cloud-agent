@@ -132,7 +132,7 @@ describe('describeAuditEntry', () => {
       'Set Longest turn to 2 h for all servers (was the deployment default)',
     );
     expect(change('agent.runner_host.set_settings', 1800, null)).toBe(
-      'Reset Longest turn on runner-a to the Settings value (was 30 min)',
+      'Reset Longest turn on runner-a to the value of every server (was 30 min)',
     );
     expect(change('agent.runner_host.set_settings', 1800, 7200)).toBe(
       'Set Longest turn to 2 h on runner-a (was 30 min)',
@@ -153,7 +153,7 @@ describe('describeAuditEntry', () => {
       old_values: { agent_timeout_s: 1800 },
     });
     expect(describeAuditEntry(cleared, [TIMEOUT])).toBe(
-      'Reset Longest turn on rtx6000b to the Settings value (was 30 min)',
+      'Reset Longest turn on rtx6000b to the value of every server (was 30 min)',
     );
     const reset = entry('agent.host_settings.set', {
       changes: { agent_timeout_s: null },
@@ -432,6 +432,7 @@ describe('named admin tokens', () => {
     ).toBe(
       'Used the shared recovery token for GET /admin/agent/runner-hosts. Further uses from the same address and User-Agent in the next hour are not listed',
     );
+    expect(said('agent.admin_token.shared_use', { window_s: 1800 })).toContain('in the next 30m');
   });
 });
 
@@ -577,10 +578,13 @@ describe('describeResult', () => {
     expect(describeResult(requested)).toBe('Still in progress');
     expect(
       describeResult({ ...requested, result: 'applied', result_at: '2026-10-09T12:02:30Z' }),
-    ).toBe('Completed 2 min later');
+    ).toBe('Completed 2m 30s later');
     expect(
-      describeResult({ ...requested, result: 'failed', result_at: '2026-10-09T15:00:00Z' }),
-    ).toBe('Failed 3 h later');
+      describeResult({ ...requested, result: 'failed', result_at: '2026-10-09T15:08:10Z' }),
+    ).toBe('Failed 3h 8m later');
+    expect(
+      describeResult({ ...requested, result: 'applied', result_at: '2026-10-09T12:00:59Z' }),
+    ).toBe('Completed moments later');
     expect(describeResult({ ...requested, result: 'cancelled' })).toBe('Cancelled');
     expect(describeResult({ ...requested, result: 'unrecorded' })).toBe(
       'Outcome no longer recorded',
@@ -598,16 +602,16 @@ describe('describeStale', () => {
     expect(describeStale(running, at('2026-10-09T18:59:00Z'))).toBeNull();
     expect(describeStale(running, at('2026-10-09T19:00:00Z'))).toEqual({
       since: '2026-10-09T13:00:00Z',
-      age: '6 h',
+      age: '6h',
     });
-    expect(describeStale(running, at('2026-10-10T10:00:00Z'))?.age).toBe('21 h');
-    expect(describeStale(running, at('2026-10-12T13:00:00Z'))?.age).toBe('3 d');
+    expect(describeStale(running, at('2026-10-10T10:00:00Z'))?.age).toBe('21h');
+    expect(describeStale(running, at('2026-10-12T13:00:00Z'))?.age).toBe('3d');
   });
 
   it('counts from the request when there is no operation to read', () => {
     expect(describeStale(requested, at('2026-10-09T20:00:00Z'))).toEqual({
       since: '2026-10-09T12:00:00Z',
-      age: '8 h',
+      age: '8h',
     });
   });
 
@@ -637,8 +641,8 @@ describe('an entry in a list', () => {
 
   it('names a changed setting, and has its values in their unit', () => {
     expect(row('agent.host_settings.set', { changes: memory(4096, 8192) })).toEqual({
-      what: 'Changed Memory for all servers',
-      target: null,
+      what: 'Changed Memory',
+      target: 'All servers',
       values: ['4 GiB → 8 GiB'],
     });
     expect(
@@ -669,12 +673,12 @@ describe('an entry in a list', () => {
   it('names the server it was changed on, and says what a cleared value goes back to', () => {
     const changes = memory(8192, null);
     expect(row('agent.runner_host.set_settings', { host: 'compute-1', changes })).toEqual({
-      what: 'Changed Memory on hazel',
-      target: null,
-      values: ['8 GiB → Settings value'],
+      what: 'Changed Memory',
+      target: 'hazel',
+      values: ['8 GiB → As every server'],
     });
-    expect(row('agent.runner_host.set_settings', { host: 'compute-2', changes }).what).toBe(
-      'Changed Memory on compute-2',
+    expect(row('agent.runner_host.set_settings', { host: 'compute-2', changes }).target).toBe(
+      'compute-2',
     );
     expect(row('agent.host_settings.set', { changes }).values).toEqual(['8 GiB → Default']);
     // In an export's sentence too.
@@ -694,8 +698,8 @@ describe('an entry in a list', () => {
       kata: { previous: false, value: true },
     };
     expect(row('agent.host_settings.set', { changes })).toEqual({
-      what: 'Changed 3 settings for all servers',
-      target: null,
+      what: 'Changed 3 settings',
+      target: 'All servers',
       values: ['Memory: Default → 8 GiB', 'Longest turn: 1 h → 2 h', 'kata: Off → On'],
     });
   });
@@ -773,14 +777,19 @@ describe('an entry in a list', () => {
       { document: 'lease', key: 'reason', label: 'Reason given' },
       { document: 'server', key: 'slots', label: 'Turns at once' },
     ];
-    const values = (action: string, changes: object) =>
-      describeRow(entry(action, { changes }), known).values;
-    expect(values('agent.compute.allocation.policy', { enabled })).toEqual([
+    const values = (action: string, changes: object, target_type = 'setting', target_id = '') =>
+      describeRow(entry(action, { changes }, { target_type, target_id }), known).values;
+    expect(values('agent.compute.allocation.policy', { enabled }, 'compute_server')).toEqual([
       'Renew automatically: Off → On',
     ]);
-    expect(values('agent.compute.cloudlab_autoscaling.set', { enabled })).toEqual([
-      'Auto-scaling: Off → On',
-    ]);
+    expect(
+      values(
+        'agent.compute.cloudlab_autoscaling.set',
+        { enabled },
+        'setting',
+        'cloudlab_autoscaling',
+      ),
+    ).toEqual(['Auto-scaling: Off → On']);
     // Of a lease alone.
     const reason = { previous: null, value: 'Left' };
     expect(values('agent.compute.defaults.set', { reason })).toEqual(['reason: Not set → Left']);
