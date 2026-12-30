@@ -1223,10 +1223,16 @@ added on the old page during the update therefore counts in both releases, and t
 Audit log records it as before. A save of the settings that was reviewed before
 such a change is refused once, and has to be reviewed again. After a rollback, the
 earlier release finds in the table every domain that was saved in the setting. The
-downgrade removes the triggers and the setting, and the table keeps every domain.
+downgrade removes the triggers and changes no domain. The earlier release ignores
+the setting, and the next upgrade writes it from the table. Stop the control plane
+of this release before the downgrade: afterwards it no longer sees what the earlier
+one changes.
 
 From this release on, the Audit log has a change of the domains as a change of
-settings, with the domains that were added and removed. Earlier records stay.
+settings, with the domains that were added and removed. Earlier records stay. The
+routes under `/v1/admin/accounts/signup-domains` still answer, and give `settings`
+as `created_by` of a domain that was added in the settings. Every named
+administrator token can read the domains now, since it can read the settings.
 
 ### Servers keep 5 GiB free for new sandboxes
 

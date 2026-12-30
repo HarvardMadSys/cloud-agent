@@ -14,7 +14,8 @@ the two the same, in the transaction of the change:
 
 A change to the table takes the lock of the settings row first, as a save of the settings does, so
 that neither waits for the other. A change that a trigger made fires none of them
-(``pg_trigger_depth()``).
+(``pg_trigger_depth()``). The functions find the tables also in a session without a search path,
+such as the one that restores a dump.
 
 The setting is written only where there are domains. The triggers come before the copy and lock both
 tables until the revision ends, so no domain that is added meanwhile is missed. The revision waits at
@@ -22,7 +23,10 @@ most ``lock_timeout`` (five seconds) for each lock and otherwise fails with noth
 control plane this release replaces serves on this revision unchanged: it keeps a setting that it
 does not know.
 
-The downgrade drops the triggers and removes the setting. The table has every domain.
+The downgrade drops the triggers. The table has every domain. The setting stays as it is: a control
+plane of this release that still serves would read a missing one as an empty list, which approves
+everybody. Until it is stopped it does not see what the table is changed to. The control plane from
+before ignores the setting and keeps it, and the next upgrade writes it from the table.
 
 Revision ID: 0208_sign_up_domains_setting
 Revises: 0207_given_up_indexes
@@ -42,6 +46,7 @@ _LOCK_TIMEOUT_SQL = "SET LOCAL lock_timeout = '5s'"
 _FROM_TABLE_SQL = """
 CREATE OR REPLACE FUNCTION agent_signup_domains_to_setting() RETURNS trigger
     LANGUAGE plpgsql
+    SET search_path FROM CURRENT
     AS $$
         DECLARE
             listed TEXT;
@@ -66,6 +71,7 @@ CREATE OR REPLACE FUNCTION agent_signup_domains_to_setting() RETURNS trigger
 _FROM_SETTING_SQL = """
 CREATE OR REPLACE FUNCTION agent_signup_domains_from_setting() RETURNS trigger
     LANGUAGE plpgsql
+    SET search_path FROM CURRENT
     AS $$
         DECLARE
             entries TEXT[] := string_to_array(
@@ -115,14 +121,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Leave the domains to the table."""
+    """Leave the domains to the table, and the setting as it was."""
     op.execute(_LOCK_TIMEOUT_SQL)
     op.execute("DROP TRIGGER agent_settings_signup_domains ON agent_settings")
     op.execute("DROP TRIGGER agent_local_signup_domains_setting ON agent_local_signup_domains")
     op.execute("DROP TRIGGER agent_local_signup_domains_lock ON agent_local_signup_domains")
     op.execute("DROP FUNCTION agent_signup_domains_from_setting()")
     op.execute("DROP FUNCTION agent_signup_domains_to_setting()")
-    op.execute(
-        "UPDATE agent_settings SET \"values\" = \"values\" - 'accounts.signup_domains', "
-        "revision = revision + 1, updated_at = NOW() WHERE \"values\" ? 'accounts.signup_domains'"
-    )

@@ -178,15 +178,57 @@ async def test_both_releases_changing_the_domains_at_once_lose_none(conn, pool, 
     assert list(await _listed(conn)) == text.split(", ")
 
 
-async def test_the_downgrade_leaves_every_domain_to_the_table(conn, storage):
+async def test_a_removal_by_the_release_before_waits_for_a_save_without_a_deadlock(conn, pool):
+    """Each would hold what the other needs next, were the row of the domain locked first."""
+    await _start(conn)
+    await conn.execute(_ADD, "lab.edu", False)
+    async with pool.acquire() as before:
+        transaction = conn.transaction()
+        await transaction.start()
+        # As a save begins: it takes the settings, and only then writes them.
+        await conn.execute("SELECT 1 FROM agent_settings WHERE id FOR UPDATE")
+        removing = asyncio.create_task(before.execute(_REMOVE, "lab.edu", False))
+        await _until_waiting(conn, removing)
+        await conn.execute(_SAVE, json.dumps({SIGNUP_DOMAINS: "saved.edu"}))
+        await transaction.commit()
+        assert await removing == "DELETE 0"
+    assert (await _saved(conn))[1] == {SIGNUP_DOMAINS: "saved.edu"}
+    assert list(await _listed(conn)) == ["saved.edu"]
+
+
+async def test_the_two_follow_each_other_without_a_search_path(conn):
+    """As in a session that restores the data of a dump."""
+    await _start(conn)
+    await conn.execute("SELECT set_config('search_path', '', FALSE)")
+    await conn.execute(_ADD.replace("agent_local", "public.agent_local"), "lab.edu", False)
+    await conn.execute(
+        'UPDATE public.agent_settings SET "values" = "values" || $1::jsonb',
+        json.dumps({SIGNUP_DOMAINS: "lab.edu, saved.edu"}),
+    )
+    await conn.execute("RESET search_path")
+    assert (await _saved(conn))[1] == {SIGNUP_DOMAINS: "lab.edu, saved.edu"}
+    assert list(await _listed(conn)) == ["lab.edu", "saved.edu"]
+
+
+async def test_after_a_downgrade_both_releases_have_every_domain(conn, storage):
+    """One that still serves must not find an empty list, which approves everybody."""
     await _start(conn, **{"site.app_name": "Lab"})
     await storage.settings.update_settings(
-        settings.encode_changes({SIGNUP_DOMAINS: "lab.edu"}), actor_id="admin:bo", admin_ip="t"
+        settings.encode_changes({SIGNUP_DOMAINS: "lab.edu, old.edu"}),
+        actor_id="admin:bo",
+        admin_ip="t",
     )
+    before = await _saved(conn)
     downgrade_to(db_config(), _BEFORE)
-    assert (await _saved(conn))[1] == {"site.app_name": "Lab"}
-    assert list(await _listed(conn)) == ["lab.edu"]
+    assert await _saved(conn) == before
+    assert list(await _listed(conn)) == ["lab.edu", "old.edu"]
+
+    # From now on the table counts, also where it lost every domain.
     await conn.execute(_ADD, "x.edu", False)
-    assert (await _saved(conn))[1] == {"site.app_name": "Lab"}
+    await conn.execute(_REMOVE, "old.edu", False)
     apply_migrations(db_config(), _REVISION)
-    assert (await _saved(conn))[1][SIGNUP_DOMAINS] == "lab.edu, x.edu"
+    assert (await _saved(conn))[1] == {"site.app_name": "Lab", SIGNUP_DOMAINS: "lab.edu, x.edu"}
+    downgrade_to(db_config(), _BEFORE)
+    await conn.execute("DELETE FROM agent_local_signup_domains")
+    apply_migrations(db_config(), _REVISION)
+    assert (await _saved(conn))[1] == {"site.app_name": "Lab", SIGNUP_DOMAINS: ""}
