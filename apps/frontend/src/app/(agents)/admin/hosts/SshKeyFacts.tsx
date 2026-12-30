@@ -6,14 +6,7 @@ import { CopyButton } from '@/components/ui/CopyButton';
 import type { ComputeConnection, ComputeHostKey } from '@/lib/api/compute';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-/** Key types as `ssh-keygen -l` names them. */
-const KEY_TYPES: Record<string, string> = {
-  'ssh-ed25519': 'ED25519',
-  'ecdsa-sha2-nistp256': 'ECDSA',
-  'ecdsa-sha2-nistp384': 'ECDSA',
-  'ecdsa-sha2-nistp521': 'ECDSA',
-  'ssh-rsa': 'RSA',
-};
+import { keyType } from './keyType';
 
 const MARKERS: Record<string, string> = {
   '@cert-authority': 'certificate authority',
@@ -116,7 +109,7 @@ function HostKeys({ keys, unreadable }: { keys: ComputeHostKey[]; unreadable: nu
           <span className="break-all text-foreground">{hostsLabel(key.hosts)}</span>
           <span className={muted}>
             {' '}
-            · {KEY_TYPES[key.type] ?? key.type}
+            · {keyType(key.type)}
             {key.marker ? ` · ${MARKERS[key.marker] ?? key.marker}` : ''}
           </span>{' '}
           <span className={`${fingerprintClass} ${muted}`}>{key.fingerprint}</span>

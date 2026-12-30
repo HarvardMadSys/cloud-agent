@@ -19,6 +19,7 @@ from cloud_agent.storage._sql.local_accounts import (
     count_hit,
     delete_login_events,
     read_account,
+    saved_signup_policy,
     write_audit,
 )
 
@@ -27,6 +28,8 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     import asyncpg
+
+    from cloud_agent.domain.signup_domains import SignupPolicy
 
 
 async def _owner_eligible(conn: Any, account_id: str | None, purpose: str) -> bool:
@@ -277,6 +280,11 @@ class PolicyMixin(LocalAccountRepository):
             return await delete_login_events(conn, account_id)
 
     @override
+    async def read_signup_policy(self) -> SignupPolicy:
+        async with self._pool.acquire() as conn:
+            return await saved_signup_policy(conn)
+
+    @override
     async def list_signup_domains(self) -> list[SignupDomain]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
@@ -284,67 +292,6 @@ class PolicyMixin(LocalAccountRepository):
                 "ORDER BY domain, is_wildcard"
             )
         return [SignupDomain(**dict(row)) for row in rows]
-
-    @override
-    async def add_signup_domain(
-        self, *, domain: str, is_wildcard: bool, actor_id: str, admin_ip: str
-    ) -> bool:
-        async with self._pool.acquire() as conn, conn.transaction():
-            added = await conn.fetchval(
-                "INSERT INTO agent_local_signup_domains (domain, is_wildcard, created_by) "
-                "VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING 1",
-                domain,
-                is_wildcard,
-                actor_id,
-            )
-            if added:
-                await write_audit(
-                    conn,
-                    action="agent.local_signup_domain.add",
-                    actor_id=actor_id,
-                    admin_ip=admin_ip,
-                    account_id=None,
-                    details={"domain": domain, "wildcard": is_wildcard},
-                )
-            return bool(added)
-
-    @override
-    async def remove_signup_domain(
-        self, *, domain: str, is_wildcard: bool, actor_id: str, admin_ip: str
-    ) -> bool:
-        async with self._pool.acquire() as conn, conn.transaction():
-            removed = await conn.fetchval(
-                "DELETE FROM agent_local_signup_domains WHERE domain = $1 AND is_wildcard = $2 "
-                "RETURNING 1",
-                domain,
-                is_wildcard,
-            )
-            if removed:
-                await write_audit(
-                    conn,
-                    action="agent.local_signup_domain.remove",
-                    actor_id=actor_id,
-                    admin_ip=admin_ip,
-                    account_id=None,
-                    details={"domain": domain, "wildcard": is_wildcard},
-                )
-            return bool(removed)
-
-    @override
-    async def signup_domain_policy(self, domain: str) -> tuple[bool, bool]:
-        async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                """
-                SELECT NOT EXISTS (SELECT 1 FROM agent_local_signup_domains) AS empty,
-                       EXISTS (
-                           SELECT 1 FROM agent_local_signup_domains
-                           WHERE (NOT is_wildcard AND domain = $1)
-                              OR (is_wildcard AND right($1, length(domain) + 1) = '.' || domain)
-                       ) AS allowed
-                """,
-                domain,
-            )
-        return bool(row["empty"]), bool(row["allowed"])
 
     @override
     async def setup_code(self, candidate: str) -> str | None:

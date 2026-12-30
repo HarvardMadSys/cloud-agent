@@ -7,7 +7,7 @@ import { expect, test } from './network-change';
 // coming back sends the reads that fell due, each once.
 
 /** The last reads that Admin sends ahead of any click. */
-const AHEAD = ['/v1/admin/accounts/signup-domains', '/v1/admin/account-mail'];
+const AHEAD = ['/v1/admin/account-mail'];
 const POLLED = ADMIN_TABS.filter(({ name }) =>
   ['Servers', 'Sandboxes', 'Measurements', 'Settings'].includes(name),
 ).map((tab) =>

@@ -8,12 +8,13 @@ the enforcement pass repeats that step if it fails.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 
+from cloud_agent import settings
 from cloud_agent.accounts.mail import AccountMail
-from cloud_agent.accounts.policy import admin_emails, approval_policy, parse_signup_domain
+from cloud_agent.accounts.policy import admin_emails, approval_policy
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
     account_entry,
@@ -30,10 +31,17 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application import account_erasure
 from cloud_agent.application.account_credentials import connected_credentials
+from cloud_agent.application.configuration import use_saved_settings
 from cloud_agent.application.owner_termination import terminate_or_defer
 from cloud_agent.application.running_turn_exceptions import running_turn_exception_saved
 from cloud_agent.domain.accounts import AccountNotFound
 from cloud_agent.domain.sign_in_provider import MAX_ISSUER_CHARS
+from cloud_agent.domain.signup_domains import (
+    SIGNUP_DOMAINS,
+    domain_entries,
+    domain_entry,
+    domain_text,
+)
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas._datetimes import (
     AwareUtcDatetime,  # noqa: TC001 — FastAPI resolves annotations at runtime.
@@ -69,6 +77,9 @@ from cloud_agent.schemas.accounts import (
     TransferTeamRequest,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 logger = get_logger(__name__)
 
 router = APIRouter(
@@ -79,6 +90,9 @@ router = APIRouter(
 
 AdmissionFilter = Literal["not_applied", "pending", "approved", "rejected", "revoked"]
 StatusFilter = Literal["active", "suspended", "deleted"]
+
+#: How often a change of the domains starts over because another one was saved meanwhile.
+_DOMAIN_TRIES = 5
 
 
 def _actor_account(admin: str) -> str | None:
@@ -291,6 +305,38 @@ def _domains_response(rows: list[Any]) -> SignupDomainsResponse:
     )
 
 
+# COMPAT(remove-after=2027-01-31): no page from before the domains became a setting is open. The
+# table these three routes answer from, which follows the setting, goes in a later migration.
+
+
+async def _save_domains(
+    request: Request, admin: str, change: Callable[[list[str]], list[str] | None]
+) -> SignupDomainsResponse | None:
+    """Save the entries ``change`` makes of the saved ones; ``None`` when it makes none."""
+    store = require_store(app_storage(request))
+    for _ in range(_DOMAIN_TRIES):
+        revision, encoded = await store.settings.read_settings()
+        entries = change(domain_entries(encoded.get(SIGNUP_DOMAINS) or ""))
+        if entries is None:
+            return None
+        try:
+            saved = await store.settings.update_settings(
+                settings.encode_changes({SIGNUP_DOMAINS: domain_text(entries)}),
+                actor_id=admin,
+                admin_ip=get_client_ip(request),
+                expected_revision=revision,
+            )
+        except settings.SettingsRevisionConflict:
+            continue
+        except settings.InvalidSetting as exc:
+            raise typed_error(400, "invalid_setting", str(exc)) from None
+        except settings.SettingsEncryptionError as exc:
+            raise typed_error(503, "settings_unavailable", str(exc)) from None
+        use_saved_settings(*saved)
+        return _domains_response(await store.local_accounts.list_signup_domains())
+    raise typed_error(409, "domains_changed", "Someone else is changing the list. Try again.")
+
+
 @router.get("/signup-domains", response_model=SignupDomainsResponse)
 async def list_signup_domains(
     request: Request, _admin: str = Depends(verify_admin_access)
@@ -310,15 +356,15 @@ async def add_signup_domain(
 ) -> SignupDomainsResponse:
     """Allow a domain, or a ``*.`` wildcard of its subdomains."""
     try:
-        domain, wildcard = parse_signup_domain(body.domain)
+        entry = domain_entry(body.domain)
     except ValueError as exc:
         raise typed_error(400, "invalid_domain", str(exc)) from None
-    accounts = local_accounts(request)
-    if not await accounts.add_signup_domain(
-        domain=domain, is_wildcard=wildcard, actor_id=admin, admin_ip=get_client_ip(request)
-    ):
+    saved = await _save_domains(
+        request, admin, lambda entries: None if entry in entries else [*entries, entry]
+    )
+    if saved is None:
         raise typed_error(409, "domain_listed", "That domain is already on the list.")
-    return _domains_response(await accounts.list_signup_domains())
+    return saved
 
 
 @router.delete("/signup-domains/{domain}", response_model=SignupDomainsResponse)
@@ -329,15 +375,15 @@ async def remove_signup_domain(
     admin: str = Depends(verify_admin_access),
 ) -> SignupDomainsResponse:
     """Remove a domain (``wildcard=true`` for its ``*.`` entry)."""
-    accounts = local_accounts(request)
-    if not await accounts.remove_signup_domain(
-        domain=domain.strip().lower(),
-        is_wildcard=wildcard,
-        actor_id=admin,
-        admin_ip=get_client_ip(request),
-    ):
+    entry = ("*." if wildcard else "") + domain.strip().lower()
+    saved = await _save_domains(
+        request,
+        admin,
+        lambda entries: [one for one in entries if one != entry] if entry in entries else None,
+    )
+    if saved is None:
         raise typed_error(404, "not_found", "That domain is not on the list.")
-    return _domains_response(await accounts.list_signup_domains())
+    return saved
 
 
 @router.get("/{account_id}", response_model=AccountEntry)

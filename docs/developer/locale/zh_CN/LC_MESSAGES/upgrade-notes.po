@@ -2372,6 +2372,54 @@ msgstr ""
 "为配置历史所读取的审计记录建立索引。它不修改任何行；建立索引期间，被替换的控制平面仍可正常运行并继续写入。如果建立过程中断，请重新运行该迁移。降级会删除这个索引。"
 
 #: ../developer/upgrade-notes.md:1060
+msgid "The sign-up domains are a setting"
+msgstr "注册域名改为一项设置"
+
+#: ../developer/upgrade-notes.md:1060
+msgid ""
+"The domains whose people need no approval have moved from **Users → Sign-"
+"up rules** to **Settings → Sign-in**, where they show while the approval "
+"policy is `domains`. Whom they let in has not changed. "
+"`0213_sign_up_domains_setting` copies them from their table into the "
+"setting `accounts.signup_domains`. It waits at most five seconds each for"
+" the locks of `agent_settings` and `agent_local_signup_domains`, and "
+"holds both until it ends."
+msgstr ""
+"其用户无需审批的域名，已从 **Users → Sign-up rules** 移到 **Settings → Sign-in**，在审批策略为 "
+"`domains` 时显示。它们允许哪些人直接获得访问权限，没有变化。`0213_sign_up_domains_setting` "
+"把这些域名从原来的表复制到设置 `accounts.signup_domains`。它等待 `agent_settings` 和 "
+"`agent_local_signup_domains` 的锁，各最多五秒，并持有两者直到结束。"
+
+#: ../developer/upgrade-notes.md:1060
+msgid ""
+"The control plane being replaced serves on it. It goes on reading and "
+"writing the table, and triggers write each change of the table into the "
+"setting and each change of the setting into the table, in the same "
+"transaction. A domain that is added on the old page during the update "
+"therefore counts in both releases, and the Audit log records it as "
+"before. A save of the settings that was reviewed before such a change is "
+"refused once, and has to be reviewed again. After a rollback, the earlier"
+" release finds in the table every domain that was saved in the setting. "
+"The downgrade removes the triggers and changes no domain. The earlier "
+"release ignores the setting, and the next upgrade writes it from the "
+"table. Stop the control plane of this release before the downgrade: "
+"afterwards it no longer sees what the earlier one changes."
+msgstr "被替换的控制平面在这个版本上仍可正常运行。它继续读写原来的表，触发器在同一事务中把表的每次变更写入设置，也把设置的每次变更写入表。因此，更新期间在旧页面上添加的域名在两个版本中都有效，审计日志也照常记录。如果设置在这样的变更之前已经过检查，保存会被拒绝一次，需要重新检查。回滚之后，旧版本能在表中找到设置里保存过的每个域名。降级会删除触发器，不改变任何域名。旧版本会忽略该设置，下次升级时会按表重新写入它。请在降级之前停止这个版本的控制平面：降级之后，它不再能看到旧版本所做的变更。"
+
+#: ../developer/upgrade-notes.md:1060
+msgid ""
+"From this release on, the Audit log has a change of the domains as a "
+"change of settings, with the domains that were added and removed. Earlier"
+" records stay. The routes under `/v1/admin/accounts/signup-domains` still"
+" answer, and give `settings` as `created_by` of a domain that was added "
+"in the settings. Every named administrator token can read the domains "
+"now, since it can read the settings."
+msgstr ""
+"从这个版本开始，审计日志把域名的变更记录为设置变更，并列出新增和移除的域名。以前的记录保留不变。`/v1/admin/accounts"
+"/signup-domains` 下的路由仍可使用；对于在设置中添加的域名，`created_by` 的值为 "
+"`settings`。现在每个具名管理令牌都能读取这些域名，因为它可以读取设置。"
+
+#: ../developer/upgrade-notes.md:1060
 msgid "Servers keep 5 GiB free for new sandboxes"
 msgstr "服务器为新沙箱保留 5 GiB 空闲空间"
 

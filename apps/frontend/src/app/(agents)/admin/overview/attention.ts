@@ -11,7 +11,7 @@ import { adminSandboxHref } from '../adminLinks';
 import { queueNoticeText } from '../AdminQueueNotice';
 import { listed } from '../settings/catalogue';
 import { number } from '../shared';
-import { namesOf, type AttentionItem } from './attentionItem';
+import { countedOver, namesOf, whenExactly, type AttentionItem } from './attentionItem';
 import { AUDIT_HREF, failedTurnsHref, PENDING_HREF, spanSince } from './present';
 import { checkRow, settingHref } from './security';
 import { poolItems, serverItems } from './serverAttention';
@@ -66,12 +66,14 @@ function waitingItems(
   const waited = spanSince(pending.oldest_submitted_at, now);
   const one = pending.count === 1;
   const names = pending.names?.length ? namesOf(pending.names, pending.count) : null;
+  const applied = whenExactly(pending.oldest_submitted_at);
   return [
     {
       key: 'people',
       tone: 'info',
       text: `${number(pending.count)} ${one ? 'person is' : 'people are'} waiting for approval`,
       detail: joined(names, waited && `${one ? 'has' : 'the first has'} waited ${waited}`),
+      hint: applied ? `${one ? 'Applied' : 'The first applied'} ${applied}` : undefined,
       action: 'Review',
       href: PENDING_HREF,
     },
@@ -100,6 +102,7 @@ function failedItems(
       tone: 'error',
       text: `${number(failed.count)} ${failed.count === 1 ? 'turn' : 'turns'} failed in the last 24 hours`,
       detail: whereMost(failed, servers),
+      hint: `Turns created ${countedOver(failed)}`,
       action: 'Open',
       href: failedTurnsHref(failed),
     },

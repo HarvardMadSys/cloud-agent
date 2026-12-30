@@ -246,10 +246,12 @@ function ConflictQuestion({
 /** What a change brings with it that its two values do not say. */
 function Warnings({
   unsaved,
+  valueOf,
   counts,
   onCounted,
 }: {
   unsaved: Unsaved;
+  valueOf: ValueEditor['valueOf'];
   counts: ConsequenceCounts;
   onCounted: (unsaved: Unsaved) => void;
 }) {
@@ -258,7 +260,8 @@ function Warnings({
   const follows = hasConsequence(field, change, after) ? field.consequence : undefined;
   const Count = follows?.count ? counts[follows.count] : undefined;
   const chosen = field.choices?.find(({ value }) => value === after)?.consequence;
-  const warning = change.to === null ? null : (field.warn?.(after) ?? null);
+  const alone = change.to === null ? undefined : field.warn?.(after);
+  const warning = field.warnInReview?.(valueOf) ?? alone;
   return (
     <>
       {Count ? (
@@ -316,7 +319,7 @@ function ReviewedChange({
       </div>
       <OldAndNew unsaved={unsaved} />
       <Destinations of={unsaved.destinations} />
-      <Warnings unsaved={unsaved} counts={counts} onCounted={onCounted} />
+      <Warnings unsaved={unsaved} valueOf={editor.valueOf} counts={counts} onCounted={onCounted} />
       {refusal ? (
         <ErrorText role="alert" className="mt-1 break-words text-[13px]">
           {refusal}

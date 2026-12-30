@@ -32915,6 +32915,18 @@
             "title": "Document",
             "type": "string"
           },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a value without a record: where changes of this setting are recorded that its history does not have.",
+            "title": "Elsewhere"
+          },
           "final": {
             "anyOf": [
               {
@@ -33312,6 +33324,19 @@
             "title": "Document",
             "type": "string"
           },
+          "entries": {
+            "anyOf": [
+              {
+                "const": "domain",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What each of the entries is; `*.` before a domain means its subdomains.",
+            "title": "Entries"
+          },
           "former_label": {
             "anyOf": [
               {
@@ -33506,6 +33531,18 @@
             ],
             "description": "What no value means where the service does not know the value, such as the number from the installation of a server.",
             "title": "Unset"
+          },
+          "when_empty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an empty text means, where that needs a warning.",
+            "title": "When Empty"
           },
           "zero": {
             "anyOf": [

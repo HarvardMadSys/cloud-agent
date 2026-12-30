@@ -1220,6 +1220,33 @@ the configuration reads. It changes no row, and the control plane being replaced
 serves on it and goes on writing while the index is built. After an interrupted
 build, run the migration again. The downgrade drops the index.
 
+### The sign-up domains are a setting
+
+The domains whose people need no approval have moved from **Users → Sign-up
+rules** to **Settings → Sign-in**, where they show while the approval policy is
+`domains`. Whom they let in has not changed. `0213_sign_up_domains_setting` copies
+them from their table into the setting `accounts.signup_domains`. It waits at most
+five seconds each for the locks of `agent_settings` and
+`agent_local_signup_domains`, and holds both until it ends.
+
+The control plane being replaced serves on it. It goes on reading and writing the
+table, and triggers write each change of the table into the setting and each
+change of the setting into the table, in the same transaction. A domain that is
+added on the old page during the update therefore counts in both releases, and the
+Audit log records it as before. A save of the settings that was reviewed before
+such a change is refused once, and has to be reviewed again. After a rollback, the
+earlier release finds in the table every domain that was saved in the setting. The
+downgrade removes the triggers and changes no domain. The earlier release ignores
+the setting, and the next upgrade writes it from the table. Stop the control plane
+of this release before the downgrade: afterwards it no longer sees what the earlier
+one changes.
+
+From this release on, the Audit log has a change of the domains as a change of
+settings, with the domains that were added and removed. Earlier records stay. The
+routes under `/v1/admin/accounts/signup-domains` still answer, and give `settings`
+as `created_by` of a domain that was added in the settings. Every named
+administrator token can read the domains now, since it can read the settings.
+
 ### Servers keep 5 GiB free for new sandboxes
 
 The default of **Free disk to keep** rises from 1024 to 5120 MiB.

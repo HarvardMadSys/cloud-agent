@@ -21,7 +21,7 @@ import { adminGrants, administrators, adminTokens } from './reads/security';
 import { configuration, RECENT_RECORDS, recentSaves } from './reads/settings';
 import { startups } from './reads/startups';
 import { teams } from './reads/teams';
-import { accountMail, people, signupDomains } from './reads/users';
+import { accountMail, people } from './reads/users';
 import { selectionFromQuery as activitySelection } from './activity/filters';
 import {
   listFilters,
@@ -71,7 +71,6 @@ const PRELOADS: Preload[] = [
   (account) => adminTokens.preload(account),
   (account) => providedConnections.preload(account),
   (account) => teams.preload(account, '', 'active'),
-  (account) => signupDomains.preload(account),
   (account) => accountMail.preload(account, 0),
 ];
 
