@@ -22,7 +22,7 @@ export const WORDS_OF_TITLES: Record<string, string> = {
   Links: '链接 文档 状态页 联系方式',
   Mascot: '吉祥物 天气',
   'Sign-in': '登录',
-  'Sign-up': '注册 审批',
+  'Sign-up': '注册 审批 域名 白名单',
   'Terms of Service': '服务条款',
   Administrators: '管理员',
   'Staying signed in': '保持登录 会话',
