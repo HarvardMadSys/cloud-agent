@@ -519,21 +519,21 @@ _LIVE_SESSION_TYPES = {
 }
 
 
-def test_launch_resident_live_opens_each_runtimes_session_on_the_id_it_resumes(tmp_path):
+@pytest.mark.parametrize("runtime_id", registered_runtimes())
+def test_launch_resident_live_opens_each_runtimes_session_on_the_id_it_resumes(
+    tmp_path, runtime_id
+):
     """Every CLI resumes through its own session class; a fresh launch resumes nothing."""
     context, _spawned = _live(_LiveProcess(), tmp_path)
-    opened = {}
-    for runtime_id in registered_runtimes():
-        driver = get_driver(runtime_id)
-        resumed = driver.launch_resident_live(context, session_id="native-prev")
-        fresh = driver.launch_live(context)
-        opened[runtime_id] = [
-            (type(session), session._resume_session_id) for session in (resumed, fresh)
-        ]
-    assert opened == {
-        runtime_id: [(session_type, "native-prev"), (session_type, None)]
-        for runtime_id, session_type in _LIVE_SESSION_TYPES.items()
-    }
+    driver = get_driver(runtime_id)
+
+    resumed = driver.launch_resident_live(context, session_id="native-prev")
+    fresh = driver.launch_live(context)
+
+    assert type(resumed) is _LIVE_SESSION_TYPES[runtime_id]
+    assert type(fresh) is _LIVE_SESSION_TYPES[runtime_id]
+    assert resumed._resume_session_id == "native-prev"
+    assert fresh._resume_session_id is None
 
 
 @pytest.mark.parametrize("kind", ["init", "result"])
@@ -949,17 +949,19 @@ def test_codex_starts_a_thread_with_the_owners_model_and_no_sandbox_of_its_own(t
 
 
 @pytest.mark.parametrize(
-    ("length", "config", "resumed"),
+    ("length", "config"),
     [
-        (65_536, {"model_context_window": 65_536}, "thread-a"),
-        (16_000, {"model_context_window": 16_000}, None),
+        (65_536, {"model_context_window": 65_536}),
+        (16_000, {"model_context_window": 16_000}),
         # Codex uses that much of a model it does not know at most, and more of some it knows.
-        (272_000, None, None),
+        (272_000, None),
+        (1_050_000, None),
         # Codex's own instructions would nearly fill it.
-        (8_192, None, None),
-        (None, None, None),
+        (8_192, None),
+        (None, None),
     ],
 )
+@pytest.mark.parametrize("resumed", [None, "thread-a"])
 def test_codex_is_told_a_window_smaller_than_the_one_it_assumes(tmp_path, length, config, resumed):
     process = _LiveProcess()
     context, _spawned = _protocol_context(process, tmp_path)
@@ -1026,29 +1028,33 @@ _UNREADABLE = (
 )
 
 
-def test_codex_gives_a_chat_up_only_when_its_thread_is_gone(tmp_path):
-    messages = {
-        "failed to resolve rollout path `/agent-state/x.jsonl`: file does not exist": True,
-        "no rollout found for thread id thread-prev": True,
-        f"{_UNREADABLE}: rollout at /a/x.jsonl is empty": True,
-        f"{_UNREADABLE}: rollout at /a/x.jsonl does not start with session metadata": True,
-        f"{_UNREADABLE}: stream did not contain valid UTF-8": True,
-        f"{_UNREADABLE}: Permission denied (os error 13)": False,
-        "failed to read rollout: permission denied": False,
-    }
-    given_up = {}
-    for message in messages:
-        process = _LiveProcess()
-        context, _spawned = _protocol_context(process, tmp_path)
-        process.feed = _turn_lines(
-            {"id": "initialize-1", "result": {"userAgent": "codex"}},
-            {"id": "thread-2", "error": {"code": -32600, "message": message}},
-        )
-        session = driver_for(CodexRuntime()).launch_resident_live(context, session_id="thread-prev")
-        with pytest.raises(DriverError) as refused:
-            session.ensure_started(model="gpt", reasoning_effort=None)
-        given_up[message] = isinstance(refused.value, NativeSessionGone)
-    assert given_up == messages
+@pytest.mark.parametrize(
+    ("message", "gone"),
+    [
+        (
+            "failed to resolve rollout path `/agent-state/x.jsonl`: file does not exist",
+            True,
+        ),
+        ("no rollout found for thread id thread-prev", True),
+        (f"{_UNREADABLE}: rollout at /a/x.jsonl is empty", True),
+        (f"{_UNREADABLE}: rollout at /a/x.jsonl does not start with session metadata", True),
+        (f"{_UNREADABLE}: stream did not contain valid UTF-8", True),
+        (f"{_UNREADABLE}: Permission denied (os error 13)", False),
+        ("failed to read rollout: permission denied", False),
+    ],
+)
+def test_codex_gives_a_chat_up_only_when_its_thread_is_gone(tmp_path, message, gone):
+    process = _LiveProcess()
+    context, _spawned = _protocol_context(process, tmp_path)
+    process.feed = _turn_lines(
+        {"id": "initialize-1", "result": {"userAgent": "codex"}},
+        {"id": "thread-2", "error": {"code": -32600, "message": message}},
+    )
+    session = driver_for(CodexRuntime()).launch_resident_live(context, session_id="thread-prev")
+
+    with pytest.raises(DriverError) as refused:
+        session.ensure_started(model="gpt", reasoning_effort=None)
+    assert isinstance(refused.value, NativeSessionGone) is gone
 
 
 @pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])

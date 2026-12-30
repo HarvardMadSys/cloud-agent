@@ -807,7 +807,7 @@ async def test_a_git_lfs_answer_of_any_success_is_written_out_again(status):
 
 
 @pytest.mark.parametrize("rest", ["objects/batch", "locks/verify"])
-@pytest.mark.parametrize("status", [301, 307])
+@pytest.mark.parametrize("status", [301, 307, 308])
 async def test_git_lfs_is_told_that_its_repository_was_renamed(rest, status):
     """It followed the redirect to a name the session has no credential for."""
     location = f"https://github.com/owner/new.git/info/lfs/{rest}"

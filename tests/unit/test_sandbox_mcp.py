@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import re
 import subprocess
 from dataclasses import replace
 from types import SimpleNamespace
@@ -64,98 +63,122 @@ def _check(command, *args, env=None, cwd=None):
     check_launch(LaunchSpec(command=command, args=tuple(args), env=env or {}, cwd=cwd))
 
 
-def _refusal(command, *args, **launch):
-    """Why a launch is refused, as its kind and its words, or ``None``."""
-    try:
-        _check(command, *args, **launch)
-    except LaunchPlanError as refused:
-        return refused.kind, str(refused)
-    return None
+def test_a_sandbox_server_is_one_exactly_pinned_package():
+    _check("npx", "-y", "@playwright/mcp@0.0.83")
+    _check("uvx", "mcp-server-fetch==2025.4.7")
 
 
-def test_a_sandbox_server_is_one_release_of_its_runners_registry():
-    unpinned, failed = "unpinned_package", "launch_failed"
-    kinds = {
-        ("npx", "-y", "@playwright/mcp"): unpinned,
-        ("npx", "pkg@^1.2.0"): unpinned,
-        ("npx", "pkg==1.2.3"): unpinned,
-        ("npx", "pkg@1.2"): unpinned,
-        ("npx", "./pkg@1.2.3"): unpinned,
-        ("npx", "owner/pkg@1.2.3"): unpinned,
-        ("npx", "github:owner/pkg@1.2.3"): unpinned,
-        ("npx", "git+https://git.example/pkg@1.2.3"): unpinned,
-        ("uvx", "pkg>=1.0"): unpinned,
-        ("uvx", "pkg@1.2.3"): unpinned,
-        ("uvx", "pkg==1.2.3@1.2.3"): unpinned,
-        ("uvx", "git+https://git.example/pkg@1.2.3"): unpinned,
-        ("node", "server.js"): failed,
-        ("/usr/local/bin/npx", "pkg@1.0.0"): failed,
-        ("bash", "-c", "npx pkg@1.0.0"): failed,
-    }
-    assert {launch: (_refusal(*launch) or [None])[0] for launch in kinds} == kinds
+@pytest.mark.parametrize(
+    ("command", "args", "kind"),
+    [
+        ("npx", ("-y", "@playwright/mcp"), "unpinned_package"),
+        ("npx", ("pkg@^1.2.0",), "unpinned_package"),
+        ("uvx", ("pkg>=1.0",), "unpinned_package"),
+        ("node", ("server.js",), "launch_failed"),
+        ("/usr/local/bin/npx", ("pkg@1.0.0",), "launch_failed"),
+        ("bash", ("-c", "npx pkg@1.0.0"), "launch_failed"),
+    ],
+)
+def test_anything_else_is_refused(command, args, kind):
+    with pytest.raises(LaunchPlanError) as refused:
+        _check(command, *args)
+    assert refused.value.kind == kind
 
 
-def test_a_runner_may_be_given_options_that_leave_the_package_as_it_is():
+@pytest.mark.parametrize(
+    ("command", "args"),
+    [
+        ("npx", ("pkg@1.2.3",)),
+        ("npx", ("-y", "--prefer-offline", "@scope/pkg@1.2.3-rc.1", "--package=other", "-c", "x")),
+        ("npx", ("--silent", "@_scope/pkg@1.2.3")),
+        ("uvx", ("--no-build", "--python-preference", "only-managed", "pkg==1.2.3")),
+        ("npx", ("-y", "--", "pkg@1.2.3", "--with", "other")),
+        ("npx", ("-y", "--package", "@scope/pkg@1.2.3", "pkg-server", "--stdio")),
+        ("npx", ("--registry=https://npm.example/", "pkg@1.2.3")),
+        ("npx", ("--loglevel", "error", "--registry", "https://npm.example/", "pkg@1.2.3")),
+        (
+            "npx",
+            (
+                "--@scope:registry=https://npm.example/",
+                "--//npm.example/:_authToken=${NPM_KEY}",
+                "@scope/pkg@1.2.3",
+            ),
+        ),
+        ("uvx", ("--python", "3.12", "pkg[cli]==1.2", "--from", "other")),
+        ("uvx", ("--python=3.12", "-q", "--from", "pkg==1.2.3", "pkg-server", "--with", "x")),
+        ("uvx", ("--index", "https://pypi.example/simple", "pkg==1.2.3")),
+    ],
+)
+def test_a_runner_may_be_given_options_that_leave_the_package_as_it_is(command, args):
     """What follows the package, or its command, is the server's own."""
-    scoped = ("--@scope:registry=https://npm.example/", "--//npm.example/:_authToken=${NPM_KEY}")
-    launches = [
-        ("npx", "pkg@1.2.3"),
-        ("npx", "-y", "--prefer-offline", "@scope/pkg@1.2.3-rc.1", "--package=other", "-c", "x"),
-        ("npx", "--silent", "@_scope/pkg@1.2.3"),
-        ("npx", "-y", "--", "pkg@1.2.3", "--with", "other"),
-        ("npx", "-y", "--package", "@scope/pkg@1.2.3", "pkg-server", "--stdio"),
-        ("npx", "--registry=https://npm.example/", "pkg@1.2.3"),
-        ("npx", "--loglevel", "error", "--registry", "https://npm.example/", "pkg@1.2.3"),
-        ("npx", *scoped, "@scope/pkg@1.2.3"),
-        ("uvx", "mcp-server-fetch==2025.4.7"),
-        ("uvx", "--no-build", "--python-preference", "only-managed", "pkg==1.2.3"),
-        ("uvx", "--python", "3.12", "pkg[cli]==1.2", "--from", "other"),
-        ("uvx", "--python=3.12", "-q", "--from", "pkg==1.2.3", "pkg-server", "--with", "x"),
-        ("uvx", "--from", "mcp-server-git[cli,http]==1.2.3", "mcp-git"),
-        ("uvx", "--index", "https://pypi.example/simple", "pkg==1.2.3"),
-    ]
-    assert {launch: _refusal(*launch) for launch in launches} == dict.fromkeys(launches)
+    _check(command, *args)
 
 
-def test_a_runner_is_given_one_package_and_no_command_of_its_own():
-    launches = [
-        (("npx", "--package=other", "pkg@1.2.3"), "--package"),
-        (("npx", "-p", "pkg@1.2.3", "--package", "other@1.2.3", "server"), "--package"),
-        (("npx", "--call=other", "pkg@1.2.3"), "--call"),
-        (("npx", "-y", "--package", "pkg@1.2.3", "-c", "other"), "-c"),
-        (("npx", "--userconfig=/workspace/.npmrc", "pkg@1.2.3"), "--userconfig"),
-        (("npx", "--registry", "--call", "pkg@1.2.3"), "--registry"),
-        (("npx", "-yc", "pkg@1.2.3"), "-yc"),
+@pytest.mark.parametrize(
+    ("command", "args", "option"),
+    [
+        ("npx", ("--package=other", "pkg@1.2.3"), "--package"),
+        ("npx", ("-p", "pkg@1.2.3", "--package", "other@1.2.3", "server"), "--package"),
+        ("npx", ("--call=other", "pkg@1.2.3"), "--call"),
+        ("npx", ("-y", "--package", "pkg@1.2.3", "-c", "other"), "-c"),
+        ("npx", ("--userconfig=/workspace/.npmrc", "pkg@1.2.3"), "--userconfig"),
+        ("npx", ("--registry", "--call", "pkg@1.2.3"), "--registry"),
+        ("npx", ("-yc", "pkg@1.2.3"), "-yc"),
         # npx reads each as an option with a value, and takes the next argument for it.
-        (("npx", "--no-install", "pkg@1.2.3"), "--no-install"),
-        (("npx", "--no-audit", "pkg@1.2.3"), "--no-audit"),
-        (("npx", "--no-fund", "pkg@1.2.3"), "--no-fund"),
-        (("uvx", "--from=other==1.2.3", "pkg==1.2.3"), "--from"),
-        (("uvx", "--with=other", "pkg==1.2.3"), "--with"),
-        (("uvx", "--from", "pkg==1.2.3", "--with", "other", "server"), "--with"),
-        (("uvx", "--with-requirements=/workspace/r.txt", "pkg==1.2.3"), "--with-requirements"),
-        (("uvx", "--find-links=/workspace", "pkg==1.2.3"), "--find-links"),
-        (("uvx", "-y", "pkg==1.2.3"), "-y"),
-    ]
-    found = [(launch, option, _refusal(*launch)) for launch, option in launches]
-    not_named = [
-        (launch, refusal)
-        for launch, option, refusal in found
-        if refusal is None or not re.search(rf"{option}\b", refusal[1])
-    ]
-    assert not_named == []
+        ("npx", ("--no-install", "pkg@1.2.3"), "--no-install"),
+        ("npx", ("--no-audit", "pkg@1.2.3"), "--no-audit"),
+        ("npx", ("--no-fund", "pkg@1.2.3"), "--no-fund"),
+        ("uvx", ("--from=other==1.2.3", "pkg==1.2.3"), "--from"),
+        ("uvx", ("--with=other", "pkg==1.2.3"), "--with"),
+        ("uvx", ("--from", "pkg==1.2.3", "--with", "other", "server"), "--with"),
+        ("uvx", ("--with-requirements=/workspace/r.txt", "pkg==1.2.3"), "--with-requirements"),
+        ("uvx", ("--find-links=/workspace", "pkg==1.2.3"), "--find-links"),
+        ("uvx", ("-y", "pkg==1.2.3"), "-y"),
+    ],
+)
+def test_a_runner_is_given_one_package_and_no_command_of_its_own(command, args, option):
+    with pytest.raises(LaunchPlanError, match=rf"{option}\b"):
+        _check(command, *args)
 
 
-def test_a_launch_does_not_set_what_the_sandbox_or_the_pinned_package_decides():
-    names = ["PATH", "HOME", "LD_PRELOAD"]
-    names += ["npm_config_package", "NPM_CONFIG_CALL", "npm_config_prefix"]
-    names += ["UV_OVERRIDE", "UV_FIND_LINKS", "UV_CONFIG_FILE", "UV_ENV_FILE"]
-    allowed = []
-    for name in names:
-        refusal = _refusal("npx", "pkg@1.2.3", env={"MODE": "fast", name: "/workspace/x"})
-        if refusal is None or f"cannot set {name}" not in refusal[1]:
-            allowed.append((name, refusal))
-    assert allowed == []
+@pytest.mark.parametrize(
+    ("command", "reference"),
+    [
+        ("npx", "pkg==1.2.3"),
+        ("npx", "pkg@1.2"),
+        ("npx", "./pkg@1.2.3"),
+        ("npx", "owner/pkg@1.2.3"),
+        ("npx", "github:owner/pkg@1.2.3"),
+        ("npx", "git+https://git.example/pkg@1.2.3"),
+        ("uvx", "pkg@1.2.3"),
+        ("uvx", "pkg==1.2.3@1.2.3"),
+        ("uvx", "git+https://git.example/pkg@1.2.3"),
+    ],
+)
+def test_a_package_is_a_release_of_the_runners_registry(command, reference):
+    with pytest.raises(LaunchPlanError) as refused:
+        _check(command, reference)
+    assert refused.value.kind == "unpinned_package"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "PATH",
+        "HOME",
+        "LD_PRELOAD",
+        "npm_config_package",
+        "NPM_CONFIG_CALL",
+        "npm_config_prefix",
+        "UV_OVERRIDE",
+        "UV_FIND_LINKS",
+        "UV_CONFIG_FILE",
+        "UV_ENV_FILE",
+    ],
+)
+def test_a_launch_does_not_set_what_the_sandbox_or_the_pinned_package_decides(name):
+    with pytest.raises(LaunchPlanError, match=f"cannot set {name}"):
+        _check("npx", "pkg@1.2.3", env={"MODE": "fast", name: "/workspace/x"})
 
 
 def test_a_launch_may_set_its_servers_and_runners_other_settings():
@@ -189,12 +212,10 @@ def test_npms_own_option_for_a_registrys_credential_may_name_a_key():
     _check("npx", option, "pkg@1.2.3", env={"KEY": "secret://KEY"})
 
 
-def test_a_runner_needs_a_package_and_a_command_of_one_that_an_option_names():
-    launches = [(), ("-y",), ("--package", "pkg@1.2.3"), ("--package",)]
-    refusals = {args: _refusal("npx", *args) for args in launches}
-    assert [
-        args for args, why in refusals.items() if not why or "needs a package" not in why[1]
-    ] == []
+@pytest.mark.parametrize("args", [(), ("-y",), ("--package", "pkg@1.2.3"), ("--package",)])
+def test_a_runner_needs_a_package_and_a_command_of_one_that_an_option_names(args):
+    with pytest.raises(LaunchPlanError, match="needs a package"):
+        _check("npx", *args)
 
 
 def test_a_sandbox_server_takes_keys_but_no_working_directory():
@@ -588,6 +609,17 @@ def test_claude_code_waits_for_the_gateway_only_with_sandbox_servers(sandbox):
 
 
 # -- a program's keys, and package extras --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("mcp-server-git[cli]==1.2.3",),
+        ("--from", "mcp-server-git[cli,http]==1.2.3", "mcp-git"),
+    ],
+)
+def test_a_pinned_package_may_name_its_extras(args):
+    _check("uvx", *args)
 
 
 def test_a_claim_carries_a_programs_keys_opened_and_only_its_own(monkeypatch):

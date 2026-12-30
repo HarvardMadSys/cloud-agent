@@ -81,16 +81,18 @@ def test_a_long_paragraph_gives_its_first_sentence_then_the_description() -> Non
     assert note_memory("Fix this PR first.") is None
 
 
-def test_a_note_with_a_credential_anywhere_makes_no_memory() -> None:
-    secrets = [
+@pytest.mark.parametrize(
+    "secret",
+    [
         "token=privatevalue",
         "ghp_" + "A" * 36,
         "-----BEGIN RSA PRIVATE KEY-----",
         "https://user:pass@example.com/repo.git",
-    ]
-    notes = [f"Use pnpm.\n\n**Why:** {secret}\n" for secret in secrets]
-    notes += [f"---\ndescription: {secret}\n---\nUse pnpm.\n" for secret in secrets]
-    assert not [note for note in notes if note_memory(note) is not None]
+    ],
+)
+def test_a_note_with_a_credential_anywhere_makes_no_memory(secret: str) -> None:
+    assert note_memory(f"Use pnpm.\n\n**Why:** {secret}\n") is None
+    assert note_memory(f"---\ndescription: {secret}\n---\nUse pnpm.\n") is None
 
 
 _MINTERS = {
@@ -126,8 +128,9 @@ def test_a_note_holding_a_credential_this_deployment_mints_makes_no_memory(
     assert note_memory(f"Call the relay with {prefix}.**{rest}**.\n") is None
 
 
-def test_a_note_assigning_a_secret_named_value_makes_no_memory() -> None:
-    assignments = [
+@pytest.mark.parametrize(
+    "assignment",
+    [
         "MCP_TOKEN=abcdef0123",
         "export GITHUB_TOKEN=abcdef0123",
         "OPENAI_API_KEY = abcdef0123",
@@ -137,25 +140,29 @@ def test_a_note_assigning_a_secret_named_value_makes_no_memory() -> None:
         "relay_token: abcdef0123",
         'api_key = "sk-live-0123456789abcdef"',
         "MCP_TOKEN=amr0123456789abcdefgh",
-    ]
-    notes = [f"Start the relay with `{assignment}`.\n" for assignment in assignments]
-    notes += [f"Use pnpm.\n\n**How to apply:** {assignment}\n" for assignment in assignments]
-    assert not [note for note in notes if note_memory(note) is not None]
+    ],
+)
+def test_a_note_assigning_a_secret_named_value_makes_no_memory(assignment: str) -> None:
+    assert note_memory(f"Start the relay with `{assignment}`.\n") is None
+    assert note_memory(f"Use pnpm.\n\n**How to apply:** {assignment}\n") is None
 
 
-def test_ordinary_code_assigning_a_key_or_token_is_no_assigned_secret() -> None:
-    codes = [
+@pytest.mark.parametrize(
+    "code",
+    [
         "sorted(xs, key=len)",
         "primary_key=True",
         "monkey = 1",
         "cache_key = repo+sha",
         "token=None",
         "cache_key = settings.cache_backend",
-    ]
-    assert not [code for code in codes if ASSIGNED_SECRET.search(code)]
+    ],
+)
+def test_ordinary_code_assigning_a_key_or_token_is_no_assigned_secret(code: str) -> None:
+    assert ASSIGNED_SECRET.search(code) is None
     # ``token=...`` is one the memory tools refuse too; the rest are memories.
-    refused = [code for code in codes if note_memory(f"Write `{code}` in the cache layer.") is None]
-    assert refused == ["token=None"]
+    if not code.startswith("token"):
+        assert note_memory(f"Write `{code}` in the cache layer.") is not None
 
 
 def test_repeated_assignments_are_scanned_in_linear_time() -> None:

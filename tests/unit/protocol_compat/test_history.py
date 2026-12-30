@@ -128,11 +128,9 @@ def test_a_local_shell_call_becomes_a_function_call():
     assert output["content"] == "a.txt"
 
 
-def test_what_only_the_earlier_provider_can_use_is_left_out():
-    call = {"type": "function_call", "call_id": "c1", "name": "sh", "arguments": "{}"}
-    output = {"type": "function_call_output", "call_id": "c1", "output": "ok"}
-    wrong = {}
-    for item in [
+@pytest.mark.parametrize(
+    "item",
+    [
         {"type": "web_search_call", "id": "w", "action": {"type": "search", "query": "OPAQUE"}},
         {"type": "image_generation_call", "id": "i", "status": "completed", "result": "OPAQUE"},
         {"type": "tool_search_call", "execution": "server", "arguments": {"query": "OPAQUE"}},
@@ -143,13 +141,16 @@ def test_what_only_the_earlier_provider_can_use_is_left_out():
         {"type": "reasoning", "encrypted_content": "OPAQUE", "summary": []},
         {"type": "ghost_snapshot", "ghost_commit": "OPAQUE"},
         {"type": "some_future_item", "data": "OPAQUE"},
-    ]:
-        # Between a call and its output too, where any message would part the two.
-        carried = _responses(item, call, item, output, _said("assistant", "found it"))
-        roles = [message["role"] for message in carried]
-        if roles != ["assistant", "tool", "assistant"] or "OPAQUE" in json.dumps(carried):
-            wrong[item["type"]] = carried
-    assert not wrong
+    ],
+    ids=lambda item: item["type"],
+)
+def test_what_only_the_earlier_provider_can_use_is_left_out(item):
+    call = {"type": "function_call", "call_id": "c1", "name": "sh", "arguments": "{}"}
+    output = {"type": "function_call_output", "call_id": "c1", "output": "ok"}
+    # Between a call and its output too, where any message would part the two.
+    carried = _responses(item, call, item, output, _said("assistant", "found it"))
+    assert [m["role"] for m in carried] == ["assistant", "tool", "assistant"]
+    assert "OPAQUE" not in json.dumps(carried)
 
 
 _OFFERED = {"type": "additional_tools", "role": "developer", "tools": [{"name": "exec"}]}
@@ -219,23 +220,22 @@ def test_a_message_between_agents_keeps_its_text():
     assert "encrypted text was left out" in text and "OPAQUE" not in text
 
 
-def test_a_part_without_a_chat_form_is_named_in_its_place():
-    call = {"type": "function_call", "call_id": "c1", "name": "sh", "arguments": "{}"}
-    wrong = []
-    for part, note in [
+@pytest.mark.parametrize(
+    ("part", "note"),
+    [
         ({"type": "input_file", "filename": "a.pdf", "file_data": "OPAQUE"}, 'A file "a.pdf"'),
         ({"type": "input_audio", "audio_url": "OPAQUE"}, "A sound recording"),
         ({"type": "input_image", "file_id": "OPAQUE"}, "An image"),
         ({"type": "future_part", "data": "OPAQUE"}, "Content of the kind 'future_part'"),
-    ]:
-        output = {"type": "function_call_output", "call_id": "c1", "output": [part]}
-        said, _call, answer = _responses({**_said("user", ""), "content": [part]}, call, output)
-        wrong += [
-            (note, content)
-            for content in (said["content"], answer["content"])
-            if not content.startswith(f"[{note} was left out here") or "OPAQUE" in content
-        ]
-    assert not wrong
+    ],
+)
+def test_a_part_without_a_chat_form_is_named_in_its_place(part, note):
+    call = {"type": "function_call", "call_id": "c1", "name": "sh", "arguments": "{}"}
+    output = {"type": "function_call_output", "call_id": "c1", "output": [part]}
+    said, _call, answer = _responses({**_said("user", ""), "content": [part]}, call, output)
+    for content in (said["content"], answer["content"]):
+        assert content.startswith(f"[{note} was left out here")
+        assert "OPAQUE" not in content
 
 
 # -- Claude Code -----------------------------------------------------------------------
@@ -284,30 +284,27 @@ def test_an_image_inside_a_document_is_sent_as_an_image():
     assert [part["type"] for part in message["content"]] == ["text", "image_url"]
 
 
-def test_a_block_without_a_chat_form_is_named_in_its_place():
-    wrong = []
-    for block, note in [
+@pytest.mark.parametrize(
+    ("block", "note"),
+    [
         ({"type": "image", "source": {"type": "file", "file_id": "OPAQUE"}}, "An image"),
         ({"type": "document", "source": {"type": "file", "file_id": "OPAQUE"}}, "A document"),
         ({"type": "document", "source": {"type": "url", "url": "https://x/OPAQUE"}}, "A PDF"),
         ({"type": "document"}, "A document"),
         ({"type": "container_upload", "file_id": "OPAQUE"}, "A file"),
         ({"type": "future_block", "data": "OPAQUE"}, "Content of the kind 'future_block'"),
-    ]:
-        (message,) = _messages({"role": "user", "content": [block]})
-        wrong += [
-            (block, content)
-            for content in (message["content"], _tool_result(block))
-            if f"{note} was left out here" not in content or "OPAQUE" in content
-        ]
-    assert not wrong
+    ],
+)
+def test_a_block_without_a_chat_form_is_named_in_its_place(block, note):
+    (message,) = _messages({"role": "user", "content": [block]})
+    for content in (message["content"], _tool_result(block)):
+        assert f"{note} was left out here" in content
+        assert "OPAQUE" not in content
 
 
-def test_an_answer_keeps_its_text_and_calls_beside_what_has_no_chat_form():
-    call = {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}
-    result = {"type": "tool_result", "tool_use_id": "t1", "content": "a"}
-    wrong = {}
-    for block in [
+@pytest.mark.parametrize(
+    "block",
+    [
         {"type": "server_tool_use", "id": "s", "name": "web_search", "input": {"query": "OPAQUE"}},
         {"type": "web_search_tool_result", "tool_use_id": "s", "content": [{"url": "OPAQUE"}]},
         {"type": "web_fetch_tool_result", "tool_use_id": "s", "content": {"url": "OPAQUE"}},
@@ -319,16 +316,20 @@ def test_an_answer_keeps_its_text_and_calls_beside_what_has_no_chat_form():
         {"type": "fallback", "from": {"model": "OPAQUE"}, "to": {"model": "b"}},
         {"type": "compaction", "content": None, "encrypted_content": "OPAQUE"},
         {"type": "future_block", "data": "OPAQUE"},
-    ]:
-        answer, output = _messages(
-            {"role": "assistant", "content": [block]},
-            {"role": "assistant", "content": [block, _text("I looked"), call]},
-            {"role": "user", "content": [result]},
-        )
-        kept = (answer["content"], output["content"]) == ("I looked", "a")
-        if not kept or "OPAQUE" in json.dumps(answer):
-            wrong[block["type"]] = (answer, output)
-    assert not wrong
+    ],
+    ids=lambda block: block["type"],
+)
+def test_an_answer_keeps_its_text_and_calls_beside_what_has_no_chat_form(block):
+    call = {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}
+    result = {"type": "tool_result", "tool_use_id": "t1", "content": "a"}
+    answer, output = _messages(
+        {"role": "assistant", "content": [block]},
+        {"role": "assistant", "content": [block, _text("I looked"), call]},
+        {"role": "user", "content": [result]},
+    )
+    assert answer["content"] == "I looked"
+    assert output["content"] == "a"
+    assert "OPAQUE" not in json.dumps(answer)
 
 
 @pytest.mark.parametrize(

@@ -190,8 +190,9 @@ def test_a_full_context_is_recognized(name):
     assert "context window" in full.message(RESPONSES)
 
 
-def test_another_refusal_is_not_taken_for_a_full_context():
-    assert not [name for name, said in _OTHER.items() if full_context(json.dumps(said).encode())]
+@pytest.mark.parametrize("name", _OTHER)
+def test_another_refusal_is_not_taken_for_a_full_context(name):
+    assert full_context(json.dumps(_OTHER[name]).encode()) is None
 
 
 @pytest.mark.parametrize("body", [b"", b"<html>maximum context length</html>", b"\xff{", b"[1]"])
@@ -207,9 +208,9 @@ def test_claude_code_is_told_the_counts_it_compacts_by():
     )
 
 
-def test_a_request_that_only_leaves_too_little_room_for_the_answer_is_not_compacted():
-    """Claude Code asks for a shorter answer on these words, and keeps the conversation."""
-    cases = [
+@pytest.mark.parametrize(
+    "message",
+    [
         "'max_tokens' or 'max_completion_tokens' is too large: 32000. This model's maximum context "
         "length is 40000 tokens and your request has 20000 input tokens (32000 > 40000 - 20000).",
         "This model's maximum context length is 40000 tokens. However, you requested 52000 tokens "
@@ -221,11 +222,15 @@ def test_a_request_that_only_leaves_too_little_room_for_the_answer_is_not_compac
         "32000 `max_new_tokens`",
         "This endpoint's maximum context length is 40000 tokens. However, you requested about "
         "52000 tokens (15000 of text input, 5000 of tool input, 32000 in the output).",
-    ]
-    said = {m: full_context(_openai(m)).message(ANTHROPIC_MESSAGES, 32000) for m in cases}
-    assert set(said.values()) == {
+    ],
+)
+def test_a_request_that_only_leaves_too_little_room_for_the_answer_is_not_compacted(message):
+    """Claude Code asks for a shorter answer on these words, and keeps the conversation."""
+    full = full_context(_openai(message))
+    assert full is not None
+    assert full.message(ANTHROPIC_MESSAGES, 32000) == (
         "input length and `max_tokens` exceed context limit: 20000 + 32000 > 40000"
-    }, said
+    )
 
 
 #: vLLM, word for word: 0.18 and 0.19 count no further than where the request no longer
@@ -264,8 +269,9 @@ def test_half_of_a_short_answer_is_no_help():
     assert full is not None and full.message(ANTHROPIC_MESSAGES, 6000) == "prompt is too long"
 
 
-def test_a_counted_input_keeps_its_count():
-    cases = [
+@pytest.mark.parametrize(
+    "message",
+    [
         "This model's maximum context length is 65536 tokens. However, you requested 32000 output "
         "tokens and your prompt contains 40000 input tokens, for a total of 72000 tokens (40000 + "
         "32000 = 72000 > 65536). Please reduce the length of the input prompt or the number of "
@@ -275,11 +281,15 @@ def test_a_counted_input_keeps_its_count():
         "tokens. Please reduce the length of the input prompt.",
         "input length and `max_tokens` exceed context limit: 40000 + 32000 > 65536, decrease "
         "input length or `max_tokens` and try again",
-    ]
-    said = {m: full_context(_openai(m)).message(ANTHROPIC_MESSAGES, 32000) for m in cases}
-    assert set(said.values()) == {
+    ],
+    ids=["vllm-0.18", "vllm-0.16", "anthropic"],
+)
+def test_a_counted_input_keeps_its_count(message):
+    full = full_context(_openai(message))
+    assert full is not None
+    assert full.message(ANTHROPIC_MESSAGES, 32000) == (
         "input length and `max_tokens` exceed context limit: 40000 + 32000 > 65536"
-    }, said
+    )
 
 
 def test_a_context_with_no_room_for_an_answer_is_full():
@@ -332,8 +342,10 @@ def test_a_model_that_reads_no_images_is_recognized(name):
     assert takes_no_images(json.dumps({"error": _TEXT_ONLY[name]}).encode())
 
 
-def test_another_refusal_does_not_make_a_model_text_only():
-    cases = [
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Invalid value for 'temperature': must be at most 2.",
         "This model does not support image format image/webp.",
         "Unsupported image format. Images must be PNG or JPEG.",
         "The model does not support image URLs, please send base64 data.",
@@ -351,10 +363,12 @@ def test_another_refusal_does_not_make_a_model_text_only():
         "This model does not support images larger than 5 MB",
         "Image inputs are not supported for batch requests",
         "Animated images are not supported",
+        "CMYK images are not supported",
         "Failed to process image: image content is not supported",
         "GIF: images are not supported",
         "image/webp - image is not supported",
         "Invalid image data: image data is not supported",
+        "Remote images are not supported",
         "Image inputs are not supported in JSON mode",
         "JSON mode: image inputs are not supported",
         "When tools are used, this model does not support images.",
@@ -364,11 +378,14 @@ def test_another_refusal_does_not_make_a_model_text_only():
         "'messages.0' : for 'role:system' the following must be satisfied[('messages.0.content' : "
         "value must be a string)]",
         "At most 10 image(s) may be provided in one prompt.",
+        "This model does not support tools.",
         "tool_choice is not supported for this model",
         "This model's maximum context length is 65536 tokens. However, your messages resulted in "
         "70211 tokens.",
-    ]
-    assert not [m for m in cases if takes_no_images(json.dumps(_openai(m)).encode())]
+    ],
+)
+def test_another_refusal_does_not_make_a_model_text_only(message):
+    assert not takes_no_images(json.dumps(_openai(message)).encode())
 
 
 @pytest.mark.parametrize("body", [b"", b"image input is not supported", b"[]", b"{}", b"null"])

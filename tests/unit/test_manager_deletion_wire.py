@@ -472,7 +472,7 @@ async def _read(state: dict[str, Any]) -> Any:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("count", [False, "0"])
+@pytest.mark.parametrize("count", [None, False, True, "0"])
 @pytest.mark.parametrize("counted", ["terminal_count", "operation_count"])
 async def test_a_count_that_is_no_number_proves_nothing(counted, count):
     """A deletion takes a zero for the proof that nothing runs in the sandbox."""
@@ -482,7 +482,7 @@ async def test_a_count_that_is_no_number_proves_nothing(counted, count):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("flag", [0, "false"])
+@pytest.mark.parametrize("flag", [None, 0, 1, "no", "false"])
 @pytest.mark.parametrize("flagged", ["running", "busy", "group_busy", "snapshotting"])
 async def test_a_flag_that_is_no_boolean_proves_nothing(flagged, flag):
     state = await _read({**json.loads(f"{{{STATE}}}"), flagged: flag})
@@ -490,7 +490,7 @@ async def test_a_flag_that_is_no_boolean_proves_nothing(flagged, flag):
     assert getattr(state, flagged) is None
 
 
-@pytest.mark.parametrize("flag", [1, "true"])
+@pytest.mark.parametrize("flag", [None, 1, "yes", "true"])
 @pytest.mark.parametrize(
     ("receipt", "flagged"),
     [

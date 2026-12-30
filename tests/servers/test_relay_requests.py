@@ -1024,21 +1024,10 @@ def _connected(relay: _Mcp, auth: str) -> dict[str, Any]:
     return row
 
 
-@pytest.mark.parametrize(
-    ("auth", "accept"),
-    [("header", "application/json"), ("sign-in", "application/json, text/event-stream")],
-    ids=["header", "sign-in"],
-)
-@pytest.mark.parametrize(
-    ("ending", "opens"),
-    [
-        pytest.param(ending, opens, id=f"{ending}-{'at-the-call' if opens else 'at-the-opening'}")
-        for ending in _MCP_SAID
-        for opens in (True, False)
-        # These two end no differently at the opening.
-        if opens or ending not in {"served", "unreadable"}
-    ],
-)
+@pytest.mark.parametrize("accept", ["application/json", "application/json, text/event-stream"])
+@pytest.mark.parametrize("opens", [True, False], ids=["at-the-call", "at-the-opening"])
+@pytest.mark.parametrize("auth", ["header", "sign-in"])
+@pytest.mark.parametrize("ending", _MCP_SAID)
 async def test_the_secrets_of_a_connection_are_in_no_answer_and_no_log_line(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -1078,7 +1067,7 @@ async def test_the_secrets_of_a_connection_are_in_no_answer_and_no_log_line(
 
 
 @pytest.mark.parametrize("kind", [_GitHub, _Model])
-@pytest.mark.parametrize("status", [302, 307])
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
 async def test_a_redirect_is_answered_and_never_followed(
     monkeypatch: pytest.MonkeyPatch, kind: type[_Relay], status: int
 ) -> None:

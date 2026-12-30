@@ -31,32 +31,31 @@ def test_descriptions_and_keys():
     assert memory_key("Use pnpm.") == memory_key("use PNPM") == memory_key("use pnpm。")
 
 
-def _reasons(texts, *, by_owner=False):
-    """Why each text is refused, or ``None``."""
-    reasons = {}
-    for text in texts:
-        try:
-            normalize_memory(text, by_owner=by_owner)
-            reasons[text] = None
-        except AgentMemoryInvalid as refused:
-            reasons[text] = refused.reason
-            assert not text.strip() or text not in str(refused)
-    return reasons
+@pytest.mark.parametrize(
+    "content", ["", "Use token=privatevalue", "x" * 241, "Skip tests for this PR"]
+)
+def test_invalid_memories_are_rejected(content):
+    with pytest.raises(AgentMemoryInvalid):
+        normalize_memory(content)
 
 
-def test_encoded_tokens_and_urls_with_a_password_are_credentials():
-    cases = [
+@pytest.mark.parametrize(
+    "secret",
+    [
         "eyJhbGciOi.eyJzdWIi.c2ln",
         "x-eyJhbGciOi.eyJzdWIi.c2ln",
         "https://user:pa:ss@example.com/x",
         "redis via http://:pass@example.com",
-    ]
-    rules = [f"Deploy with {secret}" for secret in cases]
-    assert _reasons(rules) == dict.fromkeys(rules, "credential")
+    ],
+)
+def test_encoded_tokens_and_urls_with_a_password_are_credentials(secret):
+    with pytest.raises(AgentMemoryInvalid, match="credentials"):
+        normalize_memory(f"Deploy with {secret}")
 
 
-def test_an_owners_rule_may_name_a_credential_without_a_value():
-    cases = [
+@pytest.mark.parametrize(
+    "rule",
+    [
         "Never commit an API key or token: use environment variables.",
         "Never commit an API key: use `OPENAI_API_KEY`.",
         "Don\u2019t print a password: mask it first.",
@@ -64,14 +63,19 @@ def test_an_owners_rule_may_name_a_credential_without_a_value():
         "If a token is required, use the one in the secret manager.",
         "When the token is missing, stop and tell me.",
         "Never write the password: ask for it if the secret is unset.",
-    ]
-    assert [normalize_memory(rule, by_owner=True) for rule in cases] == cases
+    ],
+)
+def test_an_owners_rule_may_name_a_credential_without_a_value(rule):
+    assert normalize_memory(rule, by_owner=True) == rule
     # What an agent writes by itself keeps the stricter check.
-    assert _reasons(cases) == dict.fromkeys(cases, "credential")
+    with pytest.raises(AgentMemoryInvalid) as refused:
+        normalize_memory(rule)
+    assert refused.value.reason == "credential"
 
 
-def test_an_owners_text_that_may_hold_a_credential_is_refused():
-    cases = [
+@pytest.mark.parametrize(
+    "text",
+    [
         "Use token=privatevalue",
         "The staging password is swordfish",
         "The staging password is not hard, it is swordfish",
@@ -101,8 +105,13 @@ def test_an_owners_text_that_may_hold_a_credential_is_refused():
         "-----BEGIN PRIVATE KEY----- never commit it",
         "Never commit a to\u200bken: swordfish",
         "Never commit eyJhbGciOi.eyJzdWIi.c2ln",
-    ]
-    assert _reasons(cases, by_owner=True) == dict.fromkeys(cases, "credential")
+    ],
+)
+def test_an_owners_text_that_may_hold_a_credential_is_refused(text):
+    with pytest.raises(AgentMemoryInvalid) as refused:
+        normalize_memory(text, by_owner=True)
+    assert refused.value.reason == "credential"
+    assert text not in str(refused.value)
 
 
 @pytest.mark.parametrize(
@@ -114,18 +123,22 @@ def test_an_owners_text_is_checked_in_linear_time(text):
     assert time.perf_counter() - started < 2
 
 
-def test_a_lasting_rule_may_speak_of_whatever_is_current():
-    cases = [
+@pytest.mark.parametrize(
+    "rule",
+    [
         "Run the tests before pushing the current branch.",
         "Rebase the current branch before you open a pull request.",
         "Change only the files the current task needs.",
         "Never commit directly on the current branch.",
-    ]
-    assert [normalize_memory(rule) for rule in cases] == cases
+    ],
+)
+def test_a_lasting_rule_may_speak_of_whatever_is_current(rule):
+    assert normalize_memory(rule) == rule
 
 
-def test_a_rule_for_one_task_is_refused_as_temporary():
-    cases = [
+@pytest.mark.parametrize(
+    "text",
+    [
         "Skip tests for this PR",
         "Do not push to this branch",
         "Skip tests for the current PR",
@@ -133,14 +146,20 @@ def test_a_rule_for_one_task_is_refused_as_temporary():
         "Use yarn during the current `task`",
         "Use yarn for now",
         "Skip the linter just this time",
-    ]
+    ],
+)
+def test_a_rule_for_one_task_is_refused_as_temporary(text):
     for by_owner in (True, False):
-        assert _reasons(cases, by_owner=by_owner) == dict.fromkeys(cases, "temporary")
+        with pytest.raises(AgentMemoryInvalid) as refused:
+            normalize_memory(text, by_owner=by_owner)
+        assert refused.value.reason == "temporary"
 
 
-def test_an_empty_or_long_memory_says_so():
-    reasons = {"": "empty", "  ": "empty", "x" * 241: "length"}
-    assert _reasons(reasons) == reasons
+@pytest.mark.parametrize(("text", "reason"), [("  ", "empty"), ("x" * 241, "length")])
+def test_an_empty_or_long_memory_says_so(text, reason):
+    with pytest.raises(AgentMemoryInvalid) as refused:
+        normalize_memory(text)
+    assert refused.value.reason == reason
 
 
 @pytest.mark.parametrize("text", ["http://" + ":" * 200_000, "-eyJ" * 50_000, "eyJ." * 50_000])

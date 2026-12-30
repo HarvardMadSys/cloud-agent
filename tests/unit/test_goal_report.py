@@ -8,6 +8,8 @@ import re
 import time
 from pathlib import Path
 
+import pytest
+
 from cloud_agent.application.goals.report import (
     GOAL_REPORT_FENCE,
     MAX_EVIDENCE_CHARS,
@@ -48,58 +50,154 @@ def report(**fields: object) -> str:
     return block(document(**fields))
 
 
+def refused(text: str, code: str) -> None:
+    """Assert a message is refused for exactly one machine-readable reason."""
+    parsed = parse_goal_report(text)
+    assert parsed.result == "invalid", parsed
+    assert parsed.detail is not None
+    assert parsed.detail.split(":", 1)[0] == code, parsed.detail
+
+
 def test_missing_and_empty_text_are_both_absent():
     """``None`` means the turn said nothing, which is not a report attempt."""
     for text in (None, "", "   \n"):
         assert parse_goal_report(text).result == "absent"
 
 
-def test_each_refusal_says_what_is_wrong():
-    """The cases shared with the page say what is refused; only the reason is read here."""
-    refusals = {
-        # The protocol allows exactly one statement of the outcome.
-        "duplicate_block": [f"{report()}\n\n{report()}"],
-        # Only the bare fence opens a block, and quoting it in prose is no report.
-        "unclosed_block": [
-            f"Done.\n\n{_FENCE}\n{document()}\n",
-            *(f"Done.\n\n{_FENCE}{suffix}\n{document()}\n```" for suffix in ("json", " python")),
-            f"Use the {_FENCE} fence when you finish.",
-        ],
-        "trailing_content": [block(document(), tail="\nThat is all.")],
-        "too_large": [block("x" * (MAX_REPORT_BYTES + 1))],
-        "malformed_json": [
-            block(payload) for payload in ("reason: all done", "[]", '"complete"', "null", "42")
-        ],
-        "duplicate_key": [
-            block('{"version":1,"outcome":"complete","reason":"done","reason":"done again"}')
-        ],
-        "unknown_field": [report(blocked=True)],
-        "missing_field": [block(json.dumps({"version": 1, "outcome": "complete"}))],
-        "bad_version": [report(version=version) for version in (2, 0, "1", None, True)],
-        "bad_outcome": [
-            report(outcome=outcome) for outcome in ("blocked", "CONTINUE", "done", None, 1)
-        ],
-        "bad_reason": [
-            report(reason=reason)
-            for reason in ("", "   ", None, 7, ["done"], "x" * (MAX_REASON_CHARS + 1))
-        ],
-        "bad_evidence": [
-            report(evidence=evidence)
-            for evidence in (
-                ["cmd"] * (MAX_EVIDENCE_ITEMS + 1),
-                ["x" * (MAX_EVIDENCE_CHARS + 1)],
-                *([item] for item in (7, None, {"cmd": "pytest"}, ["pytest"])),
-                "pytest -q",
-            )
-        ],
-    }
-    wrong = []
-    for code, texts in refusals.items():
-        for text in texts:
-            parsed = parse_goal_report(text)
-            if parsed.result != "invalid" or (parsed.detail or "").split(":", 1)[0] != code:
-                wrong.append((code, text[:200], parsed))
-    assert wrong == []
+def test_a_valid_complete_report_is_read_with_its_evidence():
+    """The reason and each evidence item are trimmed."""
+    parsed = parse_goal_report(
+        report(
+            reason="  pytest: 42 passed  ",
+            evidence=["  pytest -q, exit 0  ", "git status clean"],
+        )
+    )
+    assert parsed.result == "valid"
+    assert parsed.report == GoalReport(
+        outcome="complete",
+        reason="pytest: 42 passed",
+        evidence=("pytest -q, exit 0", "git status clean"),
+    )
+
+
+def test_a_valid_needs_input_report_is_read():
+    """Evidence is optional: a report without it reads with empty evidence."""
+    parsed = parse_goal_report(
+        report(outcome="needs_input", reason="which region should I deploy to?")
+    )
+    assert parsed.result == "valid"
+    assert parsed.report == GoalReport(
+        outcome="needs_input", reason="which region should I deploy to?"
+    )
+
+
+def test_whitespace_after_the_block_is_not_trailing_content():
+    parsed = parse_goal_report(block(document(), tail="\n   \n"))
+    assert parsed.result == "valid"
+
+
+def test_whitespace_after_the_opening_fence_is_tolerated():
+    parsed = parse_goal_report(f"Done.\n\n{_FENCE}   \n{document()}\n```\n")
+    assert parsed.result == "valid"
+
+
+def test_a_run_of_backticks_inside_the_payload_does_not_close_the_block():
+    """The body is JSON; a fence inside a string is part of the value it sits in."""
+    evidence = "grep -n '```' notes.md"
+    parsed = parse_goal_report(report(evidence=[evidence]))
+
+    assert parsed.result == "valid"
+    assert parsed.report is not None
+    assert parsed.report.evidence == (evidence,)
+
+
+def test_two_blocks_are_refused():
+    """The protocol allows exactly one statement of the outcome."""
+    refused(f"{report()}\n\n{report()}", "duplicate_block")
+
+
+def test_a_block_that_never_closes_is_refused():
+    refused(f"Done.\n\n{_FENCE}\n{json.dumps({'version': 1})}\n", "unclosed_block")
+
+
+def test_a_fence_with_an_info_string_is_refused():
+    """Only the bare fence opens a block; an invented suffix means guessing."""
+    for suffix in ("json", " python", "jsonc"):
+        refused(f"Done.\n\n{_FENCE}{suffix}\n{document()}\n```", "unclosed_block")
+
+
+def test_the_fence_quoted_in_prose_is_not_a_report():
+    """Echoing the instruction is not making a report, and it still has no block."""
+    refused(f"Use the {_FENCE} fence when you finish.", "unclosed_block")
+
+
+def test_content_after_the_block_is_refused():
+    """The block has to be last, or a reader cannot tell which statement was final."""
+    refused(block(document(), tail="\nThat is all."), "trailing_content")
+
+
+def test_an_oversized_payload_is_refused():
+    refused(block("x" * (MAX_REPORT_BYTES + 1)), "too_large")
+
+
+def test_a_payload_that_is_not_json_is_refused():
+    refused(block("reason: all done"), "malformed_json")
+
+
+def test_a_payload_that_is_not_an_object_is_refused():
+    for payload in ("[]", '"complete"', "null", "42"):
+        refused(block(payload), "malformed_json")
+
+
+def test_a_duplicate_key_is_refused_and_names_the_key():
+    refused(
+        block('{"version":1,"outcome":"complete","reason":"done","reason":"done again"}'),
+        "duplicate_key",
+    )
+
+
+def test_an_unknown_field_is_refused_and_names_the_field():
+    refused(report(blocked=True), "unknown_field")
+
+
+def test_a_missing_required_field_is_refused_and_names_the_field():
+    refused(block(json.dumps({"version": 1, "outcome": "complete"})), "missing_field")
+
+
+def test_a_wrong_version_is_refused():
+    for version in (2, 0, "1", None, True):
+        refused(report(version=version), "bad_version")
+
+
+def test_an_unknown_outcome_is_refused():
+    for outcome in ("blocked", "CONTINUE", "done", None, 1):
+        refused(report(outcome=outcome), "bad_outcome")
+
+
+def test_a_reason_that_is_empty_or_not_text_is_refused():
+    for reason in ("", "   ", None, 7, ["done"]):
+        refused(report(reason=reason), "bad_reason")
+
+
+def test_a_reason_longer_than_the_bound_is_refused_not_truncated():
+    refused(report(reason="x" * (MAX_REASON_CHARS + 1)), "bad_reason")
+
+
+def test_more_evidence_items_than_the_bound_is_refused():
+    refused(report(evidence=["cmd"] * (MAX_EVIDENCE_ITEMS + 1)), "bad_evidence")
+
+
+def test_an_over_long_evidence_item_is_refused():
+    refused(report(evidence=["x" * (MAX_EVIDENCE_CHARS + 1)]), "bad_evidence")
+
+
+def test_a_non_text_evidence_item_is_refused():
+    for item in (7, None, {"cmd": "pytest"}, ["pytest"]):
+        refused(report(evidence=[item]), "bad_evidence")
+
+
+def test_evidence_that_is_not_a_list_is_refused():
+    refused(report(evidence="pytest -q"), "bad_evidence")
 
 
 def test_the_envelope_carries_what_was_read_and_nothing_on_a_refusal():
@@ -124,7 +222,7 @@ def test_a_message_full_of_backticks_is_read_in_linear_time():
     """The scan copies no tail per fence; the bound is far above a linear scan's milliseconds."""
     text = f"{_FENCE}\n" + "```x" * 100_000
     started = time.perf_counter()
-    assert parse_goal_report(text).detail.startswith("unclosed_block")
+    refused(text, "unclosed_block")
     assert time.perf_counter() - started < 1.0
 
 
@@ -156,23 +254,19 @@ def _written_out(value: str) -> str:
     return re.sub(r"<(.)\*(\d+)>", lambda match: match[1] * int(match[2]), value)
 
 
-def test_the_cases_shared_with_the_page():
+@pytest.mark.parametrize("case", _SHARED["cases"], ids=lambda case: case["name"])
+def test_the_cases_shared_with_the_page(case):
     """The page reads the same cases (``goalReport.test.ts``), so Chat hides what counts here."""
-    read, expected = {}, {}
-    for case in _SHARED["cases"]:
-        parsed = parse_goal_report(_written_out(case["text"]))
-        read[case["name"]] = (parsed.report, parsed.result == "valid")
-        said = case["report"]
-        expected[case["name"]] = (
-            said
-            and GoalReport(
-                outcome=said["outcome"],
-                reason=_written_out(said["reason"]),
-                evidence=tuple(_written_out(item) for item in said["evidence"]),
-            ),
-            said is not None,
+    parsed = parse_goal_report(_written_out(case["text"]))
+
+    if case["report"] is None:
+        assert parsed.report is None
+    else:
+        assert parsed.report == GoalReport(
+            outcome=case["report"]["outcome"],
+            reason=_written_out(case["report"]["reason"]),
+            evidence=tuple(_written_out(item) for item in case["report"]["evidence"]),
         )
-    assert read == expected
 
 
 def test_the_page_reads_by_the_same_limits():

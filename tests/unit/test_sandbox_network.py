@@ -110,9 +110,9 @@ def test_a_pool_outside_rfc1918_is_refused_even_where_python_calls_it_private(po
         _network(AGENT_EGRESS_CHAT_NETWORK_POOL=pool)
 
 
-def test_each_rfc1918_block_can_hold_the_pool() -> None:
-    pools = ["10.240.0.0/16", "172.20.0.0/16", "192.168.100.0/24"]
-    assert [str(_network(AGENT_EGRESS_CHAT_NETWORK_POOL=pool).pool) for pool in pools] == pools
+@pytest.mark.parametrize("pool", ["10.240.0.0/16", "172.20.0.0/16", "192.168.100.0/24"])
+def test_each_rfc1918_block_can_hold_the_pool(pool: str) -> None:
+    assert _network(AGENT_EGRESS_CHAT_NETWORK_POOL=pool).pool == ipaddress.IPv4Network(pool)
 
 
 def test_every_protected_block_is_outside_global_unicast() -> None:
@@ -129,9 +129,10 @@ def test_every_protected_block_is_outside_global_unicast() -> None:
         assert not network[-1].is_global, block
 
 
-def test_ordinary_public_hosts_are_not_protected() -> None:
-    hosts = [ipaddress.IPv4Address(address) for address in ("1.1.1.1", "140.82.114.5")]
-    assert not [host for host in hosts for block in _network().protected if host in block]
+@pytest.mark.parametrize("address", ["1.1.1.1", "140.82.114.5"])
+def test_ordinary_public_hosts_are_not_protected(address: str) -> None:
+    network = _network()
+    assert not any(ipaddress.IPv4Address(address) in block for block in network.protected)
 
 
 def test_the_usual_internal_targets_are_protected() -> None:

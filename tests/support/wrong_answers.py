@@ -108,12 +108,11 @@ async def assert_only_a_used_field_matters(caller: Caller, wrong: str, good: Ans
     """With ``wrong`` made wrong, ``caller`` does what its row says, or what it always does."""
     host = Host(good, caller.call, wrong)
     came = await _outcome(caller, host)
-    assert caller.call in host.asked, "the host was not asked"
+    assert caller.call in host.asked
     if wrong in caller.uses:
-        expected = caller.uses[wrong]
+        assert came == caller.uses[wrong]
     else:
-        expected = await _outcome(caller, Host(good))
-    assert came == expected, f"{came!r}, not {expected!r}"
+        assert came == await _outcome(caller, Host(good))
 
 
 def assert_whole(callers: Iterable[Caller], good: Answers) -> None:

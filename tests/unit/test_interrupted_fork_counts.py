@@ -71,22 +71,33 @@ def _numbered(latest: int, interrupted: Iterable[int], turn_no: int) -> Numbered
     return NumberedTurns(latest, len(tuple(interrupted)) - after, after)
 
 
-def test_a_history_of_another_length_than_the_interruptions_explain(place_of):
-    """It lacks a prompt for another reason, or holds one too many."""
-    places = {
-        (3, 4, ()): None,
-        (5, 4, ()): 4,
-        (4, 2, (2,)): None,
-        (3, 6, (2,)): None,
-        (5, 6, (2,)): None,
-    }
-    found = {
-        (turn_no, prompts, interrupted): place_of(
-            turn_no, prompts=prompts, numbered=_numbered(5, interrupted, turn_no)
-        )
-        for turn_no, prompts, interrupted in places
-    }
-    assert found == places
+@pytest.mark.parametrize(
+    ("turn_no", "prompts", "interrupted", "place"),
+    [
+        # Of five turns, one that lacks its prompt was interrupted.
+        *((turn_no, 4, (2,), place) for turn_no, place in enumerate((1, 1, 2, 3, 4), start=1)),
+        # All were saved, as those of an agent that writes a prompt at once.
+        (3, 5, (2,), 3),
+        # Two were interrupted, and one of them was saved: nothing tells which.
+        *((turn_no, 4, (2, 4), place) for turn_no, place in enumerate((1, None, None, 3, 4), 1)),
+        # Neither was.
+        *((turn_no, 3, (2, 4), place) for turn_no, place in enumerate((1, 1, 2, 2, 3), start=1)),
+        # The chat's first turn left nothing to fork at.
+        (1, 4, (1,), None),
+        # The history lacks a prompt for another reason, or holds one too many.
+        (3, 4, (), None),
+        (5, 4, (), 4),
+        (4, 2, (2,), None),
+        (3, 6, (2,), None),
+        (5, 6, (2,), None),
+        (5, 0, (1, 2, 3, 4, 5), None),
+    ],
+)
+def test_a_turn_is_found_where_the_interrupted_ones_leave_no_doubt(
+    place_of, turn_no, prompts, interrupted, place
+):
+    numbered = _numbered(5, interrupted, turn_no)
+    assert place_of(turn_no, prompts=prompts, numbered=numbered) == place
 
 
 def test_a_turn_is_never_found_in_the_wrong_place(place_of):
@@ -114,8 +125,9 @@ def _subsets(turns: range) -> Iterator[tuple[int, ...]]:
     )
 
 
-def test_an_ordinary_chats_history_is_taken_as_it_is():
-    chats = [
+@pytest.mark.parametrize(
+    ("runtime", "interrupted", "numbered"),
+    [
         ("codex", {}, None),
         ("codex", {"interrupted_run": True}, (3, 0, 0)),
         (
@@ -129,22 +141,25 @@ def test_an_ordinary_chats_history_is_taken_as_it_is():
             (3, 0, 2),
         ),
         ("kilo", {}, (3, 0, 0)),
-    ]
-    counted = [
-        (
-            runtime,
-            said,
-            _numbers_to_count({"runtime_id": runtime, "latest_native_turn_no": 3} | said),
-        )
-        for runtime, said, _numbered in chats
-    ]
-    assert counted == chats
+    ],
+)
+def test_an_ordinary_chats_history_is_taken_as_it_is(runtime, interrupted, numbered):
+    operation = {"runtime_id": runtime, "latest_native_turn_no": 3, **interrupted}
+    assert _numbers_to_count(operation) == numbered
 
 
 #: The history holds two prompts of three. The turn that is forked, the interrupted turns up to it
 #: and after it, and the turn of the history that the Fork ends at.
 _TWO_OF_THREE = pytest.mark.parametrize(
-    ("turn_no", "interrupted", "place"), [(2, (1, 0), 1), (2, (0, 1), 2), (2, (1, 1), None)]
+    ("turn_no", "interrupted", "place"),
+    [
+        (3, (1, 0), 2),
+        (2, (1, 0), 1),
+        (1, (0, 1), 1),
+        (2, (0, 1), 2),
+        (2, (1, 1), None),
+        (1, (0, 0), None),
+    ],
 )
 
 

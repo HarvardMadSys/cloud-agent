@@ -58,11 +58,11 @@ def _server_metadata(**overrides: Any) -> dict[str, Any]:
 class TestBrowserAuthorizationEndpoint:
     """Discovery must never turn server metadata into executable navigation."""
 
-    def test_discovery_refuses_unsafe_browser_destinations(self) -> None:
-        """Scheme checks also cover malformed URLs and parser ambiguities."""
-        taken = []
-        for endpoint in [
+    @pytest.mark.parametrize(
+        "endpoint",
+        [
             "javascript:alert(document.domain)",
+            "data:text/html,<script>alert(1)</script>",
             "http://localhost:8080/authorize",
             "//login.example.com/authorize",
             "https:///authorize",
@@ -73,19 +73,15 @@ class TestBrowserAuthorizationEndpoint:
             "https://login.example.com/authorize#fragment",
             "https://login.example.com\\authorize",
             "https://login.example.com/authorize\x00",
-        ]:
-            try:
-                oauth.parse_authorization_server_metadata(
-                    _server_metadata(authorization_endpoint=endpoint), expected_issuer=_ISSUER
-                )
-            except oauth.OAuthError as error:
-                if (
-                    "invalid authorization endpoint" in str(error)
-                    and error.kind == "protocol_incompatible"
-                ):
-                    continue
-            taken.append(endpoint)
-        assert not taken
+        ],
+    )
+    def test_discovery_refuses_unsafe_browser_destinations(self, endpoint: str) -> None:
+        """Scheme checks also cover malformed URLs and parser ambiguities."""
+        with pytest.raises(oauth.OAuthError, match="invalid authorization endpoint") as raised:
+            oauth.parse_authorization_server_metadata(
+                _server_metadata(authorization_endpoint=endpoint), expected_issuer=_ISSUER
+            )
+        assert raised.value.kind == "protocol_incompatible"
 
     @pytest.mark.parametrize(
         "endpoint",
@@ -242,27 +238,26 @@ class TestDiscovery:
             announced,
         ]
 
-    def test_slacks_resource_alias_does_not_accept_other_origins_or_resources(self) -> None:
-        """The compatibility rule cannot broaden generic resource identity checks."""
-        taken = []
-        for resource, endpoint in [
+    @pytest.mark.parametrize(
+        ("resource", "endpoint"),
+        [
             ("https://mcp.slack.com.example.com", "https://mcp.slack.com/mcp"),
             ("http://mcp.slack.com", "https://mcp.slack.com/mcp"),
             ("https://mcp.slack.com:8443", "https://mcp.slack.com/mcp"),
             ("https://mcp.slack.com#other", "https://mcp.slack.com/mcp"),
             ("https://mcp.slack.com", "https://mcp.slack.com/mcp?tenant=other"),
             ("https://mcp.example.com", "https://mcp.example.com/mcp"),
-        ]:
-            try:
-                oauth.parse_protected_resource_metadata(
-                    {"resource": resource, "authorization_servers": ["https://mcp.slack.com"]},
-                    expect=endpoint,
-                )
-            except oauth.OAuthError as error:
-                if "describes" in str(error):
-                    continue
-            taken.append((resource, endpoint))
-        assert not taken
+        ],
+    )
+    def test_slacks_resource_alias_does_not_accept_other_origins_or_resources(
+        self, resource: str, endpoint: str
+    ) -> None:
+        """The compatibility rule cannot broaden generic resource identity checks."""
+        with pytest.raises(oauth.OAuthError, match="describes"):
+            oauth.parse_protected_resource_metadata(
+                {"resource": resource, "authorization_servers": ["https://mcp.slack.com"]},
+                expect=endpoint,
+            )
 
     async def test_metadata_describing_another_resource_is_refused(self) -> None:
         """A document at this address about somebody else's server is a
@@ -523,16 +518,15 @@ class TestScopesAndRevocation:
             assert "prompt" not in params
 
 
-def test_a_lifetime_that_names_no_date_keeps_the_tokens() -> None:
+@pytest.mark.parametrize(
+    "expires_in", [1e300, float("inf"), float("nan"), 10**400, "inf", "soon", [3600], None, 0]
+)
+def test_a_lifetime_that_names_no_date_keeps_the_tokens(expires_in: Any) -> None:
     """The issuer may already have replaced the refresh token this answer carries."""
-    wrong = []
-    for expires_in in [1e300, float("inf"), float("nan"), 10**400, "inf", "soon", [3600], None, 0]:
-        tokens = oauth.parse_token_response(
-            {"access_token": "a", "refresh_token": "r", "expires_in": expires_in}
-        )
-        if (tokens.access_token, tokens.refresh_token, tokens.expires_at) != ("a", "r", None):
-            wrong.append((expires_in, tokens))
-    assert not wrong
+    tokens = oauth.parse_token_response(
+        {"access_token": "a", "refresh_token": "r", "expires_in": expires_in}
+    )
+    assert (tokens.access_token, tokens.refresh_token, tokens.expires_at) == ("a", "r", None)
 
 
 def test_a_lifetime_sent_as_text_is_read() -> None:

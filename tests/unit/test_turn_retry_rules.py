@@ -20,7 +20,6 @@ from tests.unit.test_agent_runner import (
     _run_shared_boundary_case,
     _virtual_clock,
 )
-from tests.unit.test_turn_ending_rules import _RETRIES
 
 from cloud_agent.domain.turn_endings import fails_instead, wait_before_retry
 from cloud_agent.schemas.workers import WorkerStartFailedRequest, WorkerStartFailedResponse
@@ -158,21 +157,43 @@ def _child(
     return _outcome(control, control.finish, job)
 
 
+#: For each reason, whether the attempts 1 to 6 of a turn go back to the queue (``q``) or fail
+#: (``f``). Attempts whose sandbox manager was away are not counted.
+_BY_ATTEMPT = {
+    "control_plane_unavailable": "qqffff",
+    "sandbox_manager_timeout": "qqffff",
+    "sandbox_stopped": "qqffff",
+    "sandbox_out_of_processes": "qqqqff",
+    "sandbox_busy": "qqqqqq",
+    "sandbox_disk_full": "qqqqqq",
+    "sandbox_restore_failed": "qqqqqq",
+    "sandbox_checkpoint_invalid": "qqqqqq",
+    "source_stopped": "qqqqqq",
+    "a_reason_of_another_release": "qqqqqq",
+}
+_ATTEMPTS = [
+    pytest.param(reason, number, goes_back == "q", id=f"{reason}-{number}")
+    for reason, by_attempt in _BY_ATTEMPT.items()
+    for number, goes_back in enumerate(by_attempt, start=1)
+]
+
+
 @_CONTROL_PLANES
+@pytest.mark.parametrize("unserved", [0, 2])
 @pytest.mark.parametrize("reserved", [True, False])
-@pytest.mark.parametrize(("number", "goes_back"), [(2, True), (3, False)])
-def test_a_turn_goes_back_until_the_last_attempt_of_its_reason(
+@pytest.mark.parametrize(("reason", "number", "goes_back"), _ATTEMPTS)
+def test_how_often_a_turn_is_tried_again(
     monkeypatch: pytest.MonkeyPatch,
     control_plane: _ControlPlane,
+    reason: str,
     number: int,
     goes_back: bool,
     reserved: bool,
+    unserved: int,
 ) -> None:
-    """The attempts whose sandbox manager was away do not count."""
-    job = _tried(number + 2, unserved=2, unserved_s=1000.0)
-    error = HandBack("sandbox_stopped", _WHY)
+    job = _tried(number + unserved, unserved=unserved, unserved_s=1000.0)
 
-    outcome = _attempt(monkeypatch, control_plane, error, job, reserved=reserved)
+    outcome = _attempt(monkeypatch, control_plane, HandBack(reason, _WHY), job, reserved=reserved)
 
     assert outcome == (("queued", _USUAL_WAIT_S) if goes_back else ("failed", _WHY))
 
@@ -183,7 +204,16 @@ _AWAY.__cause__ = httpx.ConnectError("connection refused")
 
 #: By how often a turn went back before, and for how long: the seconds until it is tried again,
 #: or ``None`` if it fails.
-_AWAY_SO_FAR = [(1, 30.0, 60), (4, 899.9, 240), (1, 900.0, None)]
+_AWAY_SO_FAR = [
+    (0, 0.0, 30),
+    (1, 30.0, 60),
+    (2, 95.0, 120),
+    (3, 220.0, 240),
+    (4, 899.9, 240),
+    (300, 899.9, 240),
+    (1, 900.0, None),
+    (5, 4000.0, None),
+]
 
 
 @_CONTROL_PLANES
@@ -217,9 +247,7 @@ def test_how_long_a_turn_waits_for_its_sandbox_manager(
 
 
 def test_the_rules_kept_for_an_earlier_control_plane_are_the_same() -> None:
-    """``test_turn_ending_rules.py`` says what they are."""
-    said_by_the_control_plane = {"host_not_online", "fork_in_progress"}
-    reasons = {*_RETRIES, "sandbox_manager_unavailable"} - said_by_the_control_plane
+    reasons = [*_BY_ATTEMPT, "sandbox_manager_unavailable", "launch_failed"]
     for reason, number, unserved, unserved_s in product(
         reasons, range(1, 9), range(5), (0.0, 899.9, 900.0)
     ):
@@ -306,13 +334,14 @@ def test_without_a_decision_the_turn_goes_on_as_before(
 
 
 @pytest.mark.parametrize("ends_in", ["sandbox", "reservation", "child"])
+@pytest.mark.parametrize("attempt_no", [1, 3])
 @pytest.mark.parametrize("answered", [True, False], ids=["refused", "unanswered"])
 def test_an_attempt_that_lost_its_lease_neither_releases_nor_fails_the_turn(
-    monkeypatch: pytest.MonkeyPatch, ends_in: str, answered: bool
+    monkeypatch: pytest.MonkeyPatch, ends_in: str, attempt_no: int, answered: bool
 ) -> None:
     """It hears so from the answer, or from its heartbeat while the question is repeated."""
     _virtual_clock(monkeypatch)
-    heart, job = lease_heart(), _tried(3)
+    heart, job = lease_heart(), _tried(attempt_no)
 
     def asked(_reason: str) -> bool:
         if answered:

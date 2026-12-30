@@ -92,22 +92,19 @@ def _send_error(handler: BaseHTTPRequestHandler, message: Any, status: int = 400
 # -- What a refusal says ------------------------------------------------------------------
 
 
-def test_the_longest_answer_is_read_from_each_providers_words() -> None:
-    read = {}
-    for message in _TOO_LONG:
-        answer = json.dumps({"error": {"message": message}}).encode()
-        limits = [refusals.longest_answer(answer, asked) for asked in (32000, 8192)]
-        read[message] = (*limits, refusals.takes_completion_tokens(answer))
-    assert read == dict.fromkeys(_TOO_LONG, (_IN_ANTHROPICS_WORDS, None, False))
+@pytest.mark.parametrize("message", _TOO_LONG)
+def test_the_longest_answer_is_read_from_each_providers_words(message) -> None:
+    answer = json.dumps({"error": {"message": message}}).encode()
+    assert refusals.longest_answer(answer, 32000) == _IN_ANTHROPICS_WORDS
+    assert refusals.longest_answer(answer, 8192) is None
+    assert not refusals.takes_completion_tokens(answer)
 
 
-def test_another_refusal_names_no_longest_answer() -> None:
-    read = {}
-    for message in _OTHER:
-        answer = json.dumps({"error": {"message": message}}).encode()
-        limit = refusals.longest_answer(answer, 32000)
-        read[message] = (limit, refusals.takes_completion_tokens(answer))
-    assert read == dict.fromkeys(_OTHER, (None, False))
+@pytest.mark.parametrize("message", _OTHER)
+def test_another_refusal_names_no_longest_answer(message) -> None:
+    answer = json.dumps({"error": {"message": message}}).encode()
+    assert refusals.longest_answer(answer, 32000) is None
+    assert not refusals.takes_completion_tokens(answer)
 
 
 # -- Claude Code on a Chat Completions connection -----------------------------------------
@@ -148,8 +145,13 @@ def test_a_model_that_takes_only_the_newer_name_answers(upstream, claude) -> Non
     assert _limits(upstream.requests) == [{"max_tokens": 32000}, newer, newer]
 
 
-def test_claude_code_hears_the_longest_answer_in_its_own_words(upstream, claude) -> None:  # noqa: F811
-    _refuse_when(upstream, lambda body: _TOO_LONG[0] if _asked(body) > 8192 else None)
+@pytest.mark.parametrize("message", _TOO_LONG)
+def test_claude_code_hears_the_longest_answer_in_its_own_words(
+    upstream,  # noqa: F811
+    claude,
+    message,
+) -> None:
+    _refuse_when(upstream, lambda body: message if _asked(body) > 8192 else None)
     status, text = claude()
     assert status == 400
     assert json.loads(text)["error"]["message"] == _IN_ANTHROPICS_WORDS
@@ -177,14 +179,24 @@ def test_the_newer_name_is_not_kept_when_it_did_not_help(upstream, claude) -> No
     assert _limits(upstream.requests)[-1] == {"max_tokens": 32000}
 
 
-def test_another_refusal_is_not_sent_again(upstream, claude) -> None:  # noqa: F811
-    _refuse_when(upstream, lambda _body: _OTHER[4])
+@pytest.mark.parametrize("message", _OTHER)
+def test_another_refusal_is_not_sent_again(upstream, claude, message) -> None:  # noqa: F811
+    _refuse_when(upstream, lambda _body: message)
     status, text = claude()
     assert status == 400 and "answered HTTP 400" in text
     assert _limits(upstream.requests) == [{"max_tokens": 32000}]
 
 
-def test_a_provider_that_answers_sees_the_same_requests_as_before(upstream, claude) -> None:  # noqa: F811
+@pytest.mark.parametrize("shape", provider_shapes("Bash"))
+def test_a_provider_that_answers_sees_the_same_requests_as_before(
+    upstream,  # noqa: F811
+    claude,
+    shape,
+) -> None:
+    payloads = provider_shapes("Bash")[shape]
+    upstream.respond = lambda handler, _body: upstream.stream(handler, _sse(*payloads))
+    for _ in range(3):
+        assert claude()[0] == 200
     expected = {
         "model": "m",
         "messages": [{"role": "user", "content": "hi"}],
@@ -192,14 +204,7 @@ def test_a_provider_that_answers_sees_the_same_requests_as_before(upstream, clau
         "stream": True,
         "stream_options": {"include_usage": True},
     }
-    seen = {}
-    for shape, payloads in provider_shapes("Bash").items():
-        answer = _sse(*payloads)
-        upstream.respond = lambda handler, _body, answer=answer: upstream.stream(handler, answer)
-        statuses = [claude()[0] for _ in range(3)]
-        seen[shape] = (statuses, [request["body"] for request in upstream.requests])
-        upstream.requests.clear()
-    assert seen == dict.fromkeys(seen, ([200] * 3, [expected] * 3))
+    assert [request["body"] for request in upstream.requests] == [expected] * 3
 
 
 # -- Claude Code on a Messages connection -------------------------------------------------
@@ -212,8 +217,9 @@ def _direct(meter: int, body: bytes = b'{"max_tokens": 32000}', **headers: str):
     return _post(connection, _MESSAGES, body, **headers)
 
 
-def test_a_direct_refusal_is_reworded_and_nothing_sent_again(meter, provider) -> None:  # noqa: F811
-    provider.respond = lambda handler: _send_error(handler, _TOO_LONG[0])
+@pytest.mark.parametrize("message", _TOO_LONG)
+def test_a_direct_refusal_is_reworded_and_nothing_sent_again(meter, provider, message) -> None:  # noqa: F811
+    provider.respond = lambda handler: _send_error(handler, message)
     response, data = _direct(meter)
     assert response.status == 400
     assert json.loads(data)["error"]["message"] == _IN_ANTHROPICS_WORDS
@@ -221,8 +227,9 @@ def test_a_direct_refusal_is_reworded_and_nothing_sent_again(meter, provider) ->
 
 
 @pytest.mark.parametrize("size", [0, 200_000])
-def test_another_direct_refusal_passes_unchanged(meter, provider, size) -> None:  # noqa: F811
-    message = _OTHER[3] + "." * size
+@pytest.mark.parametrize("message", _OTHER)
+def test_another_direct_refusal_passes_unchanged(meter, provider, message, size) -> None:  # noqa: F811
+    message += "." * size
     provider.respond = lambda handler: _send_error(handler, message, 422)
     response, data = _direct(meter)
     assert response.status == 422
@@ -265,9 +272,8 @@ def test_a_refusal_that_cannot_be_read_is_asked_for_once_more(meter, provider) -
     assert provider.requests[0]["body"] == provider.requests[1]["body"]
 
 
-@pytest.mark.parametrize(
-    ("encoding", "wbits", "message"), [("gzip", 31, _TOO_LONG[0]), ("deflate", 15, _OTHER[0])]
-)
+@pytest.mark.parametrize(("encoding", "wbits"), [("gzip", 31), ("deflate", 15)])
+@pytest.mark.parametrize("message", [_TOO_LONG[0], _OTHER[0]])
 def test_a_compressed_refusal_is_read_and_not_asked_for_again(
     meter,  # noqa: F811
     provider,  # noqa: F811
@@ -432,25 +438,20 @@ def test_a_model_that_never_takes_tools_here_is_refused_with_the_providers_reaso
 
 
 @needs_node
-def test_a_shorter_answer_is_asked_for_and_kept_for_the_model() -> None:
-    messages = dict(enumerate(_TOO_LONG * 2))
-    bodies, expected = [], []
-    for at in messages:
-        field = "max_tokens" if at < len(_TOO_LONG) else "max_completion_tokens"
-        body = {"model": f"{at}", "messages": [], field: 32000}
-        shorter = {**body, field: 8192}
-        # Another model is still asked for the longer answer.
-        other = {**body, "model": "n"}
-        bodies += [body, body, other]
-        expected += [body, shorter, shorter, other]
+@pytest.mark.parametrize("message", _TOO_LONG)
+@pytest.mark.parametrize("field", ["max_tokens", "max_completion_tokens"])
+def test_a_shorter_answer_is_asked_for_and_kept_for_the_model(message, field) -> None:
+    body = {"model": "m", "messages": [], field: 32000}
+    other = {**body, "model": "n"}
     answers, received = _script(
-        lambda sent: (
-            messages[int(sent["model"])] if sent["model"] != "n" and _asked(sent) > 8192 else None
-        ),
-        *bodies,
+        lambda sent: message if sent["model"] == "m" and _asked(sent) > 8192 else None,
+        body,
+        body,
+        other,
     )
-    assert received == expected
-    assert answers == [[200, "ok"]] * len(bodies)
+    assert answers == [[200, "ok"]] * 3
+    shorter = {**body, field: 8192}
+    assert received == [body, shorter, shorter, other]
 
 
 @needs_node
@@ -466,13 +467,12 @@ def test_the_newer_name_and_a_shorter_answer_can_both_be_needed() -> None:
 
 
 @needs_node
-def test_the_script_leaves_another_refusal_alone() -> None:
-    bodies = [{"model": f"{at}", "max_tokens": 32000} for at in range(len(_OTHER))]
-    answers, received = _script(lambda sent: _OTHER[int(sent["model"])], *bodies)
-    assert received == bodies
-    assert [(status, json.loads(text)["error"]["message"]) for status, text in answers] == [
-        (400, message) for message in _OTHER
-    ]
+@pytest.mark.parametrize("message", _OTHER)
+def test_the_script_leaves_another_refusal_alone(message) -> None:
+    body = {"model": "m", "max_tokens": 32000}
+    [[status, text]], received = _script(lambda _sent: message, body)
+    assert status == 400 and json.loads(text)["error"]["message"] == message
+    assert received == [body]
 
 
 @needs_node
@@ -486,38 +486,42 @@ def test_a_limit_that_falls_with_every_refusal_ends_the_requests() -> None:
 
 
 @needs_node
-def test_a_refusal_that_repeats_the_conversation_changes_nothing() -> None:
-    errors = [
+@pytest.mark.parametrize(
+    "error",
+    [
         {"error": {"message": "Invalid value", "input": _TOO_LONG[0]}},
         {"detail": [{"msg": "Field required", "input": {"content": _TOO_LONG[0]}}]},
         {"error": {"message": f"2 validation errors for Request: {_TOO_LONG[0]}"}},
-    ]
-    bodies = [{"model": f"{at}", "max_tokens": 32000} for at in range(len(errors))]
-    answers, received = _script(lambda sent: errors[int(sent["model"])], *bodies)
-    assert received == bodies
-    assert [status for status, _text in answers] == [400] * len(errors)
-    limits = [refusals.longest_answer(json.dumps(error).encode(), 32000) for error in errors]
-    assert limits == [None] * len(errors)
+    ],
+)
+def test_a_refusal_that_repeats_the_conversation_changes_nothing(error) -> None:
+    body = {"model": "m", "max_tokens": 32000}
+    [[status, _]], received = _script(lambda _sent: error, body)
+    assert status == 400 and received == [body]
+    assert refusals.longest_answer(json.dumps(error).encode(), 32000) is None
 
 
 @needs_node
-def test_the_reason_is_found_where_providers_and_gateways_put_it() -> None:
-    raw = json.dumps({"error": {"message": _TOO_LONG[0]}})
-    errors = [
+@pytest.mark.parametrize(
+    "error",
+    [
         [{"error": {"message": _TOO_LONG[0]}}],
         {"error": _TOO_LONG[0]},
         {"detail": _TOO_LONG[0]},
         {"error": {"message": "Provider returned error", "metadata": {"raw": _TOO_LONG[0]}}},
-        {"error": {"message": "Provider returned error", "metadata": {"raw": raw}}},
-    ]
-    bodies = [{"model": f"{at}", "max_tokens": 32000} for at in range(len(errors))]
-    answers, received = _script(
-        lambda sent: errors[int(sent["model"])] if _asked(sent) > 8192 else None, *bodies
-    )
-    assert received == [sent for body in bodies for sent in (body, {**body, "max_tokens": 8192})]
-    assert answers == [[200, "ok"]] * len(errors)
-    limits = [refusals.longest_answer(json.dumps(error).encode(), 32000) for error in errors]
-    assert limits == [_IN_ANTHROPICS_WORDS] * len(errors)
+        {
+            "error": {
+                "message": "Provider returned error",
+                "metadata": {"raw": json.dumps({"error": {"message": _TOO_LONG[0]}})},
+            }
+        },
+    ],
+)
+def test_the_reason_is_found_where_providers_and_gateways_put_it(error) -> None:
+    refused = lambda sent: error if _asked(sent) > 8192 else None  # noqa: E731
+    answers, received = _script(refused, {"model": "m", "max_tokens": 32000})
+    assert answers == [[200, "ok"]] and _asked(received[-1]) == 8192
+    assert refusals.longest_answer(json.dumps(error).encode(), 32000) == _IN_ANTHROPICS_WORDS
 
 
 @needs_node

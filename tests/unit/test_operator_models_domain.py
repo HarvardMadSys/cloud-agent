@@ -25,8 +25,9 @@ from cloud_agent.domain.operator_models import (
 )
 
 
-def test_a_listing_gives_prices_in_dollars_per_million_tokens() -> None:
-    cases = [
+@pytest.mark.parametrize(
+    ("pricing", "prices"),
+    [
         # As hybridInference lists them: US dollars per million tokens, as text.
         (
             {"prompt": "2.8", "completion": "8.8", "input_cache_reads": "0.8"},
@@ -46,12 +47,15 @@ def test_a_listing_gives_prices_in_dollars_per_million_tokens() -> None:
             {"prompt": "1", "completion": "2", "input_cache_reads": "cheap"},
             ModelPrices(input=1_000_000, output=2_000_000),
         ),
-    ]
-    assert [(pricing, listed_prices(pricing)) for pricing, _ in cases] == cases
+    ],
+)
+def test_a_listing_gives_prices_in_dollars_per_million_tokens(pricing, prices) -> None:
+    assert listed_prices(pricing) == prices
 
 
-def test_a_listing_without_two_readable_prices_gives_none() -> None:
-    cases = [
+@pytest.mark.parametrize(
+    "pricing",
+    [
         None,
         {"prompt": "1"},
         {"prompt": "-1", "completion": "1"},
@@ -61,8 +65,10 @@ def test_a_listing_without_two_readable_prices_gives_none() -> None:
         {"prompt": "one", "completion": "1"},
         # Too small to keep in whole micro-dollars: not listed, never free.
         {"prompt": "0.0000004", "completion": "1"},
-    ]
-    assert not [pricing for pricing in cases if listed_prices(pricing) is not None]
+    ],
+)
+def test_a_listing_without_two_readable_prices_gives_none(pricing) -> None:
+    assert listed_prices(pricing) is None
 
 
 @pytest.mark.parametrize(
@@ -89,8 +95,9 @@ def test_owners_are_shown_no_price_whose_unit_is_in_doubt(pricing, shown) -> Non
     assert shown_prices(None) is None
 
 
-def test_a_listing_gives_a_context_size_in_whole_tokens() -> None:
-    cases = [
+@pytest.mark.parametrize(
+    ("listed", "tokens"),
+    [
         (200_000, 200_000),
         ("131072", 131_072),
         (1_000_000_000, 1_000_000_000),
@@ -106,12 +113,15 @@ def test_a_listing_gives_a_context_size_in_whole_tokens() -> None:
         (float("inf"), None),
         (1_000_000_001, None),
         ({"tokens": 1}, None),
-    ]
-    assert [(listed, listed_context_length(listed)) for listed, _ in cases] == cases
+    ],
+)
+def test_a_listing_gives_a_context_size_in_whole_tokens(listed, tokens) -> None:
+    assert listed_context_length(listed) == tokens
 
 
-def test_a_listing_may_give_the_context_size_under_any_known_name() -> None:
-    cases = [
+@pytest.mark.parametrize(
+    ("entry", "tokens"),
+    [
         ({"context_length": 65_536}, 65_536),
         ({"context_window": 131_072}, 131_072),
         ({"max_model_len": 32_768}, 32_768),
@@ -121,8 +131,10 @@ def test_a_listing_may_give_the_context_size_under_any_known_name() -> None:
         ({"context_length": 65_536, "max_context_length": 262_144}, 65_536),
         ({"max_output_length": 4_096}, None),
         ({}, None),
-    ]
-    assert [(entry, entry_context_length(entry)) for entry, _ in cases] == cases
+    ],
+)
+def test_a_listing_may_give_the_context_size_under_any_known_name(entry, tokens) -> None:
+    assert entry_context_length(entry) == tokens
 
 
 def test_a_new_owner_starts_on_the_first_model_an_agent_can_use() -> None:
@@ -268,8 +280,9 @@ def test_a_request_costs_what_the_gateway_would_count(api, usage, pricing, cost)
     assert request_cost(_catalog(pricing), used) == cost
 
 
-def test_the_relay_forwards_the_paths_an_agent_cli_calls() -> None:
-    cases = [
+@pytest.mark.parametrize(
+    ("base_url", "method", "path", "inference", "anthropic"),
+    [
         ("https://p.example/v1", "POST", "/v1/chat/completions", True, False),
         # One trailing /v1 is dropped for Anthropic Messages, as the CLI's SDK appends its own.
         ("https://p.example/v1", "POST", "/v1/messages", True, True),
@@ -278,11 +291,14 @@ def test_the_relay_forwards_the_paths_an_agent_cli_calls() -> None:
         ("https://p.example/anthropic", "POST", "/anthropic/v1/messages", True, True),
         ("https://p.example", "POST", "/chat/completions", True, False),
         ("https://p.example", "POST", "/v1/messages", True, True),
-    ]
-    routes = [(asked, relay_route(*asked)) for *asked, _, _ in cases]
-    assert [
-        (*asked, route and route.inference, route and route.anthropic) for asked, route in routes
-    ] == cases
+    ],
+)
+def test_the_relay_forwards_the_paths_an_agent_cli_calls(
+    base_url, method, path, inference, anthropic
+) -> None:
+    route = relay_route(base_url, method, path)
+    assert route is not None
+    assert (route.inference, route.anthropic) == (inference, anthropic)
 
 
 @pytest.mark.parametrize(
@@ -333,8 +349,9 @@ def test_a_route_whose_body_names_a_model_has_it_checked(method, path, names_mod
     assert route.counts_tokens is path.endswith("/count_tokens")
 
 
-def test_the_relay_forwards_nothing_else() -> None:
-    cases = [
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
         # Whatever else the provider serves under the same prefix.
         ("GET", "/v1/responses/resp_123"),
         ("DELETE", "/v1/responses"),
@@ -343,9 +360,10 @@ def test_the_relay_forwards_nothing_else() -> None:
         ("POST", "/v1/chat%2Fcompletions"),
         # A path of another connection's shape.
         ("POST", "/api/v1/chat/completions"),
-    ]
-    base = "https://p.example/v1"
-    assert not [case for case in cases if relay_route(base, *case) is not None]
+    ],
+)
+def test_the_relay_forwards_nothing_else(method, path) -> None:
+    assert relay_route("https://p.example/v1", method, path) is None
 
 
 def _route(method: str, path: str) -> RelayRoute:
@@ -354,8 +372,9 @@ def _route(method: str, path: str) -> RelayRoute:
     return route
 
 
-def test_the_relay_forwards_the_query_an_agent_cli_sends() -> None:
-    cases = [
+@pytest.mark.parametrize(
+    ("method", "path", "query", "forwarded"),
+    [
         ("POST", "/v1/chat/completions", "", ""),
         ("POST", "/v1/messages", "beta=true", "beta=true"),
         ("GET", "/v1/models", "beta=true&after_id=m%2F1", "beta=true&after_id=m%2F1"),
@@ -364,8 +383,10 @@ def test_the_relay_forwards_the_query_an_agent_cli_sends() -> None:
         ("GET", "/v1/models", "limit=%31%30", "limit=10"),
         # Nothing between separators is nothing.
         ("POST", "/v1/messages", "&beta=true&", "beta=true"),
-    ]
-    assert [(*asked, relay_query(_route(*asked[:2]), asked[2])) for *asked, _ in cases] == cases
+    ],
+)
+def test_the_relay_forwards_the_query_an_agent_cli_sends(method, path, query, forwarded) -> None:
+    assert relay_query(_route(method, path), query) == forwarded
 
 
 @pytest.mark.parametrize(
@@ -391,7 +412,7 @@ def test_the_relay_refuses_any_other_query(method, path, query, refused) -> None
     assert raised.value.parameter == refused
 
 
-@pytest.mark.parametrize("text", ["\u200b", "Fast\u202eEvil", "a\u0007b"])
+@pytest.mark.parametrize("text", ["\u200b", "Fast\u202eEvil", "a\u2066b", "a\u0007b"])
 def test_a_description_with_control_or_format_characters_is_refused(text) -> None:
     with pytest.raises(ModelNoteInvalid):
         clean_model_description(text)
